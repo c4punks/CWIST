@@ -489,18 +489,18 @@ CI regenerates this block from each benchmark run.
 
 <!-- WEBSERVER_BENCHMARKS:START -->
 Latest Web Server Benchmark (wrk -t12 -c400 -d10s (after 10s warmup, warmup discarded)):
-- **CWIST Classic pool**: 251124 req/s | Latency 0.97ms (P50 0.61ms, P90 2.05ms, P99 4.67ms, P99.999 46.60ms) | RSS 61028KiB | Csw 2518890
-- **CWIST reactor**: 341341 req/s | Latency 1.28ms (P50 1.00ms, P90 2.79ms, P99 4.86ms, P99.999 18.82ms) | RSS 22744KiB | Csw 391155
-- **Actix**: 312313 req/s | Latency 1.36ms (P50 1.10ms, P90 2.77ms, P99 4.84ms, P99.999 13.21ms) | RSS 12632KiB | Csw 538094
-- **Axum**: 255366 req/s | Latency 1.56ms (P50 1.44ms, P90 2.73ms, P99 4.15ms, P99.999 7.86ms) | RSS 16848KiB | Csw 812227
-- **Gin (Go)**: 196899 req/s | Latency 4.54ms (P50 2.04ms, P90 13.01ms, P99 31.00ms, P99.999 105.47ms) | RSS 28060KiB | Csw 1074019
-- **Spring Boot**: 131851 req/s | Latency 3.05ms (P50 2.72ms, P90 4.32ms, P99 6.43ms, P99.999 59.93ms) | RSS 1305132KiB | Csw 684247
+- **CWIST Classic pool**: 258045 req/s | Latency 0.93ms (P50 0.69ms, P90 1.92ms, P99 4.46ms, P99.999 27.66ms) | RSS 60904KiB | Csw 2534932
+- **CWIST reactor**: 339876 req/s | Latency 1.26ms (P50 1.04ms, P90 2.64ms, P99 4.55ms, P99.999 16.01ms) | RSS 23196KiB | Csw 479590
+- **Actix**: 316313 req/s | Latency 1.33ms (P50 1.11ms, P90 2.70ms, P99 4.71ms, P99.999 10.63ms) | RSS 12352KiB | Csw 542688
+- **Axum**: 262661 req/s | Latency 1.53ms (P50 1.37ms, P90 2.71ms, P99 4.28ms, P99.999 8.19ms) | RSS 16000KiB | Csw 686307
+- **Gin (Go)**: 200105 req/s | Latency 4.33ms (P50 1.98ms, P90 12.33ms, P99 30.17ms, P99.999 69.71ms) | RSS 27588KiB | Csw 1034922
+- **Spring Boot**: 135046 req/s | Latency 2.97ms (P50 2.66ms, P90 4.32ms, P99 6.50ms, P99.999 44.63ms) | RSS 1285620KiB | Csw 656663
 
 _Settled CWIST-internal tuning variants (glibc arena cap from PR #35, cooperative drain chunk from issue #25) are recorded in docs/cooperative-queuing.md and benchmarks/webserver.json; they are no longer rendered as comparison rows._
 
 **Spring runtime environment**
 
-- **JDK:** `openjdk version "25.0.5" 2026-10-20 LTS`
+- **JDK:** `openjdk version "25.0.5.1" 2026-11-17 LTS`
 - **Spring Boot:** 3.2.3
 - **Stack:** Spring WebFlux + Reactor Netty on native epoll (G1GC, JDK 25 Leyden AOT, virtual threads disabled)
 - **Virtual threads:** disabled
