@@ -38,14 +38,14 @@
 <area shape="poly" id="edge95_Node000001_Node000098" title=" " alt="" coords="1717,32,3015,157,3727,228,4090,267,4110,270,4109,275,4090,272,3727,233,3014,162,1717,37"/>
 <area shape="rect" id="Node000057" href="$dc/df0/test__client_8c.html" title="test_client.c interface." alt="" coords="4269,277,4447,302"/>
 <area shape="poly" id="edge102_Node000001_Node000057" title=" " alt="" coords="1718,29,2081,54,2554,91,3010,132,3465,179,3862,217,4035,236,4257,267,4301,274,4300,279,4256,272,4034,242,3861,222,3464,184,3009,137,2554,96,2081,60,1717,35"/>
-<area shape="rect" id="Node000101" href="$da/d2c/big__dumb__reply_8h.html" title="Auto&#45;Caching Layer for repetitive requests." alt="" coords="4488,93,4649,133"/>
-<area shape="poly" id="edge86_Node000001_Node000101" title=" " alt="" coords="1717,24,2241,27,3038,36,3462,44,3862,56,4208,71,4469,91,4488,93,4487,98,4468,96,4208,77,3862,61,3462,50,3038,41,2241,32,1717,29"/>
-<area shape="rect" id="Node000103" href="$dd/d79/sstring_8c.html" title="Mutable string helpers used throughout CWIST for request/response and utility text handling." alt="" coords="4725,101,4905,126"/>
-<area shape="poly" id="edge91_Node000001_Node000103" title=" " alt="" coords="1717,24,2280,27,3145,36,3608,44,4044,56,4422,71,4706,91,4759,98,4758,103,4706,96,4422,77,4044,61,3608,50,3145,41,2280,32,1717,29"/>
-<area shape="rect" id="Node000104" href="$d4/dca/cwist__redis_8c.html" title="Minimal RESP2 Redis client with connection pooling." alt="" coords="4929,93,5069,133"/>
-<area shape="poly" id="edge99_Node000001_Node000104" title=" " alt="" coords="1717,25,2374,31,3375,44,4348,64,4707,76,4918,91,4929,92,4929,98,4918,96,4706,82,4348,69,3375,49,2374,36,1717,30"/>
-<area shape="rect" id="Node000105" href="$d8/d80/jwt_8c.html" title="HS256/ES256/EdDSA JWT signing, verification, and decoded&#45;claims access helpers." alt="" coords="5093,101,5249,126"/>
-<area shape="poly" id="edge100_Node000001_Node000105" title=" " alt="" coords="1717,25,3455,45,4481,65,4859,77,5082,91,5126,98,5125,103,5082,96,4859,82,4481,70,3455,50,1717,30"/>
+<area shape="rect" id="Node000102" href="$da/d2c/big__dumb__reply_8h.html" title="Auto&#45;Caching Layer for repetitive requests." alt="" coords="4488,93,4649,133"/>
+<area shape="poly" id="edge86_Node000001_Node000102" title=" " alt="" coords="1717,24,2241,27,3038,36,3462,44,3862,56,4208,71,4469,91,4488,93,4487,98,4468,96,4208,77,3862,61,3462,50,3038,41,2241,32,1717,29"/>
+<area shape="rect" id="Node000104" href="$dd/d79/sstring_8c.html" title="Mutable string helpers used throughout CWIST for request/response and utility text handling." alt="" coords="4725,101,4905,126"/>
+<area shape="poly" id="edge91_Node000001_Node000104" title=" " alt="" coords="1717,24,2280,27,3145,36,3608,44,4044,56,4422,71,4706,91,4759,98,4758,103,4706,96,4422,77,4044,61,3608,50,3145,41,2280,32,1717,29"/>
+<area shape="rect" id="Node000105" href="$d4/dca/cwist__redis_8c.html" title="Minimal RESP2 Redis client with connection pooling." alt="" coords="4929,93,5069,133"/>
+<area shape="poly" id="edge99_Node000001_Node000105" title=" " alt="" coords="1717,25,2374,31,3375,44,4348,64,4707,76,4918,91,4929,92,4929,98,4918,96,4706,82,4348,69,3375,49,2374,36,1717,30"/>
+<area shape="rect" id="Node000106" href="$d8/d80/jwt_8c.html" title="HS256/ES256/EdDSA JWT signing, verification, and decoded&#45;claims access helpers." alt="" coords="5093,101,5249,126"/>
+<area shape="poly" id="edge100_Node000001_Node000106" title=" " alt="" coords="1717,25,3455,45,4481,65,4859,77,5082,91,5126,98,5125,103,5082,96,4859,82,4481,70,3455,50,1717,30"/>
 <area shape="rect" id="Node000003" href="$d6/dcf/component_8h.html" title="Reusable render units composed on top of the HTML element builder." alt="" coords="5,181,151,221"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="197,142,116,184,113,179,195,137"/>
 <area shape="rect" id="Node000004" href="$d9/d05/html__response_8h.html" title="HTML page and fragment responses for HTML&#45;over&#45;the&#45;wire handlers." alt="" coords="107,269,270,309"/>
@@ -150,7 +150,7 @@
 <area shape="poly" id="edge70_Node000097_Node000065" title=" " alt="" coords="2808,323,2800,376,2799,442,2802,476,2810,511,2823,543,2841,572,2870,598,2905,616,2943,628,2980,634,2979,640,2942,633,2903,621,2867,602,2837,575,2818,545,2805,512,2797,477,2793,442,2795,375,2803,322"/>
 <area shape="poly" id="edge73_Node000097_Node000067" title=" " alt="" coords="2896,294,3141,317,3263,334,3351,355,3422,384,3492,420,3558,459,3620,500,3723,575,3785,626,3782,631,3719,579,3617,504,3556,464,3489,425,3420,389,3349,360,3262,340,3141,322,2896,299"/>
 <area shape="poly" id="edge72_Node000097_Node000085" title=" " alt="" coords="2896,297,3564,366,3564,371,2896,302"/>
-<area shape="poly" id="edge89_Node000101_Node000016" title=" " alt="" coords="4591,144,4623,208,4635,247,4639,288,4639,555,4637,566,4629,577,4601,595,4558,613,4502,628,4358,655,4185,677,4001,694,3822,707,3547,721,3547,715,3822,701,4000,689,4184,672,4357,650,4501,623,4556,608,4599,591,4625,573,4632,564,4634,554,4634,288,4629,249,4618,210,4586,146"/>
-<area shape="poly" id="edge87_Node000101_Node000019" title=" " alt="" coords="4474,122,2948,199,2947,193,4474,117"/>
-<area shape="poly" id="edge88_Node000101_Node000031" title=" " alt="" coords="4570,147,4565,185,4554,230,4535,274,4522,294,4505,312,4483,322,4442,333,4309,362,3909,429,3463,496,3130,543,3129,538,3462,491,3908,424,4308,356,4441,328,4482,317,4502,307,4518,291,4531,271,4549,228,4560,185,4565,147"/>
+<area shape="poly" id="edge89_Node000102_Node000016" title=" " alt="" coords="4591,144,4623,208,4635,247,4639,288,4639,555,4637,566,4629,577,4601,595,4558,613,4502,628,4358,655,4185,677,4001,694,3822,707,3547,721,3547,715,3822,701,4000,689,4184,672,4357,650,4501,623,4556,608,4599,591,4625,573,4632,564,4634,554,4634,288,4629,249,4618,210,4586,146"/>
+<area shape="poly" id="edge87_Node000102_Node000019" title=" " alt="" coords="4474,122,2948,199,2947,193,4474,117"/>
+<area shape="poly" id="edge88_Node000102_Node000031" title=" " alt="" coords="4570,147,4565,185,4554,230,4535,274,4522,294,4505,312,4483,322,4442,333,4309,362,3909,429,3463,496,3130,543,3129,538,3462,491,3908,424,4308,356,4441,328,4482,317,4502,307,4518,291,4531,271,4549,228,4560,185,4565,147"/>
 </map>
