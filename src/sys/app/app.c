@@ -38,6 +38,7 @@
 
 /* Network headers (internal) */
 #include "../../net/http/async_internal.h"
+#include "../../net/http/http_header_internal.h"
 #include "../../net/http/http_live.h"
 #include "../../net/http/path_decode.h"
 #include "../../net/http/sockopts.h"
@@ -1227,11 +1228,13 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
 
         if (not_modified) {
             res->status_code = CWIST_HTTP_NOT_MODIFIED; // 304
-            cwist_http_header_add(&res->headers, "ETag", etag);
-            cwist_http_header_add(&res->headers, "Last-Modified", last_mod_buf);
+            /* ETag and Last-Modified are rewritten when the file is reloaded,
+             * so they are copied; Cache-Control lives as long as the app. */
+            cwist_http_response_header_add(res, "ETag", etag);
+            cwist_http_response_header_add(res, "Last-Modified", last_mod_buf);
             const char *cc = info->mapping->cache_control ? info->mapping->cache_control
                                                           : "public, max-age=3600";
-            cwist_http_header_add(&res->headers, "Cache-Control", cc);
+            cwist_http_response_header_add_borrowed(res, "Cache-Control", cc);
             cwist_sstring_assign(res->body, "");
         } else {
             /* HEAD falls through here: app_serve_parsed_request suppresses the
@@ -1289,7 +1292,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                     res->status_code = CWIST_HTTP_RANGE_NOT_SATISFIABLE;
                     char cr[128];
                     snprintf(cr, sizeof(cr), "bytes */%zu", file->size);
-                    cwist_http_header_add(&res->headers, "Content-Range", cr);
+                    cwist_http_response_header_add(res, "Content-Range", cr);
                     cwist_sstring_assign(res->body, "");
                 } else {
                     if (range_end >= file->size) range_end = file->size - 1;
@@ -1299,7 +1302,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                     char cr[128];
                     snprintf(cr, sizeof(cr), "bytes %zu-%zu/%zu", range_start, range_end,
                              file->size);
-                    cwist_http_header_add(&res->headers, "Content-Range", cr);
+                    cwist_http_response_header_add(res, "Content-Range", cr);
                 }
             }
 
@@ -1321,12 +1324,15 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                                                               : "public, max-age=3600";
                 char len_buf[32];
                 snprintf(len_buf, sizeof(len_buf), "%zu", send_len);
-                cwist_http_header_add(&res->headers, "Content-Length", len_buf);
-                cwist_http_header_add(&res->headers, "Content-Type", mime);
-                cwist_http_header_add(&res->headers, "ETag", etag);
-                cwist_http_header_add(&res->headers, "Last-Modified", last_mod_buf);
-                cwist_http_header_add(&res->headers, "Cache-Control", cc);
-                cwist_http_header_add(&res->headers, "Accept-Ranges", "bytes");
+                /* Borrow strings that outlive the response (the MIME table,
+                 * the mapping's Cache-Control, literals); copy the rest into
+                 * the response arena. */
+                cwist_http_response_header_add(res, "Content-Length", len_buf);
+                cwist_http_response_header_add_borrowed(res, "Content-Type", mime);
+                cwist_http_response_header_add(res, "ETag", etag);
+                cwist_http_response_header_add(res, "Last-Modified", last_mod_buf);
+                cwist_http_response_header_add_borrowed(res, "Cache-Control", cc);
+                cwist_http_response_header_add_borrowed(res, "Accept-Ranges", "bytes");
                 if (res->status_code != CWIST_HTTP_PARTIAL_CONTENT) {
                     res->status_code = CWIST_HTTP_OK;
                 }

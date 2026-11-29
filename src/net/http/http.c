@@ -27,6 +27,7 @@
 #include <ttak/priority/scheduler.h>
 #include "simd_parser.h"
 #include "async_internal.h"
+#include "http_header_internal.h"
 #include "cond_clock.h"
 #include "http_live.h"
 #include "sockopts.h"
@@ -2071,6 +2072,9 @@ static cwist_error_t cwist_http_header_add_static(cwist_http_header_node **head,
     node->next = NULL;
 
     if (!node->key || !node->value) {
+        /* Heap-allocated string structs would otherwise leak here. */
+        cwist_sstring_destroy(node->key);
+        cwist_sstring_destroy(node->value);
         if (!from_arena) cwist_free(node);
         err = make_error(CWIST_ERR_JSON);
         err.error.err_json = cJSON_CreateObject();
@@ -2114,6 +2118,17 @@ cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *k
         return err;
     }
     return cwist_http_header_add_ex(head, NULL, key, value);
+}
+
+cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, const char *key,
+                                                      const char *value) {
+    if (!res || !key || !value || !cwist_http_header_text_is_safe(key) ||
+        !cwist_http_header_text_is_safe(value)) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    return cwist_http_header_add_static(&res->headers, (cwist_arena_t *)res->arena, key, value);
 }
 
 cwist_error_t cwist_http_response_header_add(cwist_http_response *res, const char *key,
