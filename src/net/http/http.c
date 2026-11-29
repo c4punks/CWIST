@@ -2746,15 +2746,33 @@ static size_t serialize_headers(cwist_http_response *res, char *buf, size_t buf_
         }
     }
 
-    /* Fast path for default HTTP/1.1 200 OK response with no custom headers.
-     * Streamed responses take the general path: chunked mode needs the
-     * Transfer-Encoding header the fast path cannot emit. */
-    if (res->status_code == 200 && !res->headers && !res->alt_svc && !res->stream_mode &&
-        !http10 && buf_size >= 128) {
-        /* Compact ring/line buffer optimization for high-throughput pipelining */
+    /* Fast path for default HTTP/1.1 200 OK responses and responses whose
+     * only custom header is a common Content-Type. Streamed responses take
+     * the general path: chunked mode needs Transfer-Encoding. */
+    if (res->status_code == 200 && !res->alt_svc && !res->stream_mode && !http10 &&
+        buf_size >= 160) {
         static const char status_prefix[] = "HTTP/1.1 200 OK\r\nContent-Length: ";
-        memcpy(buf, status_prefix, sizeof(status_prefix) - 1);
-        size_t offset = sizeof(status_prefix) - 1;
+        static const char text_prefix[] =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ";
+        static const char json_prefix[] =
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ";
+        const char *prefix = res->headers ? NULL : status_prefix;
+        size_t prefix_len = sizeof(status_prefix) - 1;
+        if (res->headers && !res->headers->next && res->headers->key && res->headers->value &&
+            res->headers->key->size == 12 &&
+            strcasecmp(res->headers->key->data, "content-type") == 0) {
+            const cwist_sstring *value = res->headers->value;
+            if (value->size == 10 && memcmp(value->data, "text/plain", 10) == 0) {
+                prefix = text_prefix;
+                prefix_len = sizeof(text_prefix) - 1;
+            } else if (value->size == 16 && memcmp(value->data, "application/json", 16) == 0) {
+                prefix = json_prefix;
+                prefix_len = sizeof(json_prefix) - 1;
+            }
+        }
+        if (!prefix) goto general_headers;
+        memcpy(buf, prefix, prefix_len);
+        size_t offset = prefix_len;
 
         /* Fast integer to ascii without snprintf overhead */
         char num_buf[20];
@@ -2787,6 +2805,7 @@ static size_t serialize_headers(cwist_http_response *res, char *buf, size_t buf_
         return offset;
     }
 
+general_headers:
     size_t offset = 0;
 
     // Status Line
