@@ -34,8 +34,8 @@
 | v4.2 | 2026-11-05 | Protocol input validation: STUN, WebSocket, gRPC, templates, HTTP/3 DATAGRAM |
 | v4.3 | 2026-11-16 | Security and protocol correctness: lsquic QPACK fix backport, TLS client hardening, HTTP parser fixes |
 | v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
-| v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129` |
-| v4.3.12 | Planned | Close the remaining RFC 9110/9112 gaps (#1348–#1356) and reuse static header strings (#1347); see below |
+| v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129-p1` |
+| v4.3.12 | 2026-11-29 | Closed the remaining RFC 9110/9112 gaps (#1348–#1356) and reused static header strings (#1347); see below |
 
 ### 1) Transport Layer
 
@@ -669,10 +669,10 @@ at v4.0 changes.
 
 ---
 
-## v4.3.12 (Planned): RFC 9110/9112 conformance
+## v4.3.12 (Released 2026-11-29): RFC 9110/9112 conformance
 
-The goal of v4.3.12 is to close the remaining HTTP semantics and HTTP/1.1
-gaps found by the 2026-11-29 audit, on top of the RFC batches shipped in
+v4.3.12 closed the remaining HTTP semantics and HTTP/1.1 gaps found by
+the 2026-11-29 audit, on top of the RFC batches shipped in
 v4.3.10 and v4.3.11. Every item has a regression test.
 
 | Issue | Gap | Fix |
@@ -693,7 +693,9 @@ Transfer-Encoding rules, Host, absolute-form, chunk extensions and
 trailers), 501/431, weak and strong validator comparison, HTTP/2 and HTTP/3
 response field filtering, HTTP/3 request validation, WebSocket handshake
 and frame validation, cookie prefixes, and JWT `crit` handling. v4.3.12 also
-carries #1347 (borrowed static and asset header strings).
+carries #1347 (borrowed static and asset header strings). The applicable
+fixes are backported in `v4-patch-20261129-p1`; #1351 does not apply to the
+LTS line.
 
 ---
 
