@@ -77,6 +77,22 @@ static void check_response(int custom, int pointer, int keep_alive, size_t body_
     REQUIRE(releases == (pointer ? 1u : 0u));
 }
 
+static void check_content_type(const char *content_type, const char *prefix) {
+    cwist_http_response *res = cwist_http_response_create();
+    REQUIRE(res != NULL);
+    require_ok(cwist_sstring_assign(res->body, "{}"));
+    require_ok(cwist_http_header_add(&res->headers, "Content-Type", content_type));
+    cwist_sstring *wire = cwist_http_stringify_response(res);
+    REQUIRE(wire != NULL);
+    size_t prefix_len = strlen(prefix);
+    REQUIRE(wire->size > prefix_len);
+    REQUIRE(memcmp(wire->data, prefix, prefix_len) == 0);
+    REQUIRE(strstr(wire->data, "\r\nDate: ") != NULL);
+    REQUIRE(strstr(wire->data, "\r\nConnection: keep-alive\r\n\r\n{}") != NULL);
+    cwist_sstring_destroy(wire);
+    cwist_http_response_destroy(res);
+}
+
 int main(void) {
     REQUIRE(cwist_http_stringify_response(NULL) == NULL);
     cwist_http_response *overflow = cwist_http_response_create();
@@ -93,6 +109,10 @@ int main(void) {
     check_response(0, 0, 0, 4);
     check_response(1, 0, 1, 4);
     check_response(1, 1, 0, 4);
-    puts("test_http_stringify: 6 wire cases and NULL input passed");
+    check_content_type("text/plain",
+                       "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2");
+    check_content_type("application/json",
+                       "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2");
+    puts("test_http_stringify: 8 wire cases and NULL input passed");
     return 0;
 }
