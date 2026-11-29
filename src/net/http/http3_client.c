@@ -674,8 +674,8 @@ static void h3c_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
             if (st->res && st->has_content_length &&
                 h3c_content_length_forbidden(st->res->status_code))
                 malformed = true;
-            if (st->res && (malformed || !status_seen)) {
-                cwist_http_response_destroy(st->res);
+            if (!st->res || malformed || !status_seen) {
+                if (st->res) cwist_http_response_destroy(st->res);
                 st->res = NULL;
                 h3c_hsi_discard(hset);
                 st->headers_done = 1;
