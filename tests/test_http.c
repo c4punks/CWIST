@@ -438,9 +438,16 @@ void test_request_version_rules() {
                            CWIST_HTTP_PARSE_MALFORMED, 400);
     expect_parse_rejection("GET / HTTP/1.0junk\r\nHost: localhost\r\n\r\n",
                            CWIST_HTTP_PARSE_MALFORMED, 400);
-    expect_parse_rejection("GET / HTTP/1.2\r\nHost: localhost\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED,
+    /* RFC 9110 section 2.5: another major version is 505, not 400 (#1353). */
+    expect_parse_rejection("GET / HTTP/2.0\r\nHost: localhost\r\n\r\n",
+                           CWIST_HTTP_PARSE_VERSION_UNSUPPORTED, 505);
+    expect_parse_rejection("GET / HTTP/3.0\r\nHost: localhost\r\n\r\n",
+                           CWIST_HTTP_PARSE_VERSION_UNSUPPORTED, 505);
+    expect_parse_rejection("GET / HTTP/0.9\r\nHost: localhost\r\n\r\n",
+                           CWIST_HTTP_PARSE_VERSION_UNSUPPORTED, 505);
+    expect_parse_rejection("GET / HTTP/1.x\r\nHost: localhost\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED,
                            400);
-    expect_parse_rejection("GET / HTTP/2.0\r\nHost: localhost\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED,
+    expect_parse_rejection("GET / http/1.1\r\nHost: localhost\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED,
                            400);
     expect_parse_rejection("GET / HTTP/1.\r\nHost: localhost\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED,
                            400);
@@ -459,6 +466,22 @@ void test_request_version_rules() {
     assert(strcmp(r0->version->data, "HTTP/1.0") == 0);
     assert(r0->keep_alive == false);
     cwist_http_request_destroy(r0);
+
+    /* A higher minor version is processed as HTTP/1.1 (#1353). */
+    cwist_http_request *r2 = expect_parse_success("GET /test HTTP/1.2\r\nHost: localhost\r\n\r\n");
+    assert(strcmp(r2->version->data, "HTTP/1.1") == 0);
+    assert(r2->keep_alive == true);
+    cwist_http_request_destroy(r2);
+    expect_parse_rejection("GET /test HTTP/1.9\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED, 400);
+
+    /* RFC 9112 section 2.2: empty lines before the request-line are ignored (#1352). */
+    cwist_http_request *rl =
+        expect_parse_success("\r\n\r\nGET /lead HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert(strcmp(rl->path->data, "/lead") == 0);
+    cwist_http_request_destroy(rl);
+    rl = expect_parse_success("\r\nGET /lead HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert(strcmp(rl->path->data, "/lead") == 0);
+    cwist_http_request_destroy(rl);
 
     printf("Passed HTTP/1 request version rules.\n");
 }
@@ -514,6 +537,27 @@ void test_expect_100_continue_flow() {
     cwist_http_request_destroy(ctx.req);
 
     close(sv[0]);
+    close(sv[1]);
+
+    /* RFC 9110 sections 10.1.1 and 15.2: HTTP/1.0 never gets 100 Continue (#1349). */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    const char *http10 = "POST /upload HTTP/1.0\r\n"
+                         "Expect: 100-continue\r\n"
+                         "Content-Length: 5\r\n"
+                         "\r\n"
+                         "hello";
+    assert(write(sv[1], http10, strlen(http10)) == (ssize_t)strlen(http10));
+    char buf10[4096] = {0};
+    size_t len10 = 0;
+    cwist_http_parse_error_t err10 = CWIST_HTTP_PARSE_OK;
+    cwist_http_request *req10 = cwist_http_receive_request(sv[0], buf10, sizeof(buf10), &len10, &err10);
+    assert(req10 != NULL && err10 == CWIST_HTTP_PARSE_OK);
+    assert(!req10->expect_100_seen);
+    assert(req10->body && strcmp(req10->body->data, "hello") == 0);
+    cwist_http_request_destroy(req10);
+    close(sv[0]);
+    n = read(sv[1], rbuf, sizeof(rbuf) - 1);
+    assert(n == 0); /* nothing was written back */
     close(sv[1]);
     printf("Passed Expect: 100-continue flow.\n");
 }
@@ -587,6 +631,11 @@ static void assert_no_content_serialization(int status, int mode) {
         unlink(path);
     }
     res->status_code = status;
+    /* 101 is a valid final HTTP/1 status only for a protocol upgrade (#1348). */
+    if (status == 101) {
+        cwist_error_t uerr = cwist_http_header_add(&res->headers, "Upgrade", "websocket");
+        assert(cwist_error_is_ok(&uerr));
+    }
 
     char *out = NULL;
     size_t out_len = 0;
@@ -810,7 +859,8 @@ static void test_http10_streaming_and_date(void) {
     char *wire = NULL;
     size_t wire_len = 0;
     assert(cwist_http_response_serialize(res, &wire, &wire_len) == 0);
-    assert(strstr(wire, "HTTP/1.0 200 OK\r\n") != NULL);
+    /* HTTP/1.0 framing, HTTP/1.1 status-line (RFC 9112 section 2.5, #1354). */
+    assert(strncmp(wire, "HTTP/1.1 200 OK\r\n", 17) == 0);
     assert(strstr(wire, "Transfer-Encoding") == NULL);
     assert(strstr(wire, "Connection: close\r\n") != NULL);
     assert(strstr(wire, "\r\n\r\nabc") != NULL);

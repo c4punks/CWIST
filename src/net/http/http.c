@@ -2746,7 +2746,29 @@ int headers_have_content_length(cwist_http_header_node *headers) {
  * @param buf_size Total capacity of @p buf in bytes.
  * @return Number of bytes written, or 0 when the complete block does not fit.
  */
+/**
+ * @brief Whether a status code may end an HTTP/1 exchange.
+ *
+ * RFC 9112 section 4 requires a three-digit status-code and RFC 9110 section
+ * 15 keeps 1xx informational. 101 is accepted only for a protocol upgrade.
+ */
+static bool http1_final_status_valid(const cwist_http_response *res) {
+    if (res->status_code >= 200 && res->status_code <= 999) return true;
+    return res->status_code == CWIST_HTTP_SWITCHING_PROTOCOLS &&
+           cwist_http_header_get(res->headers, "Upgrade") != NULL;
+}
+
 static size_t serialize_headers(cwist_http_response *res, char *buf, size_t buf_size) {
+    /* The same final-status policy as HTTP/2 and HTTP/3. */
+    bool status_coerced = false;
+    if (!http1_final_status_valid(res)) {
+        CWIST_LOG_WARN("[HTTP/1] invalid final status %d; coercing to 500", res->status_code);
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        status_coerced = true;
+    }
+    /* HTTP/1.0 peers keep HTTP/1.0 framing (no chunked coding), but the
+     * status-line names the highest version CWIST implements (RFC 9112
+     * section 2.5). */
     const bool http10 = res->version && res->version->data && res->version->size == 8 &&
                         memcmp(res->version->data, "HTTP/1.0", 8) == 0;
     const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
@@ -2828,7 +2850,8 @@ general_headers:
         (res->status_text && res->status_text->data) ? res->status_text->data : NULL;
     /* Default status_text is the borrowed "OK"; when a handler only changed
      * the numeric code, emit the standard reason phrase for that code. */
-    if (!status_txt || (res->status_code != CWIST_HTTP_OK && strcmp(status_txt, "OK") == 0)) {
+    if (!status_txt || status_coerced ||
+        (res->status_code != CWIST_HTTP_OK && strcmp(status_txt, "OK") == 0)) {
         const char *reason = cwist_http_status_reason(res->status_code);
         if (reason) status_txt = reason;
     }
@@ -2836,8 +2859,9 @@ general_headers:
     /* Hand-rolled status line (version SP code SP reason CRLF): snprintf
      * here showed up hot because every non-fast-path response pays it. */
     {
-        const char *version =
-            (res->version && res->version->data) ? res->version->data : "HTTP/1.1";
+        const char *version = (res->version && res->version->data && !http10)
+                                  ? res->version->data
+                                  : "HTTP/1.1";
         const size_t vlen = strlen(version);
         const size_t rlen = strlen(status_txt);
         unsigned int code = (unsigned int)res->status_code;
@@ -4874,6 +4898,19 @@ static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
 }
 
 /**
+ * @brief Find the end of the request header block, skipping empty lines that
+ *        precede the request-line (RFC 9112 section 2.2).
+ * @return Pointer to the terminating CRLFCRLF, or NULL when it has not
+ *         arrived yet.
+ */
+static const char *http_find_header_end(const char *buf, size_t len) {
+    size_t start = 0;
+    while (start + 1 < len && buf[start] == '\r' && buf[start + 1] == '\n') start += 2;
+    if (start >= len) return NULL;
+    return cwist_simd_find_crlfcrlf(buf + start, len - start);
+}
+
+/**
  * @brief Internal helper to parse request when header_end is already known.
  * On NULL return, *err_out (when given) says whether the client deserves a
  * 4xx/5xx response or a quiet close (CWIST_HTTP_PARSE_EOF).
@@ -4887,6 +4924,10 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
     const char *absolute_authority = NULL;
     size_t absolute_authority_len = 0;
     const char *line_start = raw_request;
+    /* RFC 9112 section 2.2: ignore empty lines received before the
+     * request-line (clients may send a stray CRLF after a request body). */
+    while (line_start + 1 < header_end && line_start[0] == '\r' && line_start[1] == '\n')
+        line_start += 2;
     const char *line_end = cwist_simd_find_crlf(line_start, (size_t)(header_end - line_start + 2));
     if (!line_end || line_end > header_end) {
         if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
@@ -5009,17 +5050,29 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
 
         size_t ver_len = (size_t)(line_end - (sp2 + 1));
         const char *ver_start = sp2 + 1;
-        if (ver_len == 8 && memcmp(ver_start, "HTTP/1.1", 8) == 0) {
-            req->keep_alive = true;
-        } else if (ver_len == 8 && memcmp(ver_start, "HTTP/1.0", 8) == 0) {
-            req->keep_alive = false;
-        } else {
+        /* HTTP-version = "HTTP/" DIGIT "." DIGIT (RFC 9112 section 2.3). */
+        bool version_syntax = ver_len == 8 && memcmp(ver_start, "HTTP/", 5) == 0 &&
+                              ver_start[5] >= '0' && ver_start[5] <= '9' && ver_start[6] == '.' &&
+                              ver_start[7] >= '0' && ver_start[7] <= '9';
+        if (!version_syntax) {
             cwist_http_request_destroy(req);
             if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
             return NULL;
         }
-        cwist_http_sstring_assign_arena(req->version, (cwist_arena_t *)req->arena, ver_start,
-                                        ver_len);
+        if (ver_start[5] != '1') {
+            cwist_http_request_destroy(req);
+            if (err_out) *err_out = CWIST_HTTP_PARSE_VERSION_UNSUPPORTED;
+            return NULL;
+        }
+        if (ver_start[7] == '0') {
+            req->keep_alive = false;
+            cwist_sstring_borrow(req->version, "HTTP/1.0", 8);
+        } else {
+            /* RFC 9110 section 2.5: a higher minor version is processed as
+             * the highest one implemented, HTTP/1.1. */
+            req->keep_alive = true;
+            cwist_sstring_borrow(req->version, "HTTP/1.1", 8);
+        }
     }
 
     // 2. Headers (SIMD colon and CRLF scanning + SWAR)
@@ -5193,7 +5246,9 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         return NULL;
     }
     req->te_chunked_seen = te_seen;
-    req->expect_100_seen = expect_100;
+    /* RFC 9110 section 10.1.1: a 100-continue expectation in an HTTP/1.0
+     * request is ignored, and section 15.2 forbids 1xx to HTTP/1.0 clients. */
+    req->expect_100_seen = expect_100 && is_http11;
     if (absolute_authority) {
         for (cwist_http_header_node *n = req->headers; n; n = n->next) {
             if (n->key && n->key->data && strcasecmp(n->key->data, "Host") == 0) {
@@ -5230,7 +5285,7 @@ malformed_request:
 cwist_http_request *cwist_http_parse_request(const char *raw_request) {
     if (!raw_request) return NULL;
     size_t raw_len = strlen(raw_request);
-    const char *header_end = cwist_simd_find_crlfcrlf(raw_request, raw_len);
+    const char *header_end = http_find_header_end(raw_request, raw_len);
     if (!header_end) return NULL;
     return cwist_http_parse_request_with_header_end(raw_request, raw_len, header_end, NULL);
 }
@@ -5241,7 +5296,7 @@ cwist_http_request *cwist_http_parse_request(const char *raw_request) {
  */
 cwist_http_request *cwist_http_parse_request_len(const char *buf, size_t len) {
     if (!buf || len == 0) return NULL;
-    const char *header_end = cwist_simd_find_crlfcrlf(buf, len);
+    const char *header_end = http_find_header_end(buf, len);
     if (!header_end) return NULL;
     return cwist_http_parse_request_with_header_end(buf, len, header_end, NULL);
 }
@@ -5631,7 +5686,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
     // CWIST_HTTP_HEADERS_TIMEOUT_MS (same budget the TLS path enforces).
     struct timespec header_start;
     clock_gettime(CLOCK_MONOTONIC, &header_start);
-    while (!(header_end = (char *)cwist_simd_find_crlfcrlf(read_buf, total_received))) {
+    while (!(header_end = (char *)http_find_header_end(read_buf, total_received))) {
         if (http_has_bare_lf(read_buf, total_received)) {
             if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
             return NULL;
@@ -5977,7 +6032,7 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
     if (err_out) *err_out = CWIST_HTTP_PARSE_OK;
     if (!conn->rbuf || conn->len == 0) return CWIST_RECV_NEED_MORE;
 
-    char *header_end = (char *)cwist_simd_find_crlfcrlf(conn->rbuf, conn->len);
+    char *header_end = (char *)http_find_header_end(conn->rbuf, conn->len);
     if (!header_end) {
         if (http_has_bare_lf(conn->rbuf, conn->len)) {
             if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
