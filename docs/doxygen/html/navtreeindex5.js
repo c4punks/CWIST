@@ -1,5 +1,6 @@
 var NAVTREEINDEX5 =
 {
+"d3/d4c/grpc__channel_8h.html#ad411aa864dbd592179816a7c1cebf330":[98,0,1,0,2,2,1,4],
 "d3/d4c/grpc__channel_8h.html#ad8f474644f57c7c94b333b9fc4835ebf":[98,0,1,0,2,2,1,23],
 "d3/d4c/grpc__channel_8h.html#ae0c888d382b151b36cf44a04b1d9ee9e":[98,0,1,0,2,2,1,16],
 "d3/d4c/grpc__channel_8h.html#ae2d38a9573b22a1818b9b15eecbab84e":[98,0,1,0,2,2,1,22],
@@ -248,6 +249,5 @@ var NAVTREEINDEX5 =
 "d3/dd1/structcwist__css__config.html#a8bffbf55e6a32c542a93446c294cc963":[97,0,18,0],
 "d3/dd1/structcwist__css__config.html#ae0116284ab70b3ede5b155e641ebc784":[97,0,18,1],
 "d3/dd4/structcwist__multipart__result.html":[97,0,66],
-"d3/dd4/structcwist__multipart__result.html#abff8beab920f2ee9dc2578e75bd449c6":[97,0,66,0],
-"d3/dd5/md_docs_2durable-queue-gate.html":[28]
+"d3/dd4/structcwist__multipart__result.html#abff8beab920f2ee9dc2578e75bd449c6":[97,0,66,0]
 };

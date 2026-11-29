@@ -60,7 +60,8 @@ var net_2http_2http_8h =
       [ "CWIST_HTTP_PARSE_HEADER_OVERFLOW", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5a852213745ebfe51fbe8ef683b8364e74", null ],
       [ "CWIST_HTTP_PARSE_BODY_TOO_LARGE", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5a4eaf47b7218c3f94a4e29f517bfb6bc8", null ],
       [ "CWIST_HTTP_PARSE_TE_UNSUPPORTED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5ab87778fc6b4d39c0fcce8fa755f687b7", null ],
-      [ "CWIST_HTTP_PARSE_EXPECT_FAILED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5ad5e0723d95196e6664c020a50acf9752", null ]
+      [ "CWIST_HTTP_PARSE_EXPECT_FAILED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5ad5e0723d95196e6664c020a50acf9752", null ],
+      [ "CWIST_HTTP_PARSE_VERSION_UNSUPPORTED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5a048becffca7417a63671c47d1b0ce7c7", null ]
     ] ],
     [ "cwist_http_status_t", "d9/dab/net_2http_2http_8h.html#a99b5ad0e71431205a397a336983f4f4d", [
       [ "CWIST_HTTP_CONTINUE", "d9/dab/net_2http_2http_8h.html#a99b5ad0e71431205a397a336983f4f4da6fc0de5b951397f798f55ed82ba1a969", null ],
