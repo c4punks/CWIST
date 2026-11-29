@@ -188,10 +188,11 @@ static bool cwist_mem_has_capacity(cwist_fix_server_mem *mem, size_t incoming, s
 /**
  * @brief Reserve one metadata slot in the static-file registry, growing the array when needed.
  * @param mem Static-file memory manager.
+ * @param fs_path Filesystem path used to keep the registry sorted.
  * @return Pointer to the claimed entry slot, or NULL on allocation failure.
  */
-static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem) {
-    if (!mem) return NULL;
+static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem, const char *fs_path) {
+    if (!mem || !fs_path) return NULL;
     if (mem->file_count >= mem->files_capacity) {
         size_t new_cap = mem->files_capacity == 0 ? 16 : mem->files_capacity * 2;
         cwist_file_t *new_files = cwist_realloc(mem->files, new_cap * sizeof(cwist_file_t));
@@ -201,10 +202,25 @@ static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem) {
         mem->files = new_files;
         mem->files_capacity = new_cap;
     }
-    cwist_file_t *entry = &mem->files[mem->file_count];
+    size_t pos = mem->file_count;
+    while (pos > 0 && strcmp(mem->files[pos - 1].fs_path, fs_path) > 0) pos--;
+    if (pos < mem->file_count) {
+        memmove(&mem->files[pos + 1], &mem->files[pos],
+                (mem->file_count - pos) * sizeof(*mem->files));
+    }
+    cwist_file_t *entry = &mem->files[pos];
     memset(entry, 0, sizeof(*entry));
     mem->file_count++;
     return entry;
+}
+
+static void cwist_mem_cancel_claim(cwist_fix_server_mem *mem, cwist_file_t *entry) {
+    size_t pos = (size_t)(entry - mem->files);
+    if (pos + 1 < mem->file_count) {
+        memmove(&mem->files[pos], &mem->files[pos + 1],
+                (mem->file_count - pos - 1) * sizeof(*mem->files));
+    }
+    mem->file_count--;
 }
 
 /**
@@ -333,7 +349,7 @@ static bool cwist_mem_register_file(cwist_fix_server_mem *mem, const char *fs_pa
         if (opened) fclose(opened);
         return false;
     }
-    cwist_file_t *entry = cwist_mem_claim_entry(mem);
+    cwist_file_t *entry = cwist_mem_claim_entry(mem, fs_path);
     if (!entry) {
         fprintf(stderr, "[StaticMem] Failed to allocate metadata entry for %s\n", fs_path);
         if (opened) fclose(opened);
@@ -342,11 +358,11 @@ static bool cwist_mem_register_file(cwist_fix_server_mem *mem, const char *fs_pa
     void *data = NULL;
     ttak_mem_node_t *node = NULL;
     if (!cwist_mem_create_payload(mem, fs_path, st->st_size, opened, &data, &node)) {
-        mem->file_count--;
+        cwist_mem_cancel_claim(mem, entry);
         return false;
     }
     if (!cwist_mem_attach_entry(mem, entry, fs_path, st, data, node)) {
-        mem->file_count--;
+        cwist_mem_cancel_claim(mem, entry);
         return false;
     }
     return true;
@@ -1000,10 +1016,15 @@ static void *cwist_mem_watcher(void *arg) {
 
 static cwist_file_t *cwist_mem_get_file(cwist_fix_server_mem *mem, const char *fs_path) {
     if (!mem || !fs_path) return NULL;
-    for (size_t i = 0; i < mem->file_count; i++) {
-        if (strcmp(mem->files[i].fs_path, fs_path) == 0) {
-            return &mem->files[i];
-        }
+    size_t lo = 0, hi = mem->file_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        int cmp = strcmp(mem->files[mid].fs_path, fs_path);
+        if (cmp == 0) return &mem->files[mid];
+        if (cmp < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
     return NULL;
 }
@@ -1133,22 +1154,6 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         return;
     }
 
-    char canonical[PATH_MAX];
-    if (!realpath(fs_path, canonical)) {
-        res->status_code = CWIST_HTTP_NOT_FOUND;
-        cwist_sstring_assign(res->body, "Not Found");
-        return;
-    }
-
-    /* Ensure the resolved path stays inside the configured static root */
-    size_t root_len = strlen(info->mapping->fs_root);
-    if (strncmp(canonical, info->mapping->fs_root, root_len) != 0 ||
-        (canonical[root_len] != '/' && canonical[root_len] != '\0')) {
-        res->status_code = CWIST_HTTP_FORBIDDEN;
-        cwist_sstring_assign(res->body, "Directory traversal blocked");
-        return;
-    }
-
     cwist_app *app = req->app;
     if (!app || !app->mem_manager) {
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
@@ -1157,20 +1162,41 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
     }
 
     cwist_fix_server_mem *mem = app->mem_manager;
+    char canonical[PATH_MAX];
     pthread_mutex_lock(&mem->lock);
-    cwist_file_t *file = cwist_mem_get_file(mem, canonical);
-    if (!file) {
-        /* The startup scan only saw files that existed then; load a file
-         * added to the static root later through its validated descriptor. */
-        struct stat st;
-        int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
-        FILE *opened = NULL;
-        if (fd >= 0) {
-            if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) opened = fdopen(fd, "rb");
-            if (!opened) close(fd);
+    cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
+    if (file) {
+        snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
+    } else {
+        pthread_mutex_unlock(&mem->lock);
+        if (!realpath(fs_path, canonical)) {
+            res->status_code = CWIST_HTTP_NOT_FOUND;
+            cwist_sstring_assign(res->body, "Not Found");
+            return;
         }
-        if (opened && cwist_mem_register_file(mem, canonical, &st, opened)) {
-            file = cwist_mem_get_file(mem, canonical);
+
+        size_t root_len = strlen(info->mapping->fs_root);
+        if (strncmp(canonical, info->mapping->fs_root, root_len) != 0 ||
+            (canonical[root_len] != '/' && canonical[root_len] != '\0')) {
+            res->status_code = CWIST_HTTP_FORBIDDEN;
+            cwist_sstring_assign(res->body, "Directory traversal blocked");
+            return;
+        }
+
+        pthread_mutex_lock(&mem->lock);
+        file = cwist_mem_get_file(mem, canonical);
+        if (!file) {
+            /* Load files added after startup through a confined descriptor. */
+            struct stat st;
+            int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
+            FILE *opened = NULL;
+            if (fd >= 0) {
+                if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) opened = fdopen(fd, "rb");
+                if (!opened) close(fd);
+            }
+            if (opened && cwist_mem_register_file(mem, canonical, &st, opened)) {
+                file = cwist_mem_get_file(mem, canonical);
+            }
         }
     }
 
