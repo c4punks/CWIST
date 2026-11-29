@@ -148,6 +148,19 @@ int main(void) {
     fprintf(f, "plus");
     fclose(f);
 
+    enum { MANY_FILES = 24 };
+    char many_paths[MANY_FILES][256];
+    for (int i = 0; i < MANY_FILES; i++) {
+        snprintf(many_paths[i], sizeof(many_paths[i]), "%s/file-%02d.txt", tmpdir, i);
+        f = fopen(many_paths[i], "w");
+        if (!f) {
+            perror("fopen");
+            return 1;
+        }
+        fprintf(f, "payload-%02d", i);
+        fclose(f);
+    }
+
     /* Create a symlink escape target */
     char secret_path[256];
     snprintf(secret_path, sizeof(secret_path), "%s/secret.txt", tmpdir);
@@ -209,6 +222,29 @@ int main(void) {
     } else {
         fprintf(stderr, "FAIL: Could not connect for normal request\n");
         failures++;
+    }
+
+    const int lookup_cases[] = {0, MANY_FILES / 2, MANY_FILES - 1};
+    for (size_t i = 0; i < sizeof(lookup_cases) / sizeof(lookup_cases[0]); i++) {
+        int index = lookup_cases[i];
+        fd = connect_to_server();
+        if (fd < 0) {
+            fprintf(stderr, "FAIL: Could not connect for indexed lookup test\n");
+            failures++;
+            continue;
+        }
+        char request[256];
+        snprintf(request, sizeof(request), "GET /static/file-%02d.txt HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                 index);
+        send_request(fd, request);
+        read_response(fd, buf, sizeof(buf));
+        char expected[32];
+        snprintf(expected, sizeof(expected), "payload-%02d", index);
+        if (!response_has_code(buf, "200") || !strstr(buf, expected)) {
+            fprintf(stderr, "FAIL: Indexed lookup for file-%02d.txt returned:\n%s\n", index, buf);
+            failures++;
+        }
+        close(fd);
     }
 
     /* Test 2: Path traversal via .. */
@@ -421,6 +457,7 @@ int main(void) {
     unlink(index_path);
     unlink(plus_path);
     unlink(secret_path);
+    for (int i = 0; i < MANY_FILES; i++) unlink(many_paths[i]);
     rmdir(tmpdir);
 
     if (failures == 0) {
