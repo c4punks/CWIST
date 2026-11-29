@@ -1,4 +1,5 @@
 #include <cwist/net/http/http.h>
+#include "../src/net/http/http_header_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,6 +94,42 @@ static void check_content_type(const char *content_type, const char *prefix) {
     cwist_http_response_destroy(res);
 }
 
+static void check_borrowed_headers(void) {
+    static const char cache[] = "public, max-age=60";
+    cwist_http_response *res = cwist_http_response_create();
+    REQUIRE(res != NULL);
+    require_ok(cwist_http_response_header_add_borrowed(res, "Cache-Control", cache));
+    REQUIRE(res->headers && res->headers->value->data == cache);
+    REQUIRE(strcmp(cwist_http_header_get(res->headers, "Cache-Control"), cache) == 0);
+
+    cwist_error_t err = cwist_http_response_header_add_borrowed(res, "X-Bad", "a\r\nX-Evil: 1");
+    REQUIRE(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    err = cwist_http_response_header_add_borrowed(res, "X-Bad\n", "v");
+    REQUIRE(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    err = cwist_http_response_header_add_borrowed(res, "X-Null", NULL);
+    REQUIRE(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    err = cwist_http_response_header_add_borrowed(NULL, "X-Null", "v");
+    REQUIRE(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    REQUIRE(res->headers->next == NULL);
+
+    /* Overwriting a borrowed value detaches it; the borrowed source is untouched. */
+    require_ok(cwist_sstring_assign(res->headers->value, "no-store"));
+    REQUIRE(strcmp(cache, "public, max-age=60") == 0);
+
+    require_ok(cwist_http_response_header_add_borrowed(res, "Accept-Ranges", "bytes"));
+    require_ok(cwist_sstring_assign(res->body, "ok"));
+    cwist_sstring *wire = cwist_http_stringify_response(res);
+    REQUIRE(wire != NULL);
+    REQUIRE(strstr(wire->data, "\r\nAccept-Ranges: bytes\r\n") != NULL);
+    REQUIRE(strstr(wire->data, "\r\nCache-Control: no-store\r\n") != NULL);
+    cwist_sstring_destroy(wire);
+    cwist_http_response_destroy(res);
+}
+
 int main(void) {
     REQUIRE(cwist_http_stringify_response(NULL) == NULL);
     cwist_http_response *overflow = cwist_http_response_create();
@@ -113,6 +150,7 @@ int main(void) {
                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2");
     check_content_type("application/json",
                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2");
-    puts("test_http_stringify: 8 wire cases and NULL input passed");
+    check_borrowed_headers();
+    puts("test_http_stringify: 8 wire cases, borrowed headers, and NULL input passed");
     return 0;
 }
