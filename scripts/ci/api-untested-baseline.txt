@@ -23,7 +23,6 @@ cwist_app_use_https3
 cwist_app_use_nuke_db
 cwist_app_use_pqc_layer
 cwist_app_use_redis
-cwist_app_ws
 cwist_app_ws_async
 cwist_app_ws_opt
 cwist_async_server_loop

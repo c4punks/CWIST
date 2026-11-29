@@ -32,6 +32,7 @@
 
 /* Network headers (internal) */
 #include "../../net/http/async_internal.h"
+#include "../../net/http/http_header_internal.h"
 #include "../../net/http/http_live.h"
 #include "../../net/http/path_decode.h"
 #include "../../net/http/simd_parser.h"
@@ -1190,6 +1191,28 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         const char *etag = file->etag;
         const char *last_mod_buf = file->last_mod_hdr;
 
+        /* Preconditions in RFC 9110 section 13.2.2 order: If-Match, then
+         * If-Unmodified-Since (ignored when If-Match is present or the date
+         * is invalid); a false condition means 412 and no transfer. */
+        bool precondition_failed = false;
+        const char *if_match = cwist_http_header_get(req->headers, "If-Match");
+        if (if_match) {
+            precondition_failed = !cwist_assets_etag_matches_strong(if_match, etag);
+        } else {
+            const char *if_unmodified_since =
+                cwist_http_header_get(req->headers, "If-Unmodified-Since");
+            if (if_unmodified_since) {
+                time_t ius = cwist_http_parse_date(if_unmodified_since);
+                if (ius != (time_t)-1 && file->last_mod > ius) precondition_failed = true;
+            }
+        }
+        if (precondition_failed) {
+            res->status_code = CWIST_HTTP_PRECONDITION_FAILED;
+            cwist_sstring_assign(res->body, "");
+            pthread_mutex_unlock(&mem->lock);
+            return;
+        }
+
         // Check conditional requests
         bool not_modified = false;
         const char *if_none_match = cwist_http_header_get(req->headers, "If-None-Match");
@@ -1208,11 +1231,13 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
 
         if (not_modified) {
             res->status_code = CWIST_HTTP_NOT_MODIFIED; // 304
+            /* ETag and Last-Modified are rewritten when the file is reloaded,
+             * so they are copied; Cache-Control lives as long as the app. */
             cwist_http_header_add(&res->headers, "ETag", etag);
             cwist_http_header_add(&res->headers, "Last-Modified", last_mod_buf);
             const char *cc = info->mapping->cache_control ? info->mapping->cache_control
                                                           : "public, max-age=3600";
-            cwist_http_header_add(&res->headers, "Cache-Control", cc);
+            cwist_http_response_header_add_borrowed(res, "Cache-Control", cc);
             cwist_sstring_assign(res->body, "");
         } else {
             /* HEAD falls through here: app_serve_parsed_request suppresses the
@@ -1302,12 +1327,14 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                                                               : "public, max-age=3600";
                 char len_buf[32];
                 snprintf(len_buf, sizeof(len_buf), "%zu", send_len);
+                /* Borrow strings that outlive the response (the MIME table,
+                 * the mapping's Cache-Control, literals); copy the rest. */
                 cwist_http_header_add(&res->headers, "Content-Length", len_buf);
-                cwist_http_header_add(&res->headers, "Content-Type", mime);
+                cwist_http_response_header_add_borrowed(res, "Content-Type", mime);
                 cwist_http_header_add(&res->headers, "ETag", etag);
                 cwist_http_header_add(&res->headers, "Last-Modified", last_mod_buf);
-                cwist_http_header_add(&res->headers, "Cache-Control", cc);
-                cwist_http_header_add(&res->headers, "Accept-Ranges", "bytes");
+                cwist_http_response_header_add_borrowed(res, "Cache-Control", cc);
+                cwist_http_response_header_add_borrowed(res, "Accept-Ranges", "bytes");
                 if (res->status_code != CWIST_HTTP_PARTIAL_CONTENT) {
                     res->status_code = CWIST_HTTP_OK;
                 }
@@ -2866,6 +2893,30 @@ static void execute_route(cwist_app *app, cwist_http_request *req, cwist_http_re
     }
 }
 
+/**
+ * @brief Whether a GET for this request's path would be served from static
+ *        storage (in-memory assets or a static directory mapping).
+ *
+ * Used to answer other methods on such paths with 405 and an Allow header
+ * instead of 404 (RFC 9110 section 15.5.6).
+ */
+static bool app_path_served_as_file(cwist_app *app, cwist_http_request *req) {
+    if (req->method == CWIST_HTTP_GET || req->method == CWIST_HTTP_HEAD) return false;
+    cwist_http_method_t method = req->method;
+    req->method = CWIST_HTTP_GET;
+    cwist_asset_match asset_match = {0};
+    bool served = cwist_assets_match(app, req, &asset_match);
+    if (!served) {
+        cwist_static_request_info static_info = {0};
+        served = cwist_prepare_static(app, req, &static_info);
+    }
+    req->method = method;
+    return served;
+}
+
+/** @brief Methods every CWIST server dispatches, advertised for OPTIONS *. */
+static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS";
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
     if (!req || !app || !app->router) return;
@@ -2963,6 +3014,15 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         return;
     }
 
+    /* RFC 9110 section 9.3.7: OPTIONS with the asterisk-form target asks
+     * about the server as a whole (a route registered for "*" wins above). */
+    if (req->method == CWIST_HTTP_OPTIONS && strcmp(path, "*") == 0) {
+        res->status_code = CWIST_HTTP_NO_CONTENT;
+        cwist_http_header_add(&res->headers, "Allow", app_server_allow);
+        cwist_sstring_assign(res->body, "");
+        return;
+    }
+
     /* In-memory assets need no filesystem, so unlike static directories they
      * are served on WASM hosts too. */
     cwist_asset_match asset_match = {0};
@@ -2993,6 +3053,8 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         allowed[method] =
             cwist_route_table_path_allows(app->router, path, (cwist_http_method_t)method);
     }
+    if (!allowed[CWIST_HTTP_GET] && app_path_served_as_file(app, req))
+        allowed[CWIST_HTTP_GET] = true;
     if (allowed[CWIST_HTTP_GET]) allowed[CWIST_HTTP_HEAD] = true;
     char allow[128] = {0};
     size_t allow_len = 0;

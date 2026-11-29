@@ -9,6 +9,7 @@
  */
 
 #include "assets_internal.h"
+#include "../../net/http/http_header_internal.h"
 #include <cwist/sys/app/assets.h>
 #include <cwist/core/crypto/sha256.h>
 #include <cwist/core/mem/alloc.h>
@@ -475,9 +476,31 @@ bool cwist_assets_etag_matches(const char *if_none_match, const char *etag) {
     return false;
 }
 
-/** Add a header to a response, returning whether it was added (error disposed). */
+/** Whether an If-Match list names `etag` by strong comparison or is "*". */
+bool cwist_assets_etag_matches_strong(const char *if_match, const char *etag) {
+    size_t elen = strlen(etag);
+    const char *p = if_match;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',') p++;
+        if (!*p) break;
+        const char *start = p;
+        while (*p && *p != ',') p++;
+        const char *end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        if (end - start == 1 && *start == '*') return true;
+        /* Strong comparison: a weak tag (W/"...") never matches. */
+        if ((size_t)(end - start) == elen && memcmp(start, etag, elen) == 0) return true;
+    }
+    return false;
+}
+
+/**
+ * Add a header to a response, returning whether it was added (error disposed).
+ * Asset metadata is immutable and lives until the app is destroyed, so the
+ * strings are borrowed rather than copied.
+ */
 static bool add_header(cwist_http_response *res, const char *name, const char *value) {
-    cwist_error_t err = cwist_http_header_add(&res->headers, name, value);
+    cwist_error_t err = cwist_http_response_header_add_borrowed(res, name, value);
     bool ok = cwist_error_is_ok(&err);
     cwist_error_dispose(&err);
     return ok;
@@ -503,6 +526,15 @@ void cwist_assets_respond(cwist_http_request *req, cwist_http_response *res,
     }
     const struct cwist_asset *asset = match->asset;
     const char *cache = match->immutable ? CWIST_ASSET_IMMUTABLE_CACHE : "no-cache";
+    /* RFC 9110 section 13.2.2: If-Match first. Assets carry no
+     * Last-Modified, so If-Unmodified-Since does not apply to them. */
+    const char *im = cwist_http_header_get(req->headers, "If-Match");
+    if (im && !cwist_assets_etag_matches_strong(im, asset->etag)) {
+        res->status_code = CWIST_HTTP_PRECONDITION_FAILED;
+        cwist_error_t err = cwist_sstring_assign(res->body, "");
+        cwist_error_dispose(&err);
+        return;
+    }
     const char *inm = cwist_http_header_get(req->headers, "If-None-Match");
     bool not_modified = inm && cwist_assets_etag_matches(inm, asset->etag);
 
