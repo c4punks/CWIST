@@ -32,7 +32,7 @@ var NAVTREE =
       [ "What CWIST includes", "index.html#autotoc_md6", null ],
       [ "Performance: throughput, latency, and tails", "index.html#autotoc_md7", [
         [ "Low-concurrency latency floor", "index.html#autotoc_md8", null ],
-        [ "External the-benchmarker / zrk results for v4.3.1", "index.html#autotoc_md9", null ],
+        [ "External the-benchmarker / zrk results for v4.3.10", "index.html#autotoc_md9", null ],
         [ "Two server modes", "index.html#autotoc_md10", null ],
         [ "Holding a million connections", "index.html#autotoc_md11", null ]
       ] ],
