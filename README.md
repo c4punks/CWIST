@@ -163,31 +163,33 @@ Classic combines higher throughput with lower mean, median and p90 latency at
 this concurrency. Axum keeps the tighter p99 and extreme tail. These are
 separate c100 measurements; do not compare them directly with the c400 table.
 
-### External `the-benchmarker` / `zrk` results for v4.3.1
+### External `the-benchmarker` / `zrk` results for v4.3.10
 
-The [public results dataset](https://github.com/the-benchmarker/web-frameworks/blob/d75f51932e92a8e3dc17df0c5653093314bd51c9/data.json)
-in [the-benchmarker/web-frameworks#10356](https://github.com/the-benchmarker/web-frameworks/pull/10356)
-was generated on 2026-11-17 on an AMD Ryzen 7 5700U (16 CPUs). It records the
-v4.3.1 download tag, although its version field says `4.3`. The workload is
+The [public results dataset](https://github.com/the-benchmarker/web-frameworks/blob/050d9805409a60acf12bf09bc995933851da7af1/data.json)
+in [the-benchmarker/web-frameworks#10472](https://github.com/the-benchmarker/web-frameworks/pull/10472)
+was generated on 2026-11-27 on an AMD Ryzen 7 5700U (16 CPUs). It records the
+v4.3.10 download tag, although its version field says `4.3`. The workload is
 `GET /` with `zrk --closed`, keep-alive and approximately 15 seconds per level.
 [Discussion #762](https://github.com/c4punks/CWIST/discussions/762) documents
-the calculations and the complete default/GC result set.
+the calculation method; the values and ranks below are recomputed from this dataset.
 
 | Concurrency | CWIST req/s (rank) | CWIST GC req/s (rank) | CWIST mean ms (rank) | CWIST p99 ms (rank) | CWIST P99.999 ms (rank) |
 |---:|---:|---:|---:|---:|---:|
-| 64 | 193,781.31 (41/402) | 185,025.09 (51/402) | 0.3493 (55/402) | 0.4720 (15/402) | 1.5183 (32/402) |
-| 256 | 176,707.29 (41/400) | 166,733.78 (55/400) | 1.5252 (57/400) | 1.8807 (19/400) | 3.9803 (15/400) |
-| 512 | 170,503.71 (45/399) | 162,997.75 (53/399) | 3.1541 (58/399) | 3.4083 (20/399) | **6.2217 (5/399)** |
+| 64 | 221,670.61 (35/442) | 220,322.42 (38/442) | 0.3012 (43/442) | 0.4303 (15/442) | 1.2830 (32/442) |
+| 256 | 199,340.98 (40/440) | 197,551.32 (43/440) | 1.3335 (52/440) | 1.5183 (18/440) | 3.4157 (22/440) |
+| 512 | 192,516.47 (42/440) | 191,538.97 (43/440) | 2.7562 (50/440) | 3.1010 (22/440) | 9.3720 (41/440) |
 
-At 512 concurrent connections, v4.3.1's **6.2217 ms P99.999 ranks fifth of
-399 implementations**, and its p99 ranks twentieth. Both CWIST variants report
-zero HTTP errors, timeouts and socket connection/read/write errors at all three
-levels. Throughput ranks high-to-low and latency low-to-high among results with
-that metric; there is no official single overall ranking. Server CPU saturation
-is approximately 69–71%, below the project's 75% saturation guideline, so this
-is not presented as a fully saturated run. This external v4.3.1 snapshot is not
-a per-branch measurement, and its absolute values are not directly comparable
-with the different hardware and `wrk` profiles above.
+At 256 concurrent connections, the GC variant's **2.9283 ms P99.999 ranks
+eighth of 440 implementations**, and the default variant's 1.5183 ms p99 ranks
+eighteenth. At 512, the default variant's p99 ranks twenty-second. Both CWIST
+variants report zero HTTP errors, timeouts and socket connection/read/write
+errors at all three levels. Throughput ranks high-to-low and latency low-to-high
+among results with that metric; there is no official single overall ranking.
+Server CPU saturation is approximately 67–68%, below the project's 75%
+saturation guideline, so this is not presented as a fully saturated run. This
+external v4.3.10 snapshot is not a per-branch measurement, and its absolute
+values are not directly comparable with the different hardware and `wrk`
+profiles above.
 
 ### Two server modes
 
