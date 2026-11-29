@@ -130,6 +130,31 @@ static void check_borrowed_headers(void) {
     cwist_http_response_destroy(res);
 }
 
+static void check_final_status_coercion(void) {
+    /* RFC 9112 section 4 and RFC 9110 section 15 (#1348). */
+    const int bad[] = {0, 99, 100, 101, 199, 1000, -5};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        cwist_http_response *res = cwist_http_response_create();
+        REQUIRE(res != NULL);
+        res->status_code = bad[i];
+        require_ok(cwist_sstring_assign(res->body, "x"));
+        cwist_sstring *wire = cwist_http_stringify_response(res);
+        REQUIRE(wire != NULL);
+        REQUIRE(strncmp(wire->data, "HTTP/1.1 500 Internal Server Error\r\n", 36) == 0);
+        cwist_sstring_destroy(wire);
+        cwist_http_response_destroy(res);
+    }
+    cwist_http_response *up = cwist_http_response_create();
+    REQUIRE(up != NULL);
+    up->status_code = 101;
+    require_ok(cwist_http_header_add(&up->headers, "Upgrade", "websocket"));
+    cwist_sstring *wire = cwist_http_stringify_response(up);
+    REQUIRE(wire != NULL);
+    REQUIRE(strncmp(wire->data, "HTTP/1.1 101 Switching Protocols\r\n", 34) == 0);
+    cwist_sstring_destroy(wire);
+    cwist_http_response_destroy(up);
+}
+
 int main(void) {
     REQUIRE(cwist_http_stringify_response(NULL) == NULL);
     cwist_http_response *overflow = cwist_http_response_create();
@@ -151,6 +176,7 @@ int main(void) {
     check_content_type("application/json",
                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2");
     check_borrowed_headers();
+    check_final_status_coercion();
     puts("test_http_stringify: 8 wire cases, borrowed headers, and NULL input passed");
     return 0;
 }

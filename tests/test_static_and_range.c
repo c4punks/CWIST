@@ -37,6 +37,8 @@ static const char *test_strcasestr(const char *haystack, const char *needle) {
     return NULL;
 }
 
+static void ws_noop(cwist_websocket *ws) { (void)ws; }
+
 static int connect_to_server(void) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -189,6 +191,7 @@ int main(void) {
             _exit(1);
         }
         cwist_app_static(app, "/static", tmpdir);
+        cwist_app_ws(app, "/ws", ws_noop);
         g_cwist_drain_timeout_sec = 1;
         int rc = cwist_app_listen(app, TEST_PORT);
         cwist_app_destroy(app);
@@ -324,7 +327,7 @@ int main(void) {
         const char *status;
         bool full_body;
         bool forbid_content_range;
-    } conditional[8] = {0};
+    } conditional[16] = {0};
     snprintf(conditional[0].headers, sizeof(conditional[0].headers), "If-None-Match: W/%s\r\n", etag);
     conditional[0].status = "304";
     snprintf(conditional[1].headers, sizeof(conditional[1].headers),
@@ -353,6 +356,34 @@ int main(void) {
     conditional[7].status = "200";
     conditional[7].full_body = true;
     conditional[7].forbid_content_range = true;
+    /* RFC 9110 sections 13.1.1, 13.1.4, and 13.2.2 (#1350). */
+    snprintf(conditional[8].headers, sizeof(conditional[8].headers), "If-Match: \"nope\"\r\n");
+    conditional[8].status = "412";
+    snprintf(conditional[9].headers, sizeof(conditional[9].headers), "If-Match: \"nope\", %s\r\n",
+             etag);
+    conditional[9].status = "200";
+    conditional[9].full_body = true;
+    snprintf(conditional[10].headers, sizeof(conditional[10].headers), "If-Match: W/%s\r\n", etag);
+    conditional[10].status = "412";
+    snprintf(conditional[11].headers, sizeof(conditional[11].headers), "If-Match: *\r\n");
+    conditional[11].status = "200";
+    conditional[11].full_body = true;
+    snprintf(conditional[12].headers, sizeof(conditional[12].headers),
+             "If-Unmodified-Since: Mon, 01 Jan 1990 00:00:00 GMT\r\n");
+    conditional[12].status = "412";
+    snprintf(conditional[13].headers, sizeof(conditional[13].headers),
+             "If-Unmodified-Since: %s\r\n", last_modified);
+    conditional[13].status = "200";
+    conditional[13].full_body = true;
+    /* If-Unmodified-Since is ignored when If-Match is present. */
+    snprintf(conditional[14].headers, sizeof(conditional[14].headers),
+             "If-Match: %s\r\nIf-Unmodified-Since: Mon, 01 Jan 1990 00:00:00 GMT\r\n", etag);
+    conditional[14].status = "200";
+    conditional[14].full_body = true;
+    /* If-Match is evaluated before If-None-Match. */
+    snprintf(conditional[15].headers, sizeof(conditional[15].headers),
+             "If-Match: \"nope\"\r\nIf-None-Match: %s\r\n", etag);
+    conditional[15].status = "412";
 
     for (size_t i = 0; i < sizeof(conditional) / sizeof(conditional[0]); i++) {
         fd = connect_to_server();
@@ -381,6 +412,62 @@ int main(void) {
         }
         if (conditional[i].forbid_content_range && response_has_header(buf, "Content-Range")) {
             fprintf(stderr, "FAIL: Range was not ignored, got:\n%s\n", buf);
+            failures++;
+        }
+        close(fd);
+    }
+
+    /* A rejected blocking WebSocket upgrade yields exactly one response:
+     * the next request on the connection must get the next response (#1351). */
+    fd = connect_to_server();
+    if (fd >= 0) {
+        send_request(fd, "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
+                         "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                         "Sec-WebSocket-Version: 8\r\n\r\n");
+        read_response(fd, buf, sizeof(buf));
+        if (strncmp(buf, "HTTP/1.1 426 ", 13) != 0 || strstr(buf + 1, "HTTP/1.1 ") ||
+            !strstr(buf, "Sec-WebSocket-Version: 13\r\n")) {
+            fprintf(stderr, "FAIL: Expected 426 with Sec-WebSocket-Version, got:\n%s\n", buf);
+            failures++;
+        }
+        send_request(fd, "GET /static/index.html HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        read_response(fd, buf, sizeof(buf));
+        if (strncmp(buf, "HTTP/1.1 200 ", 13) != 0 || !strstr(buf, "Hello World")) {
+            fprintf(stderr, "FAIL: Response after a WS rejection is out of order:\n%s\n", buf);
+            failures++;
+        }
+        close(fd);
+    } else {
+        fprintf(stderr, "FAIL: Could not connect for WebSocket rejection test\n");
+        failures++;
+    }
+
+    /* Other methods on a static path: 405 with Allow (#1355); OPTIONS *
+     * describes the server (#1356). */
+    struct {
+        const char *request;
+        const char *status;
+        const char *allow;
+    } method_cases[] = {
+        {"POST /static/index.html HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n", "405",
+         "Allow: GET, HEAD\r\n"},
+        {"DELETE /static/index.html HTTP/1.1\r\nHost: localhost\r\n\r\n", "405",
+         "Allow: GET, HEAD\r\n"},
+        {"OPTIONS * HTTP/1.1\r\nHost: localhost\r\n\r\n", "204",
+         "Allow: GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(method_cases) / sizeof(method_cases[0]); i++) {
+        fd = connect_to_server();
+        if (fd < 0) {
+            fprintf(stderr, "FAIL: Could not connect for method test\n");
+            failures++;
+            continue;
+        }
+        send_request(fd, method_cases[i].request);
+        read_response(fd, buf, sizeof(buf));
+        if (!response_has_code(buf, method_cases[i].status) || !strstr(buf, method_cases[i].allow)) {
+            fprintf(stderr, "FAIL: Expected %s with %s, got:\n%s\n", method_cases[i].status,
+                    method_cases[i].allow, buf);
             failures++;
         }
         close(fd);

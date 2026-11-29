@@ -21,18 +21,21 @@
 [P0: Critical]      ████████████████████ 100% (Completed)
 [P1: Production]     ████████████████████ 100% (Multiport hardening complete)
 [P2: DevEx]          ████████████████████ 100% (30 English hands-on tutorials, CLI, hot reload, and test client complete)
-[P3: Deep Protocols] ███████████████░░░░░  75% (HTTP/3 extension specs and io_uring backend done)
+[P3: Deep Protocols] ███████████████░░░░░  75% (HTTP/3 extension specs and io_uring backend done; WebTransport client still experimental)
 [P4: Ecosystem]      ████████████████░░░░  80% (gRPC client retry policy and load balancing done)
 ```
 
-### v3.8 Release Progress
+### v4 Line Status (as of 2026-11-29)
 
-| Phase | Theme | Progress |
-|-------|-------|----------|
-| Phase 1 — Performance | Reactor latency, RX-uring pipelining, HTTPS handshake shards, worker warmup | Mostly done: #293 closed the measurement loop; RX-uring and worker warmup dropped; HTTPS shard tuning remains open |
-| Phase 2 — Rust FFI | `bindings/rust/` (`cwist-sys` + `cwist`) | Done: middleware + async wrappers, example, FFI overhead benchmark; `cwist-sys` and `cwist` published to crates.io as v0.1.0 |
-| Phase 3 — HTTP/3 Close Correctness | Re-pin lsquic after upstream fixes | Deferred indefinitely — waiting for upstream lsquic to ship WebTransport client support |
-| Phase 4 — v4.0 Scope Confirmation | Enact v3.7 Phase 5 decisions, record experimental-item fates | Done: v3.7 Phase 5 enacted; GraphQL subscriptions, durable queue, Redis RESP2/NATS borrow promoted to supported; WASM component deferred past v4.0 (ships experimental at v4.0, promotion re-evaluated at v4.1); WebTransport stays experimental until v4.1 |
+| Line | Released | Theme |
+|------|----------|-------|
+| `v4` LTS | 2026-10-17 | First long-term-stable release; public API frozen against `docs/api/v4.0-api-baseline.txt` |
+| v4.1 | 2026-10-31 | Embedded and WASI: bare-metal port, lwIP adapter and HTTPS, WASI component pipeline, libttak epoch reuse |
+| v4.2 | 2026-11-05 | Protocol input validation: STUN, WebSocket, gRPC, templates, HTTP/3 DATAGRAM |
+| v4.3 | 2026-11-16 | Security and protocol correctness: lsquic QPACK fix backport, TLS client hardening, HTTP parser fixes |
+| v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
+| v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129` |
+| v4.3.12 | Planned | Close the remaining RFC 9110/9112 gaps (#1348–#1356) and reuse static header strings (#1347); see below |
 
 ### 1) Transport Layer
 
@@ -78,6 +81,9 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 - **Resolved (v3.4 gRPC client wave)**: gRPC client retry policy and client-side load balancing are done — `cwist_grpc_channel` resolves dns/ipv4/ipv6 targets into per-address subchannels with connection backoff (doc/connection-backoff.md), balances calls with `pick_first`/`round_robin` (doc/load-balancing.md), and runs the gRFC A6 retry engine (jittered exponential backoff, retryable codes, server pushback, token-bucket throttling, transparent retries, commit-on-headers) configured via C structs or JSON service config. Error responses are Trailers-Only on both unary and streaming server paths so retries can actually happen; `test_grpc_channel` covers the matrix against loopback backends plus a raw GOAWAY fake.
 - **CWIST v3.7.2 released 2026-09-29**: WASI 0.2 formally supported, WASM component pipeline evaluated, durable queue and GraphQL subscriptions shipped behind flags.
 - **CWIST v3.8 released 2026-10-01**: theme was *performance, Rust FFI, and v4.0 scope confirmation*. WebTransport moved to v4.1 on 2026-09-25.
+- **CWIST v4 LTS released 2026-10-17**: the API stability guarantee is in force; `scripts/ci/check_api_baseline.py` fails CI when a guaranteed entry from the `v4` tag is removed or changed.
+- **v4.1 – v4.3 (2026-10-31 – 2026-11-16)**: embedded/WASI work (v4.1), protocol input validation (v4.2), and security plus protocol correctness (v4.3). WebTransport did not ship in v4.1 and remains open (#17).
+- **RFC compliance waves (v4.3.10, v4.3.11)**: issues #1306–#1337 (HTTP/1, HTTP/2, HTTP/3, multipart, JWT, WebSocket, proxy, WebRTC, ICE) and #1339–#1342 (HTTP/2 and HTTP/3 response validation) are fixed on main and backported to the v4 LTS line where applicable. h2spec passes 146/146.
 - **CWIST v3.9 released 2026-10-05**: TLS observability in `/metrics`, CI HTTPS performance gates, and WebRTC DataChannel support.
 - **CWIST v4.0 in preparation**: open decisions and work are listed under [CWIST v4.0 Readiness](#cwist-v40-readiness).
 - **Landed on `dev` since v3.7.2**: HTTP close-drain correctness (#292), HTTPS connection-churn optimization (#291), Rust listen-shutdown support (#287).
@@ -564,7 +570,11 @@ feature. The public API is unchanged from v3.9.
 
 ---
 
-## CWIST v4.0 Readiness
+## CWIST v4.0 Readiness (released as the `v4` LTS tag, 2026-10-17)
+
+> Historical record of the v4.0 cut. #319 (performance target) was closed on
+> 2026-10-17 and #353 (HTTPS pool task-queue lock) on 2026-11-29; the WASM
+> component pipeline (#203) was closed on 2026-10-25.
 
 v4.0 starts the API stability guarantee described under "API stability from
 v4.0" in the versioning rules below. This section lists what is still open
@@ -638,11 +648,12 @@ and the Zig bindings (`bindings/zig`, 0.1.0) are versioned separately.
 
 ---
 
-## v4.1 (Planned): expansion resumes, starting with WebTransport
+## WebTransport (moved out of v4.1, still open)
 
-v4.1 is where expansion resumes after the v4.0 stabilization cycle. The
-first item is WebTransport, moved from v3.8 on 2026-09-25 (issue #17). It
-arrives as new API; nothing that exists at v4.0 changes.
+v4.1 shipped on 2026-10-31 with the embedded and WASI work instead.
+WebTransport (issue #17, moved from v3.8 on 2026-09-25) is still open and
+waits on the precondition below. It arrives as new API; nothing that exists
+at v4.0 changes.
 
 * Precondition: upstream lsquic ships WebTransport client support (previously
   tracked as LSQUIC PR #629); then re-pin `lib/lsquic` to that upstream release.
@@ -658,10 +669,38 @@ arrives as new API; nothing that exists at v4.0 changes.
 
 ---
 
+## v4.3.12 (Planned): RFC 9110/9112 conformance
+
+The goal of v4.3.12 is to close the remaining HTTP semantics and HTTP/1.1
+gaps found by the 2026-11-29 audit, on top of the RFC batches shipped in
+v4.3.10 and v4.3.11. Every item has a regression test.
+
+| Issue | Gap | Fix |
+|-------|-----|-----|
+| #1348 | HTTP/1 sent a 1xx or a non-three-digit status as the final response | Coerce an invalid final status to 500, as HTTP/2 and HTTP/3 do; 101 only with `Upgrade` |
+| #1349 | HTTP/1.0 requests with `Expect: 100-continue` received `100 Continue` | Ignore the expectation for HTTP/1.0 (RFC 9110 sections 10.1.1 and 15.2) |
+| #1350 | Static files and assets ignored `If-Match` and `If-Unmodified-Since` | Evaluate them in RFC 9110 section 13.2.2 order and answer 412 |
+| #1351 | A rejected blocking WebSocket upgrade sent two responses | Send only the 426 or 403 |
+| #1352 | An empty line before the request-line was a 400 | Ignore leading CRLFs (RFC 9112 section 2.2) |
+| #1353 | `HTTP/1.2` was a 400 and `HTTP/2.0` in a request-line was a 400 | Process HTTP/1.x as HTTP/1.1; answer other majors with 505 |
+| #1354 | HTTP/1.0 responses used an `HTTP/1.0` status-line | Send `HTTP/1.1` and keep HTTP/1.0 framing |
+| #1355 | Unsupported methods on static paths returned 404 | 405 with `Allow: GET, HEAD` |
+| #1356 | `OPTIONS *` returned 404 | 204 with the server's `Allow` set |
+
+Audited and found conforming in the same pass: HTTP/1 request parsing
+(field-name tokens, obs-fold, bare CR/LF, Content-Length and
+Transfer-Encoding rules, Host, absolute-form, chunk extensions and
+trailers), 501/431, weak and strong validator comparison, HTTP/2 and HTTP/3
+response field filtering, HTTP/3 request validation, WebSocket handshake
+and frame validation, cookie prefixes, and JWT `crit` handling. v4.3.12 also
+carries #1347 (borrowed static and asset header strings).
+
+---
+
 ## Release Line & Codenames
 
 * The 3.x line is stabilization work on the road to v4.0, the stable base that expansion resumes from in v4.1: release intervals are deliberately long, and each release lands a small number of large, well-tested changes rather than frequent small ones. Expect wide gaps between 3.x tags.
-* The first 100% production-compatible stable release is planned as **v4.0**. Until then, minor releases may adjust public APIs (see the versioning note in the README).
+* The first 100% production-compatible stable release shipped as the **`v4` LTS** tag on 2026-10-17. Before it, minor releases could adjust public APIs; from it on, the API stability rules below apply.
 * Starting with the stable line (v4.0 onward), each release receives a codename per the letter-sequence spec in [docs/versioning.md](docs/versioning.md): two uppercase letters starting at `AA`, with a new letter entering at the tail and propagating one position left per release (v4.0 is `AA`, shown as `cwist 4.0.0-LTS (AA)`). Codenames are assigned at release time and recorded here.
 
 ### Versioning rules (as practiced)
@@ -673,6 +712,7 @@ The tag history (`v0.1` → `v3.3`) settles into this convention from v3 onward,
 * **Minor** (`v3.2` → `v3.3`): one coherent feature theme (v3.2: HTTP/3 standards compliance + security hardening; v3.3: gRPC streaming + deferred async handlers). A minor is cut when its theme is complete, not on a calendar.
 * **Release title**: `CWIST vX.Y` followed by an em-dash summary of the headline theme ("CWIST v3.3 — gRPC streaming, deferred async handlers, and stability hardening"). Pre-v3 releases used freeform subtitles ("Firefox Compatibility"); the em-dash form is the standard now.
 * **Release body**: "Highlights since vX.(Y−1)" or "Major changes compared to vX.(Y−1)", grouped into numbered/sectioned items with commit references where useful.
+* **v4 LTS patches**: fixes that apply to the LTS line are backported and tagged `v4-patch-YYYYMMDD`, with `-p1`, `-p2`, … for further patches on the same day. A backport adapts to the LTS code and never adds public API there; parts that do not apply (for example, modules the LTS line lacks) are left out and noted in the release.
 * **API stability from v4.0**:
   * Existing public API is not changed: public symbols, signatures,
     documented behavior, and public struct layouts stay as they are.
@@ -715,7 +755,7 @@ The tag history (`v0.1` → `v3.3`) settles into this convention from v3 onward,
 18. ~~**Deferred Async Handlers** (`cwist_async_defer` cross-thread completion)~~ ✅
 
 ### P3 — Advanced Protocols
-19. **Native C WebTransport client stabilization** (experimental `dev` implementation available; planned for v4.1)
+19. **Native C WebTransport client stabilization** (experimental `dev` implementation available; did not ship in v4.1, waiting on upstream lsquic client support, #17)
 20. ~~**HTTP/2 Server Push**~~ ✅
 21. ~~**io_uring** UDP packet loop for HTTP/3~~ ✅
 22. ~~**kqueue** backend for macOS/BSD~~ ✅

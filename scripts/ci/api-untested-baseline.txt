@@ -15,7 +15,6 @@ cwist_app_use_ech
 cwist_app_use_http2
 cwist_app_use_nuke_db
 cwist_app_use_redis
-cwist_app_ws
 cwist_app_ws_async
 cwist_app_ws_opt
 cwist_calloc_shim

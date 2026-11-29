@@ -35,6 +35,15 @@ static void hash16(const char *data, char out[17]) {
     for (int i = 0; i < 8; i++) snprintf(out + 2 * i, 3, "%02x", digest[i]);
 }
 
+static cwist_http_response *get_if_match(cwist_test_client *client, const char *path,
+                                         const char *if_match) {
+    cwist_test_client_kv headers[] = {{"If-Match", if_match}};
+    cwist_test_client_request_options opts = {.headers = headers, .header_count = 1};
+    cwist_http_response *res = cwist_test_client_request_ex(client, CWIST_HTTP_GET, path, &opts);
+    assert(res != NULL);
+    return res;
+}
+
 static cwist_http_response *get(cwist_test_client *client, const char *path,
                                 const char *if_none_match) {
     cwist_test_client_kv headers[] = {{"If-None-Match", if_none_match}};
@@ -105,6 +114,20 @@ static void test_serving(void) {
     assert(res->status_code == CWIST_HTTP_OK && body_is(res, APP_CSS));
     cwist_http_response_destroy(res);
 
+    /* If-Match uses strong comparison; a false condition is 412 (#1350). */
+    const char *if_match_ok[] = {etag, listed, "*"};
+    for (size_t i = 0; i < 3; i++) {
+        res = get_if_match(client, url, if_match_ok[i]);
+        assert(res->status_code == CWIST_HTTP_OK && body_is(res, APP_CSS));
+        cwist_http_response_destroy(res);
+    }
+    const char *if_match_fail[] = {weak, "\"0000000000000000\""};
+    for (size_t i = 0; i < 2; i++) {
+        res = get_if_match(client, url, if_match_fail[i]);
+        assert(res->status_code == CWIST_HTTP_PRECONDITION_FAILED && body_is(res, ""));
+        cwist_http_response_destroy(res);
+    }
+
     /* The logical name is served too, but must be revalidated. */
     res = get(client, "/assets/css/app.css", NULL);
     assert(res->status_code == CWIST_HTTP_OK && body_is(res, APP_CSS));
@@ -144,8 +167,10 @@ static void test_serving(void) {
     res = get(client, "/assetsx/css/app.css", NULL);
     assert(res->status_code == CWIST_HTTP_NOT_FOUND);
     cwist_http_response_destroy(res);
+    /* Other methods on an asset URL: 405 with Allow (RFC 9110 15.5.6, #1355). */
     res = cwist_test_client_post(client, url, "x");
-    assert(res != NULL && res->status_code == CWIST_HTTP_NOT_FOUND);
+    assert(res != NULL && res->status_code == CWIST_HTTP_METHOD_NOT_ALLOWED);
+    assert(strcmp(header(res, "Allow"), "GET, HEAD") == 0);
     cwist_http_response_destroy(res);
 
     /* The prefix cannot move once URLs were handed out. */
