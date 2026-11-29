@@ -9,6 +9,29 @@ int main(void) {
     assert(!h3c_regular_name_valid("Content-Type", 12));
     assert(!h3c_regular_name_valid(":status", 7));
     assert(!h3c_regular_name_valid("bad name", 8));
+    static const char separators[] = "()<>@,;:\\\"/[]?={} \t";
+    for (size_t i = 0; i < sizeof(separators) - 1; i++) {
+        const char name[] = {'x', separators[i], 'x'};
+        assert(!h3c_regular_name_valid(name, sizeof(name)));
+    }
+    static const char token_punctuation[] = "!#$%&'*+-.^_`|~";
+    assert(h3c_regular_name_valid(token_punctuation, sizeof(token_punctuation) - 1));
+    assert(h3c_content_length_forbidden(100));
+    assert(h3c_content_length_forbidden(199));
+    assert(h3c_content_length_forbidden(204));
+    assert(!h3c_content_length_forbidden(200));
+    assert(!h3c_content_length_forbidden(205));
+    assert(!h3c_content_length_forbidden(304));
+    h3c_stream_ctx_t response = {.req_method = CWIST_HTTP_HEAD, .resp_body_len = 1};
+    assert(h3c_response_body_malformed(&response, 200));
+    response.resp_body_len = 0;
+    assert(!h3c_response_body_malformed(&response, 200));
+    response.req_method = CWIST_HTTP_GET;
+    response.resp_body_len = 1;
+    assert(!h3c_response_body_malformed(&response, 200));
+    assert(h3c_response_body_malformed(&response, 204));
+    assert(h3c_response_body_malformed(&response, 205));
+    assert(h3c_response_body_malformed(&response, 304));
     assert(h3c_field_value_valid("value\twith-tab", 14));
     assert(!h3c_field_value_valid("bad\001value", 9));
     size_t parsed_length = 0;

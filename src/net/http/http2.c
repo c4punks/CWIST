@@ -2814,6 +2814,11 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
     h2_stream *s = h2_stream_find(hc, stream_id);
     if (!s) return -1;
 
+    if (res->status_code < 200 || res->status_code > 999) {
+        CWIST_LOG_WARN("[HTTP/2] invalid status %d; coercing to 500", res->status_code);
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    }
+
     /* gRPC responses carry grpc-status in a trailer HEADERS frame, so the
      * main header block and the DATA frames never set END_STREAM. */
     bool grpc_mode = h2_response_is_grpc(res);

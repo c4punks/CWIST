@@ -531,7 +531,10 @@ static bool h3c_regular_name_valid(const char *name, size_t len) {
     if (!name || len == 0) return false;
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)name[i];
-        if (c <= 0x20 || c >= 0x7f || (c >= 'A' && c <= 'Z') || c == ':') return false;
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '!' || c == '#' ||
+              c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-' ||
+              c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~'))
+            return false;
     }
     return true;
 }
@@ -561,6 +564,15 @@ static int h3c_parse_content_length(const char *value, size_t len, size_t *out) 
     }
     *out = parsed;
     return 0;
+}
+
+static bool h3c_content_length_forbidden(int status) {
+    return (status >= 100 && status < 200) || status == 204;
+}
+
+static bool h3c_response_body_malformed(const h3c_stream_ctx_t *st, int status) {
+    return st->resp_body_len > 0 &&
+           (st->req_method == CWIST_HTTP_HEAD || status == 204 || status == 205 || status == 304);
 }
 
 /**
@@ -659,6 +671,9 @@ static void h3c_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
                 free(value);
                 free(name);
             }
+            if (st->res && st->has_content_length &&
+                h3c_content_length_forbidden(st->res->status_code))
+                malformed = true;
             if (st->res && (malformed || !status_seen)) {
                 cwist_http_response_destroy(st->res);
                 st->res = NULL;
@@ -768,17 +783,15 @@ static void h3c_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
 
     if (nread == 0) {
         int status = st->res ? st->res->status_code : 0;
-        bool no_content_status = status == 204 || status == 205 || status == 304;
-        if (!st->res || (no_content_status && st->resp_body_len > 0)) {
+        if (!st->res || h3c_response_body_malformed(st, status)) {
             lsquic_stream_close(stream);
             return;
         }
-        bool length_exception = st->req_method == CWIST_HTTP_HEAD || status == 204 || status == 304;
+        bool length_exception = st->req_method == CWIST_HTTP_HEAD || status == 304;
         if (st->has_content_length && !length_exception && st->content_length != st->resp_body_len) {
             lsquic_stream_close(stream);
             return;
         }
-        if (st->req_method == CWIST_HTTP_HEAD) st->resp_body_len = 0;
         if (st->resp_body_len > 0 && st->res->body) {
             cwist_error_t body_err =
                 cwist_sstring_assign_len(st->res->body, st->resp_body, st->resp_body_len);
