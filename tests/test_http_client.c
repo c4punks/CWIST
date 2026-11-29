@@ -611,10 +611,21 @@ static void test_file_scheme(cwist_http_client *client) {
     assert(getcwd(cwd, sizeof(cwd)) != NULL);
     char url[1024];
     snprintf(url, sizeof(url), "file://%s/%s", cwd, path);
+    /* Check the default on a fresh client: test_file_head_content_length()
+     * already set a /tmp file root on the shared one, so this check used to
+     * fail (and leak the response) whenever the tree lived under /tmp. */
     cwist_http_response *res = NULL;
-    cwist_error_t err = cwist_http_client_request(client, url, CWIST_HTTP_GET, NULL, NULL, 0, &res);
-    CHECK(!cwist_error_is_ok(&err) && res == NULL, "file URL was enabled by default");
-    cwist_error_dispose(&err);
+    cwist_error_t err;
+    cwist_http_client *fresh = cwist_http_client_create();
+    CHECK(fresh != NULL, "cwist_http_client_create failed");
+    if (fresh) {
+        err = cwist_http_client_request(fresh, url, CWIST_HTTP_GET, NULL, NULL, 0, &res);
+        CHECK(!cwist_error_is_ok(&err) && res == NULL, "file URL was enabled by default");
+        cwist_error_dispose(&err);
+        if (res) cwist_http_response_destroy(res);
+        res = NULL;
+        cwist_http_client_destroy(fresh);
+    }
     CHECK(cwist_http_client_set_file_root(client, cwd) == 0, "could not enable the file root");
 
     res = request(client, url, CWIST_HTTP_GET, NULL, 0);

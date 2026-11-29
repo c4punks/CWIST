@@ -200,6 +200,11 @@ static void run_idle_timeout_child(void) {
             assert(read(idle_batch[i][1], &b, 1) == 0);
             batch_reaped[i] = true;
             batch_reaped_count++;
+            /* A reaped fd stays readable (EOF): drop it from the poll set, or
+             * every later poll() returns at once and the 60 rounds are spent
+             * in milliseconds while slower-attached connections still wait
+             * for their sweep tick (seen under ASan and TSan). */
+            batch_pfd[i].fd = -1;
         }
     }
     if (batch_reaped_count != IDLE_BATCH)

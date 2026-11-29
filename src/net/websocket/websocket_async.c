@@ -109,7 +109,7 @@ struct ws_async_sweep {
     uint32_t interval_sec;
     cwist_websocket_async *head; /* Guarded by lock. */
     bool dead;                 /* Destruction decided; no new connections. */
-    unsigned int posts;        /* Posted sweeps not yet consumed. */
+    unsigned int posts;        /* Posted sweeps not yet consumed (0 or 1). */
     cwist_reactor_post_t node; /* Embedded post node (watchdog -> reactor). */
     pthread_mutex_t lock;
     ws_async_sweep_t *next; /* Global registry. */
@@ -472,11 +472,17 @@ static void *ws_async_sweep_watchdog(void *arg) {
             pthread_mutex_unlock(&sweep->lock);
             if (dead) goto out;
         }
+        /* sweep->node is an intrusive link in the reactor's post stack:
+         * pushing it again while the previous sweep is still queued would
+         * make it point at itself and drop every post queued behind it.
+         * A slow reactor (sanitizers, a long batch) simply skips a tick. */
         pthread_mutex_lock(&sweep->lock);
         bool dead = sweep->dead;
-        if (!dead) sweep->posts++;
+        bool queued = sweep->posts > 0;
+        if (!dead && !queued) sweep->posts++;
         pthread_mutex_unlock(&sweep->lock);
         if (dead) goto out;
+        if (queued) continue;
         if (!cwist_reactor_post(sweep->reactor, &sweep->node)) {
             pthread_mutex_lock(&sweep->lock);
             sweep->posts--;
