@@ -1210,6 +1210,28 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         const char *etag = file->etag;
         const char *last_mod_buf = file->last_mod_hdr;
 
+        /* Preconditions in RFC 9110 section 13.2.2 order: If-Match, then
+         * If-Unmodified-Since (ignored when If-Match is present or the date
+         * is invalid); a false condition means 412 and no transfer. */
+        bool precondition_failed = false;
+        const char *if_match = cwist_http_header_get(req->headers, "If-Match");
+        if (if_match) {
+            precondition_failed = !cwist_assets_etag_matches_strong(if_match, etag);
+        } else {
+            const char *if_unmodified_since =
+                cwist_http_header_get(req->headers, "If-Unmodified-Since");
+            if (if_unmodified_since) {
+                time_t ius = cwist_http_parse_date(if_unmodified_since);
+                if (ius != (time_t)-1 && file->last_mod > ius) precondition_failed = true;
+            }
+        }
+        if (precondition_failed) {
+            res->status_code = CWIST_HTTP_PRECONDITION_FAILED;
+            cwist_sstring_assign(res->body, "");
+            pthread_mutex_unlock(&mem->lock);
+            return;
+        }
+
         // Check conditional requests
         bool not_modified = false;
         const char *if_none_match = cwist_http_header_get(req->headers, "If-None-Match");
@@ -3026,6 +3048,30 @@ void cwist_app_internal_set_fallback(cwist_app_fallback_match_fn match,
     __atomic_store_n(&g_app_fallback_match, match, __ATOMIC_RELEASE);
 }
 
+/**
+ * @brief Whether a GET for this request's path would be served from static
+ *        storage (in-memory assets or a static directory mapping).
+ *
+ * Used to answer other methods on such paths with 405 and an Allow header
+ * instead of 404 (RFC 9110 section 15.5.6).
+ */
+static bool app_path_served_as_file(cwist_app *app, cwist_http_request *req) {
+    if (req->method == CWIST_HTTP_GET || req->method == CWIST_HTTP_HEAD) return false;
+    cwist_http_method_t method = req->method;
+    req->method = CWIST_HTTP_GET;
+    cwist_asset_match asset_match = {0};
+    bool served = cwist_assets_match(app, req, &asset_match);
+    if (!served) {
+        cwist_static_request_info static_info = {0};
+        served = cwist_prepare_static(app, req, &static_info);
+    }
+    req->method = method;
+    return served;
+}
+
+/** @brief Methods every CWIST server dispatches, advertised for OPTIONS *. */
+static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS";
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
     if (!req || !app || !app->router) return;
@@ -3104,14 +3150,28 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
             cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
 #else
             if (req->client_fd >= 0) {
-                cwist_websocket *ws = cwist_websocket_upgrade(req, req->client_fd);
+                /* Validate first: cwist_websocket_upgrade() writes its own
+                 * 426/403 rejection, and the app would then send a second
+                 * response to the same request (RFC 9112 section 9.3). */
+                cwist_http_response *check = cwist_http_response_create();
+                bool valid = check && cwist_websocket_upgrade_response(req, check);
+                cwist_websocket *ws = valid ? cwist_websocket_upgrade(req, req->client_fd) : NULL;
                 if (ws) {
                     found_route->ws_handler(ws);
                     cwist_websocket_destroy(ws);
-                } else {
+                } else if (check && !valid &&
+                           (check->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
+                            check->status_code == CWIST_HTTP_FORBIDDEN)) {
+                    res->status_code = check->status_code;
+                    cwist_sstring_assign_len(res->body, check->body->data, check->body->size);
+                    const char *version =
+                        cwist_http_header_get(check->headers, "Sec-WebSocket-Version");
+                    if (version) cwist_http_header_add(&res->headers, "Sec-WebSocket-Version", version);
+                } else if (!req->upgraded) {
                     res->status_code = CWIST_HTTP_BAD_REQUEST;
                     cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
                 }
+                if (check) cwist_http_response_destroy(check);
             }
 #endif
         } else if (found_route->ws_async_on_message) {
@@ -3138,6 +3198,15 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
             execute_chain(app, req, res, fb, NULL);
             return;
         }
+    }
+
+    /* RFC 9110 section 9.3.7: OPTIONS with the asterisk-form target asks
+     * about the server as a whole (a route registered for "*" wins above). */
+    if (req->method == CWIST_HTTP_OPTIONS && strcmp(path, "*") == 0) {
+        res->status_code = CWIST_HTTP_NO_CONTENT;
+        cwist_http_header_add(&res->headers, "Allow", app_server_allow);
+        cwist_sstring_assign(res->body, "");
+        return;
     }
 
     /* In-memory assets need no filesystem, so unlike static directories they
@@ -3170,6 +3239,8 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         allowed[method] =
             cwist_route_table_path_allows(app->router, path, (cwist_http_method_t)method);
     }
+    if (!allowed[CWIST_HTTP_GET] && app_path_served_as_file(app, req))
+        allowed[CWIST_HTTP_GET] = true;
     if (allowed[CWIST_HTTP_GET]) allowed[CWIST_HTTP_HEAD] = true;
     char allow[128] = {0};
     size_t allow_len = 0;
@@ -3359,6 +3430,7 @@ static int app_parse_error_status(cwist_http_parse_error_t perr) {
         case CWIST_HTTP_PARSE_EXPECT_FAILED: return 417;
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: return 431;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: return 501;
+        case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: return 505;
         default: return 0;
     }
 }

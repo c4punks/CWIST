@@ -2129,7 +2129,7 @@ quic_conn_fc_t
 quic_net_quality_t
 quic_stream_fc_t
 
-== enum constants (247) ==
+== enum constants (248) ==
 CWIST_ASYNC_CLOSE
 CWIST_ASYNC_DEFER
 CWIST_ASYNC_DETACH
@@ -2261,6 +2261,7 @@ CWIST_HTTP_PARSE_HEADER_OVERFLOW
 CWIST_HTTP_PARSE_MALFORMED
 CWIST_HTTP_PARSE_OK
 CWIST_HTTP_PARSE_TE_UNSUPPORTED
+CWIST_HTTP_PARSE_VERSION_UNSUPPORTED
 CWIST_HTTP_PARTIAL_CONTENT
 CWIST_HTTP_PATCH
 CWIST_HTTP_PAYLOAD_TOO_LARGE
@@ -2432,6 +2433,7 @@ enum cwist_http_parse_error_t [3] CWIST_HTTP_PARSE_HEADER_OVERFLOW
 enum cwist_http_parse_error_t [4] CWIST_HTTP_PARSE_BODY_TOO_LARGE
 enum cwist_http_parse_error_t [5] CWIST_HTTP_PARSE_TE_UNSUPPORTED
 enum cwist_http_parse_error_t [6] CWIST_HTTP_PARSE_EXPECT_FAILED
+enum cwist_http_parse_error_t [7] CWIST_HTTP_PARSE_VERSION_UNSUPPORTED
 enum cwist_http_status_t [0] CWIST_HTTP_CONTINUE = 100
 enum cwist_http_status_t [1] CWIST_HTTP_SWITCHING_PROTOCOLS = 101
 enum cwist_http_status_t [2] CWIST_HTTP_PROCESSING = 102

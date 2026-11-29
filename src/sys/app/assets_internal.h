@@ -22,6 +22,9 @@ const char *cwist_assets_content_type(const char *name);
 
 /** Whether an If-None-Match list names an ETag (weak or strong) or is "*". */
 bool cwist_assets_etag_matches(const char *if_none_match, const char *etag);
+/* Whether an If-Match list names `etag` by strong comparison or is "*"
+ * (RFC 9110 section 13.1.1); weak tags never match. */
+bool cwist_assets_etag_matches_strong(const char *if_match, const char *etag);
 
 /** Resolve a GET/HEAD request path to a registered asset. */
 bool cwist_assets_match(cwist_app *app, const cwist_http_request *req, cwist_asset_match *out);
