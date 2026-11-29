@@ -184,7 +184,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:a93292394e0096daa1a997758f0346a93"><td class="mdescLeft">&#160;</td><td class="mdescRight">Remove every key/value pair while keeping the bucket array allocated.  <br /></td></tr>
 <tr class="separator:a93292394e0096daa1a997758f0346a93"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a85c42bf26fba0b85420412688e5781d5" id="r_a85c42bf26fba0b85420412688e5781d5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/d7f/query_8c.html#a85c42bf26fba0b85420412688e5781d5">cwist_query_map_set</a> (<a class="el" href="../../dd/d72/structcwist__query__map.html">cwist_query_map</a> *map, const char *key, const char *value)</td></tr>
-<tr class="memdesc:a85c42bf26fba0b85420412688e5781d5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Insert or replace a decoded query parameter in the map.  <br /></td></tr>
+<tr class="memdesc:a85c42bf26fba0b85420412688e5781d5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set a key-value pair.  <br /></td></tr>
 <tr class="separator:a85c42bf26fba0b85420412688e5781d5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2df19e2544e3de48d2340412b2e03f32" id="r_a2df19e2544e3de48d2340412b2e03f32"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/d7f/query_8c.html#a2df19e2544e3de48d2340412b2e03f32">cwist_query_map_get</a> (<a class="el" href="../../dd/d72/structcwist__query__map.html">cwist_query_map</a> *map, const char *key)</td></tr>
 <tr class="memdesc:a2df19e2544e3de48d2340412b2e03f32"><td class="mdescLeft">&#160;</td><td class="mdescRight">Look up a decoded query parameter by key.  <br /></td></tr>
@@ -269,7 +269,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00022">cwist_query_map::arena</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00019">cwist_query_map::buckets</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00023">cwist_query_map::count</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00013">cwist_query_bucket::key</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00015">cwist_query_bucket::next</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00020">cwist_query_map::size</a>, and <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00014">cwist_query_bucket::value</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d1/d4d/flash_8c_source.html#l00141">cwist_flash_pop_all_json()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00326">cwist_query_map_parse_checked()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d1/d4d/flash_8c_source.html#l00141">cwist_flash_pop_all_json()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00306">cwist_query_map_parse_checked()</a>.</p>
 
 </div>
 </div>
@@ -370,7 +370,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00222">222</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00224">224</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00022">cwist_query_map::arena</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00019">cwist_query_map::buckets</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00023">cwist_query_map::count</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00013">cwist_query_bucket::key</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00015">cwist_query_bucket::next</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00021">cwist_query_map::seed</a>, <a class="el" href="../../dd/d2d/siphash_8c_source.html#l00056">siphash24()</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00020">cwist_query_map::size</a>, and <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00014">cwist_query_bucket::value</a>.</p>
 
@@ -407,7 +407,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00022">cwist_query_map::arena</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00019">cwist_query_map::buckets</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00094">cwist_query_map_clear()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l02501">cwist_http_request_destroy()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00363">cwist_mux_find_route()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00646">cwist_session_destroy()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00503">cwist_session_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l02516">cwist_http_request_destroy()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00363">cwist_mux_find_route()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00646">cwist_session_destroy()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00503">cwist_session_start()</a>.</p>
 
 </div>
 </div>
@@ -455,7 +455,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Iteration order is bucket order and is not sorted. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00254">254</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00256">256</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00019">cwist_query_map::buckets</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00013">cwist_query_bucket::key</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00015">cwist_query_bucket::next</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00020">cwist_query_map::size</a>, and <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00014">cwist_query_bucket::value</a>.</p>
 
@@ -500,11 +500,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Stored value, or NULL when the key is absent. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00198">198</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00200">200</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00019">cwist_query_map::buckets</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00013">cwist_query_bucket::key</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00015">cwist_query_bucket::next</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00021">cwist_query_map::seed</a>, <a class="el" href="../../dd/d2d/siphash_8c_source.html#l00056">siphash24()</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00020">cwist_query_map::size</a>, and <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00014">cwist_query_bucket::value</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../de/d49/cookie_8c_source.html#l00124">cwist_cookie_get()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00082">cwist_cookie_parse()</a>, <a class="el" href="../../d1/d4d/flash_8c_source.html#l00082">cwist_flash_peek()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00326">cwist_query_map_parse_checked()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00585">cwist_session_get()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00599">cwist_session_set()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l02668">cwist_url_for()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../de/d49/cookie_8c_source.html#l00124">cwist_cookie_get()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00082">cwist_cookie_parse()</a>, <a class="el" href="../../d1/d4d/flash_8c_source.html#l00082">cwist_flash_peek()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00585">cwist_session_get()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00599">cwist_session_set()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l02722">cwist_url_for()</a>.</p>
 
 </div>
 </div>
@@ -536,9 +536,9 @@ Functions</h2></td></tr>
 
 <p>Parse raw query strings (e.g., "a=1&amp;b=2") into the map. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00381">381</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00341">341</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d7f/query_8c_source.html#l00326">cwist_query_map_parse_checked()</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d7f/query_8c_source.html#l00306">cwist_query_map_parse_checked()</a>.</p>
 
 </div>
 </div>
@@ -579,11 +579,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, -1 if an encoded NUL or allocation failure was encountered. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00326">326</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00306">306</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00022">cwist_query_map::arena</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00094">cwist_query_map_clear()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00198">cwist_query_map_get()</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00147">cwist_query_map_set()</a>.</p>
+<p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00022">cwist_query_map::arena</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00094">cwist_query_map_clear()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d7f/query_8c_source.html#l00381">cwist_query_map_parse()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d7f/query_8c_source.html#l00341">cwist_query_map_parse()</a>.</p>
 
 </div>
 </div>
@@ -619,22 +619,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Insert or replace a decoded query parameter in the map. </p>
-<p>Set a key-value pair.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">map</td><td>Query map that owns the entry storage. </td></tr>
-    <tr><td class="paramname">key</td><td>Decoded query-string key. </td></tr>
-    <tr><td class="paramname">value</td><td>Decoded query-string value. </td></tr>
-  </table>
-  </dd>
-</dl>
+<p>Set a key-value pair. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00147">147</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d7f/query_8c_source.html#l00190">190</a> of file <a class="el" href="../../dd/d7f/query_8c_source.html">query.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00022">cwist_query_map::arena</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00019">cwist_query_map::buckets</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00023">cwist_query_map::count</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00013">cwist_query_bucket::key</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00015">cwist_query_bucket::next</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00021">cwist_query_map::seed</a>, <a class="el" href="../../dd/d2d/siphash_8c_source.html#l00056">siphash24()</a>, <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00020">cwist_query_map::size</a>, and <a class="el" href="../../d1/d7a/net_2http_2query_8h_source.html#l00014">cwist_query_bucket::value</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../de/d49/cookie_8c_source.html#l00082">cwist_cookie_parse()</a>, <a class="el" href="../../d1/d4d/flash_8c_source.html#l00062">cwist_flash_set()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00326">cwist_query_map_parse_checked()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00599">cwist_session_set()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../de/d49/cookie_8c_source.html#l00082">cwist_cookie_parse()</a>, <a class="el" href="../../d1/d4d/flash_8c_source.html#l00062">cwist_flash_set()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00599">cwist_session_set()</a>.</p>
 
 </div>
 </div>

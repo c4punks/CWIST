@@ -1,5 +1,8 @@
 var NAVTREEINDEX16 =
 {
+"db/d8a/structcwist__http__async__conn.html#a6f4a42c098b344148c06000a6610e6f5":[65,0,45,22],
+"db/d8a/structcwist__http__async__conn.html#a7a2021aa0b378bb29b6b76c565a11ff9":[65,0,45,19],
+"db/d8a/structcwist__http__async__conn.html#a9b96713b430493a686e80bb0377f6200":[65,0,45,12],
 "db/d8a/structcwist__http__async__conn.html#a9da8ac048454f074c458a85300a857bf":[65,0,45,30],
 "db/d8a/structcwist__http__async__conn.html#a9df99f8ef2d4db0b8d53bfa8da4d8c4c":[65,0,45,16],
 "db/d8a/structcwist__http__async__conn.html#a9f171f79675a67ca7b618ebc58da2366":[65,0,45,4],
@@ -162,9 +165,9 @@ var NAVTREEINDEX16 =
 "dc/d13/structcwist__bind__error.html":[65,0,6],
 "dc/d13/structcwist__bind__error.html#a62159217efef059794a3b9acf9a510d7":[65,0,6,0],
 "dc/d13/structcwist__bind__error.html#ac081e0ec9d2c652cc5a4869b30ce3c58":[65,0,6,1],
-"dc/d23/https__upgrade__hook_8c.html":[66,0,2,2,3,24],
-"dc/d23/https__upgrade__hook_8c.html#af9aace1b44b73111e15aa39f06f43456":[66,0,2,2,3,24,0],
-"dc/d23/https__upgrade__hook_8c_source.html":[66,0,2,2,3,24],
+"dc/d23/https__upgrade__hook_8c.html":[66,0,2,2,3,25],
+"dc/d23/https__upgrade__hook_8c.html#af9aace1b44b73111e15aa39f06f43456":[66,0,2,2,3,25,0],
+"dc/d23/https__upgrade__hook_8c_source.html":[66,0,2,2,3,25],
 "dc/d2b/structcwist__db__crypt__ctx__t.html":[65,0,21],
 "dc/d2b/structcwist__db__crypt__ctx__t.html#a0b3dc3ba33e220c07834a5a71da6247d":[65,0,21,0],
 "dc/d43/quic__flow__control_8c.html":[66,0,2,2,10],
@@ -246,8 +249,5 @@ var NAVTREEINDEX16 =
 "dc/d85/reactor_8h.html#a965d32de1ecfb28c970068b164dfe015":[66,0,1,0,4,3,1,13],
 "dc/d85/reactor_8h.html#a9df66b83bfa0785186eeb5d2f3f81b2a":[66,0,1,0,4,3,1,15],
 "dc/d85/reactor_8h.html#a9ff56888792460aa778107dde4e91bbe":[66,0,1,0,4,3,1,9],
-"dc/d85/reactor_8h.html#ac07bb3ce2393c0588f863eb97c4d6f5c":[66,0,1,0,4,3,1,14],
-"dc/d85/reactor_8h.html#ac41bb6897a1bfa0bf507bc50183f2311":[66,0,1,0,4,3,1,12],
-"dc/d85/reactor_8h.html#acb0608bc68f4668fdbacfc78606e55d4":[66,0,1,0,4,3,1,17],
-"dc/d85/reactor_8h.html#ace9d400afac10f7afd20113fc4aba894":[66,0,1,0,4,3,1,18]
+"dc/d85/reactor_8h.html#ac07bb3ce2393c0588f863eb97c4d6f5c":[66,0,1,0,4,3,1,14]
 };

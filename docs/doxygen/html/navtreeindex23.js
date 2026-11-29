@@ -1,5 +1,12 @@
 var NAVTREEINDEX23 =
 {
+"df/dd0/structcwist__proxy__config.html#ac85f1930eb738553f6c2c5055f0703c9":[65,0,80,8],
+"df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3":[65,0,80,1],
+"df/dd0/structcwist__proxy__config.html#affdde68fa29ae9cb9b8d21e63b538654":[65,0,80,6],
+"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html":[57],
+"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md589":[57,0],
+"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md590":[57,1],
+"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md591":[57,2],
 "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md592":[57,3],
 "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md593":[57,4],
 "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md594":[57,5],
@@ -118,8 +125,8 @@ var NAVTREEINDEX23 =
 "dir_fd06e4bf241e37eebda02ebf3082c3eb.html":[66,0,2,3,0],
 "dir_fd94c5c8b4925c340f10cd382b3978ca.html":[66,0,1,0,0,9],
 "files.html":[66,0],
-"functions.html":[65,2,0,0],
 "functions.html":[65,2,0],
+"functions.html":[65,2,0,0],
 "functions_a.html":[65,2,0,1],
 "functions_b.html":[65,2,0,2],
 "functions_c.html":[65,2,0,3],
@@ -242,12 +249,5 @@ var NAVTREEINDEX23 =
 "globals_type_g.html":[66,1,3,4],
 "globals_type_h.html":[66,1,3,5],
 "globals_type_j.html":[66,1,3,6],
-"globals_type_n.html":[66,1,3,7],
-"globals_type_o.html":[66,1,3,8],
-"globals_type_p.html":[66,1,3,9],
-"globals_type_q.html":[66,1,3,10],
-"globals_type_r.html":[66,1,3,11],
-"globals_type_s.html":[66,1,3,12],
-"globals_type_t.html":[66,1,3,13],
-"globals_type_w.html":[66,1,3,14]
+"globals_type_n.html":[66,1,3,7]
 };

@@ -1,5 +1,12 @@
 var NAVTREEINDEX24 =
 {
+"globals_type_o.html":[66,1,3,8],
+"globals_type_p.html":[66,1,3,9],
+"globals_type_q.html":[66,1,3,10],
+"globals_type_r.html":[66,1,3,11],
+"globals_type_s.html":[66,1,3,12],
+"globals_type_t.html":[66,1,3,13],
+"globals_type_w.html":[66,1,3,14],
 "globals_u.html":[66,1,0,21],
 "globals_vars.html":[66,1,2],
 "globals_w.html":[66,1,0,22],

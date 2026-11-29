@@ -1,5 +1,8 @@
 var NAVTREEINDEX14 =
 {
+"da/d44/uring__sqpoll_8c.html":[66,0,2,4,3,6],
+"da/d44/uring__sqpoll_8c_source.html":[66,0,2,4,3,6],
+"da/d45/json__internal_8h.html":[66,0,2,0,10,3],
 "da/d45/json__internal_8h_source.html":[66,0,2,0,10,3],
 "da/d46/session_8h.html":[66,0,1,0,2,3,14],
 "da/d46/session_8h.html#a46e962fb0b670b3d5a8e7097031faa6c":[66,0,1,0,2,3,14,11],
@@ -246,8 +249,5 @@ var NAVTREEINDEX14 =
 "da/dec/rdbms__auto__mount_8c_source.html":[66,0,2,0,5,2],
 "da/df2/livemsg_8c.html":[66,0,2,2,4,0],
 "da/df2/livemsg_8c.html#a00795005432234952a777808a5f527d8":[66,0,2,2,4,0,2],
-"da/df2/livemsg_8c.html#a11b168723cec0b52cee50ac6dee4d3f8":[66,0,2,2,4,0,13],
-"da/df2/livemsg_8c.html#a18f90ffecfeeda294fe2486f29a05f80":[66,0,2,2,4,0,12],
-"da/df2/livemsg_8c.html#a361583598ec99a997e910d43332041de":[66,0,2,2,4,0,8],
-"da/df2/livemsg_8c.html#a5044d22b2c86c4e3feac5eefca5544cd":[66,0,2,2,4,0,3]
+"da/df2/livemsg_8c.html#a11b168723cec0b52cee50ac6dee4d3f8":[66,0,2,2,4,0,13]
 };

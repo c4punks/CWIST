@@ -10,6 +10,7 @@ var assets_8c =
     [ "cwist_assets_content_type", "d3/d05/assets_8c.html#ac084f708ac098df4b12391b19bbd53f2", null ],
     [ "cwist_assets_destroy", "d3/d05/assets_8c.html#a3fd9c70a1d9fdb6e780a3d35be9b805a", null ],
     [ "cwist_assets_etag_matches", "d3/d05/assets_8c.html#a318ce3acf3db12b8f481a3557e61d22c", null ],
+    [ "cwist_assets_etag_matches_strong", "d3/d05/assets_8c.html#a42c21637c52aac2b01705305364cc2f3", null ],
     [ "cwist_assets_match", "d3/d05/assets_8c.html#aef4959a5b4ebb92e76bac62a2a65e5e7", null ],
     [ "cwist_assets_respond", "d3/d05/assets_8c.html#a721594d6ab36366fc3c35cc01b7eda1e", null ]
 ];

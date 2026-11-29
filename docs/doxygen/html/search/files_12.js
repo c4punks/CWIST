@@ -7,7 +7,7 @@ var searchData=
   ['reactor_2ec_4',['reactor.c',['../d3/d99/reactor_8c.html',1,'']]],
   ['reactor_2eh_5',['reactor.h',['../dc/d85/reactor_8h.html',1,'']]],
   ['reactor_5frx_2eh_6',['reactor_rx.h',['../d2/d6b/reactor__rx_8h.html',1,'']]],
-  ['readme_2emd_7',['readme.md',['../d0/d14/docs_2decisions_2README_8md.html',1,'(Global Namespace)'],['../da/ddd/README_8md.html',1,'(Global Namespace)'],['../d4/d84/docs_2README_8md.html',1,'(Global Namespace)']]],
+  ['readme_2emd_7',['readme.md',['../d0/d14/docs_2decisions_2README_8md.html',1,'(Global Namespace)'],['../d4/d84/docs_2README_8md.html',1,'(Global Namespace)'],['../da/ddd/README_8md.html',1,'(Global Namespace)']]],
   ['redis_2eh_8',['redis.h',['../d6/d4f/redis_8h.html',1,'']]],
   ['redis_5fframe_5finternal_2eh_9',['redis_frame_internal.h',['../d9/d49/redis__frame__internal_8h.html',1,'']]],
   ['reference_2emd_10',['reference.md',['../d6/d0b/REFERENCE_8md.html',1,'(Global Namespace)'],['../d2/d40/ko_2REFERENCE_8md.html',1,'(Global Namespace)']]],

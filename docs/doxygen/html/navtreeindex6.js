@@ -1,5 +1,6 @@
 var NAVTREEINDEX6 =
 {
+"d4/d54/grpc__client_8c.html#a567ff36db3539efde245689e3dfd4062":[66,0,2,2,2,2,34],
 "d4/d54/grpc__client_8c.html#a5686bc347d7e5db9a7629f4924a34171":[66,0,2,2,2,2,37],
 "d4/d54/grpc__client_8c.html#a56e84851b712aa03ed380e75d24be700":[66,0,2,2,2,2,5],
 "d4/d54/grpc__client_8c.html#a57dd4ba10e02923fd3291063363c97bc":[66,0,2,2,2,2,3],
@@ -84,8 +85,8 @@ var NAVTREEINDEX6 =
 "d4/d9a/lwip_8h.html#ae69a6ce2322074574a3e2e3df229bf34":[66,0,1,0,4,6,0,12],
 "d4/d9a/lwip_8h.html#af90b0a575595f192c8024c626eccd62a":[66,0,1,0,4,6,0,10],
 "d4/d9a/lwip_8h_source.html":[66,0,1,0,4,6,0],
-"d4/da9/path__decode_8h.html":[66,0,2,2,3,27],
-"d4/da9/path__decode_8h_source.html":[66,0,2,2,3,27],
+"d4/da9/path__decode_8h.html":[66,0,2,2,3,28],
+"d4/da9/path__decode_8h_source.html":[66,0,2,2,3,28],
 "d4/db0/md_docs_2tutorials_2blog-crud.html":[58],
 "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md605":[58,0],
 "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md606":[58,1],
@@ -248,6 +249,5 @@ var NAVTREEINDEX6 =
 "d5/d08/buffer_8h.html#ab7a4189776df265a20a2cb76c23d3806":[66,0,2,0,10,0,1],
 "d5/d08/buffer_8h_source.html":[66,0,2,0,10,0],
 "d5/d08/md_docs_2ko_2runtime-config.html":[41],
-"d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md450":[41,0],
-"d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md451":[41,1]
+"d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md450":[41,0]
 };
