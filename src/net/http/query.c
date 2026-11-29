@@ -144,11 +144,11 @@ static void query_map_grow(cwist_query_map *map) {
  * @param key Decoded query-string key.
  * @param value Decoded query-string value.
  */
-void cwist_query_map_set(cwist_query_map *map, const char *key, const char *value) {
-    if (!map || !key || !value) return;
+static int query_map_set_checked(cwist_query_map *map, const char *key, const char *value) {
+    if (!map || !key || !value) return -1;
     if (!map->size) {
         query_map_grow(map);
-        if (!map->size) return;
+        if (!map->size) return -1;
     }
 
     uint64_t hash = siphash24(key, strlen(key), map->seed);
@@ -157,36 +157,38 @@ void cwist_query_map_set(cwist_query_map *map, const char *key, const char *valu
     cwist_query_bucket *curr = map->buckets[index];
     while (curr) {
         if (strcmp(curr->key, key) == 0) {
-            // Update existing; keep the old value if the copy fails
             char *copy = query_strdup(map->arena, value);
-            if (!copy) return;
+            if (!copy) return -1;
             query_release(map->arena, curr->value);
             curr->value = copy;
-            return;
+            return 0;
         }
         curr = curr->next;
     }
 
-    // Insert new
     if (map->count + 1 > map->size - map->size / 4) {
         query_map_grow(map);
         index = hash % map->size;
     }
     cwist_query_bucket *node =
         (cwist_query_bucket *)query_alloc(map->arena, sizeof(cwist_query_bucket));
-    if (!node) return;
+    if (!node) return -1;
     node->key = query_strdup(map->arena, key);
     node->value = query_strdup(map->arena, value);
     if (!node->key || !node->value) {
-        /* A NULL key in a bucket would crash the next strcmp(). */
         query_release(map->arena, node->key);
         query_release(map->arena, node->value);
         query_release(map->arena, node);
-        return;
+        return -1;
     }
     node->next = map->buckets[index];
     map->buckets[index] = node;
     map->count++;
+    return 0;
+}
+
+void cwist_query_map_set(cwist_query_map *map, const char *key, const char *value) {
+    (void)query_map_set_checked(map, key, value);
 }
 
 /**
@@ -270,46 +272,28 @@ static const uint8_t url_decode_hex[256] = {
 };
 
 /**
- * @brief Decode a URL-encoded component with '+' → space semantics.
- *        '+' → 0x20, '%XY' → hex byte (strict), everything else passthrough.
- *        A '%' not followed by two hex digits is copied literally, matching
- *        the previous sscanf/isxdigit behavior.
- * @param src Raw (still encoded) key or value.
- * @return Newly allocated decoded string, or NULL on allocation failure.
+ * @brief Decode a URL-encoded component in place with '+' → space semantics.
+ *        Invalid percent escapes remain literal.
  */
-static char *url_decode(void *arena, const char *src) {
-    if (!src) return NULL;
-
-    size_t len = strlen(src);
-    char *out = (char *)query_alloc(arena, len + 1);
-    if (!out) return NULL;
-
-    size_t j = 0;
-    size_t i = 0;
-    while (i < len) {
-        /* Copy the plain run up to the next '%' or '+' in one shot. */
-        size_t plain = strcspn(src + i, "%+");
-        if (plain > 0) {
-            memcpy(out + j, src + i, plain);
-            j += plain;
-            i += plain;
-            if (i >= len) break;
-        }
-        if (src[i] == '+') {
-            out[j++] = 0x20; /* SPACE (U+0020) */
-            i++;
-        } else if (i + 2 < len && isxdigit((unsigned char)src[i + 1]) &&
-                   isxdigit((unsigned char)src[i + 2])) {
-            out[j++] = (char)((url_decode_hex[(unsigned char)src[i + 1]] << 4) |
-                              url_decode_hex[(unsigned char)src[i + 2]]);
-            i += 3;
+static char *url_decode_in_place(char *src) {
+    char *out = src;
+    char *start = src;
+    while (*src) {
+        if (*src == '+') {
+            *out++ = ' ';
+            src++;
+        } else if (*src == '%' && isxdigit((unsigned char)src[1]) &&
+                   isxdigit((unsigned char)src[2])) {
+            char dec = (char)((url_decode_hex[(unsigned char)src[1]] << 4) |
+                              url_decode_hex[(unsigned char)src[2]]);
+            *out++ = dec;
+            src += 3;
         } else {
-            out[j++] = src[i];
-            i++;
+            *out++ = *src++;
         }
     }
-    out[j] = '\0';
-    return out;
+    *out = '\0';
+    return start;
 }
 
 /**
@@ -334,33 +318,15 @@ void cwist_query_map_parse(cwist_query_map *map, const char *raw_query) {
 
         char *token = seg;
         seg = seg_end + (amp ? 1 : 0);
-
-        if (seg_end == token) continue; /* strtok_r skips empty tokens */
+        if (seg_end == token) continue;
 
         char *eq = memchr(token, '=', (size_t)(seg_end - token));
-        const char *key_raw = token;
-        const char *value_raw = eq ? eq + 1 : seg_end;
+        char *value = eq ? eq + 1 : seg_end;
         if (eq) *eq = '\0';
 
-        char *key_dec = url_decode(map->arena, key_raw);
-        char *value_dec = url_decode(map->arena, value_raw);
-
-        if (!key_dec || !value_dec) {
-            query_release(map->arena, key_dec);
-            query_release(map->arena, value_dec);
-            break;
-        }
-
-        cwist_query_map_set(map, key_dec, value_dec);
-        const char *stored = cwist_query_map_get(map, key_dec);
-        if (!stored || strcmp(stored, value_dec) != 0) {
-            query_release(map->arena, key_dec);
-            query_release(map->arena, value_dec);
-            break;
-        }
-
-        query_release(map->arena, key_dec);
-        query_release(map->arena, value_dec);
+        char *key = url_decode_in_place(token);
+        value = url_decode_in_place(value);
+        if (query_map_set_checked(map, key, value) != 0) break;
     }
 
     query_release(map->arena, buffer);

@@ -46,6 +46,7 @@ typedef struct test_http2_server_ctx {
     cwist_error_t result;
     cwist_http2_request_handler_func handler;
     const cwist_http2_stream_hooks *hooks;
+    void *handler_ctx;
     bool standard_data;
 } test_http2_server_ctx;
 
@@ -178,9 +179,9 @@ static void *http2_handler_server_thread(void *arg) {
                                    .negotiated_http2 = true,
                                    .negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2,
                                    .http2_sequenced_data = !ctx->standard_data};
-    ctx->result = ctx->hooks
-                      ? cwist_http2_serve_connection_ex(&conn, NULL, ctx->handler, ctx->hooks)
-                      : cwist_http2_serve_connection(&conn, NULL, ctx->handler);
+    ctx->result = ctx->hooks ? cwist_http2_serve_connection_ex(&conn, ctx->handler_ctx, ctx->handler,
+                                                               ctx->hooks)
+                             : cwist_http2_serve_connection(&conn, ctx->handler_ctx, ctx->handler);
 
     SSL_shutdown(ssl);
     SSL_free(ssl);
@@ -903,6 +904,54 @@ static void test_http2_write_frame(SSL *client, uint8_t type, uint8_t flags, uin
     hdr[5] &= 0x7f;
     assert(ssl_write_all(client, hdr, sizeof(hdr)) == 0);
     if (len) assert(ssl_write_all(client, payload, len) == 0);
+}
+
+static void http2_invalid_status_handler(void *user_ctx, cwist_http_request *req,
+                                         cwist_http_response *res) {
+    (void)req;
+    const int *status = user_ctx;
+    assert(status != NULL);
+    res->status_code = (cwist_http_status_t)*status;
+}
+
+static void test_http2_invalid_final_status(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char initial[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    static const int statuses[] = {100, 99, 1000};
+
+    for (size_t i = 0; i < sizeof(statuses) / sizeof(statuses[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {.fd = sv[0],
+                                        .handler = http2_invalid_status_handler,
+                                        .handler_ctx = (void *)&statuses[i],
+                                        .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        test_http2_write_frame(client, 0x1, 0x5, 1, initial, sizeof(initial));
+
+        bool saw_response = false;
+        for (int j = 0; j < 20 && !saw_response; j++) {
+            unsigned char hdr[9];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                                 ((uint32_t)hdr[7] << 8) | hdr[8];
+            unsigned char payload[4096];
+            assert(len <= sizeof(payload));
+            if (len) assert(ssl_read_exact(client, payload, len) == 0);
+            if (hdr[3] == 0x1 && stream_id == 1) {
+                assert((hdr[4] & 0x1) != 0);
+                assert(len > 0 && payload[0] == 0x8e);
+                saw_response = true;
+            }
+        }
+        assert(saw_response);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 invalid final status normalization.\n");
 }
 
 static void http2_push_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
@@ -2950,6 +2999,7 @@ int main(void) {
     test_http2_stalled_stream_does_not_block_other_streams();
     test_http2_pacing_does_not_block_streams();
     test_http2_response_headers();
+    test_http2_invalid_final_status();
     test_http2_server_push();
     test_http2_decoded_header_list_limit();
     test_http2_hook_error_sends_reset();
