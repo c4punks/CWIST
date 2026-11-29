@@ -1456,6 +1456,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http \
                test_http_uring_hammer \
                test_http_stringify \
+               test_query \
                test_siphash \
                test_mux \
                test_mux_param \
@@ -1973,6 +1974,10 @@ endif
 test_http_stringify: $(LIB_NAME) tests/test_http_stringify.c
 	$(CC) $(CFLAGS) -o test_http_stringify tests/test_http_stringify.c $(LIB_NAME) $(LIBS)
 	./test_http_stringify
+
+test_query: $(LIB_NAME) tests/test_query.c
+	$(CC) $(CFLAGS) -o test_query tests/test_query.c $(LIB_NAME) $(LIBS)
+	./test_query
 
 test_siphash: $(LIB_NAME) tests/test_siphash.c
 	$(CC) $(CFLAGS) -o test_siphash tests/test_siphash.c $(LIB_NAME) $(LIBS)
