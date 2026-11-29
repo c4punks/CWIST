@@ -9,6 +9,7 @@
  */
 
 #include "assets_internal.h"
+#include "../../net/http/http_header_internal.h"
 #include <cwist/sys/app/assets.h>
 #include <cwist/core/crypto/sha256.h>
 #include <cwist/core/mem/alloc.h>
@@ -475,9 +476,13 @@ bool cwist_assets_etag_matches(const char *if_none_match, const char *etag) {
     return false;
 }
 
-/** Add a header to a response, returning whether it was added (error disposed). */
+/**
+ * Add a header to a response, returning whether it was added (error disposed).
+ * Asset metadata is immutable and lives until the app is destroyed, so the
+ * strings are borrowed rather than copied.
+ */
 static bool assets_add_header(cwist_http_response *res, const char *name, const char *value) {
-    cwist_error_t err = cwist_http_header_add(&res->headers, name, value);
+    cwist_error_t err = cwist_http_response_header_add_borrowed(res, name, value);
     bool ok = cwist_error_is_ok(&err);
     cwist_error_dispose(&err);
     return ok;
