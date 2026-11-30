@@ -138,7 +138,7 @@ static void write_masked_extended(int fd, uint8_t head0, const uint8_t *payload,
 }
 
 /* Build and write one masked client frame. */
-static void write_masked(int fd, uint8_t head0, const uint8_t *payload, size_t len) {
+static void write_masked_at(int line, int fd, uint8_t head0, const uint8_t *payload, size_t len) {
     if (len >= 126) {
         write_masked_extended(fd, head0, payload, len, 126);
         return;
@@ -153,8 +153,14 @@ static void write_masked(int fd, uint8_t head0, const uint8_t *payload, size_t l
     for (size_t i = 0; i < len; i++) frame[pos++] = payload[i] ^ mask[i % 4];
     /* MSG_NOSIGNAL: a frame can race a server-side reap (EOF observed in the
      * idle test), and SIGPIPE must not kill the test process. */
-    assert(send(fd, frame, pos, MSG_NOSIGNAL) == (ssize_t)pos);
+    ssize_t sent = send(fd, frame, pos, MSG_NOSIGNAL);
+    if (sent != (ssize_t)pos) {
+        fprintf(stderr, "write_masked: send of %zu bytes returned %zd (%s), called from line %d\n",
+                pos, sent, strerror(errno), line);
+        abort();
+    }
 }
+#define write_masked(...) write_masked_at(__LINE__, __VA_ARGS__)
 
 /* Read one server frame (never masked) with a poll timeout. */
 static void read_server_frame(int fd, uint8_t *opcode, uint8_t *payload, size_t *out_len) {
@@ -245,21 +251,38 @@ static void run_idle_timeout_child(void) {
     for (int i = 0; i < IDLE_BATCH; i++) close(idle_batch[i][1]);
     printf("7a. simultaneous idle connections reaped together: ok\n");
 
-    /* Scenario 2: activity resets the clock.  timeout=2s, sweep=1s.
-     * t=0 frame A (delivered, last_active=0); t=1 frame B (gap 1s < 2s, so
-     * it survives and last_active=1); t=2.2 frame C (gap 1.2s < 2s thanks to
-     * the reset — a stale clock would measure 2.2s > 2s and reap it, while
-     * staying well clear of a 2-tick coarse-clock advance under TSan). */
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
+/* Runs in its own child: the timeout is cached once per process. */
+static void run_idle_reset_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "4", 1);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Activity resets the clock. timeout=4s, sweep=2s. The clock counts
+     * whole seconds, so a gap can read up to 1 s longer than it is.
+     * t=0 frame A; t=2.5 frame B (reads at most 3 < 4: kept, clock reset);
+     * t=5 frame C, 2.5 s after B: kept thanks to the reset. A stale clock
+     * would read at least 5 > 4 from A and reap the connection. The reactor
+     * may fall up to 1.5 s behind before a correct server reaps it (CI runs
+     * this under CPU load). */
     int active_fd[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, active_fd) == 0);
     assert(cwist_websocket_async_attach(active_fd[0], reactor, on_message, NULL, NULL, 0));
     recorded_msg_t msg;
     write_masked(active_fd[1], 0x81, (const uint8_t *)"A", 1);
     wait_for_message(&msg);
-    sleep(1);
+    usleep(2500000);
     write_masked(active_fd[1], 0x81, (const uint8_t *)"B", 1);
     wait_for_message(&msg);
-    usleep(1200000);
+    usleep(2500000);
     write_masked(active_fd[1], 0x81, (const uint8_t *)"C", 1);
     wait_for_message(&msg);
     assert(msg.opcode == CWIST_WS_FRAME_TEXT);
@@ -275,7 +298,7 @@ static void run_idle_timeout_child(void) {
     size_t len;
     read_server_frame(active_fd[1], &opcode, payload, &len);
     assert(opcode == CWIST_WS_FRAME_CLOSE);
-    pfd.fd = active_fd[1];
+    struct pollfd pfd = {.fd = active_fd[1], .events = POLLIN};
     assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
     assert(read(active_fd[1], payload, sizeof(payload)) == 0); /* EOF */
     close(active_fd[1]);
@@ -286,14 +309,14 @@ static void run_idle_timeout_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
-static void test_idle_timeout(void) {
+static void run_in_child(void (*fn)(void)) {
     int fds[2];
     assert(pipe(fds) == 0);
     pid_t pid = fork();
     assert(pid >= 0);
     if (pid == 0) {
         close(fds[0]);
-        run_idle_timeout_child();
+        fn();
         ssize_t w = write(fds[1], "0", 1);
         (void)w;
         close(fds[1]);
@@ -307,6 +330,11 @@ static void test_idle_timeout(void) {
     assert(waitpid(pid, &status, 0) == pid);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(r == 1 && result == '0');
+}
+
+static void test_idle_timeout(void) {
+    run_in_child(run_idle_timeout_child);
+    run_in_child(run_idle_reset_child);
     printf("idle timeout (CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC) test passed\n");
 }
 
