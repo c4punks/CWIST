@@ -1120,6 +1120,12 @@ static const char *static_range_digits(const char *p, uint64_t *out) {
     return p;
 }
 
+/* Cache-Control for static files without one of their own. No "public": a
+ * shared cache must not reuse a response to a request with Authorization
+ * unless the response allows it (RFC 9111 Section 3.5), and "public" would,
+ * for a static directory served behind authentication. */
+#define CWIST_STATIC_DEFAULT_CACHE "max-age=3600"
+
 static void cwist_static_handler(cwist_http_request *req, cwist_http_response *res) {
     mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
     cwist_static_request_info *info = ctx ? (cwist_static_request_info *)ctx->handler_data : NULL;
@@ -1259,7 +1265,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             cwist_http_response_header_add(res, "ETag", etag);
             cwist_http_response_header_add(res, "Last-Modified", last_mod_buf);
             const char *cc = info->mapping->cache_control ? info->mapping->cache_control
-                                                          : "public, max-age=3600";
+                                                          : CWIST_STATIC_DEFAULT_CACHE;
             cwist_http_response_header_add_borrowed(res, "Cache-Control", cc);
             cwist_sstring_assign(res->body, "");
         } else {
@@ -1347,7 +1353,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             if (res->status_code != CWIST_HTTP_INTERNAL_ERROR &&
                 res->status_code != CWIST_HTTP_RANGE_NOT_SATISFIABLE) {
                 const char *cc = info->mapping->cache_control ? info->mapping->cache_control
-                                                              : "public, max-age=3600";
+                                                              : CWIST_STATIC_DEFAULT_CACHE;
                 char len_buf[32];
                 snprintf(len_buf, sizeof(len_buf), "%zu", send_len);
                 /* Borrow strings that outlive the response (the MIME table,
