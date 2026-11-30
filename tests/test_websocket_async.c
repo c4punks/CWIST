@@ -247,8 +247,10 @@ static void run_idle_timeout_child(void) {
             batch_pfd[i].fd = -1;
         }
     }
-    if (batch_reaped_count != IDLE_BATCH)
+    if (batch_reaped_count != IDLE_BATCH) {
         fprintf(stderr, "idle batch reaped %d/%d connections\n", batch_reaped_count, IDLE_BATCH);
+        cwist_websocket_async_debug_sweeps(stderr);
+    }
     assert(batch_reaped_count == IDLE_BATCH);
     for (int i = 0; i < IDLE_BATCH; i++) close(idle_batch[i][1]);
     printf("7a. simultaneous idle connections reaped together: ok\n");
