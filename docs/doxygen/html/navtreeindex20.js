@@ -1,5 +1,7 @@
 var NAVTREEINDEX20 =
 {
+"dd/d4c/md_docs_2tutorial_2cwist__tutorial.html":[88],
+"dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md869":[88,0],
 "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md870":[88,1],
 "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md871":[88,2],
 "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md872":[88,3],
@@ -247,7 +249,5 @@ var NAVTREEINDEX20 =
 "dd/dec/net_2websocket_2websocket_8h.html#a68acebfa8f121b141c6d3c2a52efa65a":[98,0,1,0,2,7,0,4],
 "dd/dec/net_2websocket_2websocket_8h.html#a7c4cc8a5486ce33aab2199a8f5ec82d0":[98,0,1,0,2,7,0,10],
 "dd/dec/net_2websocket_2websocket_8h.html#a8095ae87a6487e56281d92a11c419254":[98,0,1,0,2,7,0,6],
-"dd/dec/net_2websocket_2websocket_8h.html#a8095ae87a6487e56281d92a11c419254a275b7217a67db0ce43b2b36a40752b49":[98,0,1,0,2,7,0,6,4],
-"dd/dec/net_2websocket_2websocket_8h.html#a8095ae87a6487e56281d92a11c419254a28172db38c1bfbfcb8c4337ec8d652b5":[98,0,1,0,2,7,0,6,2],
-"dd/dec/net_2websocket_2websocket_8h.html#a8095ae87a6487e56281d92a11c419254a72830a53e7190ca827e2af7ac2d97175":[98,0,1,0,2,7,0,6,0]
+"dd/dec/net_2websocket_2websocket_8h.html#a8095ae87a6487e56281d92a11c419254a275b7217a67db0ce43b2b36a40752b49":[98,0,1,0,2,7,0,6,4]
 };

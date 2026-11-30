@@ -1,5 +1,7 @@
 var NAVTREEINDEX24 =
 {
+"df/db2/quic__flow__control_8h.html#ac7385559a2ca7af83b17c5ebfa68d8c5":[98,0,1,0,2,8,14],
+"df/db2/quic__flow__control_8h.html#adff0e48e75556aa317f00be3e7d1a6b0":[98,0,1,0,2,8,6],
 "df/db2/quic__flow__control_8h_source.html":[98,0,1,0,2,8],
 "df/db2/ws__utils_8c.html":[98,0,2,2,9,6],
 "df/db2/ws__utils_8c.html#a1a75de24d0277c5319098c218efaef2d":[98,0,2,2,9,6,1],
@@ -247,7 +249,5 @@ var NAVTREEINDEX24 =
 "globals_a.html":[98,1,0,1],
 "globals_b.html":[98,1,0,2],
 "globals_c.html":[98,1,0,3],
-"globals_d.html":[98,1,0,4],
-"globals_defs.html":[98,1,6],
-"globals_defs.html":[98,1,6,0]
+"globals_d.html":[98,1,0,4]
 };

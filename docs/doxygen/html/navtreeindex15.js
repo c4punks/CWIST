@@ -1,5 +1,6 @@
 var NAVTREEINDEX15 =
 {
+"da/d6c/healthz_8c.html#a1f82e8b3c7262c9acdff83f6d4ac5647":[98,0,2,4,2,0,5],
 "da/d6c/healthz_8c.html#a6de5238d9c347c4e18425a893de54490":[98,0,2,4,2,0,0],
 "da/d6c/healthz_8c.html#aa69c5504121f77e4baa2a52257c30b20":[98,0,2,4,2,0,1],
 "da/d6c/healthz_8c.html#ab94e68aae022f02b6bdb730115fd852e":[98,0,2,4,2,0,3],
@@ -248,6 +249,5 @@ var NAVTREEINDEX15 =
 "da/df2/livemsg_8c.html":[98,0,2,2,4,0],
 "da/df2/livemsg_8c.html#a00795005432234952a777808a5f527d8":[98,0,2,2,4,0,2],
 "da/df2/livemsg_8c.html#a11b168723cec0b52cee50ac6dee4d3f8":[98,0,2,2,4,0,13],
-"da/df2/livemsg_8c.html#a18f90ffecfeeda294fe2486f29a05f80":[98,0,2,2,4,0,12],
-"da/df2/livemsg_8c.html#a361583598ec99a997e910d43332041de":[98,0,2,2,4,0,8]
+"da/df2/livemsg_8c.html#a18f90ffecfeeda294fe2486f29a05f80":[98,0,2,2,4,0,12]
 };

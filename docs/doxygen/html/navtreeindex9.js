@@ -1,5 +1,6 @@
 var NAVTREEINDEX9 =
 {
+"d6/d26/md_docs_2api_2wasi.html#autotoc_md216":[14,1],
 "d6/d26/md_docs_2api_2wasi.html#autotoc_md217":[14,2],
 "d6/d26/md_docs_2api_2wasi.html#autotoc_md218":[14,2,0],
 "d6/d26/md_docs_2api_2wasi.html#autotoc_md219":[14,2,1],
@@ -248,6 +249,5 @@ var NAVTREEINDEX9 =
 "d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36a9c951d02d5dba4abeda8700280b432e7":[98,0,1,0,2,2,0,11,14],
 "d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36aadb458091b8ed7abbf88ac2ef8f86714":[98,0,1,0,2,2,0,11,4],
 "d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36ab2ba7a7c5c1994b22c7979614e1e4cb4":[98,0,1,0,2,2,0,11,16],
-"d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36abd5f8a379eb87acf526765a0871a42e2":[98,0,1,0,2,2,0,11,10],
-"d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36ae5cbbf1026341ecbb14e95a1ebcc26e2":[98,0,1,0,2,2,0,11,2]
+"d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36abd5f8a379eb87acf526765a0871a42e2":[98,0,1,0,2,2,0,11,10]
 };
