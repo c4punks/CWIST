@@ -1368,6 +1368,24 @@ cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *
                                   initial, initial_len);
 }
 
+void cwist_websocket_async_debug_sweeps(FILE *out) {
+    uint32_t now = cwist_fast_monotonic_sec();
+    pthread_mutex_lock(&g_ws_sweeps_lock);
+    for (ws_async_sweep_t *s = g_ws_sweeps; s; s = s->next) {
+        pthread_mutex_lock(&s->lock);
+        size_t n = 0;
+        uint32_t oldest = 0;
+        for (cwist_websocket_async *ws = s->head; ws; ws = ws->sweep_next) {
+            n++;
+            if (oldest == 0 || ws->last_active_sec < oldest) oldest = ws->last_active_sec;
+        }
+        fprintf(out, "sweep %p: dead=%d posts=%u interval=%us conns=%zu oldest=%u now=%u\n",
+                (void *)s, (int)s->dead, s->posts, s->interval_sec, n, oldest, now);
+        pthread_mutex_unlock(&s->lock);
+    }
+    pthread_mutex_unlock(&g_ws_sweeps_lock);
+}
+
 /**
  * @brief Attach an upgraded fd to the reactor as an async WebSocket
  * connection (no on_close callback variant).

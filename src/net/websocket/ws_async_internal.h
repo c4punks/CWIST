@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /**
  * @brief Take ownership of a connected, upgraded fd and drive it reactively.
@@ -71,5 +72,10 @@ cwist_websocket_async *cwist_websocket_async_attach_tls(
     int fd, void *tls, const struct cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_close_t on_close, void *user_data,
     const uint8_t *initial, size_t initial_len);
+
+/** Test diagnostics: write the state of every idle sweep (dead flag, queued
+ *  posts, linked connections, oldest activity and the current second) to
+ *  @p out, one line per sweep. */
+void cwist_websocket_async_debug_sweeps(FILE *out);
 
 #endif
