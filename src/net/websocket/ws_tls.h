@@ -48,6 +48,10 @@ typedef struct cwist_ws_async_tls_ops {
  */
 void cwist_ws_internal_close_fd(int fd);
 
+/** cwist_ws_internal_close_fd() without the close(), for a socket whose
+ *  owner (the HTTP layer) closes it afterwards. */
+void cwist_ws_internal_finish_fd(int fd);
+
 /**
  * @brief Allocate a WebSocket wrapper for an already-upgraded fd.
  * @return The wrapper, or NULL on allocation failure.

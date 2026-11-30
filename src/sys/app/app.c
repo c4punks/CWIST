@@ -3293,6 +3293,9 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                 if (ws) {
                     found_route->ws_handler(ws);
                     cwist_websocket_destroy(ws);
+                    /* The HTTP layer closes the fd: send FIN and drain first
+                     * so that close does not reset the connection. */
+                    cwist_ws_internal_finish_fd(req->client_fd);
                 } else if (check && !valid &&
                            (check->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
                             check->status_code == CWIST_HTTP_FORBIDDEN)) {
