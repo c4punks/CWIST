@@ -50,6 +50,9 @@ static void ok_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 
 static void run_server(int port) {
+    /* The server forks its workers: a process group lets the test stop them
+     * all at once. */
+    setpgid(0, 0);
 #if defined(__linux__)
     prctl(PR_SET_PDEATHSIG, SIGKILL);
 #endif
@@ -120,6 +123,7 @@ int main(void) {
     pid_t child = fork();
     if (child < 0) return 2;
     if (child == 0) run_server(port);
+    setpgid(child, child);
 
     int probe = -1;
     for (int i = 0; i < 100 && probe < 0; i++) {
@@ -128,7 +132,7 @@ int main(void) {
     }
     if (probe < 0) {
         fprintf(stderr, "server did not come up on port %d\n", port);
-        kill(child, SIGKILL);
+        kill(-child, SIGKILL);
         return 1;
     }
     close(probe);
@@ -159,7 +163,7 @@ int main(void) {
     close(silent);
     close(quiet);
     close(busy);
-    kill(child, SIGKILL);
+    kill(-child, SIGKILL);
     waitpid(child, NULL, 0);
 
     if (g_failures) {
