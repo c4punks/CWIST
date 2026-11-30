@@ -3313,8 +3313,19 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                 if (value > 2147483647U) return H2_ERR_FLOW_CONTROL_ERROR;
                 {
                     int32_t delta = (int32_t)value - (int32_t)hc->peer_initial_window_size;
-                    hc->peer_initial_window_size = value;
+                    /* RFC 9113 section 6.9.2: when SETTINGS_INITIAL_WINDOW_SIZE
+                     * causes a stream flow-control window to exceed 2^31 - 1,
+                     * treat this as FLOW_CONTROL_ERROR. */
                     h2_stream *s = hc->streams;
+                    while (s) {
+                        int64_t next = (int64_t)s->fc.send_window + delta;
+                        if (next > (int64_t)CWIST_HTTP2_MAX_WINDOW) {
+                            return H2_ERR_FLOW_CONTROL_ERROR;
+                        }
+                        s = s->next;
+                    }
+                    hc->peer_initial_window_size = value;
+                    s = hc->streams;
                     while (s) {
                         cwist_http2_stream_flow_control_adjust_send_window(&s->fc, delta);
                         s = s->next;
