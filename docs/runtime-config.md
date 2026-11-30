@@ -24,7 +24,7 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_WORKERS` | supported | integer | `1` | Worker processes forked before the event loop. |
+| `CWIST_WORKERS` | supported | integer or `auto` | one per online CPU | Worker processes forked before the event loop. |
 | `CWIST_C1M_MODE` | supported | `0` or `false` disables | `1` | `1` serves on the CWIST reactor (C1M); `0` selects the classic thread pool. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | Preset that fills in other variables the environment leaves unset (explicit values win). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: adds `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. An unknown value warns and uses `default`. |
 | `CWIST_DRAIN_TIMEOUT` | supported | seconds, `0`–`3600` | `5` | How long shutdown waits for in-flight requests before the app is destroyed. Out of range values are reported on stderr and ignored. |
@@ -56,6 +56,7 @@ Each variable has one status. The status says what v4 promises about it.
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `30000` | Idle time before an HTTPS connection is closed. |
+| `CWIST_HTTPS_MAX_THREADS` | tuning | integer, `1`–`2048` | `256` | Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued TLS connections outnumber idle threads, so one stalled connection cannot hold back the others. |
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false` disables | on | Park idle TLS connections in the reactor instead of holding a pool thread. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU cores, clamped to `4`–`16` | Handshake shards. For connect-burst tuning. |
 | `CWIST_TLS_SESS_CACHE_SIZE` | tuning | integer, `0`–`1048576` | `1024` | Cap on the BoringSSL server-side session cache (`SSL_CTX_sess_set_cache_size`), applied to every server TLS context (HTTP/1.1, HTTP/2, HTTP/3). Bounds TLS 1.2 session-ID retention per worker process. `0` leaves the BoringSSL default (uncapped). Consulted on session insert only. |

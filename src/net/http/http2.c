@@ -3606,6 +3606,15 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         return result;
     }
 
+    /* The HTTPS pool hands over blocking sockets. The reads and writes here
+     * wait in poll() with the idle deadline, so make the socket non-blocking:
+     * otherwise SSL_read blocks inside a record a peer never completes and
+     * pins the pool thread with no deadline at all. */
+    if (conn->ssl) {
+        int fl = fcntl(conn->fd, F_GETFL, 0);
+        if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(conn->fd, F_SETFL, fl | O_NONBLOCK);
+    }
+
     /* A connection resumed from the HTTPS park set carries its session in
      * conn->proto_state; a fresh one sets the session up here. */
     h2_session *st = (h2_session *)conn->proto_state;

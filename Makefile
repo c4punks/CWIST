@@ -965,6 +965,7 @@ TEST_TARGETS = test_worker_affinity \
                test_listen_ex \
                test_idle_reap \
                test_worker_master_death \
+               test_https_stalled_peer \
                test_classic_shutdown \
                test_compress \
                test_builtin_mw_deferred \
@@ -1409,6 +1410,10 @@ test_listen_ex: $(LIB_NAME) tests/test_listen_ex.c
 test_idle_reap: $(LIB_NAME) tests/test_idle_reap.c
 	$(CC) $(CFLAGS) -o test_idle_reap tests/test_idle_reap.c $(LIB_NAME) $(LIBS)
 	./test_idle_reap
+
+test_https_stalled_peer: $(LIB_NAME) tests/test_https_stalled_peer.c
+	$(CC) $(CFLAGS) -o test_https_stalled_peer tests/test_https_stalled_peer.c $(LIB_NAME) $(LIBS)
+	./test_https_stalled_peer
 
 test_worker_master_death: $(LIB_NAME) tests/test_worker_master_death.c
 	$(CC) $(CFLAGS) -o test_worker_master_death tests/test_worker_master_death.c $(LIB_NAME) $(LIBS)
