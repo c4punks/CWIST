@@ -129,7 +129,7 @@ Processes and server mode</h1>
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Variable   </th><th class="markdownTableHeadNone">Status   </th><th class="markdownTableHeadNone">Values   </th><th class="markdownTableHeadNone">Default   </th><th class="markdownTableHeadNone">Effect    </th></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>CWIST_WORKERS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">integer   </td><td class="markdownTableBodyNone"><code>1</code>   </td><td class="markdownTableBodyNone">Worker processes forked before the event loop.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_WORKERS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">integer or <code>auto</code>   </td><td class="markdownTableBodyNone">one per online CPU   </td><td class="markdownTableBodyNone">Worker processes forked before the event loop.    </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_C1M_MODE</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone"><code>0</code> or <code>false</code> disables   </td><td class="markdownTableBodyNone"><code>1</code>   </td><td class="markdownTableBodyNone"><code>1</code> serves on the CWIST reactor (C1M); <code>0</code> selects the classic thread pool.    </td></tr>
 <tr class="markdownTableRowOdd">
@@ -185,12 +185,14 @@ HTTPS</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_HTTPS_WRITE_TIMEOUT_MS</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">milliseconds &gt; 0   </td><td class="markdownTableBodyNone"><code>300000</code>   </td><td class="markdownTableBodyNone">Total time allowed to write one complete HTTPS response. A write also stops after 30 seconds without progress or during application or pool shutdown.    </td></tr>
 <tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_HTTPS_MAX_THREADS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>1</code>–<code>2048</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued TLS connections outnumber idle threads, so one stalled connection cannot hold back the others.    </td></tr>
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>CWIST_HTTPS_PARK</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code>/<code>false</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Park idle TLS connections in the reactor instead of holding a pool thread.    </td></tr>
-<tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_HTTPS_REACTOR</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code>/<code>false</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Serve established HTTP/1.1 TLS connections on the C1M reactor. HTTP/2 remains on the HTTPS pool; disabling also restores the pool for HTTP/1.1.    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>CWIST_HTTPS_HS_SHARDS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>–<code>16</code>   </td><td class="markdownTableBodyNone">CPU cores, clamped to <code>4</code>–<code>16</code>   </td><td class="markdownTableBodyNone">Handshake shards. For connect-burst tuning.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTPS_REACTOR</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>0</code>/<code>false</code> disables   </td><td class="markdownTableBodyNone">on   </td><td class="markdownTableBodyNone">Serve established HTTP/1.1 TLS connections on the C1M reactor. HTTP/2 remains on the HTTPS pool; disabling also restores the pool for HTTP/1.1.    </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><code>CWIST_HTTPS_HS_SHARDS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>–<code>16</code>   </td><td class="markdownTableBodyNone">CPU cores, clamped to <code>4</code>–<code>16</code>   </td><td class="markdownTableBodyNone">Handshake shards. For connect-burst tuning.    </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_TLS_SESS_CACHE_SIZE</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>0</code>–<code>1048576</code>   </td><td class="markdownTableBodyNone"><code>1024</code>   </td><td class="markdownTableBodyNone">Cap on the BoringSSL server-side session cache (<code>SSL_CTX_sess_set_cache_size</code>), applied to every server TLS context (HTTP/1.1, HTTP/2, HTTP/3). Bounds TLS 1.2 session-ID retention per worker process. <code>0</code> leaves the BoringSSL default (uncapped). Consulted on session insert only.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md856"></a>
@@ -219,6 +221,8 @@ HTTP/3</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_H3_NO_GSO</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>   </td><td class="markdownTableBodyNone">off   </td><td class="markdownTableBodyNone">Linux: send each QUIC datagram separately instead of with UDP GSO.    </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><code>CWIST_H3_MAX_UNI_STREAMS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer, <code>3</code>–<code>100</code>   </td><td class="markdownTableBodyNone"><code>3</code>   </td><td class="markdownTableBodyNone">Unidirectional streams an HTTP/3 client may open. A client needs three (control and QPACK encoder and decoder); a larger value lets conformance tools open more to check how the server rejects them. Read when the server loop starts.    </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_H3_DEBUG</code>   </td><td class="markdownTableBodyNone">diagnostic   </td><td class="markdownTableBodyNone">set   </td><td class="markdownTableBodyNone">unset   </td><td class="markdownTableBodyNone">Routes lsquic's own log to stderr (CONNECTION_CLOSE codes and so on). Read when the server loop starts.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md858"></a>

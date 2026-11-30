@@ -112,7 +112,7 @@ $(document).ready(function(){initNavTree('df/d28/md_docs_2performance_2https-poo
 instead of a 96 MiB static array"), main <code>e7568313</code>.</p>
 <h1><a class="anchor" id="autotoc_md784"></a>
 What changed</h1>
-<p><code>https_thread_pool_t.queue</code> was a static <code>https_pool_task_t[2097152]</code>. Each task is 48 bytes, so the array was about 96 MiB. <code><a class="el" href="../../d7/d67/net_2http_2https_8h.html#a733cdf1eb87589d9f055ab20c80e12a5" title="Create the worker threads, mutex, and condition variables of the global HTTPS thread pool....">https_pool_init()</a></code> memsets the whole pool struct, so that 96 MiB became resident in every process that starts the pool, before the first connection. With <code>CWIST_C1M_MODE=1</code> that is every worker process plus the master.</p>
+<p><code>https_thread_pool_t.queue</code> was a static <code>https_pool_task_t[2097152]</code>. Each task is 48 bytes, so the array was about 96 MiB. <code><a class="el" href="../../d7/d67/net_2http_2https_8h.html#a733cdf1eb87589d9f055ab20c80e12a5">https_pool_init()</a></code> memsets the whole pool struct, so that 96 MiB became resident in every process that starts the pool, before the first connection. With <code>CWIST_C1M_MODE=1</code> that is every worker process plus the master.</p>
 <p>The queue is now <code>queue</code> / <code>queue_len</code>: a ring that starts empty, takes <code>HTTPS_TASK_QUEUE_INITIAL</code> (1024) slots on first use, and doubles through <code>resize_queue()</code> when full, up to the old limit <code>HTTPS_TASK_QUEUE_MAX</code> (2097152). At that limit, or if an allocation fails, submitters block on <code>cond_not_full</code> as before. The ring is not shrunk.</p>
 <h1><a class="anchor" id="autotoc_md785"></a>
 Setup</h1>
