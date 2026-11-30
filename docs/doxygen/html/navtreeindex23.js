@@ -1,5 +1,7 @@
 var NAVTREEINDEX23 =
 {
+"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md261":[18,2],
+"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md262":[18,3],
 "df/dc5/md_docs_2async-gc-ownership.html#autotoc_md263":[18,4],
 "df/dc8/sctp_8c.html":[66,0,2,2,8,2],
 "df/dc8/sctp_8c.html#a1a2a5b4ed96f1ef3305acece26a9631f":[66,0,2,2,8,2,16],
@@ -218,8 +220,8 @@ var NAVTREEINDEX23 =
 "globals_b.html":[66,1,0,2],
 "globals_c.html":[66,1,0,3],
 "globals_d.html":[66,1,0,4],
-"globals_defs.html":[66,1,6],
 "globals_defs.html":[66,1,6,0],
+"globals_defs.html":[66,1,6],
 "globals_defs_a.html":[66,1,6,1],
 "globals_defs_b.html":[66,1,6,2],
 "globals_defs_c.html":[66,1,6,3],
@@ -247,7 +249,5 @@ var NAVTREEINDEX23 =
 "globals_eval.html":[66,1,5],
 "globals_eval_c.html":[66,1,5,1],
 "globals_eval_e.html":[66,1,5,2],
-"globals_eval_f.html":[66,1,5,3],
-"globals_eval_g.html":[66,1,5,4],
-"globals_eval_h.html":[66,1,5,5]
+"globals_eval_f.html":[66,1,5,3]
 };

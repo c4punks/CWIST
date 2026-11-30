@@ -40,8 +40,8 @@ var searchData=
   ['webrtc_2eh_37',['webrtc.h',['../dd/d3b/webrtc_8h.html',1,'']]],
   ['webrtc_5finternal_2eh_38',['webrtc_internal.h',['../da/d89/webrtc__internal_8h.html',1,'']]],
   ['webserver_2dbenchmark_2emd_39',['webserver-benchmark.md',['../dd/dc3/webserver-benchmark_8md.html',1,'']]],
-  ['websocket_40',['websocket',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md457',1,'WebSocket'],['../d9/dfa/md_docs_2runtime-config.html#autotoc_md562',1,'WebSocket']]],
-  ['websocket_20api_41',['websocket api',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md409',1,'비동기 (C1M) WebSocket API'],['../db/dc5/md_docs_2api_2websocket.html#autotoc_md251',1,'Async (C1M) WebSocket API'],['../d7/dec/md_docs_2ko_2api_2websocket.html',1,'WebSocket API'],['../db/dc5/md_docs_2api_2websocket.html',1,'WebSocket API']]],
+  ['websocket_40',['websocket',['../d9/dfa/md_docs_2runtime-config.html#autotoc_md562',1,'WebSocket'],['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md457',1,'WebSocket']]],
+  ['websocket_20api_41',['websocket api',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md409',1,'비동기 (C1M) WebSocket API'],['../db/dc5/md_docs_2api_2websocket.html#autotoc_md251',1,'Async (C1M) WebSocket API'],['../db/dc5/md_docs_2api_2websocket.html',1,'WebSocket API'],['../d7/dec/md_docs_2ko_2api_2websocket.html',1,'WebSocket API']]],
   ['websocket_20integration_20real_20time_20bidirectional_20communication_42',['8. WebSocket Integration (Real-Time Bidirectional Communication)',['../dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md582',1,'']]],
   ['websocket_2ec_43',['websocket.c',['../d4/de6/websocket_8c.html',1,'']]],
   ['websocket_2eh_44',['websocket.h',['../dd/dec/net_2websocket_2websocket_8h.html',1,'(Global Namespace)'],['../db/d64/websocket_8h.html',1,'(Global Namespace)']]],
@@ -120,7 +120,7 @@ var searchData=
   ['ws_5ftls_5fbuckets_117',['WS_TLS_BUCKETS',['../d4/de6/websocket_8c.html#a9db45460d403ad048738cb2094c7af6a',1,'websocket.c']]],
   ['ws_5futils_2ec_118',['ws_utils.c',['../df/db2/ws__utils_8c.html',1,'']]],
   ['ws_5futils_2eh_119',['ws_utils.h',['../d9/de5/ws__utils_8h.html',1,'']]],
-  ['wt_5fhandler_120',['wt_handler',['../d9/dae/structcwist__http3__context.html#a13f4023bdaaa674b7f28d0b47aacebb2',1,'cwist_http3_context::wt_handler'],['../dc/da0/structcwist__app.html#a2362d0b572c8acd3cf78b6f7bcdb9d6e',1,'cwist_app::wt_handler']]],
+  ['wt_5fhandler_120',['wt_handler',['../dc/da0/structcwist__app.html#a2362d0b572c8acd3cf78b6f7bcdb9d6e',1,'cwist_app::wt_handler'],['../d9/dae/structcwist__http3__context.html#a13f4023bdaaa674b7f28d0b47aacebb2',1,'cwist_http3_context::wt_handler']]],
   ['wt_5fnew_5fstream_5fctx_121',['wt_new_stream_ctx',['../d9/dae/structcwist__http3__context.html#a6344b6a1cd0102166924eb9dd9062767',1,'cwist_http3_context']]],
   ['wt_5fnew_5fstream_5fhandler_122',['wt_new_stream_handler',['../d9/dae/structcwist__http3__context.html#a35e68a0b74eed9b55d3ef4bfda88fc29',1,'cwist_http3_context']]]
 ];

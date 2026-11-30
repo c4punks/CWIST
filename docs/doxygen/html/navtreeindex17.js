@@ -1,5 +1,7 @@
 var NAVTREEINDEX17 =
 {
+"dc/d80/md_docs_2api_2cookie.html#autotoc_md79":[3,0],
+"dc/d80/md_docs_2api_2cookie.html#autotoc_md80":[3,0,0],
 "dc/d80/md_docs_2api_2cookie.html#autotoc_md81":[3,0,1],
 "dc/d80/md_docs_2api_2cookie.html#autotoc_md82":[3,1],
 "dc/d80/md_docs_2api_2cookie.html#autotoc_md83":[3,1,0],
@@ -247,7 +249,5 @@ var NAVTREEINDEX17 =
 "dc/dfe/nuke__db_8h.html#a0d51fe7c2f1edae3b320ba9fd8601602":[66,0,1,0,0,1,2,6],
 "dc/dfe/nuke__db_8h.html#a4e8861f5fdb6e2c99c0e98ebd7ed1be5":[66,0,1,0,0,1,2,2],
 "dc/dfe/nuke__db_8h.html#a5d7896139d7b5e0b56e79c4370e4f27c":[66,0,1,0,0,1,2,4],
-"dc/dfe/nuke__db_8h.html#a60078d43b3e9f4f414b2f8508eaab2f3":[66,0,1,0,0,1,2,1],
-"dc/dfe/nuke__db_8h.html#a81bc1cdef22667aa031f8e070a8e013c":[66,0,1,0,0,1,2,8],
-"dc/dfe/nuke__db_8h.html#a82add313e1aabb27f1cc9c64579debb4":[66,0,1,0,0,1,2,5]
+"dc/dfe/nuke__db_8h.html#a60078d43b3e9f4f414b2f8508eaab2f3":[66,0,1,0,0,1,2,1]
 };

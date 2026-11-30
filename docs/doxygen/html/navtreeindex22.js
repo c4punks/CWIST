@@ -1,5 +1,7 @@
 var NAVTREEINDEX22 =
 {
+"df/d6d/ssl_8h.html#a60daf0998230c6425dab97ad9fe9f95e":[66,0,2,3,2,0,0,7,91],
+"df/d6d/ssl_8h.html#a633be46175f7c4094aaace11fb248c66":[66,0,2,3,2,0,0,7,33],
 "df/d6d/ssl_8h.html#a67727df958ef14a7676d256f3b8b916b":[66,0,2,3,2,0,0,7,11],
 "df/d6d/ssl_8h.html#a690426fe5ce6bffc0f409dbc6b0e4c55":[66,0,2,3,2,0,0,7,86],
 "df/d6d/ssl_8h.html#a6d72286382ff2d3d13954e512d23165f":[66,0,2,3,2,0,0,7,10],
@@ -247,7 +249,5 @@ var NAVTREEINDEX22 =
 "df/dc5/md_docs_2async-gc-ownership.html":[18],
 "df/dc5/md_docs_2async-gc-ownership.html#autotoc_md258":[18,0],
 "df/dc5/md_docs_2async-gc-ownership.html#autotoc_md259":[18,1],
-"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md260":[18,1,0],
-"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md261":[18,2],
-"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md262":[18,3]
+"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md260":[18,1,0]
 };
