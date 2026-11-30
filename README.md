@@ -256,8 +256,11 @@ leaks. What CWIST does about it, and where each check lives:
   build with `SANITIZE=address,undefined WERROR=1` and run under ASan/UBSan
   ([asan.yml](.github/workflows/asan.yml)); ThreadSanitizer, CodeQL and
   cppcheck run in their own workflows.
-- **Protocol conformance.** An h2spec HTTP/2 run is diffed against a pinned
-  baseline (`scripts/ci/h2spec-baseline.txt`); regressions fail the build.
+- **Protocol conformance.** h2spec in strict mode (HTTP/2), Autobahn
+  TestSuite (WebSocket, blocking and async routes) and h3spec (HTTP/3 and
+  QUIC) run on every push and PR ([conformance.sh](scripts/ci/conformance.sh)).
+  Every case must pass on the first run: there are no retries and no
+  baseline of known failures.
 - **Allocator gate.** New raw `malloc`/`free` calls in the framework fail
   `cwist audit --gate` against `scripts/ci/malloc-baseline.txt`
   ([malloc_lint.sh](scripts/ci/malloc_lint.sh)).
@@ -546,9 +549,9 @@ _Methodology, JVM options, and fairness settings: [docs/webserver-benchmark.md](
 - **Versioning**: v4 is the first LTS line. Draft-level features cycle through
   `dev` and may appear or disappear between tags; pin an exact tag in
   production. See [docs/versioning.md](docs/versioning.md).
-- **Conformance gates**: ASan/UBSan with `-Werror` on every push, and an h2spec
-  HTTP/2 diff against a pinned baseline; known gaps are tracked in
-  `scripts/ci/h2spec-baseline.txt`.
+- **Conformance gates**: ASan/UBSan with `-Werror` on every push, and h2spec,
+  Autobahn TestSuite and h3spec runs that must pass every case; see
+  `scripts/ci/conformance.sh`.
 
 ## Documentation
 

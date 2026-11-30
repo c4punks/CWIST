@@ -11,10 +11,10 @@ permissions:
   contents: read
 
 jobs:
-  h2spec:
-    name: HTTP/2 conformance (h2spec, baseline diff)
+  conformance:
+    name: Protocol conformance (h2spec, Autobahn, h3spec)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -26,14 +26,26 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
-    - name: Install h2spec
+    - name: Install h2spec, h3spec and Autobahn TestSuite
       run: |
         curl -sL -o /tmp/h2spec.tar.gz https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz
         sudo tar -xzf /tmp/h2spec.tar.gz -C /usr/local/bin h2spec
         h2spec --version
+        sudo curl -sL -o /usr/local/bin/h3spec https://github.com/kazu-yamamoto/h3spec/releases/download/v0.1.15/h3spec-linux-x86_64
+        sudo chmod +x /usr/local/bin/h3spec
+        h3spec --version
+        docker pull -q crossbario/autobahn-testsuite
 
-    - name: Run h2spec baseline gate
-      run: scripts/ci/h2spec_gate.sh
+    # No retries and no baseline: one failed, skipped or pending case fails
+    # the job (#1363).
+    - name: HTTP/2 (h2spec, strict)
+      run: scripts/ci/conformance.sh h2
+
+    - name: WebSocket (Autobahn TestSuite)
+      run: scripts/ci/conformance.sh ws
+
+    - name: HTTP/3 and QUIC (h3spec)
+      run: scripts/ci/conformance.sh h3
 
   webtransport:
     name: WebTransport server end to end (aioquic)
