@@ -6,6 +6,7 @@
 #include "../src/net/websocket/ws_utils.h"
 #include <stdio.h>
 #include <assert.h>
+#include <pthread.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
@@ -750,6 +751,115 @@ static void test_frame_validation(void) {
     puts("WebSocket frame validation tests passed.");
 }
 
+/* Write raw bytes from another thread after a delay, so the receiver sees
+ * them in a later read than what was already queued. */
+typedef struct {
+    int fd;
+    const uint8_t *data;
+    size_t len;
+} delayed_write_t;
+
+static void *delayed_write_main(void *arg) {
+    delayed_write_t *w = (delayed_write_t *)arg;
+    usleep(100000);
+    assert(write(w->fd, w->data, w->len) == (ssize_t)w->len);
+    return NULL;
+}
+
+static void expect_close_1007(int fd) {
+    uint8_t head0, body[8];
+    size_t len;
+    read_server_frame(fd, &head0, body, sizeof(body), &len);
+    assert(head0 == 0x88 && len == 2 && body[0] == 0x03 && body[1] == 0xEF);
+}
+
+/* RFC 6455 section 8.1: invalid UTF-8 in a text message fails the
+ * connection as soon as it arrives, not at the end of the message. */
+static void test_utf8_fail_fast(void) {
+    int sv[2];
+    cwist_http_request *req;
+    cwist_websocket *ws;
+    /* alarm() turns a receive that waits for the rest of the message into
+     * a test failure instead of a hang. */
+    alarm(10);
+
+    /* 1. Invalid fragment of a fragmented message; the final fragment never
+     *    comes. */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    ws = upgrade_for_frames(sv, &req);
+    static const uint8_t kosme[] = {0xce, 0xba, 0xe1, 0xbd, 0xb9, 0xcf, 0x83, 0xce, 0xbc, 0xce, 0xb5};
+    static const uint8_t bad_cont[] = {0xf4, 0x90, 0x80, 0x80}; /* above U+10FFFF */
+    send_masked_frame(sv[1], 0x01, kosme, sizeof(kosme));
+    send_masked_frame(sv[1], 0x00, bad_cont, sizeof(bad_cont));
+    assert(cwist_websocket_receive(ws) == NULL);
+    assert(ws->is_closed);
+    expect_close_1007(sv[1]);
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* 2. Invalid byte inside a frame whose remaining payload never comes. */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    ws = upgrade_for_frames(sv, &req);
+    uint8_t partial[2 + 4 + 3];
+    partial[0] = 0x81;
+    partial[1] = 0x80 | 20; /* announces 20 payload bytes, sends 3 */
+    static const uint8_t mask[4] = {0x12, 0x34, 0x56, 0x78};
+    memcpy(partial + 2, mask, 4);
+    static const uint8_t head_bytes[3] = {'o', 'k', 0xff};
+    for (size_t i = 0; i < 3; i++) partial[6 + i] = head_bytes[i] ^ mask[i % 4];
+    assert(write(sv[1], partial, sizeof(partial)) == (ssize_t)sizeof(partial));
+    assert(cwist_websocket_receive(ws) == NULL);
+    expect_close_1007(sv[1]);
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* 3. A valid sequence split across fragments is accepted. */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    ws = upgrade_for_frames(sv, &req);
+    static const uint8_t euro_a[] = {0xe2, 0x82};
+    static const uint8_t euro_b[] = {0xac};
+    send_masked_frame(sv[1], 0x01, euro_a, sizeof(euro_a));
+    send_masked_frame(sv[1], 0x80, euro_b, sizeof(euro_b));
+    cwist_ws_frame *frame = cwist_websocket_receive(ws);
+    assert(frame && frame->opcode == CWIST_WS_FRAME_TEXT && frame->payload_len == 3);
+    assert(memcmp(frame->payload, "\xe2\x82\xac", 3) == 0);
+    cwist_websocket_frame_destroy(frame);
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* 4. A valid sequence split across reads of one frame is accepted. */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    ws = upgrade_for_frames(sv, &req);
+    uint8_t whole[2 + 4 + 3];
+    whole[0] = 0x81;
+    whole[1] = 0x80 | 3;
+    memcpy(whole + 2, mask, 4);
+    static const uint8_t euro[3] = {0xe2, 0x82, 0xac};
+    for (size_t i = 0; i < 3; i++) whole[6 + i] = euro[i] ^ mask[i % 4];
+    assert(write(sv[1], whole, 7) == 7); /* header, mask and 0xe2 */
+    delayed_write_t rest = {.fd = sv[1], .data = whole + 7, .len = 2};
+    pthread_t writer;
+    assert(pthread_create(&writer, NULL, delayed_write_main, &rest) == 0);
+    frame = cwist_websocket_receive(ws);
+    assert(pthread_join(writer, NULL) == 0);
+    assert(frame && frame->opcode == CWIST_WS_FRAME_TEXT && frame->payload_len == 3);
+    assert(memcmp(frame->payload, euro, 3) == 0);
+    cwist_websocket_frame_destroy(frame);
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    alarm(0);
+    puts("WebSocket UTF-8 fail-fast tests passed.");
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -761,5 +871,6 @@ int main() {
     test_fragmentation_state();
     test_websocket_send_fragments();
     test_frame_validation();
+    test_utf8_fail_fast();
     return 0;
 }

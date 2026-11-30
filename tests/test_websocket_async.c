@@ -430,11 +430,95 @@ static void test_oversized_outgoing_frame(cwist_websocket_async *ws) {
     assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_BINARY, &byte, SIZE_MAX) == -1);
 }
 
+/* RFC 6455 section 8.1: invalid UTF-8 in a text message fails the
+ * connection as soon as it arrives: in a non-final fragment, and inside a
+ * frame whose remaining payload has not arrived yet. Valid sequences split
+ * across fragments or reads still form one message. */
+static void expect_close_1007(int fd) {
+    uint8_t opcode, payload[8];
+    size_t len;
+    read_server_frame(fd, &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
+    assert(payload[0] == 0x03 && payload[1] == 0xEF);
+}
+
+static void test_utf8_fail_fast(void) {
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+    static const uint8_t mask[4] = {0x12, 0x34, 0x56, 0x78};
+
+    /* 1. Invalid non-final fragment; the final fragment never comes. */
+    int frag[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, frag) == 0);
+    assert(cwist_websocket_async_attach(frag[0], reactor, on_message, NULL, NULL, 0));
+    static const uint8_t kosme[] = {0xce, 0xba, 0xe1, 0xbd, 0xb9, 0xcf, 0x83, 0xce, 0xbc, 0xce, 0xb5};
+    static const uint8_t bad_cont[] = {0xf4, 0x90, 0x80, 0x80}; /* above U+10FFFF */
+    write_masked(frag[1], 0x01, kosme, sizeof(kosme));
+    write_masked(frag[1], 0x00, bad_cont, sizeof(bad_cont));
+    expect_close_1007(frag[1]);
+    close(frag[1]);
+
+    /* 2. Invalid byte inside a frame whose remaining payload never comes. */
+    int part[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, part) == 0);
+    assert(cwist_websocket_async_attach(part[0], reactor, on_message, NULL, NULL, 0));
+    uint8_t partial[2 + 4 + 3];
+    partial[0] = 0x81;
+    partial[1] = 0x80 | 20; /* announces 20 payload bytes, sends 3 */
+    memcpy(partial + 2, mask, 4);
+    static const uint8_t head_bytes[3] = {'o', 'k', 0xff};
+    for (size_t i = 0; i < 3; i++) partial[6 + i] = head_bytes[i] ^ mask[i % 4];
+    assert(send(part[1], partial, sizeof(partial), MSG_NOSIGNAL) == (ssize_t)sizeof(partial));
+    expect_close_1007(part[1]);
+    close(part[1]);
+
+    /* 3. Valid sequences split across fragments and across reads. */
+    int ok[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, ok) == 0);
+    assert(cwist_websocket_async_attach(ok[0], reactor, on_message, NULL, NULL, 0));
+    static const uint8_t euro[3] = {0xe2, 0x82, 0xac};
+    int before = messages_seen();
+    write_masked(ok[1], 0x01, euro, 2);
+    write_masked(ok[1], 0x80, euro + 2, 1);
+    recorded_msg_t msg;
+    wait_for_seen(&msg, before);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 3 && memcmp(msg.payload, euro, 3) == 0);
+
+    uint8_t whole[2 + 4 + 3];
+    whole[0] = 0x81;
+    whole[1] = 0x80 | 3;
+    memcpy(whole + 2, mask, 4);
+    for (size_t i = 0; i < 3; i++) whole[6 + i] = euro[i] ^ mask[i % 4];
+    before = messages_seen();
+    assert(send(ok[1], whole, 7, MSG_NOSIGNAL) == 7); /* header, mask and 0xe2 */
+    usleep(100000);                                   /* let the reactor see the partial frame */
+    assert(send(ok[1], whole + 7, 2, MSG_NOSIGNAL) == 2);
+    wait_for_seen(&msg, before);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 3 && memcmp(msg.payload, euro, 3) == 0);
+
+    uint8_t code[2] = {0x03, 0xE8}; /* 1000 */
+    write_masked(ok[1], 0x88, code, 2);
+    uint8_t opcode, payload[8];
+    size_t len;
+    read_server_frame(ok[1], &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE);
+    close(ok[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("UTF-8 fail-fast: ok\n");
+}
+
 int main(void) {
     test_backpressure();
     /* Forked first: the child sets the 2s idle timeout, which is cached
      * once per process, before any WebSocket state exists. */
     test_idle_timeout();
+    test_utf8_fail_fast();
 
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);

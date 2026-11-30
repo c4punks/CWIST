@@ -81,6 +81,11 @@ struct cwist_websocket_async {
     size_t frag_cap;
     cwist_ws_opcode_t frag_opcode;
     bool frag_active;
+    /* Fail-fast UTF-8 check of a text frame still arriving in the stash:
+     * payload bytes of that partial frame already checked, and the stream
+     * state after them (RFC 6455 section 8.1). */
+    size_t part_checked;
+    cwist_ws_utf8_stream part_utf8;
 
     /* Parked frames are queued without copying previous frames on append. */
     ws_async_park_node *park_head;
@@ -923,6 +928,7 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, cwist_ws_
         }
 
         if (ws->frag_active) {
+            size_t old_len = ws->frag_len;
             if (!ws_async_frag_append(ws, payload, payload_len)) {
                 cwist_free(payload);
                 cwist_free(ws->frag_buf);
@@ -932,6 +938,17 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, cwist_ws_
                 return -1;
             }
             cwist_free(payload);
+            /* Fail fast on invalid UTF-8 in a text message instead of
+             * waiting for the final fragment (RFC 6455 section 8.1). */
+            if (!fin && ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
+                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
+                cwist_free(ws->frag_buf);
+                ws->frag_buf = NULL;
+                ws->frag_len = ws->frag_cap = 0;
+                ws->frag_active = false;
+                cwist_websocket_async_close_code(ws, 1007);
+                return -1;
+            }
             if (!fin) return 0;
 
             payload = ws->frag_buf;
@@ -996,6 +1013,35 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, cwist_ws_
  * @retval 0 All complete frames were consumed.
  * @retval -1 Protocol violation or allocation failure.
  */
+static int ws_async_check_partial_text(cwist_websocket_async *ws, const uint8_t *base,
+                                       size_t avail, size_t hdr, cwist_ws_opcode_t opcode) {
+    bool text = opcode == CWIST_WS_FRAME_TEXT ||
+                (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_active &&
+                 ws->frag_opcode == CWIST_WS_FRAME_TEXT);
+    if (!text || avail <= hdr + 4) return 0;
+    size_t have = avail - hdr - 4;
+    if (have <= ws->part_checked) return 0;
+    if (ws->part_checked == 0) {
+        ws->part_utf8.pend_len = 0;
+        if (opcode == CWIST_WS_FRAME_CONTINUATION)
+            cwist_ws_internal_utf8_stream_seed(&ws->part_utf8, ws->frag_buf, ws->frag_len);
+    }
+    const uint8_t *mask = base + hdr;
+    const uint8_t *src = base + hdr + 4;
+    uint8_t chunk[256];
+    for (size_t i = ws->part_checked; i < have;) {
+        size_t n = have - i < sizeof(chunk) ? have - i : sizeof(chunk);
+        for (size_t j = 0; j < n; j++) chunk[j] = src[i + j] ^ mask[(i + j) % 4];
+        if (!cwist_ws_internal_utf8_stream_feed(&ws->part_utf8, chunk, n)) {
+            cwist_websocket_async_close_code(ws, 1007);
+            return -1;
+        }
+        i += n;
+    }
+    ws->part_checked = have;
+    return 0;
+}
+
 static int ws_async_feed(cwist_websocket_async *ws) {
     size_t off = 0;
 
@@ -1051,7 +1097,14 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         if (is_control_early && (payload_len > 125 || !fin)) return -1;
 
         size_t total = hdr + 4 + (size_t)payload_len;
-        if (ws->stash_len - off < total) break; /* Partial frame: wait for more. */
+        if (ws->stash_len - off < total) {
+            /* Partial frame: wait for more, but check the text bytes that
+             * are already here so invalid UTF-8 fails at once. */
+            if (ws_async_check_partial_text(ws, base, ws->stash_len - off, hdr, opcode) != 0)
+                return -1;
+            break;
+        }
+        ws->part_checked = 0;
 
         const uint8_t *mask = base + hdr;
         const uint8_t *src = base + hdr + 4;
@@ -1201,6 +1254,8 @@ cwist_websocket_async *cwist_websocket_async_attach_full(
     ws->frag_len = ws->frag_cap = 0;
     ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
     ws->frag_active = false;
+    ws->part_checked = 0;
+    ws->part_utf8.pend_len = 0;
     ws->park_head = ws->park_tail = NULL;
     ws->parked_bytes = 0;
     ws->park_deadline_sec = 0;
