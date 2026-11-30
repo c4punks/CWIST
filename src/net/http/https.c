@@ -101,9 +101,13 @@ typedef struct {
     cwist_https_connection *conn;
 } https_pool_task_t;
 
+#define HTTPS_POOL_THREADS_CAP 2048
+
 typedef struct {
-    pthread_t threads[2048];
+    pthread_t threads[HTTPS_POOL_THREADS_CAP];
     size_t threads_size;
+    size_t nthreads; /* threads started; grows when every thread is busy */
+    size_t idle;     /* threads waiting for a task; guarded by mutex */
     https_pool_task_t *queue; /* ring of queue_len slots; cwist_malloc'd, never GC-tracked */
     size_t queue_len;
     size_t head;
@@ -224,7 +228,9 @@ static void *https_pool_worker(void *arg) {
     while (1) {
         pthread_mutex_lock(&g_https_pool.mutex);
         while (g_https_pool.count == 0 && !g_https_pool.shutdown) {
+            g_https_pool.idle++;
             pthread_cond_wait(&g_https_pool.cond_not_empty, &g_https_pool.mutex);
+            g_https_pool.idle--;
         }
         if (g_https_pool.shutdown) {
             pthread_mutex_unlock(&g_https_pool.mutex);
@@ -268,6 +274,36 @@ static void *https_pool_worker(void *arg) {
  * @return 0 on success (or if already initialized), -1 if a worker thread
  *         could not be created.
  */
+/* Upper bound for the pool (CWIST_HTTPS_MAX_THREADS). A pool thread serves
+ * one connection at a time and HTTP/2 sessions stay on it while they are
+ * busy, so a fixed pool of one thread per pinned worker let a single stalled
+ * connection hold back every other TLS connection of that worker. */
+static size_t https_pool_max_threads(void) {
+    static size_t cached;
+    if (cached == 0) {
+        size_t v = 256;
+        const char *env = getenv("CWIST_HTTPS_MAX_THREADS");
+        if (env && *env) {
+            char *end = NULL;
+            unsigned long n = strtoul(env, &end, 10);
+            if (end && *end == '\0' && n >= 1) v = (size_t)n;
+        }
+        if (v > HTTPS_POOL_THREADS_CAP) v = HTTPS_POOL_THREADS_CAP;
+        cached = v;
+    }
+    return cached;
+}
+
+/* Start one more worker when queued tasks outnumber idle threads. Caller
+ * holds g_https_pool.mutex, right after queueing a task. */
+static void https_pool_grow_locked(void) {
+    if (g_https_pool.idle >= g_https_pool.count) return;
+    if (g_https_pool.nthreads >= https_pool_max_threads()) return;
+    if (pthread_create(&g_https_pool.threads[g_https_pool.nthreads], NULL, https_pool_worker,
+                       NULL) == 0)
+        g_https_pool.nthreads++;
+}
+
 int https_pool_init(void) {
     if (g_https_pool_initialized) return 0;
     https_park_reopen();
@@ -275,10 +311,14 @@ int https_pool_init(void) {
     pthread_mutex_init(&g_https_pool.mutex, NULL);
     pthread_cond_init(&g_https_pool.cond_not_empty, NULL);
     pthread_cond_init(&g_https_pool.cond_not_full, NULL);
-    for (int i = 0; i < get_optimal_thread_count(); i++) {
+    long initial = get_optimal_thread_count();
+    if (initial < 1) initial = 1;
+    if ((size_t)initial > https_pool_max_threads()) initial = (long)https_pool_max_threads();
+    for (long i = 0; i < initial; i++) {
         if (pthread_create(&g_https_pool.threads[i], NULL, https_pool_worker, NULL) != 0) {
             return -1;
         }
+        g_https_pool.nthreads++;
     }
     g_https_pool_initialized = true;
     return 0;
@@ -329,6 +369,7 @@ void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *
     g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
     g_https_pool.count++;
     pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
 }
 
@@ -362,6 +403,7 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
     g_https_pool.count++;
     pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
 }
 
@@ -384,9 +426,10 @@ void https_pool_destroy(void) {
     while (g_https_pool.resizing)
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     pthread_mutex_unlock(&g_https_pool.mutex);
-    for (int i = 0; i < get_optimal_thread_count(); i++) {
+    for (size_t i = 0; i < g_https_pool.nthreads; i++) {
         pthread_join(g_https_pool.threads[i], NULL);
     }
+    g_https_pool.nthreads = 0;
     while (g_https_pool.count > 0) {
         https_pool_task_t task = g_https_pool.queue[g_https_pool.head];
         g_https_pool.head = (g_https_pool.head + 1) % g_https_pool.queue_len;
