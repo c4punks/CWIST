@@ -36,7 +36,7 @@
 | v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
 | v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129-p1` |
 | v4.3.12 | 2026-11-29 | RFC 9110/9112 gap fixes (#1348–#1356), borrowed static header strings (#1347) and the sanitizer CI fixes (#1360); see below |
-| v4.4 | Planned | Full RFC conformance, gated on an exhaustive audit and on clean sanitizer and load runs; see below |
+| v4.4 | 2026-11-30 | RFC conformance, gated on conformance suites (h2spec, Autobahn, h3spec, h1probe, REDbot) and a stress suite that must pass every case; see below |
 
 ### 1) Transport Layer
 
@@ -723,11 +723,11 @@ carries #1347 (borrowed static and asset header strings).
 
 ---
 
-## v4.4 (Planned): RFC conformance, gated on clean runs
+## v4.4 (Released 2026-11-30): RFC conformance, gated on clean runs
 
-v4.4 completes the RFC conformance work. It ships only when every item
-below passes; a partial audit or a CI run that is green but flaky under
-load does not qualify.
+v4.4 completes the RFC conformance work. It shipped only when every item
+below passed; a partial audit or a CI run that is green but flaky under
+load would not have qualified.
 
 1. **Exhaustive audit.** Check the implementation against RFC 9110 (HTTP
    semantics), RFC 9112 (HTTP/1.1), RFC 9113 (HTTP/2), RFC 9114 and
@@ -740,6 +740,24 @@ load does not qualify.
 3. **Clean runs.** The full test suite, ASan/UBSan, TSan and the stress
    suite pass with zero failures, and every CI workflow on the release
    commit on `main` is green.
+
+Result (#1361, #1364 to #1367; tracked in #1363):
+
+| Suite | RFCs | Before | v4.4 |
+|---|---|---|---|
+| h1probe, 42 raw requests | 9110, 9112 | not run | 42/42 |
+| REDbot | 9110, 9111 | not run | no BAD or WARN note |
+| h2spec strict, h2c and TLS | 9113, 7541 | 1 failure hidden by a baseline; TLS flaky | 147/147 each |
+| Autobahn TestSuite, six routes | 6455 | up to 514 FAILED (wss did not work) | 298 OK each |
+| h3spec | 9000, 9001, 9114, 9204 | 17 failures, 5 pending | 86/86 |
+
+The audit fixed blocking WebSocket handlers in C1M mode, WebSocket over
+TLS, UTF-8 fail-fast, HTTP/3 malformed-request resets and seven lsquic
+error-code cases, a TLS stall that let one peer hold back a worker's other
+connections, the h2c handling of other HTTP versions, the static default
+Cache-Control, orphaned workers, a UDP proxy eviction race, and the races
+the stress suite exposed. RFC 8441 is not advertised, and permessage-deflate
+(RFC 7692) is not offered; both are optional.
 
 ---
 
