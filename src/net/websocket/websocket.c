@@ -233,7 +233,7 @@ static ssize_t ws_io_recv(const cwist_websocket *ws, void *buf, size_t len) {
     }
 }
 
-void cwist_ws_internal_close_fd(int fd) {
+void cwist_ws_internal_finish_fd(int fd) {
     if (fd < 0) return;
     shutdown(fd, SHUT_WR);
     char drain[2048];
@@ -241,6 +241,11 @@ void cwist_ws_internal_close_fd(int fd) {
         ssize_t n = recv(fd, drain, sizeof(drain), MSG_DONTWAIT);
         if (n <= 0) break;
     }
+}
+
+void cwist_ws_internal_close_fd(int fd) {
+    if (fd < 0) return;
+    cwist_ws_internal_finish_fd(fd);
     close(fd);
 }
 
