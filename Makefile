@@ -1465,6 +1465,7 @@ TEST_TARGETS = test_worker_affinity \
                test_cors \
                test_websocket \
                test_websocket_async \
+               test_websocket_app_modes \
                test_livemsg \
                test_livemsg_webrtc \
                test_webrtc \
@@ -2139,12 +2140,16 @@ test_websocket_async: $(LIB_NAME) tests/test_websocket_async.c
 	$(CC) $(CFLAGS) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
 	./test_websocket_async
 
+test_websocket_app_modes: $(LIB_NAME) tests/test_websocket_app_modes.c
+	$(CC) $(CFLAGS) -o test_websocket_app_modes tests/test_websocket_app_modes.c $(LIB_NAME) $(LIBS)
+	./test_websocket_app_modes
+
 test_livemsg: $(LIB_NAME) tests/test_livemsg.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign) -o test_livemsg tests/test_livemsg.c $(LIB_NAME) $(LIBS)
 	./test_livemsg
 else
 # CWIST_WS=0: the module and its tests are compiled out.
-test_websocket test_websocket_async test_livemsg:
+test_websocket test_websocket_async test_websocket_app_modes test_livemsg:
 	@echo "CWIST_WS=0: skipping $@"
 endif
 

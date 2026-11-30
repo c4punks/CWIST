@@ -59,6 +59,10 @@ void my_ws_handler(cwist_websocket *ws) {
 cwist_app_ws(app, "/chat", my_ws_handler);
 ```
 
+프레임워크가 업그레이드를 수행하고 연결마다 핸들러를 한 번 호출하며, 핸들러가
+반환하면 `ws`를 닫고 해제합니다. 핸들러 안에서 `cwist_websocket_close()`나
+`cwist_websocket_destroy()`를 호출하지 마세요. 프레임워크가 한 번 더 해제하게 됩니다.
+
 ## 비동기 (C1M) WebSocket API
 
 *헤더:* `<cwist/net/websocket/websocket_async.h>`

@@ -2770,6 +2770,81 @@ char *cwist_url_for(cwist_app *app, const char *name, cwist_query_map *params) {
 }
 
 // Forward declaration
+#if defined(CWIST_WS) && defined(CWIST_PLATFORM_HOSTED)
+typedef struct {
+    cwist_websocket *ws;
+    cwist_ws_handler_func handler;
+} app_ws_blocking_t;
+
+static void *app_ws_blocking_main(void *arg) {
+    app_ws_blocking_t *h = (app_ws_blocking_t *)arg;
+    int fd = h->ws->fd;
+    h->handler(h->ws);
+    cwist_websocket_destroy(h->ws);
+    close(fd);
+    cwist_free(h);
+    return NULL;
+}
+
+/**
+ * @brief Upgrade a C1M connection for a blocking cwist_app_ws() handler and
+ * run the handler on a dedicated thread.
+ *
+ * The thread owns the fd from here on: req->ws_async_handoff tells the HTTP
+ * layer to release the connection shell without closing or re-arming it.
+ * Bytes already read past the upgrade request are a protocol error, because
+ * the client must wait for the 101 before sending frames (RFC 6455
+ * section 4.1); such a request gets 400 and no upgrade.
+ */
+static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response *res,
+                                    cwist_ws_handler_func handler) {
+    cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+    if (aconn->len > 0) {
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+        res->keep_alive = false;
+        return;
+    }
+    app_ws_blocking_t *h = cwist_alloc(sizeof(*h));
+    if (!h) {
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        res->keep_alive = false;
+        return;
+    }
+    int fd = req->client_fd;
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl >= 0) fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
+    cwist_websocket *ws = cwist_websocket_upgrade(req, fd);
+    /* From here the HTTP layer must not touch the fd: either the 101 went
+     * out and the thread owns it, or the upgrade failed and it is closed. */
+    req->async_conn = NULL;
+    req->ws_async_handoff = true;
+    req->upgraded = true;
+    if (!ws) {
+        cwist_free(h);
+        close(fd);
+        return;
+    }
+    h->ws = ws;
+    h->handler = handler;
+    pthread_t tid;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    int rc = pthread_create(&tid, &attr, app_ws_blocking_main, h);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
+        /* No thread: close with 1011 (internal error) rather than block the
+         * reactor in the handler. */
+        static const uint8_t code[2] = {0x03, 0xF3};
+        cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, code, sizeof(code));
+        cwist_websocket_destroy(ws);
+        close(fd);
+        cwist_free(h);
+    }
+}
+#endif
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res);
 
@@ -3158,6 +3233,15 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                  * response to the same request (RFC 9112 section 9.3). */
                 cwist_http_response *check = cwist_http_response_create();
                 bool valid = check && cwist_websocket_upgrade_response(req, check);
+                if (valid && req->async_conn) {
+                    /* C1M: the route handler runs on the reactor thread with
+                     * a non-blocking fd, so the blocking handler would see
+                     * EAGAIN at once and end the connection. Run it on its
+                     * own thread instead. */
+                    app_ws_blocking_handoff(req, res, found_route->ws_handler);
+                    cwist_http_response_destroy(check);
+                    return;
+                }
                 cwist_websocket *ws = valid ? cwist_websocket_upgrade(req, req->client_fd) : NULL;
                 if (ws) {
                     found_route->ws_handler(ws);
