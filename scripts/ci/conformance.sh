@@ -3,6 +3,8 @@
 # there is no retry, no baseline of known failures, and a skipped or pending
 # case fails the gate too.
 #
+#   h1  h1probe.py on request handling, and      (RFC 9110, 9111, 9112)
+#       REDbot on dynamic and static responses
 #   h2  h2spec in strict mode against h2c and    (RFC 9113, RFC 7541)
 #       h2 over TLS
 #   ws  Autobahn TestSuite against the blocking  (RFC 6455)
@@ -11,13 +13,15 @@
 #       each over plain TCP and over TLS (wss)
 #   h3  h3spec against HTTP/3                    (RFC 9000, 9001, 9114, 9204)
 #
-# Usage: scripts/ci/conformance.sh [h2|ws|h3 ...]   (default: all three)
+# Usage: scripts/ci/conformance.sh [h1|h2|ws|h3 ...]   (default: all)
 #
-# Tools: H2SPEC (default h2spec), H3SPEC (default h3spec) and AUTOBAHN_IMAGE
-# (default crossbario/autobahn-testsuite, run with docker).
+# Tools: REDBOT (default redbot), H2SPEC (default h2spec), H3SPEC (default
+# h3spec) and AUTOBAHN_IMAGE (default crossbario/autobahn-testsuite, run with
+# docker).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+REDBOT="${REDBOT:-redbot}"
 H2SPEC="${H2SPEC:-h2spec}"
 H3SPEC="${H3SPEC:-h3spec}"
 AUTOBAHN_IMAGE="${AUTOBAHN_IMAGE:-crossbario/autobahn-testsuite}"
@@ -50,6 +54,25 @@ start_server() {
     echo "conformance-server did not start on port $port" >&2
     cat "$WORKDIR/server-$port.log" >&2
     return 1
+}
+
+run_h1() {
+    local port=$((PORT_BASE + 8)) status=0
+    local dir="$WORKDIR/static"
+    mkdir -p "$dir"
+    printf 'hello static\n' >"$dir/a.txt"
+    printf '<!doctype html><title>x</title><p>hi</p>\n' >"$dir/index.html"
+    head -c 200000 /dev/urandom >"$dir/big.bin"
+    start_server "$port" CONFORMANCE_STATIC_DIR="$dir"
+    python3 -I scripts/ci/h1probe.py 127.0.0.1 "$port" || status=1
+    # REDbot: no BAD or WARN note on the framework's responses. "/" is a
+    # handler that sets no caching policy, so a heuristic-freshness WARN
+    # there is the application's choice, not a framework defect.
+    for path in / /static/a.txt /static/index.html /static/big.bin /static/missing.txt; do
+        "$REDBOT" -o har "http://127.0.0.1:$port$path" >"$WORKDIR/redbot.har" 2>/dev/null || true
+        python3 -I scripts/ci/redbot_check.py "$WORKDIR/redbot.har" "$path" || status=1
+    done
+    return $status
 }
 
 # h2spec_run NAME PORT [h2spec options]: run h2spec in strict mode and
@@ -173,10 +196,11 @@ run_h3() {
 make conformance-server >/dev/null
 
 suites=("$@")
-[ ${#suites[@]} -eq 0 ] && suites=(h2 ws h3)
+[ ${#suites[@]} -eq 0 ] && suites=(h1 h2 ws h3)
 status=0
 for suite in "${suites[@]}"; do
     case "$suite" in
+        h1) run_h1 || status=1 ;;
         h2) run_h2 || status=1 ;;
         ws) run_ws || status=1 ;;
         h3) run_h3 || status=1 ;;
