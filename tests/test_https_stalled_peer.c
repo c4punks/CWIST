@@ -149,7 +149,7 @@ int main(void) {
     SSL_CTX_set_alpn_protos(ctx, alpn, sizeof(alpn) - 1);
 
     int fd_a = -1;
-    for (int i = 0; i < 100 && fd_a < 0; i++) {
+    for (int i = 0; i < 600 && fd_a < 0; i++) { /* up to 30 s: CI starts slowly */
         fd_a = tcp_connect(port);
         if (fd_a < 0) usleep(50 * 1000);
     }
