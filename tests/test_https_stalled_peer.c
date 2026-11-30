@@ -32,6 +32,24 @@
 #include <time.h>
 #include <unistd.h>
 
+/* A TCP port nobody listens on right now, chosen by the kernel. A port
+ * derived from the pid could collide with another test's server that is
+ * still shutting down (the stress gate runs these back to back). */
+static int free_tcp_port(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in a = {0};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    socklen_t len = sizeof(a);
+    int port = -1;
+    if (bind(fd, (struct sockaddr *)&a, sizeof(a)) == 0 &&
+        getsockname(fd, (struct sockaddr *)&a, &len) == 0)
+        port = ntohs(a.sin_port);
+    close(fd);
+    return port;
+}
+
 #define TEST_CERT "example/othello-web/server.crt"
 #define TEST_KEY "example/othello-web/server.key"
 
@@ -136,7 +154,8 @@ static double now_s(void) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    int port = 24000 + (int)(getpid() % 20000);
+    int port = free_tcp_port();
+    assert(port > 0);
     pid_t child = fork();
     assert(child >= 0);
     if (child == 0) run_server(port);
