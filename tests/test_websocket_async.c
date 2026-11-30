@@ -789,8 +789,13 @@ int main(void) {
     assert(read(conn_invalid[2][1], payload, sizeof(payload)) == 0);
     close(conn_invalid[2][1]);
 
-    write_masked(conn_invalid[3][1], 0x01, bad_text, 1);
-    write_masked(conn_invalid[3][1], 0x80, bad_text + 1, 1);
+    /* Invalid only across the fragment boundary: E0 is a valid start, and
+     * E0 80 is not (the byte after E0 must be A0..BF). A first fragment that
+     * is invalid on its own would close the connection before the second is
+     * sent (fail-fast, RFC 6455 section 8.1). */
+    static const uint8_t split_bad[] = {0xE0, 0x80};
+    write_masked(conn_invalid[3][1], 0x01, split_bad, 1);
+    write_masked(conn_invalid[3][1], 0x80, split_bad + 1, 1);
     read_server_frame(conn_invalid[3][1], &opcode, payload, &len);
     assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
     assert(payload[0] == 0x03 && payload[1] == 0xEF);
