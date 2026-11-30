@@ -194,7 +194,7 @@ typedef struct cwist_app {
     /** @brief Memory manager for static asset caching and hot-reloading */
     struct cwist_fix_server_mem *mem_manager;
 
-    /** @brief Legacy standalone BDR storage; never replayed by HTTP dispatch. */
+    /** @brief Big Dumb Reply context for auto-caching high-latency endpoints */
     cwist_bdr_t *bdr_ctx;
 
     /** @brief Mounted RDBMS runtime (auto-detected PostgreSQL/MySQL/MariaDB) */

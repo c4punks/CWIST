@@ -1,5 +1,12 @@
-/* bench_gc_alloc_overhead.c - per-call overhead of cwist_alloc/cwist_free
- * with full-GC mode on vs off (issue #65).
+/* bench_malloc_intercept_concurrent.c — per-call overhead of
+ * cwist_alloc/cwist_free with full-GC mode on vs off (issue #65).
+ *
+ * Distinct from tests/bench_malloc_intercept.c (also issue #65): that one
+ * measures the CWIST_INTERCEPT_MALLOC header shim's overhead by calling
+ * malloc()/free() directly; this one calls cwist_alloc()/cwist_free()
+ * directly and adds a concurrency dimension, to answer the question the
+ * other file doesn't: does the pending-sweep list in gc.c become a
+ * contention bottleneck under concurrent load?
  *
  * Measures three configurations:
  *   baseline  — plain malloc/free, no CWIST shim
@@ -14,12 +21,12 @@
  *   cc -O2 -std=c17 -pthread \
  *       -I include \
  *       -I lib/libttak/include \
- *       tests/bench_malloc_intercept.c \
+ *       tests/bench_malloc_intercept_concurrent.c \
  *       src/core/mem/alloc.c src/core/mem/gc.c src/core/mem/arena.c \
- *       -L lib/libttak -lttak -o bench_malloc_intercept
+ *       -L lib/libttak -lttak -o bench_malloc_intercept_concurrent
  *
  * Run:
- *   ./bench_malloc_intercept
+ *   ./bench_malloc_intercept_concurrent
  */
 
 #define _POSIX_C_SOURCE 200809L
