@@ -626,8 +626,14 @@ static void test_http2_flow_control(void) {
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
     assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
 
-    /* Read frames until we see a SETTINGS ACK from the server */
+    /* Read frames until we see a SETTINGS ACK from the server.  The ACK we
+     * send is a SETTINGS frame (type 0x4) with the ACK flag; this used to be
+     * type 0x7 (GOAWAY), so the server closed the connection and the body
+     * checks below passed without any DATA ever arriving. */
+    static const unsigned char settings_ack[] = {0x00, 0x00, 0x00, 0x04, 0x01,
+                                                 0x00, 0x00, 0x00, 0x00};
     bool saw_settings_ack = false;
+    bool acked_server_settings = false;
     while (!saw_settings_ack) {
         unsigned char fh[9];
         assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
@@ -642,17 +648,13 @@ static void test_http2_flow_control(void) {
         }
         if (ftype == 0x04 && (fflags & 0x01)) {
             saw_settings_ack = true;
-        } else if (ftype == 0x04) {
+        } else if (ftype == 0x04 && !acked_server_settings) {
             /* Server sent non-ACK SETTINGS; acknowledge it */
-            static const unsigned char ack[] = {0x00, 0x00, 0x00, 0x07, 0x01,
-                                                0x00, 0x00, 0x00, 0x00};
-            assert(ssl_write_all(client, ack, sizeof(ack)) == 0);
+            assert(ssl_write_all(client, settings_ack, sizeof(settings_ack)) == 0);
+            acked_server_settings = true;
         }
     }
-    /* ACK any remaining server SETTINGS */
-    static const unsigned char settings_ack[] = {0x00, 0x00, 0x00, 0x07, 0x01,
-                                                 0x00, 0x00, 0x00, 0x00};
-    assert(ssl_write_all(client, settings_ack, sizeof(settings_ack)) == 0);
+    assert(acked_server_settings);
 
     assert(ssl_write_all(client, headers_big1, sizeof(headers_big1)) == 0);
 
@@ -681,7 +683,9 @@ static void test_http2_flow_control(void) {
         }
     }
 
-    /* Server should only send ~100 bytes before flow control blocks it */
+    /* The server must send DATA, but only up to the 100-byte stream window
+     * before flow control blocks it. */
+    assert(total_body > 0);
     assert(total_body <= 100);
     assert(!got_end_stream);
 

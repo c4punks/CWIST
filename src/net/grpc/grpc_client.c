@@ -22,6 +22,7 @@
 #include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -221,13 +222,47 @@ static int grpc_client_read_all(cwist_grpc_client *c, void *buf, size_t len, uin
  * @retval 0 All bytes were written.
  * @retval -1 Write error or deadline reached.
  */
+/**
+ * @brief SSL_write() without raising SIGPIPE when the peer has gone away.
+ *
+ * The TLS library writes with write(2), which delivers SIGPIPE on a socket
+ * the peer closed; a library must not kill its host process for that.
+ * Where SO_NOSIGPIPE exists the socket option covers it; elsewhere block
+ * SIGPIPE for this thread across the call and consume a SIGPIPE the call
+ * itself raised, leaving one that was already pending untouched.
+ */
+static int grpc_client_ssl_write(SSL *ssl, const void *buf, int len) {
+#ifdef SO_NOSIGPIPE
+    /* The socket was created with SO_NOSIGPIPE (macOS, BSDs): the kernel
+     * reports EPIPE without a signal, and sigtimedwait() may not exist. */
+    return SSL_write(ssl, buf, len);
+#else
+    sigset_t pipe_set, old_set, pending;
+    sigemptyset(&pipe_set);
+    sigaddset(&pipe_set, SIGPIPE);
+    bool was_pending = sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
+    bool masked = pthread_sigmask(SIG_BLOCK, &pipe_set, &old_set) == 0;
+    int n = SSL_write(ssl, buf, len);
+    if (masked) {
+        int saved_errno = errno;
+        if (!was_pending && sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
+            const struct timespec zero = {0, 0};
+            (void)sigtimedwait(&pipe_set, NULL, &zero);
+        }
+        pthread_sigmask(SIG_SETMASK, &old_set, NULL);
+        errno = saved_errno;
+    }
+    return n;
+#endif
+}
+
 static int grpc_client_write_all(cwist_grpc_client *c, const void *buf, size_t len,
                                  uint64_t deadline_ms) {
     const uint8_t *p = buf;
     while (len) {
         ssize_t n;
         if (c->ssl) {
-            n = SSL_write(c->ssl, p, (int)len);
+            n = grpc_client_ssl_write(c->ssl, p, (int)len);
             if (n <= 0) {
                 int err = SSL_get_error(c->ssl, (int)n);
                 if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
@@ -239,7 +274,13 @@ static int grpc_client_write_all(cwist_grpc_client *c, const void *buf, size_t l
                 return -1;
             }
         } else {
-            n = write(c->fd, p, len);
+            /* send(MSG_NOSIGNAL): a peer that closed must yield EPIPE,
+             * not a SIGPIPE that kills the host process. */
+#ifdef MSG_NOSIGNAL
+            n = send(c->fd, p, len, MSG_NOSIGNAL);
+#else
+            n = send(c->fd, p, len, 0);
+#endif
             if (n < 0) {
                 if (errno == EINTR) continue;
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
@@ -544,7 +585,13 @@ static int grpc_client_tcp_connect(const char *host, uint16_t port) {
     for (struct addrinfo *it = res; it; it = it->ai_next) {
         fd = socket(it->ai_family, it->ai_socktype, it->ai_protocol);
         if (fd < 0) continue;
-        if (connect(fd, it->ai_addr, it->ai_addrlen) == 0) break;
+        if (connect(fd, it->ai_addr, it->ai_addrlen) == 0) {
+#ifdef SO_NOSIGPIPE
+            int one = 1;
+            (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+            break;
+        }
         close(fd);
         fd = -1;
     }
