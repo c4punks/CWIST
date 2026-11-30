@@ -11,7 +11,7 @@
 # lsquic/zlib/brotli/zstd codec state, etc.) -- rather than block on that
 # pre-existing set, this gate diffs against a pinned baseline
 # (scripts/ci/malloc-baseline.txt) and fails only on NEW raw allocator
-# calls. Same shape as scripts/ci/h2spec_gate.sh's baseline diff.
+# calls.
 #
 # The baseline records `<count><tab><path>:<code>` -- how many times a
 # given line of code appears in a given file, with no line numbers.  An

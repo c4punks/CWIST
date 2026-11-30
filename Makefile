@@ -1356,10 +1356,10 @@ test_http2_prebuffer: $(LIB_NAME) tests/test_http2_prebuffer.c
 	$(CC) $(CFLAGS) -o test_http2_prebuffer tests/test_http2_prebuffer.c $(LIB_NAME) $(LIBS)
 	./test_http2_prebuffer
 
-# Standalone h2c server for external conformance tools (h2spec); build-only,
-# executed by the interop CI job, not by `make test`.
-h2c-server: $(LIB_NAME) tests/h2c_server.c
-	$(CC) $(CFLAGS) -o h2c-server tests/h2c_server.c $(LIB_NAME) $(LIBS)
+# Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
+# HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.
+conformance-server: $(LIB_NAME) tests/conformance_server.c
+	$(CC) $(CFLAGS) -o conformance-server tests/conformance_server.c $(LIB_NAME) $(LIBS)
 
 test_http3: $(LIB_NAME) tests/test_http3.c
 	$(CC) $(CFLAGS) -o test_http3 tests/test_http3.c $(LIB_NAME) $(LIBS)
