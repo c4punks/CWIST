@@ -3998,8 +3998,13 @@ static bool app_h2c_preface_candidate(const char *buf, size_t len) {
         size_t line_len = i;
         if (line_len >= 9 && buf[line_len - 9] == ' ') {
             const char *version = buf + line_len - 8;
-            /* Any HTTP/1.x request-line is HTTP/1 (RFC 9110 section 2.5). */
-            if (memcmp(version, "HTTP/1.", 7) == 0 && version[7] >= '0' && version[7] <= '9')
+            /* An HTTP/1-style request-line is HTTP/1, whatever its version:
+             * the HTTP/1 parser answers a major other than 1 with 505 (RFC
+             * 9110 section 15.6.6). Only the h2 preface ("PRI * HTTP/2.0")
+             * and lines that are not request-lines go to the h2c path. */
+            if (memcmp(version, "HTTP/", 5) == 0 && version[5] >= '0' && version[5] <= '9' &&
+                version[6] == '.' && version[7] >= '0' && version[7] <= '9' &&
+                !(line_len >= 4 && memcmp(buf, "PRI ", 4) == 0))
                 return false;
         }
         return true;
