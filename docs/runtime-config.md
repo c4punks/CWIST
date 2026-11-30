@@ -79,6 +79,7 @@ Each variable has one status. The status says what v4 promises about it.
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
 | `CWIST_H3_NO_GSO` | tuning | `1` | off | Linux: send each QUIC datagram separately instead of with UDP GSO. |
+| `CWIST_H3_MAX_UNI_STREAMS` | tuning | integer, `3`–`100` | `3` | Unidirectional streams an HTTP/3 client may open. A client needs three (control and QPACK encoder and decoder); a larger value lets conformance tools open more to check how the server rejects them. Read when the server loop starts. |
 | `CWIST_H3_DEBUG` | diagnostic | set | unset | Routes lsquic's own log to stderr (CONNECTION_CLOSE codes and so on). Read when the server loop starts. |
 
 ## WebSocket

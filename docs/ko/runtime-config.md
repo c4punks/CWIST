@@ -79,6 +79,7 @@
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
 | `CWIST_H3_NO_GSO` | tuning | `1` | 꺼짐 | Linux: QUIC 데이터그램을 UDP GSO로 묶지 않고 하나씩 보냅니다. |
+| `CWIST_H3_MAX_UNI_STREAMS` | tuning | 정수, `3`–`100` | `3` | HTTP/3 클라이언트가 열 수 있는 단방향 스트림 수입니다. 클라이언트에는 세 개(control, QPACK encoder·decoder)가 필요하며, 더 큰 값을 주면 적합성 검사 도구가 스트림을 더 열어 서버의 거절 동작을 확인할 수 있습니다. 서버 루프가 시작할 때 읽습니다. |
 | `CWIST_H3_DEBUG` | diagnostic | 설정 | 설정 안 함 | lsquic 자체 로그를 stderr로 보냅니다(CONNECTION_CLOSE 코드 등). 서버 루프가 시작할 때 읽습니다. |
 
 ## WebSocket

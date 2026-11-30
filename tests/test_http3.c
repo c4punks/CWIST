@@ -462,16 +462,16 @@ int main(void) {
     printf("[PASS] HTTP/3 client rejects an unknown pseudo-header before sending.\n");
 
     /* Plain CONNECT carrying :scheme/:path is malformed (RFC 9114 4.3.1):
-     * the client always sends :scheme and :path, so this must be rejected. */
+     * the client always sends :scheme and :path, so this must be rejected.
+     * A malformed request is a stream error of type H3_MESSAGE_ERROR
+     * (Section 4.1.2): the server resets the stream and sends no response. */
     g_handler_called = 0;
     res = NULL;
     err = cwist_http3_client_request(client, "/", CWIST_HTTP_CONNECT, NULL, NULL, 0, &res);
-    assert(err.error.err_i16 == 0);
-    assert(res != NULL);
-    assert(res->status_code == CWIST_HTTP_BAD_REQUEST);
+    assert(err.error.err_i16 != 0);
+    assert(res == NULL);
     assert(g_handler_called == 0);
-    cwist_http_response_destroy(res);
-    printf("[PASS] HTTP/3 CONNECT with :scheme/:path rejected with 400.\n");
+    printf("[PASS] HTTP/3 CONNECT with :scheme/:path reset with H3_MESSAGE_ERROR.\n");
 
     static const struct {
         const char *name;
@@ -503,8 +503,8 @@ int main(void) {
             assert(res != NULL && res->status_code == CWIST_HTTP_OK);
             assert(g_handler_called == 1);
         } else {
-            assert((err.error.err_i16 == 0 && res && res->status_code == CWIST_HTTP_BAD_REQUEST) ||
-                   (err.error.err_i16 != 0 && res == NULL));
+            /* Reset with H3_MESSAGE_ERROR: no response (RFC 9114 4.1.2). */
+            assert(err.error.err_i16 != 0 && res == NULL);
             assert(g_handler_called == 0);
         }
         if (res) cwist_http_response_destroy(res);
@@ -525,8 +525,7 @@ int main(void) {
                    (err.error.err_i16 != 0 && res == NULL));
             assert(g_handler_called == 0 || g_handler_called == 1);
         } else {
-            assert((err.error.err_i16 == 0 && res && res->status_code == CWIST_HTTP_BAD_REQUEST) ||
-                   (err.error.err_i16 != 0 && res == NULL));
+            assert(err.error.err_i16 != 0 && res == NULL);
             assert(g_handler_called == 0);
         }
         if (res) cwist_http_response_destroy(res);

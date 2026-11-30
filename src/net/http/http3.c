@@ -1583,23 +1583,22 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
     return 0;
 }
 
+/* RFC 9114 Section 8.1 */
+#define H3_MESSAGE_ERROR 0x10e
+
 /**
- * @brief Reject a request whose header block violates RFC 9114 Section 4.3.1.
+ * @brief Reject a malformed request (RFC 9114 Sections 4.1.2, 4.2, 4.3).
  *
- * lsquic exposes no stream-reset API in this baseline, so enforcement is a
- * 400 response followed by closing both stream directions (mirrors the
- * existing 413 path), and the request is never dispatched to the handler.
+ * A malformed request is a stream error of type H3_MESSAGE_ERROR: the stream
+ * is reset in both directions with that code and the request never reaches
+ * the handler. on_close releases the stream context.
  */
 static void h3_reject_malformed_request(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
     st->malformed = 1;
     st->headers_done = 1;
-    if (!st->res) st->res = cwist_http_response_create();
-    if (st->res)
-        h3_json_error(st->res, CWIST_HTTP_BAD_REQUEST, "{\"error\":\"malformed request\"}");
-    st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
-    lsquic_stream_shutdown(stream, 0);
-    lsquic_stream_wantwrite(stream, 1);
+    lsquic_stream_wantwrite(stream, 0);
+    lsquic_stream_reset(stream, H3_MESSAGE_ERROR);
 }
 
 static void h3_reject_expectation(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
@@ -1621,7 +1620,7 @@ static void h3_reject_expectation(lsquic_stream_t *stream, h3_stream_ctx_t *st) 
  *         st->headers_done is set.  Also returns true (idempotently) when
  *         headers were already processed.
  * @retval false Headers not yet available, or the block is malformed and a
- *         400 response has been staged (st->malformed).
+ *         stream has been reset with H3_MESSAGE_ERROR (st->malformed).
  *
  * Checks pseudo-header ordering/uniqueness, the CONNECT vs extended-CONNECT
  * completeness rules, mandatory :method/:scheme/:path for normal requests,
@@ -2266,14 +2265,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
 
         if (!st->headers_done) {
             /* Malformed request: no headers before FIN */
-            st->res = cwist_http_response_create();
-            if (st->res) {
-                h3_json_error(st->res, CWIST_HTTP_BAD_REQUEST, "{\"error\":\"malformed request\"}");
-            }
-            st->response_ready = 1;
-            lsquic_stream_wantread(stream, 0);
-            lsquic_stream_shutdown(stream, 0);
-            lsquic_stream_wantwrite(stream, 1);
+            h3_reject_malformed_request(stream, st);
             return;
         }
 
@@ -3670,6 +3662,17 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     settings.es_support_push = ctx->push_enabled;
     settings.es_allow_migration = ctx->allow_migration ? ctx->allow_migration : 1;
     settings.es_max_delayed_0rtt_packets = 32;
+    /* A client needs three unidirectional streams (control, QPACK encoder
+     * and decoder); RFC 9114 Section 6.2 asks for at least that. A larger
+     * limit lets conformance tools open extra streams to check how the
+     * server rejects them. */
+    {
+        const char *uni = getenv("CWIST_H3_MAX_UNI_STREAMS");
+        char *end = NULL;
+        unsigned long n = uni ? strtoul(uni, &end, 10) : 0;
+        if (uni && end && *end == '\0' && n >= 3 && n <= 100)
+            settings.es_init_max_streams_uni = (unsigned)n;
+    }
     settings.es_datagrams = ctx->datagram_enabled;
 #ifdef CWIST_WT_STOCK_LSQUIC
     if (ctx->wt_handler) {
