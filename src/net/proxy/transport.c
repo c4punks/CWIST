@@ -309,6 +309,23 @@ static proxy_udp_session *proxy_udp_session_new(proxy_transport_rule *rule,
     return session;
 }
 
+/* Forward the datagrams already queued on an evicted session's upstream
+ * socket before it is closed. Its response can arrive while the listener is
+ * still reading the burst of new clients that evicted it, after the poll that
+ * would have reported it; closing the socket would drop that response. */
+static void proxy_udp_flush_retired(const proxy_transport_rule *rule, proxy_udp_session *session,
+                                    unsigned char *buf, size_t cap) {
+    for (; session; session = session->next) {
+        for (;;) {
+            ssize_t n = recv(session->fd, buf, cap, MSG_DONTWAIT);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            (void)sendto(rule->listen_fd, buf, (size_t)n, MSG_NOSIGNAL,
+                         (struct sockaddr *)&session->client, session->client_len);
+        }
+    }
+}
+
 static void proxy_udp_close_sessions(proxy_udp_session *session) {
     while (session) {
         proxy_udp_session *next = session->next;
@@ -405,6 +422,7 @@ static void *proxy_udp_listener(void *arg) {
                              (struct sockaddr *)&session->client, session->client_len);
             }
         }
+        proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
         proxy_udp_close_sessions(retired);
         retired = NULL;
         proxy_udp_session **link = &sessions;
