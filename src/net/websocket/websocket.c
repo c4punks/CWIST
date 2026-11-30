@@ -7,6 +7,11 @@
 #include <cwist/core/seq/seq.h>
 #include "ws_utils.h"
 #include "ws_frame_validation.h"
+#include "ws_tls.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +19,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
 #include <errno.h>
 
 /**
@@ -164,6 +170,119 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
     return cwist_websocket_upgrade_response_ex(req, res, NULL, 0);
 }
 
+/* --- TLS bindings (wss) ---------------------------------------------------
+ * cwist_websocket's layout is part of the frozen v4 API, so a connection on a
+ * TLS transport is mapped to its transport here instead of in the struct.
+ * Plain connections never touch the table: g_ws_tls_count is 0 until the
+ * first TLS upgrade. */
+typedef struct ws_tls_binding {
+    const cwist_websocket *ws;
+    void *tls;
+    const cwist_ws_tls_ops *ops;
+    struct ws_tls_binding *next;
+} ws_tls_binding;
+
+#define WS_TLS_BUCKETS 256u
+static ws_tls_binding *g_ws_tls[WS_TLS_BUCKETS];
+static pthread_mutex_t g_ws_tls_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uint g_ws_tls_count;
+
+static unsigned ws_tls_bucket(const cwist_websocket *ws) {
+    uintptr_t p = (uintptr_t)ws;
+    return (unsigned)((p >> 4) ^ (p >> 12)) % WS_TLS_BUCKETS;
+}
+
+bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
+                                const cwist_ws_tls_ops *ops) {
+    ws_tls_binding *b = (ws_tls_binding *)cwist_alloc(sizeof(*b));
+    if (!b) return false;
+    b->ws = ws;
+    b->tls = tls;
+    b->ops = ops;
+    unsigned i = ws_tls_bucket(ws);
+    pthread_mutex_lock(&g_ws_tls_lock);
+    b->next = g_ws_tls[i];
+    g_ws_tls[i] = b;
+    atomic_fetch_add(&g_ws_tls_count, 1);
+    pthread_mutex_unlock(&g_ws_tls_lock);
+    return true;
+}
+
+static void ws_tls_unbind(const cwist_websocket *ws) {
+    if (atomic_load(&g_ws_tls_count) == 0) return;
+    unsigned i = ws_tls_bucket(ws);
+    ws_tls_binding *found = NULL;
+    pthread_mutex_lock(&g_ws_tls_lock);
+    for (ws_tls_binding **pp = &g_ws_tls[i]; *pp; pp = &(*pp)->next) {
+        if ((*pp)->ws == ws) {
+            found = *pp;
+            *pp = found->next;
+            atomic_fetch_sub(&g_ws_tls_count, 1);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ws_tls_lock);
+    cwist_free(found);
+}
+
+/* The transport of @p ws, or NULL for a plain socket. */
+static const cwist_ws_tls_ops *ws_tls_of(const cwist_websocket *ws, void **tls) {
+    if (atomic_load(&g_ws_tls_count) == 0) return NULL;
+    unsigned i = ws_tls_bucket(ws);
+    const cwist_ws_tls_ops *ops = NULL;
+    pthread_mutex_lock(&g_ws_tls_lock);
+    for (ws_tls_binding *b = g_ws_tls[i]; b; b = b->next) {
+        if (b->ws == ws) {
+            *tls = b->tls;
+            ops = b->ops;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ws_tls_lock);
+    return ops;
+}
+
+/* recv() on the connection's transport: >0 bytes, 0 at end of stream, -1 on
+ * error (EINTR already retried). */
+static ssize_t ws_io_recv(const cwist_websocket *ws, void *buf, size_t len) {
+    void *tls = NULL;
+    const cwist_ws_tls_ops *ops = ws_tls_of(ws, &tls);
+    if (ops) return ops->recv(tls, buf, len);
+    for (;;) {
+        ssize_t n = recv(ws->fd, buf, len, 0);
+        if (n < 0 && errno == EINTR) continue;
+        return n;
+    }
+}
+
+void cwist_ws_internal_finish_fd(int fd) {
+    if (fd < 0) return;
+    shutdown(fd, SHUT_WR);
+    char drain[2048];
+    for (int guard = 16; guard > 0; guard--) {
+        ssize_t n = recv(fd, drain, sizeof(drain), MSG_DONTWAIT);
+        if (n <= 0) break;
+    }
+}
+
+void cwist_ws_internal_close_fd(int fd) {
+    if (fd < 0) return;
+    cwist_ws_internal_finish_fd(fd);
+    close(fd);
+}
+
+cwist_websocket *cwist_ws_internal_new(int fd) {
+    cwist_websocket *ws = (cwist_websocket *)cwist_alloc(sizeof(cwist_websocket));
+    if (!ws) return NULL;
+    ws->fd = fd;
+    ws->is_closed = false;
+    ws->frag_buf = NULL;
+    ws->frag_len = 0;
+    ws->frag_cap = 0;
+    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+    return ws;
+}
+
 cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_fd,
                                             const char *const *allowed_origins,
                                             size_t origin_count) {
@@ -187,16 +306,7 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
     if (err.error.err_i16 != 0) return NULL;
 
     req->upgraded = true;
-
-    cwist_websocket *ws = (cwist_websocket *)cwist_alloc(sizeof(cwist_websocket));
-    if (!ws) return NULL;
-    ws->fd = client_fd;
-    ws->is_closed = false;
-    ws->frag_buf = NULL;
-    ws->frag_len = 0;
-    ws->frag_cap = 0;
-    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-    return ws;
+    return cwist_ws_internal_new(client_fd);
 }
 
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd) {
@@ -204,17 +314,17 @@ cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd)
 }
 
 /**
- * @brief Read exactly @p len bytes from a socket unless the peer closes first.
- * @param fd Socket descriptor to read from.
+ * @brief Read exactly @p len bytes from the connection unless the peer closes
+ * first.
+ * @param ws Connection to read from (plain socket or TLS transport).
  * @param buf Destination buffer.
  * @param len Number of bytes required to complete the operation.
  * @return Number of bytes read, or -1 when the stream cannot satisfy the request.
  */
-static ssize_t read_exact(int fd, void *buf, size_t len) {
+static ssize_t read_exact(const cwist_websocket *ws, void *buf, size_t len) {
     size_t total = 0;
     while (total < len) {
-        ssize_t n = recv(fd, (uint8_t *)buf + total, len - total, 0);
-        if (n < 0 && errno == EINTR) continue; /* a signal is not a disconnect */
+        ssize_t n = ws_io_recv(ws, (uint8_t *)buf + total, len - total);
         if (n <= 0) return -1;
         total += n;
     }
@@ -277,7 +387,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
     while (1) {
         uint8_t head[2];
-        if (read_exact(ws->fd, head, 2) < 0) return NULL;
+        if (read_exact(ws, head, 2) < 0) return NULL;
 
         bool fin = (head[0] & 0x80) != 0;
         cwist_ws_opcode_t opcode = head[0] & 0x0F;
@@ -297,7 +407,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
         if (payload_len == 126) {
             uint16_t len16;
-            if (read_exact(ws->fd, &len16, 2) < 0) return NULL;
+            if (read_exact(ws, &len16, 2) < 0) return NULL;
             payload_len = ntohs(len16);
             if (payload_len < 126) {
                 uint8_t body[2] = {0x03, 0xEA};
@@ -307,7 +417,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             }
         } else if (payload_len == 127) {
             uint64_t len64;
-            if (read_exact(ws->fd, &len64, 8) < 0) return NULL;
+            if (read_exact(ws, &len64, 8) < 0) return NULL;
             uint8_t *p = (uint8_t *)&len64;
             payload_len = ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) |
                           ((uint64_t)p[3] << 32) | ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
@@ -330,17 +440,44 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         if (is_control_early && payload_len > 125) return NULL;
 
         uint8_t masking_key[4];
-        if (read_exact(ws->fd, masking_key, 4) < 0) return NULL;
+        if (read_exact(ws, masking_key, 4) < 0) return NULL;
 
         uint8_t *payload = NULL;
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc(payload_len + 1);
             if (!payload) return NULL;
-            if (read_exact(ws->fd, payload, payload_len) < 0) {
-                cwist_free(payload);
-                return NULL;
+            /* Text payload is checked as it arrives, so invalid UTF-8 fails
+             * the connection without waiting for the rest of the frame
+             * (RFC 6455 section 8.1). A continuation of a text message
+             * resumes from the reassembled fragments' trailing sequence. */
+            bool text_stream =
+                opcode == CWIST_WS_FRAME_TEXT ||
+                (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_opcode == CWIST_WS_FRAME_TEXT);
+            cwist_ws_utf8_stream utf8 = {.pend_len = 0};
+            if (text_stream && opcode == CWIST_WS_FRAME_CONTINUATION)
+                cwist_ws_internal_utf8_stream_seed(&utf8, ws->frag_buf, ws->frag_len);
+            uint64_t got = 0;
+            while (got < payload_len) {
+                ssize_t n = ws_io_recv(ws, payload + got, (size_t)(payload_len - got));
+                if (n <= 0) {
+                    cwist_free(payload);
+                    return NULL;
+                }
+                for (uint64_t i = got; i < got + (uint64_t)n; i++) payload[i] ^= masking_key[i % 4];
+                if (text_stream &&
+                    !cwist_ws_internal_utf8_stream_feed(&utf8, payload + got, (size_t)n)) {
+                    uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
+                    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+                    ws->is_closed = true;
+                    cwist_free(payload);
+                    cwist_free(ws->frag_buf);
+                    ws->frag_buf = NULL;
+                    ws->frag_len = ws->frag_cap = 0;
+                    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+                    return NULL;
+                }
+                got += (uint64_t)n;
             }
-            for (uint64_t i = 0; i < payload_len; i++) payload[i] ^= masking_key[i % 4];
             payload[payload_len] = '\0';
         }
 
@@ -365,11 +502,25 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                 }
                 ws->frag_opcode = opcode;
             }
+            size_t old_len = ws->frag_len;
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
                 return NULL;
             }
             cwist_free(payload);
+            /* Fail fast on invalid UTF-8 in a text message instead of
+             * waiting for the final fragment (RFC 6455 section 8.1). */
+            if (ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
+                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
+                uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
+                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+                ws->is_closed = true;
+                cwist_free(ws->frag_buf);
+                ws->frag_buf = NULL;
+                ws->frag_len = ws->frag_cap = 0;
+                ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+                return NULL;
+            }
             continue;
         }
 
@@ -460,7 +611,11 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
  * the previous single-send() version, which could report success after a
  * short write.
  */
-static int ws_send_all(int fd, const uint8_t *buf, size_t len) {
+static int ws_send_all(const cwist_websocket *ws, const uint8_t *buf, size_t len) {
+    void *tls = NULL;
+    const cwist_ws_tls_ops *ops = ws_tls_of(ws, &tls);
+    if (ops) return ops->send_all(tls, buf, len);
+    int fd = ws->fd;
     size_t off = 0;
     while (off < len) {
 #ifdef MSG_NOSIGNAL
@@ -502,9 +657,9 @@ static int ws_send_frame(cwist_websocket *ws, uint8_t head0, const uint8_t *data
 
     // Server does not mask frames
 
-    if (ws_send_all(ws->fd, head, head_len) != 0) return -1;
+    if (ws_send_all(ws, head, head_len) != 0) return -1;
     if (len > 0) {
-        if (ws_send_all(ws->fd, data, len) != 0) return -1;
+        if (ws_send_all(ws, data, len) != 0) return -1;
     }
 
     return 0;
@@ -643,6 +798,7 @@ void cwist_websocket_close(cwist_websocket *ws) {
  */
 void cwist_websocket_destroy(cwist_websocket *ws) {
     if (ws) {
+        ws_tls_unbind(ws);
         cwist_free(ws->frag_buf);
         cwist_free(ws);
     }

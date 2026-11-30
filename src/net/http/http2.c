@@ -153,21 +153,27 @@ static inline long h2_env_long(const char *env, long fallback, long min) {
  * 0 disables both.
  */
 #define CWIST_HTTP2_YIELD_US_DEFAULT 250
+/* These knobs are read once and cached. Several HTTPS pool threads may
+ * read a cache at the same time, so it is atomic; every thread computes the
+ * same value, so a relaxed race to fill it is harmless. */
 static long h2_yield_us(void) {
-    static long yield_us = -1;
-    if (yield_us < 0) {
-        yield_us = h2_env_long(getenv("CWIST_HTTP2_YIELD_US"), CWIST_HTTP2_YIELD_US_DEFAULT, 0);
+    static _Atomic long yield_us = -1;
+    long v = atomic_load_explicit(&yield_us, memory_order_relaxed);
+    if (v < 0) {
+        v = h2_env_long(getenv("CWIST_HTTP2_YIELD_US"), CWIST_HTTP2_YIELD_US_DEFAULT, 0);
+        atomic_store_explicit(&yield_us, v, memory_order_relaxed);
     }
-    return yield_us;
+    return v;
 }
 
 static int h2_idle_timeout_ms(void) {
-    static int timeout_ms = 0;
-    if (timeout_ms == 0) {
-        timeout_ms =
-            (int)h2_env_long(getenv("CWIST_HTTP2_IDLE_TIMEOUT_MS"), CWIST_HTTP2_IDLE_TIMEOUT_MS, 1);
+    static _Atomic int timeout_ms = 0;
+    int v = atomic_load_explicit(&timeout_ms, memory_order_relaxed);
+    if (v == 0) {
+        v = (int)h2_env_long(getenv("CWIST_HTTP2_IDLE_TIMEOUT_MS"), CWIST_HTTP2_IDLE_TIMEOUT_MS, 1);
+        atomic_store_explicit(&timeout_ms, v, memory_order_relaxed);
     }
-    return timeout_ms;
+    return v;
 }
 
 /**
@@ -180,12 +186,14 @@ static int h2_idle_timeout_ms(void) {
  */
 #define CWIST_HTTP2_GOAWAY_GRACE_MS_DEFAULT 2000
 static int h2_goaway_grace_ms(void) {
-    static int grace_ms = -1;
-    if (grace_ms < 0) {
-        grace_ms = (int)h2_env_long(getenv("CWIST_HTTP2_GOAWAY_GRACE_MS"),
-                                    CWIST_HTTP2_GOAWAY_GRACE_MS_DEFAULT, 0);
+    static _Atomic int grace_ms = -1;
+    int v = atomic_load_explicit(&grace_ms, memory_order_relaxed);
+    if (v < 0) {
+        v = (int)h2_env_long(getenv("CWIST_HTTP2_GOAWAY_GRACE_MS"),
+                             CWIST_HTTP2_GOAWAY_GRACE_MS_DEFAULT, 0);
+        atomic_store_explicit(&grace_ms, v, memory_order_relaxed);
     }
-    return grace_ms;
+    return v;
 }
 
 /**
@@ -195,12 +203,13 @@ static int h2_goaway_grace_ms(void) {
  * @return RST burst budget.
  */
 static uint32_t h2_max_rst_burst(void) {
-    static uint32_t val = 0;
-    if (val == 0) {
-        val = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_BURST"),
-                                    CWIST_HTTP2_DEFAULT_RST_BURST, 1);
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_BURST"), CWIST_HTTP2_DEFAULT_RST_BURST, 1);
+        atomic_store_explicit(&val, v, memory_order_relaxed);
     }
-    return val;
+    return v;
 }
 
 /**
@@ -210,12 +219,13 @@ static uint32_t h2_max_rst_burst(void) {
  * @return RST refill rate per second.
  */
 static uint32_t h2_max_rst_rate(void) {
-    static uint32_t val = 0;
-    if (val == 0) {
-        val = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"),
-                                    CWIST_HTTP2_DEFAULT_RST_RATE, 1);
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"), CWIST_HTTP2_DEFAULT_RST_RATE, 1);
+        atomic_store_explicit(&val, v, memory_order_relaxed);
     }
-    return val;
+    return v;
 }
 
 /* --- Stream & Connection State --- */
@@ -1091,12 +1101,13 @@ static void h2_make_frame_header(unsigned char out[CWIST_HTTP2_FRAME_HEADER_SIZE
 #define CWIST_H2_BATCH_DEFAULT_BYTES (64 * 1024)
 
 static size_t h2_batch_threshold(void) {
-    static size_t threshold = 0;
-    if (threshold == 0) {
-        threshold =
-            (size_t)h2_env_long(getenv("CWIST_H2_BATCH_BYTES"), CWIST_H2_BATCH_DEFAULT_BYTES, 4096);
+    static _Atomic size_t threshold = 0;
+    size_t v = atomic_load_explicit(&threshold, memory_order_relaxed);
+    if (v == 0) {
+        v = (size_t)h2_env_long(getenv("CWIST_H2_BATCH_BYTES"), CWIST_H2_BATCH_DEFAULT_BYTES, 4096);
+        atomic_store_explicit(&threshold, v, memory_order_relaxed);
     }
-    return threshold;
+    return v;
 }
 
 /* Raw variants: caller must hold out_mu (or be single-threaded setup). */
@@ -3603,6 +3614,15 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         result = make_error(CWIST_ERR_INT16);
         result.error.err_i16 = -1;
         return result;
+    }
+
+    /* The HTTPS pool hands over blocking sockets. The reads and writes here
+     * wait in poll() with the idle deadline, so make the socket non-blocking:
+     * otherwise SSL_read blocks inside a record a peer never completes and
+     * pins the pool thread with no deadline at all. */
+    if (conn->ssl) {
+        int fl = fcntl(conn->fd, F_GETFL, 0);
+        if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(conn->fd, F_SETFL, fl | O_NONBLOCK);
     }
 
     /* A connection resumed from the HTTPS park set carries its session in

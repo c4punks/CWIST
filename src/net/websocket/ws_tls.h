@@ -1,0 +1,86 @@
+/**
+ * @file ws_tls.h
+ * @brief Private wiring for WebSocket over TLS (wss).
+ *
+ * websocket.c and websocket_async.c carry no TLS dependency (the fuzz
+ * targets build them on their own). A connection upgraded on a TLS
+ * transport is bound to a table of I/O functions instead; ws_tls.c provides
+ * those functions on top of the HTTPS connection's SSL object.
+ *
+ * Not part of the public API.
+ */
+
+#ifndef CWIST_WS_TLS_H
+#define CWIST_WS_TLS_H
+
+#include <cwist/net/http/http.h>
+#include <cwist/net/websocket/websocket.h>
+#include <cwist/net/websocket/websocket_async.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+/** Blocking I/O for a cwist_websocket on a TLS transport. */
+typedef struct cwist_ws_tls_ops {
+    /** Read up to len bytes; 0 at end of stream, -1 on error. */
+    ssize_t (*recv)(void *tls, void *buf, size_t len);
+    /** Write all len bytes; 0 on success, -1 on error. */
+    int (*send_all)(void *tls, const void *buf, size_t len);
+} cwist_ws_tls_ops;
+
+/** Non-blocking I/O for a cwist_websocket_async on a TLS transport. Each
+ *  call behaves like recv()/send() with MSG_DONTWAIT: >0 bytes, 0 at end of
+ *  stream (recv only), or -1 with errno set (EAGAIN when it would block). */
+typedef struct cwist_ws_async_tls_ops {
+    ssize_t (*recv)(void *tls, void *buf, size_t len);
+    ssize_t (*send)(void *tls, const void *buf, size_t len);
+    /** Shut down TLS, close the fd and free the transport. */
+    void (*close)(void *tls);
+} cwist_ws_async_tls_ops;
+
+/**
+ * @brief Close a WebSocket's socket without turning the close into a reset.
+ *
+ * close() on a socket with unread received data makes the kernel answer
+ * with RST, and the peer can then lose data it was still receiving (such as
+ * the last echo before a protocol error). Send FIN, discard what is pending,
+ * then close.
+ */
+void cwist_ws_internal_close_fd(int fd);
+
+/** cwist_ws_internal_close_fd() without the close(), for a socket whose
+ *  owner (the HTTP layer) closes it afterwards. */
+void cwist_ws_internal_finish_fd(int fd);
+
+/**
+ * @brief Allocate a WebSocket wrapper for an already-upgraded fd.
+ * @return The wrapper, or NULL on allocation failure.
+ */
+cwist_websocket *cwist_ws_internal_new(int fd);
+
+/**
+ * @brief Route the blocking I/O of @p ws through @p ops on @p tls.
+ *
+ * The binding is dropped by cwist_websocket_destroy(). A connection is used
+ * by one thread at a time, as for a plain socket.
+ *
+ * @return false on allocation failure.
+ */
+bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
+                                const cwist_ws_tls_ops *ops);
+
+/**
+ * @brief Validate the upgrade request on an HTTPS connection and send the
+ * 101 (or the 426/403 rejection) over TLS.
+ *
+ * On success the returned wrapper reads and writes through the TLS
+ * connection, which stays owned by the caller.
+ *
+ * @return The wrapper, or NULL when the upgrade failed.
+ */
+cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn);
+
+/** The non-blocking TLS I/O functions for @p https_conn's async path. */
+const cwist_ws_async_tls_ops *cwist_ws_internal_async_tls_ops(void);
+
+#endif

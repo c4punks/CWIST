@@ -126,6 +126,10 @@ static void run_concurrent_submitters(void) {
 
 int main(void) {
     setenv("CWIST_WORKER_THREADS", "1", 1);
+    /* One thread for the whole run: the pool would otherwise start more
+     * while the blocker holds the first, and tasks would no longer run in
+     * one order. test_https_stalled_peer covers that growth. */
+    setenv("CWIST_HTTPS_MAX_THREADS", "1", 1);
     assert(https_pool_init() == 0);
 
     /* Wrap the ring at its initial size first: a few small batches that the
