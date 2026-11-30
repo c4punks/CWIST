@@ -40,19 +40,29 @@ typedef struct {
     size_t len;
 } recorded_msg_t;
 
-static recorded_msg_t g_last;
-static int g_messages_seen;
+/* Every delivery is logged in order. A test thread that sends a frame and
+ * then waits must not miss a message the reactor delivered before the wait
+ * started (that race failed this test under CPU load), so waits consume
+ * from the log instead of snapshotting the count after the send. */
+#define MSG_LOG_LEN 64
+static recorded_msg_t g_log[MSG_LOG_LEN];
+static int g_messages_seen; /* Guarded by g_mu. */
+static int g_consumed;      /* Guarded by g_mu. */
 static cwist_websocket_async *g_last_ws;
 
 static void on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
     (void)user_data;
-    g_last_ws = ws;
     pthread_mutex_lock(&g_mu);
-    g_last.opcode = frame->opcode;
-    g_last.len = frame->payload_len;
+    g_last_ws = ws;
+    /* A slot is only reused after MSG_LOG_LEN newer deliveries; no test has
+     * that many unconsumed messages in flight. */
+    assert(g_messages_seen - g_consumed < MSG_LOG_LEN);
+    recorded_msg_t *rec = &g_log[g_messages_seen % MSG_LOG_LEN];
+    rec->opcode = frame->opcode;
+    rec->len = frame->payload_len;
     if (frame->payload_len > 0) {
-        assert(frame->payload_len <= sizeof(g_last.payload));
-        memcpy(g_last.payload, frame->payload, frame->payload_len);
+        assert(frame->payload_len <= sizeof(rec->payload));
+        memcpy(rec->payload, frame->payload, frame->payload_len);
     }
     g_messages_seen++;
     pthread_cond_signal(&g_cv);
@@ -61,29 +71,53 @@ static void on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     cwist_websocket_frame_destroy(frame);
 }
 
-/* Wait until more than `seen_before` messages have been delivered.
+/* Number of messages delivered so far. Take it before sending the frames
+ * whose delivery wait_for_seen() then waits for. */
+static int messages_seen(void) {
+    pthread_mutex_lock(&g_mu);
+    int n = g_messages_seen;
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+
+static void wait_deadline(struct timespec *deadline) {
+    clock_gettime(CLOCK_REALTIME, deadline);
+    deadline->tv_sec += TIMEOUT_MS / 1000;
+}
+
+/* Wait until more than `seen_before` messages have been delivered, return
+ * the latest one in `out` and mark everything delivered so far consumed.
  * Returns the new count. */
 static int wait_for_seen(recorded_msg_t *out, int seen_before) {
     struct timespec deadline;
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += TIMEOUT_MS / 1000;
+    wait_deadline(&deadline);
 
     pthread_mutex_lock(&g_mu);
     while (g_messages_seen <= seen_before) {
         assert(pthread_cond_timedwait(&g_cv, &g_mu, &deadline) == 0);
     }
-    *out = g_last;
+    *out = g_log[(g_messages_seen - 1) % MSG_LOG_LEN];
+    g_consumed = g_messages_seen;
     int count = g_messages_seen;
     pthread_mutex_unlock(&g_mu);
     return count;
 }
 
-/* Wait for the next on_message delivery; returns the count before this one. */
+/* Take the next message not yet consumed, waiting for its delivery if it
+ * has not arrived. Returns the number of messages consumed so far, which is
+ * this message's 1-based position in the delivery order. */
 static int wait_for_message(recorded_msg_t *out) {
+    struct timespec deadline;
+    wait_deadline(&deadline);
+
     pthread_mutex_lock(&g_mu);
-    int seen_before = g_messages_seen;
+    while (g_messages_seen <= g_consumed) {
+        assert(pthread_cond_timedwait(&g_cv, &g_mu, &deadline) == 0);
+    }
+    *out = g_log[g_consumed % MSG_LOG_LEN];
+    int position = ++g_consumed;
     pthread_mutex_unlock(&g_mu);
-    return wait_for_seen(out, seen_before);
+    return position;
 }
 
 static void write_masked_extended(int fd, uint8_t head0, const uint8_t *payload, size_t len,
@@ -465,7 +499,7 @@ int main(void) {
 
     /* 2. A fragmented message (FIN=0 text + FIN=1 continuation) is delivered
      *    as ONE reassembled frame with the original opcode. */
-    int seen_before = g_messages_seen;
+    int seen_before = messages_seen();
     write_masked(conn_a[1], 0x01, (const uint8_t *)"he", 2);
     usleep(50000); /* Let the first fragment arrive alone. */
     write_masked(conn_a[1], 0x80, (const uint8_t *)"llo", 3);
@@ -477,7 +511,7 @@ int main(void) {
     printf("2. fragmented reassembly: ok\n");
 
     /* Empty first, middle, and final fragments still form one message. */
-    seen_before = g_messages_seen;
+    seen_before = messages_seen();
     write_masked(conn_a[1], 0x01, NULL, 0);
     write_masked(conn_a[1], 0x00, NULL, 0);
     write_masked(conn_a[1], 0x80, NULL, 0);
@@ -487,7 +521,7 @@ int main(void) {
     printf("empty fragmented message: ok\n");
 
     /* Control frames may arrive between fragments without ending the message. */
-    seen_before = g_messages_seen;
+    seen_before = messages_seen();
     write_masked(conn_a[1], 0x01, (const uint8_t *)"a", 1);
     write_masked(conn_a[1], 0x89, (const uint8_t *)"p", 1);
     uint8_t fragment_opcode, fragment_payload[8];
@@ -504,7 +538,7 @@ int main(void) {
     printf("control frame between fragments: ok\n");
 
     /* A second data opcode is invalid until the fragmented message finishes. */
-    int before_invalid = g_messages_seen;
+    int before_invalid = messages_seen();
     write_masked(conn_c[1], 0x01, (const uint8_t *)"x", 1);
     write_masked(conn_c[1], 0x82, (const uint8_t *)"y", 1);
     struct pollfd invalid_pfd = {.fd = conn_c[1], .events = POLLIN};
@@ -516,14 +550,14 @@ int main(void) {
     invalid_pfd.fd = conn_d[1];
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_d[1], fragment_payload, sizeof(fragment_payload)) == 0);
-    assert(g_messages_seen == before_invalid);
+    assert(messages_seen() == before_invalid);
     printf("interleaved data opcodes rejected: ok\n");
 
     write_masked(conn_e[1], 0x83, NULL, 0);
     invalid_pfd.fd = conn_e[1];
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_e[1], fragment_payload, sizeof(fragment_payload)) == 0);
-    assert(g_messages_seen == before_invalid);
+    assert(messages_seen() == before_invalid);
     close(conn_e[1]);
     printf("reserved opcodes rejected: ok\n");
 
@@ -548,7 +582,7 @@ int main(void) {
     printf("5. split-frame incremental parse: ok\n");
 
     /* 3. A PING elicits a PONG with the identical payload. */
-    int before_ping = g_messages_seen;
+    int before_ping = messages_seen();
     write_masked(conn_a[1], 0x89, (const uint8_t *)"pingdata", 8);
     uint8_t opcode, payload[64];
     size_t len;

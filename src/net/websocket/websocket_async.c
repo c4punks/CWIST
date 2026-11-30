@@ -134,7 +134,12 @@ static void *ws_async_sweep_watchdog(void *arg);
 static void ws_async_sweep_mark_dead(ws_async_sweep_t *sweep) {
     pthread_mutex_lock(&g_ws_sweeps_lock);
     pthread_mutex_lock(&sweep->lock);
-    sweep->dead = true;
+    /* The caller saw the list empty and then dropped sweep->lock, so another
+     * thread may have attached a connection to this (still live) context in
+     * between. Marking it dead then would leave that connection on a context
+     * whose watchdog exits and frees it. Re-check under both locks: link()
+     * holds g_ws_sweeps_lock too, so the answer is final. */
+    if (sweep->head == NULL) sweep->dead = true;
     pthread_mutex_unlock(&sweep->lock);
     pthread_mutex_unlock(&g_ws_sweeps_lock);
 }
@@ -306,6 +311,20 @@ static void ws_async_touch(cwist_websocket_async *ws) {
 }
 
 /**
+ * @brief Whether @p ws has been idle for more than @p timeout_sec at @p now.
+ *
+ * @p now may be older than last_active_sec: the sweep reads the clock once,
+ * and a connection attached from another thread meanwhile stamps a later
+ * second. Unsigned subtraction would wrap and reap that fresh connection,
+ * so a timestamp from the future counts as active.
+ */
+static bool ws_async_idle_expired(const cwist_websocket_async *ws, uint32_t now,
+                                  uint32_t timeout_sec) {
+    uint32_t last = ws->last_active_sec;
+    return last > 0 && now > last && (now - last) > timeout_sec;
+}
+
+/**
  * @brief Lazy per-event idle reaper, modeled on http_async_event_cb (http.c).
  *
  * The one-shot slot model gives each fd at most one read + one POLLOUT slot,
@@ -321,8 +340,7 @@ static void ws_async_touch(cwist_websocket_async *ws) {
 static bool ws_async_idle_reap(cwist_websocket_async *ws) {
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
     if (timeout_sec == 0) return false;
-    uint32_t now = cwist_fast_monotonic_sec();
-    if (ws->last_active_sec > 0 && (now - ws->last_active_sec) > timeout_sec) {
+    if (ws_async_idle_expired(ws, cwist_fast_monotonic_sec(), timeout_sec)) {
         ws_async_terminate(ws);
         return true;
     }
@@ -423,7 +441,7 @@ static void ws_async_sweep_post_cb(void *ctx) {
             pthread_mutex_lock(&sweep->lock);
             cwist_websocket_async *victim = NULL;
             for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
-                if (ws->last_active_sec > 0 && (now - ws->last_active_sec) > timeout_sec) {
+                if (ws_async_idle_expired(ws, now, timeout_sec)) {
                     victim = ws;
                     break;
                 }
