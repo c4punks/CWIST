@@ -1338,19 +1338,25 @@ static lsquic_stream_ctx_t *cwist_h3_on_new_stream(void *stream_if_ctx, lsquic_s
  * Allocates the query map in @p req 's arena when a query string is present.
  * No query string: the whole value becomes the path.
  */
+/* h3_apply_header() and h3_parse_path() results: the request is malformed
+ * (a stream error, RFC 9114 Section 4.1.2), or the server failed to store
+ * it (an allocation failure: 500). */
+#define H3_APPLY_MALFORMED (-1)
+#define H3_APPLY_INTERNAL (-2)
+
 static int h3_parse_path(cwist_http_request *req, const char *path) {
     const char *q = strchr(path, '?');
     if (q) {
         cwist_error_t path_err = cwist_sstring_assign_len(req->path, (char *)path, (size_t)(q - path));
         if (!cwist_error_is_ok(&path_err)) {
             cwist_error_dispose(&path_err);
-            return -1;
+            return H3_APPLY_INTERNAL;
         }
         cwist_error_dispose(&path_err);
         cwist_error_t query_err = cwist_sstring_assign(req->query, (char *)(q + 1));
         if (!cwist_error_is_ok(&query_err)) {
             cwist_error_dispose(&query_err);
-            return -1;
+            return H3_APPLY_INTERNAL;
         }
         cwist_error_dispose(&query_err);
         if (req->query_params) {
@@ -1358,7 +1364,7 @@ static int h3_parse_path(cwist_http_request *req, const char *path) {
         } else {
             req->query_params = cwist_query_map_create_in_arena(req->arena);
         }
-        if (!req->query_params) return -1;
+        if (!req->query_params) return H3_APPLY_INTERNAL;
         if (req->query->size > 0 &&
             cwist_query_map_parse_checked(req->query_params, req->query->data) != 0)
             return -1;
@@ -1366,7 +1372,7 @@ static int h3_parse_path(cwist_http_request *req, const char *path) {
         cwist_error_t path_err = cwist_sstring_assign(req->path, (char *)path);
         if (!cwist_error_is_ok(&path_err)) {
             cwist_error_dispose(&path_err);
-            return -1;
+            return H3_APPLY_INTERNAL;
         }
         cwist_error_dispose(&path_err);
     }
@@ -1496,7 +1502,7 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
             cwist_error_t err = cwist_http_header_add(&req->headers, "host", value);
             if (!cwist_error_is_ok(&err)) {
                 cwist_error_dispose(&err);
-                return -1;
+                return H3_APPLY_INTERNAL;
             }
             cwist_error_dispose(&err);
         }
@@ -1526,7 +1532,7 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
                                                value);
     if (!cwist_error_is_ok(&err)) {
         cwist_error_dispose(&err);
-        return -1;
+        return H3_APPLY_INTERNAL;
     }
     cwist_error_dispose(&err);
     return 0;
@@ -1599,6 +1605,22 @@ static void h3_reject_malformed_request(lsquic_stream_t *stream, h3_stream_ctx_t
     lsquic_stream_wantread(stream, 0);
     lsquic_stream_wantwrite(stream, 0);
     lsquic_stream_reset(stream, H3_MESSAGE_ERROR);
+}
+
+/**
+ * @brief Answer 500 when the server could not store a request (allocation
+ * failure); the request never reaches the handler.
+ */
+static void h3_reject_internal_error(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    st->malformed = 1;
+    st->headers_done = 1;
+    if (!st->res) st->res = cwist_http_response_create();
+    if (st->res)
+        h3_json_error(st->res, CWIST_HTTP_INTERNAL_ERROR, "{\"error\":\"internal error\"}");
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
 }
 
 static void h3_reject_expectation(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
@@ -1691,7 +1713,12 @@ static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
                 seen_host = true;
             }
         }
-        if (h3_apply_header(st, name, name_len, value, value_len) != 0) {
+        int applied = h3_apply_header(st, name, name_len, value, value_len);
+        if (applied == H3_APPLY_INTERNAL) {
+            h3_reject_internal_error(stream, st);
+            return false;
+        }
+        if (applied != 0) {
             h3_reject_malformed_request(stream, st);
             return false;
         }
