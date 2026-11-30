@@ -64,6 +64,9 @@
 #include <unistd.h>
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
 #include <sys/wait.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #include <signal.h>
 #endif
 #include <errno.h>
@@ -5057,11 +5060,22 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
     size_t worker_count = 0;
 #ifndef __wasi__
     int child_idx = 0;
+    pid_t master_pid = getpid();
     for (int i = 1; i < workers; i++) {
         pid_t pid = fork();
         if (pid == 0) {
             is_worker_child = true;
             child_idx = i;
+#if defined(__linux__)
+            /* A worker must not outlive its master. The master stops its
+             * workers on a graceful shutdown, but if it is killed outright
+             * (SIGKILL, a crash) the workers would keep the port and serve
+             * as orphans. Ask the kernel for a SIGTERM, which runs the same
+             * graceful stop, when the master dies; check once in case it
+             * died before the request took effect. */
+            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            if (getppid() != master_pid) raise(SIGTERM);
+#endif
             break;
         } else if (pid < 0) {
             perror("fork worker failed");
