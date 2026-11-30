@@ -1,0 +1,43 @@
+name: "Stress"
+
+# Stress gate (scripts/ci/stress.sh, #1363): the timing-sensitive tests run
+# 20 times each while every CPU but one is kept busy, and one failure fails
+# the job. Races that a single `make test` run rarely shows (the
+# test_websocket_async wait race, the UDP proxy eviction race, the HTTPS
+# pool stall) failed between 7% and 50% of the runs under this load.
+
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+    branches: [main, master, dev]
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per test"
+        required: false
+        default: "50"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    name: Timing-sensitive tests under CPU load
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Install build dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
+
+    - name: Run stress gate
+      run: ./scripts/ci/stress.sh ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.runs || '20' }}

@@ -583,7 +583,7 @@ cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const cha
  * @param url_prefix URL prefix (e.g., "/static").
  * @param directory Local filesystem path.
  * @param cache_control Cache-Control directive string (e.g., "public, max-age=31536000,
- * immutable"). Pass NULL to use the default "public, max-age=3600".
+ * immutable"). Pass NULL to use the default "max-age=3600".
  */
 cwist_error_t cwist_app_static_with_cache(cwist_app *app, const char *url_prefix,
                                           const char *directory, const char *cache_control);

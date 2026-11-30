@@ -1079,6 +1079,7 @@ endif
 ifeq ($(CWIST_WS),1)
     SRCS += src/net/websocket/websocket.c \
             src/net/websocket/websocket_async.c \
+            src/net/websocket/ws_tls.c \
             src/net/websocket/ws_utils.c \
             src/net/graphql/graphql_ws.c
 endif
@@ -1465,6 +1466,7 @@ TEST_TARGETS = test_worker_affinity \
                test_cors \
                test_websocket \
                test_websocket_async \
+               test_websocket_app_modes \
                test_livemsg \
                test_livemsg_webrtc \
                test_webrtc \
@@ -1493,6 +1495,7 @@ TEST_TARGETS = test_worker_affinity \
                test_listen_ex \
                test_idle_reap \
                test_worker_master_death \
+               test_https_stalled_peer \
                test_socket_handoff \
                test_classic_shutdown \
                test_compress \
@@ -2084,10 +2087,10 @@ test_http2_prebuffer: $(LIB_NAME) tests/test_http2_prebuffer.c
 	$(CC) $(CFLAGS) -o test_http2_prebuffer tests/test_http2_prebuffer.c $(LIB_NAME) $(LIBS)
 	./test_http2_prebuffer
 
-# Standalone h2c server for external conformance tools (h2spec); build-only,
-# executed by the interop CI job, not by `make test`.
-h2c-server: $(LIB_NAME) tests/h2c_server.c
-	$(CC) $(CFLAGS) -o h2c-server tests/h2c_server.c $(LIB_NAME) $(LIBS)
+# Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
+# HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.
+conformance-server: $(LIB_NAME) tests/conformance_server.c
+	$(CC) $(CFLAGS) -o conformance-server tests/conformance_server.c $(LIB_NAME) $(LIBS)
 
 ifeq ($(CWIST_HTTP3),1)
 test_http3: $(LIB_NAME) tests/test_http3.c
@@ -2139,12 +2142,16 @@ test_websocket_async: $(LIB_NAME) tests/test_websocket_async.c
 	$(CC) $(CFLAGS) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
 	./test_websocket_async
 
+test_websocket_app_modes: $(LIB_NAME) tests/test_websocket_app_modes.c
+	$(CC) $(CFLAGS) -o test_websocket_app_modes tests/test_websocket_app_modes.c $(LIB_NAME) $(LIBS)
+	./test_websocket_app_modes
+
 test_livemsg: $(LIB_NAME) tests/test_livemsg.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign) -o test_livemsg tests/test_livemsg.c $(LIB_NAME) $(LIBS)
 	./test_livemsg
 else
 # CWIST_WS=0: the module and its tests are compiled out.
-test_websocket test_websocket_async test_livemsg:
+test_websocket test_websocket_async test_websocket_app_modes test_livemsg:
 	@echo "CWIST_WS=0: skipping $@"
 endif
 
@@ -2163,6 +2170,10 @@ test_listen_ex: $(LIB_NAME) tests/test_listen_ex.c
 test_idle_reap: $(LIB_NAME) tests/test_idle_reap.c
 	$(CC) $(CFLAGS) -o test_idle_reap tests/test_idle_reap.c $(LIB_NAME) $(LIBS)
 	./test_idle_reap
+
+test_https_stalled_peer: $(LIB_NAME) tests/test_https_stalled_peer.c
+	$(CC) $(CFLAGS) -o test_https_stalled_peer tests/test_https_stalled_peer.c $(LIB_NAME) $(LIBS)
+	./test_https_stalled_peer
 
 test_worker_master_death: $(LIB_NAME) tests/test_worker_master_death.c
 	$(CC) $(CFLAGS) -o test_worker_master_death tests/test_worker_master_death.c $(LIB_NAME) $(LIBS)

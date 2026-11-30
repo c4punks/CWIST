@@ -218,6 +218,11 @@ int main(void) {
         } else if (!response_has_header(buf, "Accept-Ranges: bytes")) {
             fprintf(stderr, "FAIL: Missing Accept-Ranges header\n");
             failures++;
+        } else if (!response_has_header(buf, "Cache-Control: max-age=3600\r\n")) {
+            /* No "public" by default: it would let shared caches reuse
+             * responses to authenticated requests (RFC 9111 3.5). */
+            fprintf(stderr, "FAIL: default Cache-Control is not \"max-age=3600\"\n");
+            failures++;
         }
         response_header_value(buf, "ETag", etag, sizeof(etag));
         response_header_value(buf, "Last-Modified", last_modified, sizeof(last_modified));

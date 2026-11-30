@@ -138,7 +138,7 @@ static void write_masked_extended(int fd, uint8_t head0, const uint8_t *payload,
 }
 
 /* Build and write one masked client frame. */
-static void write_masked(int fd, uint8_t head0, const uint8_t *payload, size_t len) {
+static void write_masked_at(int line, int fd, uint8_t head0, const uint8_t *payload, size_t len) {
     if (len >= 126) {
         write_masked_extended(fd, head0, payload, len, 126);
         return;
@@ -153,8 +153,14 @@ static void write_masked(int fd, uint8_t head0, const uint8_t *payload, size_t l
     for (size_t i = 0; i < len; i++) frame[pos++] = payload[i] ^ mask[i % 4];
     /* MSG_NOSIGNAL: a frame can race a server-side reap (EOF observed in the
      * idle test), and SIGPIPE must not kill the test process. */
-    assert(send(fd, frame, pos, MSG_NOSIGNAL) == (ssize_t)pos);
+    ssize_t sent = send(fd, frame, pos, MSG_NOSIGNAL);
+    if (sent != (ssize_t)pos) {
+        fprintf(stderr, "write_masked: send of %zu bytes returned %zd (%s), called from line %d\n",
+                pos, sent, strerror(errno), line);
+        abort();
+    }
 }
+#define write_masked(...) write_masked_at(__LINE__, __VA_ARGS__)
 
 /* Read one server frame (never masked) with a poll timeout. */
 static void read_server_frame(int fd, uint8_t *opcode, uint8_t *payload, size_t *out_len) {
@@ -247,21 +253,38 @@ static void run_idle_timeout_child(void) {
     for (int i = 0; i < IDLE_BATCH; i++) close(idle_batch[i][1]);
     printf("7a. simultaneous idle connections reaped together: ok\n");
 
-    /* Scenario 2: activity resets the clock.  timeout=2s, sweep=1s.
-     * t=0 frame A (delivered, last_active=0); t=1 frame B (gap 1s < 2s, so
-     * it survives and last_active=1); t=2.2 frame C (gap 1.2s < 2s thanks to
-     * the reset — a stale clock would measure 2.2s > 2s and reap it, while
-     * staying well clear of a 2-tick coarse-clock advance under TSan). */
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
+/* Runs in its own child: the timeout is cached once per process. */
+static void run_idle_reset_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "4", 1);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Activity resets the clock. timeout=4s, sweep=2s. The clock counts
+     * whole seconds, so a gap can read up to 1 s longer than it is.
+     * t=0 frame A; t=2.5 frame B (reads at most 3 < 4: kept, clock reset);
+     * t=5 frame C, 2.5 s after B: kept thanks to the reset. A stale clock
+     * would read at least 5 > 4 from A and reap the connection. The reactor
+     * may fall up to 1.5 s behind before a correct server reaps it (CI runs
+     * this under CPU load). */
     int active_fd[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, active_fd) == 0);
     assert(cwist_websocket_async_attach(active_fd[0], reactor, on_message, NULL, NULL, 0));
     recorded_msg_t msg;
     write_masked(active_fd[1], 0x81, (const uint8_t *)"A", 1);
     wait_for_message(&msg);
-    sleep(1);
+    usleep(2500000);
     write_masked(active_fd[1], 0x81, (const uint8_t *)"B", 1);
     wait_for_message(&msg);
-    usleep(1200000);
+    usleep(2500000);
     write_masked(active_fd[1], 0x81, (const uint8_t *)"C", 1);
     wait_for_message(&msg);
     assert(msg.opcode == CWIST_WS_FRAME_TEXT);
@@ -277,7 +300,7 @@ static void run_idle_timeout_child(void) {
     size_t len;
     read_server_frame(active_fd[1], &opcode, payload, &len);
     assert(opcode == CWIST_WS_FRAME_CLOSE);
-    pfd.fd = active_fd[1];
+    struct pollfd pfd = {.fd = active_fd[1], .events = POLLIN};
     assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
     assert(read(active_fd[1], payload, sizeof(payload)) == 0); /* EOF */
     close(active_fd[1]);
@@ -288,14 +311,14 @@ static void run_idle_timeout_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
-static void test_idle_timeout(void) {
+static void run_in_child(void (*fn)(void)) {
     int fds[2];
     assert(pipe(fds) == 0);
     pid_t pid = fork();
     assert(pid >= 0);
     if (pid == 0) {
         close(fds[0]);
-        run_idle_timeout_child();
+        fn();
         ssize_t w = write(fds[1], "0", 1);
         (void)w;
         close(fds[1]);
@@ -309,6 +332,11 @@ static void test_idle_timeout(void) {
     assert(waitpid(pid, &status, 0) == pid);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(r == 1 && result == '0');
+}
+
+static void test_idle_timeout(void) {
+    run_in_child(run_idle_timeout_child);
+    run_in_child(run_idle_reset_child);
     printf("idle timeout (CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC) test passed\n");
 }
 
@@ -430,11 +458,95 @@ static void test_oversized_outgoing_frame(cwist_websocket_async *ws) {
     assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_BINARY, &byte, SIZE_MAX) == -1);
 }
 
+/* RFC 6455 section 8.1: invalid UTF-8 in a text message fails the
+ * connection as soon as it arrives: in a non-final fragment, and inside a
+ * frame whose remaining payload has not arrived yet. Valid sequences split
+ * across fragments or reads still form one message. */
+static void expect_close_1007(int fd) {
+    uint8_t opcode, payload[8];
+    size_t len;
+    read_server_frame(fd, &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
+    assert(payload[0] == 0x03 && payload[1] == 0xEF);
+}
+
+static void test_utf8_fail_fast(void) {
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+    static const uint8_t mask[4] = {0x12, 0x34, 0x56, 0x78};
+
+    /* 1. Invalid non-final fragment; the final fragment never comes. */
+    int frag[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, frag) == 0);
+    assert(cwist_websocket_async_attach(frag[0], reactor, on_message, NULL, NULL, 0));
+    static const uint8_t kosme[] = {0xce, 0xba, 0xe1, 0xbd, 0xb9, 0xcf, 0x83, 0xce, 0xbc, 0xce, 0xb5};
+    static const uint8_t bad_cont[] = {0xf4, 0x90, 0x80, 0x80}; /* above U+10FFFF */
+    write_masked(frag[1], 0x01, kosme, sizeof(kosme));
+    write_masked(frag[1], 0x00, bad_cont, sizeof(bad_cont));
+    expect_close_1007(frag[1]);
+    close(frag[1]);
+
+    /* 2. Invalid byte inside a frame whose remaining payload never comes. */
+    int part[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, part) == 0);
+    assert(cwist_websocket_async_attach(part[0], reactor, on_message, NULL, NULL, 0));
+    uint8_t partial[2 + 4 + 3];
+    partial[0] = 0x81;
+    partial[1] = 0x80 | 20; /* announces 20 payload bytes, sends 3 */
+    memcpy(partial + 2, mask, 4);
+    static const uint8_t head_bytes[3] = {'o', 'k', 0xff};
+    for (size_t i = 0; i < 3; i++) partial[6 + i] = head_bytes[i] ^ mask[i % 4];
+    assert(send(part[1], partial, sizeof(partial), MSG_NOSIGNAL) == (ssize_t)sizeof(partial));
+    expect_close_1007(part[1]);
+    close(part[1]);
+
+    /* 3. Valid sequences split across fragments and across reads. */
+    int ok[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, ok) == 0);
+    assert(cwist_websocket_async_attach(ok[0], reactor, on_message, NULL, NULL, 0));
+    static const uint8_t euro[3] = {0xe2, 0x82, 0xac};
+    int before = messages_seen();
+    write_masked(ok[1], 0x01, euro, 2);
+    write_masked(ok[1], 0x80, euro + 2, 1);
+    recorded_msg_t msg;
+    wait_for_seen(&msg, before);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 3 && memcmp(msg.payload, euro, 3) == 0);
+
+    uint8_t whole[2 + 4 + 3];
+    whole[0] = 0x81;
+    whole[1] = 0x80 | 3;
+    memcpy(whole + 2, mask, 4);
+    for (size_t i = 0; i < 3; i++) whole[6 + i] = euro[i] ^ mask[i % 4];
+    before = messages_seen();
+    assert(send(ok[1], whole, 7, MSG_NOSIGNAL) == 7); /* header, mask and 0xe2 */
+    usleep(100000);                                   /* let the reactor see the partial frame */
+    assert(send(ok[1], whole + 7, 2, MSG_NOSIGNAL) == 2);
+    wait_for_seen(&msg, before);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 3 && memcmp(msg.payload, euro, 3) == 0);
+
+    uint8_t code[2] = {0x03, 0xE8}; /* 1000 */
+    write_masked(ok[1], 0x88, code, 2);
+    uint8_t opcode, payload[8];
+    size_t len;
+    read_server_frame(ok[1], &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE);
+    close(ok[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("UTF-8 fail-fast: ok\n");
+}
+
 int main(void) {
     test_backpressure();
     /* Forked first: the child sets the 2s idle timeout, which is cached
      * once per process, before any WebSocket state exists. */
     test_idle_timeout();
+    test_utf8_fail_fast();
 
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
@@ -677,8 +789,13 @@ int main(void) {
     assert(read(conn_invalid[2][1], payload, sizeof(payload)) == 0);
     close(conn_invalid[2][1]);
 
-    write_masked(conn_invalid[3][1], 0x01, bad_text, 1);
-    write_masked(conn_invalid[3][1], 0x80, bad_text + 1, 1);
+    /* Invalid only across the fragment boundary: E0 is a valid start, and
+     * E0 80 is not (the byte after E0 must be A0..BF). A first fragment that
+     * is invalid on its own would close the connection before the second is
+     * sent (fail-fast, RFC 6455 section 8.1). */
+    static const uint8_t split_bad[] = {0xE0, 0x80};
+    write_masked(conn_invalid[3][1], 0x01, split_bad, 1);
+    write_masked(conn_invalid[3][1], 0x80, split_bad + 1, 1);
     read_server_frame(conn_invalid[3][1], &opcode, payload, &len);
     assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
     assert(payload[0] == 0x03 && payload[1] == 0xEF);

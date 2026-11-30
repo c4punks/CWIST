@@ -59,6 +59,16 @@ void my_ws_handler(cwist_websocket *ws) {
 cwist_app_ws(app, "/chat", my_ws_handler);
 ```
 
+프레임워크가 업그레이드를 수행하고 연결마다 핸들러를 한 번 호출하며, 핸들러가
+반환하면 `ws`를 닫고 해제합니다. 핸들러 안에서 `cwist_websocket_close()`나
+`cwist_websocket_destroy()`를 호출하지 마세요. 프레임워크가 한 번 더 해제하게 됩니다.
+
+핸들러는 두 서버 모드 모두에서 자기 스레드에서 실행되므로 `cwist_websocket_receive()`에서
+블록해도 됩니다. 하나의 연결은 한 번에 한 스레드에서만 사용하세요.
+
+HTTPS를 제공하는 앱(`cwist_app_use_https()`)에서는 WebSocket 라우트가 같은 API로 TLS
+(`wss://`) 위에서 제공됩니다. `cwist_app_ws`와 `cwist_app_ws_async` 모두 해당합니다.
+
 ## 비동기 (C1M) WebSocket API
 
 *헤더:* `<cwist/net/websocket/websocket_async.h>`
