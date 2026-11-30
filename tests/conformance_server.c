@@ -74,6 +74,9 @@ int main(int argc, char **argv) {
         /* Accept 0-RTT so h3spec can check the 0-RTT error cases. */
         cwist_http3_set_early_data(app->h3_ctx, true);
     }
+    /* Static files for the HTTP semantics checks (REDbot). */
+    const char *static_dir = getenv("CONFORMANCE_STATIC_DIR");
+    if (static_dir) cwist_app_static(app, "/static", static_dir);
     cwist_app_get(app, "/", hello);
     cwist_app_post(app, "/", echo);
     cwist_app_ws(app, "/sync", sync_echo);
