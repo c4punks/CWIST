@@ -257,8 +257,10 @@ Functions</h2></td></tr>
 <tr class="memdesc:a599b5da71481d4e0f293ea4261c45561"><td class="mdescLeft">&#160;</td><td class="mdescRight">Initiate the WebSocket close handshake with a CLOSE frame carrying a status code.  <br /></td></tr>
 <tr class="separator:a599b5da71481d4e0f293ea4261c45561"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a9de5ca340ce3e4ff09fac7190a51564f" id="r_a9de5ca340ce3e4ff09fac7190a51564f"><td class="memItemLeft" align="right" valign="top">cwist_websocket_async *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/dec/ws__async__internal_8h.html#a9de5ca340ce3e4ff09fac7190a51564f">cwist_websocket_async_attach_full</a> (int fd, <a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor, <a class="el" href="../../d6/dad/websocket__async_8h.html#ab124d32a1729a18003160bace463d30e">cwist_ws_on_message_t</a> on_message, <a class="el" href="../../db/dec/ws__async__internal_8h.html#a068f8ccd04a7a2350ca978cb2496af0d">cwist_ws_on_open_t</a> on_open, <a class="el" href="../../d6/dad/websocket__async_8h.html#af86e8fc7b87bc28e693009fabff2842f">cwist_ws_on_close_t</a> on_close, void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes)</td></tr>
-<tr class="memdesc:a9de5ca340ce3e4ff09fac7190a51564f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Attach an upgraded, HTTP-connection-owned fd to the reactor as an async WebSocket connection.  <br /></td></tr>
 <tr class="separator:a9de5ca340ce3e4ff09fac7190a51564f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:adf80ca485b587b9375be82d5112b4f00" id="r_adf80ca485b587b9375be82d5112b4f00"><td class="memItemLeft" align="right" valign="top">cwist_websocket_async *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/dec/ws__async__internal_8h.html#adf80ca485b587b9375be82d5112b4f00">cwist_websocket_async_attach_tls</a> (int fd, void *tls, const struct <a class="el" href="../../d8/d29/structcwist__ws__async__tls__ops.html">cwist_ws_async_tls_ops</a> *tls_ops, <a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor, <a class="el" href="../../d6/dad/websocket__async_8h.html#ab124d32a1729a18003160bace463d30e">cwist_ws_on_message_t</a> on_message, <a class="el" href="../../db/dec/ws__async__internal_8h.html#a068f8ccd04a7a2350ca978cb2496af0d">cwist_ws_on_open_t</a> on_open, <a class="el" href="../../d6/dad/websocket__async_8h.html#af86e8fc7b87bc28e693009fabff2842f">cwist_ws_on_close_t</a> on_close, void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes)</td></tr>
+<tr class="memdesc:adf80ca485b587b9375be82d5112b4f00"><td class="mdescLeft">&#160;</td><td class="mdescRight">Attach variant for a connection upgraded on a TLS transport (wss).  <br /></td></tr>
+<tr class="separator:adf80ca485b587b9375be82d5112b4f00"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa70b3433a47ff8fe7523d0d4c1f78e4b" id="r_aa70b3433a47ff8fe7523d0d4c1f78e4b"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/dec/ws__async__internal_8h.html#aa70b3433a47ff8fe7523d0d4c1f78e4b">cwist_websocket_async_buffered_amount</a> (const cwist_websocket_async *ws)</td></tr>
 <tr class="separator:aa70b3433a47ff8fe7523d0d4c1f78e4b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -371,9 +373,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01265">1265</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01395">1395</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01237">cwist_websocket_async_attach_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01367">cwist_websocket_async_attach_ex()</a>.</p>
 
 </div>
 </div>
@@ -437,11 +439,11 @@ Functions</h2></td></tr>
 <p>Identical to <a class="el" href="../../db/dec/ws__async__internal_8h.html#a73e36956d0653cb9ca562cadaaa53851" title="Take ownership of a connected, upgraded fd and drive it reactively.">cwist_websocket_async_attach()</a> plus an optional on_close hook invoked exactly once on the reactor thread at final teardown (before the connection state is freed), and a return value exposing the handle to the caller.</p>
 <dl class="section return"><dt>Returns</dt><dd>Connection handle on success, NULL on failure (fd closed and all state freed before returning). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01237">1237</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01367">1367</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01163">cwist_websocket_async_attach_full()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01351">cwist_websocket_async_attach_full()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00953">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01265">cwist_websocket_async_attach()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00953">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01395">cwist_websocket_async_attach()</a>.</p>
 
 </div>
 </div>
@@ -512,29 +514,96 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+<p>Attach with open notification and a lower per-message receive limit. </p>
 
-<p>Attach an upgraded, HTTP-connection-owned fd to the reactor as an async WebSocket connection. </p>
-<p>Attach with open notification and a lower per-message receive limit.</p>
-<p>Sets the fd non-blocking, feeds any bytes already read past the upgrade request through the parser (delivery can happen inline here, including a close from the on_message callback), arms the one-shot read slot, and joins the reactor's idle sweep. On any failure the fd is closed and all state is freed. If on_open ran, on_close balances it before this returns.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">fd</td><td>Upgraded socket fd (owned by the new connection on success). </td></tr>
-    <tr><td class="paramname">reactor</td><td>Reactor to register the fd with. </td></tr>
-    <tr><td class="paramname">on_message</td><td>Callback invoked per complete message; takes ownership of the delivered frame. Must not be NULL. </td></tr>
-    <tr><td class="paramname">on_close</td><td>Optional callback invoked exactly once during teardown. </td></tr>
-    <tr><td class="paramname">user_data</td><td>Opaque pointer passed back to both callbacks. </td></tr>
-    <tr><td class="paramname">initial</td><td>Bytes already read past the upgrade request; may be NULL. </td></tr>
-    <tr><td class="paramname">initial_len</td><td>Number of bytes in initial. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>The new async connection, or NULL on invalid arguments or failure (fd is closed in the latter case). </dd></dl>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01351">1351</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01163">1163</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01367">cwist_websocket_async_attach_ex()</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d5/d23/writer__fast_8c_source.html#l00200">cwist_fast_monotonic_sec()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01399">cwist_reactor_add()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, and <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00039">WS_ASYNC_MAX_MESSAGE_BYTES</a>.</p>
+</div>
+</div>
+<a id="adf80ca485b587b9375be82d5112b4f00" name="adf80ca485b587b9375be82d5112b4f00"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adf80ca485b587b9375be82d5112b4f00">&#9670;&#160;</a></span>cwist_websocket_async_attach_tls()</h2>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01237">cwist_websocket_async_attach_ex()</a>.</p>
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">cwist_websocket_async * cwist_websocket_async_attach_tls </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>fd</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>tls</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const struct <a class="el" href="../../d8/d29/structcwist__ws__async__tls__ops.html">cwist_ws_async_tls_ops</a> *&#160;</td>
+          <td class="paramname"><em>tls_ops</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *&#160;</td>
+          <td class="paramname"><em>reactor</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d6/dad/websocket__async_8h.html#ab124d32a1729a18003160bace463d30e">cwist_ws_on_message_t</a>&#160;</td>
+          <td class="paramname"><em>on_message</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../db/dec/ws__async__internal_8h.html#a068f8ccd04a7a2350ca978cb2496af0d">cwist_ws_on_open_t</a>&#160;</td>
+          <td class="paramname"><em>on_open</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d6/dad/websocket__async_8h.html#af86e8fc7b87bc28e693009fabff2842f">cwist_ws_on_close_t</a>&#160;</td>
+          <td class="paramname"><em>on_close</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>user_data</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const uint8_t *&#160;</td>
+          <td class="paramname"><em>initial</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>initial_len</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>max_message_bytes</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Attach variant for a connection upgraded on a TLS transport (wss). </p>
+<p>Reads and writes go through <code>tls_ops</code> on <code>tls</code>, and teardown closes the transport through them. Ownership of <code>tls</code> moves to the connection, also on failure. </p>
 
 </div>
 </div>
@@ -555,7 +624,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Bytes queued for a non-blocking send on the owning reactor thread. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01246">1246</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01376">1376</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -596,7 +665,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00790">790</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00837">837</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>.</p>
 

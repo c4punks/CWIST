@@ -1,0 +1,11 @@
+<map id="src/net/websocket/ws_tls.h" name="src/net/websocket/ws_tls.h">
+<area shape="rect" id="Node000001" title="Private wiring for WebSocket over TLS (wss)." alt="" coords="383,5,544,45"/>
+<area shape="rect" id="Node000002" href="$d4/de6/websocket_8c.html" title="WebSocket handshake and frame transport helpers for CWIST handlers." alt="" coords="5,101,228,126"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="375,51,163,103,162,98,373,46"/>
+<area shape="rect" id="Node000003" href="$d4/d57/websocket__async_8c.html" title="Reactor&#45;driven, callback&#45;shaped non&#45;blocking WebSocket path (C1M mode)." alt="" coords="252,93,464,133"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="431,56,383,95,380,91,428,52"/>
+<area shape="rect" id="Node000004" href="$d6/d06/ws__tls_8c.html" title="WebSocket over TLS (wss): I/O on an HTTPS connection&#39;s SSL object." alt="" coords="488,93,649,133"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="499,52,547,91,544,95,495,56"/>
+<area shape="rect" id="Node000005" href="$df/d7f/app_8c.html" title=" " alt="" coords="673,101,808,126"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="538,47,705,98,703,103,536,52"/>
+</map>
