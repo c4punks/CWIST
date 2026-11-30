@@ -44,6 +44,7 @@
 #include "../../net/http/sockopts.h"
 #include "../../net/http/simd_parser.h"
 #include "../../net/websocket/ws_async_internal.h"
+#include "../../net/websocket/ws_tls.h"
 /* I/O headers (internal) */
 #include "../io/async_debug.h"
 /* Core headers */
@@ -2774,14 +2775,22 @@ char *cwist_url_for(cwist_app *app, const char *name, cwist_query_map *params) {
 typedef struct {
     cwist_websocket *ws;
     cwist_ws_handler_func handler;
+    cwist_https_connection *tls; /* wss: the TLS connection, owned here */
 } app_ws_blocking_t;
+
+static void app_ws_blocking_close(cwist_websocket *ws, cwist_https_connection *tls, int fd) {
+    if (ws) cwist_websocket_destroy(ws);
+    if (tls)
+        cwist_https_close_connection(tls); /* also closes fd */
+    else
+        cwist_ws_internal_close_fd(fd);
+}
 
 static void *app_ws_blocking_main(void *arg) {
     app_ws_blocking_t *h = (app_ws_blocking_t *)arg;
     int fd = h->ws->fd;
     h->handler(h->ws);
-    cwist_websocket_destroy(h->ws);
-    close(fd);
+    app_ws_blocking_close(h->ws, h->tls, fd);
     cwist_free(h);
     return NULL;
 }
@@ -2814,7 +2823,12 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     int fd = req->client_fd;
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
-    cwist_websocket *ws = cwist_websocket_upgrade(req, fd);
+    /* On TLS (wss) the thread also takes the HTTPS connection. */
+    cwist_https_connection *tls = (cwist_https_connection *)aconn->https_conn;
+    aconn->https_conn = NULL;
+    req->https_conn = NULL;
+    cwist_websocket *ws =
+        tls ? cwist_ws_internal_upgrade_tls(req, tls) : cwist_websocket_upgrade(req, fd);
     /* From here the HTTP layer must not touch the fd: either the 101 went
      * out and the thread owns it, or the upgrade failed and it is closed. */
     req->async_conn = NULL;
@@ -2822,11 +2836,12 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     req->upgraded = true;
     if (!ws) {
         cwist_free(h);
-        close(fd);
+        app_ws_blocking_close(NULL, tls, fd);
         return;
     }
     h->ws = ws;
     h->handler = handler;
+    h->tls = tls;
     pthread_t tid;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -2838,8 +2853,7 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
          * reactor in the handler. */
         static const uint8_t code[2] = {0x03, 0xF3};
         cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, code, sizeof(code));
-        cwist_websocket_destroy(ws);
-        close(fd);
+        app_ws_blocking_close(ws, tls, fd);
         cwist_free(h);
     }
 }
@@ -3196,11 +3210,24 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                 res->keep_alive = true;
                 cwist_http_send_response_coalesced(req->client_fd, res, aconn, false, false);
                 cwist_http_coalesce_flush_blocking(req->client_fd, aconn);
-                if (cwist_websocket_async_attach_full(
-                        req->client_fd, aconn->reactor, found_route->ws_async_on_message,
-                        found_route->ws_async_on_open, found_route->ws_async_on_close,
-                        found_route->ws_async_user_data, (const uint8_t *)aconn->rbuf, aconn->len,
-                        found_route->ws_async_max_message_bytes)) {
+                /* On TLS (wss) the WebSocket takes the HTTPS connection too:
+                 * its frames are read and written through the same SSL. */
+                void *tls = aconn->https_conn;
+                aconn->https_conn = NULL;
+                req->https_conn = NULL;
+                cwist_websocket_async *attached =
+                    tls ? cwist_websocket_async_attach_tls(
+                              req->client_fd, tls, cwist_ws_internal_async_tls_ops(), aconn->reactor,
+                              found_route->ws_async_on_message, found_route->ws_async_on_open,
+                              found_route->ws_async_on_close, found_route->ws_async_user_data,
+                              (const uint8_t *)aconn->rbuf, aconn->len,
+                              found_route->ws_async_max_message_bytes)
+                        : cwist_websocket_async_attach_full(
+                              req->client_fd, aconn->reactor, found_route->ws_async_on_message,
+                              found_route->ws_async_on_open, found_route->ws_async_on_close,
+                              found_route->ws_async_user_data, (const uint8_t *)aconn->rbuf,
+                              aconn->len, found_route->ws_async_max_message_bytes);
+                if (attached) {
                     /* Bytes already read past the upgrade request were
                      * copied into the WS stash by attach.  The HTTP layer
                      * releases the connection shell (without closing the fd)
@@ -3239,6 +3266,20 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                      * EAGAIN at once and end the connection. Run it on its
                      * own thread instead. */
                     app_ws_blocking_handoff(req, res, found_route->ws_handler);
+                    cwist_http_response_destroy(check);
+                    return;
+                }
+                if (valid && req->https_conn) {
+                    /* Classic HTTPS (wss): upgrade and run the handler over
+                     * TLS on this pool thread. The connection ends with the
+                     * handler; ws_async_handoff stops the HTTPS loop from
+                     * sending a response after it. */
+                    cwist_websocket *tws = cwist_ws_internal_upgrade_tls(req, req->https_conn);
+                    if (tws) {
+                        found_route->ws_handler(tws);
+                        cwist_websocket_destroy(tws);
+                    }
+                    req->ws_async_handoff = true;
                     cwist_http_response_destroy(check);
                     return;
                 }
@@ -3455,6 +3496,14 @@ static void static_ssl_http1_handler(cwist_https_connection *conn, void *ctx) {
         cwist_async *deferred = cwist_async_dispatch_take(res);
         if (deferred) {
             cwist_async_dispatch_ack(deferred);
+            return;
+        }
+
+        /* A WebSocket ran on this connection (wss): it is finished, and no
+         * HTTP response follows. */
+        if (req->ws_async_handoff) {
+            cwist_http_response_destroy(res);
+            cwist_http_request_destroy(req);
             return;
         }
 
