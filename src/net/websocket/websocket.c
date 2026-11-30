@@ -316,11 +316,39 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc(payload_len + 1);
             if (!payload) return NULL;
-            if (read_exact(ws->fd, payload, payload_len) < 0) {
-                cwist_free(payload);
-                return NULL;
+            /* Text payload is checked as it arrives, so invalid UTF-8 fails
+             * the connection without waiting for the rest of the frame
+             * (RFC 6455 section 8.1). A continuation of a text message
+             * resumes from the reassembled fragments' trailing sequence. */
+            bool text_stream =
+                opcode == CWIST_WS_FRAME_TEXT ||
+                (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_opcode == CWIST_WS_FRAME_TEXT);
+            cwist_ws_utf8_stream utf8 = {.pend_len = 0};
+            if (text_stream && opcode == CWIST_WS_FRAME_CONTINUATION)
+                cwist_ws_internal_utf8_stream_seed(&utf8, ws->frag_buf, ws->frag_len);
+            uint64_t got = 0;
+            while (got < payload_len) {
+                ssize_t n = recv(ws->fd, payload + got, (size_t)(payload_len - got), 0);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) {
+                    cwist_free(payload);
+                    return NULL;
+                }
+                for (uint64_t i = got; i < got + (uint64_t)n; i++) payload[i] ^= masking_key[i % 4];
+                if (text_stream &&
+                    !cwist_ws_internal_utf8_stream_feed(&utf8, payload + got, (size_t)n)) {
+                    uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
+                    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+                    ws->is_closed = true;
+                    cwist_free(payload);
+                    cwist_free(ws->frag_buf);
+                    ws->frag_buf = NULL;
+                    ws->frag_len = ws->frag_cap = 0;
+                    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+                    return NULL;
+                }
+                got += (uint64_t)n;
             }
-            for (uint64_t i = 0; i < payload_len; i++) payload[i] ^= masking_key[i % 4];
             payload[payload_len] = '\0';
         }
 
@@ -345,11 +373,25 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                 }
                 ws->frag_opcode = opcode;
             }
+            size_t old_len = ws->frag_len;
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
                 return NULL;
             }
             cwist_free(payload);
+            /* Fail fast on invalid UTF-8 in a text message instead of
+             * waiting for the final fragment (RFC 6455 section 8.1). */
+            if (ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
+                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
+                uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
+                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+                ws->is_closed = true;
+                cwist_free(ws->frag_buf);
+                ws->frag_buf = NULL;
+                ws->frag_len = ws->frag_cap = 0;
+                ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+                return NULL;
+            }
             continue;
         }
 
