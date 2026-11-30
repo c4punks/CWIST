@@ -58,4 +58,18 @@ cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *
  *  wire, mirroring cwist_websocket_async_close() teardown semantics. */
 void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code);
 
+struct cwist_ws_async_tls_ops;
+
+/**
+ * @brief Attach variant for a connection upgraded on a TLS transport (wss).
+ *
+ * Reads and writes go through @p tls_ops on @p tls, and teardown closes the
+ * transport through them. Ownership of @p tls moves to the connection, also
+ * on failure.
+ */
+cwist_websocket_async *cwist_websocket_async_attach_tls(
+    int fd, void *tls, const struct cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
+    cwist_ws_on_message_t on_message, cwist_ws_on_close_t on_close, void *user_data,
+    const uint8_t *initial, size_t initial_len);
+
 #endif
