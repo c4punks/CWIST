@@ -3,8 +3,10 @@
  * @brief Server for the protocol conformance runs (scripts/ci/conformance.sh).
  *        Not part of the unit test suite.
  *
- * One process serves HTTP/1.1 and h2c on TCP (h2spec), HTTP/3 on UDP with an
- * ephemeral certificate (h3spec), and WebSocket echo for Autobahn TestSuite:
+ * One process serves HTTP/1.1 and h2c on TCP (h2spec); with
+ * CONFORMANCE_TLS_CERT and CONFORMANCE_TLS_KEY set, HTTP/1.1 and h2 over TLS
+ * instead. CONFORMANCE_HTTP3 adds HTTP/3 on UDP with an ephemeral
+ * certificate (h3spec). WebSocket echo for Autobahn TestSuite:
  * /sync through the blocking API (cwist_app_ws), /async through the reactor
  * API (cwist_app_ws_async). Both echo every text and binary message.
  */
@@ -51,7 +53,16 @@ int main(int argc, char **argv) {
     int port = (argc > 1) ? atoi(argv[1]) : 8080;
     cwist_app *app = cwist_app_create();
     if (!app) return 1;
-    if (cwist_app_use_http2(app, true).error.err_i16 != 0) {
+    const char *cert = getenv("CONFORMANCE_TLS_CERT");
+    const char *key = getenv("CONFORMANCE_TLS_KEY");
+    if (cert && key) {
+        /* HTTP/2 over TLS (h2 by ALPN) instead of h2c. */
+        if (cwist_app_use_https(app, cert, key).error.err_i16 != 0 ||
+            cwist_app_use_https2(app, true).error.err_i16 != 0) {
+            fprintf(stderr, "failed to enable HTTPS with HTTP/2\n");
+            return 1;
+        }
+    } else if (cwist_app_use_http2(app, true).error.err_i16 != 0) {
         fprintf(stderr, "failed to enable h2c\n");
         return 1;
     }

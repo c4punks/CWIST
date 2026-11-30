@@ -3,10 +3,12 @@
 # there is no retry, no baseline of known failures, and a skipped or pending
 # case fails the gate too.
 #
-#   h2  h2spec in strict mode against h2c        (RFC 9113, RFC 7541)
+#   h2  h2spec in strict mode against h2c and    (RFC 9113, RFC 7541)
+#       h2 over TLS
 #   ws  Autobahn TestSuite against the blocking  (RFC 6455)
-#       and the async echo route, in C1M mode,
-#       and the blocking route in classic mode
+#       and the async echo route in C1M mode,
+#       and the blocking route in classic mode,
+#       each over plain TCP and over TLS (wss)
 #   h3  h3spec against HTTP/3                    (RFC 9000, 9001, 9114, 9204)
 #
 # Usage: scripts/ci/conformance.sh [h2|ws|h3 ...]   (default: all three)
@@ -50,13 +52,15 @@ start_server() {
     return 1
 }
 
-run_h2() {
-    local port=$((PORT_BASE + 1)) out="$WORKDIR/h2spec.txt"
-    start_server "$port"
-    "$H2SPEC" -h 127.0.0.1 -p "$port" -o 5 -S >"$out" 2>&1 || true
+# h2spec_run NAME PORT [h2spec options]: run h2spec in strict mode and
+# require every case to pass.
+h2spec_run() {
+    local name="$1" port="$2" out="$WORKDIR/h2spec-$1.txt"
+    shift 2
+    "$H2SPEC" -h 127.0.0.1 -p "$port" -o 5 -S "$@" >"$out" 2>&1 || true
     local summary
     summary="$(grep -aoE '[0-9]+ tests, [0-9]+ passed, [0-9]+ skipped, [0-9]+ failed' "$out" | tail -1)"
-    echo "h2spec (strict): ${summary:-no summary}"
+    echo "h2spec $name (strict): ${summary:-no summary}"
     if [[ ! "$summary" =~ ^([0-9]+)\ tests,\ ([0-9]+)\ passed,\ 0\ skipped,\ 0\ failed$ ]] ||
         [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]; then
         sed -n '/^Failures:/,$p' "$out"
@@ -64,10 +68,42 @@ run_h2() {
     fi
 }
 
+run_h2() {
+    local h2c=$((PORT_BASE + 1)) tls=$((PORT_BASE + 5)) status=0
+    start_server "$h2c"
+    h2spec_run h2c "$h2c" || status=1
+    # h2 over TLS takes a different path (the HTTPS reactor and ALPN).
+    start_server_tls "$tls" CONFORMANCE_TLS_CERT=example/othello-web/server.crt \
+        CONFORMANCE_TLS_KEY=example/othello-web/server.key
+    h2spec_run tls "$tls" -t -k || status=1
+    return $status
+}
+
+# start_server_tls PORT [ENV=VALUE ...]: like start_server, for a server
+# that speaks TLS.
+start_server_tls() {
+    local port="$1"
+    shift
+    env "$@" setsid ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    SERVERS+=("$!")
+    for _ in $(seq 1 100); do
+        if curl -sk --max-time 1 -o /dev/null "https://127.0.0.1:$port/"; then return 0; fi
+        sleep 0.1
+    done
+    echo "conformance-server (TLS) did not start on port $port" >&2
+    cat "$WORKDIR/server-$port.log" >&2
+    return 1
+}
+
 run_ws() {
-    local c1m=$((PORT_BASE + 2)) classic=$((PORT_BASE + 3))
+    local c1m=$((PORT_BASE + 2)) classic=$((PORT_BASE + 3)) tls=$((PORT_BASE + 6))
+    local tls_classic=$((PORT_BASE + 7))
+    local cert=CONFORMANCE_TLS_CERT=example/othello-web/server.crt
+    local key=CONFORMANCE_TLS_KEY=example/othello-web/server.key
     start_server "$c1m"
     start_server "$classic" CWIST_C1M_MODE=0
+    start_server_tls "$tls" "$cert" "$key"
+    start_server_tls "$tls_classic" "$cert" "$key" CWIST_C1M_MODE=0
     mkdir -p "$WORKDIR/ab/reports"
     cat >"$WORKDIR/ab/fuzzingclient.json" <<EOF
 {
@@ -75,7 +111,10 @@ run_ws() {
   "servers": [
     {"agent": "c1m-blocking", "url": "ws://127.0.0.1:$c1m/sync"},
     {"agent": "c1m-async", "url": "ws://127.0.0.1:$c1m/async"},
-    {"agent": "classic-blocking", "url": "ws://127.0.0.1:$classic/sync"}
+    {"agent": "classic-blocking", "url": "ws://127.0.0.1:$classic/sync"},
+    {"agent": "tls-blocking", "url": "wss://127.0.0.1:$tls/sync"},
+    {"agent": "tls-async", "url": "wss://127.0.0.1:$tls/async"},
+    {"agent": "tls-classic-blocking", "url": "wss://127.0.0.1:$tls_classic/sync"}
   ],
   "cases": ["*"],
   "exclude-cases": [],
@@ -104,7 +143,8 @@ for agent, cases in sorted(report.items()):
     print("autobahn %s: %d cases, %s" % (agent, len(cases), dict(sorted(counts.items()))))
     if bad:
         status = 1
-        print("  not conforming: " + ", ".join(sorted(bad)))
+        print("  %d not conforming: %s%s" % (len(bad), ", ".join(sorted(bad)[:20]),
+                                             ", ..." if len(bad) > 20 else ""))
 if not report:
     print("autobahn: empty report")
     status = 1
