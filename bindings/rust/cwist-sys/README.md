@@ -7,6 +7,9 @@ This crate uses `bindgen` to generate Rust bindings from the installed CWIST
 headers and links `libcwist.a` through `pkg-config`. You must build and install
 CWIST 4.3.8 or newer separately before building this crate.
 
+`bindgen` needs `libclang` at build time. On Debian or Ubuntu, install
+`libclang-dev`. On macOS, use the Clang libraries provided by Xcode.
+
 ```sh
 # Install CWIST first, for example:
 make && make install PREFIX=$HOME/.local
