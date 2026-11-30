@@ -944,6 +944,7 @@ TEST_TARGETS = test_worker_affinity \
                test_cors \
                test_websocket \
                test_websocket_async \
+               test_websocket_app_modes \
                test_webrtc \
                test_jwt \
                test_migrate \
@@ -1387,6 +1388,10 @@ test_websocket: $(LIB_NAME) tests/test_websocket.c
 test_websocket_async: $(LIB_NAME) tests/test_websocket_async.c
 	$(CC) $(CFLAGS) -o test_websocket_async tests/test_websocket_async.c $(LIB_NAME) $(LIBS)
 	./test_websocket_async
+
+test_websocket_app_modes: $(LIB_NAME) tests/test_websocket_app_modes.c
+	$(CC) $(CFLAGS) -o test_websocket_app_modes tests/test_websocket_app_modes.c $(LIB_NAME) $(LIBS)
+	./test_websocket_app_modes
 
 test_shutdown: $(LIB_NAME) tests/test_shutdown.c
 	$(CC) $(CFLAGS) -o test_shutdown tests/test_shutdown.c $(LIB_NAME) $(LIBS)

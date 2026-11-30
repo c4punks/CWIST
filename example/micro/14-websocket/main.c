@@ -18,8 +18,8 @@ static void ws_handler(cwist_websocket *ws) {
         }
         cwist_websocket_frame_destroy(frame);
     }
-    cwist_websocket_close(ws);
-    cwist_websocket_destroy(ws);
+    /* The framework closes and frees ws when the handler returns; calling
+     * cwist_websocket_destroy() here would free it twice. */
 }
 
 int main(void) {
