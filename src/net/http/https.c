@@ -279,8 +279,10 @@ static void *https_pool_worker(void *arg) {
  * busy, so a fixed pool of one thread per pinned worker let a single stalled
  * connection hold back every other TLS connection of that worker. */
 static size_t https_pool_max_threads(void) {
-    static size_t cached;
-    if (cached == 0) {
+    static _Atomic size_t cached;
+    size_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (c != 0) return c;
+    {
         size_t v = 256;
         const char *env = getenv("CWIST_HTTPS_MAX_THREADS");
         if (env && *env) {
@@ -289,9 +291,9 @@ static size_t https_pool_max_threads(void) {
             if (end && *end == '\0' && n >= 1) v = (size_t)n;
         }
         if (v > HTTPS_POOL_THREADS_CAP) v = HTTPS_POOL_THREADS_CAP;
-        cached = v;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        return v;
     }
-    return cached;
 }
 
 /* Start one more worker when queued tasks outnumber idle threads. Caller
@@ -627,12 +629,15 @@ static bool https_park_start_locked(void) {
  * @return true if parking is allowed.
  */
 static bool https_park_enabled(void) {
-    static int enabled = -1;
-    if (enabled < 0) {
+    /* Read once; pool threads may race to fill it with the same value. */
+    static _Atomic int enabled = -1;
+    int v = atomic_load_explicit(&enabled, memory_order_relaxed);
+    if (v < 0) {
         const char *env = getenv("CWIST_HTTPS_PARK");
-        enabled = !(env && (env[0] == '0' || strcmp(env, "false") == 0));
+        v = !(env && (env[0] == '0' || strcmp(env, "false") == 0));
+        atomic_store_explicit(&enabled, v, memory_order_relaxed);
     }
-    return enabled;
+    return v;
 }
 
 /**
@@ -735,10 +740,12 @@ static void https_park_reopen(void) {}
 
 bool cwist_https_reactor_handoff(cwist_https_connection *conn, cwist_async_handler_t handler,
                                  void *ctx) {
-    static int enabled = -1;
+    static _Atomic int enabled_cache = -1;
+    int enabled = atomic_load_explicit(&enabled_cache, memory_order_relaxed);
     if (enabled < 0) {
         const char *env = getenv("CWIST_HTTPS_REACTOR");
         enabled = !(env && (env[0] == '0' || strcmp(env, "false") == 0));
+        atomic_store_explicit(&enabled_cache, enabled, memory_order_relaxed);
     }
     if (!enabled || !conn || conn->negotiated_protocol != CWIST_HTTPS_PROTOCOL_HTTP11) {
         return false;
@@ -797,8 +804,9 @@ static void cwist_tcp_quickack(int fd) {
 }
 
 uint64_t cwist_https_idle_timeout_ms(void) {
-    static uint64_t cached = 0;
-    if (!cached) {
+    static _Atomic uint64_t cached = 0;
+    uint64_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (!c) {
         uint64_t v = CWIST_HTTP_TIMEOUT_MS;
         const char *env = getenv("CWIST_HTTPS_IDLE_TIMEOUT_MS");
         if (env && *env) {
@@ -806,14 +814,16 @@ uint64_t cwist_https_idle_timeout_ms(void) {
             unsigned long long parsed = strtoull(env, &end, 10);
             if (end != env && *end == '\0' && parsed > 0) v = (uint64_t)parsed;
         }
-        cached = v;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        c = v;
     }
-    return cached;
+    return c;
 }
 
 static uint64_t cwist_https_write_timeout_ms(void) {
-    static uint64_t cached = 0;
-    if (!cached) {
+    static _Atomic uint64_t cached = 0;
+    uint64_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (!c) {
         uint64_t v = 300000;
         const char *env = getenv("CWIST_HTTPS_WRITE_TIMEOUT_MS");
         if (env && *env) {
@@ -821,9 +831,10 @@ static uint64_t cwist_https_write_timeout_ms(void) {
             unsigned long long parsed = strtoull(env, &end, 10);
             if (end != env && *end == '\0' && parsed > 0) v = (uint64_t)parsed;
         }
-        cached = v;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        c = v;
     }
-    return cached;
+    return c;
 }
 
 /**
