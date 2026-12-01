@@ -48,11 +48,21 @@ for t in $TESTS; do
             fails=$((fails + 1))
             if [ "$fails" -eq 1 ]; then
                 echo "  $t run $i failed:"
-                tail -15 "$LOGDIR/$t.$i.log" | sed 's/^/    /'
+                # The failure lines first: a long passing log would push
+                # them out of the tail.
+                grep -E 'FAIL|Assert|failed|error' "$LOGDIR/$t.$i.log" | head -10 | sed 's/^/    /'
+                echo "    --- last lines:"
+                tail -8 "$LOGDIR/$t.$i.log" | sed 's/^/    /'
             fi
         fi
     done
     echo "$t: $((RUNS - fails))/$RUNS passed"
+    # Notes a test prints about timing it tolerated (e.g. test_bdr_privacy).
+    notes=$(cat "$LOGDIR/$t".*.log 2>/dev/null | grep -c '^note' || true)
+    if [ "$notes" -gt 0 ]; then
+        echo "  $notes note(s), first:"
+        cat "$LOGDIR/$t".*.log | grep -m1 '^note' | sed 's/^/    /'
+    fi
     [ "$fails" -eq 0 ] || status=1
 done
 exit $status
