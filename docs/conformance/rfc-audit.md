@@ -1,0 +1,110 @@
+# RFC conformance audit
+
+Clause-by-clause review behind the v4.4 release gate (#1363, #1373). Each row
+is a requirement (MUST unless marked SHOULD or MAY), how CWIST meets it, and
+how it is checked. The automated suites run on every push in
+`scripts/ci/conformance.sh`; "code" marks requirements checked by reading the
+implementation.
+
+Status: **ok** = conforms; **fixed** = conformed only after the named change;
+**n/a** = feature not offered.
+
+Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
+
+## HTTP semantics and HTTP/1.1 (RFC 9110, 9111, 9112)
+
+| Clause | Requirement | Status | Checked by |
+|---|---|---|---|
+| 9112 2.2 | Ignore empty lines before the request-line | ok (#1352) | h1probe |
+| 9112 2.2 | Whitespace between start-line and first field: reject or ignore | ok (400) | h1probe |
+| 9112 2.2 | Bare CR in a field value: reject or replace | ok | h1probe |
+| 9112 3 | Request-line syntax; invalid version → 400 | ok | h1probe |
+| 9110 2.5, 15.6.6 | HTTP/1.x processed as 1.1; other majors → 505 | ok (#1353, #1366) | h1probe |
+| 9112 3.2 | Exactly one valid Host in HTTP/1.1 | ok | h1probe |
+| 9112 3.2.2 | absolute-form target overrides Host | ok | h1probe |
+| 9112 3.2.4 | asterisk-form only with OPTIONS | ok | h1probe |
+| 9112 5.1 | No whitespace between field name and colon | ok | h1probe |
+| 9112 5.2 | obs-fold: reject or replace with SP | ok (400) | h1probe |
+| 9110 5.5 | NUL in a field value is rejected | ok | h1probe |
+| 9112 6.1 | Transfer-Encoding in an HTTP/1.0 request: framing is faulty, close | ok | h1probe |
+| 9112 6.1 | Never send chunked to an HTTP/1.0 client | ok | h1probe, code (`http.c` serializer) |
+| 9112 6.1, 6.3 | Content-Length with Transfer-Encoding; chunked not final; unknown coding | ok (400/501, close) | h1probe |
+| 9112 6.3 | Invalid or conflicting Content-Length → 400 and close | ok | h1probe |
+| 9112 7.1 | Chunk size, extensions, trailers, CRLF after data | ok | h1probe |
+| 9112 9.3 | HTTP/1.0 closes unless keep-alive; pipelined responses in order | ok | h1probe |
+| 9112 9.6 | Connection: close ends the connection after the response | ok | h1probe |
+| 9110 6.6.1 | Date on every response from a server with a clock | ok | h1probe, REDbot |
+| 9110 8.6 | No Content-Length in 1xx and 204 | ok | h1probe, code |
+| 9110 9.3.2 | HEAD: same fields as GET, no content | ok | h1probe, REDbot |
+| 9110 9.3.7 | OPTIONS * | ok (#1356) | h1probe |
+| 9110 10.1.1 | Expect: 100-continue (1.1 only); other expectations → 417 | ok (#1349) | h1probe |
+| 9110 13.1, 13.2.2 | Preconditions in order; If-Match/If-Unmodified-Since → 412; If-None-Match beats If-Modified-Since; weak compare for If-None-Match; invalid dates ignored | ok (#1350) | code, REDbot, manual |
+| 9110 13.1.5 | If-Range uses strong comparison | ok | manual |
+| 9110 14.2 | Unknown range unit ignored; unsatisfiable → 416 with `Content-Range: bytes */len` | ok | manual, REDbot |
+| 9110 15.3.5, 15.4.5 | No content in 204/304; 304 repeats ETag, Cache-Control, Date | ok | code, manual |
+| 9110 15.5.6 | 405 carries Allow (dynamic routes, static paths, WebSocket routes) | ok (#1355) | h1probe |
+| 9110 15.5.22, 7.8 | 426 carries Upgrade and the "upgrade" connection option | **fixed** (this audit) | test_websocket |
+| 9111 3.5 | Responses to authenticated requests not stored by shared caches unless allowed | **fixed** (default static Cache-Control lost `public`, #1366) | REDbot, test_static_and_range |
+| 9111 | Validators, freshness on static files and assets | ok | REDbot |
+
+## HTTP/2 (RFC 9113) and HPACK (RFC 7541)
+
+| Clause | Requirement | Status | Checked by |
+|---|---|---|---|
+| 9113 3.4 | Invalid preface → PROTOCOL_ERROR | ok (#1366 on main) | h2spec |
+| 9113 3.4 | Preface followed by SETTINGS; anything else → PROTOCOL_ERROR | **fixed** (this audit) | h2probe |
+| 9113 4.2 | Frames above SETTINGS_MAX_FRAME_SIZE → FRAME_SIZE_ERROR | ok | h2spec |
+| 9113 4.3, 6.10 | Header block contiguity; CONTINUATION rules | ok | h2spec |
+| 9113 5.1 | Stream states, idle/closed stream frames | ok | h2spec |
+| 9113 5.1.2 | Streams beyond MAX_CONCURRENT_STREAMS refused | ok | h2probe |
+| 9113 5.3.1 | Self-dependency → PROTOCOL_ERROR | ok | h2spec |
+| 9113 6.5 | SETTINGS syntax, values, ACK | ok | h2spec, code |
+| 9113 6.9.1 | Flow-control windows, zero increment, overflow | ok | h2spec, code |
+| 9113 6.9.2 | SETTINGS_INITIAL_WINDOW_SIZE overflow → FLOW_CONTROL_ERROR | **fixed** (#1372) | test_http2 |
+| 9113 8.1 | Trailers; second HEADERS without END_STREAM malformed | ok | h2probe, h2spec |
+| 9113 8.1.1 | Content-Length must match DATA | ok | h2spec |
+| 9113 8.2.1 | Lowercase names; no leading/trailing whitespace or CR/LF/NUL in values | ok | h2spec, h2probe |
+| 9113 8.2.2 | Connection-specific fields malformed; TE only "trailers"; never sent in responses | ok | h2spec, h2probe |
+| 9113 8.2.3 | Split Cookie fields joined with "; " for the application | **fixed** (this audit) | h2probe |
+| 9113 8.3.1 | Request pseudo-headers; Host vs :authority (SHOULD) | ok | h2spec, h2probe |
+| 9113 8.3.2 | :status the only response pseudo-header | ok | h2probe |
+| 9113 8.4 | Client PUSH_PROMISE → PROTOCOL_ERROR; push disabled | ok | h2spec |
+| 9113 9.2 | TLS 1.2+, AEAD-only ciphers with h2, no compression or renegotiation | ok | manual (openssl s_client) |
+| RFC 8441 3 | :protocol without SETTINGS_ENABLE_CONNECT_PROTOCOL malformed | ok (extended CONNECT not offered) | h2probe |
+| 7541 2-6 | Decoder: indices, integers, Huffman padding/EOS, table size updates | ok | h2spec (hpack) |
+| 7541 4.2, 6.3 | Encoder sends a table size update after the peer lowers SETTINGS_HEADER_TABLE_SIZE | **fixed** (this audit) | h2probe |
+
+## HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)
+
+The QUIC transport and QPACK are lsquic's (c4punks fork). The clauses below
+were checked with h3spec 0.1.15 (86 cases, none pending) and by reading the
+CWIST layer in `src/net/http/http3.c`.
+
+| Clause | Requirement | Status | Checked by |
+|---|---|---|---|
+| 9114 4.1.2 | Malformed request → stream error H3_MESSAGE_ERROR | **fixed** (#1366) | h3spec, test_http3 |
+| 9114 4.1.2 | Content-Length must match the body | ok | code, test_http3 |
+| 9114 4.2 | Lowercase names; connection-specific fields malformed and never sent | ok | h3spec, code |
+| 9114 4.2.1 | Split Cookie fields joined with "; " | **fixed** (this audit) | code (same helper as HTTP/2) |
+| 9114 4.3 | Pseudo-header rules | ok | h3spec |
+| 9114 5.2 | GOAWAY id may not increase | **fixed** (#1366, lsquic) | h3spec |
+| 9114 6.2 | Unidirectional stream types and limits | ok | h3spec |
+| 9114 7.1, 7.2.4 | Frame and SETTINGS syntax, duplicates | **fixed** (#1366, lsquic) | h3spec |
+| 9204 4 | Encoder/decoder streams, capacity limits | ok | h3spec |
+| 9000 7.5 | CRYPTO buffer limit | **fixed** (#1366, lsquic) | h3spec |
+| 9000 12.4 | Frame encoding errors and frame/packet-type rules | **fixed** (#1366, lsquic) | h3spec |
+| 9000 8.1 | Address validation (Retry) without losing 0-RTT | **fixed** (#1369, lsquic) | h3spec |
+| 9001 4.4, 6 | No client TLS messages after Finished (KeyUpdate) | **fixed** (#1366, lsquic) | h3spec |
+| 9368 | Compatible version negotiation (client) | **fixed** (#1360, lsquic) | test_proxy (HTTP/3) |
+
+## WebSocket (RFC 6455)
+
+| Clause | Requirement | Status | Checked by |
+|---|---|---|---|
+| 4.2.1 | Handshake: GET, HTTP/1.1+, Host, Upgrade, Connection, 16-byte key, version 13 | ok | test_websocket, manual |
+| 4.2.2 | Unsupported version → 426 with Sec-WebSocket-Version; no unrequested subprotocol or extension | ok | test_websocket, manual |
+| 4.1 | Frames before the 101 rejected | ok (#1366) | test_websocket_app_modes |
+| 5, 6, 7 | Framing, masking, fragmentation, control frames, close codes | ok | Autobahn (six routes, TCP and TLS) |
+| 8.1 | Invalid UTF-8 fails the connection at once | **fixed** (#1366) | Autobahn, unit tests |
+| 9 / RFC 7692 | permessage-deflate | n/a (optional, not offered) | Autobahn 12.*/13.* UNIMPLEMENTED |
+| RFC 8441 / 9220 | WebSocket over HTTP/2 / HTTP/3 | n/a (not advertised) | h2probe |

@@ -136,6 +136,10 @@ CASES = [
     ("unsupported expectation", "9110 10.1.1", f"GET / HTTP/1.1\r\n{H}Expect: foo\r\n\r\n",
      {417}, False),
     ("OPTIONS *", "9110 9.3.7", f"OPTIONS * HTTP/1.1\r\n{H}\r\n", {200, 204}, False),
+    ("whitespace before the first field", "9112 2.2",
+     f"GET / HTTP/1.1\r\n {H}\r\n", {400, 200}, False),
+    ("Transfer-Encoding in HTTP/1.0", "9112 6.1",
+     "POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\nhello", {400}, True),
     ("asterisk-form on GET", "9112 3.2.4", f"GET * HTTP/1.1\r\n{H}\r\n", {400}, False),
 ]
 
@@ -155,9 +159,46 @@ def check(name, ref, raw, allowed, must_close):
     return None
 
 
+def header_value(resp, name):
+    v = resp[1].get(name.lower())
+    return v[0] if v else None
+
+
 def special_cases():
-    """Cases that need more than one exchange."""
+    """Cases that need more than one exchange or a look at the headers."""
     failures = []
+    # 405 for a method the route does not have, with Allow (9110 15.5.6 MUST).
+    r, _ = exchange(f"DELETE /headers HTTP/1.1\r\n{H}\r\n".encode())
+    if not r or r[0][0] != 405:
+        failures.append(("405 for an unsupported method", "9110 15.5.6",
+                         "status %s" % (r[0][0] if r else "none")))
+    elif not header_value(r[0], "allow") or "GET" not in header_value(r[0], "allow"):
+        failures.append(("405 for an unsupported method", "9110 15.5.6",
+                         "Allow is %r" % header_value(r[0], "allow")))
+    # No Content-Length in a 204 (9110 8.6 MUST NOT).
+    r, _ = exchange(f"OPTIONS * HTTP/1.1\r\n{H}\r\n".encode())
+    if r and r[0][0] == 204 and header_value(r[0], "content-length") is not None:
+        failures.append(("204 without Content-Length", "9110 8.6", "Content-Length sent"))
+    # HTTP/1.0 without keep-alive: the server closes (9112 9.3).
+    r, closed = exchange(b"GET / HTTP/1.0\r\n\r\n")
+    if not r or not closed:
+        failures.append(("HTTP/1.0 closes by default", "9112 9.3", "connection stayed open"))
+    # HTTP/1.0 response framing: no chunked (9112 6.1 MUST NOT).
+    if r and "chunked" in (header_value(r[0], "transfer-encoding") or ""):
+        failures.append(("no chunked to HTTP/1.0", "9112 6.1", "chunked response"))
+    # absolute-form: the target's authority wins over Host (9112 3.2.2 MUST).
+    r, _ = exchange(b"GET http://a.example/headers HTTP/1.1\r\nHost: b.example\r\n\r\n")
+    if not r or r[0][0] != 200 or b"host=a.example\n" not in r[0][2]:
+        failures.append(("absolute-form overrides Host", "9112 3.2.2",
+                         "application saw %r" % (r[0][2].split(b"\n")[1] if r and r[0][2].count(b"\n") > 1 else r)))
+    # obs-fold: reject, or replace with SP before use (9112 5.2 MUST).
+    r, _ = exchange(f"GET /headers HTTP/1.1\r\n{H}Cookie: a=1\r\n b=2\r\n\r\n".encode())
+    if r and r[0][0] == 200:
+        line = [l for l in r[0][2].split(b"\n") if l.startswith(b"cookie=")]
+        if not line or b"\r" in line[0] or b"\n " in r[0][2] or line[0] not in (b"cookie=a=1 b=2", b"cookie=a=1  b=2"):
+            failures.append(("obs-fold", "9112 5.2", "application saw %r" % (line[0] if line else None)))
+    elif not r or r[0][0] != 400:
+        failures.append(("obs-fold", "9112 5.2", "status %s" % (r[0][0] if r else "none")))
     # Expect: 100-continue: 100 before the body, then the final response.
     s = socket.create_connection((HOST, PORT), timeout=3)
     s.sendall(f"POST / HTTP/1.1\r\n{H}Content-Length: 5\r\nExpect: 100-continue\r\n\r\n".encode())
@@ -204,7 +245,7 @@ def main():
         if problem:
             failures.append((name, ref, problem))
     failures += special_cases()
-    total = len(CASES) + 5
+    total = len(CASES) + 11
     print("h1probe: %d cases, %d failed" % (total, len(failures)))
     for name, ref, problem in failures:
         print("  RFC %s, %s: %s" % (ref, name, problem))

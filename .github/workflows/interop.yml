@@ -29,8 +29,9 @@ jobs:
     - name: Install REDbot, h2spec, h3spec and Autobahn TestSuite
       run: |
         python3 -m venv "$RUNNER_TEMP/redbot"
-        "$RUNNER_TEMP/redbot/bin/pip" install -q redbot==2.8.1
+        "$RUNNER_TEMP/redbot/bin/pip" install -q redbot==2.8.1 hpack==4.0.0
         echo "REDBOT=$RUNNER_TEMP/redbot/bin/redbot" >> "$GITHUB_ENV"
+        echo "PYTHON=$RUNNER_TEMP/redbot/bin/python" >> "$GITHUB_ENV"
         curl -sL -o /tmp/h2spec.tar.gz https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz
         sudo tar -xzf /tmp/h2spec.tar.gz -C /usr/local/bin h2spec
         h2spec --version
