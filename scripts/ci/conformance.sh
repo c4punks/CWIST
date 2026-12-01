@@ -10,7 +10,8 @@
 #   ws  Autobahn TestSuite against the blocking  (RFC 6455)
 #       and the async echo route in C1M mode,
 #       and the blocking route in classic mode,
-#       each over plain TCP and over TLS (wss)
+#       each over plain TCP and over TLS (wss);
+#       on v4 LTS the async route runs over TCP only
 #   h3  h3spec against HTTP/3                    (RFC 9000, 9001, 9114, 9204)
 #
 # Usage: scripts/ci/conformance.sh [h1|h2|ws|h3 ...]   (default: all)
@@ -132,6 +133,8 @@ run_ws() {
     start_server_tls "$tls" "$cert" "$key"
     start_server_tls "$tls_classic" "$cert" "$key" CWIST_C1M_MODE=0
     mkdir -p "$WORKDIR/ab/reports"
+    # v4 LTS: HTTPS runs on the classic pool, where an async route answers
+    # 501, so there is no async route over TLS to test.
     cat >"$WORKDIR/ab/fuzzingclient.json" <<EOF
 {
   "outdir": "/reports",
@@ -140,7 +143,6 @@ run_ws() {
     {"agent": "c1m-async", "url": "ws://127.0.0.1:$c1m/async"},
     {"agent": "classic-blocking", "url": "ws://127.0.0.1:$classic/sync"},
     {"agent": "tls-blocking", "url": "wss://127.0.0.1:$tls/sync"},
-    {"agent": "tls-async", "url": "wss://127.0.0.1:$tls/async"},
     {"agent": "tls-classic-blocking", "url": "wss://127.0.0.1:$tls_classic/sync"}
   ],
   "cases": ["*"],

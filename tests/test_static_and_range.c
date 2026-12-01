@@ -423,16 +423,19 @@ int main(void) {
     }
 
     /* A rejected blocking WebSocket upgrade yields exactly one response:
-     * the next request on the connection must get the next response. The LTS
-     * handshake answers an unsupported version with 400. */
+     * the next request on the connection must get the next response. An
+     * unsupported version gets 426 naming the supported one (RFC 6455
+     * section 4.4). */
     fd = connect_to_server();
     if (fd >= 0) {
         send_request(fd, "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
                          "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
                          "Sec-WebSocket-Version: 8\r\n\r\n");
         read_response(fd, buf, sizeof(buf));
-        if (strncmp(buf, "HTTP/1.1 400 ", 13) != 0 || strstr(buf + 1, "HTTP/1.1 ")) {
-            fprintf(stderr, "FAIL: Expected a single 400, got:\n%s\n", buf);
+        if (strncmp(buf, "HTTP/1.1 426 ", 13) != 0 || strstr(buf + 1, "HTTP/1.1 ") ||
+            !strstr(buf, "Sec-WebSocket-Version: 13\r\n")) {
+            fprintf(stderr, "FAIL: Expected a single 426 with Sec-WebSocket-Version, got:\n%s\n",
+                    buf);
             failures++;
         }
         send_request(fd, "GET /static/index.html HTTP/1.1\r\nHost: localhost\r\n\r\n");
