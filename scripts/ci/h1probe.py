@@ -97,7 +97,9 @@ CASES = [
     ("invalid method", "9110 9.1", f"G@T / HTTP/1.1\r\n{H}\r\n", {400}, False),
     ("unknown method", "9110 9.1", f"FOO / HTTP/1.1\r\n{H}\r\n", {501, 405}, False),
     ("HTTP/1.2", "9110 2.5", f"GET / HTTP/1.2\r\n{H}\r\n", {200}, False),
-    ("HTTP/2.0 request-line", "9110 15.6.6", f"GET / HTTP/2.0\r\n{H}\r\n", {505}, False),
+    # 505 is optional (RFC 9110 15.6.6). The v4 LTS line refuses with 400: its
+    # frozen public API has no 505 parse error.
+    ("HTTP/2.0 request-line", "9110 15.6.6", f"GET / HTTP/2.0\r\n{H}\r\n", {505, 400}, False),
     ("no HTTP version", "9112 3", "GET /\r\n\r\n", {400}, False),
     # No limit is mandated; a server must still bound what it buffers.
     ("field section of 1 MiB", "6585 5", f"GET / HTTP/1.1\r\n{H}X: {'a' * (1 << 20)}\r\n\r\n",

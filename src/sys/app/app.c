@@ -3765,6 +3765,38 @@ static unsigned int app_http_yield_batch(void) {
  * a reactor loop.  Owns the fd, the sniffed-byte replay, and the app. */
 #define CWIST_H2C_THREAD_STACK_SIZE (256 * 1024)
 
+/* Route to the h2c path a connection that starts with the HTTP/2 preface, or
+ * with anything that is not an HTTP/1-style request-line: an invalid preface
+ * then gets GOAWAY(PROTOCOL_ERROR) from the HTTP/2 code (RFC 9113 section
+ * 3.4) instead of a silent close. A request-line of any HTTP/x.y version stays
+ * HTTP/1, whose parser refuses other majors. */
+static bool app_h2c_preface_candidate(const char *buf, size_t len) {
+    static const char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    if (!buf || len < sizeof(preface) - 1) return false;
+    if (memcmp(buf, preface, sizeof(preface) - 1) == 0) return true;
+
+    /* Empty lines before an HTTP/1 request-line are ignored (RFC 9112
+     * section 2.2), so they must not make the request look like h2c. */
+    size_t start = 0;
+    while (start + 1 < len && buf[start] == '\r' && buf[start + 1] == '\n') start += 2;
+    buf += start;
+    len -= start;
+
+    for (size_t i = 0; i + 1 < len; ++i) {
+        if (buf[i] != '\r' || buf[i + 1] != '\n') continue;
+        size_t line_len = i;
+        if (line_len >= 9 && buf[line_len - 9] == ' ') {
+            const char *version = buf + line_len - 8;
+            if (memcmp(version, "HTTP/", 5) == 0 && version[5] >= '0' && version[5] <= '9' &&
+                version[6] == '.' && version[7] >= '0' && version[7] <= '9' &&
+                !(line_len >= 4 && memcmp(buf, "PRI ", 4) == 0))
+                return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 typedef struct {
     int fd;
     char *replay;
@@ -3820,8 +3852,7 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
      * other connection on the loop would stall behind it (surfaced as h2spec
      * error-response timeouts cascading once a loop was pinned).  The thread
      * owns fd and replay; the reactor never touches either again (DETACH). */
-    if (app->use_http2 && conn->len >= 24 &&
-        memcmp(conn->rbuf, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", 24) == 0) {
+    if (app->use_http2 && app_h2c_preface_candidate(conn->rbuf, conn->len)) {
         char *replay = cwist_alloc(conn->len);
         h2c_handoff_t *handoff = replay ? cwist_alloc(sizeof(*handoff)) : NULL;
         if (handoff) {
@@ -3947,9 +3978,9 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
     cwist_app *app = (cwist_app *)ctx;
 
     if (app->use_http2) {
-        char peek_buf[24];
-        ssize_t peeked = recv(client_fd, peek_buf, 24, MSG_PEEK);
-        if (peeked >= 24 && memcmp(peek_buf, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", 24) == 0) {
+        char peek_buf[64];
+        ssize_t peeked = recv(client_fd, peek_buf, sizeof(peek_buf), MSG_PEEK);
+        if (peeked > 0 && app_h2c_preface_candidate(peek_buf, (size_t)peeked)) {
             cwist_https_connection conn = {.fd = client_fd,
                                            .ssl = NULL,
                                            .negotiated_http2 = true,
