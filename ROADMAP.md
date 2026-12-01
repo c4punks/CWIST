@@ -34,7 +34,7 @@
 | v4.2 | 2026-11-05 | Protocol input validation: STUN, WebSocket, gRPC, templates, HTTP/3 DATAGRAM |
 | v4.3 | 2026-11-16 | Security and protocol correctness: lsquic QPACK fix backport, TLS client hardening, HTTP parser fixes |
 | v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
-| v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129-p1` |
+| v4 LTS patches | 2026-10-31 – 2026-12-02 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261202` (the v4.4 RFC conformance fixes, under the same audit and gates) |
 | v4.3.12 | 2026-11-29 | RFC 9110/9112 gap fixes (#1348–#1356), borrowed static header strings (#1347) and the sanitizer CI fixes (#1360); see below |
 | v4.4 | 2026-12-01 | Full RFC conformance after a clause-by-clause audit ([docs/conformance/rfc-audit.md](docs/conformance/rfc-audit.md)), with clean sanitizer and stress runs; replaces a first v4.4 tag (2026-11-30) that was withdrawn, see #1373 |
 
