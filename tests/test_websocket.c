@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
 
@@ -153,6 +154,60 @@ static void test_handshake_validation(void) {
     assert_handshake("keep-alive, Upgrade", valid_key, true);
     assert_handshake("upgrade", valid_key, true);
     printf("WebSocket handshake validation tests passed.\n");
+}
+
+static cwist_http_request *new_handshake_request(void) {
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req != NULL);
+    cwist_http_header_add(&req->headers, "Connection", "keep-alive, Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "websocket");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    return req;
+}
+
+static void test_handshake_protocol_errors(void) {
+    cwist_http_request *req = new_handshake_request();
+    req->method = CWIST_HTTP_POST;
+    cwist_http_response *res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_sstring_assign(req->version, "HTTP/1.0");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_http_header_remove(&req->headers, "Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "h2c, websocket");
+    res = cwist_http_response_create();
+    assert(cwist_websocket_upgrade_response(req, res));
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_http_header_remove(&req->headers, "Sec-WebSocket-Version");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "8");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code == CWIST_HTTP_UPGRADE_REQUIRED);
+    assert(strcmp(cwist_http_header_get(res->headers, "Sec-WebSocket-Version"), "13") == 0);
+    /* RFC 9110 sections 15.5.22 and 7.8: a 426 names the protocol to
+     * upgrade to, with the matching connection option. */
+    assert(cwist_http_header_get(res->headers, "Upgrade") &&
+           strcmp(cwist_http_header_get(res->headers, "Upgrade"), "websocket") == 0);
+    assert(cwist_http_header_get(res->headers, "Connection") &&
+           strcasecmp(cwist_http_header_get(res->headers, "Connection"), "Upgrade") == 0);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    printf("WebSocket handshake protocol error tests passed.\n");
 }
 
 static void send_masked_frame(int fd, uint8_t head0, const uint8_t *payload, size_t len) {
@@ -664,6 +719,7 @@ int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
     test_handshake_validation();
+    test_handshake_protocol_errors();
     test_websocket_sequenced();
     test_orphan_continuation_rejected();
     test_reserved_opcodes_rejected();

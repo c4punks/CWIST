@@ -2717,6 +2717,36 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
 }
 #endif
 
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+/**
+ * @brief Check a WebSocket upgrade request without answering it.
+ *
+ * On failure @p res carries the rejection: 426 with Sec-WebSocket-Version,
+ * Upgrade and Connection for an unsupported version (RFC 6455 section 4.4,
+ * RFC 9110 sections 15.5.22 and 7.8), 400 for anything else.
+ */
+static bool app_ws_handshake_ok(cwist_http_request *req, cwist_http_response *res) {
+    cwist_http_response *check = cwist_http_response_create();
+    bool valid = check && cwist_websocket_upgrade_response(req, check);
+    if (!valid) {
+        if (check && check->status_code == CWIST_HTTP_UPGRADE_REQUIRED) {
+            res->status_code = check->status_code;
+            cwist_sstring_assign_len(res->body, check->body->data, check->body->size);
+            static const char *const copied[] = {"Sec-WebSocket-Version", "Upgrade", "Connection"};
+            for (size_t i = 0; i < sizeof(copied) / sizeof(copied[0]); i++) {
+                const char *v = cwist_http_header_get(check->headers, copied[i]);
+                if (v) cwist_http_header_add(&res->headers, copied[i], v);
+            }
+        } else {
+            res->status_code = CWIST_HTTP_BAD_REQUEST;
+            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+        }
+    }
+    if (check) cwist_http_response_destroy(check);
+    return valid;
+}
+#endif
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res);
 
@@ -3052,7 +3082,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
              * whole worker in recv().  Complete the upgrade, send the 101
              * through the coalesced writer, then hand the fd to the
              * reactor-driven callback-shaped WebSocket path. */
-            if (cwist_websocket_upgrade_response(req, res)) {
+            if (app_ws_handshake_ok(req, res) && cwist_websocket_upgrade_response(req, res)) {
                 cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
                 req->upgraded = true;
                 res->keep_alive = true;
@@ -3076,7 +3106,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                     req->async_conn = NULL;
                     req->ws_async_handoff = true;
                 }
-            } else {
+            } else if (res->status_code != CWIST_HTTP_UPGRADE_REQUIRED) {
                 res->status_code = CWIST_HTTP_BAD_REQUEST;
                 cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
             }
@@ -3088,41 +3118,28 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
             cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
 #else
             if (req->client_fd >= 0) {
+                /* A rejected upgrade is answered here, once (400, or 426
+                 * for an unsupported version). */
+                if (!app_ws_handshake_ok(req, res)) return;
                 /* C1M: the route handler runs on the reactor thread with a
                  * non-blocking fd, so the blocking handler would see EAGAIN
-                 * at once and end the connection. Run a valid upgrade on its
-                 * own thread instead. An invalid one goes through
-                 * cwist_websocket_upgrade(), which answers it with one 400. */
+                 * at once and end the connection. Run it on its own thread
+                 * instead. */
                 if (req->async_conn) {
-                    cwist_http_response *check = cwist_http_response_create();
-                    bool valid = check && cwist_websocket_upgrade_response(req, check);
-                    if (check) cwist_http_response_destroy(check);
-                    if (valid) {
-                        app_ws_blocking_handoff(req, res, found_route->ws_handler);
-                        return;
-                    }
+                    app_ws_blocking_handoff(req, res, found_route->ws_handler);
+                    return;
                 }
                 if (req->https_conn) {
                     /* Classic HTTPS (wss): upgrade and run the handler over
                      * TLS on this pool thread. The connection ends with the
                      * handler; ws_async_handoff stops the HTTPS loop from
-                     * sending a response after it. An invalid upgrade gets
-                     * the usual 400 below. */
-                    cwist_http_response *check = cwist_http_response_create();
-                    bool valid = check && cwist_websocket_upgrade_response(req, check);
-                    if (check) cwist_http_response_destroy(check);
-                    if (valid) {
-                        cwist_websocket *tws =
-                            cwist_ws_internal_upgrade_tls(req, req->https_conn);
-                        if (tws) {
-                            found_route->ws_handler(tws);
-                            cwist_websocket_destroy(tws);
-                        }
-                        req->ws_async_handoff = true;
-                        return;
+                     * sending a response after it. */
+                    cwist_websocket *tws = cwist_ws_internal_upgrade_tls(req, req->https_conn);
+                    if (tws) {
+                        found_route->ws_handler(tws);
+                        cwist_websocket_destroy(tws);
                     }
-                    res->status_code = CWIST_HTTP_BAD_REQUEST;
-                    cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+                    req->ws_async_handoff = true;
                     return;
                 }
                 cwist_websocket *ws = cwist_websocket_upgrade(req, req->client_fd);
@@ -3132,7 +3149,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                     /* The HTTP layer closes the fd: send FIN and drain first
                      * so that close does not reset the connection. */
                     cwist_ws_internal_finish_fd(req->client_fd);
-                } else {
+                } else if (!req->upgraded) {
                     res->status_code = CWIST_HTTP_BAD_REQUEST;
                     cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
                 }

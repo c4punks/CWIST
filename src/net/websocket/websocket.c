@@ -42,15 +42,20 @@
  * multi-fragment OOM attacks while accommodating large real-world messages. */
 #define CWIST_WS_MAX_MESSAGE_BYTES ((size_t)(64u * 1024u * 1024u))
 
-static bool ws_connection_has_upgrade(const char *connection) {
-    const char *p = connection;
+/* True when the comma-separated list @p value holds @p token (ASCII
+ * case-insensitive): Connection and Upgrade are lists (RFC 9110 sections 7.6.1
+ * and 7.8), so "keep-alive, Upgrade" and "h2c, websocket" both qualify. */
+static bool ws_header_has_token(const char *value, const char *token) {
+    size_t token_len = strlen(token);
+    const char *p = value;
     while (*p) {
         while (*p == ' ' || *p == '\t' || *p == ',') p++;
         const char *start = p;
         while (*p && *p != ',') p++;
         const char *end = p;
         while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
-        if ((size_t)(end - start) == 7 && strncasecmp(start, "Upgrade", 7) == 0) return true;
+        if ((size_t)(end - start) == token_len && strncasecmp(start, token, token_len) == 0)
+            return true;
         if (*p) p++;
     }
     return false;
@@ -119,13 +124,23 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
     char *key = cwist_http_header_get(req->headers, "Sec-WebSocket-Key");
 
     if (!connection || !upgrade || !key) return false;
-    if (!ws_connection_has_upgrade(connection)) return false;
-    if (strcasecmp(upgrade, "websocket") != 0) return false;
+    if (!ws_header_has_token(connection, "Upgrade")) return false;
+    if (!ws_header_has_token(upgrade, "websocket")) return false;
     if (!ws_valid_handshake_key(key)) return false;
 
     /* RFC 6455 section 4.2.1: the client MUST include Sec-WebSocket-Version: 13. */
     char *ws_version = cwist_http_header_get(req->headers, "Sec-WebSocket-Version");
-    if (!ws_version || strcmp(ws_version, "13") != 0) return false;
+    if (!ws_version || strcmp(ws_version, "13") != 0) {
+        /* RFC 6455 section 4.4: name the supported version; RFC 9110
+         * section 15.5.22 requires Upgrade in a 426, and section 7.8 the
+         * matching "upgrade" connection option. */
+        res->status_code = CWIST_HTTP_UPGRADE_REQUIRED;
+        cwist_sstring_assign(res->body, "WebSocket Upgrade Required");
+        cwist_http_header_add(&res->headers, "Sec-WebSocket-Version", "13");
+        cwist_http_header_add(&res->headers, "Upgrade", "websocket");
+        cwist_http_header_add(&res->headers, "Connection", "Upgrade");
+        return false;
+    }
 
     // Handshake Key Generation
     char combined_key[512];

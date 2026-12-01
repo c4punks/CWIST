@@ -29,6 +29,7 @@
 #include <cwist/net/http/http2_flow_control.h>
 #include "http2_flow_control_internal.h"
 #include <cwist/net/http/async.h>
+#include "http_header_internal.h"
 #include "async_internal.h"
 #include "cond_clock.h"
 #include "h2_wire.h"
@@ -451,6 +452,15 @@ typedef struct h2_conn {
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
     bool peer_enable_push;
+    /* The peer's SETTINGS arrived (the first frame must be SETTINGS, RFC 9113
+     * section 3.4). */
+    bool peer_settings_seen;
+    /* The peer lowered SETTINGS_HEADER_TABLE_SIZE below the 4096 the encoder
+     * starts with. The encoder never inserts into the dynamic table, so it
+     * then opens every header block with a size update to 0 (RFC 7541
+     * sections 4.2 and 6.3): always within the limit, and in every block so
+     * the update cannot land behind a block another thread sent first. */
+    _Atomic bool hpack_size_update;
     _Atomic uint32_t next_server_stream_id;
     /* Connection-level adaptive flow control: tracks both our advertised
      * receive credit and the peer-advertised send credit, auto-tunes the
@@ -1154,11 +1164,21 @@ static int h2_out_append(h2_conn *hc, const void *buf, size_t len) {
 }
 
 /* Batched frame write: appends to the connection batch buffer. */
+/* Dynamic table size update to 0 (RFC 7541 section 6.3). */
+static const unsigned char h2_hpack_size_update_zero = 0x20;
+
+static bool h2_headers_need_size_update(const h2_conn *hc, uint8_t type) {
+    return type == CWIST_HTTP2_FRAME_HEADERS && hc &&
+           atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed);
+}
+
 static int h2_write_frame(h2_conn *hc, uint8_t type, uint8_t flags, uint32_t stream_id,
                           const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    h2_make_frame_header(frame, len, type, flags, stream_id);
+    bool prefix = h2_headers_need_size_update(hc, type);
+    h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
     if (h2_out_append(hc, frame, sizeof(frame)) != 0) return -1;
+    if (prefix && h2_out_append(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
     if (len > 0 && payload) return h2_out_append(hc, payload, len);
     return 0;
 }
@@ -1894,6 +1914,14 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         s->has_content_length = true;
         req->content_length = content_length;
     }
+    /* Cookie may arrive as one field per cookie-pair; the application gets
+     * them joined (RFC 9113 section 8.2.3). */
+    if (st->is_request && strcmp(name, "cookie") == 0) {
+        cwist_error_t err = cwist_http_header_add_cookie_field(&req->headers, value);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        return ok ? 0 : -1;
+    }
     cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
     return 0;
 }
@@ -2303,7 +2331,9 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
     uint8_t flags = base_flags;
     while (true) {
         size_t chunk = block_len - sent;
-        if (chunk > max_frame) chunk = max_frame;
+        /* Leave room for the size-update byte h2_write_frame may prepend. */
+        size_t cap = max_frame - (h2_headers_need_size_update(hc, type) ? 1u : 0u);
+        if (chunk > cap) chunk = cap;
         uint8_t frame_flags = flags;
         if (sent + chunk == block_len) frame_flags |= CWIST_HTTP2_FLAG_END_HEADERS;
         if (h2_write_frame_any(hc, conn, type, frame_flags, stream_id, block + sent,
@@ -2538,8 +2568,10 @@ static int h2_stream_write_frame_locked(h2_conn *hc, uint8_t type, uint8_t flags
                                         uint32_t stream_id, const unsigned char *payload,
                                         uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    h2_make_frame_header(frame, len, type, flags, stream_id);
+    bool prefix = h2_headers_need_size_update(hc, type);
+    h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
     if (h2_out_append_raw(hc, frame, sizeof(frame)) != 0) return -1;
+    if (prefix && h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
     if (len > 0 && payload) return h2_out_append_raw(hc, payload, len);
     return 0;
 }
@@ -3313,7 +3345,10 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
         uint16_t id = h2_get_u16(payload + i);
         uint32_t value = h2_get_u32(payload + i + 2);
         switch (id) {
-            case 0x1: /* SETTINGS_HEADER_TABLE_SIZE */ break;
+            case 0x1: /* SETTINGS_HEADER_TABLE_SIZE */
+                if (value < CWIST_HTTP2_HEADER_TABLE_SIZE)
+                    atomic_store_explicit(&hc->hpack_size_update, true, memory_order_relaxed);
+                break;
             case 0x2: /* SETTINGS_ENABLE_PUSH */
                 if (value > 1) return H2_ERR_PROTOCOL_ERROR;
                 hc->peer_enable_push = value != 0;
@@ -3846,6 +3881,17 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_FRAME_SIZE_ERROR);
             connected = false;
             break;
+        }
+
+        /* RFC 9113 section 3.4: the client preface ends with a SETTINGS
+         * frame; anything else first is an invalid preface. */
+        if (!hc->peer_settings_seen) {
+            if (type != CWIST_HTTP2_FRAME_SETTINGS || (flags & CWIST_HTTP2_FLAG_ACK)) {
+                h2_send_goaway(hc, 0, H2_ERR_PROTOCOL_ERROR);
+                connected = false;
+                break;
+            }
+            hc->peer_settings_seen = true;
         }
 
         if (hc->expecting_continuation &&

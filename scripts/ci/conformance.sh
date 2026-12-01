@@ -22,6 +22,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 REDBOT="${REDBOT:-redbot}"
+# Python with the hpack package (h2probe.py).
+PYTHON="${PYTHON:-python3}"
 H2SPEC="${H2SPEC:-h2spec}"
 H3SPEC="${H3SPEC:-h3spec}"
 AUTOBAHN_IMAGE="${AUTOBAHN_IMAGE:-crossbario/autobahn-testsuite}"
@@ -95,6 +97,8 @@ run_h2() {
     local h2c=$((PORT_BASE + 1)) tls=$((PORT_BASE + 5)) status=0
     start_server "$h2c"
     h2spec_run h2c "$h2c" || status=1
+    # RFC 9113 and RFC 7541 requirements h2spec does not check.
+    "$PYTHON" -I scripts/ci/h2probe.py 127.0.0.1 "$h2c" || status=1
     # h2 over TLS takes a different path (the HTTPS reactor and ALPN).
     start_server_tls "$tls" CONFORMANCE_TLS_CERT=example/othello-web/server.crt \
         CONFORMANCE_TLS_KEY=example/othello-web/server.key
