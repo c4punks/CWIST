@@ -3301,9 +3301,12 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                             check->status_code == CWIST_HTTP_FORBIDDEN)) {
                     res->status_code = check->status_code;
                     cwist_sstring_assign_len(res->body, check->body->data, check->body->size);
-                    const char *version =
-                        cwist_http_header_get(check->headers, "Sec-WebSocket-Version");
-                    if (version) cwist_http_header_add(&res->headers, "Sec-WebSocket-Version", version);
+                    static const char *const copied[] = {"Sec-WebSocket-Version", "Upgrade",
+                                                         "Connection"};
+                    for (size_t i = 0; i < sizeof(copied) / sizeof(copied[0]); i++) {
+                        const char *v = cwist_http_header_get(check->headers, copied[i]);
+                        if (v) cwist_http_header_add(&res->headers, copied[i], v);
+                    }
                 } else if (!req->upgraded) {
                     res->status_code = CWIST_HTTP_BAD_REQUEST;
                     cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
