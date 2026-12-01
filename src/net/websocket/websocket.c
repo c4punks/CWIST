@@ -139,7 +139,12 @@ bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_res
 
     char *ws_version = cwist_http_header_get(req->headers, "Sec-WebSocket-Version");
     if (!ws_version || strcmp(ws_version, "13") != 0) {
+        /* RFC 6455 section 4.2.2 names the supported version; RFC 9110
+         * section 15.5.22 requires Upgrade in a 426, and section 7.8 the
+         * matching "upgrade" connection option. */
         cwist_http_header_add(&res->headers, "Sec-WebSocket-Version", "13");
+        cwist_http_header_add(&res->headers, "Upgrade", "websocket");
+        cwist_http_header_add(&res->headers, "Connection", "Upgrade");
         return ws_reject(res, CWIST_HTTP_UPGRADE_REQUIRED, "WebSocket Upgrade Required");
     }
     if (!ws_origin_allowed(req, allowed_origins, origin_count))

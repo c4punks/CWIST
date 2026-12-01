@@ -27,4 +27,20 @@
 cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, const char *key,
                                                       const char *value);
 
+/**
+ * @brief Add one "cookie" field of an HTTP/2 or HTTP/3 request.
+ *
+ * Those protocols may split the Cookie header into one field per
+ * cookie-pair (RFC 9113 section 8.2.3, RFC 9114 section 4.2.1). Before the
+ * request reaches the application they MUST be joined into one value with
+ * "; ", so this appends to an existing "cookie" header instead of adding a
+ * second one.
+ *
+ * @param head Request header list.
+ * @param value Value of the cookie field.
+ * @return Tagged CWIST error: success, -1 for invalid input, or an
+ *         allocation failure.
+ */
+cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value);
+
 #endif

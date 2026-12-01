@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
 
@@ -209,6 +210,12 @@ static void test_handshake_protocol_errors(void) {
     assert(!cwist_websocket_upgrade_response(req, res));
     assert(res->status_code == CWIST_HTTP_UPGRADE_REQUIRED);
     assert(strcmp(cwist_http_header_get(res->headers, "Sec-WebSocket-Version"), "13") == 0);
+    /* RFC 9110 sections 15.5.22 and 7.8: a 426 names the protocol to
+     * upgrade to, with the matching connection option. */
+    assert(cwist_http_header_get(res->headers, "Upgrade") &&
+           strcmp(cwist_http_header_get(res->headers, "Upgrade"), "websocket") == 0);
+    assert(cwist_http_header_get(res->headers, "Connection") &&
+           strcasecmp(cwist_http_header_get(res->headers, "Connection"), "Upgrade") == 0);
     cwist_http_response_destroy(res);
     cwist_http_request_destroy(req);
 

@@ -31,6 +31,20 @@ static void echo(cwist_http_request *req, cwist_http_response *res) {
         cwist_sstring_assign(res->body, "");
 }
 
+/* GET /headers: the request fields the protocol layer folds or maps, one per
+ * line, so the conformance probes can check what the application sees. */
+static void echo_headers(cwist_http_request *req, cwist_http_response *res) {
+    static const char *const names[] = {"cookie", "host", "te", "content-length"};
+    cwist_sstring_assign(res->body, "");
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        const char *v = cwist_http_header_get(req->headers, names[i]);
+        cwist_sstring_append(res->body, names[i]);
+        cwist_sstring_append(res->body, "=");
+        cwist_sstring_append(res->body, v ? v : "(none)");
+        cwist_sstring_append(res->body, "\n");
+    }
+}
+
 static void sync_echo(cwist_websocket *ws) {
     while (!ws->is_closed) {
         cwist_ws_frame *frame = cwist_websocket_receive(ws);
@@ -78,6 +92,7 @@ int main(int argc, char **argv) {
     const char *static_dir = getenv("CONFORMANCE_STATIC_DIR");
     if (static_dir) cwist_app_static(app, "/static", static_dir);
     cwist_app_get(app, "/", hello);
+    cwist_app_get(app, "/headers", echo_headers);
     cwist_app_post(app, "/", echo);
     cwist_app_ws(app, "/sync", sync_echo);
     cwist_app_ws_async(app, "/async", async_echo, NULL);

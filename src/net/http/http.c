@@ -2147,6 +2147,30 @@ cwist_error_t cwist_http_response_header_add(cwist_http_response *res, const cha
  * @param key Header name to search for.
  * @return Raw header value string, or NULL when absent.
  */
+cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value) {
+    if (!head || !value) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    const char *existing = cwist_http_header_get(*head, "cookie");
+    if (!existing) return cwist_http_header_add(head, "cookie", value);
+    size_t a = strlen(existing), b = strlen(value);
+    char *joined = cwist_alloc(a + 2 + b + 1);
+    if (!joined) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    memcpy(joined, existing, a);
+    memcpy(joined + a, "; ", 2);
+    memcpy(joined + a + 2, value, b + 1);
+    cwist_http_header_remove(head, "cookie");
+    cwist_error_t err = cwist_http_header_add(head, "cookie", joined);
+    cwist_free(joined);
+    return err;
+}
+
 char *cwist_http_header_get(cwist_http_header_node *head, const char *key) {
     if (!head || !key) return NULL;
     size_t klen = strlen(key);
