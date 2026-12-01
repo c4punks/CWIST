@@ -595,8 +595,30 @@ int main(void) {
         assert(cJSON_IsString(id) && strcmp(id->valuestring, "large") == 0);
         cJSON_Delete(next);
     }
-    close(limited_sv[1]);
-    usleep(200000);
+    /* Close the connection and wait until the broker has dropped its
+     * subscription: destroying the reactor while a subscription still points
+     * at it lets a later publish post to freed memory (TSan
+     * heap-use-after-free). */
+    {
+        uint8_t code[2] = {0x03, 0xE8};
+        write_masked(limited_sv[1], 0x88, code, 2);
+        static uint8_t close_payload[2 * 1024 * 1024];
+        uint8_t opcode = 0;
+        size_t len;
+        /* Messages still queued for this connection may come first. */
+        for (int i = 0; i < 64 && opcode != CWIST_WS_FRAME_CLOSE; i++)
+            read_server_frame(limited_sv[1], &opcode, close_payload, &len,
+                              sizeof(close_payload));
+        assert(opcode == CWIST_WS_FRAME_CLOSE);
+        expect_eof(limited_sv[1]);
+        close(limited_sv[1]);
+    }
+    bool limited_purged = false;
+    for (int i = 0; i < 500 && !limited_purged; i++) {
+        limited_purged = cwist_graphql_publish("default", NULL) == 0;
+        if (!limited_purged) usleep(20000);
+    }
+    assert(limited_purged);
     cwist_reactor_post_t limited_stop = {.cb = stop_cb, .ctx = limited};
     assert(cwist_reactor_post(limited, &limited_stop));
     assert(pthread_join(limited_rt, NULL) == 0);
