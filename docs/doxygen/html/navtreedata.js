@@ -332,429 +332,435 @@ var NAVTREE =
       [ "Validation status", "d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md273", null ],
       [ "HTTP measurements and limits", "d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md274", null ]
     ] ],
+    [ "RFC conformance audit", "dc/dd8/md_docs_2conformance_2rfc-audit.html", [
+      [ "HTTP semantics and HTTP/1.1 (RFC 9110, 9111, 9112)", "dc/dd8/md_docs_2conformance_2rfc-audit.html#autotoc_md276", null ],
+      [ "HTTP/2 (RFC 9113) and HPACK (RFC 7541)", "dc/dd8/md_docs_2conformance_2rfc-audit.html#autotoc_md277", null ],
+      [ "HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)", "dc/dd8/md_docs_2conformance_2rfc-audit.html#autotoc_md278", null ],
+      [ "WebSocket (RFC 6455)", "dc/dd8/md_docs_2conformance_2rfc-audit.html#autotoc_md279", null ]
+    ] ],
     [ "Cooperative queuing in the C1M reactor's batch drain (issue #25)", "d1/ddd/md_docs_2cooperative-queuing.html", [
-      [ "Background", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md276", null ],
-      [ "The gap", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md277", null ],
-      [ "The fix", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md278", null ],
-      [ "Measured effect", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md279", null ],
-      [ "What this does not fix", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md280", null ],
-      [ "Tuning", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md281", null ]
+      [ "Background", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md281", null ],
+      [ "The gap", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md282", null ],
+      [ "The fix", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md283", null ],
+      [ "Measured effect", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md284", null ],
+      [ "What this does not fix", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md285", null ],
+      [ "Tuning", "d1/ddd/md_docs_2cooperative-queuing.html#autotoc_md286", null ]
     ] ],
     [ "ADR-0001: Restore HTTP response caching through an explicit public FIXED contract", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html", [
-      [ "Context", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md283", null ],
-      [ "Decision", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md284", [
-        [ "1. One parsed eligibility boundary", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md285", null ],
-        [ "2. Cache representations, not wire responses", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md286", null ],
-        [ "3. Isolate ownership, provenance and capacity", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md287", null ],
-        [ "4. Make the compatibility change explicit", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md288", null ]
+      [ "Context", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md288", null ],
+      [ "Decision", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md289", [
+        [ "1. One parsed eligibility boundary", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md290", null ],
+        [ "2. Cache representations, not wire responses", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md291", null ],
+        [ "3. Isolate ownership, provenance and capacity", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md292", null ],
+        [ "4. Make the compatibility change explicit", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md293", null ]
       ] ],
-      [ "Alternatives considered", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md289", null ],
-      [ "Consequences", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md290", null ],
-      [ "Implementation and release gates", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md291", null ],
-      [ "Evidence and source anchors", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md292", null ]
+      [ "Alternatives considered", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md294", null ],
+      [ "Consequences", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md295", null ],
+      [ "Implementation and release gates", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md296", null ],
+      [ "Evidence and source anchors", "de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md297", null ]
     ] ],
     [ "ADR-0002: TLS certificate hot reload keeps the session-ticket key (STEK) unchanged", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html", [
-      [ "Context", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html#autotoc_md294", null ],
-      [ "Decision", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html#autotoc_md295", null ],
-      [ "Consequences", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html#autotoc_md296", null ]
+      [ "Context", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html#autotoc_md299", null ],
+      [ "Decision", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html#autotoc_md300", null ],
+      [ "Consequences", "d1/dd3/md_docs_2decisions_20002-tls-hot-reload-stek.html#autotoc_md301", null ]
     ] ],
     [ "Prebuilt release assets", "d1/da3/md_docs_2deployment_2release-assets.html", [
-      [ "Release branch policy", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md299", null ],
-      [ "Platform coverage in release notes", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md300", null ],
-      [ "Using a fat bundle", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md301", null ],
-      [ "Using the amalgamation", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md302", null ],
-      [ "Re-running", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md303", null ]
+      [ "Release branch policy", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md304", null ],
+      [ "Platform coverage in release notes", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md305", null ],
+      [ "Using a fat bundle", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md306", null ],
+      [ "Using the amalgamation", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md307", null ],
+      [ "Re-running", "d1/da3/md_docs_2deployment_2release-assets.html#autotoc_md308", null ]
     ] ],
     [ "Deploy the WASI 0.2 example with Wasmtime", "db/de3/md_docs_2deployment_2wasmtime-appliance.html", [
-      [ "Scope and safety", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md305", null ],
-      [ "1. Build a known revision", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md306", null ],
-      [ "2. Separate the artifact from state", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md307", null ],
-      [ "3. Start and verify", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md308", null ],
-      [ "4. Restart, back up, and restore", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md309", null ],
-      [ "Before adapting this for production", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md310", null ]
+      [ "Scope and safety", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md310", null ],
+      [ "1. Build a known revision", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md311", null ],
+      [ "2. Separate the artifact from state", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md312", null ],
+      [ "3. Start and verify", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md313", null ],
+      [ "4. Restart, back up, and restore", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md314", null ],
+      [ "Before adapting this for production", "db/de3/md_docs_2deployment_2wasmtime-appliance.html#autotoc_md315", null ]
     ] ],
     [ "Zero-downtime restart via socket handoff", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html", [
-      [ "Requirements", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md312", null ],
-      [ "Handoff sequence", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md313", null ],
-      [ "systemd integration", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md314", null ],
-      [ "UDP and HTTP/3", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md315", null ],
-      [ "Verifying a deploy", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md316", null ]
+      [ "Requirements", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md317", null ],
+      [ "Handoff sequence", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md318", null ],
+      [ "systemd integration", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md319", null ],
+      [ "UDP and HTTP/3", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md320", null ],
+      [ "Verifying a deploy", "d1/d54/md_docs_2deployment_2zero-downtime-restart.html#autotoc_md321", null ]
     ] ],
     [ "Durable queue required gate", "d3/dd5/md_docs_2durable-queue-gate.html", [
-      [ "Local runs", "d3/dd5/md_docs_2durable-queue-gate.html#autotoc_md318", null ],
-      [ "Isolated integration gate", "d3/dd5/md_docs_2durable-queue-gate.html#autotoc_md319", null ],
-      [ "CI", "d3/dd5/md_docs_2durable-queue-gate.html#autotoc_md320", null ]
+      [ "Local runs", "d3/dd5/md_docs_2durable-queue-gate.html#autotoc_md323", null ],
+      [ "Isolated integration gate", "d3/dd5/md_docs_2durable-queue-gate.html#autotoc_md324", null ],
+      [ "CI", "d3/dd5/md_docs_2durable-queue-gate.html#autotoc_md325", null ]
     ] ],
     [ "Bare-metal STM32 with CWIST", "de/d87/md_docs_2embedded_2stm32.html", [
-      [ "Supported targets and validation", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md322", null ],
-      [ "Build the firmware inputs", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md323", null ],
-      [ "Port hooks and runtime contract", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md324", null ],
-      [ "HTTP over raw lwIP", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md325", null ],
-      [ "Memory sizing", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md326", [
-        [ "Request arenas", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md327", null ],
-        [ "Connections and responses", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md328", null ],
-        [ "lwIP pools", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md329", null ]
+      [ "Supported targets and validation", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md327", null ],
+      [ "Build the firmware inputs", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md328", null ],
+      [ "Port hooks and runtime contract", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md329", null ],
+      [ "HTTP over raw lwIP", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md330", null ],
+      [ "Memory sizing", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md331", [
+        [ "Request arenas", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md332", null ],
+        [ "Connections and responses", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md333", null ],
+        [ "lwIP pools", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md334", null ]
       ] ],
-      [ "HTTPS", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md330", null ],
-      [ "Limitations", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md331", null ]
+      [ "HTTPS", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md335", null ],
+      [ "Limitations", "de/d87/md_docs_2embedded_2stm32.html#autotoc_md336", null ]
     ] ],
     [ "FIXED endpoint caching: current behavior", "d3/ddd/md_docs_2fixed-cache-status.html", [
-      [ "What the runtime actually does today", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md333", null ],
-      [ "Evidence", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md334", null ],
-      [ "Why the learning block is not simply moved", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md335", null ],
-      [ "Recommended handling", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md336", null ]
+      [ "What the runtime actually does today", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md338", null ],
+      [ "Evidence", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md339", null ],
+      [ "Why the learning block is not simply moved", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md340", null ],
+      [ "Recommended handling", "d3/ddd/md_docs_2fixed-cache-status.html#autotoc_md341", null ]
     ] ],
     [ "Full GC: Automatic Resource Reclamation in CWIST", "d9/dd1/md_docs_2GC.html", [
-      [ "Motivation", "d9/dd1/md_docs_2GC.html#autotoc_md338", null ],
-      [ "Design", "d9/dd1/md_docs_2GC.html#autotoc_md339", [
-        [ "1. cwist_full_gc(bool) — the global toggle", "d9/dd1/md_docs_2GC.html#autotoc_md340", null ],
-        [ "2. Reclamation engine: libttak epoch GC", "d9/dd1/md_docs_2GC.html#autotoc_md341", null ],
-        [ "3. Thread/process exit sweeps", "d9/dd1/md_docs_2GC.html#autotoc_md342", null ],
-        [ "4. Pseudo-RAII for handle-like locals", "d9/dd1/md_docs_2GC.html#autotoc_md343", null ],
-        [ "5. Transparent malloc interception", "d9/dd1/md_docs_2GC.html#autotoc_md344", null ],
-        [ "6. cwist_alloc internals", "d9/dd1/md_docs_2GC.html#autotoc_md345", null ],
-        [ "7. Explicit flushes and reclamation", "d9/dd1/md_docs_2GC.html#autotoc_md346", null ]
+      [ "Motivation", "d9/dd1/md_docs_2GC.html#autotoc_md343", null ],
+      [ "Design", "d9/dd1/md_docs_2GC.html#autotoc_md344", [
+        [ "1. cwist_full_gc(bool) — the global toggle", "d9/dd1/md_docs_2GC.html#autotoc_md345", null ],
+        [ "2. Reclamation engine: libttak epoch GC", "d9/dd1/md_docs_2GC.html#autotoc_md346", null ],
+        [ "3. Thread/process exit sweeps", "d9/dd1/md_docs_2GC.html#autotoc_md347", null ],
+        [ "4. Pseudo-RAII for handle-like locals", "d9/dd1/md_docs_2GC.html#autotoc_md348", null ],
+        [ "5. Transparent malloc interception", "d9/dd1/md_docs_2GC.html#autotoc_md349", null ],
+        [ "6. cwist_alloc internals", "d9/dd1/md_docs_2GC.html#autotoc_md350", null ],
+        [ "7. Explicit flushes and reclamation", "d9/dd1/md_docs_2GC.html#autotoc_md351", null ]
       ] ],
-      [ "Semantics summary", "d9/dd1/md_docs_2GC.html#autotoc_md347", null ],
-      [ "Non-goals and notes", "d9/dd1/md_docs_2GC.html#autotoc_md348", null ],
-      [ "Known performance caveat", "d9/dd1/md_docs_2GC.html#autotoc_md349", null ]
+      [ "Semantics summary", "d9/dd1/md_docs_2GC.html#autotoc_md352", null ],
+      [ "Non-goals and notes", "d9/dd1/md_docs_2GC.html#autotoc_md353", null ],
+      [ "Known performance caveat", "d9/dd1/md_docs_2GC.html#autotoc_md354", null ]
     ] ],
     [ "HTTP/1.1 pipeline fairness and framing", "d2/dc2/md_docs_2http-reactor-fairness.html", [
-      [ "Scope", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md351", null ],
-      [ "Behavioral regression tests", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md352", null ],
-      [ "Performance claim boundary", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md353", null ],
-      [ "Internal API compatibility", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md354", null ]
+      [ "Scope", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md356", null ],
+      [ "Behavioral regression tests", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md357", null ],
+      [ "Performance claim boundary", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md358", null ],
+      [ "Internal API compatibility", "d2/dc2/md_docs_2http-reactor-fairness.html#autotoc_md359", null ]
     ] ],
     [ "HTTP/3 connection migration", "d8/d64/md_docs_2http3-migration.html", [
-      [ "Result for issue #407", "d8/d64/md_docs_2http3-migration.html#autotoc_md356", null ],
-      [ "Run the test", "d8/d64/md_docs_2http3-migration.html#autotoc_md357", null ],
-      [ "Test coverage", "d8/d64/md_docs_2http3-migration.html#autotoc_md358", null ],
-      [ "Limits", "d8/d64/md_docs_2http3-migration.html#autotoc_md359", null ]
+      [ "Result for issue #407", "d8/d64/md_docs_2http3-migration.html#autotoc_md361", null ],
+      [ "Run the test", "d8/d64/md_docs_2http3-migration.html#autotoc_md362", null ],
+      [ "Test coverage", "d8/d64/md_docs_2http3-migration.html#autotoc_md363", null ],
+      [ "Limits", "d8/d64/md_docs_2http3-migration.html#autotoc_md364", null ]
     ] ],
     [ "CWIST API 레퍼런스", "d3/d38/md_docs_2ko_2api-quickref.html", [
-      [ "에러 처리", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md361", [
-        [ "make_error", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md362", null ],
-        [ "cwist_error_is_ok / cwist_error_is_ok_extern", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md363", null ],
-        [ "그 밖에 내보낸 inline 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md364", null ]
+      [ "에러 처리", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md366", [
+        [ "make_error", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md367", null ],
+        [ "cwist_error_is_ok / cwist_error_is_ok_extern", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md368", null ],
+        [ "그 밖에 내보낸 inline 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md369", null ]
       ] ],
-      [ "SString (cwist_sstring)", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md365", [
-        [ "수명 주기", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md366", null ],
-        [ "핵심 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md367", null ],
-        [ "공백 제거", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md368", null ],
-        [ "덧붙이기 / 복사", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md369", null ],
-        [ "비교 / 조회", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md370", null ]
+      [ "SString (cwist_sstring)", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md370", [
+        [ "수명 주기", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md371", null ],
+        [ "핵심 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md372", null ],
+        [ "공백 제거", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md373", null ],
+        [ "덧붙이기 / 복사", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md374", null ],
+        [ "비교 / 조회", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md375", null ]
       ] ],
-      [ "HTTP", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md371", [
-        [ "요청 수명 주기", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md372", null ],
-        [ "응답 수명 주기", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md373", null ],
-        [ "헤더 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md374", null ],
-        [ "메서드 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md375", null ],
-        [ "소켓 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md376", null ]
+      [ "HTTP", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md376", [
+        [ "요청 수명 주기", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md377", null ],
+        [ "응답 수명 주기", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md378", null ],
+        [ "헤더 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md379", null ],
+        [ "메서드 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md380", null ],
+        [ "소켓 도우미", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md381", null ]
       ] ],
-      [ "세션 매니저", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md377", [
-        [ "아레나", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md378", null ],
-        [ "공유 세션 (침습적 참조 카운트)", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md379", null ],
-        [ "매니저", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md380", null ]
+      [ "세션 매니저", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md382", [
+        [ "아레나", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md383", null ],
+        [ "공유 세션 (침습적 참조 카운트)", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md384", null ],
+        [ "매니저", "d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md385", null ]
       ] ]
     ] ],
     [ "쿠키 API", "db/d04/md_docs_2ko_2api_2cookie.html", [
-      [ "쿠키 읽기", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md382", [
-        [ "cwist_cookie_parse", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md383", null ],
-        [ "cwist_cookie_get", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md384", null ]
+      [ "쿠키 읽기", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md387", [
+        [ "cwist_cookie_parse", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md388", null ],
+        [ "cwist_cookie_get", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md389", null ]
       ] ],
-      [ "쿠키 쓰기", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md385", [
-        [ "cwist_cookie_options", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md386", null ],
-        [ "cwist_cookie_set", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md387", null ],
-        [ "cwist_cookie_delete", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md388", null ],
-        [ "cwist_cookie_delete_ex", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md389", null ]
+      [ "쿠키 쓰기", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md390", [
+        [ "cwist_cookie_options", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md391", null ],
+        [ "cwist_cookie_set", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md392", null ],
+        [ "cwist_cookie_delete", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md393", null ],
+        [ "cwist_cookie_delete_ex", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md394", null ]
       ] ],
-      [ "인코딩", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md390", [
-        [ "cwist_cookie_encode", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md391", null ],
-        [ "cwist_cookie_decode", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md392", null ]
+      [ "인코딩", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md395", [
+        [ "cwist_cookie_encode", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md396", null ],
+        [ "cwist_cookie_decode", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md397", null ]
       ] ],
-      [ "예제", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md393", null ]
+      [ "예제", "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md398", null ]
     ] ],
     [ "라이브 메시지 런타임(실험적)", "d2/daa/md_docs_2ko_2api_2livemsg.html", [
-      [ "최소 서버", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md395", null ],
-      [ "설정", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md396", null ],
-      [ "메시지와 결과 소유권", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md397", null ],
-      [ "응답, 푸시, 백프레셔", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md398", null ],
-      [ "외부 시그널링과 임베딩", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md399", null ],
-      [ "검증", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md400", null ]
+      [ "최소 서버", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md400", null ],
+      [ "설정", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md401", null ],
+      [ "메시지와 결과 소유권", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md402", null ],
+      [ "응답, 푸시, 백프레셔", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md403", null ],
+      [ "외부 시그널링과 임베딩", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md404", null ],
+      [ "검증", "d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md405", null ]
     ] ],
     [ "WebSocket API", "d7/dec/md_docs_2ko_2api_2websocket.html", [
-      [ "함수", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md402", [
-        [ "cwist_websocket_upgrade", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md403", null ],
-        [ "cwist_websocket_upgrade_ex", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md404", null ],
-        [ "cwist_websocket_receive", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md405", null ],
-        [ "cwist_websocket_send", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md406", null ]
+      [ "함수", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md407", [
+        [ "cwist_websocket_upgrade", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md408", null ],
+        [ "cwist_websocket_upgrade_ex", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md409", null ],
+        [ "cwist_websocket_receive", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md410", null ],
+        [ "cwist_websocket_send", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md411", null ]
       ] ],
-      [ "Opcode 종류", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md407", null ],
-      [ "cwist_app과의 연동", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md408", null ],
-      [ "비동기 (C1M) WebSocket API", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md409", [
-        [ "cwist_app_ws_async", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md410", null ],
-        [ "cwist_ws_on_message_t", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md411", null ],
-        [ "cwist_websocket_async_send", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md412", null ],
-        [ "cwist_websocket_async_close", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md413", null ]
+      [ "Opcode 종류", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md412", null ],
+      [ "cwist_app과의 연동", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md413", null ],
+      [ "비동기 (C1M) WebSocket API", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md414", [
+        [ "cwist_app_ws_async", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md415", null ],
+        [ "cwist_ws_on_message_t", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md416", null ],
+        [ "cwist_websocket_async_send", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md417", null ],
+        [ "cwist_websocket_async_close", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md418", null ]
       ] ],
-      [ "GraphQL 구독 (graphql-ws)", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md414", null ]
+      [ "GraphQL 구독 (graphql-ws)", "d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md419", null ]
     ] ],
     [ "CWIST bare-metal STM32", "d4/dc9/md_docs_2ko_2embedded_2stm32.html", [
-      [ "지원 대상과 검증 범위", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md416", null ],
-      [ "펌웨어 입력 빌드", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md417", null ],
-      [ "포트 훅과 런타임 계약", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md418", null ],
-      [ "raw lwIP HTTP", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md419", null ],
-      [ "메모리 크기", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md420", [
-        [ "요청 arena", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md421", null ],
-        [ "연결과 응답", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md422", null ],
-        [ "lwIP pool", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md423", null ]
+      [ "지원 대상과 검증 범위", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md421", null ],
+      [ "펌웨어 입력 빌드", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md422", null ],
+      [ "포트 훅과 런타임 계약", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md423", null ],
+      [ "raw lwIP HTTP", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md424", null ],
+      [ "메모리 크기", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md425", [
+        [ "요청 arena", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md426", null ],
+        [ "연결과 응답", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md427", null ],
+        [ "lwIP pool", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md428", null ]
       ] ],
-      [ "HTTPS", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md424", null ],
-      [ "제한사항", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md425", null ]
+      [ "HTTPS", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md429", null ],
+      [ "제한사항", "d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md430", null ]
     ] ],
     [ "CWIST 라이브러리 레퍼런스", "d3/d19/md_docs_2ko_2REFERENCE.html", [
-      [ "모듈", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md427", [
-        [ "1. SString (스마트 문자열)", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md428", null ],
-        [ "2. HTTP 서버", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md429", null ],
-        [ "3. HTTPS 지원", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md430", null ],
-        [ "4. 쿼리 파싱", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md431", null ],
-        [ "5. 데이터베이스 (SQL)", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md432", null ],
-        [ "6. SipHash", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md433", null ],
-        [ "7. 에러 처리", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md434", null ],
-        [ "8. Big Dumb Reply (BDR)", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md435", null ]
+      [ "모듈", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md432", [
+        [ "1. SString (스마트 문자열)", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md433", null ],
+        [ "2. HTTP 서버", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md434", null ],
+        [ "3. HTTPS 지원", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md435", null ],
+        [ "4. 쿼리 파싱", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md436", null ],
+        [ "5. 데이터베이스 (SQL)", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md437", null ],
+        [ "6. SipHash", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md438", null ],
+        [ "7. 에러 처리", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md439", null ],
+        [ "8. Big Dumb Reply (BDR)", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md440", null ]
       ] ],
-      [ "LibTTAK 메모리 기능", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md436", null ],
-      [ "예제: Othello Web", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md437", null ],
-      [ "의존성", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md438", null ],
-      [ "빌드", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md439", null ]
+      [ "LibTTAK 메모리 기능", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md441", null ],
+      [ "예제: Othello Web", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md442", null ],
+      [ "의존성", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md443", null ],
+      [ "빌드", "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md444", null ]
     ] ],
     [ "라틴방진 참고 문헌", "da/d05/md_docs_2ko_2references_2latin__square__references.html", [
-      [ "1. 정의", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md441", null ],
-      [ "2. 코드에 쓰인 구성법", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md442", [
-        [ "2.1 유한체 (소수 거듭제곱)", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md443", null ],
-        [ "2.2 홀수 소수 거듭제곱 p^e, e >= 2", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md444", null ],
-        [ "2.3 합성수 차수: MacNeish 곱", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md445", null ],
-        [ "2.4 코드가 만들지 않는 것", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md446", null ]
+      [ "1. 정의", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md446", null ],
+      [ "2. 코드에 쓰인 구성법", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md447", [
+        [ "2.1 유한체 (소수 거듭제곱)", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md448", null ],
+        [ "2.2 홀수 소수 거듭제곱 p^e, e >= 2", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md449", null ],
+        [ "2.3 합성수 차수: MacNeish 곱", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md450", null ],
+        [ "2.4 코드가 만들지 않는 것", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md451", null ]
       ] ],
-      [ "3. 역사적 표: Gusuryak 9차 쌍", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md447", null ],
-      [ "4. CWIST에서의 사용: 테스트에서 런타임 knob 쌍 덮기", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md448", null ]
+      [ "3. 역사적 표: Gusuryak 9차 쌍", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md452", null ],
+      [ "4. CWIST에서의 사용: 테스트에서 런타임 knob 쌍 덮기", "da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md453", null ]
     ] ],
     [ "런타임 설정", "d5/d08/md_docs_2ko_2runtime-config.html", [
-      [ "상태", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md450", null ],
-      [ "프로세스와 서버 모드", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md451", null ],
-      [ "Classic 스레드 풀", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md452", null ],
-      [ "HTTP/1.1", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md453", null ],
-      [ "HTTPS", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md454", null ],
-      [ "HTTP/2", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md455", null ],
-      [ "HTTP/3", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md456", null ],
-      [ "WebSocket", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md457", null ],
-      [ "Reactor", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md458", null ],
-      [ "Redis", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md459", null ],
-      [ "진단", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md460", null ]
+      [ "상태", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md455", null ],
+      [ "프로세스와 서버 모드", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md456", null ],
+      [ "Classic 스레드 풀", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md457", null ],
+      [ "HTTP/1.1", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md458", null ],
+      [ "HTTPS", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md459", null ],
+      [ "HTTP/2", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md460", null ],
+      [ "HTTP/3", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md461", null ],
+      [ "WebSocket", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md462", null ],
+      [ "Reactor", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md463", null ],
+      [ "Redis", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md464", null ],
+      [ "진단", "d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md465", null ]
     ] ],
     [ "CWIST로 WebTransport 서버 만들기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html", [
-      [ "빌드", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md462", null ],
-      [ "1. HTTP/3과 세션 핸들러 설정하기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md463", null ],
-      [ "2. 세션 프로토콜 설계하기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md464", [
-        [ "WebTransport와 raw 데이터그램 함께 쓰기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md465", null ]
+      [ "빌드", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md467", null ],
+      [ "1. HTTP/3과 세션 핸들러 설정하기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md468", null ],
+      [ "2. 세션 프로토콜 설계하기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md469", [
+        [ "WebTransport와 raw 데이터그램 함께 쓰기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md470", null ]
       ] ],
-      [ "3. 안전하게 운영하기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md466", null ]
+      [ "3. 안전하게 운영하기", "df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md471", null ]
     ] ],
     [ "Release Codename Sequencing Specification", "d6/de8/md_docs_2ko_2versioning.html", [
-      [ "1. 기본 원칙", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md468", null ],
-      [ "2. 2자리 시퀀스 (기본)", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md469", null ],
-      [ "3. 3자리 확장 시퀀스", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md470", null ],
-      [ "4. 표기", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md471", null ],
-      [ "5. API 안정성 게이트 (v4 LTS부터)", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md472", null ],
-      [ "6. 메이저 버전의 첫 상승", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md473", null ]
+      [ "1. 기본 원칙", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md473", null ],
+      [ "2. 2자리 시퀀스 (기본)", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md474", null ],
+      [ "3. 3자리 확장 시퀀스", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md475", null ],
+      [ "4. 표기", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md476", null ],
+      [ "5. API 안정성 게이트 (v4 LTS부터)", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md477", null ],
+      [ "6. 메이저 버전의 첫 상승", "d6/de8/md_docs_2ko_2versioning.html#autotoc_md478", null ]
     ] ],
     [ "HTTPS C100k gate", "d0/d49/md_docs_2performance_2https-c100k.html", [
-      [ "What runs", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md475", null ],
-      [ "Loopback port space", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md476", null ],
-      [ "Results (2026-10-17, dev)", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md477", null ],
-      [ "Results (2026-10-18, dev): C1M over TLS", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md478", null ],
-      [ "Results (2026-10-11, dev)", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md479", [
-        [ "Where the memory goes", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md480", null ]
+      [ "What runs", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md480", null ],
+      [ "Loopback port space", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md481", null ],
+      [ "Results (2026-10-17, dev)", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md482", null ],
+      [ "Results (2026-10-18, dev): C1M over TLS", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md483", null ],
+      [ "Results (2026-10-11, dev)", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md484", [
+        [ "Where the memory goes", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md485", null ]
       ] ],
-      [ "Scaling past the gate on a single host", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md481", null ],
-      [ "Running it", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md482", null ]
+      [ "Scaling past the gate on a single host", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md486", null ],
+      [ "Running it", "d0/d49/md_docs_2performance_2https-c100k.html#autotoc_md487", null ]
     ] ],
     [ "HTTPS pool task queue: static ring vs growable ring", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html", [
-      [ "What changed", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md484", null ],
-      [ "Setup", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md485", null ],
-      [ "1. RSS of https_pool_init() alone", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md486", null ],
-      [ "2. 4 workers, steady and churn load (3 alternating rounds)", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md487", null ],
-      [ "3. Forcing the ring to grow: 1 worker, 2 pool threads, 6000 simultaneous connections", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md488", null ],
-      [ "4. Order and loss under growth: tests/test_https_pool_queue.c", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md489", null ],
-      [ "Not done / open", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md490", null ]
+      [ "What changed", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md489", null ],
+      [ "Setup", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md490", null ],
+      [ "1. RSS of https_pool_init() alone", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md491", null ],
+      [ "2. 4 workers, steady and churn load (3 alternating rounds)", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md492", null ],
+      [ "3. Forcing the ring to grow: 1 worker, 2 pool threads, 6000 simultaneous connections", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md493", null ],
+      [ "4. Order and loss under growth: tests/test_https_pool_queue.c", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md494", null ],
+      [ "Not done / open", "df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md495", null ]
     ] ],
     [ "Issue #297 syscall-reduction audit (local, 12-core Ryzen 5600X)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html", [
-      [ "Baseline syscall profile", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md492", null ],
-      [ "Item results", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md493", [
-        [ "1.1 io_uring multishot accept — NEGATIVE (reverted)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md494", null ],
-        [ "1.2 Larger SQE batches / fewer io_uring_enter — ALREADY IMPLEMENTED / BLOCKED", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md495", null ],
-        [ "1.3 Per-accept setsockopt removal — NEGATIVE (reverted)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md496", null ],
-        [ "1.4 Time caching — ALREADY IMPLEMENTED", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md497", null ]
+      [ "Baseline syscall profile", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md497", null ],
+      [ "Item results", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md498", [
+        [ "1.1 io_uring multishot accept — NEGATIVE (reverted)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md499", null ],
+        [ "1.2 Larger SQE batches / fewer io_uring_enter — ALREADY IMPLEMENTED / BLOCKED", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md500", null ],
+        [ "1.3 Per-accept setsockopt removal — NEGATIVE (reverted)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md501", null ],
+        [ "1.4 Time caching — ALREADY IMPLEMENTED", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md502", null ]
       ] ],
-      [ "What the profile says to do instead (ranked)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md498", null ],
-      [ "Method notes", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md499", null ]
+      [ "What the profile says to do instead (ranked)", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md503", null ],
+      [ "Method notes", "d0/d34/md_docs_2performance_2issue-297-syscall-audit.html#autotoc_md504", null ]
     ] ],
     [ "Pluggable TLS backend (CWIST_TLS)", "d9/dda/md_docs_2performance_2tls-backends.html", [
-      [ "The seam", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md501", null ],
-      [ "Forced-off features under CWIST_TLS=mbedtls", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md502", null ],
-      [ "Degraded features under CWIST_TLS=mbedtls", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md503", null ],
-      [ "Embedded bundle", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md504", null ]
+      [ "The seam", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md506", null ],
+      [ "Forced-off features under CWIST_TLS=mbedtls", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md507", null ],
+      [ "Degraded features under CWIST_TLS=mbedtls", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md508", null ],
+      [ "Embedded bundle", "d9/dda/md_docs_2performance_2tls-backends.html#autotoc_md509", null ]
     ] ],
     [ "Opt-in wrk raw/corrected latency histograms", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html", [
-      [ "Build in a disposable wrk checkout", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md506", null ],
-      [ "Output and interpretation", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md507", null ],
-      [ "Verification", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md508", null ]
+      [ "Build in a disposable wrk checkout", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md511", null ],
+      [ "Output and interpretation", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md512", null ],
+      [ "Verification", "d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md513", null ]
     ] ],
     [ "io_uring posted-work wake-up regression (#25)", "dd/d56/md_docs_2reactor-wakeup-regression.html", [
-      [ "Scope and cause", "dd/d56/md_docs_2reactor-wakeup-regression.html#autotoc_md510", null ],
-      [ "Regression test", "dd/d56/md_docs_2reactor-wakeup-regression.html#autotoc_md511", null ],
-      [ "Component measurement (2026-09-12)", "dd/d56/md_docs_2reactor-wakeup-regression.html#autotoc_md512", null ]
+      [ "Scope and cause", "dd/d56/md_docs_2reactor-wakeup-regression.html#autotoc_md515", null ],
+      [ "Regression test", "dd/d56/md_docs_2reactor-wakeup-regression.html#autotoc_md516", null ],
+      [ "Component measurement (2026-09-12)", "dd/d56/md_docs_2reactor-wakeup-regression.html#autotoc_md517", null ]
     ] ],
     [ "CWIST Library Reference", "da/dca/md_docs_2REFERENCE.html", [
-      [ "Modules", "da/dca/md_docs_2REFERENCE.html#autotoc_md521", [
-        [ "1. SString (Smart String)", "da/dca/md_docs_2REFERENCE.html#autotoc_md522", null ],
-        [ "2. HTTP Server", "da/dca/md_docs_2REFERENCE.html#autotoc_md523", null ],
-        [ "3. HTTPS Support", "da/dca/md_docs_2REFERENCE.html#autotoc_md524", null ],
-        [ "4. Query Parsing", "da/dca/md_docs_2REFERENCE.html#autotoc_md525", null ],
-        [ "5. Database (SQL)", "da/dca/md_docs_2REFERENCE.html#autotoc_md526", null ],
-        [ "6. SipHash", "da/dca/md_docs_2REFERENCE.html#autotoc_md527", null ],
-        [ "7. Error Handling", "da/dca/md_docs_2REFERENCE.html#autotoc_md528", null ],
-        [ "8. Big Dumb Reply (BDR)", "da/dca/md_docs_2REFERENCE.html#autotoc_md529", null ]
+      [ "Modules", "da/dca/md_docs_2REFERENCE.html#autotoc_md526", [
+        [ "1. SString (Smart String)", "da/dca/md_docs_2REFERENCE.html#autotoc_md527", null ],
+        [ "2. HTTP Server", "da/dca/md_docs_2REFERENCE.html#autotoc_md528", null ],
+        [ "3. HTTPS Support", "da/dca/md_docs_2REFERENCE.html#autotoc_md529", null ],
+        [ "4. Query Parsing", "da/dca/md_docs_2REFERENCE.html#autotoc_md530", null ],
+        [ "5. Database (SQL)", "da/dca/md_docs_2REFERENCE.html#autotoc_md531", null ],
+        [ "6. SipHash", "da/dca/md_docs_2REFERENCE.html#autotoc_md532", null ],
+        [ "7. Error Handling", "da/dca/md_docs_2REFERENCE.html#autotoc_md533", null ],
+        [ "8. Big Dumb Reply (BDR)", "da/dca/md_docs_2REFERENCE.html#autotoc_md534", null ]
       ] ],
-      [ "LibTTAK Memory Features", "da/dca/md_docs_2REFERENCE.html#autotoc_md530", null ],
-      [ "Example: Othello Web", "da/dca/md_docs_2REFERENCE.html#autotoc_md531", null ],
-      [ "Dependencies", "da/dca/md_docs_2REFERENCE.html#autotoc_md532", null ],
-      [ "Build", "da/dca/md_docs_2REFERENCE.html#autotoc_md533", null ]
+      [ "LibTTAK Memory Features", "da/dca/md_docs_2REFERENCE.html#autotoc_md535", null ],
+      [ "Example: Othello Web", "da/dca/md_docs_2REFERENCE.html#autotoc_md536", null ],
+      [ "Dependencies", "da/dca/md_docs_2REFERENCE.html#autotoc_md537", null ],
+      [ "Build", "da/dca/md_docs_2REFERENCE.html#autotoc_md538", null ]
     ] ],
     [ "Latin Square References", "df/d22/md_docs_2references_2latin__square__references.html", [
-      [ "1. Definitions", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md535", null ],
-      [ "2. Constructions used in the code", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md536", [
-        [ "2.1 Finite fields (prime powers)", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md537", null ],
-        [ "2.2 Odd prime powers p^e, e >= 2", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md538", null ],
-        [ "2.3 Composite orders: MacNeish's product", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md539", null ],
-        [ "2.4 What the code does not construct", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md540", null ]
+      [ "1. Definitions", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md540", null ],
+      [ "2. Constructions used in the code", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md541", [
+        [ "2.1 Finite fields (prime powers)", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md542", null ],
+        [ "2.2 Odd prime powers p^e, e >= 2", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md543", null ],
+        [ "2.3 Composite orders: MacNeish's product", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md544", null ],
+        [ "2.4 What the code does not construct", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md545", null ]
       ] ],
-      [ "3. Historical table: the Gusuryak order-9 pair", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md541", null ],
-      [ "4. Use in CWIST: covering runtime knob pairs in tests", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md542", null ]
+      [ "3. Historical table: the Gusuryak order-9 pair", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md546", null ],
+      [ "4. Use in CWIST: covering runtime knob pairs in tests", "df/d22/md_docs_2references_2latin__square__references.html#autotoc_md547", null ]
     ] ],
     [ "Mux Algorithm References", "d6/d9f/md_docs_2references_2mux__algorithm__references.html", [
-      [ "1. Lo Shu Magic Square (Naak-seo / 洛書)", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md544", null ],
-      [ "2. Orthogonal Latin-Square Permutation", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md545", null ],
-      [ "3. Coefficient Matrix & Linear System Solver", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md546", null ],
-      [ "4. Iterative Magnitude Refinement", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md547", null ],
-      [ "5. Single-Step Linear Extrapolation", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md548", null ],
-      [ "Naming Rationale", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md549", null ]
+      [ "1. Lo Shu Magic Square (Naak-seo / 洛書)", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md549", null ],
+      [ "2. Orthogonal Latin-Square Permutation", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md550", null ],
+      [ "3. Coefficient Matrix & Linear System Solver", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md551", null ],
+      [ "4. Iterative Magnitude Refinement", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md552", null ],
+      [ "5. Single-Step Linear Extrapolation", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md553", null ],
+      [ "Naming Rationale", "d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md554", null ]
     ] ],
     [ "v3.5.0 release roadmap", "d7/df9/md_docs_2roadmap-v3_85.html", [
-      [ "Scope", "d7/df9/md_docs_2roadmap-v3_85.html#autotoc_md551", null ],
-      [ "Release gates", "d7/df9/md_docs_2roadmap-v3_85.html#autotoc_md552", null ],
-      [ "Evidence and limits", "d7/df9/md_docs_2roadmap-v3_85.html#autotoc_md553", null ]
+      [ "Scope", "d7/df9/md_docs_2roadmap-v3_85.html#autotoc_md556", null ],
+      [ "Release gates", "d7/df9/md_docs_2roadmap-v3_85.html#autotoc_md557", null ],
+      [ "Evidence and limits", "d7/df9/md_docs_2roadmap-v3_85.html#autotoc_md558", null ]
     ] ],
     [ "Runtime configuration", "d9/dfa/md_docs_2runtime-config.html", [
-      [ "Status", "d9/dfa/md_docs_2runtime-config.html#autotoc_md555", null ],
-      [ "Processes and server mode", "d9/dfa/md_docs_2runtime-config.html#autotoc_md556", null ],
-      [ "Classic thread pool", "d9/dfa/md_docs_2runtime-config.html#autotoc_md557", null ],
-      [ "HTTP/1.1", "d9/dfa/md_docs_2runtime-config.html#autotoc_md558", null ],
-      [ "HTTPS", "d9/dfa/md_docs_2runtime-config.html#autotoc_md559", null ],
-      [ "HTTP/2", "d9/dfa/md_docs_2runtime-config.html#autotoc_md560", null ],
-      [ "HTTP/3", "d9/dfa/md_docs_2runtime-config.html#autotoc_md561", null ],
-      [ "WebSocket", "d9/dfa/md_docs_2runtime-config.html#autotoc_md562", null ],
-      [ "Reactor", "d9/dfa/md_docs_2runtime-config.html#autotoc_md563", null ],
-      [ "Redis", "d9/dfa/md_docs_2runtime-config.html#autotoc_md564", null ],
-      [ "Diagnostics", "d9/dfa/md_docs_2runtime-config.html#autotoc_md565", null ]
+      [ "Status", "d9/dfa/md_docs_2runtime-config.html#autotoc_md560", null ],
+      [ "Processes and server mode", "d9/dfa/md_docs_2runtime-config.html#autotoc_md561", null ],
+      [ "Classic thread pool", "d9/dfa/md_docs_2runtime-config.html#autotoc_md562", null ],
+      [ "HTTP/1.1", "d9/dfa/md_docs_2runtime-config.html#autotoc_md563", null ],
+      [ "HTTPS", "d9/dfa/md_docs_2runtime-config.html#autotoc_md564", null ],
+      [ "HTTP/2", "d9/dfa/md_docs_2runtime-config.html#autotoc_md565", null ],
+      [ "HTTP/3", "d9/dfa/md_docs_2runtime-config.html#autotoc_md566", null ],
+      [ "WebSocket", "d9/dfa/md_docs_2runtime-config.html#autotoc_md567", null ],
+      [ "Reactor", "d9/dfa/md_docs_2runtime-config.html#autotoc_md568", null ],
+      [ "Redis", "d9/dfa/md_docs_2runtime-config.html#autotoc_md569", null ],
+      [ "Diagnostics", "d9/dfa/md_docs_2runtime-config.html#autotoc_md570", null ]
     ] ],
     [ "Soak testing", "db/d05/md_docs_2soak-testing.html", [
-      [ "Environment", "db/d05/md_docs_2soak-testing.html#autotoc_md567", null ],
-      [ "Bench server and workload mix", "db/d05/md_docs_2soak-testing.html#autotoc_md568", null ],
-      [ "Measurement points", "db/d05/md_docs_2soak-testing.html#autotoc_md569", null ],
-      [ "PASS/FAIL criteria", "db/d05/md_docs_2soak-testing.html#autotoc_md570", null ],
-      [ "Interpreting a failure", "db/d05/md_docs_2soak-testing.html#autotoc_md571", null ]
+      [ "Environment", "db/d05/md_docs_2soak-testing.html#autotoc_md572", null ],
+      [ "Bench server and workload mix", "db/d05/md_docs_2soak-testing.html#autotoc_md573", null ],
+      [ "Measurement points", "db/d05/md_docs_2soak-testing.html#autotoc_md574", null ],
+      [ "PASS/FAIL criteria", "db/d05/md_docs_2soak-testing.html#autotoc_md575", null ],
+      [ "Interpreting a failure", "db/d05/md_docs_2soak-testing.html#autotoc_md576", null ]
     ] ],
     [ "CWIST Web Development Tutorial (A to Z)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html", [
-      [ "Table of Contents", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md573", null ],
-      [ "1. Hello World: Starting Your First Server", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md574", null ],
-      [ "2. Routing and Handlers (Mux Router)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md575", null ],
-      [ "3. JSON Parsing and Zod Schema Validation", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md576", null ],
-      [ "4. Middleware (CORS, Logging)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md577", null ],
-      [ "5. Databases and Migrations (SQLite)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md578", null ],
-      [ "6. Authentication (JWT and DB Encryption)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md579", null ],
-      [ "7. PQC TLS (Post-Quantum Hybrid Key Exchange)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md580", [
-        [ "Security Policy Summary", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md581", null ]
+      [ "Table of Contents", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md578", null ],
+      [ "1. Hello World: Starting Your First Server", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md579", null ],
+      [ "2. Routing and Handlers (Mux Router)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md580", null ],
+      [ "3. JSON Parsing and Zod Schema Validation", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md581", null ],
+      [ "4. Middleware (CORS, Logging)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md582", null ],
+      [ "5. Databases and Migrations (SQLite)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md583", null ],
+      [ "6. Authentication (JWT and DB Encryption)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md584", null ],
+      [ "7. PQC TLS (Post-Quantum Hybrid Key Exchange)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md585", [
+        [ "Security Policy Summary", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md586", null ]
       ] ],
-      [ "8. WebSocket Integration (Real-Time Bidirectional Communication)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md582", null ],
-      [ "9. Template Engine and Static File Serving", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md583", null ],
-      [ "10. Dynamic CSS Composer (WASM and SSR)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md584", [
-        [ "Approach A: 100% Server-Side Rendering (SSR)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md585", null ],
-        [ "Approach B: Client-Side Composition with React + WebAssembly (WASM)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md586", null ],
-        [ "Wrapping Up", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md587", null ]
+      [ "8. WebSocket Integration (Real-Time Bidirectional Communication)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md587", null ],
+      [ "9. Template Engine and Static File Serving", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md588", null ],
+      [ "10. Dynamic CSS Composer (WASM and SSR)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md589", [
+        [ "Approach A: 100% Server-Side Rendering (SSR)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md590", null ],
+        [ "Approach B: Client-Side Composition with React + WebAssembly (WASM)", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md591", null ],
+        [ "Wrapping Up", "dd/d4c/md_docs_2tutorial_2cwist__tutorial.html#autotoc_md592", null ]
       ] ]
     ] ],
     [ "CWIST 웹 개발 튜토리얼 (A to Z)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html", [
-      [ "목차", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md589", null ],
-      [ "1. Hello World: 첫 서버 띄우기", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md590", null ],
-      [ "2. 라우팅과 핸들러 (Mux Router)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md591", null ],
-      [ "3. JSON 파싱과 Zod 스키마 검증", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md592", null ],
-      [ "4. 미들웨어 (CORS, Logging)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md593", null ],
-      [ "5. 데이터베이스와 마이그레이션 (SQLite)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md594", null ],
-      [ "6. 인증 (JWT 및 DB 암호화)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md595", null ],
-      [ "7. PQC TLS (양자내성 하이브리드 키 교환)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md596", [
-        [ "보안 정책 요약", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md597", null ]
+      [ "목차", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md594", null ],
+      [ "1. Hello World: 첫 서버 띄우기", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md595", null ],
+      [ "2. 라우팅과 핸들러 (Mux Router)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md596", null ],
+      [ "3. JSON 파싱과 Zod 스키마 검증", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md597", null ],
+      [ "4. 미들웨어 (CORS, Logging)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md598", null ],
+      [ "5. 데이터베이스와 마이그레이션 (SQLite)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md599", null ],
+      [ "6. 인증 (JWT 및 DB 암호화)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md600", null ],
+      [ "7. PQC TLS (양자내성 하이브리드 키 교환)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md601", [
+        [ "보안 정책 요약", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md602", null ]
       ] ],
-      [ "8. 웹소켓 연동 (실시간 양방향 통신)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md598", null ],
-      [ "9. 템플릿 엔진과 정적 파일 제공", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md599", null ],
-      [ "10. 동적 CSS 합성기 (WASM 및 SSR)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md600", [
-        [ "방법 A: 100% Server-Side Rendering (SSR)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md601", null ],
-        [ "방법 B: React + WebAssembly (WASM) 클라이언트 사이드 합성", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md602", null ],
-        [ "마치며", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md603", null ]
+      [ "8. 웹소켓 연동 (실시간 양방향 통신)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md603", null ],
+      [ "9. 템플릿 엔진과 정적 파일 제공", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md604", null ],
+      [ "10. 동적 CSS 합성기 (WASM 및 SSR)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md605", [
+        [ "방법 A: 100% Server-Side Rendering (SSR)", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md606", null ],
+        [ "방법 B: React + WebAssembly (WASM) 클라이언트 사이드 합성", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md607", null ],
+        [ "마치며", "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md608", null ]
       ] ]
     ] ],
     [ "Build a CRUD blog with CWIST", "d4/db0/md_docs_2tutorials_2blog-crud.html", [
-      [ "1. Create the application", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md605", null ],
-      [ "2. Define the routes", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md606", null ],
-      [ "3. Validate JSON and return HTTP semantics", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md607", null ],
-      [ "4. Test the API", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md608", null ]
+      [ "1. Create the application", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md610", null ],
+      [ "2. Define the routes", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md611", null ],
+      [ "3. Validate JSON and return HTTP semantics", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md612", null ],
+      [ "4. Test the API", "d4/db0/md_docs_2tutorials_2blog-crud.html#autotoc_md613", null ]
     ] ],
     [ "Integrate NATS with CWIST", "da/d48/md_docs_2tutorials_2nats-integration.html", [
-      [ "1. Separate request and worker responsibilities", "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md610", null ],
-      [ "2. Publish from a route", "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md611", null ],
-      [ "3. Reliability checklist", "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md612", null ]
+      [ "1. Separate request and worker responsibilities", "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md615", null ],
+      [ "2. Publish from a route", "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md616", null ],
+      [ "3. Reliability checklist", "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md617", null ]
     ] ],
     [ "Document an API with OpenAPI and Swagger UI", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html", [
-      [ "1. Annotate the routes", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md614", [
-        [ "Annotation tags", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md615", null ]
+      [ "1. Annotate the routes", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md619", [
+        [ "Annotation tags", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md620", null ]
       ] ],
-      [ "2. Generate openapi.json", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md616", null ],
-      [ "3. Serve the UI", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md617", null ]
+      [ "2. Generate openapi.json", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md621", null ],
+      [ "3. Serve the UI", "d6/d8e/md_docs_2tutorials_2openapi-swagger.html#autotoc_md622", null ]
     ] ],
     [ "Build a WebTransport server with CWIST", "d2/dcb/md_docs_2tutorials_2webtransport-server.html", [
-      [ "Build", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md619", null ],
-      [ "1. Configure HTTP/3 and a session handler", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md620", null ],
-      [ "2. Design the session protocol", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md621", [
-        [ "Raw datagrams next to WebTransport", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md622", null ]
+      [ "Build", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md624", null ],
+      [ "1. Configure HTTP/3 and a session handler", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md625", null ],
+      [ "2. Design the session protocol", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md626", [
+        [ "Raw datagrams next to WebTransport", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md627", null ]
       ] ],
-      [ "3. Operate safely", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md623", null ]
+      [ "3. Operate safely", "d2/dcb/md_docs_2tutorials_2webtransport-server.html#autotoc_md628", null ]
     ] ],
     [ "Release Codename Sequencing Specification", "d0/db4/md_docs_2versioning.html", [
-      [ "1. Principles", "d0/db4/md_docs_2versioning.html#autotoc_md625", null ],
-      [ "2. Two-letter sequence (default)", "d0/db4/md_docs_2versioning.html#autotoc_md626", null ],
-      [ "3. Three-letter extension", "d0/db4/md_docs_2versioning.html#autotoc_md627", null ],
-      [ "4. Notation", "d0/db4/md_docs_2versioning.html#autotoc_md628", null ],
-      [ "5. API stability gate (from the v4 LTS)", "d0/db4/md_docs_2versioning.html#autotoc_md629", null ],
-      [ "6. First ascent of a major version", "d0/db4/md_docs_2versioning.html#autotoc_md630", null ]
+      [ "1. Principles", "d0/db4/md_docs_2versioning.html#autotoc_md630", null ],
+      [ "2. Two-letter sequence (default)", "d0/db4/md_docs_2versioning.html#autotoc_md631", null ],
+      [ "3. Three-letter extension", "d0/db4/md_docs_2versioning.html#autotoc_md632", null ],
+      [ "4. Notation", "d0/db4/md_docs_2versioning.html#autotoc_md633", null ],
+      [ "5. API stability gate (from the v4 LTS)", "d0/db4/md_docs_2versioning.html#autotoc_md634", null ],
+      [ "6. First ascent of a major version", "d0/db4/md_docs_2versioning.html#autotoc_md635", null ]
     ] ],
     [ "Web Server Benchmark Methodology", "d6/d42/md_docs_2webserver-benchmark.html", [
-      [ "Measurement contract v2", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md632", null ],
-      [ "Admission and latency semantics", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md633", null ],
-      [ "Resource measurements", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md634", [
-        [ "Interpreting the context-switch column", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md635", null ]
+      [ "Measurement contract v2", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md637", null ],
+      [ "Admission and latency semantics", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md638", null ],
+      [ "Resource measurements", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md639", [
+        [ "Interpreting the context-switch column", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md640", null ]
       ] ],
-      [ "Runtime configuration", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md636", null ],
-      [ "Provenance, presentation and legacy results", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md637", null ]
+      [ "Runtime configuration", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md641", null ],
+      [ "Provenance, presentation and legacy results", "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md642", null ]
     ] ],
     [ "Deprecated List", "da/d58/deprecated.html", null ],
     [ "Classes", "annotated.html", [
@@ -786,7 +792,7 @@ var NAVTREEINDEX =
 "annotated.html",
 "d0/d82/structcwist__test__client__cookie.html#acd0fa778aac9138cb4a17936a152bd37",
 "d1/d43/builder_8c_source.html",
-"d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md507",
+"d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md512",
 "d2/dc2/net_2graphql_2graphql_8h.html#a2ad7bf57076b9d6d435512dea37b8b6f",
 "d3/d73/err_2cwist__err_8h.html#a99f6aa22acd49df0a7f83a1fe8b86995",
 "d4/d54/grpc__client_8c.html#a0d97f8840021aac0328be920e4f1893e",
@@ -801,13 +807,13 @@ var NAVTREEINDEX =
 "da/dd4/mysql_8c.html#a1c706a352a505da83448e9fac934c44c",
 "db/d84/async_8c.html#a399c36abe1fca2dbdeb931c66fdcdabf",
 "dc/d80/md_docs_2api_2cookie.html#autotoc_md79",
-"dc/dfe/nuke__db_8h.html#a81bc1cdef22667aa031f8e070a8e013c",
-"dd/d56/http_8h.html#a108c55443dfb32b0de863b98c6c328a5",
-"dd/dff/http3_8h.html#a698c07295ab057e148fe6744f21c2adf",
-"de/daf/http3_8c.html#aac8d324c67e3535e01af26eebef182d7",
-"df/d6d/ssl_8h.html#a60daf0998230c6425dab97ad9fe9f95e",
-"df/dc5/md_docs_2async-gc-ownership.html#autotoc_md261",
-"globals_eval_g.html"
+"dc/dfe/nuke__db_8h.html",
+"dd/d55/structcwist__db.html",
+"dd/dff/http3_8h.html#a48b148a623a57a569bbf3b6601e4407a",
+"de/daf/http3_8c.html#a94cd8f1a05f5199c046203cb7ad17042",
+"df/d6d/ssl_8h.html#a50495e9e74cf895e9f82cd1df2c35100",
+"df/dc3/structcwist__sha256__ctx.html#a59f41b839d5f7a93e267db4ad153b4f3",
+"globals_defs_w.html"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronisation';

@@ -16,9 +16,10 @@ var searchData=
   ['response_20caching_20through_20an_20explicit_20public_20fixed_20contract_13',['ADR-0001: Restore HTTP response caching through an explicit public FIXED contract',['../de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
   ['restart_20via_20socket_20handoff_14',['Zero-downtime restart via socket handoff',['../d1/d54/md_docs_2deployment_2zero-downtime-restart.html',1,'']]],
   ['restore_20http_20response_20caching_20through_20an_20explicit_20public_20fixed_20contract_15',['ADR-0001: Restore HTTP response caching through an explicit public FIXED contract',['../de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
-  ['ring_20vs_20growable_20ring_16',['HTTPS pool task queue: static ring vs growable ring',['../df/d28/md_docs_2performance_2https-pool-dynamic-queue.html',1,'']]],
-  ['roadmap_17',['v3.5.0 release roadmap',['../d7/df9/md_docs_2roadmap-v3_85.html',1,'']]],
-  ['runtime_20configuration_18',['Runtime configuration',['../d9/dfa/md_docs_2runtime-config.html',1,'']]],
-  ['runtime_20experimental_19',['Live message runtime (experimental)',['../db/dbb/md_docs_2api_2livemsg.html',1,'']]],
-  ['ryzen_205600x_20',['Issue #297 syscall-reduction audit (local, 12-core Ryzen 5600X)',['../d0/d34/md_docs_2performance_2issue-297-syscall-audit.html',1,'']]]
+  ['rfc_20conformance_20audit_16',['RFC conformance audit',['../dc/dd8/md_docs_2conformance_2rfc-audit.html',1,'']]],
+  ['ring_20vs_20growable_20ring_17',['HTTPS pool task queue: static ring vs growable ring',['../df/d28/md_docs_2performance_2https-pool-dynamic-queue.html',1,'']]],
+  ['roadmap_18',['v3.5.0 release roadmap',['../d7/df9/md_docs_2roadmap-v3_85.html',1,'']]],
+  ['runtime_20configuration_19',['Runtime configuration',['../d9/dfa/md_docs_2runtime-config.html',1,'']]],
+  ['runtime_20experimental_20',['Live message runtime (experimental)',['../db/dbb/md_docs_2api_2livemsg.html',1,'']]],
+  ['ryzen_205600x_21',['Issue #297 syscall-reduction audit (local, 12-core Ryzen 5600X)',['../d0/d34/md_docs_2performance_2issue-297-syscall-audit.html',1,'']]]
 ];

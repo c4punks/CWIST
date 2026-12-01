@@ -201,13 +201,17 @@ This graph shows which files directly or indirectly include this file:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../db/dcf/http__header__internal_8h__dep__incl.png" border="0" usemap="#asrc_2net_2http_2http__header__internal_8hdep" alt=""/></div>
 <map name="asrc_2net_2http_2http__header__internal_8hdep" id="asrc_2net_2http_2http__header__internal_8hdep">
-<area shape="rect" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="145,5,323,45"/>
+<area shape="rect" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="319,5,498,45"/>
 <area shape="rect" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="5,93,143,119"/>
-<area shape="poly" title=" " alt="" coords="185,54,99,96,96,91,182,49"/>
-<area shape="rect" href="../../df/d7f/app_8c.html" title=" " alt="" coords="167,93,301,119"/>
-<area shape="poly" title=" " alt="" coords="237,59,237,93,231,93,231,59"/>
-<area shape="rect" href="../../d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="326,93,478,119"/>
-<area shape="poly" title=" " alt="" coords="287,49,378,91,376,96,285,53"/>
+<area shape="poly" title=" " alt="" coords="316,51,124,96,122,91,315,46"/>
+<area shape="rect" href="../../d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="167,93,312,119"/>
+<area shape="poly" title=" " alt="" coords="357,53,265,96,263,91,355,49"/>
+<area shape="rect" href="../../de/daf/http3_8c.html" title="lsquic/BoringSSL&#45;based HTTP/3 server for CWIST." alt="" coords="336,93,481,119"/>
+<area shape="poly" title=" " alt="" coords="411,59,411,93,406,93,406,59"/>
+<area shape="rect" href="../../df/d7f/app_8c.html" title=" " alt="" coords="505,93,640,119"/>
+<area shape="poly" title=" " alt="" coords="461,49,550,91,547,96,459,54"/>
+<area shape="rect" href="../../d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="665,93,817,119"/>
+<area shape="poly" title=" " alt="" coords="502,46,693,91,692,96,501,51"/>
 </map>
 </div>
 </div>
@@ -218,12 +222,67 @@ Functions</h2></td></tr>
 <tr class="memitem:a261d23c076c54296b263ed7bfd080d58" id="r_a261d23c076c54296b263ed7bfd080d58"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#a261d23c076c54296b263ed7bfd080d58">cwist_http_response_header_add_borrowed</a> (<a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const char *key, const char *value)</td></tr>
 <tr class="memdesc:a261d23c076c54296b263ed7bfd080d58"><td class="mdescLeft">&#160;</td><td class="mdescRight">Prepend a response header whose key and value are borrowed, not copied.  <br /></td></tr>
 <tr class="separator:a261d23c076c54296b263ed7bfd080d58"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac63f42e5ffa28351d8f216c72bc265dd" id="r_ac63f42e5ffa28351d8f216c72bc265dd"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#ac63f42e5ffa28351d8f216c72bc265dd">cwist_http_header_add_cookie_field</a> (<a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> **<a class="el" href="../../d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af">head</a>, const char *value)</td></tr>
+<tr class="memdesc:ac63f42e5ffa28351d8f216c72bc265dd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add one "cookie" field of an HTTP/2 or HTTP/3 request.  <br /></td></tr>
+<tr class="separator:ac63f42e5ffa28351d8f216c72bc265dd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Private header-list helpers shared between <a class="el" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server-loop helpers.">http.c</a> and the app layer. </p>
 
 <p class="definition">Definition in file <a class="el" href="../../de/da4/http__header__internal_8h_source.html">http_header_internal.h</a>.</p>
 </div><h2 class="groupheader">Function Documentation</h2>
+<a id="ac63f42e5ffa28351d8f216c72bc265dd" name="ac63f42e5ffa28351d8f216c72bc265dd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac63f42e5ffa28351d8f216c72bc265dd">&#9670;&#160;</a></span>cwist_http_header_add_cookie_field()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_http_header_add_cookie_field </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> **&#160;</td>
+          <td class="paramname"><em>head</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>value</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Add one "cookie" field of an HTTP/2 or HTTP/3 request. </p>
+<p>Those protocols may split the Cookie header into one field per cookie-pair (RFC 9113 section 8.2.3, RFC 9114 section 4.2.1). Before the request reaches the application they MUST be joined into one value with "; ", so this appends to an existing "cookie" header instead of adding a second one.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">head</td><td>Request header list. </td></tr>
+    <tr><td class="paramname">value</td><td>Value of the cookie field. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error: success, -1 for invalid input, or an allocation failure.</dd></dl>
+<p>Add one "cookie" field of an HTTP/2 or HTTP/3 request.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">head</td><td>Head of the header linked list. </td></tr>
+    <tr><td class="paramname">key</td><td>Header name to search for. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Raw header value string, or NULL when absent. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02150">2150</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02110">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02174">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02201">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">head</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+</div>
+</div>
 <a id="a261d23c076c54296b263ed7bfd080d58" name="a261d23c076c54296b263ed7bfd080d58"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a261d23c076c54296b263ed7bfd080d58">&#9670;&#160;</a></span>cwist_http_response_header_add_borrowed()</h2>
 
