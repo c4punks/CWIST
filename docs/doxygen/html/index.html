@@ -441,12 +441,12 @@ Feature notes</h2>
 Latest benchmark run</h2>
 <p>CI regenerates this block from each benchmark run.</p>
 <p>Latest Web Server Benchmark (wrk -t12 -c400 -d10s (after 10s warmup, warmup discarded)):</p><ul>
-<li><b>CWIST Classic pool</b>: 246740 req/s | Latency 0.98ms (P50 0.73ms, P90 1.99ms, P99 4.90ms, P99.999 20.20ms) | RSS 60304KiB | Csw 2451383</li>
-<li><b>CWIST reactor</b>: 306924 req/s | Latency 1.40ms (P50 1.13ms, P90 2.98ms, P99 5.28ms, P99.999 11.09ms) | RSS 22352KiB | Csw 372610</li>
-<li><b>Actix</b>: 300188 req/s | Latency 1.41ms (P50 1.15ms, P90 2.92ms, P99 4.97ms, P99.999 11.14ms) | RSS 12592KiB | Csw 439173</li>
-<li><b>Axum</b>: 246577 req/s | Latency 1.60ms (P50 1.42ms, P90 2.86ms, P99 4.55ms, P99.999 9.45ms) | RSS 15132KiB | Csw 604873</li>
-<li><b>Gin (Go)</b>: 187948 req/s | Latency 4.44ms (P50 2.14ms, P90 12.63ms, P99 28.95ms, P99.999 69.88ms) | RSS 27612KiB | Csw 882609</li>
-<li><b>Spring Boot</b>: 125964 req/s | Latency 3.15ms (P50 2.89ms, P90 4.40ms, P99 6.94ms, P99.999 38.64ms) | RSS 1293968KiB | Csw 622732</li>
+<li><b>CWIST Classic pool</b>: 153204 req/s | Latency 1.53ms (P50 1.23ms, P90 3.08ms, P99 6.16ms, P99.999 20.88ms) | RSS 61716KiB | Csw 1463752</li>
+<li><b>CWIST reactor</b>: 183776 req/s | Latency 2.20ms (P50 1.91ms, P90 4.24ms, P99 7.08ms, P99.999 15.95ms) | RSS 23312KiB | Csw 165432</li>
+<li><b>Actix</b>: 175759 req/s | Latency 2.29ms (P50 2.03ms, P90 4.23ms, P99 6.98ms, P99.999 16.82ms) | RSS 12396KiB | Csw 197437</li>
+<li><b>Axum</b>: 153631 req/s | Latency 2.55ms (P50 2.35ms, P90 4.42ms, P99 6.62ms, P99.999 14.04ms) | RSS 16160KiB | Csw 307452</li>
+<li><b>Gin (Go)</b>: 115568 req/s | Latency 5.43ms (P50 3.32ms, P90 13.97ms, P99 33.79ms, P99.999 88.40ms) | RSS 28368KiB | Csw 448653</li>
+<li><b>Spring Boot</b>: 75505 req/s | Latency 5.32ms (P50 4.70ms, P90 7.67ms, P99 13.95ms, P99.999 80.82ms) | RSS 1298296KiB | Csw 325865</li>
 </ul>
 <p><em>Settled CWIST-internal tuning variants (glibc arena cap from PR #35, cooperative drain chunk from issue #25) are recorded in <a class="el" href="d9/d15/cooperative-queuing_8md.html">docs/cooperative-queuing.md</a> and benchmarks/webserver.json; they are no longer rendered as comparison rows.</em></p>
 <p><b>Spring runtime environment</b></p>
