@@ -11,8 +11,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 RUNS="${1:-${STRESS_RUNS:-20}}"
-TESTS="${STRESS_TESTS:-test_websocket_async test_websocket_app_modes test_proxy_transport \
-test_proxy test_http2 test_grpc_client_headers test_bdr_privacy test_idle_reap \
+# v4 LTS: no proxy tests (the line has no proxy).
+TESTS="${STRESS_TESTS:-test_websocket_async test_websocket_app_modes \
+test_http2 test_grpc_client_headers test_bdr_privacy test_idle_reap \
 test_https_stalled_peer test_worker_master_death test_http3 test_reactor_drain_chunk}"
 LOGDIR="$(mktemp -d)"
 BURNERS=()
