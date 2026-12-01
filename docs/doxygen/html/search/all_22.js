@@ -121,7 +121,7 @@ var searchData=
   ['ws_5ftls_5fbuckets_118',['WS_TLS_BUCKETS',['../d4/de6/websocket_8c.html#a9db45460d403ad048738cb2094c7af6a',1,'websocket.c']]],
   ['ws_5futils_2ec_119',['ws_utils.c',['../df/db2/ws__utils_8c.html',1,'']]],
   ['ws_5futils_2eh_120',['ws_utils.h',['../d9/de5/ws__utils_8h.html',1,'']]],
-  ['wt_5fhandler_121',['wt_handler',['../d9/dae/structcwist__http3__context.html#a13f4023bdaaa674b7f28d0b47aacebb2',1,'cwist_http3_context::wt_handler'],['../dc/da0/structcwist__app.html#a2362d0b572c8acd3cf78b6f7bcdb9d6e',1,'cwist_app::wt_handler']]],
+  ['wt_5fhandler_121',['wt_handler',['../dc/da0/structcwist__app.html#a2362d0b572c8acd3cf78b6f7bcdb9d6e',1,'cwist_app::wt_handler'],['../d9/dae/structcwist__http3__context.html#a13f4023bdaaa674b7f28d0b47aacebb2',1,'cwist_http3_context::wt_handler']]],
   ['wt_5fnew_5fstream_5fctx_122',['wt_new_stream_ctx',['../d9/dae/structcwist__http3__context.html#a6344b6a1cd0102166924eb9dd9062767',1,'cwist_http3_context']]],
   ['wt_5fnew_5fstream_5fhandler_123',['wt_new_stream_handler',['../d9/dae/structcwist__http3__context.html#a35e68a0b74eed9b55d3ef4bfda88fc29',1,'cwist_http3_context']]]
 ];
