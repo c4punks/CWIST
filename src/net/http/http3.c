@@ -24,6 +24,7 @@
 #include <cwist/sys/app/shutdown.h>
 #include <ttak/timing/timing.h>
 #include <ttak/async/sched.h>
+#include "http_header_internal.h"
 #include "tls_chain.h"
 #include "h3_hdr_out.h"
 #include "http3_global.h"
@@ -1527,9 +1528,13 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
         st->has_content_length = true;
         req->content_length = content_length;
     }
-    cwist_error_t err = cwist_http_header_add(&req->headers,
-                                               strcmp(name, "referrer") == 0 ? "referer" : name,
-                                               value);
+    /* Cookie may arrive as one field per cookie-pair; the application gets
+     * them joined (RFC 9114 section 4.2.1). */
+    cwist_error_t err =
+        strcmp(name, "cookie") == 0
+            ? cwist_http_header_add_cookie_field(&req->headers, value)
+            : cwist_http_header_add(&req->headers, strcmp(name, "referrer") == 0 ? "referer" : name,
+                                    value);
     if (!cwist_error_is_ok(&err)) {
         cwist_error_dispose(&err);
         return H3_APPLY_INTERNAL;
