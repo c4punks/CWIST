@@ -256,14 +256,20 @@ static void ws_async_sweep_unlink(cwist_websocket_async *ws) {
 static void ws_async_terminate(cwist_websocket_async *ws) {
     if (!ws) return;
     ws_async_sweep_unlink(ws);
-    bool parked = ws->park_head != NULL;
+    /* A write slot can stay registered after an inline send drained the
+     * parked output (ws_async_queue_frame); freeing ws now would let that
+     * slot fire on freed memory, so it counts as pending output. */
+    bool parked = ws->park_head != NULL || ws->write_armed;
     if (ws->read_armed || parked) {
         ws->closing = true;
         /* With a read slot armed, the read callback performs the teardown;
          * cancel the parked-write slot so it cannot dispatch as well.  With
          * only the write slot pending, shutdown() wakes it and its callback
          * performs the teardown. */
-        if (ws->read_armed && parked) cwist_reactor_del(ws->reactor, ws->fd);
+        if (ws->read_armed && parked) {
+            cwist_reactor_del(ws->reactor, ws->fd);
+            ws->write_armed = false;
+        }
         /* FIN now; the peer sees EOF immediately even though the final close
          * waits for the woken slot. */
         shutdown(ws->fd, SHUT_RDWR);
