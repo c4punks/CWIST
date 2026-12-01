@@ -2806,6 +2806,74 @@ static void test_http2_settings_ack_payload(void) {
     printf("Passed HTTP/2 SETTINGS ACK payload rejection.\n");
 }
 
+/**
+ * @brief RFC 9113 section 6.9.2: when SETTINGS_INITIAL_WINDOW_SIZE causes a
+ * stream flow-control window to exceed 2^31 - 1, the sender MUST treat this
+ * as a stream error or connection error of type FLOW_CONTROL_ERROR.
+ */
+static void test_http2_settings_initial_window_size_overflow(void) {
+    printf("Testing HTTP/2 SETTINGS_INITIAL_WINDOW_SIZE window overflow...\n");
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    test_http2_server_ctx server_ctx = {.fd = sv[0], .result = make_error(CWIST_ERR_INT16)};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, http2_server_thread, &server_ctx) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL);
+    assert(SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_connect(client) == 1);
+
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char settings_frame[] = {0x00, 0x00, 0x00, 0x04, 0x00,
+                                                   0x00, 0x00, 0x00, 0x00};
+    /* Open stream 1 with HEADERS (flag 0x04 END_HEADERS, stream remains open) */
+    static const unsigned char headers_stream1[] = {0x00, 0x00, 0x06, 0x01, 0x04, 0x00,
+                                                   0x00, 0x00, 0x01, 0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    /* WINDOW_UPDATE on stream 1: increment 2147418112 (0x7fff0000)
+     * Initial window is 65535, so 65535 + 2147418112 = 2147483647 (CWIST_HTTP2_MAX_WINDOW) */
+    static const unsigned char window_update_stream1[] = {
+        0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x7f, 0xff, 0x00, 0x00};
+    /* SETTINGS: SETTINGS_INITIAL_WINDOW_SIZE = 65536 (delta = +1 relative to default 65535)
+     * 2147483647 + 1 = 2147483648 > 2^31 - 1, which must trigger FLOW_CONTROL_ERROR */
+    static const unsigned char settings_initial_window[] = {
+        0x00, 0x00, 0x06, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00};
+
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
+    assert(ssl_write_all(client, headers_stream1, sizeof(headers_stream1)) == 0);
+    assert(ssl_write_all(client, window_update_stream1, sizeof(window_update_stream1)) == 0);
+    assert(ssl_write_all(client, settings_initial_window, sizeof(settings_initial_window)) == 0);
+
+    bool saw_goaway = false;
+    uint32_t goaway_err = 0xffffffffu;
+    for (int i = 0; i < 16 && !saw_goaway; ++i) {
+        unsigned char hdr[9];
+        if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | (uint32_t)hdr[2];
+        unsigned char payload[64];
+        assert(len <= sizeof(payload));
+        if (len > 0) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x07 && len >= 8) {
+            goaway_err = ((uint32_t)payload[4] << 24) | ((uint32_t)payload[5] << 16) |
+                         ((uint32_t)payload[6] << 8) | payload[7];
+            saw_goaway = true;
+        }
+    }
+
+    SSL_shutdown(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    pthread_join(tid, NULL);
+    assert(saw_goaway && goaway_err == 0x3);
+    printf("Passed HTTP/2 SETTINGS_INITIAL_WINDOW_SIZE window overflow.\n");
+}
+
 static void test_http2_goaway_nonzero_stream(void) {
     printf("Testing HTTP/2 GOAWAY on a nonzero stream...\n");
     int sv[2];
@@ -2992,6 +3060,7 @@ int main(void) {
     test_hpack_integer_boundaries();
     test_http2_control_frame_validation();
     test_http2_settings_ack_payload();
+    test_http2_settings_initial_window_size_overflow();
     test_http2_goaway_nonzero_stream();
     test_http2_empty_headers_frame();
     test_http2_roundtrip();
