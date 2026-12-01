@@ -58,6 +58,14 @@ static void sleep_ms(long ms) {
 
 /* Slower than the default 10 ms learning threshold. */
 #define SLOW_MS 30
+/* The server's default learning threshold (big_dumb_reply.c). */
+#define THRESHOLD_MS 10
+
+static double now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
+}
 
 static void who_handler(cwist_http_request *req, cwist_http_response *res) {
     atomic_fetch_add(&g_hits[H_WHO], 1);
@@ -305,8 +313,12 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
     for (size_t s = 0; s < sizeof(slots) / sizeof(slots[0]); s++) {
         const char *path = g_paths[slots[s]];
         int answered = 0;
+        double slowest_ms = 0.0;
         for (int i = 0; i < 5; i++) {
+            double t0 = now_ms();
             b = fetch(path, NULL, buf, sizeof(buf));
+            double took = now_ms() - t0;
+            if (took > slowest_ms) slowest_ms = took;
             if (b && strcmp(b, bodies[s]) == 0)
                 answered++;
             else
@@ -314,6 +326,17 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
         }
         int n = hits(path);
         CHECK(n >= 0, "%s count query failed", path);
+        /* The fast handler is only "under the threshold" while the host keeps
+         * up: on a loaded machine it can take longer than THRESHOLD_MS, and
+         * then learning it is correct. The server's measured duration is
+         * never longer than the client's round trip, so the check is strict
+         * whenever every round trip stayed under the threshold. */
+        if (slots[s] == H_FAST && n >= 0 && n < answered && slowest_ms >= THRESHOLD_MS) {
+            printf("note [%s] /fast took up to %.1f ms (threshold %d ms); learning it was "
+                   "correct\n",
+                   mode, slowest_ms, THRESHOLD_MS);
+            continue;
+        }
         /* A lost request is reported above; only answered requests that
          * never reached the handler mean the reply came from the cache. */
         if (n >= 0)
