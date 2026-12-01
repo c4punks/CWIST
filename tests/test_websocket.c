@@ -545,6 +545,27 @@ static void *delayed_write_main(void *arg) {
     return NULL;
 }
 
+static void read_server_frame(int fd, uint8_t *head0, uint8_t *payload, size_t cap, size_t *len) {
+    uint8_t head[2];
+    assert(read(fd, head, 2) == 2);
+    assert((head[1] & 0x80) == 0); /* server frames are not masked */
+    size_t plen = head[1] & 0x7f;
+    if (plen == 126) {
+        uint8_t ext[2];
+        assert(read(fd, ext, 2) == 2);
+        plen = (size_t)ext[0] << 8 | ext[1];
+    }
+    assert(plen <= cap);
+    size_t got = 0;
+    while (got < plen) {
+        ssize_t n = read(fd, payload + got, plen - got);
+        assert(n > 0);
+        got += (size_t)n;
+    }
+    *head0 = head[0];
+    *len = plen;
+}
+
 static void expect_close_1007(int fd) {
     uint8_t head0, body[8];
     size_t len;
