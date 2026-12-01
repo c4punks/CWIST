@@ -10,7 +10,7 @@ Status: **ok** = conforms; **fixed** = conformed only after the named change;
 **n/a** = feature not offered.
 
 Audited 2026-12-01 on dev for v4.4, and re-checked on the v4 LTS line for
-patch 2026-12-01. Rows marked **LTS** describe where this line differs: its
+patch 2026-12-02. Rows marked **LTS** describe where this line differs: its
 public API is frozen at v4.0, so it keeps 400 where v4.4 added a parse error,
 and HTTPS runs on the classic pool only. Re-audit a row whenever its code
 changes.
