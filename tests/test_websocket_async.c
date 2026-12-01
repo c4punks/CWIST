@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <time.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -232,7 +233,16 @@ static void run_idle_timeout_child(void) {
     }
     bool batch_reaped[IDLE_BATCH] = {false};
     int batch_reaped_count = 0;
-    for (int round = 0; round < 60 && batch_reaped_count < IDLE_BATCH; round++) {
+    /* A time budget, not a count of poll() rounds: the sweep closes the
+     * connections one by one and each close wakes poll(), so under CPU load
+     * 60 rounds ran out in a few seconds while the sweep was still working
+     * through the batch (stress gate, 1 run in about 20). */
+    struct timespec batch_t0, batch_now;
+    clock_gettime(CLOCK_MONOTONIC, &batch_t0);
+    for (;;) {
+        if (batch_reaped_count >= IDLE_BATCH) break;
+        clock_gettime(CLOCK_MONOTONIC, &batch_now);
+        if (batch_now.tv_sec - batch_t0.tv_sec >= 60) break;
         assert(poll(batch_pfd, IDLE_BATCH, 1000) >= 0);
         for (int i = 0; i < IDLE_BATCH; i++) {
             if (batch_reaped[i] || batch_pfd[i].revents == 0) continue;
