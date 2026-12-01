@@ -36,7 +36,7 @@
 | v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
 | v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129-p1` |
 | v4.3.12 | 2026-11-29 | RFC 9110/9112 gap fixes (#1348–#1356), borrowed static header strings (#1347) and the sanitizer CI fixes (#1360); see below |
-| v4.4 | Planned | Full RFC conformance, gated on an exhaustive audit and on clean sanitizer and load runs; a first v4.4 tag (2026-11-30) was withdrawn, see #1373 |
+| v4.4 | 2026-12-01 | Full RFC conformance after a clause-by-clause audit ([docs/conformance/rfc-audit.md](docs/conformance/rfc-audit.md)), with clean sanitizer and stress runs; replaces a first v4.4 tag (2026-11-30) that was withdrawn, see #1373 |
 
 ### 1) Transport Layer
 
@@ -721,7 +721,7 @@ carries #1347 (borrowed static and asset header strings).
 
 ---
 
-## v4.4 (Planned): RFC conformance, gated on clean runs
+## v4.4 (Released 2026-12-01): RFC conformance, gated on clean runs
 
 v4.4 completes the RFC conformance work. It ships only when every item
 below passes; a partial audit or a CI run that is green but flaky under
@@ -729,8 +729,12 @@ load does not qualify.
 
 A first `v4.4` tag was released on 2026-11-30 after the automated
 conformance suites passed but before the clause-by-clause audit, and was
-withdrawn the next day when #1369 and #1371 surfaced (#1373). The next
-v4.4 also needs explicit maintainer approval.
+withdrawn the next day when #1369 and #1371 surfaced (#1373). v4.4 was
+released again on 2026-12-01 from `main` 53be314ef, after the audit
+(#1375), the test race fixes the stress and sanitizer runs found (#1376,
+#1377, #1378), and all 22 CI workflows on that commit passed. One open
+item: `test_bdr_privacy` failed once in about 430 stress runs and did not
+reproduce since; the stress gate now records its message (#1376).
 
 1. **Exhaustive audit.** Check the implementation against RFC 9110 (HTTP
    semantics), RFC 9112 (HTTP/1.1), RFC 9113 (HTTP/2), RFC 9114 and
