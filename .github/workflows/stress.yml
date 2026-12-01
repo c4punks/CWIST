@@ -18,6 +18,11 @@ on:
         required: false
         default: "50"
         type: string
+      tests:
+        description: "Space-separated tests (default: the gate's list)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -40,4 +45,6 @@ jobs:
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
     - name: Run stress gate
+      env:
+        STRESS_TESTS: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tests || '' }}
       run: ./scripts/ci/stress.sh ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.runs || '20' }}
