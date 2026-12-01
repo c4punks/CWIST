@@ -7,6 +7,7 @@
 #include <time.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 
 enum { POOL_TEST_WAITERS = 8 };
 
@@ -21,6 +22,22 @@ static void *blocked_acquire(void *arg) {
     return cwist_db_pool_acquire(ctx->pool);
 }
 
+typedef struct {
+    cwist_db_pool_t *pool;
+    bool done;
+} pool_destroy_ctx;
+
+static void *destroy_pool(void *arg) {
+    pool_destroy_ctx *ctx = arg;
+    ctx->done = cwist_db_pool_destroy_timeout(ctx->pool, 10000);
+    return NULL;
+}
+
+/* Waiters blocked on an empty pool are released by the destroy, which then
+ * waits for the leased connection. The connection is returned only after
+ * every waiter has left with NULL: returned earlier, it would wake a waiter
+ * that takes it before the destroy marks the pool closing, and that lease
+ * would never come back (the test used to race the two under ASan). */
 static void test_destroy_with_waiters(void) {
     cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 1);
     assert(pool != NULL);
@@ -39,13 +56,17 @@ static void test_destroy_with_waiters(void) {
     struct timespec pause = {.tv_nsec = 50000000L};
     nanosleep(&pause, NULL);
 
-    cwist_db_pool_release(pool, held);
-    assert(cwist_db_pool_destroy_timeout(pool, 1000));
+    pool_destroy_ctx dctx = {.pool = pool, .done = false};
+    pthread_t destroyer;
+    assert(pthread_create(&destroyer, NULL, destroy_pool, &dctx) == 0);
     for (int i = 0; i < POOL_TEST_WAITERS; i++) {
         void *result = (void *)1;
         assert(pthread_join(threads[i], &result) == 0);
         assert(result == NULL);
     }
+    cwist_db_pool_release(pool, held);
+    assert(pthread_join(destroyer, NULL) == 0);
+    assert(dctx.done);
 }
 
 int main(void) {
