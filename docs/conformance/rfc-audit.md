@@ -9,7 +9,11 @@ implementation.
 Status: **ok** = conforms; **fixed** = conformed only after the named change;
 **n/a** = feature not offered.
 
-Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
+Audited 2026-12-01 on dev for v4.4, and re-checked on the v4 LTS line for
+patch 2026-12-01. Rows marked **LTS** describe where this line differs: its
+public API is frozen at v4.0, so it keeps 400 where v4.4 added a parse error,
+and HTTPS runs on the classic pool only. Re-audit a row whenever its code
+changes.
 
 ## HTTP semantics and HTTP/1.1 (RFC 9110, 9111, 9112)
 
@@ -19,7 +23,7 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 | 9112 2.2 | Whitespace between start-line and first field: reject or ignore | ok (400) | h1probe |
 | 9112 2.2 | Bare CR in a field value: reject or replace | ok | h1probe |
 | 9112 3 | Request-line syntax; invalid version → 400 | ok | h1probe |
-| 9110 2.5, 15.6.6 | HTTP/1.x processed as 1.1; other majors → 505 | ok (#1353, #1366) | h1probe |
+| 9110 2.5, 15.6.6 | HTTP/1.x processed as 1.1; other majors refused (505 is optional) | ok; **LTS** answers 400, having no 505 parse error in its API | h1probe |
 | 9112 3.2 | Exactly one valid Host in HTTP/1.1 | ok | h1probe |
 | 9112 3.2.2 | absolute-form target overrides Host | ok | h1probe |
 | 9112 3.2.4 | asterisk-form only with OPTIONS | ok | h1probe |
@@ -51,7 +55,7 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 
 | Clause | Requirement | Status | Checked by |
 |---|---|---|---|
-| 9113 3.4 | Invalid preface → PROTOCOL_ERROR | ok (#1366 on main) | h2spec |
+| 9113 3.4 | Invalid preface → PROTOCOL_ERROR | ok (#1366 on main); **LTS fixed**: h2c closed without GOAWAY | h2spec |
 | 9113 3.4 | Preface followed by SETTINGS; anything else → PROTOCOL_ERROR | **fixed** (this audit) | h2probe |
 | 9113 4.2 | Frames above SETTINGS_MAX_FRAME_SIZE → FRAME_SIZE_ERROR | ok | h2spec |
 | 9113 4.3, 6.10 | Header block contiguity; CONTINUATION rules | ok | h2spec |
@@ -101,10 +105,10 @@ CWIST layer in `src/net/http/http3.c`.
 
 | Clause | Requirement | Status | Checked by |
 |---|---|---|---|
-| 4.2.1 | Handshake: GET, HTTP/1.1+, Host, Upgrade, Connection, 16-byte key, version 13 | ok | test_websocket, manual |
-| 4.2.2 | Unsupported version → 426 with Sec-WebSocket-Version; no unrequested subprotocol or extension | ok | test_websocket, manual |
+| 4.2.1 | Handshake: GET, HTTP/1.1+, Host, Upgrade, Connection, 16-byte key, version 13 | ok; **LTS fixed**: Upgrade is read as a list ("h2c, websocket") | test_websocket, manual |
+| 4.2.2, 4.4 | Unsupported version → 426 with Sec-WebSocket-Version; no unrequested subprotocol or extension | ok; **LTS fixed**: it answered 400 without the version | test_websocket, test_static_and_range |
 | 4.1 | Frames before the 101 rejected | ok (#1366) | test_websocket_app_modes |
-| 5, 6, 7 | Framing, masking, fragmentation, control frames, close codes | ok | Autobahn (six routes, TCP and TLS) |
+| 5, 6, 7 | Framing, masking, fragmentation, control frames, close codes | ok | Autobahn (six routes, TCP and TLS; **LTS** five, no async route over TLS) |
 | 8.1 | Invalid UTF-8 fails the connection at once | **fixed** (#1366) | Autobahn, unit tests |
 | 9 / RFC 7692 | permessage-deflate | n/a (optional, not offered) | Autobahn 12.*/13.* UNIMPLEMENTED |
 | RFC 8441 / 9220 | WebSocket over HTTP/2 / HTTP/3 | n/a (not advertised) | h2probe |
