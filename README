@@ -190,19 +190,19 @@ missing optional API does not prevent an HTTP/3 build.
   ./server
 
 <!-- BENCHMARKS:START -->
-Latest automated benchmark: **Linux**: 8.32 M leases/s, 186.36% CPU, 582220 KiB RSS.
+Latest automated benchmark: **Linux**: 3.83 M leases/s, 240.36% CPU, 582312 KiB RSS.
 
 ![CWIST benchmark trends](docs/benchmark-trends.svg)
 <!-- BENCHMARKS:END -->
 
 <!-- WEBSERVER_BENCHMARKS:START -->
 Latest Web Server Benchmark (wrk -t12 -c400 -d10s (after 10s warmup, warmup discarded)):
-- **CWIST Classic pool**: 263985 req/s | Latency 0.92ms (P50 0.66ms, P90 1.94ms, P99 4.58ms, P99.999 34.21ms) | RSS 62216KiB | Csw 2454963
-- **CWIST reactor**: 350654 req/s | Latency 1.24ms (P50 0.97ms, P90 2.71ms, P99 4.67ms, P99.999 11.10ms) | RSS 22612KiB | Csw 387845
-- **Actix**: 323741 req/s | Latency 1.33ms (P50 1.05ms, P90 2.81ms, P99 4.94ms, P99.999 14.04ms) | RSS 12008KiB | Csw 483366
-- **Axum**: 266219 req/s | Latency 1.50ms (P50 1.34ms, P90 2.67ms, P99 4.24ms, P99.999 8.69ms) | RSS 16632KiB | Csw 699840
-- **Gin (Go)**: 204028 req/s | Latency 3.85ms (P50 1.93ms, P90 10.80ms, P99 24.92ms, P99.999 53.69ms) | RSS 27752KiB | Csw 978136
-- **Spring Boot**: 138279 req/s | Latency 2.88ms (P50 2.66ms, P90 4.00ms, P99 6.01ms, P99.999 37.98ms) | RSS 1279028KiB | Csw 695454
+- **CWIST Classic pool**: 261837 req/s | Latency 0.92ms (P50 0.66ms, P90 1.93ms, P99 4.59ms, P99.999 23.66ms) | RSS 60500KiB | Csw 2572811
+- **CWIST reactor**: 346357 req/s | Latency 1.26ms (P50 0.99ms, P90 2.72ms, P99 4.73ms, P99.999 9.42ms) | RSS 22932KiB | Csw 427329
+- **Actix**: 316413 req/s | Latency 1.35ms (P50 1.09ms, P90 2.81ms, P99 4.90ms, P99.999 11.71ms) | RSS 12248KiB | Csw 483361
+- **Axum**: 259429 req/s | Latency 1.55ms (P50 1.37ms, P90 2.78ms, P99 4.48ms, P99.999 9.57ms) | RSS 15396KiB | Csw 604140
+- **Gin (Go)**: 202738 req/s | Latency 3.84ms (P50 1.92ms, P90 10.96ms, P99 24.01ms, P99.999 55.14ms) | RSS 27112KiB | Csw 1006875
+- **Spring Boot**: 128549 req/s | Latency 3.14ms (P50 2.77ms, P90 4.67ms, P99 8.27ms, P99.999 40.20ms) | RSS 1282500KiB | Csw 633821
 
 _Settled CWIST-internal tuning variants (glibc arena cap from PR #35, cooperative drain chunk from issue #25) are recorded in docs/cooperative-queuing.md and benchmarks/webserver.json; they are no longer rendered as comparison rows._
 
