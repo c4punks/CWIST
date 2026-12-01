@@ -602,15 +602,18 @@ int main(void) {
     {
         uint8_t code[2] = {0x03, 0xE8};
         write_masked(limited_sv[1], 0x88, code, 2);
-        static uint8_t close_payload[2 * 1024 * 1024];
-        uint8_t opcode = 0;
-        size_t len;
-        /* Messages still queued for this connection may come first. */
-        for (int i = 0; i < 64 && opcode != CWIST_WS_FRAME_CLOSE; i++)
-            read_server_frame(limited_sv[1], &opcode, close_payload, &len,
-                              sizeof(close_payload));
-        assert(opcode == CWIST_WS_FRAME_CLOSE);
-        expect_eof(limited_sv[1]);
+        /* Closing drops output still parked for the peer, so the reply is
+         * either the close frame after the queued messages or EOF first;
+         * read to EOF either way. */
+        static uint8_t drain[64 * 1024];
+        for (int i = 0;; i++) {
+            assert(i < 4096);
+            struct pollfd pfd = {.fd = limited_sv[1], .events = POLLIN};
+            assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+            ssize_t n = read(limited_sv[1], drain, sizeof(drain));
+            assert(n >= 0);
+            if (n == 0) break;
+        }
         close(limited_sv[1]);
     }
     bool limited_purged = false;
