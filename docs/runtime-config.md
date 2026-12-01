@@ -56,6 +56,7 @@ Each variable has one status. The status says what v4 promises about it.
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `30000` | Idle time before an HTTPS connection is closed. |
+| `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | milliseconds > 0 | `300000` | Total time allowed to write one complete HTTPS response. A write also stops after 30 seconds without progress or during application or pool shutdown. |
 | `CWIST_HTTPS_MAX_THREADS` | tuning | integer, `1`–`2048` | `256` | Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued TLS connections outnumber idle threads, so one stalled connection cannot hold back the others. |
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false` disables | on | Park idle TLS connections in the reactor instead of holding a pool thread. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU cores, clamped to `4`–`16` | Handshake shards. For connect-burst tuning. |

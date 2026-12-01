@@ -56,6 +56,7 @@
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기 전 유휴 시간. |
+| `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 모두 쓰는 데 허용하는 전체 시간. 30초 동안 전송 진전이 없거나 애플리케이션 또는 풀이 종료되면 쓰기를 중단합니다. |
 | `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`–`2048` | `256` | 프로세스마다 HTTPS 워커 풀의 상한입니다. 풀은 HTTP 스레드 수로 시작하고, 대기 중인 TLS 연결이 쉬는 스레드보다 많아지면 스레드를 하나 더 띄웁니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. |
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false`면 끔 | 켜짐 | 유휴 TLS 연결이 풀 스레드를 붙잡지 않고 reactor에 대기합니다. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU 코어 수, `4`–`16`으로 제한 | 핸드셰이크 샤드 수. 연결 폭주 튜닝용. |
