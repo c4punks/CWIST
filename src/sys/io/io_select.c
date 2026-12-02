@@ -68,11 +68,11 @@ static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     pthread_mutex_lock(&q->tail_lock);
     /* next is atomic because a consumer may read the sentinel's next under
      * head_lock while it is also the tail being linked here. */
+    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
     atomic_store_explicit(&q->tail->next, node, memory_order_release);
     q->tail = node;
     pthread_mutex_unlock(&q->tail_lock);
 
-    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
     if (prev == 0) {
         pthread_mutex_lock(&q->sleep_lock);
         pthread_cond_signal(&q->sleep_cond);
