@@ -37,6 +37,7 @@
 | v4 LTS patches | 2026-10-31 – 2026-12-02 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261202` (the v4.4 RFC conformance fixes, under the same audit and gates) |
 | v4.3.12 | 2026-11-29 | RFC 9110/9112 gap fixes (#1348–#1356), borrowed static header strings (#1347) and the sanitizer CI fixes (#1360); see below |
 | v4.4 | 2026-12-01 | Full RFC conformance after a clause-by-clause audit ([docs/conformance/rfc-audit.md](docs/conformance/rfc-audit.md)), with clean sanitizer and stress runs; replaces a first v4.4 tag (2026-11-30) that was withdrawn, see #1373 |
+| v4.4.1 | 2026-12-02 | Memory-safety fix: an async WebSocket connection is no longer freed while its write slot is armed (#1379); also in `v4-patch-20261202` |
 
 ### 1) Transport Layer
 
