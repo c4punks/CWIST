@@ -1938,6 +1938,11 @@ static cwist_sstring *cwist_http_sstring_create(cwist_arena_t *arena) {
 static cwist_error_t cwist_http_sstring_assign_arena(cwist_sstring *str, cwist_arena_t *arena,
                                                      const char *data, size_t len) {
     if (arena) {
+        if (len == SIZE_MAX) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_OUTOFBOUND;
+            return err;
+        }
         char *buf = (char *)cwist_arena_alloc(arena, len + 1);
         if (buf) {
             if (str->data && !str->borrows_buffer) {
@@ -4434,7 +4439,9 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     /* Cap pressure is judged against the worst-case header size so the
      * header can be serialized directly into the coalesce buffer below,
      * skipping the stack-to-obuf copy on the common path. */
-    size_t upper = CWIST_HTTP_MAX_HEADER_SIZE + body_len;
+    size_t upper = (body_len > SIZE_MAX - CWIST_HTTP_MAX_HEADER_SIZE)
+                       ? SIZE_MAX
+                       : (CWIST_HTTP_MAX_HEADER_SIZE + body_len);
     if (upper > CWIST_HTTP_COALESCE_MAX || conn->olen + upper > CWIST_HTTP_COALESCE_MAX) {
         if (cwist_http_coalesce_flush_blocking(client_fd, conn) != 0) {
             cwist_http_response_release_ptr_body(res);
@@ -4707,11 +4714,26 @@ cwist_sstring *cwist_http_stringify_response(cwist_http_response *res) {
         cwist_sstring_destroy(s);
         return NULL;
     }
-    cwist_sstring_assign_len(s, header_buf, header_len);
+    cwist_error_t err = cwist_sstring_assign_len(s, header_buf, header_len);
+    if (!cwist_error_is_ok(&err)) {
+        cwist_error_dispose(&err);
+        cwist_sstring_destroy(s);
+        return NULL;
+    }
     if (!CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code) && res->is_ptr_body && res->ptr_body) {
-        cwist_sstring_append_len(s, (char *)res->ptr_body, res->ptr_body_len);
+        err = cwist_sstring_append_len(s, (char *)res->ptr_body, res->ptr_body_len);
+        if (!cwist_error_is_ok(&err)) {
+            cwist_error_dispose(&err);
+            cwist_sstring_destroy(s);
+            return NULL;
+        }
     } else if (!CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code) && res->body) {
-        cwist_sstring_append_len(s, res->body->data, res->body->size);
+        err = cwist_sstring_append_len(s, res->body->data, res->body->size);
+        if (!cwist_error_is_ok(&err)) {
+            cwist_error_dispose(&err);
+            cwist_sstring_destroy(s);
+            return NULL;
+        }
     }
     return s;
 }
@@ -4941,11 +4963,12 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
     }
 
     // Fast path for root GET / HTTP/1.1\r\n
-    if (line_start[0] == 'G' && line_start[1] == 'E' && line_start[2] == 'T' &&
+    if (line_end - line_start == 14 &&
+        line_start[0] == 'G' && line_start[1] == 'E' && line_start[2] == 'T' &&
         line_start[3] == ' ' && line_start[4] == '/' && line_start[5] == ' ' &&
         line_start[6] == 'H' && line_start[7] == 'T' && line_start[8] == 'T' &&
         line_start[9] == 'P' && line_start[10] == '/' && line_start[11] == '1' &&
-        line_start[12] == '.' && line_start[13] == '1' && line_end == line_start + 14) {
+        line_start[12] == '.' && line_start[13] == '1') {
         req->method = CWIST_HTTP_GET;
         cwist_sstring_borrow(req->path, "/", 1);
         cwist_sstring_borrow(req->query, "", 0);

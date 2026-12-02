@@ -275,8 +275,23 @@ int https_pool_init(void) {
     pthread_mutex_init(&g_https_pool.mutex, NULL);
     pthread_cond_init(&g_https_pool.cond_not_empty, NULL);
     pthread_cond_init(&g_https_pool.cond_not_full, NULL);
-    for (int i = 0; i < get_optimal_thread_count(); i++) {
+    int nthreads = get_optimal_thread_count();
+    if (nthreads > (int)(sizeof(g_https_pool.threads) / sizeof(g_https_pool.threads[0]))) {
+        nthreads = (int)(sizeof(g_https_pool.threads) / sizeof(g_https_pool.threads[0]));
+    }
+    for (int i = 0; i < nthreads; i++) {
         if (pthread_create(&g_https_pool.threads[i], NULL, https_pool_worker, NULL) != 0) {
+            pthread_mutex_lock(&g_https_pool.mutex);
+            g_https_pool.shutdown = true;
+            pthread_cond_broadcast(&g_https_pool.cond_not_empty);
+            pthread_cond_broadcast(&g_https_pool.cond_not_full);
+            pthread_mutex_unlock(&g_https_pool.mutex);
+            for (int j = 0; j < i; j++) {
+                pthread_join(g_https_pool.threads[j], NULL);
+            }
+            pthread_mutex_destroy(&g_https_pool.mutex);
+            pthread_cond_destroy(&g_https_pool.cond_not_empty);
+            pthread_cond_destroy(&g_https_pool.cond_not_full);
             return -1;
         }
     }
