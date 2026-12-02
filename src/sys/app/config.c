@@ -24,8 +24,8 @@
  */
 static size_t cwist_config_hash(const char *key) {
     size_t hash = 5381;
-    int c;
-    while ((c = *key++)) hash = ((hash << 5) + hash) + c;
+    unsigned char c;
+    while ((c = (unsigned char)*key++)) hash = ((hash << 5) + hash) + c;
     return hash;
 }
 
