@@ -510,6 +510,11 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             size_t old_len = ws->frag_len;
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
+                cwist_free(ws->frag_buf);
+                ws->frag_buf = NULL;
+                ws->frag_len = 0;
+                ws->frag_cap = 0;
+                ws->frag_opcode = 0;
                 return NULL;
             }
             cwist_free(payload);
