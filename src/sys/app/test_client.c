@@ -562,6 +562,13 @@ void cwist_test_client_set_cookie(cwist_test_client *client, const char *name, c
         c->name = clone_str(name);
         c->value = value ? clone_str(value) : NULL;
         c->path = path ? clone_str(path) : NULL;
+        if (!c->name || (value && !c->value) || (path && !c->path)) {
+            cwist_free(c->name);
+            cwist_free(c->value);
+            cwist_free(c->path);
+            cwist_free(c);
+            return;
+        }
         c->next = client->cookies;
         client->cookies = c;
     }

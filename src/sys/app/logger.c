@@ -91,7 +91,12 @@ static void logger_vlog(cwist_logger *log, cwist_log_level_t level, const char *
     time_t now = time(NULL);
     if (now != cached_sec) {
         struct tm tm_info;
-        strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", localtime_r(&now, &tm_info));
+        struct tm *tm_ptr = localtime_r(&now, &tm_info);
+        if (tm_ptr) {
+            strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", tm_ptr);
+        } else {
+            snprintf(time_buf, sizeof(time_buf), "1970-01-01 00:00:00");
+        }
         cached_sec = now;
     }
 
@@ -110,6 +115,7 @@ static void logger_vlog(cwist_logger *log, cwist_log_level_t level, const char *
     int body = vsnprintf(NULL, 0, fmt, measure);
     va_end(measure);
     if (prefix < 0 || body < 0) return;
+    if ((size_t)prefix > SIZE_MAX - (size_t)body - 2) return;
     size_t len = (size_t)prefix + (size_t)body + 1; /* + newline */
     if (len + 1 > sizeof(stack_buf)) {
         line = cwist_alloc(len + 1);
