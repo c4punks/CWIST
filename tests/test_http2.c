@@ -8,6 +8,8 @@
 #include <openssl/err.h>
 
 #include <assert.h>
+#include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -43,6 +45,8 @@ static _Atomic int partial_flush_calls;
 static _Atomic int partial_flush_initial;
 static _Atomic int partial_flush_retry;
 static _Atomic int partial_flush_error;
+static _Atomic int partial_flush_want_write;
+static _Atomic int partial_poll_timeouts;
 
 int __real_SSL_write(SSL *ssl, const void *buf, int num);
 int __wrap_SSL_write(SSL *ssl, const void *buf, int num) {
@@ -71,8 +75,19 @@ int __wrap_SSL_write(SSL *ssl, const void *buf, int num) {
 
 int __real_SSL_get_error(const SSL *ssl, int ret);
 int __wrap_SSL_get_error(const SSL *ssl, int ret) {
-    if (atomic_load(&partial_flush_active) && atomic_load(&partial_flush_error)) return SSL_ERROR_SSL;
+    if (atomic_load(&partial_flush_active) && atomic_load(&partial_flush_error)) {
+        return atomic_load(&partial_flush_want_write) ? SSL_ERROR_WANT_WRITE : SSL_ERROR_SSL;
+    }
     return __real_SSL_get_error(ssl, ret);
+}
+
+int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
+int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
+    if (atomic_load(&partial_flush_active) && atomic_load(&partial_poll_timeouts) > 0) {
+        atomic_fetch_sub(&partial_poll_timeouts, 1);
+        return 0;
+    }
+    return __real_poll(fds, nfds, timeout);
 }
 #endif
 
@@ -650,8 +665,7 @@ static void test_http2_continuation(void) {
 }
 
 #ifdef CWIST_TEST_WRAP
-static void test_http2_partial_flush_retries_only_unsent_bytes(void) {
-    printf("Testing HTTP/2 partial flush retry...\n");
+static void run_http2_partial_flush_case(int wait_timeout) {
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
@@ -676,6 +690,8 @@ static void test_http2_partial_flush_retries_only_unsent_bytes(void) {
     static const unsigned char headers_big1[] = {0x00, 0x00, 0x0c, 0x01, 0x05, 0x00,
                                                  0x00, 0x00, 0x01, 0x82, 0x87, 0x04,
                                                  0x05, '/',  'b',  'i',  'g',  '1', 0x01, 0x01, 'h'};
+    atomic_store(&partial_flush_want_write, wait_timeout);
+    atomic_store(&partial_poll_timeouts, wait_timeout);
     atomic_store(&partial_flush_arm, 1);
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
     assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
@@ -688,17 +704,26 @@ static void test_http2_partial_flush_retries_only_unsent_bytes(void) {
     }
     int initial = atomic_load(&partial_flush_initial);
     int calls = atomic_load(&partial_flush_calls);
+    usleep(50000);
+    int join_state = pthread_tryjoin_np(tid, NULL);
 
     SSL_shutdown(client);
     SSL_free(client);
     SSL_CTX_free(client_ctx);
     close(sv[1]);
-    pthread_join(tid, NULL);
+    if (join_state != 0) pthread_join(tid, NULL);
 
     assert(initial > 3 * 16384);
     assert(calls >= 4);
     assert(retry == initial - 3 * 16384);
-    printf("Passed HTTP/2 partial flush retry.\n");
+    if (wait_timeout) assert(join_state == EBUSY);
+}
+
+static void test_http2_partial_flush_retries_only_unsent_bytes(void) {
+    printf("Testing HTTP/2 partial flush retry and wait timeout...\n");
+    run_http2_partial_flush_case(0);
+    run_http2_partial_flush_case(1);
+    printf("Passed HTTP/2 partial flush retry and wait timeout.\n");
 }
 #endif
 

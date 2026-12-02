@@ -942,7 +942,7 @@ static uint8_t h2_xor_bytes(const unsigned char *buf, size_t len) {
 }
 
 /* Poll the socket for the direction OpenSSL is waiting on, or for plain
- * socket writability. Returns 0 when ready, -1 on timeout/error. */
+ * socket writability. Returns 0 when the wait completes, -1 on error. */
 static int h2_wait_socket(cwist_https_connection *conn, int ssl_error, int timeout_ms) {
     struct pollfd pfd = {.fd = conn->fd, .events = 0};
     if (conn->ssl) {
@@ -957,8 +957,8 @@ static int h2_wait_socket(cwist_https_connection *conn, int ssl_error, int timeo
         pfd.events = POLLOUT;
     }
     int ret = poll(&pfd, 1, timeout_ms);
-    if (ret <= 0) return -1;
-    if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+    if (ret < 0 && errno != EINTR) return -1;
+    if (ret > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
     return 0;
 }
 
@@ -999,7 +999,10 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
             nfd = 2;
         }
         int pret = poll(pfd, nfd, wait_ms);
-        if (pret < 0) return -1;
+        if (pret < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
         if (pret > 0) {
             if (nfd == 2 && (pfd[1].revents & POLLIN)) return 1;
             if (pfd[0].revents & POLLIN) {
@@ -1052,7 +1055,8 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
                     if (h2_wait_socket(hc->conn, ssl_err, wait_ms) != 0) return -1;
                 } else {
                     struct pollfd pfd = {.fd = hc->conn->fd, .events = POLLIN};
-                    if (poll(&pfd, 1, wait_ms) <= 0) return -1;
+                    int prc = poll(&pfd, 1, wait_ms);
+                    if (prc < 0 && errno != EINTR) return -1;
                 }
                 continue;
             }
