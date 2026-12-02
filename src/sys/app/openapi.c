@@ -296,6 +296,10 @@ void cwist_app_enable_openapi(cwist_app *app, const char *json_path,
         doc->server_url = dup_or_null(meta->server_url);
     }
     if (!doc->json_path) {
+        cwist_free(doc->title);
+        cwist_free(doc->version);
+        cwist_free(doc->description);
+        cwist_free(doc->server_url);
         cwist_free(doc);
         return;
     }

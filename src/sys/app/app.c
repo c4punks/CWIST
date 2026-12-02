@@ -182,7 +182,9 @@ static bool cwist_mem_has_capacity(cwist_fix_server_mem *mem, size_t incoming, s
     if (reclaimable > used) {
         reclaimable = used;
     }
-    size_t projected = used - reclaimable + incoming;
+    size_t base = used - reclaimable;
+    if (incoming > SIZE_MAX - base) return false;
+    size_t projected = base + incoming;
     return projected <= mem->total_capacity;
 }
 
@@ -913,7 +915,8 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
     while ((dir = readdir(d)) != NULL) {
         if (strcmp(dir->d_name, ".") == 0 || strcmp(dir->d_name, "..") == 0) continue;
 
-        snprintf(full_path, sizeof(full_path), "%s/%s", fs_root, dir->d_name);
+        int pn = snprintf(full_path, sizeof(full_path), "%s/%s", fs_root, dir->d_name);
+        if (pn < 0 || (size_t)pn >= sizeof(full_path)) continue;
         if (stat(full_path, &st) == -1) continue;
 
         if (S_ISDIR(st.st_mode)) {
@@ -2905,8 +2908,16 @@ int cwist_stream_req_feed(cwist_stream_req_t *r, const char *chunk, size_t len) 
     if (len == 0) return 0;
     size_t used = r->head_len + r->body_len;
     if (len > r->wire_cap - used) {
+        if (len > SIZE_MAX - used) return -1;
+        size_t need = used + len;
         size_t ncap = r->wire_cap ? r->wire_cap : 4096;
-        while (ncap - r->head_len < r->body_len + len) ncap *= 2;
+        while (ncap < need) {
+            if (ncap > SIZE_MAX / 2) {
+                ncap = need;
+                break;
+            }
+            ncap *= 2;
+        }
         char *nb = cwist_alloc(ncap);
         if (!nb) return -1;
         memcpy(nb, r->wire, used);
@@ -3937,8 +3948,11 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
             /* The h2 serve loop's stack need is shallow; cap the reservation
              * like the classic pool does so a burst of h2c connections cannot
              * reserve 8 MiB apiece. */
-            if (pthread_attr_setstacksize(&attr, CWIST_H2C_THREAD_STACK_SIZE) != 0)
+            if (pthread_attr_setstacksize(&attr, CWIST_H2C_THREAD_STACK_SIZE) != 0) {
+                pthread_attr_destroy(&attr);
                 pthread_attr_init(&attr);
+                pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            }
             int rc;
             memcpy(replay, conn->rbuf, conn->len);
             handoff->fd = client_fd;
