@@ -48,6 +48,7 @@ static _Atomic int partial_flush_error;
 static _Atomic int partial_flush_want_write;
 static _Atomic int partial_poll_timeouts;
 
+#ifndef CWIST_TLS_MBEDTLS
 int __real_SSL_write(SSL *ssl, const void *buf, int num);
 int __wrap_SSL_write(SSL *ssl, const void *buf, int num) {
     if (atomic_load(&partial_flush_arm) && num >= 65536) {
@@ -80,6 +81,7 @@ int __wrap_SSL_get_error(const SSL *ssl, int ret) {
     }
     return __real_SSL_get_error(ssl, ret);
 }
+#endif
 
 int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
@@ -664,7 +666,7 @@ static void test_http2_continuation(void) {
     printf("Passed HTTP/2 CONTINUATION.\n");
 }
 
-#ifdef CWIST_TEST_WRAP
+#if defined(CWIST_TEST_WRAP) && !defined(CWIST_TLS_MBEDTLS)
 static void run_http2_partial_flush_case(int wait_timeout) {
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
@@ -3197,7 +3199,7 @@ int main(void) {
     test_http2_ping();
     test_http2_multi_stream_concurrent();
     test_http2_continuation();
-#ifdef CWIST_TEST_WRAP
+#if defined(CWIST_TEST_WRAP) && !defined(CWIST_TLS_MBEDTLS)
     test_http2_partial_flush_retries_only_unsent_bytes();
 #endif
     test_http2_flow_control();
