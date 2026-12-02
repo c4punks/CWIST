@@ -733,6 +733,7 @@ static __thread cwist_jwt_ctx_t *t_jwt_ctx = NULL;
  */
 static void cwist_mw_jwt_auth_handler(cwist_http_request *req, cwist_http_response *res,
                                       cwist_handler_func next, const char *secret) {
+    if (!req || !res) return;
     /* Extract Bearer token from Authorization header */
     char *auth_header = cwist_http_header_get(req->headers, "Authorization");
     if (!auth_header) {
