@@ -193,19 +193,29 @@ static int redis_recv_line(cwist_redis_t *r, char *line, size_t line_len) {
     size_t i = 0;
     while (1) {
         if (r->recv_len > 0) {
-            while (r->recv_len > 0 && i < line_len - 1) {
-                char c = r->recv_buf[0];
-                /* simple shift */
-                memmove(r->recv_buf, r->recv_buf + 1, r->recv_len - 1);
-                r->recv_len--;
+            size_t pos = 0;
+            while (pos < r->recv_len && i < line_len - 1) {
+                char c = r->recv_buf[pos++];
                 if (c == '\n') {
-                    if (i == 0 || line[i - 1] != '\r') return -1;
+                    if (i == 0 || line[i - 1] != '\r') {
+                        if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
+                        r->recv_len -= pos;
+                        return -1;
+                    }
                     line[--i] = '\0';
+                    if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
+                    r->recv_len -= pos;
                     return 0;
                 }
-                if (i > 0 && line[i - 1] == '\r') return -1;
+                if (i > 0 && line[i - 1] == '\r') {
+                    if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
+                    r->recv_len -= pos;
+                    return -1;
+                }
                 line[i++] = c;
             }
+            if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
+            r->recv_len -= pos;
             if (i >= line_len - 1) return -1;
         }
         ssize_t n =
