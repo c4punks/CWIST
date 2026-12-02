@@ -57,10 +57,16 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
     int c;
     while ((c = fgetc(stream)) != EOF) {
         if (len + 1 >= capacity) {
+            if (capacity > SIZE_MAX / 2) {
+                free(buffer);
+                *lineptr = NULL;
+                return -1;
+            }
             size_t grown = capacity * 2;
             char *next = realloc(buffer, grown);
             if (!next) {
-                if (!*lineptr) free(buffer);
+                free(buffer);
+                *lineptr = NULL;
                 return -1;
             }
             buffer = next;

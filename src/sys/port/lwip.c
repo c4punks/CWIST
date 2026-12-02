@@ -894,7 +894,7 @@ cwist_lwip_server *cwist_lwip_listen(cwist_app *app, const cwist_lwip_config *cf
     srv->pool = cwist_alloc(slot * srv->cfg.max_conns);
     if (!srv->pool) goto fail;
     memset(srv->pool, 0, slot * srv->cfg.max_conns);
-    for (uint16_t i = 0; i < srv->cfg.max_conns; i++) {
+    for (uint32_t i = 0; i < srv->cfg.max_conns; i++) {
         cwist_lwip_conn *c = (cwist_lwip_conn *)((char *)srv->pool + (size_t)i * slot);
         c->srv = srv;
         c->slot_index = i;
