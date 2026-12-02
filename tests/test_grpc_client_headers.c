@@ -2,6 +2,7 @@
 #include <cwist/net/grpc/grpc_client.h>
 #include <arpa/inet.h>
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,7 +33,14 @@ static void write_all(int fd, const void *buf, size_t len) {
     const unsigned char *p = buf;
     while (len) {
         ssize_t n = send(fd, p, len, MSG_NOSIGNAL);
-        assert(n > 0);
+        if (n <= 0) {
+            /* The rejecting cases expect the client to close the connection
+             * while this fake server is still writing; under load it often
+             * does so before the last frames go out.  run_case() checks the
+             * client's verdict, so a closed peer just ends the write. */
+            assert(n < 0 && (errno == EPIPE || errno == ECONNRESET));
+            return;
+        }
         p += n;
         len -= (size_t)n;
     }

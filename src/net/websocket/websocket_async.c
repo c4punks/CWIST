@@ -22,6 +22,7 @@
 #include <cwist/net/http/writer_fast.h>
 #include <cwist/sys/io/reactor.h>
 #include "ws_frame_validation.h"
+#include "ws_tls.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -81,6 +82,15 @@ struct cwist_websocket_async {
     size_t frag_cap;
     cwist_ws_opcode_t frag_opcode;
     bool frag_active;
+    /* Fail-fast UTF-8 check of a text frame still arriving in the stash:
+     * payload bytes of that partial frame already checked, and the stream
+     * state after them (RFC 6455 section 8.1). */
+    size_t part_checked;
+    cwist_ws_utf8_stream part_utf8;
+    /* TLS transport (wss), or NULL for a plain socket. The ops close it,
+     * which also closes fd. */
+    void *tls;
+    const cwist_ws_async_tls_ops *tls_ops;
 
     /* Parked frames are queued without copying previous frames on append. */
     ws_async_park_node *park_head;
@@ -109,7 +119,7 @@ struct ws_async_sweep {
     uint32_t interval_sec;
     cwist_websocket_async *head; /* Guarded by lock. */
     bool dead;                 /* Destruction decided; no new connections. */
-    unsigned int posts;        /* Posted sweeps not yet consumed. */
+    unsigned int posts;        /* Posted sweeps not yet consumed (0 or 1). */
     cwist_reactor_post_t node; /* Embedded post node (watchdog -> reactor). */
     pthread_mutex_t lock;
     ws_async_sweep_t *next; /* Global registry. */
@@ -135,7 +145,12 @@ static void *ws_async_sweep_watchdog(void *arg);
 static void ws_async_sweep_mark_dead(ws_async_sweep_t *sweep) {
     pthread_mutex_lock(&g_ws_sweeps_lock);
     pthread_mutex_lock(&sweep->lock);
-    sweep->dead = true;
+    /* The caller saw the list empty and then dropped sweep->lock, so another
+     * thread may have attached a connection to this (still live) context in
+     * between. Marking it dead then would leave that connection on a context
+     * whose watchdog exits and frees it. Re-check under both locks: link()
+     * holds g_ws_sweeps_lock too, so the answer is final. */
+    if (sweep->head == NULL) sweep->dead = true;
     pthread_mutex_unlock(&sweep->lock);
     pthread_mutex_unlock(&g_ws_sweeps_lock);
 }
@@ -167,13 +182,33 @@ static void ws_async_park_clear(cwist_websocket_async *ws) {
  * @param ws Connection to destroy; ownership of the struct and all buffers
  *           is released. Must not be NULL.
  */
+/* recv() and send() with MSG_DONTWAIT on the connection's transport. */
+static ssize_t ws_async_io_recv(cwist_websocket_async *ws, void *buf, size_t len) {
+    if (ws->tls) return ws->tls_ops->recv(ws->tls, buf, len);
+    return recv(ws->fd, buf, len, MSG_DONTWAIT);
+}
+
+static ssize_t ws_async_io_send(cwist_websocket_async *ws, const void *buf, size_t len) {
+    if (ws->tls) return ws->tls_ops->send(ws->tls, buf, len);
+    return send(ws->fd, buf, len, MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
+/* Close the transport: the TLS connection (which closes fd) or the fd. */
+static void ws_async_close_transport(int fd, void *tls, const cwist_ws_async_tls_ops *ops) {
+    if (tls)
+        ops->close(tls);
+    else
+        cwist_ws_internal_close_fd(fd);
+}
+
 static void ws_async_teardown(cwist_websocket_async *ws) {
     /* Protocol layers (e.g. graphql-ws) release per-connection state here;
      * runs before any memory is freed and exactly once per connection. */
     if (ws->on_close) ws->on_close(ws, ws->user_data);
-    if (ws->fd >= 0) {
-        close(ws->fd);
+    if (ws->fd >= 0 || ws->tls) {
+        ws_async_close_transport(ws->fd, ws->tls, ws->tls_ops);
         ws->fd = -1;
+        ws->tls = NULL;
     }
     cwist_free(ws->stash);
     cwist_free(ws->frag_buf);
@@ -222,14 +257,20 @@ static void ws_async_sweep_unlink(cwist_websocket_async *ws) {
 static void ws_async_terminate(cwist_websocket_async *ws) {
     if (!ws) return;
     ws_async_sweep_unlink(ws);
-    bool parked = ws->park_head != NULL;
+    /* A write slot can stay registered after an inline send drained the
+     * parked output (ws_async_queue_frame); freeing ws now would let that
+     * slot fire on freed memory, so it counts as pending output. */
+    bool parked = ws->park_head != NULL || ws->write_armed;
     if (ws->read_armed || parked) {
         ws->closing = true;
         /* With a read slot armed, the read callback performs the teardown;
          * cancel the parked-write slot so it cannot dispatch as well.  With
          * only the write slot pending, shutdown() wakes it and its callback
          * performs the teardown. */
-        if (ws->read_armed && parked) cwist_reactor_del(ws->reactor, ws->fd);
+        if (ws->read_armed && parked) {
+            cwist_reactor_del(ws->reactor, ws->fd);
+            ws->write_armed = false;
+        }
         /* FIN now; the peer sees EOF immediately even though the final close
          * waits for the woken slot. */
         shutdown(ws->fd, SHUT_RDWR);
@@ -307,6 +348,20 @@ static void ws_async_touch(cwist_websocket_async *ws) {
 }
 
 /**
+ * @brief Whether @p ws has been idle for more than @p timeout_sec at @p now.
+ *
+ * @p now may be older than last_active_sec: the sweep reads the clock once,
+ * and a connection attached from another thread meanwhile stamps a later
+ * second. Unsigned subtraction would wrap and reap that fresh connection,
+ * so a timestamp from the future counts as active.
+ */
+static bool ws_async_idle_expired(const cwist_websocket_async *ws, uint32_t now,
+                                  uint32_t timeout_sec) {
+    uint32_t last = ws->last_active_sec;
+    return last > 0 && now > last && (now - last) > timeout_sec;
+}
+
+/**
  * @brief Lazy per-event idle reaper, modeled on http_async_event_cb (http.c).
  *
  * The one-shot slot model gives each fd at most one read + one POLLOUT slot,
@@ -322,8 +377,7 @@ static void ws_async_touch(cwist_websocket_async *ws) {
 static bool ws_async_idle_reap(cwist_websocket_async *ws) {
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
     if (timeout_sec == 0) return false;
-    uint32_t now = cwist_fast_monotonic_sec();
-    if (ws->last_active_sec > 0 && (now - ws->last_active_sec) > timeout_sec) {
+    if (ws_async_idle_expired(ws, cwist_fast_monotonic_sec(), timeout_sec)) {
         ws_async_terminate(ws);
         return true;
     }
@@ -424,7 +478,7 @@ static void ws_async_sweep_post_cb(void *ctx) {
             pthread_mutex_lock(&sweep->lock);
             cwist_websocket_async *victim = NULL;
             for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
-                if (ws->last_active_sec > 0 && (now - ws->last_active_sec) > timeout_sec) {
+                if (ws_async_idle_expired(ws, now, timeout_sec)) {
                     victim = ws;
                     break;
                 }
@@ -472,11 +526,17 @@ static void *ws_async_sweep_watchdog(void *arg) {
             pthread_mutex_unlock(&sweep->lock);
             if (dead) goto out;
         }
+        /* sweep->node is an intrusive link in the reactor's post stack:
+         * pushing it again while the previous sweep is still queued would
+         * make it point at itself and drop every post queued behind it.
+         * A slow reactor (sanitizers, a long batch) simply skips a tick. */
         pthread_mutex_lock(&sweep->lock);
         bool dead = sweep->dead;
-        if (!dead) sweep->posts++;
+        bool queued = sweep->posts > 0;
+        if (!dead && !queued) sweep->posts++;
         pthread_mutex_unlock(&sweep->lock);
         if (dead) goto out;
+        if (queued) continue;
         if (!cwist_reactor_post(sweep->reactor, &sweep->node)) {
             pthread_mutex_lock(&sweep->lock);
             sweep->posts--;
@@ -598,11 +658,10 @@ static uint8_t *ws_async_serialize_frame(cwist_ws_opcode_t opcode, const uint8_t
 }
 
 static int ws_async_park_drain(cwist_websocket_async *ws, bool *made_progress) {
-    int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
     *made_progress = false;
     while (ws->park_head) {
         ws_async_park_node *node = ws->park_head;
-        ssize_t n = send(ws->fd, node->buf + node->off, node->len - node->off, flags);
+        ssize_t n = ws_async_io_send(ws, node->buf + node->off, node->len - node->off);
         if (n > 0) {
             node->off += (size_t)n;
             ws->parked_bytes -= (size_t)n;
@@ -899,6 +958,7 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, cwist_ws_
         }
 
         if (ws->frag_active) {
+            size_t old_len = ws->frag_len;
             if (!ws_async_frag_append(ws, payload, payload_len)) {
                 cwist_free(payload);
                 cwist_free(ws->frag_buf);
@@ -908,6 +968,17 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, cwist_ws_
                 return -1;
             }
             cwist_free(payload);
+            /* Fail fast on invalid UTF-8 in a text message instead of
+             * waiting for the final fragment (RFC 6455 section 8.1). */
+            if (!fin && ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
+                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
+                cwist_free(ws->frag_buf);
+                ws->frag_buf = NULL;
+                ws->frag_len = ws->frag_cap = 0;
+                ws->frag_active = false;
+                cwist_websocket_async_close_code(ws, 1007);
+                return -1;
+            }
             if (!fin) return 0;
 
             payload = ws->frag_buf;
@@ -972,6 +1043,35 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, cwist_ws_
  * @retval 0 All complete frames were consumed.
  * @retval -1 Protocol violation or allocation failure.
  */
+static int ws_async_check_partial_text(cwist_websocket_async *ws, const uint8_t *base,
+                                       size_t avail, size_t hdr, cwist_ws_opcode_t opcode) {
+    bool text = opcode == CWIST_WS_FRAME_TEXT ||
+                (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_active &&
+                 ws->frag_opcode == CWIST_WS_FRAME_TEXT);
+    if (!text || avail <= hdr + 4) return 0;
+    size_t have = avail - hdr - 4;
+    if (have <= ws->part_checked) return 0;
+    if (ws->part_checked == 0) {
+        ws->part_utf8.pend_len = 0;
+        if (opcode == CWIST_WS_FRAME_CONTINUATION)
+            cwist_ws_internal_utf8_stream_seed(&ws->part_utf8, ws->frag_buf, ws->frag_len);
+    }
+    const uint8_t *mask = base + hdr;
+    const uint8_t *src = base + hdr + 4;
+    uint8_t chunk[256];
+    for (size_t i = ws->part_checked; i < have;) {
+        size_t n = have - i < sizeof(chunk) ? have - i : sizeof(chunk);
+        for (size_t j = 0; j < n; j++) chunk[j] = src[i + j] ^ mask[(i + j) % 4];
+        if (!cwist_ws_internal_utf8_stream_feed(&ws->part_utf8, chunk, n)) {
+            cwist_websocket_async_close_code(ws, 1007);
+            return -1;
+        }
+        i += n;
+    }
+    ws->part_checked = have;
+    return 0;
+}
+
 static int ws_async_feed(cwist_websocket_async *ws) {
     size_t off = 0;
 
@@ -1027,7 +1127,14 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         if (is_control_early && (payload_len > 125 || !fin)) return -1;
 
         size_t total = hdr + 4 + (size_t)payload_len;
-        if (ws->stash_len - off < total) break; /* Partial frame: wait for more. */
+        if (ws->stash_len - off < total) {
+            /* Partial frame: wait for more, but check the text bytes that
+             * are already here so invalid UTF-8 fails at once. */
+            if (ws_async_check_partial_text(ws, base, ws->stash_len - off, hdr, opcode) != 0)
+                return -1;
+            break;
+        }
+        ws->part_checked = 0;
 
         const uint8_t *mask = base + hdr;
         const uint8_t *src = base + hdr + 4;
@@ -1093,7 +1200,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
 
     /* Drain everything the kernel has without blocking. */
     for (;;) {
-        ssize_t n = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+        ssize_t n = ws_async_io_recv(ws, buf, sizeof(buf));
         if (n > 0) {
             got_bytes = true;
             if (!ws_async_stash_append(ws, (const uint8_t *)buf, (size_t)n)) {
@@ -1154,18 +1261,23 @@ static void ws_async_read_ready(int fd, void *ctx) {
  * @return The new async connection, or NULL on invalid arguments or failure
  *         (fd is closed in the latter case).
  */
-cwist_websocket_async *cwist_websocket_async_attach_full(
-    int fd, cwist_reactor_t *reactor, cwist_ws_on_message_t on_message,
-    cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close, void *user_data,
-    const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
-    if (fd < 0 || !reactor || !on_message) return NULL;
+static cwist_websocket_async *ws_async_attach_common(
+    int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
+    cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    if (fd < 0 || !reactor || !on_message) {
+        ws_async_close_transport(fd, tls, tls_ops);
+        return NULL;
+    }
 
     cwist_websocket_async *ws = (cwist_websocket_async *)cwist_alloc(sizeof(*ws));
     if (!ws) {
-        close(fd);
+        ws_async_close_transport(fd, tls, tls_ops);
         return NULL;
     }
     ws->fd = fd;
+    ws->tls = tls;
+    ws->tls_ops = tls_ops;
     ws->reactor = reactor;
     ws->on_message = on_message;
     ws->on_close = on_close;
@@ -1177,6 +1289,8 @@ cwist_websocket_async *cwist_websocket_async_attach_full(
     ws->frag_len = ws->frag_cap = 0;
     ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
     ws->frag_active = false;
+    ws->part_checked = 0;
+    ws->part_utf8.pend_len = 0;
     ws->park_head = ws->park_tail = NULL;
     ws->parked_bytes = 0;
     ws->park_deadline_sec = 0;
@@ -1199,9 +1313,21 @@ cwist_websocket_async *cwist_websocket_async_attach_full(
         if (!ws_async_stash_append(ws, initial, initial_len)) fail = true;
         if (!fail && ws_async_feed(ws) != 0) fail = true;
     }
+    /* TLS may already hold decrypted records that no fd event will report:
+     * read them before the first reactor wait. */
+    while (tls && !fail && !ws->terminate_pending) {
+        uint8_t buf[WS_ASYNC_READ_CHUNK];
+        ssize_t n = ws_async_io_recv(ws, buf, sizeof(buf));
+        if (n > 0) {
+            if (!ws_async_stash_append(ws, buf, (size_t)n) || ws_async_feed(ws) != 0) fail = true;
+            continue;
+        }
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
+        fail = true;
+    }
     if (fail || ws->terminate_pending) {
         if (opened && on_close) on_close(ws, user_data);
-        close(fd);
+        ws_async_close_transport(fd, tls, tls_ops);
         cwist_free(ws->stash);
         cwist_free(ws->frag_buf);
         ws_async_park_clear(ws);
@@ -1218,7 +1344,7 @@ cwist_websocket_async *cwist_websocket_async_attach_full(
         ws->read_armed = false;
         ws_async_sweep_unlink(ws);
         if (opened && on_close) on_close(ws, user_data);
-        close(fd);
+        ws_async_close_transport(fd, tls, tls_ops);
         cwist_free(ws->stash);
         cwist_free(ws->frag_buf);
         ws_async_park_clear(ws);
@@ -1228,6 +1354,22 @@ cwist_websocket_async *cwist_websocket_async_attach_full(
     return ws;
 }
 
+cwist_websocket_async *cwist_websocket_async_attach_full(
+    int fd, cwist_reactor_t *reactor, cwist_ws_on_message_t on_message,
+    cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close, void *user_data,
+    const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    return ws_async_attach_common(fd, NULL, NULL, reactor, on_message, on_open, on_close,
+                                  user_data, initial, initial_len, max_message_bytes);
+}
+
+cwist_websocket_async *cwist_websocket_async_attach_tls(
+    int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
+    cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    return ws_async_attach_common(fd, tls, tls_ops, reactor, on_message, on_open, on_close,
+                                  user_data, initial, initial_len, max_message_bytes);
+}
+
 cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *reactor,
                                                        cwist_ws_on_message_t on_message,
                                                        cwist_ws_on_close_t on_close,
@@ -1235,6 +1377,24 @@ cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *
                                                        size_t initial_len) {
     return cwist_websocket_async_attach_full(fd, reactor, on_message, NULL, on_close, user_data,
                                              initial, initial_len, 0);
+}
+
+void cwist_websocket_async_debug_sweeps(FILE *out) {
+    uint32_t now = cwist_fast_monotonic_sec();
+    pthread_mutex_lock(&g_ws_sweeps_lock);
+    for (ws_async_sweep_t *s = g_ws_sweeps; s; s = s->next) {
+        pthread_mutex_lock(&s->lock);
+        size_t n = 0;
+        uint32_t oldest = 0;
+        for (cwist_websocket_async *ws = s->head; ws; ws = ws->sweep_next) {
+            n++;
+            if (oldest == 0 || ws->last_active_sec < oldest) oldest = ws->last_active_sec;
+        }
+        fprintf(out, "sweep %p: dead=%d posts=%u interval=%us conns=%zu oldest=%u now=%u\n",
+                (void *)s, (int)s->dead, s->posts, s->interval_sec, n, oldest, now);
+        pthread_mutex_unlock(&s->lock);
+    }
+    pthread_mutex_unlock(&g_ws_sweeps_lock);
 }
 
 size_t cwist_websocket_async_buffered_amount(const cwist_websocket_async *ws) {

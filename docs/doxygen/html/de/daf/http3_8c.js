@@ -1,11 +1,14 @@
 var http3_8c =
 [
     [ "_POSIX_C_SOURCE", "de/daf/http3_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
+    [ "H3_APPLY_INTERNAL", "de/daf/http3_8c.html#a64cb42bdd370763f701fd0d9aae07ef0", null ],
+    [ "H3_APPLY_MALFORMED", "de/daf/http3_8c.html#ab0ed7ea83433826e930904cd83c87cb2", null ],
     [ "H3_ASYNC_CLOSED", "de/daf/http3_8c.html#a336dda22902d860eb503b468ffe5922a", null ],
     [ "H3_DECODE_BUF_SIZE", "de/daf/http3_8c.html#aa80fe318a84397a0e364a3fdc854996d", null ],
     [ "H3_FILE_CHUNKS_PER_TICK", "de/daf/http3_8c.html#a803d6bcd034170278ec940df48c1c049", null ],
     [ "H3_MAX_HEADERS", "de/daf/http3_8c.html#ad986a0c33898d323004c8b5cc81120b4", null ],
     [ "H3_MAX_RESPONSE_HEADERS", "de/daf/http3_8c.html#a55ea6c6d83b026b4777a5cc67cd2c006", null ],
+    [ "H3_MESSAGE_ERROR", "de/daf/http3_8c.html#a221f0a5992aafb277616f9d351c27e88", null ],
     [ "H3_PSEUDO_AUTHORITY", "de/daf/http3_8c.html#ad3c534a848096672440aff528852be91", null ],
     [ "H3_PSEUDO_METHOD", "de/daf/http3_8c.html#a1f1a32ddf2258b09a5cdbc8b96418dff", null ],
     [ "H3_PSEUDO_PATH", "de/daf/http3_8c.html#a2952879126c55889a7ac7d307300eafd", null ],

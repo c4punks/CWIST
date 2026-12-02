@@ -28,6 +28,7 @@
 #include <cwist/net/http/http2.h>
 #include <cwist/net/http/http2_flow_control.h>
 #include <cwist/net/http/async.h>
+#include "http_header_internal.h"
 #include "async_internal.h"
 #include "cond_clock.h"
 #include "h2_wire.h"
@@ -153,21 +154,27 @@ static inline long h2_env_long(const char *env, long fallback, long min) {
  * 0 disables both.
  */
 #define CWIST_HTTP2_YIELD_US_DEFAULT 250
+/* These knobs are read once and cached. Several HTTPS pool threads may
+ * read a cache at the same time, so it is atomic; every thread computes the
+ * same value, so a relaxed race to fill it is harmless. */
 static long h2_yield_us(void) {
-    static long yield_us = -1;
-    if (yield_us < 0) {
-        yield_us = h2_env_long(getenv("CWIST_HTTP2_YIELD_US"), CWIST_HTTP2_YIELD_US_DEFAULT, 0);
+    static _Atomic long yield_us = -1;
+    long v = atomic_load_explicit(&yield_us, memory_order_relaxed);
+    if (v < 0) {
+        v = h2_env_long(getenv("CWIST_HTTP2_YIELD_US"), CWIST_HTTP2_YIELD_US_DEFAULT, 0);
+        atomic_store_explicit(&yield_us, v, memory_order_relaxed);
     }
-    return yield_us;
+    return v;
 }
 
 static int h2_idle_timeout_ms(void) {
-    static int timeout_ms = 0;
-    if (timeout_ms == 0) {
-        timeout_ms =
-            (int)h2_env_long(getenv("CWIST_HTTP2_IDLE_TIMEOUT_MS"), CWIST_HTTP2_IDLE_TIMEOUT_MS, 1);
+    static _Atomic int timeout_ms = 0;
+    int v = atomic_load_explicit(&timeout_ms, memory_order_relaxed);
+    if (v == 0) {
+        v = (int)h2_env_long(getenv("CWIST_HTTP2_IDLE_TIMEOUT_MS"), CWIST_HTTP2_IDLE_TIMEOUT_MS, 1);
+        atomic_store_explicit(&timeout_ms, v, memory_order_relaxed);
     }
-    return timeout_ms;
+    return v;
 }
 
 /**
@@ -180,12 +187,14 @@ static int h2_idle_timeout_ms(void) {
  */
 #define CWIST_HTTP2_GOAWAY_GRACE_MS_DEFAULT 2000
 static int h2_goaway_grace_ms(void) {
-    static int grace_ms = -1;
-    if (grace_ms < 0) {
-        grace_ms = (int)h2_env_long(getenv("CWIST_HTTP2_GOAWAY_GRACE_MS"),
-                                    CWIST_HTTP2_GOAWAY_GRACE_MS_DEFAULT, 0);
+    static _Atomic int grace_ms = -1;
+    int v = atomic_load_explicit(&grace_ms, memory_order_relaxed);
+    if (v < 0) {
+        v = (int)h2_env_long(getenv("CWIST_HTTP2_GOAWAY_GRACE_MS"),
+                             CWIST_HTTP2_GOAWAY_GRACE_MS_DEFAULT, 0);
+        atomic_store_explicit(&grace_ms, v, memory_order_relaxed);
     }
-    return grace_ms;
+    return v;
 }
 
 /**
@@ -195,12 +204,13 @@ static int h2_goaway_grace_ms(void) {
  * @return RST burst budget.
  */
 static uint32_t h2_max_rst_burst(void) {
-    static uint32_t val = 0;
-    if (val == 0) {
-        val = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_BURST"),
-                                    CWIST_HTTP2_DEFAULT_RST_BURST, 1);
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_BURST"), CWIST_HTTP2_DEFAULT_RST_BURST, 1);
+        atomic_store_explicit(&val, v, memory_order_relaxed);
     }
-    return val;
+    return v;
 }
 
 /**
@@ -210,12 +220,13 @@ static uint32_t h2_max_rst_burst(void) {
  * @return RST refill rate per second.
  */
 static uint32_t h2_max_rst_rate(void) {
-    static uint32_t val = 0;
-    if (val == 0) {
-        val = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"),
-                                    CWIST_HTTP2_DEFAULT_RST_RATE, 1);
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"), CWIST_HTTP2_DEFAULT_RST_RATE, 1);
+        atomic_store_explicit(&val, v, memory_order_relaxed);
     }
-    return val;
+    return v;
 }
 
 /* --- Stream & Connection State --- */
@@ -440,6 +451,15 @@ typedef struct h2_conn {
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
     bool peer_enable_push;
+    /* The peer's SETTINGS arrived (the first frame must be SETTINGS, RFC 9113
+     * section 3.4). */
+    bool peer_settings_seen;
+    /* The peer lowered SETTINGS_HEADER_TABLE_SIZE below the 4096 the encoder
+     * starts with. The encoder never inserts into the dynamic table, so it
+     * then opens every header block with a size update to 0 (RFC 7541
+     * sections 4.2 and 6.3): always within the limit, and in every block so
+     * the update cannot land behind a block another thread sent first. */
+    _Atomic bool hpack_size_update;
     _Atomic uint32_t next_server_stream_id;
     /* Connection-level adaptive flow control: tracks both our advertised
      * receive credit and the peer-advertised send credit, auto-tunes the
@@ -921,7 +941,7 @@ static uint8_t h2_xor_bytes(const unsigned char *buf, size_t len) {
 }
 
 /* Poll the socket for the direction OpenSSL is waiting on, or for plain
- * socket writability. Returns 0 when ready, -1 on timeout/error. */
+ * socket writability. Returns 0 when the wait completes, -1 on error. */
 static int h2_wait_socket(cwist_https_connection *conn, int ssl_error, int timeout_ms) {
     struct pollfd pfd = {.fd = conn->fd, .events = 0};
     if (conn->ssl) {
@@ -936,8 +956,8 @@ static int h2_wait_socket(cwist_https_connection *conn, int ssl_error, int timeo
         pfd.events = POLLOUT;
     }
     int ret = poll(&pfd, 1, timeout_ms);
-    if (ret <= 0) return -1;
-    if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+    if (ret < 0 && errno != EINTR) return -1;
+    if (ret > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
     return 0;
 }
 
@@ -978,7 +998,10 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
             nfd = 2;
         }
         int pret = poll(pfd, nfd, wait_ms);
-        if (pret < 0) return -1;
+        if (pret < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
         if (pret > 0) {
             if (nfd == 2 && (pfd[1].revents & POLLIN)) return 1;
             if (pfd[0].revents & POLLIN) {
@@ -1031,7 +1054,8 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
                     if (h2_wait_socket(hc->conn, ssl_err, wait_ms) != 0) return -1;
                 } else {
                     struct pollfd pfd = {.fd = hc->conn->fd, .events = POLLIN};
-                    if (poll(&pfd, 1, wait_ms) <= 0) return -1;
+                    int prc = poll(&pfd, 1, wait_ms);
+                    if (prc < 0 && errno != EINTR) return -1;
                 }
                 continue;
             }
@@ -1041,8 +1065,10 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
     return 0;
 }
 
-static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t len) {
+static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t len,
+                        size_t *written) {
     const unsigned char *p = (const unsigned char *)buf;
+    if (written) *written = 0;
     int retries = 0;
     /* 100ms polls; keep the total wait under the connection idle deadline. */
     int max_retries = h2_idle_timeout_ms() / 100;
@@ -1072,6 +1098,7 @@ static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t le
         retries = 0;
         p += n;
         len -= (size_t)n;
+        if (written) *written += (size_t)n;
     }
     return 0;
 }
@@ -1091,18 +1118,25 @@ static void h2_make_frame_header(unsigned char out[CWIST_HTTP2_FRAME_HEADER_SIZE
 #define CWIST_H2_BATCH_DEFAULT_BYTES (64 * 1024)
 
 static size_t h2_batch_threshold(void) {
-    static size_t threshold = 0;
-    if (threshold == 0) {
-        threshold =
-            (size_t)h2_env_long(getenv("CWIST_H2_BATCH_BYTES"), CWIST_H2_BATCH_DEFAULT_BYTES, 4096);
+    static _Atomic size_t threshold = 0;
+    size_t v = atomic_load_explicit(&threshold, memory_order_relaxed);
+    if (v == 0) {
+        v = (size_t)h2_env_long(getenv("CWIST_H2_BATCH_BYTES"), CWIST_H2_BATCH_DEFAULT_BYTES, 4096);
+        atomic_store_explicit(&threshold, v, memory_order_relaxed);
     }
-    return threshold;
+    return v;
 }
 
 /* Raw variants: caller must hold out_mu (or be single-threaded setup). */
 static int h2_out_flush_raw(h2_conn *hc) {
     if (hc->out_len == 0) return 0;
-    if (h2_write_all(hc->conn, hc->out_buf, hc->out_len) != 0) return -1;
+    size_t written = 0;
+    if (h2_write_all(hc->conn, hc->out_buf, hc->out_len, &written) != 0) {
+        if (written > hc->out_len) written = hc->out_len;
+        hc->out_len -= written;
+        if (written > 0) memmove(hc->out_buf, hc->out_buf + written, hc->out_len);
+        return -1;
+    }
     hc->out_len = 0;
     return 0;
 }
@@ -1142,11 +1176,21 @@ static int h2_out_append(h2_conn *hc, const void *buf, size_t len) {
 }
 
 /* Batched frame write: appends to the connection batch buffer. */
+/* Dynamic table size update to 0 (RFC 7541 section 6.3). */
+static const unsigned char h2_hpack_size_update_zero = 0x20;
+
+static bool h2_headers_need_size_update(const h2_conn *hc, uint8_t type) {
+    return type == CWIST_HTTP2_FRAME_HEADERS && hc &&
+           atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed);
+}
+
 static int h2_write_frame(h2_conn *hc, uint8_t type, uint8_t flags, uint32_t stream_id,
                           const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    h2_make_frame_header(frame, len, type, flags, stream_id);
+    bool prefix = h2_headers_need_size_update(hc, type);
+    h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
     if (h2_out_append(hc, frame, sizeof(frame)) != 0) return -1;
+    if (prefix && h2_out_append(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
     if (len > 0 && payload) return h2_out_append(hc, payload, len);
     return 0;
 }
@@ -1156,8 +1200,8 @@ static int h2_write_frame_now(cwist_https_connection *conn, uint8_t type, uint8_
                               uint32_t stream_id, const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
     h2_make_frame_header(frame, len, type, flags, stream_id);
-    if (h2_write_all(conn, frame, sizeof(frame)) != 0) return -1;
-    if (len > 0 && payload) return h2_write_all(conn, payload, len);
+    if (h2_write_all(conn, frame, sizeof(frame), NULL) != 0) return -1;
+    if (len > 0 && payload) return h2_write_all(conn, payload, len, NULL);
     return 0;
 }
 
@@ -2299,7 +2343,9 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
     uint8_t flags = base_flags;
     while (true) {
         size_t chunk = block_len - sent;
-        if (chunk > max_frame) chunk = max_frame;
+        /* Leave room for the size-update byte h2_write_frame may prepend. */
+        size_t cap = max_frame - (h2_headers_need_size_update(hc, type) ? 1u : 0u);
+        if (chunk > cap) chunk = cap;
         uint8_t frame_flags = flags;
         if (sent + chunk == block_len) frame_flags |= CWIST_HTTP2_FLAG_END_HEADERS;
         if (h2_write_frame_any(hc, conn, type, frame_flags, stream_id, block + sent,
@@ -2534,8 +2580,10 @@ static int h2_stream_write_frame_locked(h2_conn *hc, uint8_t type, uint8_t flags
                                         uint32_t stream_id, const unsigned char *payload,
                                         uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    h2_make_frame_header(frame, len, type, flags, stream_id);
+    bool prefix = h2_headers_need_size_update(hc, type);
+    h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
     if (h2_out_append_raw(hc, frame, sizeof(frame)) != 0) return -1;
+    if (prefix && h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
     if (len > 0 && payload) return h2_out_append_raw(hc, payload, len);
     return 0;
 }
@@ -3309,7 +3357,10 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
         uint16_t id = h2_get_u16(payload + i);
         uint32_t value = h2_get_u32(payload + i + 2);
         switch (id) {
-            case 0x1: /* SETTINGS_HEADER_TABLE_SIZE */ break;
+            case 0x1: /* SETTINGS_HEADER_TABLE_SIZE */
+                if (value < CWIST_HTTP2_HEADER_TABLE_SIZE)
+                    atomic_store_explicit(&hc->hpack_size_update, true, memory_order_relaxed);
+                break;
             case 0x2: /* SETTINGS_ENABLE_PUSH */
                 if (value > 1) return H2_ERR_PROTOCOL_ERROR;
                 hc->peer_enable_push = value != 0;
@@ -3321,8 +3372,19 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                 if (value > 2147483647U) return H2_ERR_FLOW_CONTROL_ERROR;
                 {
                     int32_t delta = (int32_t)value - (int32_t)hc->peer_initial_window_size;
-                    hc->peer_initial_window_size = value;
+                    /* RFC 9113 section 6.9.2: when SETTINGS_INITIAL_WINDOW_SIZE
+                     * causes a stream flow-control window to exceed 2^31 - 1,
+                     * treat this as FLOW_CONTROL_ERROR. */
                     h2_stream *s = hc->streams;
+                    while (s) {
+                        int64_t next = (int64_t)s->fc.send_window + delta;
+                        if (next > (int64_t)CWIST_HTTP2_MAX_WINDOW) {
+                            return H2_ERR_FLOW_CONTROL_ERROR;
+                        }
+                        s = s->next;
+                    }
+                    hc->peer_initial_window_size = value;
+                    s = hc->streams;
                     while (s) {
                         cwist_http2_stream_flow_control_adjust_send_window(&s->fc, delta);
                         s = s->next;
@@ -3613,6 +3675,15 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         return result;
     }
 
+    /* The HTTPS pool hands over blocking sockets. The reads and writes here
+     * wait in poll() with the idle deadline, so make the socket non-blocking:
+     * otherwise SSL_read blocks inside a record a peer never completes and
+     * pins the pool thread with no deadline at all. */
+    if (conn->ssl) {
+        int fl = fcntl(conn->fd, F_GETFL, 0);
+        if (fl >= 0 && !(fl & O_NONBLOCK)) fcntl(conn->fd, F_SETFL, fl | O_NONBLOCK);
+    }
+
     /* A connection resumed from the HTTPS park set carries its session in
      * conn->proto_state; a fresh one sets the session up here. */
     h2_session *st = (h2_session *)conn->proto_state;
@@ -3822,6 +3893,17 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_FRAME_SIZE_ERROR);
             connected = false;
             break;
+        }
+
+        /* RFC 9113 section 3.4: the client preface ends with a SETTINGS
+         * frame; anything else first is an invalid preface. */
+        if (!hc->peer_settings_seen) {
+            if (type != CWIST_HTTP2_FRAME_SETTINGS || (flags & CWIST_HTTP2_FLAG_ACK)) {
+                h2_send_goaway(hc, 0, H2_ERR_PROTOCOL_ERROR);
+                connected = false;
+                break;
+            }
+            hc->peer_settings_seen = true;
         }
 
         if (hc->expecting_continuation &&

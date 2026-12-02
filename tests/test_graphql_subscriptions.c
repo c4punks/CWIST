@@ -704,6 +704,58 @@ int main(void) {
     cwist_reactor_destroy(limited);
     printf("13. pending payload cap drops overflow: ok\n");
 
+    /* 13b. Closing while queued messages are still in flight. Sending the
+     * close reply drains the parked output inline and leaves the write slot
+     * armed; the connection must not be freed before that slot fires (a
+     * heap-use-after-free under TSan before the fix). Closing drops output
+     * still parked, so read to EOF. */
+    cwist_reactor_t *closing = cwist_reactor_create();
+    assert(closing);
+    int closing_sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, closing_sv) == 0);
+    assert(cwist_graphql_ws_attach(g_gws, closing_sv[0], closing, initial, initial_len));
+    {
+        cJSON *big = cJSON_CreateObject();
+        assert(big);
+        char *big_text = malloc(256 * 1024 + 1);
+        assert(big_text);
+        memset(big_text, 'y', 256 * 1024);
+        big_text[256 * 1024] = '\0';
+        assert(cJSON_AddStringToObject(big, "value", big_text));
+        free(big_text);
+        for (int i = 0; i < 3; i++) assert(cwist_graphql_publish("default", big) == 1);
+        cJSON_Delete(big);
+    }
+    pthread_t closing_rt;
+    assert(pthread_create(&closing_rt, NULL, reactor_thread, closing) == 0);
+    {
+        cJSON_Delete(read_json_message(closing_sv[1])); /* connection_ack */
+        cJSON_Delete(read_json_message(closing_sv[1])); /* first next */
+        uint8_t code[2] = {0x03, 0xE8};
+        write_masked(closing_sv[1], 0x88, code, 2);
+        static uint8_t drain[64 * 1024];
+        for (int i = 0;; i++) {
+            assert(i < 4096);
+            struct pollfd pfd = {.fd = closing_sv[1], .events = POLLIN};
+            assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+            ssize_t n = read(closing_sv[1], drain, sizeof(drain));
+            assert(n >= 0);
+            if (n == 0) break;
+        }
+        close(closing_sv[1]);
+    }
+    bool closing_purged = false;
+    for (int i = 0; i < 500 && !closing_purged; i++) {
+        closing_purged = cwist_graphql_publish("default", NULL) == 0;
+        if (!closing_purged) usleep(20000);
+    }
+    assert(closing_purged);
+    cwist_reactor_post_t closing_stop = {.cb = stop_cb, .ctx = closing};
+    assert(cwist_reactor_post(closing, &closing_stop));
+    assert(pthread_join(closing_rt, NULL) == 0);
+    cwist_reactor_destroy(closing);
+    printf("13b. close with queued messages in flight: ok\n");
+
     /* 14. Dropping the caller's endpoint reference keeps its resolvers alive
      * until the attached connection closes. */
     int fd_lifetime = attach_conn(reactor);

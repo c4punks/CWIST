@@ -161,7 +161,8 @@ int main(void) {
     res = NULL;
     e = cwist_http3_client_request(c, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
     fail_server_header = 0;
-    if (e.error.err_i16 != 0 || !res || res->status_code != CWIST_HTTP_BAD_REQUEST ||
+    /* The server could not store the request: 500, not a client error. */
+    if (e.error.err_i16 != 0 || !res || res->status_code != CWIST_HTTP_INTERNAL_ERROR ||
         atomic_load(&handler_calls) != before)
         return 1;
     cwist_http_response_destroy(res);
@@ -171,7 +172,8 @@ int main(void) {
     res = NULL;
     e = cwist_http3_client_request(c, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
     fail_server_path = 0;
-    if (e.error.err_i16 != 0 || !res || res->status_code != CWIST_HTTP_BAD_REQUEST ||
+    /* The server could not store the request: 500, not a client error. */
+    if (e.error.err_i16 != 0 || !res || res->status_code != CWIST_HTTP_INTERNAL_ERROR ||
         atomic_load(&handler_calls) != before)
         return 1;
     cwist_http_response_destroy(res);

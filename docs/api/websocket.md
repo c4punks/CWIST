@@ -60,6 +60,18 @@ void my_ws_handler(cwist_websocket *ws) {
 cwist_app_ws(app, "/chat", my_ws_handler);
 ```
 
+The framework performs the upgrade, calls the handler once per connection,
+and closes and frees `ws` when the handler returns. Do not call
+`cwist_websocket_close()` or `cwist_websocket_destroy()` on it in the
+handler: the framework would free it a second time.
+
+The handler runs on its own thread in both server modes, so it may block in
+`cwist_websocket_receive()`. Use a connection from one thread at a time.
+
+On an app that serves HTTPS (`cwist_app_use_https()`), WebSocket routes are
+served over TLS (`wss://`) through the same API, for both `cwist_app_ws` and
+`cwist_app_ws_async`.
+
 ## Async (C1M) WebSocket API
 
 *Header:* `<cwist/net/websocket/websocket_async.h>`

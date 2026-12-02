@@ -8,7 +8,7 @@ var searchData=
   ['wasm_2emd_5',['wasm.md',['../dd/d12/api_2wasm_8md.html',1,'(Global Namespace)'],['../d0/d5a/ko_2api_2wasm_8md.html',1,'(Global Namespace)']]],
   ['wasm_5fcomponent_2eh_6',['wasm_component.h',['../d2/dce/wasm__component_8h.html',1,'']]],
   ['wasm_5fentry_2eh_7',['wasm_entry.h',['../d9/d60/wasm__entry_8h.html',1,'']]],
-  ['wasmtime_2dappliance_2emd_8',['wasmtime-appliance.md',['../d8/d8b/deployment_2wasmtime-appliance_8md.html',1,'(Global Namespace)'],['../d3/d70/ko_2deployment_2wasmtime-appliance_8md.html',1,'(Global Namespace)']]],
+  ['wasmtime_2dappliance_2emd_8',['wasmtime-appliance.md',['../d3/d70/ko_2deployment_2wasmtime-appliance_8md.html',1,'(Global Namespace)'],['../d8/d8b/deployment_2wasmtime-appliance_8md.html',1,'(Global Namespace)']]],
   ['webrtc_2ec_9',['webrtc.c',['../d3/d90/webrtc_8c.html',1,'']]],
   ['webrtc_2eh_10',['webrtc.h',['../dd/d3b/webrtc_8h.html',1,'']]],
   ['webrtc_5finternal_2eh_11',['webrtc_internal.h',['../da/d89/webrtc__internal_8h.html',1,'']]],
@@ -18,13 +18,15 @@ var searchData=
   ['websocket_2emd_15',['websocket.md',['../d2/d1b/ko_2api_2websocket_8md.html',1,'(Global Namespace)'],['../da/d6f/api_2websocket_8md.html',1,'(Global Namespace)']]],
   ['websocket_5fasync_2ec_16',['websocket_async.c',['../d4/d57/websocket__async_8c.html',1,'']]],
   ['websocket_5fasync_2eh_17',['websocket_async.h',['../d6/dad/websocket__async_8h.html',1,'']]],
-  ['webtransport_2dserver_2emd_18',['webtransport-server.md',['../df/df9/tutorials_2webtransport-server_8md.html',1,'(Global Namespace)'],['../d2/d98/ko_2tutorials_2webtransport-server_8md.html',1,'(Global Namespace)']]],
+  ['webtransport_2dserver_2emd_18',['webtransport-server.md',['../d2/d98/ko_2tutorials_2webtransport-server_8md.html',1,'(Global Namespace)'],['../df/df9/tutorials_2webtransport-server_8md.html',1,'(Global Namespace)']]],
   ['worker_5faffinity_2eh_19',['worker_affinity.h',['../da/d0d/worker__affinity_8h.html',1,'']]],
   ['writer_5ffast_2ec_20',['writer_fast.c',['../d5/d23/writer__fast_8c.html',1,'']]],
   ['writer_5ffast_2eh_21',['writer_fast.h',['../d2/d7d/writer__fast_8h.html',1,'']]],
-  ['wrk_2ddual_2dhistogram_2emd_22',['wrk-dual-histogram.md',['../d4/d83/performance_2wrk-dual-histogram_8md.html',1,'(Global Namespace)'],['../d1/dba/ko_2performance_2wrk-dual-histogram_8md.html',1,'(Global Namespace)']]],
+  ['wrk_2ddual_2dhistogram_2emd_22',['wrk-dual-histogram.md',['../d1/dba/ko_2performance_2wrk-dual-histogram_8md.html',1,'(Global Namespace)'],['../d4/d83/performance_2wrk-dual-histogram_8md.html',1,'(Global Namespace)']]],
   ['ws_5fasync_5finternal_2eh_23',['ws_async_internal.h',['../db/dec/ws__async__internal_8h.html',1,'']]],
   ['ws_5fframe_5fvalidation_2eh_24',['ws_frame_validation.h',['../d9/d01/ws__frame__validation_8h.html',1,'']]],
-  ['ws_5futils_2ec_25',['ws_utils.c',['../df/db2/ws__utils_8c.html',1,'']]],
-  ['ws_5futils_2eh_26',['ws_utils.h',['../d9/de5/ws__utils_8h.html',1,'']]]
+  ['ws_5ftls_2ec_25',['ws_tls.c',['../d6/d06/ws__tls_8c.html',1,'']]],
+  ['ws_5ftls_2eh_26',['ws_tls.h',['../d3/de4/ws__tls_8h.html',1,'']]],
+  ['ws_5futils_2ec_27',['ws_utils.c',['../df/db2/ws__utils_8c.html',1,'']]],
+  ['ws_5futils_2eh_28',['ws_utils.h',['../d9/de5/ws__utils_8h.html',1,'']]]
 ];

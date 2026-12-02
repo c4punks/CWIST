@@ -8,6 +8,8 @@
 #include <openssl/err.h>
 
 #include <assert.h>
+#include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -35,6 +37,59 @@ cwist_error_t __wrap_cwist_http_header_add(cwist_http_header_node **head, const 
     if (atomic_load(&fail_header) && key && strcasecmp(key, "content-type") == 0)
         return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = -1};
     return __real_cwist_http_header_add(head, key, value);
+}
+
+static _Atomic int partial_flush_arm;
+static _Atomic int partial_flush_active;
+static _Atomic int partial_flush_calls;
+static _Atomic int partial_flush_initial;
+static _Atomic int partial_flush_retry;
+static _Atomic int partial_flush_error;
+static _Atomic int partial_flush_want_write;
+static _Atomic int partial_poll_timeouts;
+
+#ifndef CWIST_TLS_MBEDTLS
+int __real_SSL_write(SSL *ssl, const void *buf, int num);
+int __wrap_SSL_write(SSL *ssl, const void *buf, int num) {
+    if (atomic_load(&partial_flush_arm) && num >= 65536) {
+        atomic_store(&partial_flush_arm, 0);
+        atomic_store(&partial_flush_active, 1);
+        atomic_store(&partial_flush_calls, 0);
+        atomic_store(&partial_flush_initial, num);
+        atomic_store(&partial_flush_retry, 0);
+        atomic_store(&partial_flush_error, 0);
+    }
+    if (atomic_load(&partial_flush_active)) {
+        int call = atomic_fetch_add(&partial_flush_calls, 1);
+        if (call < 3) return 16384;
+        if (call == 3) {
+            atomic_store(&partial_flush_error, 1);
+            return -1;
+        }
+        atomic_store(&partial_flush_retry, num);
+        atomic_store(&partial_flush_error, 0);
+        atomic_store(&partial_flush_active, 0);
+        return num;
+    }
+    return __real_SSL_write(ssl, buf, num);
+}
+
+int __real_SSL_get_error(const SSL *ssl, int ret);
+int __wrap_SSL_get_error(const SSL *ssl, int ret) {
+    if (atomic_load(&partial_flush_active) && atomic_load(&partial_flush_error)) {
+        return atomic_load(&partial_flush_want_write) ? SSL_ERROR_WANT_WRITE : SSL_ERROR_SSL;
+    }
+    return __real_SSL_get_error(ssl, ret);
+}
+#endif
+
+int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
+int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
+    if (atomic_load(&partial_flush_active) && atomic_load(&partial_poll_timeouts) > 0) {
+        atomic_fetch_sub(&partial_poll_timeouts, 1);
+        return 0;
+    }
+    return __real_poll(fds, nfds, timeout);
 }
 #endif
 
@@ -117,6 +172,19 @@ static void http2_big_handler(void *user_ctx, cwist_http_request *req, cwist_htt
     assert(buf != NULL);
     memset(buf, fill, body_len);
     buf[body_len] = '\0';
+    cwist_http_header_add(&res->headers, "content-type", "text/plain");
+    cwist_sstring_assign_len(res->body, buf, body_len);
+    free(buf);
+}
+
+static void http2_partial_flush_handler(void *user_ctx, cwist_http_request *req,
+                                        cwist_http_response *res) {
+    (void)user_ctx;
+    (void)req;
+    size_t body_len = 108732;
+    char *buf = malloc(body_len);
+    assert(buf != NULL);
+    memset(buf, 'A', body_len);
     cwist_http_header_add(&res->headers, "content-type", "text/plain");
     cwist_sstring_assign_len(res->body, buf, body_len);
     free(buf);
@@ -598,6 +666,69 @@ static void test_http2_continuation(void) {
     printf("Passed HTTP/2 CONTINUATION.\n");
 }
 
+#if defined(CWIST_TEST_WRAP) && !defined(CWIST_TLS_MBEDTLS)
+static void run_http2_partial_flush_case(int wait_timeout) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    test_http2_server_ctx server_ctx = {.fd = sv[0],
+                                        .result = make_error(CWIST_ERR_INT16),
+                                        .handler = http2_partial_flush_handler,
+                                        .standard_data = true};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, http2_handler_server_thread, &server_ctx) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL);
+    assert(SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_connect(client) == 1);
+
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char settings_frame[] = {0x00, 0x00, 0x00, 0x04, 0x00,
+                                                   0x00, 0x00, 0x00, 0x00};
+    static const unsigned char headers_big1[] = {0x00, 0x00, 0x0c, 0x01, 0x05, 0x00,
+                                                 0x00, 0x00, 0x01, 0x82, 0x87, 0x04,
+                                                 0x05, '/',  'b',  'i',  'g',  '1', 0x01, 0x01, 'h'};
+    atomic_store(&partial_flush_want_write, wait_timeout);
+    atomic_store(&partial_poll_timeouts, wait_timeout);
+    atomic_store(&partial_flush_arm, 1);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
+    assert(ssl_write_all(client, headers_big1, sizeof(headers_big1)) == 0);
+
+    int retry = 0;
+    for (int i = 0; i < 500 && retry == 0; ++i) {
+        usleep(10000);
+        retry = atomic_load(&partial_flush_retry);
+    }
+    int initial = atomic_load(&partial_flush_initial);
+    int calls = atomic_load(&partial_flush_calls);
+    usleep(50000);
+    int join_state = pthread_tryjoin_np(tid, NULL);
+
+    SSL_shutdown(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    if (join_state != 0) pthread_join(tid, NULL);
+
+    assert(initial > 3 * 16384);
+    assert(calls >= 4);
+    assert(retry == initial - 3 * 16384);
+    if (wait_timeout) assert(join_state == EBUSY);
+}
+
+static void test_http2_partial_flush_retries_only_unsent_bytes(void) {
+    printf("Testing HTTP/2 partial flush retry and wait timeout...\n");
+    run_http2_partial_flush_case(0);
+    run_http2_partial_flush_case(1);
+    printf("Passed HTTP/2 partial flush retry and wait timeout.\n");
+}
+#endif
+
 static void test_http2_flow_control(void) {
     printf("Testing HTTP/2 flow control...\n");
     int sv[2];
@@ -626,8 +757,14 @@ static void test_http2_flow_control(void) {
     assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
     assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
 
-    /* Read frames until we see a SETTINGS ACK from the server */
+    /* Read frames until we see a SETTINGS ACK from the server.  The ACK we
+     * send is a SETTINGS frame (type 0x4) with the ACK flag; this used to be
+     * type 0x7 (GOAWAY), so the server closed the connection and the body
+     * checks below passed without any DATA ever arriving. */
+    static const unsigned char settings_ack[] = {0x00, 0x00, 0x00, 0x04, 0x01,
+                                                 0x00, 0x00, 0x00, 0x00};
     bool saw_settings_ack = false;
+    bool acked_server_settings = false;
     while (!saw_settings_ack) {
         unsigned char fh[9];
         assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
@@ -642,17 +779,13 @@ static void test_http2_flow_control(void) {
         }
         if (ftype == 0x04 && (fflags & 0x01)) {
             saw_settings_ack = true;
-        } else if (ftype == 0x04) {
+        } else if (ftype == 0x04 && !acked_server_settings) {
             /* Server sent non-ACK SETTINGS; acknowledge it */
-            static const unsigned char ack[] = {0x00, 0x00, 0x00, 0x07, 0x01,
-                                                0x00, 0x00, 0x00, 0x00};
-            assert(ssl_write_all(client, ack, sizeof(ack)) == 0);
+            assert(ssl_write_all(client, settings_ack, sizeof(settings_ack)) == 0);
+            acked_server_settings = true;
         }
     }
-    /* ACK any remaining server SETTINGS */
-    static const unsigned char settings_ack[] = {0x00, 0x00, 0x00, 0x07, 0x01,
-                                                 0x00, 0x00, 0x00, 0x00};
-    assert(ssl_write_all(client, settings_ack, sizeof(settings_ack)) == 0);
+    assert(acked_server_settings);
 
     assert(ssl_write_all(client, headers_big1, sizeof(headers_big1)) == 0);
 
@@ -681,7 +814,9 @@ static void test_http2_flow_control(void) {
         }
     }
 
-    /* Server should only send ~100 bytes before flow control blocks it */
+    /* The server must send DATA, but only up to the 100-byte stream window
+     * before flow control blocks it. */
+    assert(total_body > 0);
     assert(total_body <= 100);
     assert(!got_end_stream);
 
@@ -2802,6 +2937,74 @@ static void test_http2_settings_ack_payload(void) {
     printf("Passed HTTP/2 SETTINGS ACK payload rejection.\n");
 }
 
+/**
+ * @brief RFC 9113 section 6.9.2: when SETTINGS_INITIAL_WINDOW_SIZE causes a
+ * stream flow-control window to exceed 2^31 - 1, the sender MUST treat this
+ * as a stream error or connection error of type FLOW_CONTROL_ERROR.
+ */
+static void test_http2_settings_initial_window_size_overflow(void) {
+    printf("Testing HTTP/2 SETTINGS_INITIAL_WINDOW_SIZE window overflow...\n");
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    test_http2_server_ctx server_ctx = {.fd = sv[0], .result = make_error(CWIST_ERR_INT16)};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, http2_server_thread, &server_ctx) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL);
+    assert(SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_connect(client) == 1);
+
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char settings_frame[] = {0x00, 0x00, 0x00, 0x04, 0x00,
+                                                   0x00, 0x00, 0x00, 0x00};
+    /* Open stream 1 with HEADERS (flag 0x04 END_HEADERS, stream remains open) */
+    static const unsigned char headers_stream1[] = {0x00, 0x00, 0x06, 0x01, 0x04, 0x00,
+                                                   0x00, 0x00, 0x01, 0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    /* WINDOW_UPDATE on stream 1: increment 2147418112 (0x7fff0000)
+     * Initial window is 65535, so 65535 + 2147418112 = 2147483647 (CWIST_HTTP2_MAX_WINDOW) */
+    static const unsigned char window_update_stream1[] = {
+        0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x7f, 0xff, 0x00, 0x00};
+    /* SETTINGS: SETTINGS_INITIAL_WINDOW_SIZE = 65536 (delta = +1 relative to default 65535)
+     * 2147483647 + 1 = 2147483648 > 2^31 - 1, which must trigger FLOW_CONTROL_ERROR */
+    static const unsigned char settings_initial_window[] = {
+        0x00, 0x00, 0x06, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00};
+
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
+    assert(ssl_write_all(client, headers_stream1, sizeof(headers_stream1)) == 0);
+    assert(ssl_write_all(client, window_update_stream1, sizeof(window_update_stream1)) == 0);
+    assert(ssl_write_all(client, settings_initial_window, sizeof(settings_initial_window)) == 0);
+
+    bool saw_goaway = false;
+    uint32_t goaway_err = 0xffffffffu;
+    for (int i = 0; i < 16 && !saw_goaway; ++i) {
+        unsigned char hdr[9];
+        if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | (uint32_t)hdr[2];
+        unsigned char payload[64];
+        assert(len <= sizeof(payload));
+        if (len > 0) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x07 && len >= 8) {
+            goaway_err = ((uint32_t)payload[4] << 24) | ((uint32_t)payload[5] << 16) |
+                         ((uint32_t)payload[6] << 8) | payload[7];
+            saw_goaway = true;
+        }
+    }
+
+    SSL_shutdown(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    pthread_join(tid, NULL);
+    assert(saw_goaway && goaway_err == 0x3);
+    printf("Passed HTTP/2 SETTINGS_INITIAL_WINDOW_SIZE window overflow.\n");
+}
+
 static void test_http2_goaway_nonzero_stream(void) {
     printf("Testing HTTP/2 GOAWAY on a nonzero stream...\n");
     int sv[2];
@@ -2988,6 +3191,7 @@ int main(void) {
     test_hpack_integer_boundaries();
     test_http2_control_frame_validation();
     test_http2_settings_ack_payload();
+    test_http2_settings_initial_window_size_overflow();
     test_http2_goaway_nonzero_stream();
     test_http2_empty_headers_frame();
     test_http2_roundtrip();
@@ -2995,6 +3199,9 @@ int main(void) {
     test_http2_ping();
     test_http2_multi_stream_concurrent();
     test_http2_continuation();
+#if defined(CWIST_TEST_WRAP) && !defined(CWIST_TLS_MBEDTLS)
+    test_http2_partial_flush_retries_only_unsent_bytes();
+#endif
     test_http2_flow_control();
     test_http2_stalled_stream_does_not_block_other_streams();
     test_http2_pacing_does_not_block_streams();

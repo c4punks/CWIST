@@ -24,7 +24,7 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_WORKERS` | supported | integer | `1` | Worker processes forked before the event loop. |
+| `CWIST_WORKERS` | supported | integer or `auto` | one per online CPU | Worker processes forked before the event loop. |
 | `CWIST_C1M_MODE` | supported | `0` or `false` disables | `1` | `1` serves on the CWIST reactor (C1M); `0` selects the classic thread pool. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | Preset that fills in other variables the environment leaves unset (explicit values win). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: adds `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. An unknown value warns and uses `default`. |
 | `CWIST_DRAIN_TIMEOUT` | supported | seconds, `0`–`3600` | `5` | How long shutdown waits for in-flight requests before the app is destroyed. Out of range values are reported on stderr and ignored. |
@@ -58,6 +58,7 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `30000` | Idle time before an HTTPS connection is closed. |
 | `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | milliseconds > 0 | `300000` | Total time allowed to write one complete HTTPS response. A write also stops after 30 seconds without progress or during application or pool shutdown. |
+| `CWIST_HTTPS_MAX_THREADS` | tuning | integer, `1`–`2048` | `256` | Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued TLS connections outnumber idle threads, so one stalled connection cannot hold back the others. |
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false` disables | on | Park idle TLS connections in the reactor instead of holding a pool thread. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0`/`false` disables | on | Serve established HTTP/1.1 TLS connections on the C1M reactor. HTTP/2 remains on the HTTPS pool; disabling also restores the pool for HTTP/1.1. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU cores, clamped to `4`–`16` | Handshake shards. For connect-burst tuning. |
@@ -79,6 +80,7 @@ Each variable has one status. The status says what v4 promises about it.
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
 | `CWIST_H3_NO_GSO` | tuning | `1` | off | Linux: send each QUIC datagram separately instead of with UDP GSO. |
+| `CWIST_H3_MAX_UNI_STREAMS` | tuning | integer, `3`–`100` | `3` | Unidirectional streams an HTTP/3 client may open. A client needs three (control and QPACK encoder and decoder); a larger value lets conformance tools open more to check how the server rejects them. Read when the server loop starts. |
 | `CWIST_H3_DEBUG` | diagnostic | set | unset | Routes lsquic's own log to stderr (CONNECTION_CLOSE codes and so on). Read when the server loop starts. |
 
 ## WebSocket

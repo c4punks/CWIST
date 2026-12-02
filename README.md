@@ -256,8 +256,11 @@ leaks. What CWIST does about it, and where each check lives:
   build with `SANITIZE=address,undefined WERROR=1` and run under ASan/UBSan
   ([asan.yml](.github/workflows/asan.yml)); ThreadSanitizer, CodeQL and
   cppcheck run in their own workflows.
-- **Protocol conformance.** An h2spec HTTP/2 run is diffed against a pinned
-  baseline (`scripts/ci/h2spec-baseline.txt`); regressions fail the build.
+- **Protocol conformance.** h2spec in strict mode (HTTP/2), Autobahn
+  TestSuite (WebSocket, blocking and async routes) and h3spec (HTTP/3 and
+  QUIC) run on every push and PR ([conformance.sh](scripts/ci/conformance.sh)).
+  Every case must pass on the first run: there are no retries and no
+  baseline of known failures.
 - **Allocator gate.** New raw `malloc`/`free` calls in the framework fail
   `cwist audit --gate` against `scripts/ci/malloc-baseline.txt`
   ([malloc_lint.sh](scripts/ci/malloc_lint.sh)).
@@ -489,18 +492,18 @@ CI regenerates this block from each benchmark run.
 
 <!-- WEBSERVER_BENCHMARKS:START -->
 Latest Web Server Benchmark (wrk -t12 -c400 -d10s (after 10s warmup, warmup discarded)):
-- **CWIST Classic pool**: 251124 req/s | Latency 0.97ms (P50 0.61ms, P90 2.05ms, P99 4.67ms, P99.999 46.60ms) | RSS 61028KiB | Csw 2518890
-- **CWIST reactor**: 341341 req/s | Latency 1.28ms (P50 1.00ms, P90 2.79ms, P99 4.86ms, P99.999 18.82ms) | RSS 22744KiB | Csw 391155
-- **Actix**: 312313 req/s | Latency 1.36ms (P50 1.10ms, P90 2.77ms, P99 4.84ms, P99.999 13.21ms) | RSS 12632KiB | Csw 538094
-- **Axum**: 255366 req/s | Latency 1.56ms (P50 1.44ms, P90 2.73ms, P99 4.15ms, P99.999 7.86ms) | RSS 16848KiB | Csw 812227
-- **Gin (Go)**: 196899 req/s | Latency 4.54ms (P50 2.04ms, P90 13.01ms, P99 31.00ms, P99.999 105.47ms) | RSS 28060KiB | Csw 1074019
-- **Spring Boot**: 131851 req/s | Latency 3.05ms (P50 2.72ms, P90 4.32ms, P99 6.43ms, P99.999 59.93ms) | RSS 1305132KiB | Csw 684247
+- **CWIST Classic pool**: 252669 req/s | Latency 0.95ms (P50 0.73ms, P90 1.86ms, P99 4.31ms, P99.999 51.87ms) | RSS 61128KiB | Csw 2404325
+- **CWIST reactor**: 339464 req/s | Latency 1.30ms (P50 1.00ms, P90 2.82ms, P99 5.07ms, P99.999 34.51ms) | RSS 22572KiB | Csw 384413
+- **Actix**: 308284 req/s | Latency 1.38ms (P50 1.13ms, P90 2.80ms, P99 4.93ms, P99.999 13.24ms) | RSS 12440KiB | Csw 540589
+- **Axum**: 251209 req/s | Latency 1.59ms (P50 1.44ms, P90 2.75ms, P99 4.26ms, P99.999 165.23ms) | RSS 14576KiB | Csw 751083
+- **Gin (Go)**: 195803 req/s | Latency 4.48ms (P50 2.04ms, P90 12.88ms, P99 29.90ms, P99.999 72.36ms) | RSS 27956KiB | Csw 982920
+- **Spring Boot**: 129566 req/s | Latency 3.10ms (P50 2.78ms, P90 4.39ms, P99 7.35ms, P99.999 42.12ms) | RSS 1317152KiB | Csw 646357
 
 _Settled CWIST-internal tuning variants (glibc arena cap from PR #35, cooperative drain chunk from issue #25) are recorded in docs/cooperative-queuing.md and benchmarks/webserver.json; they are no longer rendered as comparison rows._
 
 **Spring runtime environment**
 
-- **JDK:** `openjdk version "25.0.5" 2026-10-20 LTS`
+- **JDK:** `openjdk version "25.0.5.1" 2026-11-17 LTS`
 - **Spring Boot:** 3.2.3
 - **Stack:** Spring WebFlux + Reactor Netty on native epoll (G1GC, JDK 25 Leyden AOT, virtual threads disabled)
 - **Virtual threads:** disabled
@@ -546,9 +549,9 @@ _Methodology, JVM options, and fairness settings: [docs/webserver-benchmark.md](
 - **Versioning**: v4 is the first LTS line. Draft-level features cycle through
   `dev` and may appear or disappear between tags; pin an exact tag in
   production. See [docs/versioning.md](docs/versioning.md).
-- **Conformance gates**: ASan/UBSan with `-Werror` on every push, and an h2spec
-  HTTP/2 diff against a pinned baseline; known gaps are tracked in
-  `scripts/ci/h2spec-baseline.txt`.
+- **Conformance gates**: ASan/UBSan with `-Werror` on every push, and h2spec,
+  Autobahn TestSuite and h3spec runs that must pass every case; see
+  `scripts/ci/conformance.sh`.
 
 ## Documentation
 
