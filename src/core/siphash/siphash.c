@@ -148,6 +148,7 @@ static void cwist_entropy_fill(uint8_t *buf, size_t len) {
     if (fd >= 0) {
         while (filled < len) {
             ssize_t n = read(fd, buf + filled, len - filled);
+            if (n < 0 && errno == EINTR) continue;
             if (n <= 0) break;
             filled += (size_t)n;
         }
@@ -155,8 +156,14 @@ static void cwist_entropy_fill(uint8_t *buf, size_t len) {
     }
     if (filled < len) {
         /* Never substitute clock/PID randomness for key material. */
-        while (getentropy(buf, len) != 0) {
-            if (errno != EINTR) abort();
+        while (filled < len) {
+            size_t chunk = len - filled;
+            if (chunk > 256) chunk = 256;
+            if (getentropy(buf + filled, chunk) != 0) {
+                if (errno == EINTR) continue;
+                abort();
+            }
+            filled += chunk;
         }
     }
 #endif

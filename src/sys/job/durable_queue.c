@@ -761,7 +761,7 @@ cwist_job_queue_t *cwist_job_queue_create_nats(cwist_nats_t *nats,
     }
     snprintf(ns->subject, n + 6, "%s.jobs", base);
     snprintf(ns->dead_subject, n + 6, "%s.dead", base);
-    snprintf(ns->dead_stream, n + 5, "%s_DEAD", base);
+    snprintf(ns->dead_stream, n + 6, "%s_DEAD", base);
 
     if (natsConnection_JetStream(&ns->js, nc, NULL) != NATS_OK) {
         cwist_free(base);

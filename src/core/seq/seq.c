@@ -127,9 +127,9 @@ bool cwist_seq_split(const uint8_t *data, size_t len, uint16_t chunk_payload_siz
     if (!data || len == 0 || chunk_payload_size == 0 || !out) return false;
     memset(out, 0, sizeof(*out));
 
+    if (len > CWIST_SEQ_MAX_REASSEMBLED_SIZE) return false;
     uint32_t total32 = (uint32_t)((len + chunk_payload_size - 1) / chunk_payload_size);
-    if (total32 == 0 || total32 > UINT16_MAX || total32 > CWIST_SEQ_MAX_CHUNKS ||
-        len > CWIST_SEQ_MAX_REASSEMBLED_SIZE)
+    if (total32 == 0 || total32 > UINT16_MAX || total32 > CWIST_SEQ_MAX_CHUNKS)
         return false;
     uint16_t total = (uint16_t)total32;
 
