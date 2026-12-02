@@ -211,10 +211,17 @@ static int brotli_init(void **state) {
  */
 static int brotli_ensure_accum(cwist_brotli_state_t *bs, size_t need) {
     if (!bs) return -1;
+    if (need > SIZE_MAX - bs->accum_len) return -1;
     size_t required = bs->accum_len + need;
     if (required > bs->accum_cap) {
-        size_t new_cap = bs->accum_cap ? bs->accum_cap * 2 : 4096;
-        while (new_cap < required) new_cap *= 2;
+        size_t new_cap = bs->accum_cap ? bs->accum_cap : 4096;
+        while (new_cap < required) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = required;
+                break;
+            }
+            new_cap *= 2;
+        }
         char *tmp = (char *)realloc(bs->accum, new_cap);
         if (!tmp) return -1;
         bs->accum = tmp;
