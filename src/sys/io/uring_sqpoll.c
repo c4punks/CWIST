@@ -96,7 +96,7 @@ int cwist_io_uring_init_sqpoll(cwist_sqpoll_ring_t *r, unsigned entries,
  */
 bool cwist_io_uring_sqpoll_send(cwist_sqpoll_ring_t *r, int fd, const void *buf, size_t len,
                                 uint64_t user_data) {
-    if (!r || !r->active) return false;
+    if (!r || !r->active || len > UINT32_MAX) return false;
 
     uint32_t tail = atomic_load_explicit(r->sq_tail, memory_order_relaxed);
     uint32_t head = atomic_load_explicit(r->sq_head, memory_order_acquire);
