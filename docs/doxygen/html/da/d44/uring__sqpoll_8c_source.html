@@ -177,7 +177,7 @@ $(document).ready(function(){initNavTree('da/d44/uring__sqpoll_8c_source.html','
 <div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span> </div>
 <div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span><span class="keywordtype">bool</span> cwist_io_uring_sqpoll_send(cwist_sqpoll_ring_t *r, <span class="keywordtype">int</span> fd, <span class="keyword">const</span> <span class="keywordtype">void</span> *buf, <span class="keywordtype">size_t</span> len,</div>
 <div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>                                uint64_t user_data) {</div>
-<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>    <span class="keywordflow">if</span> (!r || !r-&gt;active) <span class="keywordflow">return</span> <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>    <span class="keywordflow">if</span> (!r || !r-&gt;active || len &gt; UINT32_MAX) <span class="keywordflow">return</span> <span class="keyword">false</span>;</div>
 <div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span> </div>
 <div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>    uint32_t tail = atomic_load_explicit(r-&gt;sq_tail, memory_order_relaxed);</div>
 <div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>    uint32_t <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af">head</a> = atomic_load_explicit(r-&gt;sq_head, memory_order_acquire);</div>
