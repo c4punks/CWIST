@@ -740,7 +740,18 @@ int cwist_http_pool_init_mode(bool use_c1m) {
 
         for (int i = 0; i < g_http_thread_count; i++) {
             g_workers[i].reactor = cwist_reactor_create();
-            if (!g_workers[i].reactor) return -1;
+            if (!g_workers[i].reactor) {
+                for (int j = 0; j < i; j++) {
+                    cwist_reactor_stop(g_workers[j].reactor);
+                    pthread_join(g_workers[j].thread, NULL);
+                    cwist_reactor_destroy(g_workers[j].reactor);
+                }
+                cwist_free(g_workers);
+                cwist_free(g_worker_loads);
+                g_workers = NULL;
+                g_worker_loads = NULL;
+                return -1;
+            }
             /* RX-uring receive path: route tagged RECV completions into the
              * HTTP connection state machine (no-op where unsupported). */
             cwist_reactor_set_rx_cb(g_workers[i].reactor, http_rx_recv_cb);
@@ -751,6 +762,16 @@ int cwist_http_pool_init_mode(bool use_c1m) {
             cwist_reactor_timer_arm(g_workers[i].reactor, &g_workers[i].reap_timer,
                                     http_reap_interval_us());
             if (pthread_create(&g_workers[i].thread, NULL, http_pool_worker, &g_workers[i]) != 0) {
+                cwist_reactor_destroy(g_workers[i].reactor);
+                for (int j = 0; j < i; j++) {
+                    cwist_reactor_stop(g_workers[j].reactor);
+                    pthread_join(g_workers[j].thread, NULL);
+                    cwist_reactor_destroy(g_workers[j].reactor);
+                }
+                cwist_free(g_workers);
+                cwist_free(g_worker_loads);
+                g_workers = NULL;
+                g_worker_loads = NULL;
                 return -1;
             }
         }

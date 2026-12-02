@@ -1878,7 +1878,9 @@ int cwist_proxy_listen(void) {
     cwist_proxy_transport_stop();
     cwist_app_internal_set_fallback(NULL, NULL);
     g_proxy_front_app_count = 0;
+    pthread_mutex_lock(&g_proxy_rules_mu);
     g_proxy_started = false;
+    pthread_mutex_unlock(&g_proxy_rules_mu);
     cwist_app_destroy(root); /* also releases detached multiport sub-apps */
     cwist_curl_global_release();
     return rc;
