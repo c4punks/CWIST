@@ -95,6 +95,7 @@ static int send_all(int fd, const void *buf, size_t n) {
 #else
         ssize_t w = send(fd, p + total, n - total, 0);
 #endif
+        if (w < 0 && errno == EINTR) continue;
         if (w <= 0) return -1;
         total += (size_t)w;
     }
@@ -163,8 +164,8 @@ static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ct
     if (ctype == SQLITE_BLOB) {
         const unsigned char *blob = (const unsigned char *)sqlite3_column_blob(stmt, i);
         int blob_len = sqlite3_column_bytes(stmt, i);
-        bool ascii = true;
-        for (int j = 0; j < blob_len; j++) {
+        bool ascii = (blob != NULL || blob_len == 0);
+        for (int j = 0; blob && j < blob_len; j++) {
             if (blob[j] == 0 || blob[j] >= 0x80) {
                 ascii = false;
                 break;
@@ -535,11 +536,12 @@ static void *cwist_orm_socket_worker(void *arg) {
         cJSON_Delete(resp);
         if (!payload) break;
 
-        uint32_t payload_len = (uint32_t)strlen(payload);
-        if (payload_len > UINT32_MAX - 1) {
+        size_t payload_sz = strlen(payload);
+        if (payload_sz > UINT32_MAX - 1) {
             cJSON_free(payload);
             break;
         }
+        uint32_t payload_len = (uint32_t)payload_sz;
 
         /* ---- send framed response ---- */
         uint32_t net_payload = htonl(payload_len);
