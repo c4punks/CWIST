@@ -36,6 +36,44 @@ cwist_error_t __wrap_cwist_http_header_add(cwist_http_header_node **head, const 
         return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = -1};
     return __real_cwist_http_header_add(head, key, value);
 }
+
+static _Atomic int partial_flush_arm;
+static _Atomic int partial_flush_active;
+static _Atomic int partial_flush_calls;
+static _Atomic int partial_flush_initial;
+static _Atomic int partial_flush_retry;
+static _Atomic int partial_flush_error;
+
+int __real_SSL_write(SSL *ssl, const void *buf, int num);
+int __wrap_SSL_write(SSL *ssl, const void *buf, int num) {
+    if (atomic_load(&partial_flush_arm) && num >= 65536) {
+        atomic_store(&partial_flush_arm, 0);
+        atomic_store(&partial_flush_active, 1);
+        atomic_store(&partial_flush_calls, 0);
+        atomic_store(&partial_flush_initial, num);
+        atomic_store(&partial_flush_retry, 0);
+        atomic_store(&partial_flush_error, 0);
+    }
+    if (atomic_load(&partial_flush_active)) {
+        int call = atomic_fetch_add(&partial_flush_calls, 1);
+        if (call < 3) return 16384;
+        if (call == 3) {
+            atomic_store(&partial_flush_error, 1);
+            return -1;
+        }
+        atomic_store(&partial_flush_retry, num);
+        atomic_store(&partial_flush_error, 0);
+        atomic_store(&partial_flush_active, 0);
+        return num;
+    }
+    return __real_SSL_write(ssl, buf, num);
+}
+
+int __real_SSL_get_error(const SSL *ssl, int ret);
+int __wrap_SSL_get_error(const SSL *ssl, int ret) {
+    if (atomic_load(&partial_flush_active) && atomic_load(&partial_flush_error)) return SSL_ERROR_SSL;
+    return __real_SSL_get_error(ssl, ret);
+}
 #endif
 
 #define TEST_CERT "example/othello-web/server.crt"
@@ -117,6 +155,19 @@ static void http2_big_handler(void *user_ctx, cwist_http_request *req, cwist_htt
     assert(buf != NULL);
     memset(buf, fill, body_len);
     buf[body_len] = '\0';
+    cwist_http_header_add(&res->headers, "content-type", "text/plain");
+    cwist_sstring_assign_len(res->body, buf, body_len);
+    free(buf);
+}
+
+static void http2_partial_flush_handler(void *user_ctx, cwist_http_request *req,
+                                        cwist_http_response *res) {
+    (void)user_ctx;
+    (void)req;
+    size_t body_len = 108732;
+    char *buf = malloc(body_len);
+    assert(buf != NULL);
+    memset(buf, 'A', body_len);
     cwist_http_header_add(&res->headers, "content-type", "text/plain");
     cwist_sstring_assign_len(res->body, buf, body_len);
     free(buf);
@@ -597,6 +648,59 @@ static void test_http2_continuation(void) {
     pthread_join(tid, NULL);
     printf("Passed HTTP/2 CONTINUATION.\n");
 }
+
+#ifdef CWIST_TEST_WRAP
+static void test_http2_partial_flush_retries_only_unsent_bytes(void) {
+    printf("Testing HTTP/2 partial flush retry...\n");
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    test_http2_server_ctx server_ctx = {.fd = sv[0],
+                                        .result = make_error(CWIST_ERR_INT16),
+                                        .handler = http2_partial_flush_handler,
+                                        .standard_data = true};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, http2_handler_server_thread, &server_ctx) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL);
+    assert(SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_connect(client) == 1);
+
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char settings_frame[] = {0x00, 0x00, 0x00, 0x04, 0x00,
+                                                   0x00, 0x00, 0x00, 0x00};
+    static const unsigned char headers_big1[] = {0x00, 0x00, 0x0c, 0x01, 0x05, 0x00,
+                                                 0x00, 0x00, 0x01, 0x82, 0x87, 0x04,
+                                                 0x05, '/',  'b',  'i',  'g',  '1', 0x01, 0x01, 'h'};
+    atomic_store(&partial_flush_arm, 1);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    assert(ssl_write_all(client, settings_frame, sizeof(settings_frame)) == 0);
+    assert(ssl_write_all(client, headers_big1, sizeof(headers_big1)) == 0);
+
+    int retry = 0;
+    for (int i = 0; i < 500 && retry == 0; ++i) {
+        usleep(10000);
+        retry = atomic_load(&partial_flush_retry);
+    }
+    int initial = atomic_load(&partial_flush_initial);
+    int calls = atomic_load(&partial_flush_calls);
+
+    SSL_shutdown(client);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    pthread_join(tid, NULL);
+
+    assert(initial > 3 * 16384);
+    assert(calls >= 4);
+    assert(retry == initial - 3 * 16384);
+    printf("Passed HTTP/2 partial flush retry.\n");
+}
+#endif
 
 static void test_http2_flow_control(void) {
     printf("Testing HTTP/2 flow control...\n");
@@ -3068,6 +3172,9 @@ int main(void) {
     test_http2_ping();
     test_http2_multi_stream_concurrent();
     test_http2_continuation();
+#ifdef CWIST_TEST_WRAP
+    test_http2_partial_flush_retries_only_unsent_bytes();
+#endif
     test_http2_flow_control();
     test_http2_stalled_stream_does_not_block_other_streams();
     test_http2_pacing_does_not_block_streams();

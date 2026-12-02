@@ -1062,8 +1062,10 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
     return 0;
 }
 
-static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t len) {
+static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t len,
+                        size_t *written) {
     const unsigned char *p = (const unsigned char *)buf;
+    if (written) *written = 0;
     int retries = 0;
     /* 100ms polls; keep the total wait under the connection idle deadline. */
     int max_retries = h2_idle_timeout_ms() / 100;
@@ -1093,6 +1095,7 @@ static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t le
         retries = 0;
         p += n;
         len -= (size_t)n;
+        if (written) *written += (size_t)n;
     }
     return 0;
 }
@@ -1124,7 +1127,13 @@ static size_t h2_batch_threshold(void) {
 /* Raw variants: caller must hold out_mu (or be single-threaded setup). */
 static int h2_out_flush_raw(h2_conn *hc) {
     if (hc->out_len == 0) return 0;
-    if (h2_write_all(hc->conn, hc->out_buf, hc->out_len) != 0) return -1;
+    size_t written = 0;
+    if (h2_write_all(hc->conn, hc->out_buf, hc->out_len, &written) != 0) {
+        if (written > hc->out_len) written = hc->out_len;
+        hc->out_len -= written;
+        if (written > 0) memmove(hc->out_buf, hc->out_buf + written, hc->out_len);
+        return -1;
+    }
     hc->out_len = 0;
     return 0;
 }
@@ -1188,8 +1197,8 @@ static int h2_write_frame_now(cwist_https_connection *conn, uint8_t type, uint8_
                               uint32_t stream_id, const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
     h2_make_frame_header(frame, len, type, flags, stream_id);
-    if (h2_write_all(conn, frame, sizeof(frame)) != 0) return -1;
-    if (len > 0 && payload) return h2_write_all(conn, payload, len);
+    if (h2_write_all(conn, frame, sizeof(frame), NULL) != 0) return -1;
+    if (len > 0 && payload) return h2_write_all(conn, payload, len, NULL);
     return 0;
 }
 

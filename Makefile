@@ -1351,7 +1351,7 @@ test_https_metrics: $(LIB_NAME) tests/test_https_metrics.c
 	./test_https_metrics
 
 test_http2: $(LIB_NAME) tests/test_http2.c
-	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign_len) $(call wrap_flag,cwist_http_header_add) -o test_http2 tests/test_http2.c $(LIB_NAME) $(LIBS)
+	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign_len) $(call wrap_flag,cwist_http_header_add) $(call wrap_flag,SSL_write) $(call wrap_flag,SSL_get_error) -o test_http2 tests/test_http2.c $(LIB_NAME) $(LIBS)
 	./test_http2
 
 test_http2_prebuffer: $(LIB_NAME) tests/test_http2_prebuffer.c
