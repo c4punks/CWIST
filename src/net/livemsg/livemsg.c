@@ -117,7 +117,11 @@ int cwist_livemsg_send_json(cwist_livemsg_peer *peer, const cJSON *root) {
 void cwist_livemsg_foreach_peer(cwist_livemsg_ctx *ctx,
                                 void (*fn)(cwist_livemsg_peer *peer, void *arg), void *arg) {
     if (!ctx || !fn) return;
-    for (cwist_livemsg_peer *peer = ctx->peers; peer; peer = peer->next) fn(peer, arg);
+    for (cwist_livemsg_peer *peer = ctx->peers; peer;) {
+        cwist_livemsg_peer *next = peer->next;
+        fn(peer, arg);
+        peer = next;
+    }
 }
 
 cwist_livemsg_ctx *cwist_livemsg_peer_ctx(cwist_livemsg_peer *peer) {

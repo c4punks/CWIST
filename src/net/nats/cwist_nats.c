@@ -58,7 +58,9 @@ static void cwist_nats_adapter(natsConnection *nc, natsSubscription *sub, natsMs
         const char *subject = natsMsg_GetSubject(msg);
         const char *data = natsMsg_GetData(msg);
         int len = natsMsg_GetDataLength(msg);
-        nats->user_cb(subject, data, (size_t)len, nats->user_ctx);
+        if (len >= 0) {
+            nats->user_cb(subject, data, (size_t)len, nats->user_ctx);
+        }
     }
     natsMsg_Destroy(msg);
 }

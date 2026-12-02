@@ -1327,7 +1327,11 @@ static cwist_websocket_async *ws_async_attach_common(
     }
     if (fail || ws->terminate_pending) {
         if (opened && on_close) on_close(ws, user_data);
-        ws_async_close_transport(fd, tls, tls_ops);
+        if (ws->write_armed) {
+            cwist_reactor_del(reactor, fd);
+            ws->write_armed = false;
+        }
+        close(fd);
         cwist_free(ws->stash);
         cwist_free(ws->frag_buf);
         ws_async_park_clear(ws);

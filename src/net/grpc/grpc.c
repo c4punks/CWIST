@@ -952,10 +952,11 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
         len -= take;
         if (decoder->payload_used != decoder->payload_len) continue;
         cwist_grpc_message message = {decoder->compressed, decoder->payload, decoder->payload_len};
-        if (callback(ctx, &message) != 0) return -1;
+        int cb_rc = callback(ctx, &message);
         cwist_free(decoder->payload);
         decoder->payload = NULL;
         decoder->payload_len = decoder->payload_used = decoder->header_len = 0;
+        if (cb_rc != 0) return -1;
     }
     return 0;
 }
