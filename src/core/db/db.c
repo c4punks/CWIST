@@ -130,6 +130,14 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
 
     unsigned flags = SQLITE_DESERIALIZE_FREEONCLOSE |
                      (readonly ? SQLITE_DESERIALIZE_READONLY : SQLITE_DESERIALIZE_RESIZEABLE);
+    if (len > (size_t)INT64_MAX) {
+        sqlite3_close((*db)->conn);
+        cwist_free(*db);
+        *db = NULL;
+        cwist_error_t err = make_error(CWIST_ERR_INT8);
+        err.error.err_i8 = -1;
+        return err;
+    }
     rc = sqlite3_deserialize((*db)->conn, "main", image, (sqlite3_int64)len, (sqlite3_int64)len,
                              flags);
     if (rc != SQLITE_OK) {
@@ -342,8 +350,9 @@ static char *build_insert_sql(const char *table, const cJSON *obj) {
     if (count <= 0) return NULL;
 
     /* Initial capacities; each fragment grows its buffer to the actual length. */
-    char *cols_buf = (char *)sqlite3_malloc(count * 64 + 16);
-    char *vals_buf = (char *)sqlite3_malloc(count * 256 + 16);
+    if ((size_t)count > (SIZE_MAX - 16) / 256) return NULL;
+    char *cols_buf = (char *)sqlite3_malloc64((sqlite3_uint64)count * 64 + 16);
+    char *vals_buf = (char *)sqlite3_malloc64((sqlite3_uint64)count * 256 + 16);
     if (!cols_buf || !vals_buf) {
         sqlite3_free(cols_buf);
         sqlite3_free(vals_buf);
