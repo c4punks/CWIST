@@ -93,6 +93,7 @@ static int zlib_deflate_init(void **state) {
  */
 static int zlib_compress(void *state, const char *in, size_t in_len, char *out, size_t *out_len,
                          int flush) {
+    if (in_len > UINT_MAX || *out_len > UINT_MAX) return -1;
     z_stream *zs = (z_stream *)state;
     zs->next_in = (Bytef *)in;
     zs->avail_in = (uInt)in_len;
