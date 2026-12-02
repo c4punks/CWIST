@@ -520,7 +520,7 @@ cwist_error_t cwist_sstring_change_size(cwist_sstring *str, size_t new_size, boo
     size_t keep = current_len < new_size ? current_len : new_size;
     bool was_borrowed = str->borrows_buffer;
     char *new_data = cwist_sstring_reserve(str, new_size, keep);
-    if (!new_data && new_size > 0) {
+    if (!new_data) {
         err.error.err_i8 = ERR_SSTRING_RESIZE_TOO_LARGE;
         return err;
     }
@@ -598,7 +598,7 @@ cwist_error_t cwist_sstring_assign(cwist_sstring *str, const char *data) {
             cJSON_AddStringToObject(err.error.err_json, "err",
                                     "string's assigned size is smaller than given data");
 
-            cwist_error_t err_resize = cwist_sstring_change_size(str, strlen(str->data), false);
+            cwist_error_t err_resize = cwist_sstring_change_size(str, str->data ? strlen(str->data) : 0, false);
             if (err_resize.error.err_i8 == ERR_SSTRING_OKAY) {
                 return err_resize;
             } else {

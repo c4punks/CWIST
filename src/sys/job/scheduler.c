@@ -83,7 +83,9 @@ static void cond_deadline_after(uint64_t wait_ms, struct timespec *ts) {
      * be capped; this keeps tv_sec from overflowing. */
     if (wait_ms > 86400000ULL) wait_ms = 86400000ULL;
     struct timespec now = {0, 0};
-    clock_gettime(SCHED_COND_CLOCK, &now);
+    if (clock_gettime(SCHED_COND_CLOCK, &now) != 0) {
+        clock_gettime(CLOCK_REALTIME, &now);
+    }
     uint64_t sec = wait_ms / 1000ULL;
     long nsec = now.tv_nsec + (long)((wait_ms % 1000ULL) * 1000000ULL);
     if (nsec >= 1000000000L) {
