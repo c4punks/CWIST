@@ -455,6 +455,8 @@ void *cwist_realloc_shim(void *ptr, size_t size) {
     void *new_ptr = realloc(ptr, actual);
     if (new_ptr && was_tracked && cwist_full_gc_enabled()) {
         cwist_gc_scope_track(new_ptr);
+    } else if (!new_ptr && was_tracked && cwist_full_gc_enabled()) {
+        cwist_gc_scope_track(ptr);
     }
     return new_ptr;
 }
