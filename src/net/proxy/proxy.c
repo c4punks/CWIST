@@ -1436,6 +1436,7 @@ static bool proxy_url_split(const char *url, const char **authority_begin, size_
 static size_t proxy_ws_build_request(cwist_http_request *req, const char *target,
                                      const char *authority_begin, size_t authority_len,
                                      const char *xff, bool front_tls, char *out, size_t cap) {
+    if (authority_len > INT_MAX) return 0;
     int w = snprintf(out, cap, "GET %s HTTP/1.1\r\nHost: %.*s\r\n", target, (int)authority_len,
                      authority_begin);
     if (w < 0 || (size_t)w >= cap) return 0;
