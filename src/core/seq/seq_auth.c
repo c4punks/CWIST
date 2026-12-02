@@ -162,6 +162,7 @@ static bool auth_tag(const cwist_seq_auth_context_t *ctx, const uint8_t *header_
     cwist_sha256_update(&c, opad, sizeof(opad));
     cwist_sha256_update(&c, inner, sizeof(inner));
     cwist_sha256_final(&c, tag);
+    SEQ_AUTH_CLEANSE(k, sizeof(k));
     SEQ_AUTH_CLEANSE(ipad, sizeof(ipad));
     SEQ_AUTH_CLEANSE(opad, sizeof(opad));
     SEQ_AUTH_CLEANSE(inner, sizeof(inner));
