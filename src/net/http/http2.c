@@ -1891,7 +1891,11 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
             if (!cwist_http_origin_target_is_valid(value, value_len)) st->invalid_path = true;
             h2_parse_path(req, value);
         } else if (strcmp(name, ":authority") == 0) {
-            cwist_http_header_add(&req->headers, "host", value);
+            cwist_error_t herr = cwist_http_header_add(&req->headers, "host", value);
+            if (!cwist_error_is_ok(&herr)) {
+                cwist_error_dispose(&herr);
+                return -1;
+            }
         }
         return 0;
     }
@@ -1926,15 +1930,11 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         s->has_content_length = true;
         req->content_length = content_length;
     }
-    /* Cookie may arrive as one field per cookie-pair; the application gets
-     * them joined (RFC 9113 section 8.2.3). */
-    if (st->is_request && strcmp(name, "cookie") == 0) {
-        cwist_error_t err = cwist_http_header_add_cookie_field(&req->headers, value);
-        bool ok = cwist_error_is_ok(&err);
-        cwist_error_dispose(&err);
-        return ok ? 0 : -1;
+    cwist_error_t herr = cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
+    if (!cwist_error_is_ok(&herr)) {
+        cwist_error_dispose(&herr);
+        return -1;
     }
-    cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
     return 0;
 }
 
@@ -3919,8 +3919,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 connected = false;
                 break;
             }
-            if (h2_read_full(hc, payload, len) != 0) connected = false;
-            if (!connected) break;
+            if (h2_read_full(hc, payload, len) != 0) {
+                cwist_free(payload);
+                payload = NULL;
+                connected = false;
+                break;
+            }
         }
 
         hc->last_activity = h2_now_ms();
