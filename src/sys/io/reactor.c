@@ -1457,7 +1457,7 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
         struct io_uring_sqe sqe;
         memset(&sqe, 0, sizeof(sqe));
         sqe.opcode = IORING_OP_ASYNC_CANCEL;
-        sqe.addr = (unsigned long)fd;
+        sqe.fd = fd;
         sqe.cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
         sqe.user_data = 0;
         return uring_submit(reactor, &sqe);
