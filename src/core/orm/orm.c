@@ -470,7 +470,11 @@ static char *cwist_orm_quote_identifier(const cwist_orm_t *orm, const char *id) 
             close_ch = ']';
             escape_ch = ']';
             break;
-        default: return strdup(id);
+        default:
+            open_ch = '"';
+            close_ch = '"';
+            escape_ch = '"';
+            break;
     }
 
     size_t len = strlen(id);

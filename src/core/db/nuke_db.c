@@ -209,6 +209,10 @@ static int nuke_switch_to_disk(void) {
            (size_t)cwist_get_available_ram());
 
     pthread_mutex_lock(&g_nuke_lock);
+    if (g_nuke.is_disk_mode) {
+        pthread_mutex_unlock(&g_nuke_lock);
+        return 0;
+    }
     int rc = nuke_backup(g_nuke.mem_db, g_nuke.disk_db);
     if (rc == 0) {
         sqlite3_db_release_memory(g_nuke.mem_db);

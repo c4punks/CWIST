@@ -367,6 +367,7 @@ cwist_error_t cwist_mysql_exec_params(cwist_mysql_t *mysql, const char *sql, int
                 for (unsigned int j = 0; j < num_fields; j++) {
                     if (is_null[j] || lengths[j] < capacities[j]) continue;
                     size_t new_cap = (size_t)lengths[j] + 1;
+                    if (lengths[j] >= SIZE_MAX) goto oom;
                     char *new_buffer = (char *)cwist_alloc(new_cap);
                     if (!new_buffer) goto oom;
                     cwist_free(buffers[j]);
