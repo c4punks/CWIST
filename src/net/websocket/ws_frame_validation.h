@@ -60,6 +60,105 @@ static inline bool cwist_ws_internal_utf8_valid(const uint8_t *data, size_t len)
     return true;
 }
 
+/* Length of the UTF-8 sequence that starts with lead byte c and the valid
+ * range of its second byte (RFC 3629 section 4), or 0 for a byte that cannot
+ * start a sequence. */
+static inline size_t cwist_ws_internal_utf8_seq(uint8_t c, uint8_t *lo, uint8_t *hi) {
+    *lo = 0x80;
+    *hi = 0xBF;
+    if (c < 0x80) return 1;
+    if (c >= 0xC2 && c <= 0xDF) return 2;
+    if (c >= 0xE0 && c <= 0xEF) {
+        if (c == 0xE0) *lo = 0xA0;
+        if (c == 0xED) *hi = 0x9F;
+        return 3;
+    }
+    if (c >= 0xF0 && c <= 0xF4) {
+        if (c == 0xF0) *lo = 0x90;
+        if (c == 0xF4) *hi = 0x8F;
+        return 4;
+    }
+    return 0;
+}
+
+/* True when data is valid UTF-8 except that it may end inside a sequence
+ * whose bytes so far are valid: a message fragment that a later fragment
+ * can still complete. */
+static inline bool cwist_ws_internal_utf8_prefix_valid(const uint8_t *data, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        uint8_t lo, hi;
+        size_t n = cwist_ws_internal_utf8_seq(data[i], &lo, &hi);
+        if (n == 0) return false;
+        for (size_t k = 1; k < n; k++) {
+            if (i + k >= len) return true; /* truncated, valid so far */
+            uint8_t b = data[i + k];
+            if (k == 1 ? (b < lo || b > hi) : (b & 0xC0) != 0x80) return false;
+        }
+        i += n;
+    }
+    return true;
+}
+
+/* Fail-fast check for a fragmented text message (RFC 6455 section 8.1):
+ * buf[0..old_len) already passed this check and new bytes were appended up
+ * to new_len. Re-checks only from the last sequence start before old_len, so
+ * the cost is proportional to the new fragment. */
+static inline bool cwist_ws_internal_utf8_append_valid(const uint8_t *buf, size_t old_len,
+                                                       size_t new_len) {
+    if (new_len == old_len) return true;
+    size_t start = old_len >= 3 ? old_len - 3 : 0;
+    while (start < old_len && (buf[start] & 0xC0) == 0x80) start++;
+    return cwist_ws_internal_utf8_prefix_valid(buf + start, new_len - start);
+}
+
+/* Streaming UTF-8 check. The state holds the bytes of a sequence that the
+ * input so far ends inside (at most 3), so a message can be checked as its
+ * bytes arrive, across frame and read boundaries. Returns false as soon as
+ * the bytes cannot be valid UTF-8 (RFC 6455 section 8.1 fail-fast). */
+typedef struct {
+    uint8_t pend[4];
+    uint8_t pend_len;
+} cwist_ws_utf8_stream;
+
+static inline bool cwist_ws_internal_utf8_stream_feed(cwist_ws_utf8_stream *st,
+                                                      const uint8_t *data, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        if (st->pend_len == 0) {
+            /* Fast path for ASCII runs. */
+            if (data[i] < 0x80) {
+                i++;
+                continue;
+            }
+            st->pend[0] = data[i++];
+            st->pend_len = 1;
+        } else {
+            st->pend[st->pend_len++] = data[i++];
+        }
+        uint8_t lo, hi;
+        size_t n = cwist_ws_internal_utf8_seq(st->pend[0], &lo, &hi);
+        if (n == 0) return false;
+        size_t k = (size_t)st->pend_len - 1;
+        if (k >= 1) {
+            uint8_t b = st->pend[k];
+            if (k == 1 ? (b < lo || b > hi) : (b & 0xC0) != 0x80) return false;
+        }
+        if (st->pend_len == n) st->pend_len = 0;
+    }
+    return true;
+}
+
+/* Seed a stream with the incomplete trailing sequence of an already-checked
+ * prefix buf[0..len), e.g. the reassembled fragments of a text message. */
+static inline void cwist_ws_internal_utf8_stream_seed(cwist_ws_utf8_stream *st,
+                                                      const uint8_t *buf, size_t len) {
+    st->pend_len = 0;
+    size_t start = len >= 3 ? len - 3 : 0;
+    while (start < len && (buf[start] & 0xC0) == 0x80) start++;
+    if (start < len) (void)cwist_ws_internal_utf8_stream_feed(st, buf + start, len - start);
+}
+
 static inline int cwist_ws_internal_close_error(const uint8_t *payload, size_t len) {
     if (len == 0) return 0;
     if (len == 1) return 1002;

@@ -10,5 +10,6 @@ var searchData=
   ['ws_5fasync_5fpark_5fdeadline_5fsec_7',['WS_ASYNC_PARK_DEADLINE_SEC',['../d4/d57/websocket__async_8c.html#aea47dc15a41ca2b941e768194f61be9d',1,'websocket_async.c']]],
   ['ws_5fasync_5fread_5fchunk_8',['WS_ASYNC_READ_CHUNK',['../d4/d57/websocket__async_8c.html#a5cf032d4c28bb50870c5883e674c052e',1,'websocket_async.c']]],
   ['ws_5fasync_5fsweep_5fslice_5fms_9',['WS_ASYNC_SWEEP_SLICE_MS',['../d4/d57/websocket__async_8c.html#aa28675a91478dc851ce867eb04a5eda1',1,'websocket_async.c']]],
-  ['ws_5fguid_10',['WS_GUID',['../d4/de6/websocket_8c.html#a19b2fa8561bcd550d68b56b81d783e98',1,'websocket.c']]]
+  ['ws_5fguid_10',['WS_GUID',['../d4/de6/websocket_8c.html#a19b2fa8561bcd550d68b56b81d783e98',1,'websocket.c']]],
+  ['ws_5ftls_5fbuckets_11',['WS_TLS_BUCKETS',['../d4/de6/websocket_8c.html#a9db45460d403ad048738cb2094c7af6a',1,'websocket.c']]]
 ];

@@ -1,137 +1,5 @@
 [
   {
-    "timestamp": "2026-10-11T05:03:26.679720+00:00",
-    "os": "Linux",
-    "arch": "x86_64",
-    "cpu_percent": 171.92,
-    "rss_kib": 685484,
-    "context_switches": 8579,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 7.49,
-    "throughput_mleases_s": 8.72
-  },
-  {
-    "timestamp": "2026-10-11T05:02:10.523512+00:00",
-    "os": "Darwin",
-    "arch": "arm64",
-    "cpu_percent": 104.84,
-    "rss_kib": 928688,
-    "context_switches": 4474,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 8.88,
-    "throughput_mleases_s": 16.52
-  },
-  {
-    "timestamp": "2026-10-11T09:11:19.235934+00:00",
-    "os": "Linux",
-    "arch": "x86_64",
-    "cpu_percent": 170.37,
-    "rss_kib": 685808,
-    "context_switches": 8129,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 8.81,
-    "throughput_mleases_s": 10.23
-  },
-  {
-    "timestamp": "2026-10-11T09:09:43.024415+00:00",
-    "os": "Darwin",
-    "arch": "arm64",
-    "cpu_percent": 148.75,
-    "rss_kib": 899600,
-    "context_switches": 14504,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 10.45,
-    "throughput_mleases_s": 11.37
-  },
-  {
-    "timestamp": "2026-10-11T10:35:12.026225+00:00",
-    "os": "Linux",
-    "arch": "x86_64",
-    "cpu_percent": 170.5,
-    "rss_kib": 685480,
-    "context_switches": 8809,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 7.57,
-    "throughput_mleases_s": 8.56
-  },
-  {
-    "timestamp": "2026-10-11T10:31:33.499311+00:00",
-    "os": "Darwin",
-    "arch": "arm64",
-    "cpu_percent": 139.45,
-    "rss_kib": 854304,
-    "context_switches": 6253,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 8.08,
-    "throughput_mleases_s": 11.96
-  },
-  {
-    "timestamp": "2026-10-11T11:11:44.601746+00:00",
-    "os": "Linux",
-    "arch": "x86_64",
-    "cpu_percent": 171.62,
-    "rss_kib": 685556,
-    "context_switches": 8460,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 7.53,
-    "throughput_mleases_s": 9.07
-  },
-  {
-    "timestamp": "2026-10-11T11:09:40.776027+00:00",
-    "os": "Darwin",
-    "arch": "arm64",
-    "cpu_percent": 134.53,
-    "rss_kib": 871520,
-    "context_switches": 9363,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 8.53,
-    "throughput_mleases_s": 12.79
-  },
-  {
-    "timestamp": "2026-10-12T04:15:13.666787+00:00",
-    "os": "Linux",
-    "arch": "x86_64",
-    "cpu_percent": 172.93,
-    "rss_kib": 685356,
-    "context_switches": 8745,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 8.83,
-    "throughput_mleases_s": 10.77
-  },
-  {
-    "timestamp": "2026-10-12T04:10:29.430287+00:00",
-    "os": "Darwin",
-    "arch": "arm64",
-    "cpu_percent": 125.86,
-    "rss_kib": 894032,
-    "context_switches": 4703,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 7.4,
-    "throughput_mleases_s": 15.14
-  },
-  {
-    "timestamp": "2026-10-12T06:56:38.784088+00:00",
-    "os": "Linux",
-    "arch": "x86_64",
-    "cpu_percent": 192.07,
-    "rss_kib": 685680,
-    "context_switches": 13152,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 10.56,
-    "throughput_mleases_s": 8.76
-  },
-  {
-    "timestamp": "2026-10-12T06:56:03.983032+00:00",
-    "os": "Darwin",
-    "arch": "arm64",
-    "cpu_percent": 131.65,
-    "rss_kib": 775488,
-    "context_switches": 5482,
-    "memory_recovery_kib": 0,
-    "waf_mchecks_s": 8.28,
-    "throughput_mleases_s": 14.08
-  },
-  {
     "timestamp": "2026-10-12T11:02:47.323335+00:00",
     "os": "Linux",
     "arch": "x86_64",
@@ -1098,5 +966,137 @@
     "memory_recovery_kib": 0,
     "waf_mchecks_s": 7.76,
     "throughput_mleases_s": 7.83
+  },
+  {
+    "timestamp": "2026-11-29T12:58:04.094088+00:00",
+    "os": "Darwin",
+    "arch": "arm64",
+    "cpu_percent": 135.54,
+    "rss_kib": 663184,
+    "context_switches": 5023,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 8.19,
+    "throughput_mleases_s": 10.6
+  },
+  {
+    "timestamp": "2026-11-29T13:16:46.784752+00:00",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu_percent": 249.77,
+    "rss_kib": 582208,
+    "context_switches": 59025,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 7.42,
+    "throughput_mleases_s": 2.87
+  },
+  {
+    "timestamp": "2026-11-30T13:47:35.571615+00:00",
+    "os": "Darwin",
+    "arch": "arm64",
+    "cpu_percent": 94.47,
+    "rss_kib": 746192,
+    "context_switches": 6255,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 6.97,
+    "throughput_mleases_s": 14.1
+  },
+  {
+    "timestamp": "2026-11-30T13:31:36.974028+00:00",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu_percent": 238.31,
+    "rss_kib": 582116,
+    "context_switches": 57657,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 9.12,
+    "throughput_mleases_s": 4.09
+  },
+  {
+    "timestamp": "2026-12-01T07:51:58.528400+00:00",
+    "os": "Darwin",
+    "arch": "arm64",
+    "cpu_percent": 137.94,
+    "rss_kib": 769008,
+    "context_switches": 10721,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 8.62,
+    "throughput_mleases_s": 12.1
+  },
+  {
+    "timestamp": "2026-12-01T07:52:51.872641+00:00",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu_percent": 186.36,
+    "rss_kib": 582220,
+    "context_switches": 14617,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 8.82,
+    "throughput_mleases_s": 8.32
+  },
+  {
+    "timestamp": "2026-12-01T10:58:16.283864+00:00",
+    "os": "Darwin",
+    "arch": "arm64",
+    "cpu_percent": 138.17,
+    "rss_kib": 757376,
+    "context_switches": 8358,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 8.93,
+    "throughput_mleases_s": 11.56
+  },
+  {
+    "timestamp": "2026-12-01T10:49:33.159588+00:00",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu_percent": 240.36,
+    "rss_kib": 582312,
+    "context_switches": 56113,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 9.09,
+    "throughput_mleases_s": 3.83
+  },
+  {
+    "timestamp": "2026-12-02T02:07:21.868546+00:00",
+    "os": "Darwin",
+    "arch": "arm64",
+    "cpu_percent": 151.83,
+    "rss_kib": 740624,
+    "context_switches": 15480,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 11.71,
+    "throughput_mleases_s": 15.95
+  },
+  {
+    "timestamp": "2026-12-02T02:12:06.384375+00:00",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu_percent": 242.9,
+    "rss_kib": 582448,
+    "context_switches": 59978,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 9.1,
+    "throughput_mleases_s": 3.97
+  },
+  {
+    "timestamp": "2026-12-02T05:36:03.791756+00:00",
+    "os": "Darwin",
+    "arch": "arm64",
+    "cpu_percent": 91.63,
+    "rss_kib": 775744,
+    "context_switches": 158,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 7.11,
+    "throughput_mleases_s": 25.35
+  },
+  {
+    "timestamp": "2026-12-02T05:40:51.108574+00:00",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu_percent": 235.74,
+    "rss_kib": 582260,
+    "context_switches": 57491,
+    "memory_recovery_kib": 0,
+    "waf_mchecks_s": 9.13,
+    "throughput_mleases_s": 4.2
   }
 ]

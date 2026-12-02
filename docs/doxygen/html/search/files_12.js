@@ -11,7 +11,8 @@ var searchData=
   ['redis_2eh_8',['redis.h',['../d6/d4f/redis_8h.html',1,'']]],
   ['redis_5fframe_5finternal_2eh_9',['redis_frame_internal.h',['../d9/d49/redis__frame__internal_8h.html',1,'']]],
   ['reference_2emd_10',['reference.md',['../d6/d0b/REFERENCE_8md.html',1,'(Global Namespace)'],['../d2/d40/ko_2REFERENCE_8md.html',1,'(Global Namespace)']]],
-  ['release_2dassets_2emd_11',['release-assets.md',['../d3/dc1/deployment_2release-assets_8md.html',1,'(Global Namespace)'],['../d2/d23/ko_2deployment_2release-assets_8md.html',1,'(Global Namespace)']]],
-  ['routes_5finternal_2eh_12',['routes_internal.h',['../d4/d50/routes__internal_8h.html',1,'']]],
-  ['runtime_2dconfig_2emd_13',['runtime-config.md',['../d1/d1f/runtime-config_8md.html',1,'(Global Namespace)'],['../d5/dcf/ko_2runtime-config_8md.html',1,'(Global Namespace)']]]
+  ['release_2dassets_2emd_11',['release-assets.md',['../d2/d23/ko_2deployment_2release-assets_8md.html',1,'(Global Namespace)'],['../d3/dc1/deployment_2release-assets_8md.html',1,'(Global Namespace)']]],
+  ['rfc_2daudit_2emd_12',['rfc-audit.md',['../d7/d7b/rfc-audit_8md.html',1,'']]],
+  ['routes_5finternal_2eh_13',['routes_internal.h',['../d4/d50/routes__internal_8h.html',1,'']]],
+  ['runtime_2dconfig_2emd_14',['runtime-config.md',['../d1/d1f/runtime-config_8md.html',1,'(Global Namespace)'],['../d5/dcf/ko_2runtime-config_8md.html',1,'(Global Namespace)']]]
 ];

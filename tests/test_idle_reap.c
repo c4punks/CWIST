@@ -13,6 +13,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/app.h>
 #include <arpa/inet.h>
+#include <assert.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -26,6 +27,24 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <sys/prctl.h>
+
+/* A TCP port nobody listens on right now, chosen by the kernel. A port
+ * derived from the pid could collide with another test's server that is
+ * still shutting down (the stress gate runs these back to back). */
+static int free_tcp_port(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in a = {0};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    socklen_t len = sizeof(a);
+    int port = -1;
+    if (bind(fd, (struct sockaddr *)&a, sizeof(a)) == 0 &&
+        getsockname(fd, (struct sockaddr *)&a, &len) == 0)
+        port = ntohs(a.sin_port);
+    close(fd);
+    return port;
+}
 #endif
 
 static int g_failures = 0;
@@ -50,6 +69,9 @@ static void ok_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 
 static void run_server(int port) {
+    /* The server forks its workers: a process group lets the test stop them
+     * all at once. */
+    setpgid(0, 0);
 #if defined(__linux__)
     prctl(PR_SET_PDEATHSIG, SIGKILL);
 #endif
@@ -116,10 +138,12 @@ static double wait_closed(int fd, double max_s) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    int port = 21000 + (int)(getpid() % 20000);
+    int port = free_tcp_port();
+    assert(port > 0);
     pid_t child = fork();
     if (child < 0) return 2;
     if (child == 0) run_server(port);
+    setpgid(child, child);
 
     int probe = -1;
     for (int i = 0; i < 100 && probe < 0; i++) {
@@ -128,7 +152,7 @@ int main(void) {
     }
     if (probe < 0) {
         fprintf(stderr, "server did not come up on port %d\n", port);
-        kill(child, SIGKILL);
+        kill(-child, SIGKILL);
         return 1;
     }
     close(probe);
@@ -159,7 +183,7 @@ int main(void) {
     close(silent);
     close(quiet);
     close(busy);
-    kill(child, SIGKILL);
+    kill(-child, SIGKILL);
     waitpid(child, NULL, 0);
 
     if (g_failures) {

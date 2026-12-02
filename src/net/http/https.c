@@ -101,9 +101,13 @@ typedef struct {
     cwist_https_connection *conn;
 } https_pool_task_t;
 
+#define HTTPS_POOL_THREADS_CAP 2048
+
 typedef struct {
-    pthread_t threads[2048];
+    pthread_t threads[HTTPS_POOL_THREADS_CAP];
     size_t threads_size;
+    size_t nthreads; /* threads started; grows when every thread is busy */
+    size_t idle;     /* threads waiting for a task; guarded by mutex */
     https_pool_task_t *queue; /* ring of queue_len slots; cwist_malloc'd, never GC-tracked */
     size_t queue_len;
     size_t head;
@@ -224,7 +228,9 @@ static void *https_pool_worker(void *arg) {
     while (1) {
         pthread_mutex_lock(&g_https_pool.mutex);
         while (g_https_pool.count == 0 && !g_https_pool.shutdown) {
+            g_https_pool.idle++;
             pthread_cond_wait(&g_https_pool.cond_not_empty, &g_https_pool.mutex);
+            g_https_pool.idle--;
         }
         if (g_https_pool.shutdown) {
             pthread_mutex_unlock(&g_https_pool.mutex);
@@ -268,6 +274,38 @@ static void *https_pool_worker(void *arg) {
  * @return 0 on success (or if already initialized), -1 if a worker thread
  *         could not be created.
  */
+/* Upper bound for the pool (CWIST_HTTPS_MAX_THREADS). A pool thread serves
+ * one connection at a time and HTTP/2 sessions stay on it while they are
+ * busy, so a fixed pool of one thread per pinned worker let a single stalled
+ * connection hold back every other TLS connection of that worker. */
+static size_t https_pool_max_threads(void) {
+    static _Atomic size_t cached;
+    size_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (c != 0) return c;
+    {
+        size_t v = 256;
+        const char *env = getenv("CWIST_HTTPS_MAX_THREADS");
+        if (env && *env) {
+            char *end = NULL;
+            unsigned long n = strtoul(env, &end, 10);
+            if (end && *end == '\0' && n >= 1) v = (size_t)n;
+        }
+        if (v > HTTPS_POOL_THREADS_CAP) v = HTTPS_POOL_THREADS_CAP;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        return v;
+    }
+}
+
+/* Start one more worker when queued tasks outnumber idle threads. Caller
+ * holds g_https_pool.mutex, right after queueing a task. */
+static void https_pool_grow_locked(void) {
+    if (g_https_pool.idle >= g_https_pool.count) return;
+    if (g_https_pool.nthreads >= https_pool_max_threads()) return;
+    if (pthread_create(&g_https_pool.threads[g_https_pool.nthreads], NULL, https_pool_worker,
+                       NULL) == 0)
+        g_https_pool.nthreads++;
+}
+
 int https_pool_init(void) {
     if (g_https_pool_initialized) return 0;
     https_park_reopen();
@@ -275,10 +313,26 @@ int https_pool_init(void) {
     pthread_mutex_init(&g_https_pool.mutex, NULL);
     pthread_cond_init(&g_https_pool.cond_not_empty, NULL);
     pthread_cond_init(&g_https_pool.cond_not_full, NULL);
-    for (int i = 0; i < get_optimal_thread_count(); i++) {
+    int nthreads = get_optimal_thread_count();
+    if (nthreads > (int)(sizeof(g_https_pool.threads) / sizeof(g_https_pool.threads[0]))) {
+        nthreads = (int)(sizeof(g_https_pool.threads) / sizeof(g_https_pool.threads[0]));
+    }
+    for (int i = 0; i < nthreads; i++) {
         if (pthread_create(&g_https_pool.threads[i], NULL, https_pool_worker, NULL) != 0) {
+            pthread_mutex_lock(&g_https_pool.mutex);
+            g_https_pool.shutdown = true;
+            pthread_cond_broadcast(&g_https_pool.cond_not_empty);
+            pthread_cond_broadcast(&g_https_pool.cond_not_full);
+            pthread_mutex_unlock(&g_https_pool.mutex);
+            for (int j = 0; j < i; j++) {
+                pthread_join(g_https_pool.threads[j], NULL);
+            }
+            pthread_mutex_destroy(&g_https_pool.mutex);
+            pthread_cond_destroy(&g_https_pool.cond_not_empty);
+            pthread_cond_destroy(&g_https_pool.cond_not_full);
             return -1;
         }
+        g_https_pool.nthreads++;
     }
     g_https_pool_initialized = true;
     return 0;
@@ -329,6 +383,7 @@ void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *
     g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
     g_https_pool.count++;
     pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
 }
 
@@ -362,6 +417,7 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
     g_https_pool.count++;
     pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
 }
 
@@ -384,9 +440,10 @@ void https_pool_destroy(void) {
     while (g_https_pool.resizing)
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     pthread_mutex_unlock(&g_https_pool.mutex);
-    for (int i = 0; i < get_optimal_thread_count(); i++) {
+    for (size_t i = 0; i < g_https_pool.nthreads; i++) {
         pthread_join(g_https_pool.threads[i], NULL);
     }
+    g_https_pool.nthreads = 0;
     while (g_https_pool.count > 0) {
         https_pool_task_t task = g_https_pool.queue[g_https_pool.head];
         g_https_pool.head = (g_https_pool.head + 1) % g_https_pool.queue_len;
@@ -584,12 +641,15 @@ static bool https_park_start_locked(void) {
  * @return true if parking is allowed.
  */
 static bool https_park_enabled(void) {
-    static int enabled = -1;
-    if (enabled < 0) {
+    /* Read once; pool threads may race to fill it with the same value. */
+    static _Atomic int enabled = -1;
+    int v = atomic_load_explicit(&enabled, memory_order_relaxed);
+    if (v < 0) {
         const char *env = getenv("CWIST_HTTPS_PARK");
-        enabled = !(env && (env[0] == '0' || strcmp(env, "false") == 0));
+        v = !(env && (env[0] == '0' || strcmp(env, "false") == 0));
+        atomic_store_explicit(&enabled, v, memory_order_relaxed);
     }
-    return enabled;
+    return v;
 }
 
 /**
@@ -692,10 +752,12 @@ static void https_park_reopen(void) {}
 
 bool cwist_https_reactor_handoff(cwist_https_connection *conn, cwist_async_handler_t handler,
                                  void *ctx) {
-    static int enabled = -1;
+    static _Atomic int enabled_cache = -1;
+    int enabled = atomic_load_explicit(&enabled_cache, memory_order_relaxed);
     if (enabled < 0) {
         const char *env = getenv("CWIST_HTTPS_REACTOR");
         enabled = !(env && (env[0] == '0' || strcmp(env, "false") == 0));
+        atomic_store_explicit(&enabled_cache, enabled, memory_order_relaxed);
     }
     if (!enabled || !conn || conn->negotiated_protocol != CWIST_HTTPS_PROTOCOL_HTTP11) {
         return false;
@@ -754,8 +816,9 @@ static void cwist_tcp_quickack(int fd) {
 }
 
 uint64_t cwist_https_idle_timeout_ms(void) {
-    static uint64_t cached = 0;
-    if (!cached) {
+    static _Atomic uint64_t cached = 0;
+    uint64_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (!c) {
         uint64_t v = CWIST_HTTP_TIMEOUT_MS;
         const char *env = getenv("CWIST_HTTPS_IDLE_TIMEOUT_MS");
         if (env && *env) {
@@ -763,14 +826,16 @@ uint64_t cwist_https_idle_timeout_ms(void) {
             unsigned long long parsed = strtoull(env, &end, 10);
             if (end != env && *end == '\0' && parsed > 0) v = (uint64_t)parsed;
         }
-        cached = v;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        c = v;
     }
-    return cached;
+    return c;
 }
 
 static uint64_t cwist_https_write_timeout_ms(void) {
-    static uint64_t cached = 0;
-    if (!cached) {
+    static _Atomic uint64_t cached = 0;
+    uint64_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (!c) {
         uint64_t v = 300000;
         const char *env = getenv("CWIST_HTTPS_WRITE_TIMEOUT_MS");
         if (env && *env) {
@@ -778,9 +843,10 @@ static uint64_t cwist_https_write_timeout_ms(void) {
             unsigned long long parsed = strtoull(env, &end, 10);
             if (end != env && *end == '\0' && parsed > 0) v = (uint64_t)parsed;
         }
-        cached = v;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        c = v;
     }
-    return cached;
+    return c;
 }
 
 /**

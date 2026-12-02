@@ -169,6 +169,10 @@ void cwist_mux_handle(cwist_mux_router *router, cwist_http_method_t method, cons
 
     route->method = method;
     route->path = cwist_sstring_create();
+    if (!route->path) {
+        cwist_free(route);
+        return;
+    }
     cwist_sstring_assign(route->path, (char *)path);
     route->handler = handler;
     route->bucket_next = NULL;

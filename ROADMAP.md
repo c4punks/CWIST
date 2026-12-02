@@ -25,7 +25,7 @@
 [P4: Ecosystem]      ████████████████░░░░  80% (gRPC client retry policy and load balancing done)
 ```
 
-### v4 Line Status (as of 2026-11-29)
+### v4 Line Status (as of 2026-11-30)
 
 | Line | Released | Theme |
 |------|----------|-------|
@@ -34,8 +34,10 @@
 | v4.2 | 2026-11-05 | Protocol input validation: STUN, WebSocket, gRPC, templates, HTTP/3 DATAGRAM |
 | v4.3 | 2026-11-16 | Security and protocol correctness: lsquic QPACK fix backport, TLS client hardening, HTTP parser fixes |
 | v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
-| v4 LTS patches | 2026-10-31 – 2026-11-29 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261129` |
-| v4.3.12 | Planned | Close the remaining RFC 9110/9112 gaps (#1348–#1356) and reuse static header strings (#1347); see below |
+| v4 LTS patches | 2026-10-31 – 2026-12-02 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261202` (the v4.4 RFC conformance fixes, under the same audit and gates) |
+| v4.3.12 | 2026-11-29 | RFC 9110/9112 gap fixes (#1348–#1356), borrowed static header strings (#1347) and the sanitizer CI fixes (#1360); see below |
+| v4.4 | 2026-12-01 | Full RFC conformance after a clause-by-clause audit ([docs/conformance/rfc-audit.md](docs/conformance/rfc-audit.md)), with clean sanitizer and stress runs; replaces a first v4.4 tag (2026-11-30) that was withdrawn, see #1373 |
+| v4.4.1 | 2026-12-02 | Memory-safety fix: an async WebSocket connection is no longer freed while its write slot is armed (#1379); also in `v4-patch-20261202` |
 
 ### 1) Transport Layer
 
@@ -192,7 +194,7 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 | **Testing Utilities** | ✅ | In-process test client (`cwist_test_client`), cookie jar, multipart helper, and BDD-style fluent assertions (`CWIST_ASSERT_STATUS`, `CWIST_ASSERT_HEADER`, `CWIST_ASSERT_BODY_CONTAINS`) |
 | **Interactive API Documentation** | ✅ | Embedded Swagger UI interactive documentation page (`cwist_app_enable_swagger`) serving `/docs` and `/openapi.json` |
 | **Benchmark Suite** | ✅ | GitHub Actions Linux/macOS measurements publish CPU, throughput, RSS, memory-recovery drift, and context-switch SVG trends; `benchmarks/web-frameworks/` contract app pinned to the `v3.3` tag for the-benchmarker harness |
-| **Interop Gate** | ✅ | h2spec HTTP/2 conformance diff against a pinned baseline (`scripts/ci/h2spec_gate.sh`); new failures break the build. Builds run with `-Werror`, stack protector, `_FORTIFY_SOURCE=2`, PIE, and full RELRO on Linux |
+| **Interop Gate** | ✅ | h2spec (strict), Autobahn TestSuite and h3spec must pass every case, with no retries and no baseline (`scripts/ci/conformance.sh`). Builds run with `-Werror`, stack protector, `_FORTIFY_SOURCE=2`, PIE, and full RELRO on Linux |
 | **Fuzzing / Hardening** | ✅ | Stateful sequence/auth libFuzzer coverage plus bounded reassembly and strict HTTP chunk framing checks |
 
 ---
@@ -669,14 +671,39 @@ at v4.0 changes.
 
 ---
 
-## v4.3.12 (Planned): RFC 9110/9112 conformance
+## v4.3.12 (Released 2026-11-29): RFC 9110/9112 fixes
 
-The goal of v4.3.12 is to close the remaining HTTP semantics and HTTP/1.1
-gaps found by the 2026-11-29 audit, on top of the RFC batches shipped in
-v4.3.10 and v4.3.11. Every item has a regression test.
+v4.3.12 fixed the HTTP semantics and HTTP/1.1 gaps found by the
+2026-11-29 audit, on top of the RFC batches shipped in v4.3.10 and v4.3.11.
+Every item has a regression test.
 
 | Issue | Gap | Fix |
 |-------|-----|-----|
+| #1348 | HTTP/1 sent a 1xx or a non-three-digit status as the final response | Coerce an invalid final status to 500, as HTTP/2 and HTTP/3 do; 101 only with `Upgrade` |
+| #1349 | HTTP/1.0 requests with `Expect: 100-continue` received `100 Continue` | Ignore the expectation for HTTP/1.0 (RFC 9110 sections 10.1.1 and 15.2) |
+| #1350 | Static files and assets ignored `If-Match` and `If-Unmodified-Since` | Evaluate them in RFC 9110 section 13.2.2 order and answer 412 |
+| #1351 | A rejected blocking WebSocket upgrade sent two responses | Send only the 426 or 403 |
+| #1352 | An empty line before the request-line was a 400 | Ignore leading CRLFs (RFC 9112 section 2.2) |
+| #1353 | `HTTP/1.2` was a 400 and `HTTP/2.0` in a request-line was a 400 | Process HTTP/1.x as HTTP/1.1; answer other majors with 505 |
+| #1354 | HTTP/1.0 responses used an `HTTP/1.0` status-line | Send `HTTP/1.1` and keep HTTP/1.0 framing |
+| #1355 | Unsupported methods on static paths returned 404 | 405 with `Allow: GET, HEAD` |
+| #1356 | `OPTIONS *` returned 404 | 204 with the server's `Allow` set |
+
+It also carries #1347 (borrowed static and asset header strings) and #1360,
+which fixed the causes of the sanitizer CI failures: two lsquic client bugs
+(a compatible version switch during the handshake, and Initial packets one
+byte too large with a Retry token of 64 bytes or more), SIGPIPE on gRPC
+client writes to a closed peer, a duplicate WebSocket idle-sweep post, and
+test defects in `test_http2`, `test_websocket_async` and `test_http_client`.
+The RFC fixes are backported in `v4-patch-20261129-p1`, where #1351 does
+not apply.
+
+v4.3.12 was planned as the release that completes RFC conformance. That
+goal moved to v4.4: after the release, `test_websocket_async` turned out to
+fail about half the time under CPU load (a race in the test's message wait),
+so v4.3.12 does not meet the gate below.
+
+-------|-----|-----|
 | #1348 | HTTP/1 sent a 1xx or a non-three-digit status as the final response | Coerce an invalid final status to 500, as HTTP/2 and HTTP/3 do; 101 only with `Upgrade` |
 | #1349 | HTTP/1.0 requests with `Expect: 100-continue` received `100 Continue` | Ignore the expectation for HTTP/1.0 (RFC 9110 sections 10.1.1 and 15.2) |
 | #1350 | Static files and assets ignored `If-Match` and `If-Unmodified-Since` | Evaluate them in RFC 9110 section 13.2.2 order and answer 412 |
@@ -694,6 +721,35 @@ trailers), 501/431, weak and strong validator comparison, HTTP/2 and HTTP/3
 response field filtering, HTTP/3 request validation, WebSocket handshake
 and frame validation, cookie prefixes, and JWT `crit` handling. v4.3.12 also
 carries #1347 (borrowed static and asset header strings).
+
+---
+
+## v4.4 (Released 2026-12-01): RFC conformance, gated on clean runs
+
+v4.4 completes the RFC conformance work. It ships only when every item
+below passes; a partial audit or a CI run that is green but flaky under
+load does not qualify.
+
+A first `v4.4` tag was released on 2026-11-30 after the automated
+conformance suites passed but before the clause-by-clause audit, and was
+withdrawn the next day when #1369 and #1371 surfaced (#1373). v4.4 was
+released again on 2026-12-01 from `main` 53be314ef, after the audit
+(#1375), the test race fixes the stress and sanitizer runs found (#1376,
+#1377, #1378), and all 22 CI workflows on that commit passed. One open
+item: `test_bdr_privacy` failed once in about 430 stress runs and did not
+reproduce since; the stress gate now records its message (#1376).
+
+1. **Exhaustive audit.** Check the implementation against RFC 9110 (HTTP
+   semantics), RFC 9112 (HTTP/1.1), RFC 9113 (HTTP/2), RFC 9114 and
+   RFC 9204 (HTTP/3 and QPACK), RFC 9000 and RFC 9368 (QUIC and version
+   negotiation), and RFC 6455 and RFC 8441 (WebSocket), requirement by
+   requirement. Each mismatch gets an issue, a fix and a regression test.
+2. **Stronger tests.** Add the audit's regression tests and a stress suite
+   that repeats the timing-sensitive tests under CPU load, so races such
+   as the `test_websocket_async` wait race are caught before a release.
+3. **Clean runs.** The full test suite, ASan/UBSan, TSan and the stress
+   suite pass with zero failures, and every CI workflow on the release
+   commit on `main` is green.
 
 ---
 

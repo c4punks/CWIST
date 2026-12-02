@@ -43,6 +43,7 @@ var http_8c =
     [ "cwist_http_continuation_shed_count", "dd/d43/http_8c.html#ab63b801028ac78418a65fa2a6fd0fdb9", null ],
     [ "cwist_http_format_date", "dd/d43/http_8c.html#a7e77c40a3368e397ff8616aba840b6a0", null ],
     [ "cwist_http_header_add", "dd/d43/http_8c.html#ab75bffc747ca7b55ac62f581702f1e2a", null ],
+    [ "cwist_http_header_add_cookie_field", "dd/d43/http_8c.html#ac63f42e5ffa28351d8f216c72bc265dd", null ],
     [ "cwist_http_header_free_all", "dd/d43/http_8c.html#ac12c6d41a5af1dea9d3f825c245e7fbd", null ],
     [ "cwist_http_header_get", "dd/d43/http_8c.html#a8b09daf7dd857271cac1bccc2666d2cb", null ],
     [ "cwist_http_header_remove", "dd/d43/http_8c.html#a634dbffe29953aca5d6beab2d448f0f9", null ],

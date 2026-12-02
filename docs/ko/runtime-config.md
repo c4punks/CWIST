@@ -24,7 +24,7 @@
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WORKERS` | supported | 정수 | `1` | 이벤트 루프 전에 fork하는 워커 프로세스 수. |
+| `CWIST_WORKERS` | supported | 정수 또는 `auto` | 온라인 CPU마다 하나 | 이벤트 루프 전에 fork하는 워커 프로세스 수. |
 | `CWIST_C1M_MODE` | supported | `0` 또는 `false`면 끔 | `1` | `1`은 CWIST reactor(C1M)로 서비스하고, `0`은 classic 스레드 풀을 고릅니다. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | 환경에 설정되지 않은 다른 변수를 채우는 프리셋입니다(명시한 값이 우선). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: 여기에 `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64` 추가. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. 모르는 값이면 경고하고 `default`를 씁니다. |
 | `CWIST_DRAIN_TIMEOUT` | supported | 초, `0`–`3600` | `5` | 종료 시 앱을 해제하기 전에 처리 중인 요청을 기다리는 시간. 범위 밖 값은 stderr에 알리고 무시합니다. |
@@ -58,6 +58,7 @@
 |------|------|----|--------|------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기 전 유휴 시간. |
 | `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 모두 쓰는 데 허용하는 전체 시간. 30초 동안 전송 진전이 없거나 애플리케이션 또는 풀이 종료되면 쓰기를 중단합니다. |
+| `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`–`2048` | `256` | 프로세스마다 HTTPS 워커 풀의 상한입니다. 풀은 HTTP 스레드 수로 시작하고, 대기 중인 TLS 연결이 쉬는 스레드보다 많아지면 스레드를 하나 더 띄웁니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. |
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false`면 끔 | 켜짐 | 유휴 TLS 연결이 풀 스레드를 붙잡지 않고 reactor에 대기합니다. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0`/`false`면 끔 | 켜짐 | 핸드셰이크가 끝난 HTTP/1.1 TLS 연결을 C1M reactor에서 처리합니다. HTTP/2는 기존 HTTPS 풀을 사용하며, 끄면 HTTP/1.1도 기존 풀 경로로 돌아갑니다. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU 코어 수, `4`–`16`으로 제한 | 핸드셰이크 샤드 수. 연결 폭주 튜닝용. |
@@ -79,6 +80,7 @@
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
 | `CWIST_H3_NO_GSO` | tuning | `1` | 꺼짐 | Linux: QUIC 데이터그램을 UDP GSO로 묶지 않고 하나씩 보냅니다. |
+| `CWIST_H3_MAX_UNI_STREAMS` | tuning | 정수, `3`–`100` | `3` | HTTP/3 클라이언트가 열 수 있는 단방향 스트림 수입니다. 클라이언트에는 세 개(control, QPACK encoder·decoder)가 필요하며, 더 큰 값을 주면 적합성 검사 도구가 스트림을 더 열어 서버의 거절 동작을 확인할 수 있습니다. 서버 루프가 시작할 때 읽습니다. |
 | `CWIST_H3_DEBUG` | diagnostic | 설정 | 설정 안 함 | lsquic 자체 로그를 stderr로 보냅니다(CONNECTION_CLOSE 코드 등). 서버 루프가 시작할 때 읽습니다. |
 
 ## WebSocket
