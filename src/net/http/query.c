@@ -258,8 +258,9 @@ void cwist_query_map_foreach(cwist_query_map *map, cwist_query_map_iter_func cb,
     for (size_t i = 0; i < map->size; i++) {
         cwist_query_bucket *curr = map->buckets[i];
         while (curr) {
+            cwist_query_bucket *next = curr->next;
             cb(curr->key, curr->value, ctx);
-            curr = curr->next;
+            curr = next;
         }
     }
 }
