@@ -539,6 +539,7 @@ static err_t conn_process(cwist_lwip_conn *c) {
         c->ack_skip += header_len;
         err_t err = conn_send(c, c->tx_store, header_len, !keep);
         if (err != ERR_OK) return err;
+        if (c->tx_queued != header_len) return ERR_OK;
         if (conn_stream_next(c)) return conn_push(c);
         return ERR_OK;
     }
@@ -711,7 +712,13 @@ static err_t on_sent(void *arg, struct tcp_pcb *pcb, u16_t len) {
     acked -= skip;
     if (!c->tx) return ERR_OK;
     c->tx_acked += acked;
-    if (c->tx_acked < c->tx_len) return conn_push(c);
+    if (c->tx_acked < c->tx_len) {
+        err_t err = conn_push(c);
+        if (err == ERR_OK && c->stream_active && c->stream_direct && c->stream_off == 0 &&
+            c->tx_queued == c->tx_len && conn_stream_next(c))
+            return conn_push(c);
+        return err;
+    }
 
     c->tx = NULL;
     c->tx_len = c->tx_queued = c->tx_acked = 0;
