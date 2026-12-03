@@ -9,6 +9,7 @@
 #include <cwist/core/mem/alloc.h>
 #include <string.h>
 #include <stdio.h>
+#include <pthread.h>
 
 /* -------------------------------------------------------------------------
  * Internal probe registry
@@ -25,6 +26,7 @@ typedef struct cwist_healthz_entry {
 
 static cwist_healthz_entry_t g_entries[CWIST_HEALTHZ_MAX_PROBES];
 static int g_entry_count = 0;
+static pthread_mutex_t g_entries_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* -------------------------------------------------------------------------
  * Registration
@@ -45,12 +47,14 @@ static int g_entry_count = 0;
 bool cwist_healthz_register(const char *name, cwist_health_probe_fn fn, void *ctx) {
     if (!name || !fn) return false;
 
+    pthread_mutex_lock(&g_entries_lock);
     int first_free_slot = -1;
     for (int i = 0; i < g_entry_count; ++i) {
         if (g_entries[i].active) {
             if (strcmp(g_entries[i].name, name) == 0) {
                 g_entries[i].fn = fn;
                 g_entries[i].ctx = ctx;
+                pthread_mutex_unlock(&g_entries_lock);
                 return true;
             }
         } else if (first_free_slot == -1) {
@@ -63,16 +67,21 @@ bool cwist_healthz_register(const char *name, cwist_health_probe_fn fn, void *ct
         g_entries[first_free_slot].fn = fn;
         g_entries[first_free_slot].ctx = ctx;
         g_entries[first_free_slot].active = true;
+        pthread_mutex_unlock(&g_entries_lock);
         return true;
     }
 
-    if (g_entry_count >= CWIST_HEALTHZ_MAX_PROBES) return false;
+    if (g_entry_count >= CWIST_HEALTHZ_MAX_PROBES) {
+        pthread_mutex_unlock(&g_entries_lock);
+        return false;
+    }
 
     g_entries[g_entry_count].name = name;
     g_entries[g_entry_count].fn = fn;
     g_entries[g_entry_count].ctx = ctx;
     g_entries[g_entry_count].active = true;
     g_entry_count++;
+    pthread_mutex_unlock(&g_entries_lock);
     return true;
 }
 
@@ -87,11 +96,13 @@ bool cwist_healthz_register(const char *name, cwist_health_probe_fn fn, void *ct
  */
 void cwist_healthz_unregister(const char *name) {
     if (!name) return;
+    pthread_mutex_lock(&g_entries_lock);
     for (int i = 0; i < g_entry_count; ++i) {
         if (g_entries[i].active && strcmp(g_entries[i].name, name) == 0) {
             g_entries[i].active = false;
         }
     }
+    pthread_mutex_unlock(&g_entries_lock);
 }
 
 /* -------------------------------------------------------------------------
@@ -129,16 +140,19 @@ static const char *status_str(cwist_health_status_t s) {
  */
 void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size_t *out_count,
                        cwist_health_status_t *out_overall) {
+    cwist_healthz_entry_t entries[CWIST_HEALTHZ_MAX_PROBES];
     size_t count = 0;
     cwist_health_status_t overall = CWIST_HEALTH_OK;
 
+    pthread_mutex_lock(&g_entries_lock);
     for (int i = 0; i < g_entry_count; ++i) {
-        if (!g_entries[i].active) continue;
-        cwist_health_probe_t r = g_entries[i].fn(g_entries[i].ctx);
-        if (out_probes && count < max_probes) {
-            out_probes[count] = r;
-        }
-        count++;
+        if (g_entries[i].active) entries[count++] = g_entries[i];
+    }
+    pthread_mutex_unlock(&g_entries_lock);
+
+    for (size_t i = 0; i < count; ++i) {
+        cwist_health_probe_t r = entries[i].fn(entries[i].ctx);
+        if (out_probes && i < max_probes) out_probes[i] = r;
         if (r.status == CWIST_HEALTH_FAIL)
             overall = CWIST_HEALTH_FAIL;
         else if (r.status == CWIST_HEALTH_DEGRADED && overall == CWIST_HEALTH_OK)

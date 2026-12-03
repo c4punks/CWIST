@@ -184,6 +184,10 @@ int main(void) {
 
     cwist_test_client_destroy(client);
     cwist_app_destroy(app);
+    otel_shutdown();
+    FAIL_IF(g_otel.configured || g_otel.exporter_alive || g_otel.endpoint || g_otel.service_name ||
+                g_otel.ring,
+            "exporter shutdown releases process state");
     printf("test_otel: OK\n");
     return 0;
 }

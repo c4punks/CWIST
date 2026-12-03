@@ -283,6 +283,22 @@ static void test_template_inheritance(void) {
     rmdir(dir);
 }
 
+static void test_unclosed_child_block_is_an_error(void) {
+    char dir[] = "/tmp/cwist-tmpl-broken-XXXXXX";
+    assert(mkdtemp(dir) != NULL);
+    char base_path[PATH_MAX], child_path[PATH_MAX];
+    snprintf(base_path, sizeof(base_path), "%s/base.html", dir);
+    snprintf(child_path, sizeof(child_path), "%s/child.html", dir);
+    write_text(base_path, "{% block content %}base{% endblock %}");
+    write_text(child_path, "{% extends \"base.html\" %}{% block content %}broken");
+    cwist_template_error_t error;
+    assert(cwist_template_render_file_ex(child_path, NULL, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    unlink(base_path);
+    unlink(child_path);
+    rmdir(dir);
+}
+
 static void test_unclosed_comment_is_an_error(void) {
     cwist_template_error_t error;
     cwist_sstring *out = cwist_template_render_ex("before {# unterminated", NULL, &error);
@@ -446,6 +462,7 @@ int main(void) {
     assert(unlink(second) == 0);
     assert(rmdir(directory) == 0);
     test_template_inheritance();
+    test_unclosed_child_block_is_an_error();
     test_unclosed_comment_is_an_error();
     puts("test_template: all passed");
     return 0;

@@ -177,6 +177,27 @@ static void test_install_and_restore_directly(void) {
     printf("Passed direct install and restore\n");
 }
 
+static void *signal_handler_roundtrip(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 500; i++) {
+        cwist_shutdown_install_handlers();
+        cwist_shutdown_restore_handlers();
+    }
+    return NULL;
+}
+
+static void test_concurrent_install_restore(void) {
+    enum { THREADS = 4 };
+    pthread_t threads[THREADS];
+    for (int i = 0; i < THREADS; i++)
+        REQUIRE(pthread_create(&threads[i], NULL, signal_handler_roundtrip, NULL) == 0);
+    for (int i = 0; i < THREADS; i++) REQUIRE(pthread_join(threads[i], NULL) == 0);
+    cwist_shutdown_install_handlers();
+    cwist_shutdown_restore_handlers();
+    REQUIRE(own_handlers_installed());
+    printf("Passed concurrent install and restore\n");
+}
+
 int main(void) {
     printf("Testing shutdown signal handlers around listen...\n");
     g_cwist_drain_timeout_sec = 0;
@@ -184,6 +205,7 @@ int main(void) {
     test_signal_stops_the_server_then_handlers_come_back();
     test_every_round_restores();
     test_install_and_restore_directly();
+    test_concurrent_install_restore();
     printf("All listen signal handler tests passed.\n");
     return 0;
 }
