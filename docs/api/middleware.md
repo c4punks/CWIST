@@ -134,12 +134,11 @@ expiry, namespaces, and failure policies. The normal unit target skips
 only the live-Redis part when no test port is supplied.
 
 ### CORS Middleware
-Enables Cross-Origin Resource Sharing (CORS) support.
-- Adds `Access-Control-Allow-Origin: *` to all responses.
-- Handles `OPTIONS` preflight requests with a 204 No Content status and appropriate headers, short-circuiting the request processing.
+Cross-origin access is disabled by default. Allow one exact origin explicitly, or use `"*"` only for intentionally public resources. Matching `OPTIONS` preflight requests return 204 No Content; disallowed origins receive no CORS headers.
 ```c
-cwist_app_use(app, cwist_mw_cors());
+cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
+`cwist_mw_cors()` remains as the no-cross-origin compatibility entry point. Wildcard access requires the explicit `cwist_mw_cors_allow_origin("*")` opt-in.
 
 ### Prometheus Metrics Middleware
 Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request counts, latency histograms, and active connections.
