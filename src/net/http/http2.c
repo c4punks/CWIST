@@ -1930,7 +1930,10 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         s->has_content_length = true;
         req->content_length = content_length;
     }
-    cwist_error_t herr = cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
+    cwist_error_t herr = st->is_request && strcmp(name, "cookie") == 0
+                             ? cwist_http_header_add_cookie_field(&req->headers, value)
+                             : cwist_http_header_add(st->is_request ? &req->headers : &req->trailers,
+                                                     name, value);
     if (!cwist_error_is_ok(&herr)) {
         cwist_error_dispose(&herr);
         return -1;
