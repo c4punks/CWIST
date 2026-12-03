@@ -156,11 +156,11 @@ $(document).ready(function(){initNavTree('d9/d70/io__select_8c_source.html','../
 <div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>    pthread_mutex_lock(&amp;q-&gt;tail_lock);</div>
 <div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>    <span class="comment">/* next is atomic because a consumer may read the sentinel&#39;s next under</span></div>
 <div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span><span class="comment">     * head_lock while it is also the tail being linked here. */</span></div>
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>    atomic_store_explicit(&amp;q-&gt;tail-&gt;next, node, memory_order_release);</div>
-<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>    q-&gt;tail = node;</div>
-<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>    pthread_mutex_unlock(&amp;q-&gt;tail_lock);</div>
-<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span> </div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>    <span class="keywordtype">size_t</span> prev = atomic_fetch_add_explicit(&amp;q-&gt;pending_jobs, 1, memory_order_release);</div>
+<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>    <span class="keywordtype">size_t</span> prev = atomic_fetch_add_explicit(&amp;q-&gt;pending_jobs, 1, memory_order_release);</div>
+<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>    atomic_store_explicit(&amp;q-&gt;tail-&gt;next, node, memory_order_release);</div>
+<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>    q-&gt;tail = node;</div>
+<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>    pthread_mutex_unlock(&amp;q-&gt;tail_lock);</div>
+<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span> </div>
 <div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>    <span class="keywordflow">if</span> (prev == 0) {</div>
 <div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>        pthread_mutex_lock(&amp;q-&gt;sleep_lock);</div>
 <div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>        pthread_cond_signal(&amp;q-&gt;sleep_cond);</div>
