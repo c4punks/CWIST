@@ -236,6 +236,32 @@ static void test_listen_defaults_and_failure(void) {
     cwist_lwip_close(NULL);
 }
 
+static void partial_header_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    static char pad[3001];
+    memset(pad, 'p', 3000);
+    pad[3000] = '\0';
+    cwist_http_header_add(&res->headers, "X-Pad", pad);
+    cwist_http_response_set_body_ptr(res, "partial-ok", 10);
+}
+
+static void test_partial_direct_stream_header(void) {
+    cwist_app_get(g_app, "/partial", partial_header_handler);
+    cwist_lwip_config cfg;
+    cwist_lwip_config_init(&cfg);
+    cfg.tx_buffer_bytes = 3500;
+    start(&cfg);
+    loop_client c;
+    assert(loop_connect(&c, 80));
+    static const char request[] = "GET /partial HTTP/1.1\r\nHost: x\r\n\r\n";
+    loop_send(&c, request, sizeof(request) - 1);
+    assert(loop_wait_responses(&c, 1, 5000));
+    assert(strstr(c.rx, "X-Pad: ") != NULL);
+    assert(strstr(c.rx, "\r\n\r\npartial-ok") != NULL);
+    loop_close(&c);
+    stop();
+}
+
 int main(void) {
     for (size_t i = 0; i < sizeof g_big; i++) g_big[i] = (char)('a' + i % 26);
     loop_init();
@@ -251,6 +277,7 @@ int main(void) {
     test_body_split_and_expect_continue();
     test_framing_errors();
     test_close_large_and_head();
+    test_partial_direct_stream_header();
     test_conn_cap_idle_and_teardown();
 
     cwist_app_destroy(g_app);
