@@ -237,7 +237,7 @@ static void csrf_issue_cookie(cwist_http_request *req, cwist_http_response *res,
     options.path = "/";
     options.max_age_seconds = 30 * 24 * 60 * 60;
     options.http_only = false;
-    options.secure = (req && req->app && req->app->use_ssl);
+    options.secure = true;
     options.same_site = "Strict";
     const char *name =
         req && req->app && req->app->use_ssl ? "__Host-csrf" : CWIST_CSRF_COOKIE_NAME;

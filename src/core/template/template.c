@@ -1149,8 +1149,26 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
                                                  const char *include_root,
                                                  cwist_template_error_t *error) {
     if (error) memset(error, 0, sizeof(*error));
+    if (!file_path) return NULL;
     char root[PATH_MAX];
     if (!canonical_root(include_root, root, error)) return NULL;
-    const template_source source = {NULL, file_path, NULL, root, error, NULL, false};
-    return render_file_internal(file_path, context, 0, &source, NULL);
+    char resolved_file[PATH_MAX];
+    if (!realpath(file_path, resolved_file)) {
+        if (error) {
+            error->code = CWIST_TEMPLATE_ERROR_IO;
+        }
+        return NULL;
+    }
+    size_t root_len = strlen(root);
+    bool in_root = (strcmp(root, "/") == 0) ||
+                   (strncmp(resolved_file, root, root_len) == 0 &&
+                    (resolved_file[root_len] == '/' || resolved_file[root_len] == '\0'));
+    if (!in_root) {
+        if (error) {
+            error->code = CWIST_TEMPLATE_ERROR_IO;
+        }
+        return NULL;
+    }
+    const template_source source = {NULL, resolved_file, NULL, root, error, NULL, false};
+    return render_file_internal(resolved_file, context, 0, &source, NULL);
 }

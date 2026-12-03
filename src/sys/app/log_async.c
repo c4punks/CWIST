@@ -177,6 +177,13 @@ bool cwist_log_async_start(size_t buffer_bytes) {
     if (buffer_bytes == 0) buffer_bytes = LOG_ASYNC_DEFAULT_BYTES;
 
     pthread_mutex_lock(&g_lock);
+    while (g_stopping || g_writer_alive) {
+        if (g_active) {
+            pthread_mutex_unlock(&g_lock);
+            return true;
+        }
+        pthread_cond_wait(&g_space, &g_lock);
+    }
     if (g_active) {
         pthread_mutex_unlock(&g_lock);
         return true;
@@ -243,6 +250,8 @@ void cwist_log_async_stop(void) {
 
     pthread_mutex_lock(&g_lock);
     g_writer_alive = false;
+    g_stopping = false;
+    pthread_cond_broadcast(&g_space);
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
         cwist_free(g_rings[i].buf);
         g_rings[i].buf = NULL;

@@ -26,6 +26,7 @@ typedef struct {
     uint32_t *sq_ring_mask;
     uint32_t *sq_array;
     uint32_t entries;
+    void *sq_ring;
     size_t sq_ring_sz;
     size_t sqes_sz;
     bool active;
