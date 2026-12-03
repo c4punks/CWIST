@@ -128,12 +128,11 @@ runner는 자체 loopback Redis를 띄우며 통합 검증을 묵시적으로 �
 live-Redis 부분만 건너뜁니다.
 
 ### CORS 미들웨어
-교차 출처 리소스 공유(CORS)를 지원합니다.
-- 모든 응답에 `Access-Control-Allow-Origin: *`를 추가합니다.
-- `OPTIONS` 사전 요청(preflight)은 204 No Content와 적절한 헤더로 처리하고 요청 처리를 그 자리에서 끝냅니다.
+교차 출처 접근은 기본적으로 차단됩니다. 허용할 Origin을 정확히 지정하고, 의도적으로 공개할 리소스에만 `"*"`를 사용하세요. 허용된 `OPTIONS` 사전 요청은 204 No Content를 반환하며, 허용되지 않은 Origin에는 CORS 헤더를 추가하지 않습니다.
 ```c
-cwist_app_use(app, cwist_mw_cors());
+cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
+`cwist_mw_cors()`는 교차 출처를 허용하지 않는 호환용 진입점입니다. wildcard는 `cwist_mw_cors_allow_origin("*")`로 명시해야 합니다.
 
 ### Prometheus 메트릭 미들웨어
 Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요청 수, 지연 시간 히스토그램, 활성 연결을 추적합니다.
