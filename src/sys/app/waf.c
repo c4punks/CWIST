@@ -42,7 +42,7 @@ static const waf_signature waf_signatures[] = {{"<script", 7},
 #define WAF_MAX_TEXT 4096
 #define WAF_ALPHABET 128
 
-static uint8_t waf_goto[WAF_MAX_TEXT][WAF_ALPHABET];
+static uint16_t waf_goto[WAF_MAX_TEXT][WAF_ALPHABET];
 static uint16_t waf_fail[WAF_MAX_TEXT];
 static bool waf_out[WAF_MAX_TEXT];
 static uint16_t waf_states;
@@ -67,8 +67,8 @@ static void waf_build(void) {
         for (size_t i = 0; i < waf_signatures[rule].length; ++i) {
             unsigned char c = (unsigned char)waf_signatures[rule].text[i];
             if (waf_goto[s][c] == 0) {
-                if (waf_states > 255) return; /* uint8_t state space exhausted: fail open */
-                waf_goto[s][c] = (uint8_t)waf_states++;
+                if (waf_states >= WAF_MAX_TEXT) return;
+                waf_goto[s][c] = waf_states++;
             }
             s = waf_goto[s][c];
         }
@@ -85,7 +85,7 @@ static void waf_build(void) {
         uint16_t r = queue[qh++];
         if (waf_out[waf_fail[r]]) waf_out[r] = true;
         for (unsigned c = 0; c < WAF_ALPHABET; ++c) {
-            uint8_t s = waf_goto[r][c];
+            uint16_t s = waf_goto[r][c];
             if (s) {
                 queue[qt++] = s;
                 uint16_t f = waf_fail[r];
