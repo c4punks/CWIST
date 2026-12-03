@@ -440,8 +440,11 @@ bool cwist_assets_match(cwist_app *app, const cwist_http_request *req, cwist_ass
     if (!reg) return false;
 
     const char *path = req->path->data;
-    size_t plen = strlen(reg->prefix);
-    if (strncmp(path, reg->prefix, plen) != 0 || path[plen] != '/') return false;
+    pthread_mutex_lock(&g_registry_lock);
+    size_t plen = reg->prefix ? strlen(reg->prefix) : 0;
+    bool prefix_ok = reg->prefix && strncmp(path, reg->prefix, plen) == 0 && path[plen] == '/';
+    pthread_mutex_unlock(&g_registry_lock);
+    if (!prefix_ok) return false;
     const char *rest = path + plen + 1;
 
     const struct cwist_asset *logical = NULL;

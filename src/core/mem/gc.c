@@ -275,17 +275,9 @@ void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
          * the block nor trips over it. */
         cwist_gc_t *prev = e->owner;
         cwist_reg_remove_locked(e);
-        pthread_mutex_unlock(&g_reg_lock);
         if (prev && prev->initialized) {
             ttak_mem_node_t *node = ttak_mem_tree_find_node(&prev->impl.tree, ptr);
             if (node) ttak_mem_tree_remove(&prev->impl.tree, node);
-        }
-        pthread_mutex_lock(&g_reg_lock);
-        if (cwist_reg_find_locked(ptr)) {
-            /* Another thread registered it in the meantime; that
-             * registration stands. */
-            pthread_mutex_unlock(&g_reg_lock);
-            return;
         }
     }
     bool tracked = cwist_reg_reserve_locked();
