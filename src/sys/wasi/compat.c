@@ -173,16 +173,12 @@ bool cwist_reactor_timer_armed(const cwist_reactor_timer_t *timer) {
  * metrics.c and writer_fast.c join the build, so these stubs exist only
  * for preview1 where those units cannot compile. ------------------------ */
 #ifndef CWIST_WASI_SOCKETS
-static cwist_metrics_registry_t *const g_wasi_metrics_sink =
-    (cwist_metrics_registry_t *)(uintptr_t)1;
-
 /**
  * @brief Return the metrics registry singleton (WASI preview1 stub).
- * @return A fixed non-NULL sentinel pointer; the sink is never dereferenced
- *         because metric increments are no-ops on this target.
+ * @return NULL because metrics are unavailable on this target.
  */
 cwist_metrics_registry_t *cwist_metrics_registry(void) {
-    return g_wasi_metrics_sink;
+    return NULL;
 }
 
 /**
