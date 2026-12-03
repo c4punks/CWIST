@@ -627,66 +627,99 @@ cwist_middleware_func cwist_mw_rate_limit_ip(int requests_per_minute) {
 
 /* --- CORS Middleware --- */
 
-/**
- * @brief Inject permissive CORS headers and short-circuit preflight requests.
- * @param req Incoming HTTP request.
- * @param res Outgoing HTTP response.
- * @param next Next middleware or final handler in the chain.
- */
-void cwist_mw_cors_handler(cwist_http_request *req, cwist_http_response *res,
-                           cwist_handler_func next) {
-    if (!req || !res) return;
+static bool cors_add_header(cwist_http_response *res, const char *key, const char *value) {
+    cwist_error_t err = cwist_http_header_add(&res->headers, key, value);
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    if (!ok) res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    return ok;
+}
 
-    // Add standard CORS headers
-    cwist_error_t err = cwist_http_header_add(&res->headers, "Access-Control-Allow-Origin", "*");
-    if (!cwist_error_is_ok(&err)) {
-        cwist_error_dispose(&err);
-        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+static void cors_handler_with_origin(cwist_http_request *req, cwist_http_response *res,
+                                     cwist_handler_func next, const char *allowed_origin) {
+    if (!req || !res) return;
+    const char *origin = cwist_http_header_get(req->headers, "Origin");
+    if (!origin || !allowed_origin ||
+        (strcmp(allowed_origin, "*") != 0 && strcmp(origin, allowed_origin) != 0)) {
+        if (next) next(req, res);
         return;
     }
-    cwist_error_dispose(&err);
 
-    // Handle Preflight (OPTIONS)
-    if (req->method == CWIST_HTTP_OPTIONS && cwist_http_header_get(req->headers, "Origin") &&
+    if (!cors_add_header(res, "Access-Control-Allow-Origin", allowed_origin)) return;
+    if (strcmp(allowed_origin, "*") != 0 && !cors_add_header(res, "Vary", "Origin")) return;
+
+    if (req->method == CWIST_HTTP_OPTIONS &&
         cwist_http_header_get(req->headers, "Access-Control-Request-Method")) {
-        err = cwist_http_header_add(&res->headers, "Access-Control-Allow-Methods",
-                                    "GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD");
-        if (!cwist_error_is_ok(&err)) {
-            cwist_error_dispose(&err);
-            res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        if (!cors_add_header(res, "Access-Control-Allow-Methods",
+                             "GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD") ||
+            !cors_add_header(res, "Access-Control-Allow-Headers",
+                             "Content-Type, Authorization, X-Request-Id, X-CSRF-Token") ||
+            !cors_add_header(res, "Access-Control-Max-Age", "86400"))
             return;
-        }
-        cwist_error_dispose(&err);
-
-        err = cwist_http_header_add(&res->headers, "Access-Control-Allow-Headers",
-                                    "Content-Type, Authorization, X-Request-Id, X-CSRF-Token");
-        if (!cwist_error_is_ok(&err)) {
-            cwist_error_dispose(&err);
-            res->status_code = CWIST_HTTP_INTERNAL_ERROR;
-            return;
-        }
-        cwist_error_dispose(&err);
-
-        err = cwist_http_header_add(&res->headers, "Access-Control-Max-Age", "86400"); // 24 hours
-        if (!cwist_error_is_ok(&err)) {
-            cwist_error_dispose(&err);
-            res->status_code = CWIST_HTTP_INTERNAL_ERROR;
-            return;
-        }
-        cwist_error_dispose(&err);
-
-        res->status_code = CWIST_HTTP_NO_CONTENT; // 204 No Content
-        // Short-circuit: do not call next()
+        res->status_code = CWIST_HTTP_NO_CONTENT;
         return;
     }
 
     if (next) next(req, res);
 }
 
-/**
- * @brief Return the built-in permissive CORS middleware.
- * @return Middleware function pointer for CORS handling.
- */
+void cwist_mw_cors_handler(cwist_http_request *req, cwist_http_response *res,
+                           cwist_handler_func next) {
+    cors_handler_with_origin(req, res, next, NULL);
+}
+
+#define CWIST_CORS_MAX_CFGS 8
+static char *s_cors_origins[CWIST_CORS_MAX_CFGS];
+static int s_cors_cfg_count;
+static pthread_mutex_t s_cors_cfg_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+#define CWIST_CORS_DEFINE_WRAPPER(N)                                                       \
+    static void cwist_mw_cors_wrap_##N(cwist_http_request *req, cwist_http_response *res, \
+                                       cwist_handler_func next) {                          \
+        cors_handler_with_origin(req, res, next, s_cors_origins[N]);                       \
+    }
+CWIST_CORS_DEFINE_WRAPPER(0)
+CWIST_CORS_DEFINE_WRAPPER(1)
+CWIST_CORS_DEFINE_WRAPPER(2)
+CWIST_CORS_DEFINE_WRAPPER(3)
+CWIST_CORS_DEFINE_WRAPPER(4)
+CWIST_CORS_DEFINE_WRAPPER(5)
+CWIST_CORS_DEFINE_WRAPPER(6)
+CWIST_CORS_DEFINE_WRAPPER(7)
+
+static cwist_middleware_func s_cors_wrappers[CWIST_CORS_MAX_CFGS] = {
+    cwist_mw_cors_wrap_0, cwist_mw_cors_wrap_1, cwist_mw_cors_wrap_2, cwist_mw_cors_wrap_3,
+    cwist_mw_cors_wrap_4, cwist_mw_cors_wrap_5, cwist_mw_cors_wrap_6, cwist_mw_cors_wrap_7,
+};
+
+cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin) {
+    if (!allowed_origin || !*allowed_origin || strchr(allowed_origin, '\r') ||
+        strchr(allowed_origin, '\n'))
+        return NULL;
+    pthread_mutex_lock(&s_cors_cfg_mutex);
+    for (int i = 0; i < s_cors_cfg_count; i++) {
+        if (strcmp(s_cors_origins[i], allowed_origin) == 0) {
+            cwist_middleware_func existing = s_cors_wrappers[i];
+            pthread_mutex_unlock(&s_cors_cfg_mutex);
+            return existing;
+        }
+    }
+    if (s_cors_cfg_count >= CWIST_CORS_MAX_CFGS) {
+        pthread_mutex_unlock(&s_cors_cfg_mutex);
+        return NULL;
+    }
+    char *copy = cwist_strdup(allowed_origin);
+    if (!copy) {
+        pthread_mutex_unlock(&s_cors_cfg_mutex);
+        return NULL;
+    }
+    int slot = s_cors_cfg_count++;
+    s_cors_origins[slot] = copy;
+    cwist_middleware_func middleware = s_cors_wrappers[slot];
+    pthread_mutex_unlock(&s_cors_cfg_mutex);
+    return middleware;
+}
+
 cwist_middleware_func cwist_mw_cors(void) {
     return cwist_mw_cors_handler;
 }

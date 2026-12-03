@@ -33,10 +33,21 @@ void cwist_mw_rate_limit_reset(void);
 cwist_middleware_func cwist_mw_metrics(void);
 
 /**
- * @brief CORS middleware.
- * Adds CORS headers and handles OPTIONS requests (returns 204).
+ * @brief Same-origin-only middleware with no cross-origin access by default.
+ *
+ * This compatibility entry point emits no Access-Control-Allow-Origin header.
+ * Use cwist_mw_cors_allow_origin() to opt in to a specific origin or "*".
  */
 cwist_middleware_func cwist_mw_cors(void);
+
+/**
+ * @brief Allow one exact Origin, or every origin when @p allowed_origin is "*".
+ *
+ * Matching requests receive CORS headers and valid preflights return 204.
+ * Disallowed origins receive no CORS headers and continue through the chain.
+ * The origin string is copied. Eight distinct configurations are supported.
+ */
+cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin);
 
 /**
  * @brief JWT authentication middleware factory.
