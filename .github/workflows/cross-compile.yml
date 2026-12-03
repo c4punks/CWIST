@@ -58,6 +58,7 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y cmake pkg-config qemu-user curl \
           gcc-${{ matrix.triplet }} g++-${{ matrix.triplet }} \
+          libssl3t64:${{ matrix.deb_arch }} \
           libcurl4-openssl-dev:${{ matrix.deb_arch }} \
           libnghttp2-dev:${{ matrix.deb_arch }} \
           libbrotli-dev:${{ matrix.deb_arch }} \
