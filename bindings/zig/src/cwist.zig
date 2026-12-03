@@ -96,9 +96,16 @@ pub const middleware = struct {
         return .{ .func = c.cwist_mw_metrics() };
     }
 
-    /// CORS middleware (sets permissive headers, handles OPTIONS 204).
+    /// Same-origin-only CORS middleware with no cross-origin access by default.
     pub fn cors() BuiltinMiddleware {
         return .{ .func = c.cwist_mw_cors() };
+    }
+
+    /// CORS middleware with one exact allowed Origin, or "*" for public resources.
+    pub fn corsAllowOrigin(origin: [:0]const u8) Error!BuiltinMiddleware {
+        const func = c.cwist_mw_cors_allow_origin(origin.ptr);
+        if (func == null) return error.Middleware;
+        return .{ .func = func };
     }
 
     /// JWT bearer-token authentication middleware.
@@ -720,18 +727,24 @@ test "middleware can short-circuit the chain" {
     try testing.expectEqualStrings("forbidden", bodyOf(out));
 }
 
-test "builtin middleware cors sets access-control headers on routes" {
-    var app = try App.init();
-    defer app.deinit();
+test "builtin middleware cors requires an explicit allowed origin" {
+    var default_app = try App.init();
+    defer default_app.deinit();
+    try default_app.useBuiltinMiddleware(middleware.cors());
+    try default_app.get("/cors-test", {}, testRouteHandler);
+    const blocked = try default_app.dispatch(testing.allocator, testRequest("GET /cors-test", "Origin: http://example.com\r\n", ""));
+    defer testing.allocator.free(blocked);
+    try testing.expect(std.mem.indexOf(u8, blocked, "Access-Control-Allow-Origin") == null);
 
-    try app.useBuiltinMiddleware(middleware.cors());
-    try app.get("/cors-test", {}, testRouteHandler);
-
-    const res_get = try app.dispatch(testing.allocator, testRequest("GET /cors-test", "Origin: http://example.com\r\n", ""));
-    defer testing.allocator.free(res_get);
-    try testing.expect(std.mem.startsWith(u8, res_get, "HTTP/1.1 200"));
-    try testing.expect(std.mem.indexOf(u8, res_get, "Access-Control-Allow-Origin") != null);
-    try testing.expectEqualStrings("handler body", bodyOf(res_get));
+    var allowed_app = try App.init();
+    defer allowed_app.deinit();
+    try allowed_app.useBuiltinMiddleware(try middleware.corsAllowOrigin("http://example.com"));
+    try allowed_app.get("/cors-test", {}, testRouteHandler);
+    const allowed = try allowed_app.dispatch(testing.allocator, testRequest("GET /cors-test", "Origin: http://example.com\r\n", ""));
+    defer testing.allocator.free(allowed);
+    try testing.expect(std.mem.startsWith(u8, allowed, "HTTP/1.1 200"));
+    try testing.expect(std.mem.indexOf(u8, allowed, "Access-Control-Allow-Origin: http://example.com\r\n") != null);
+    try testing.expectEqualStrings("handler body", bodyOf(allowed));
 }
 
 test "builtin middleware compress compresses response body" {

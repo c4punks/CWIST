@@ -146,6 +146,50 @@ static void check_uring_wake(void) {
 #endif
 }
 
+static void modified_event_cb(int fd, void *ctx) {
+    (void)fd;
+    assert(*(int *)ctx == 42);
+    delivered++;
+    cwist_reactor_stop(loop);
+}
+
+static void stop_from_post(void *ctx) {
+    (void)ctx;
+    cwist_reactor_stop(loop);
+}
+
+static void *delayed_stop(void *arg) {
+    cwist_reactor_post_t *post = arg;
+    usleep(50000);
+    post->cb = stop_from_post;
+    post->ctx = NULL;
+    assert(cwist_reactor_post(loop, post));
+    return NULL;
+}
+
+static void check_mod_replaces_pending(void) {
+    int fds[2];
+    assert(pipe(fds) == 0);
+    int first = 1;
+    int second = 2;
+    int latest = 42;
+    delivered = 0;
+    assert(cwist_reactor_add(loop, fds[0], modified_event_cb, &first, sizeof(first)));
+    assert(cwist_reactor_mod(loop, fds[0], modified_event_cb, &second, sizeof(second)));
+    assert(cwist_reactor_mod(loop, fds[0], modified_event_cb, &latest, sizeof(latest)));
+    cwist_reactor_post_t settle = {0};
+    pthread_t stopper;
+    assert(pthread_create(&stopper, NULL, delayed_stop, &settle) == 0);
+    cwist_reactor_run(loop);
+    assert(pthread_join(stopper, NULL) == 0);
+    assert(delivered == 0);
+    assert(write(fds[1], "x", 1) == 1);
+    cwist_reactor_run(loop);
+    assert(delivered == 1);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 static cwist_reactor_t *create_checked(void) {
     cwist_reactor_t *r = cwist_reactor_create();
     assert(r != NULL);
@@ -181,6 +225,7 @@ int main(int argc, char **argv) {
     assert(pthread_mutex_unlock(&mu) == 0);
     assert(pthread_join(thread, NULL) == 0);
     assert(delivered == ROUNDS);
+    if (!bench) check_mod_replaces_pending();
     cwist_reactor_destroy(loop);
     for (int i = 0; i < ROUNDS; i++) printf("post_ms[%d]=%.6f\n", i, elapsed[i]);
     puts("reactor wake, repeated re-arm, FIFO and owner-thread delivery: PASS");

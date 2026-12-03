@@ -1414,13 +1414,17 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
 
 #ifdef __linux__
     if (!reactor->impl.use_epoll) {
-        struct io_uring_sqe sqe;
-        memset(&sqe, 0, sizeof(sqe));
-        sqe.opcode = IORING_OP_POLL_ADD;
-        sqe.fd = fd;
-        sqe.poll_events = POLLIN;
-        sqe.user_data = (uint64_t)ev_ctx;
-        if (uring_submit(reactor, &sqe)) {
+        struct io_uring_sqe sqes[2];
+        memset(sqes, 0, sizeof(sqes));
+        sqes[0].opcode = IORING_OP_ASYNC_CANCEL;
+        sqes[0].fd = fd;
+        sqes[0].cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
+        sqes[0].flags = IOSQE_IO_HARDLINK;
+        sqes[1].opcode = IORING_OP_POLL_ADD;
+        sqes[1].fd = fd;
+        sqes[1].poll_events = POLLIN;
+        sqes[1].user_data = (uint64_t)ev_ctx;
+        if (uring_submit_batch(reactor, sqes, 2)) {
             return true;
         }
         free_reactor_ctx(reactor, ev_ctx);

@@ -536,10 +536,11 @@ static void free_block_list(template_block_entry *head) {
     }
 }
 
-static template_block_entry *extract_child_blocks(const char *template_str,
-                                                  const template_source *source) {
+static bool extract_child_blocks(const char *template_str, const template_source *source,
+                                 template_block_entry **out) {
     template_block_entry *head = NULL;
     const char *p = template_str;
+    *out = NULL;
     while (*p) {
         if (p[0] != '{') {
             p++;
@@ -574,17 +575,11 @@ static template_block_entry *extract_child_blocks(const char *template_str,
                 if (bname) {
                     const char *block_body_start = p;
                     const char *block_end = find_block_end(p, opening, TAG_BLOCK, NULL, source);
-                    if (!block_end) {
-                        free_block_list(head);
-                        return NULL;
-                    }
+                    if (!block_end) goto fail;
                     size_t blen = (size_t)(block_end - block_body_start);
                     template_block_entry *entry =
                         (template_block_entry *)cwist_alloc(sizeof(*entry));
-                    if (!entry) {
-                        free_block_list(head);
-                        return NULL;
-                    }
+                    if (!entry) goto nomem;
                     memset(entry, 0, sizeof(*entry));
                     entry->name = cwist_strdup(bname);
                     entry->content = (char *)cwist_alloc(blen + 1);
@@ -592,8 +587,7 @@ static template_block_entry *extract_child_blocks(const char *template_str,
                         cwist_free(entry->name);
                         cwist_free(entry->content);
                         cwist_free(entry);
-                        free_block_list(head);
-                        return NULL;
+                        goto nomem;
                     }
                     memcpy(entry->content, block_body_start, blen);
                     entry->content[blen] = '\0';
@@ -607,7 +601,14 @@ static template_block_entry *extract_child_blocks(const char *template_str,
             p++;
         }
     }
-    return head;
+    *out = head;
+    return true;
+
+nomem:
+    template_report_error(source, p, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+fail:
+    free_block_list(head);
+    return false;
 }
 
 static bool template_append_len(cwist_sstring *output, const char *data, size_t len) {
@@ -698,8 +699,11 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         resolve_include_path(source->base_dir, parent_path, resolved,
                                              sizeof(resolved));
 
-                        template_block_entry *child_blocks =
-                            extract_child_blocks(tag_end + 2, source);
+                        template_block_entry *child_blocks = NULL;
+                        if (!extract_child_blocks(tag_end + 2, source, &child_blocks)) {
+                            cwist_sstring_destroy(output);
+                            return NULL;
+                        }
                         template_block_entry *inherited_tail =
                             (template_block_entry *)source->blocks;
                         while (inherited_tail && inherited_tail->next)
