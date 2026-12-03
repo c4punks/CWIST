@@ -696,15 +696,140 @@ cwist_error_t cwist_orm_insert(cwist_orm_t *orm, const char *table, const cJSON 
  * @param orm         Active session.
  * @param table       Table name.
  * @param data        JSON object with column names as keys (must be non-empty).
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @return CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL
  *         arguments or an empty object, CWIST_ERROR_NOMEM on allocation
  *         failure, otherwise the error from cwist_orm_exec().
  */
+typedef struct {
+    const char *cursor;
+} orm_safe_sql_parser_t;
+
+static void orm_safe_sql_space(orm_safe_sql_parser_t *parser) {
+    while (*parser->cursor == ' ' || *parser->cursor == '\t' || *parser->cursor == '\n' ||
+           *parser->cursor == '\r')
+        parser->cursor++;
+}
+
+static bool orm_safe_sql_word(orm_safe_sql_parser_t *parser, const char *word) {
+    orm_safe_sql_space(parser);
+    const char *start = parser->cursor;
+    size_t len = strlen(word);
+    if (strncasecmp(start, word, len) != 0) return false;
+    char next = start[len];
+    if ((next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z') ||
+        (next >= '0' && next <= '9') || next == '_')
+        return false;
+    parser->cursor += len;
+    return true;
+}
+
+static bool orm_safe_sql_identifier(orm_safe_sql_parser_t *parser) {
+    orm_safe_sql_space(parser);
+    char first = *parser->cursor;
+    if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_'))
+        return false;
+    parser->cursor++;
+    for (;;) {
+        char c = *parser->cursor;
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_'))
+            break;
+        parser->cursor++;
+    }
+    return true;
+}
+
+static bool orm_safe_sql_number(orm_safe_sql_parser_t *parser) {
+    const char *p = parser->cursor;
+    if (*p == '+' || *p == '-') p++;
+    if (*p < '0' || *p > '9') return false;
+    while (*p >= '0' && *p <= '9') p++;
+    if (*p == '.') {
+        p++;
+        if (*p < '0' || *p > '9') return false;
+        while (*p >= '0' && *p <= '9') p++;
+    }
+    if (*p == 'e' || *p == 'E') {
+        p++;
+        if (*p == '+' || *p == '-') p++;
+        if (*p < '0' || *p > '9') return false;
+        while (*p >= '0' && *p <= '9') p++;
+    }
+    parser->cursor = p;
+    return true;
+}
+
+static bool orm_safe_sql_literal(orm_safe_sql_parser_t *parser) {
+    orm_safe_sql_space(parser);
+    if (*parser->cursor == '\'') {
+        parser->cursor++;
+        for (;;) {
+            char c = *parser->cursor++;
+            if (c == '\0' || c == '\\' || (unsigned char)c < 0x20) return false;
+            if (c != '\'') continue;
+            if (*parser->cursor == '\'') {
+                parser->cursor++;
+                continue;
+            }
+            return true;
+        }
+    }
+    if (orm_safe_sql_number(parser)) return true;
+    return orm_safe_sql_word(parser, "NULL") || orm_safe_sql_word(parser, "TRUE") ||
+           orm_safe_sql_word(parser, "FALSE");
+}
+
+static bool orm_safe_sql_predicate(const char *where_clause) {
+    if (!where_clause || !*where_clause) return true;
+    orm_safe_sql_parser_t parser = {where_clause};
+    for (;;) {
+        if (!orm_safe_sql_identifier(&parser)) return false;
+        orm_safe_sql_space(&parser);
+        if (orm_safe_sql_word(&parser, "IS")) {
+            (void)orm_safe_sql_word(&parser, "NOT");
+            if (!orm_safe_sql_word(&parser, "NULL")) return false;
+        } else {
+            static const char *const operators[] = {"<=", ">=", "!=", "<>", "=", "<", ">"};
+            bool matched = false;
+            for (size_t i = 0; i < sizeof(operators) / sizeof(operators[0]); i++) {
+                size_t len = strlen(operators[i]);
+                if (strncmp(parser.cursor, operators[i], len) == 0) {
+                    parser.cursor += len;
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched || !orm_safe_sql_literal(&parser)) return false;
+        }
+        orm_safe_sql_space(&parser);
+        if (*parser.cursor == '\0') return true;
+        if (!orm_safe_sql_word(&parser, "AND")) return false;
+    }
+}
+
+static bool orm_safe_sql_columns(const char *columns) {
+    if (!columns) return false;
+    orm_safe_sql_parser_t parser = {columns};
+    orm_safe_sql_space(&parser);
+    if (*parser.cursor == '*') {
+        parser.cursor++;
+        orm_safe_sql_space(&parser);
+        return *parser.cursor == '\0';
+    }
+    for (;;) {
+        if (!orm_safe_sql_identifier(&parser)) return false;
+        orm_safe_sql_space(&parser);
+        if (*parser.cursor == '\0') return true;
+        if (*parser.cursor++ != ',') return false;
+    }
+}
+
 cwist_error_t cwist_orm_update(cwist_orm_t *orm, const char *table, const cJSON *data,
                                const char *where_clause) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!orm || !table || !data || !cJSON_IsObject(data)) {
+    if (!orm || !table || !data || !cJSON_IsObject(data) ||
+        !orm_safe_sql_predicate(where_clause)) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
@@ -794,14 +919,14 @@ cwist_error_t cwist_orm_update(cwist_orm_t *orm, const char *table, const cJSON 
  *
  * @param orm          Active session.
  * @param table        Table name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @return CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL
  *         arguments, CWIST_ERROR_NOMEM on allocation failure, otherwise
  *         the error from cwist_orm_exec().
  */
 cwist_error_t cwist_orm_delete(cwist_orm_t *orm, const char *table, const char *where_clause) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!orm || !table) {
+    if (!orm || !table || !orm_safe_sql_predicate(where_clause)) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
@@ -837,8 +962,8 @@ cwist_error_t cwist_orm_delete(cwist_orm_t *orm, const char *table, const char *
  *
  * @param orm          Active session.
  * @param table        Table name.
- * @param columns      Raw comma-separated column list (not escaped).
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param columns      Comma-separated identifiers or "*"; SQL expressions are rejected.
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param result       [out] Receives a cJSON array of row objects; caller
  *                     must release with cJSON_Delete().
  * @return CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL
@@ -849,7 +974,8 @@ cwist_error_t cwist_orm_select(cwist_orm_t *orm, const char *table, const char *
                                const char *where_clause, cJSON **result) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
     if (result) *result = NULL;
-    if (!orm || !table || !columns || !result) {
+    if (!orm || !table || !columns || !result || !orm_safe_sql_columns(columns) ||
+        !orm_safe_sql_predicate(where_clause)) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
@@ -1134,7 +1260,7 @@ static char *orm_build_select_one_sql(const cwist_orm_t *orm, const char *table,
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param out          [out] Receives a duplicated cJSON value; caller must
  *                     release with cJSON_Delete().
  * @return CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL
@@ -1145,7 +1271,8 @@ cwist_error_t cwist_orm_select_one_json(cwist_orm_t *orm, const char *table, con
                                         const char *where_clause, cJSON **out) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
     if (out) *out = NULL;
-    if (!orm || !table || !column || !out) {
+    if (!orm || !table || !column || !out || !orm_safe_sql_columns(column) ||
+        !orm_safe_sql_predicate(where_clause)) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
@@ -1194,7 +1321,7 @@ cwist_error_t cwist_orm_select_one_json(cwist_orm_t *orm, const char *table, con
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param out          [out] Receives the value as an int.
  * @return CWIST_SUCCESS on success; otherwise the error from
  *         cwist_orm_select_one_json() or CWIST_ERROR_PROTOCOL when the
@@ -1216,7 +1343,7 @@ cwist_error_t cwist_orm_select_one_int(cwist_orm_t *orm, const char *table, cons
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param out          [out] Receives the value as a long.
  * @return CWIST_SUCCESS on success; otherwise the error from
  *         cwist_orm_select_one_json() or CWIST_ERROR_PROTOCOL when the
@@ -1247,7 +1374,7 @@ cwist_error_t cwist_orm_select_one_long(cwist_orm_t *orm, const char *table, con
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param out          [out] Receives the value as a long long.
  * @return CWIST_SUCCESS on success; otherwise the error from
  *         cwist_orm_select_one_json() or CWIST_ERROR_PROTOCOL when the
@@ -1287,7 +1414,7 @@ cwist_error_t cwist_orm_select_one_llong(cwist_orm_t *orm, const char *table, co
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param out          [out] Receives the value as a double.
  * @return CWIST_SUCCESS on success; otherwise the error from
  *         cwist_orm_select_one_json() or CWIST_ERROR_PROTOCOL when the
@@ -1318,7 +1445,7 @@ cwist_error_t cwist_orm_select_one_double(cwist_orm_t *orm, const char *table, c
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional comparison predicate joined by AND; unsafe SQL is rejected.
  * @param out          [out] Receives a heap-allocated copy of the string;
  *                     caller must release with free().
  * @return CWIST_SUCCESS on success; otherwise the error from
