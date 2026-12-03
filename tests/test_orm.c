@@ -757,6 +757,49 @@ static void test_json_print_failure_is_not_sql_null(void) {
 }
 #endif
 
+static void test_safe_sql_fragments(void) {
+    cwist_orm_t *orm = open_memdb();
+    cwist_orm_immediate_commit(true);
+    assert(rc(cwist_orm_exec(orm, "CREATE TABLE safe_sql(id INTEGER, name TEXT);")) == 0);
+    assert(rc(cwist_orm_exec(orm, "INSERT INTO safe_sql VALUES (1, 'alpha'), (2, 'beta');")) == 0);
+
+    cJSON *rows = NULL;
+    assert(rc(cwist_orm_select(orm, "safe_sql", "id, name",
+                               "id = 1 AND name = 'alpha'", &rows)) == 0);
+    assert(cJSON_GetArraySize(rows) == 1);
+    cJSON_Delete(rows);
+
+    const char *attacks[] = {
+        "id = 1 OR 1 = 1",
+        "id = 1; DROP TABLE safe_sql;",
+        "id = 1 UNION SELECT id, name FROM safe_sql",
+        "id = 1 --",
+    };
+    cJSON *update = cJSON_CreateObject();
+    cJSON_AddStringToObject(update, "name", "compromised");
+    for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
+        assert(rc(cwist_orm_update(orm, "safe_sql", update, attacks[i])) ==
+               CWIST_ERROR_INVALID_PARAM);
+        assert(rc(cwist_orm_delete(orm, "safe_sql", attacks[i])) == CWIST_ERROR_INVALID_PARAM);
+        rows = NULL;
+        assert(rc(cwist_orm_select(orm, "safe_sql", "*", attacks[i], &rows)) ==
+                   CWIST_ERROR_INVALID_PARAM &&
+               rows == NULL);
+        int id = 0;
+        assert(rc(cwist_orm_select_one_int(orm, "safe_sql", "id", attacks[i], &id)) ==
+               CWIST_ERROR_INVALID_PARAM);
+    }
+    cJSON_Delete(update);
+    rows = NULL;
+    assert(rc(cwist_orm_select(orm, "safe_sql", "id, (SELECT 1)", NULL, &rows)) ==
+               CWIST_ERROR_INVALID_PARAM &&
+           rows == NULL);
+    assert(rc(cwist_orm_select(orm, "safe_sql", "*", NULL, &rows)) == 0);
+    assert(cJSON_GetArraySize(rows) == 2);
+    cJSON_Delete(rows);
+    cwist_orm_close_socket(orm);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_json_print_failure_is_not_sql_null();
@@ -777,6 +820,7 @@ int main(void) {
     test_typed_multi_statement();
     test_malformed_rows_shape();
     test_status_and_blob_validation();
+    test_safe_sql_fragments();
 #ifdef CWIST_TEST_WRAP
     test_db_open_allocation_failure();
 #endif

@@ -11,11 +11,12 @@
  * Call cwist_orm_immediate_commit(true) to make every write operation
  * automatically commit.
  *
- * Values in the cJSON @c data objects are escaped and table/column names
- * are quoted before they reach the SQL text.  Raw SQL arguments are not:
- * @c sql in cwist_orm_exec() / cwist_orm_query(), every @c where_clause,
- * and the @c columns list of cwist_orm_select() are inserted verbatim.
- * Do not build those strings from untrusted input.
+ * Values in cJSON @c data objects are escaped and table/column names are
+ * quoted. High-level WHERE clauses accept comparisons joined by AND only;
+ * OR, comments, subqueries, and stacked statements are rejected. SELECT
+ * column lists accept identifiers and commas only. The raw @c sql arguments
+ * to cwist_orm_exec() / cwist_orm_query() remain unrestricted and must never
+ * be built from untrusted input.
  */
 
 #ifndef __CWIST_ORM_H__
