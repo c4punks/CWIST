@@ -133,6 +133,7 @@ static void cwist_queue_reclaim(cwist_io_queue *q) {
  */
 static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     atomic_store_explicit(&node->next, NULL, memory_order_relaxed);
+    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
     ttak_epoch_enter();
     while (1) {
         job_node_t *tail = atomic_load_explicit(&q->tail, memory_order_acquire);
@@ -153,7 +154,6 @@ static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     }
     ttak_epoch_exit();
 
-    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
     if (prev == 0) {
         pthread_mutex_lock(&q->sleep_lock);
         pthread_cond_signal(&q->sleep_cond);

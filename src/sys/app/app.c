@@ -5812,6 +5812,7 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 #endif
 
 static char cwist_swagger_json_path[512] = "openapi.json";
+static pthread_mutex_t cwist_swagger_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void cwist_swagger_html_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
@@ -5851,7 +5852,11 @@ static void cwist_swagger_html_handler(cwist_http_request *req, cwist_http_respo
 
 static void cwist_swagger_json_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
-    FILE *f = fopen(cwist_swagger_json_path, "rb");
+    char path[sizeof(cwist_swagger_json_path)];
+    pthread_mutex_lock(&cwist_swagger_lock);
+    snprintf(path, sizeof(path), "%s", cwist_swagger_json_path);
+    pthread_mutex_unlock(&cwist_swagger_lock);
+    FILE *f = fopen(path, "rb");
     if (!f) {
         res->status_code = 404;
         cwist_sstring_assign(res->body, (char *)"{\"error\":\"openapi.json not found\"}");
@@ -5903,7 +5908,9 @@ void cwist_app_enable_swagger(cwist_app *app, const char *mount_path,
                               const char *openapi_json_path) {
     if (!app) return;
     if (openapi_json_path) {
+        pthread_mutex_lock(&cwist_swagger_lock);
         snprintf(cwist_swagger_json_path, sizeof(cwist_swagger_json_path), "%s", openapi_json_path);
+        pthread_mutex_unlock(&cwist_swagger_lock);
     }
     const char *mp = mount_path ? mount_path : "/docs";
     cwist_app_get(app, mp, cwist_swagger_html_handler);

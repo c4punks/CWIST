@@ -13,6 +13,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include "../../net/http/async_internal.h"
 

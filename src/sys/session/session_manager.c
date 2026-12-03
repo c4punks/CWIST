@@ -85,8 +85,13 @@ void session_shared_inc(void *payload) {
     if (!payload) return;
     struct session_rc_header *header =
         (struct session_rc_header *)((uint8_t *)payload - sizeof(struct session_rc_header));
-    if (header->ref_count == 0 || header->ref_count == UINT32_MAX) return;
-    header->ref_count += 1;
+    uint32_t cur = __atomic_load_n(&header->ref_count, __ATOMIC_RELAXED);
+    while (cur != 0 && cur != UINT32_MAX) {
+        if (__atomic_compare_exchange_n(&header->ref_count, &cur, cur + 1,
+                                        true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            return;
+        }
+    }
 }
 
 /**
@@ -97,13 +102,18 @@ void session_shared_dec(void *payload) {
     if (!payload) return;
     struct session_rc_header *header =
         (struct session_rc_header *)((uint8_t *)payload - sizeof(struct session_rc_header));
-    if (header->ref_count == 0) return;
-    header->ref_count -= 1;
-    if (header->ref_count == 0) {
-        if (header->destructor) {
-            header->destructor(payload);
+    uint32_t cur = __atomic_load_n(&header->ref_count, __ATOMIC_ACQUIRE);
+    while (cur != 0) {
+        if (__atomic_compare_exchange_n(&header->ref_count, &cur, cur - 1,
+                                        true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            if (cur == 1) {
+                if (header->destructor) {
+                    header->destructor(payload);
+                }
+                cwist_free(header);
+            }
+            return;
         }
-        cwist_free(header);
     }
 }
 

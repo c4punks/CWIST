@@ -58,6 +58,7 @@ int cwist_io_uring_init_sqpoll(cwist_sqpoll_ring_t *r, unsigned entries,
         close(fd);
         return -1;
     }
+    r->sq_ring = sq_ptr;
     r->sq_ring_sz = sq_sz;
 
     r->sq_head = (_Atomic uint32_t *)((uint8_t *)sq_ptr + p.sq_off.head);
@@ -135,8 +136,8 @@ void cwist_io_uring_destroy_sqpoll(cwist_sqpoll_ring_t *r) {
     if (r->sqes && r->sqes_sz) {
         munmap(r->sqes, r->sqes_sz);
     }
-    if (r->sq_head && r->sq_ring_sz) {
-        munmap((void *)r->sq_head, r->sq_ring_sz);
+    if (r->sq_ring && r->sq_ring_sz) {
+        munmap(r->sq_ring, r->sq_ring_sz);
     }
     if (r->ring_fd >= 0) {
         close(r->ring_fd);
