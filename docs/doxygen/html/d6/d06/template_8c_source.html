@@ -1168,11 +1168,29 @@ $(document).ready(function(){initNavTree('d6/d06/template_8c_source.html','../..
 <div class="line"><a id="l01149" name="l01149"></a><span class="lineno"> 1149</span>                                                 <span class="keyword">const</span> <span class="keywordtype">char</span> *include_root,</div>
 <div class="line"><a id="l01150" name="l01150"></a><span class="lineno"> 1150</span>                                                 <a class="code hl_struct" href="../../d9/d8b/structcwist__template__error__t.html">cwist_template_error_t</a> *error) {</div>
 <div class="line"><a id="l01151" name="l01151"></a><span class="lineno"> 1151</span>    <span class="keywordflow">if</span> (error) memset(error, 0, <span class="keyword">sizeof</span>(*error));</div>
-<div class="line"><a id="l01152" name="l01152"></a><span class="lineno"> 1152</span>    <span class="keywordtype">char</span> root[<a class="code hl_define" href="../../d6/d32/http__client_8c.html#ae688d728e1acdfe5988c7db45d6f0166">PATH_MAX</a>];</div>
-<div class="line"><a id="l01153" name="l01153"></a><span class="lineno"> 1153</span>    <span class="keywordflow">if</span> (!canonical_root(include_root, root, error)) <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l01154" name="l01154"></a><span class="lineno"> 1154</span>    <span class="keyword">const</span> template_source source = {NULL, file_path, NULL, root, error, NULL, <span class="keyword">false</span>};</div>
-<div class="line"><a id="l01155" name="l01155"></a><span class="lineno"> 1155</span>    <span class="keywordflow">return</span> render_file_internal(file_path, context, 0, &amp;source, NULL);</div>
-<div class="line"><a id="l01156" name="l01156"></a><span class="lineno"> 1156</span>}</div>
+<div class="line"><a id="l01152" name="l01152"></a><span class="lineno"> 1152</span>    <span class="keywordflow">if</span> (!file_path) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l01153" name="l01153"></a><span class="lineno"> 1153</span>    <span class="keywordtype">char</span> root[<a class="code hl_define" href="../../d6/d32/http__client_8c.html#ae688d728e1acdfe5988c7db45d6f0166">PATH_MAX</a>];</div>
+<div class="line"><a id="l01154" name="l01154"></a><span class="lineno"> 1154</span>    <span class="keywordflow">if</span> (!canonical_root(include_root, root, error)) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l01155" name="l01155"></a><span class="lineno"> 1155</span>    <span class="keywordtype">char</span> resolved_file[<a class="code hl_define" href="../../d6/d32/http__client_8c.html#ae688d728e1acdfe5988c7db45d6f0166">PATH_MAX</a>];</div>
+<div class="line"><a id="l01156" name="l01156"></a><span class="lineno"> 1156</span>    <span class="keywordflow">if</span> (!realpath(file_path, resolved_file)) {</div>
+<div class="line"><a id="l01157" name="l01157"></a><span class="lineno"> 1157</span>        <span class="keywordflow">if</span> (error) {</div>
+<div class="line"><a id="l01158" name="l01158"></a><span class="lineno"> 1158</span>            error-&gt;<a class="code hl_variable" href="../../d9/d8b/structcwist__template__error__t.html#a8387b7652112af0af9eafb4798904e87">code</a> = <a class="code hl_enumvalue" href="../../de/db8/template_8h.html#a359176508aa6d0ea909c39860d382d45ae5d193b519643bb59aafe05a95d54fd5">CWIST_TEMPLATE_ERROR_IO</a>;</div>
+<div class="line"><a id="l01159" name="l01159"></a><span class="lineno"> 1159</span>        }</div>
+<div class="line"><a id="l01160" name="l01160"></a><span class="lineno"> 1160</span>        <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l01161" name="l01161"></a><span class="lineno"> 1161</span>    }</div>
+<div class="line"><a id="l01162" name="l01162"></a><span class="lineno"> 1162</span>    <span class="keywordtype">size_t</span> root_len = strlen(root);</div>
+<div class="line"><a id="l01163" name="l01163"></a><span class="lineno"> 1163</span>    <span class="keywordtype">bool</span> in_root = (strcmp(root, <span class="stringliteral">&quot;/&quot;</span>) == 0) ||</div>
+<div class="line"><a id="l01164" name="l01164"></a><span class="lineno"> 1164</span>                   (strncmp(resolved_file, root, root_len) == 0 &amp;&amp;</div>
+<div class="line"><a id="l01165" name="l01165"></a><span class="lineno"> 1165</span>                    (resolved_file[root_len] == <span class="charliteral">&#39;/&#39;</span> || resolved_file[root_len] == <span class="charliteral">&#39;\0&#39;</span>));</div>
+<div class="line"><a id="l01166" name="l01166"></a><span class="lineno"> 1166</span>    <span class="keywordflow">if</span> (!in_root) {</div>
+<div class="line"><a id="l01167" name="l01167"></a><span class="lineno"> 1167</span>        <span class="keywordflow">if</span> (error) {</div>
+<div class="line"><a id="l01168" name="l01168"></a><span class="lineno"> 1168</span>            error-&gt;<a class="code hl_variable" href="../../d9/d8b/structcwist__template__error__t.html#a8387b7652112af0af9eafb4798904e87">code</a> = <a class="code hl_enumvalue" href="../../de/db8/template_8h.html#a359176508aa6d0ea909c39860d382d45ae5d193b519643bb59aafe05a95d54fd5">CWIST_TEMPLATE_ERROR_IO</a>;</div>
+<div class="line"><a id="l01169" name="l01169"></a><span class="lineno"> 1169</span>        }</div>
+<div class="line"><a id="l01170" name="l01170"></a><span class="lineno"> 1170</span>        <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l01171" name="l01171"></a><span class="lineno"> 1171</span>    }</div>
+<div class="line"><a id="l01172" name="l01172"></a><span class="lineno"> 1172</span>    <span class="keyword">const</span> template_source source = {NULL, resolved_file, NULL, root, error, NULL, <span class="keyword">false</span>};</div>
+<div class="line"><a id="l01173" name="l01173"></a><span class="lineno"> 1173</span>    <span class="keywordflow">return</span> render_file_internal(resolved_file, context, 0, &amp;source, NULL);</div>
+<div class="line"><a id="l01174" name="l01174"></a><span class="lineno"> 1174</span>}</div>
 </div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
 <div class="ttc" id="aalloc_8h_html_a220abeebe2823e72511d1690fc561306"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a></div><div class="ttdeci">void cwist_free(void *ptr)</div><div class="ttdoc">Free memory obtained via cwist_alloc/cwist_strdup/etc.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00052">alloc.c:52</a></div></div>
