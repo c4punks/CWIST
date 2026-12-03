@@ -582,10 +582,11 @@ static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reac
             return;
         }
     }
-    pthread_mutex_unlock(&g_ws_sweeps_lock);
-
     ws_async_sweep_t *sweep = (ws_async_sweep_t *)cwist_alloc(sizeof(*sweep));
-    if (!sweep) return;
+    if (!sweep) {
+        pthread_mutex_unlock(&g_ws_sweeps_lock);
+        return;
+    }
     sweep->reactor = reactor;
     sweep->interval_sec = ws_async_sweep_interval(timeout_sec);
     sweep->head = ws;
@@ -604,11 +605,11 @@ static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reac
         ws->sweep = NULL;
         pthread_mutex_destroy(&sweep->lock);
         cwist_free(sweep);
+        pthread_mutex_unlock(&g_ws_sweeps_lock);
         return;
     }
     pthread_detach(thread);
 
-    pthread_mutex_lock(&g_ws_sweeps_lock);
     sweep->next = g_ws_sweeps;
     g_ws_sweeps = sweep;
     pthread_mutex_unlock(&g_ws_sweeps_lock);
