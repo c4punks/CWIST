@@ -53,6 +53,7 @@ int main(void) {
 
     assert(cwist_bdr_copy_get(bdr, "GET", "/missing", &len) == NULL);
 
+    cwist_bdr_set_limits(bdr, 256, 0, 0);
     bdr_worker_args left = {bdr, "/left", "left response"};
     bdr_worker_args right = {bdr, "/right", "right response"};
     pthread_t left_thread;
