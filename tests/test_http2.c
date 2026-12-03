@@ -1041,6 +1041,51 @@ static void test_http2_write_frame(SSL *client, uint8_t type, uint8_t flags, uin
     if (len) assert(ssl_write_all(client, payload, len) == 0);
 }
 
+static void http2_cookie_handler(void *user_ctx, cwist_http_request *req,
+                                 cwist_http_response *res) {
+    (void)user_ctx;
+    const char *cookie = cwist_http_header_get(req->headers, "cookie");
+    assert(cookie != NULL);
+    cwist_sstring_assign(res->body, cookie);
+}
+
+static void test_http2_split_cookie_fields(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char headers[] = {
+        0x82, 0x87, 0x84, 0x01, 0x01, 'h',
+        0x00, 0x06, 'c', 'o', 'o', 'k', 'i', 'e', 0x03, 'a', '=', '1',
+        0x00, 0x06, 'c', 'o', 'o', 'k', 'i', 'e', 0x03, 'b', '=', '2',
+    };
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_cookie_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x5, 1, headers, sizeof(headers));
+
+    char body[64] = {0};
+    for (int i = 0; i < 20 && !body[0]; i++) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = ((uint32_t)(hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[4096];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x0 && stream_id == 1) {
+            assert(len < sizeof(body));
+            memcpy(body, payload, len);
+            body[len] = '\0';
+        }
+    }
+    assert(strcmp(body, "a=1; b=2") == 0);
+    test_http2_stop_client(client, sv[1], tid);
+}
+
 static void http2_invalid_status_handler(void *user_ctx, cwist_http_request *req,
                                          cwist_http_response *res) {
     (void)req;
@@ -3206,6 +3251,7 @@ int main(void) {
     test_http2_stalled_stream_does_not_block_other_streams();
     test_http2_pacing_does_not_block_streams();
     test_http2_response_headers();
+    test_http2_split_cookie_fields();
     test_http2_invalid_final_status();
     test_http2_server_push();
     test_http2_decoded_header_list_limit();
