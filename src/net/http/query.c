@@ -367,6 +367,7 @@ int cwist_query_map_parse_checked(cwist_query_map *map, const char *raw_query) {
     }
 
     query_release(map->arena, buffer);
+    if (status != 0) cwist_query_map_clear(map);
     return status;
 }
 
