@@ -26,6 +26,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -61,6 +62,8 @@ static struct {
     size_t count;
     bool configured;
     bool exporter_alive;
+    bool exporter_stop;
+    bool atexit_registered;
     pthread_t exporter;
 } g_otel;
 static pthread_mutex_t g_otel_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -250,7 +253,9 @@ static void *otel_exporter_main(void *arg) {
 
     pthread_mutex_lock(&g_otel_lock);
     for (;;) {
-        while (g_otel.count == 0) pthread_cond_wait(&g_otel_work, &g_otel_lock);
+        while (g_otel.count == 0 && !g_otel.exporter_stop)
+            pthread_cond_wait(&g_otel_work, &g_otel_lock);
+        if (g_otel.count == 0 && g_otel.exporter_stop) break;
         size_t n = g_otel.count < g_otel.batch ? g_otel.count : g_otel.batch;
         for (size_t i = 0; i < n; i++) {
             if (batch) batch[i] = g_otel.ring[g_otel.head];
@@ -261,7 +266,37 @@ static void *otel_exporter_main(void *arg) {
         if (client && batch) otel_export_batch(client, batch, n);
         pthread_mutex_lock(&g_otel_lock);
     }
+    pthread_mutex_unlock(&g_otel_lock);
+    if (client) cwist_http_client_destroy(client);
+    cwist_free(batch);
     return NULL;
+}
+
+static void otel_shutdown(void) {
+    pthread_mutex_lock(&g_otel_lock);
+    if (!g_otel.configured) {
+        pthread_mutex_unlock(&g_otel_lock);
+        return;
+    }
+    g_otel.exporter_stop = true;
+    bool join = g_otel.exporter_alive;
+    pthread_t exporter = g_otel.exporter;
+    pthread_cond_broadcast(&g_otel_work);
+    pthread_mutex_unlock(&g_otel_lock);
+
+    if (join) pthread_join(exporter, NULL);
+
+    pthread_mutex_lock(&g_otel_lock);
+    cwist_free(g_otel.endpoint);
+    cwist_free(g_otel.service_name);
+    cwist_free(g_otel.ring);
+    g_otel.endpoint = NULL;
+    g_otel.service_name = NULL;
+    g_otel.ring = NULL;
+    g_otel.cap = g_otel.head = g_otel.count = 0;
+    g_otel.configured = false;
+    g_otel.exporter_alive = false;
+    pthread_mutex_unlock(&g_otel_lock);
 }
 
 static void otel_atfork_prepare(void) {
@@ -277,6 +312,7 @@ static void otel_atfork_parent(void) {
 static void otel_atfork_child(void) {
     g_otel.head = g_otel.count = 0;
     g_otel.exporter_alive = false;
+    g_otel.exporter_stop = false;
     pthread_cond_t fresh = PTHREAD_COND_INITIALIZER;
     g_otel_work = fresh;
     pthread_mutex_unlock(&g_otel_lock);
@@ -350,9 +386,12 @@ cwist_middleware_func cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg) {
         g_otel.ring = cwist_alloc_array(cap, sizeof(*g_otel.ring));
         if (g_otel.ring && cwist_full_gc_enabled()) cwist_gc_scope_disown(g_otel.ring);
         if (g_otel.endpoint && g_otel.service_name && g_otel.ring &&
-            pthread_atfork(otel_atfork_prepare, otel_atfork_parent, otel_atfork_child) == 0) {
+            pthread_atfork(otel_atfork_prepare, otel_atfork_parent, otel_atfork_child) == 0 &&
+            (g_otel.atexit_registered || atexit(otel_shutdown) == 0)) {
             g_otel.cap = cap;
             g_otel.batch = batch < cap ? batch : cap;
+            g_otel.exporter_stop = false;
+            g_otel.atexit_registered = true;
             g_otel.configured = true;
         } else {
             cwist_free(g_otel.endpoint);

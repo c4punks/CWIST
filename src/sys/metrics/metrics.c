@@ -145,9 +145,7 @@ void cwist_metrics_reset(cwist_metrics_registry_t *reg) {
  * Lock-free updates
  * ---------------------------------------------------------------------- */
 
-/* Mirror the TLS counters owned by src/net/http/https.c into the registry,
- * same synchronization contract as the shed counter below. */
-static void cwist_metrics_sync_tls(cwist_metrics_registry_t *reg) {
+static bool cwist_metrics_tls_value(cwist_metric_id_t id, uintmax_t *value) {
     static const struct {
         cwist_metric_id_t id;
         long (*read)(void);
@@ -163,11 +161,12 @@ static void cwist_metrics_sync_tls(cwist_metrics_registry_t *reg) {
         {CWIST_METRIC_TLS_CIPHERS_OTHER, cwist_https_tls_ciphers_other_total},
     };
     for (size_t i = 0; i < sizeof(tls_counters) / sizeof(tls_counters[0]); ++i) {
-        uintmax_t v = (uintmax_t)tls_counters[i].read();
-        atomic_store_explicit(&reg->metrics[tls_counters[i].id].value.raw, v * 1000,
-                              memory_order_relaxed);
-        atomic_store_explicit(&reg->metrics[tls_counters[i].id].count, v, memory_order_relaxed);
+        if (tls_counters[i].id == id) {
+            *value = (uintmax_t)tls_counters[i].read();
+            return true;
+        }
     }
+    return false;
 }
 
 /**
@@ -258,10 +257,10 @@ void cwist_metric_observe(cwist_metrics_registry_t *reg, cwist_metric_id_t id, l
  */
 uintmax_t cwist_metric_load(const cwist_metrics_registry_t *reg, cwist_metric_id_t id) {
     if (!reg || id < 0 || id >= CWIST_METRIC_COUNT) return 0;
-    cwist_metrics_sync_tls((cwist_metrics_registry_t *)reg);
-    if (id == CWIST_METRIC_HTTP_CONTINUATION_SHED) {
+    if (id == CWIST_METRIC_HTTP_CONTINUATION_SHED)
         return (uintmax_t)cwist_http_continuation_shed_count() * 1000;
-    }
+    uintmax_t live = 0;
+    if (cwist_metrics_tls_value(id, &live)) return live * 1000;
     return atomic_load_explicit(&reg->metrics[id].value.raw, memory_order_acquire);
 }
 
@@ -312,10 +311,9 @@ static const char *metric_u2s(uintmax_t v, int min_digits, char out[24]) {
 /**
  * @brief Render the full registry in Prometheus text exposition format.
  *
- * Before rendering, synchronizes the HTTP_CONTINUATION_SHED metric from
- * the live net/http shed counter into the registry (cast away const for
- * that store). The output buffer grows by doubling and is heap-allocated;
- * the caller owns it.
+ * HTTP shed and TLS counters are read from their live owners without
+ * modifying the registry. The output buffer grows by doubling and is
+ * heap-allocated; the caller owns it.
  *
  * @param reg Registry to render; NULL returns NULL.
  * @return Newly allocated NUL-terminated exposition text, or NULL on
@@ -323,18 +321,6 @@ static const char *metric_u2s(uintmax_t v, int min_digits, char out[24]) {
  */
 char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
     if (!reg) return NULL;
-
-    /* Synchronize read-only shed counter from net/http */
-    long shed = cwist_http_continuation_shed_count();
-    atomic_store_explicit(
-        &((cwist_metrics_registry_t *)reg)->metrics[CWIST_METRIC_HTTP_CONTINUATION_SHED].value.raw,
-        (uintmax_t)shed * 1000, memory_order_relaxed);
-    atomic_store_explicit(
-        &((cwist_metrics_registry_t *)reg)->metrics[CWIST_METRIC_HTTP_CONTINUATION_SHED].count,
-        (uintmax_t)shed, memory_order_relaxed);
-
-    /* Synchronize TLS counters from the HTTPS layer */
-    cwist_metrics_sync_tls((cwist_metrics_registry_t *)reg);
 
     size_t cap = 4096;
     char *buf = malloc(cap);
@@ -345,6 +331,15 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
         const cwist_metric_t *m = &reg->metrics[i];
         uintmax_t raw = atomic_load_explicit(&m->value.raw, memory_order_acquire);
         uintmax_t cnt = atomic_load_explicit(&m->count, memory_order_acquire);
+        uintmax_t live = 0;
+        if (i == CWIST_METRIC_HTTP_CONTINUATION_SHED) {
+            live = (uintmax_t)cwist_http_continuation_shed_count();
+            raw = live * 1000;
+            cnt = live;
+        } else if (cwist_metrics_tls_value((cwist_metric_id_t)i, &live)) {
+            raw = live * 1000;
+            cnt = live;
+        }
         const char *sign = "";
         uintmax_t whole = raw / 1000;
         uintmax_t fraction = raw % 1000;

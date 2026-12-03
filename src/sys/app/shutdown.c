@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <pthread.h>
 #include <cwist/sys/platform.h>
 #ifndef CWIST_PLATFORM_NO_PROC
 #include <sys/socket.h>
@@ -97,6 +98,7 @@ static void cwist_shutdown_handler(int sig) {
 static struct sigaction g_prev_sigterm;
 static struct sigaction g_prev_sigint;
 static bool g_prev_saved = false;
+static pthread_mutex_t g_handler_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /**
  * @brief Install CWIST's SIGTERM/SIGINT handlers.
@@ -113,6 +115,7 @@ void cwist_shutdown_install_handlers(void) {
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
     sa.sa_handler = cwist_shutdown_handler;
+    pthread_mutex_lock(&g_handler_lock);
     bool term_ok = sigaction(SIGTERM, &sa, &old_term) == 0;
     bool int_ok = sigaction(SIGINT, &sa, &old_int) == 0;
     if (!g_prev_saved && term_ok && int_ok) {
@@ -120,6 +123,7 @@ void cwist_shutdown_install_handlers(void) {
         g_prev_sigint = old_int;
         g_prev_saved = true;
     }
+    pthread_mutex_unlock(&g_handler_lock);
 }
 
 /**
@@ -131,10 +135,13 @@ void cwist_shutdown_install_handlers(void) {
  * No-op on WASI hosts.
  */
 void cwist_shutdown_restore_handlers(void) {
-    if (!g_prev_saved) return;
-    sigaction(SIGTERM, &g_prev_sigterm, NULL);
-    sigaction(SIGINT, &g_prev_sigint, NULL);
-    g_prev_saved = false;
+    pthread_mutex_lock(&g_handler_lock);
+    if (g_prev_saved) {
+        sigaction(SIGTERM, &g_prev_sigterm, NULL);
+        sigaction(SIGINT, &g_prev_sigint, NULL);
+        g_prev_saved = false;
+    }
+    pthread_mutex_unlock(&g_handler_lock);
 }
 #else
 /**

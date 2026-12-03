@@ -140,9 +140,50 @@ static void test_healthz_allocation_failure(void) {
 }
 #endif
 
+#include <pthread.h>
+#include <stdatomic.h>
+
+static atomic_bool concurrent_done;
+
+static void *probe_writer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 5000; i++) {
+        assert(cwist_healthz_register("concurrent", probe_ok, NULL));
+        cwist_healthz_unregister("concurrent");
+    }
+    atomic_store(&concurrent_done, true);
+    return NULL;
+}
+
+static void *probe_reader(void *arg) {
+    (void)arg;
+    while (!atomic_load(&concurrent_done)) {
+        size_t count = 1;
+        cwist_health_status_t overall = CWIST_HEALTH_FAIL;
+        cwist_healthz_run(NULL, 0, &count, &overall);
+        assert(count <= 1);
+        assert(overall == CWIST_HEALTH_OK);
+    }
+    return NULL;
+}
+
+static void test_healthz_concurrent_registry(void) {
+    enum { READERS = 4 };
+    pthread_t writer;
+    pthread_t readers[READERS];
+    atomic_store(&concurrent_done, false);
+    assert(pthread_create(&writer, NULL, probe_writer, NULL) == 0);
+    for (int i = 0; i < READERS; i++)
+        assert(pthread_create(&readers[i], NULL, probe_reader, NULL) == 0);
+    for (int i = 0; i < READERS; i++) assert(pthread_join(readers[i], NULL) == 0);
+    assert(pthread_join(writer, NULL) == 0);
+    cwist_healthz_unregister("concurrent");
+}
+
 int main(void) {
     test_healthz_basic_and_slot_reuse();
     test_healthz_null_buffer_and_status();
+    test_healthz_concurrent_registry();
 #ifdef CWIST_TEST_WRAP
     test_healthz_allocation_failure();
 #endif
