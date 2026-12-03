@@ -150,6 +150,41 @@ static void test_oversized_blob_is_rejected(void) {
     cwist_bdr_destroy(bdr);
 }
 
+static void test_hash_collision_still_checks_full_key(void) {
+    cwist_bdr_t *bdr = cwist_bdr_create();
+    assert(bdr != NULL);
+    const char expected[] = "expected response";
+    const char wrong[] = "wrong response";
+    cwist_bdr_put_fixed(bdr, "GET", "/expected", expected, sizeof(expected));
+    bdr_entry_t *expected_entry = NULL;
+    for (size_t i = 0; i < bdr->bucket_count; i++) {
+        expected_entry = atomic_load(&bdr->buckets[i]);
+        if (expected_entry) break;
+    }
+    assert(expected_entry != NULL);
+    cwist_bdr_put_fixed(bdr, "GET", "/wrong", wrong, sizeof(wrong));
+    bdr_entry_t *wrong_entry = NULL;
+    for (size_t i = 0; i < bdr->bucket_count; i++) {
+        bdr_entry_t *entry = atomic_load(&bdr->buckets[i]);
+        if (entry && entry != expected_entry) {
+            wrong_entry = entry;
+            break;
+        }
+    }
+    assert(wrong_entry != NULL);
+    for (size_t i = 0; i < bdr->bucket_count; i++) atomic_store(&bdr->buckets[i], NULL);
+    wrong_entry->request_hash = expected_entry->request_hash;
+    atomic_store(&wrong_entry->next, expected_entry);
+    atomic_store(&bdr->buckets[expected_entry->request_hash % bdr->bucket_count], wrong_entry);
+
+    size_t len = 0;
+    const void *blob = cwist_bdr_get(bdr, "GET", "/expected", &len);
+    assert(blob != NULL && len == sizeof(expected));
+    assert(memcmp(blob, expected, len) == 0);
+    assert(cwist_bdr_get(bdr, "GET", "/wrong", &len) == NULL);
+    cwist_bdr_destroy(bdr);
+}
+
 int main(void) {
     test_oversized_blob_is_rejected();
     test_hash_key_is_not_static();
@@ -157,6 +192,7 @@ int main(void) {
     test_get_method_key();
     test_get_pinned_and_unpin();
     test_set_limits();
+    test_hash_collision_still_checks_full_key();
     printf("All test_bdr_cache tests passed.\n");
     return 0;
 }

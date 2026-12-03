@@ -181,29 +181,34 @@ static void bdr_entry_publish(cwist_bdr_t *bdr, bdr_entry_t *entry, bdr_blob_t *
 
 /* --- Lookup helpers ------------------------------------------------------- */
 
-/**
- * @brief Hash a request key (method first byte mixed into the path SipHash).
- * @param method HTTP method string; only the first byte contributes.
- * @param path NUL-terminated request path.
- * @return 64-bit bucket hash.
- */
-static uint64_t bdr_hash(const char *method, const char *path) {
-    uint64_t h = siphash24((const void *)path, strlen(path), bdr_key);
-    h ^= (uint64_t)(method[0]);
-    return h;
+typedef struct {
+    bdr_entry_t entry;
+    size_t method_len;
+    size_t path_len;
+    char key[];
+} bdr_keyed_entry_t;
+
+static bool bdr_key_matches(const bdr_entry_t *entry, const char *method, const char *path,
+                            size_t path_len) {
+    const bdr_keyed_entry_t *keyed = (const bdr_keyed_entry_t *)entry;
+    size_t method_len = strlen(method);
+    return keyed->method_len == method_len && keyed->path_len == path_len &&
+           memcmp(keyed->key, method, method_len) == 0 &&
+           memcmp(keyed->key + method_len + 1, path, path_len) == 0;
 }
 
 /**
- * @brief Hash a request key from a non-NUL-terminated path.
- * @param method HTTP method string; only the first byte contributes.
- * @param path Request path bytes (not required to be NUL-terminated).
- * @param path_len Length of @p path in bytes.
- * @return 64-bit bucket hash.
+ * @brief Hash the complete method and path without concatenating temporary buffers.
  */
 static uint64_t bdr_hash_n(const char *method, const char *path, size_t path_len) {
-    uint64_t h = siphash24((const void *)path, path_len, bdr_key);
-    h ^= (uint64_t)(method[0]);
-    return h;
+    uint64_t method_hash = siphash24(method, strlen(method), bdr_key);
+    uint64_t path_hash = siphash24(path, path_len, bdr_key);
+    return method_hash ^ (path_hash + 0x9e3779b97f4a7c15ULL + (method_hash << 6) +
+                          (method_hash >> 2));
+}
+
+static uint64_t bdr_hash(const char *method, const char *path) {
+    return bdr_hash_n(method, path, strlen(path));
 }
 
 /**
@@ -251,11 +256,12 @@ static bool bdr_entry_should_decay(const cwist_bdr_t *bdr, const bdr_entry_t *en
  * @param req_h Precomputed request hash.
  * @return Matching live entry, or NULL if none.
  */
-static bdr_entry_t *bdr_find(cwist_bdr_t *bdr, uint64_t req_h) {
+static bdr_entry_t *bdr_find(cwist_bdr_t *bdr, uint64_t req_h, const char *method,
+                             const char *path, size_t path_len) {
     size_t idx = req_h % bdr->bucket_count;
     bdr_entry_t *curr = atomic_load_explicit(&bdr->buckets[idx], memory_order_acquire);
     while (curr) {
-        if (curr->request_hash == req_h &&
+        if (curr->request_hash == req_h && bdr_key_matches(curr, method, path, path_len) &&
             !atomic_load_explicit(&curr->retired, memory_order_acquire)) {
             return curr;
         }
@@ -264,24 +270,24 @@ static bdr_entry_t *bdr_find(cwist_bdr_t *bdr, uint64_t req_h) {
     return NULL;
 }
 
-/**
- * @brief Look up an entry by request hash, inserting a fresh candidate at the
- * bucket head if absent (lock-free CAS push).
- *
- * On a CAS race with a concurrent insert of the same key, the losing entry is
- * freed and the winner is returned.
- *
- * @param bdr Cache instance.
- * @param req_h Precomputed request hash.
- * @return The entry that ended up reachable (ours, or the winner of a CAS race),
- *         or NULL on allocation failure.
- */
-static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h) {
-    bdr_entry_t *found = bdr_find(bdr, req_h);
+static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h, const char *method,
+                                       const char *path) {
+    size_t path_len = strlen(path);
+    bdr_entry_t *found = bdr_find(bdr, req_h, method, path, path_len);
     if (found) return found;
 
-    bdr_entry_t *entry = cwist_alloc(sizeof(bdr_entry_t));
-    if (!entry) return NULL;
+    size_t method_len = strlen(method);
+    if (method_len > SIZE_MAX - sizeof(bdr_keyed_entry_t) - 2 ||
+        path_len > SIZE_MAX - sizeof(bdr_keyed_entry_t) - method_len - 2)
+        return NULL;
+    bdr_keyed_entry_t *keyed =
+        cwist_alloc(sizeof(*keyed) + method_len + path_len + 2);
+    if (!keyed) return NULL;
+    keyed->method_len = method_len;
+    keyed->path_len = path_len;
+    memcpy(keyed->key, method, method_len + 1);
+    memcpy(keyed->key + method_len + 1, path, path_len + 1);
+    bdr_entry_t *entry = &keyed->entry;
     entry->request_hash = req_h;
     atomic_init(&entry->response_hash, 0);
     atomic_init(&entry->is_stable, false);
@@ -296,10 +302,9 @@ static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h) {
     size_t idx = req_h % bdr->bucket_count;
     bdr_entry_t *head = atomic_load_explicit(&bdr->buckets[idx], memory_order_acquire);
     do {
-        /* A concurrent insert of the same key wins; ours becomes garbage. */
-        bdr_entry_t *race = bdr_find(bdr, req_h);
+        bdr_entry_t *race = bdr_find(bdr, req_h, method, path, path_len);
         if (race) {
-            cwist_free(entry);
+            cwist_free(keyed);
             return race;
         }
         atomic_store_explicit(&entry->next, head, memory_order_relaxed);
@@ -324,13 +329,24 @@ static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h) {
  */
 static void bdr_retire_entry(cwist_bdr_t *bdr, size_t idx, bdr_entry_t *prev, bdr_entry_t *entry) {
     atomic_store_explicit(&entry->retired, true, memory_order_release);
+    bdr_entry_t *next = atomic_load_explicit(&entry->next, memory_order_acquire);
     if (prev) {
-        atomic_store_explicit(&prev->next, atomic_load_explicit(&entry->next, memory_order_acquire),
-                              memory_order_release);
+        atomic_store_explicit(&prev->next, next, memory_order_release);
     } else {
-        atomic_store_explicit(&bdr->buckets[idx],
-                              atomic_load_explicit(&entry->next, memory_order_acquire),
-                              memory_order_release);
+        bdr_entry_t *expected = entry;
+        while (!atomic_compare_exchange_weak_explicit(&bdr->buckets[idx], &expected, next,
+                                                      memory_order_release, memory_order_acquire)) {
+            prev = NULL;
+            bdr_entry_t *curr = expected;
+            while (curr && curr != entry) {
+                prev = curr;
+                curr = atomic_load_explicit(&curr->next, memory_order_acquire);
+            }
+            if (prev) {
+                atomic_store_explicit(&prev->next, next, memory_order_release);
+                break;
+            }
+        }
     }
     bdr_entry_publish(bdr, entry, NULL);
     entry->retire_next = bdr->retired_entries;
@@ -422,7 +438,8 @@ static void bdr_check_ram(cwist_bdr_t *bdr) {
      * the cache stopped serving for good while the file grew (#991). */
     if (!cwist_is_ram_critical(CWIST_MIB(64))) return;
     for (size_t i = 0; i < bdr->bucket_count; i++) {
-        bdr_entry_t *curr = atomic_load_explicit(&bdr->buckets[i], memory_order_acquire);
+        bdr_entry_t *curr =
+            atomic_exchange_explicit(&bdr->buckets[i], NULL, memory_order_acq_rel);
         while (curr) {
             bdr_entry_t *next = atomic_load_explicit(&curr->next, memory_order_acquire);
             if (!atomic_load_explicit(&curr->retired, memory_order_relaxed)) {
@@ -433,7 +450,6 @@ static void bdr_check_ram(cwist_bdr_t *bdr) {
             }
             curr = next;
         }
-        atomic_store_explicit(&bdr->buckets[i], NULL, memory_order_release);
     }
 }
 
@@ -559,15 +575,17 @@ void cwist_bdr_destroy(cwist_bdr_t *bdr) {
  * @param out_pin Receives the pinned blob; released with cwist_bdr_unpin().
  * @return Blob bytes with the pin held, or NULL with no pin held.
  */
-static const void *bdr_serve_hit(cwist_bdr_t *bdr, uint64_t req_h, bdr_entry_t *hint,
+static const void *bdr_serve_hit(cwist_bdr_t *bdr, uint64_t req_h, const char *method,
+                                 const char *path, size_t path_len, bdr_entry_t *hint,
                                  size_t *out_len, bdr_blob_t **out_pin) {
     ttak_epoch_enter();
     bdr_entry_t *entry = hint;
     if (entry && (atomic_load_explicit(&entry->retired, memory_order_acquire) ||
-                  entry->request_hash != req_h)) {
+                  entry->request_hash != req_h ||
+                  !bdr_key_matches(entry, method, path, path_len))) {
         entry = NULL;
     }
-    if (!entry) entry = bdr_find(bdr, req_h);
+    if (!entry) entry = bdr_find(bdr, req_h, method, path, path_len);
     if (!entry) {
         ttak_epoch_exit();
         return NULL;
@@ -621,7 +639,8 @@ const void *cwist_bdr_get_pinned(cwist_bdr_t *bdr, const char *method, const cha
     if (strcmp(method, "GET") != 0) return NULL;
     if (atomic_load_explicit(&bdr->is_disk_mode, memory_order_acquire)) return NULL;
 
-    return bdr_serve_hit(bdr, bdr_hash(method, path), NULL, out_len, out_pin);
+    return bdr_serve_hit(bdr, bdr_hash(method, path), method, path, strlen(path), NULL, out_len,
+                         out_pin);
 }
 
 /**
@@ -658,14 +677,14 @@ const void *cwist_bdr_get_pinned_cursor(cwist_bdr_t *bdr, const char *method, co
         req_h = bdr_hash_n(method, path, path_len);
     }
 
-    const void *data = bdr_serve_hit(bdr, req_h, hint, out_len, out_pin);
+    const void *data =
+        bdr_serve_hit(bdr, req_h, method, path, path_len, hint, out_len, out_pin);
     if (data && path_len < CWIST_BDR_CURSOR_PATH_MAX) {
         bdr_entry_t *served = hint;
         if (!served || atomic_load_explicit(&served->retired, memory_order_relaxed) ||
-            served->request_hash != req_h) {
-            /* The hint was stale (or absent): recover the served entry from
-             * the bucket chain so the cursor points at the live node. */
-            served = bdr_find(bdr, req_h);
+            served->request_hash != req_h ||
+            !bdr_key_matches(served, method, path, path_len)) {
+            served = bdr_find(bdr, req_h, method, path, path_len);
         }
         if (served) {
             cursor->entry = served;
@@ -768,7 +787,7 @@ void cwist_bdr_put(cwist_bdr_t *bdr, const char *method, const char *path, const
     uint64_t res_h = bdr_hash_data(data, len);
 
 
-    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h);
+    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
     if (!entry) return;
 
     if (atomic_load_explicit(&entry->is_stable, memory_order_acquire)) {
@@ -826,7 +845,7 @@ void cwist_bdr_put_fixed(cwist_bdr_t *bdr, const char *method, const char *path,
     uint64_t req_h = bdr_hash(method, path);
 
 
-    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h);
+    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
     if (!entry) return;
 
     bdr_blob_t *blob = bdr_blob_learn(data, len);
@@ -868,7 +887,7 @@ void cwist_bdr_put_revalidatable(cwist_bdr_t *bdr, const char *method, const cha
     uint64_t req_h = bdr_hash(method, path);
 
 
-    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h);
+    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
     if (!entry) return;
 
     /* Publish the hook before the blob so a reader never observes a
