@@ -153,9 +153,18 @@ static void modified_event_cb(int fd, void *ctx) {
     cwist_reactor_stop(loop);
 }
 
-static void stop_from_timer(void *ctx) {
+static void stop_from_post(void *ctx) {
     (void)ctx;
     cwist_reactor_stop(loop);
+}
+
+static void *delayed_stop(void *arg) {
+    cwist_reactor_post_t *post = arg;
+    usleep(50000);
+    post->cb = stop_from_post;
+    post->ctx = NULL;
+    assert(cwist_reactor_post(loop, post));
+    return NULL;
 }
 
 static void check_mod_replaces_pending(void) {
@@ -168,10 +177,11 @@ static void check_mod_replaces_pending(void) {
     assert(cwist_reactor_add(loop, fds[0], modified_event_cb, &first, sizeof(first)));
     assert(cwist_reactor_mod(loop, fds[0], modified_event_cb, &second, sizeof(second)));
     assert(cwist_reactor_mod(loop, fds[0], modified_event_cb, &latest, sizeof(latest)));
-    cwist_reactor_timer_t settle;
-    cwist_reactor_timer_init(&settle, stop_from_timer, NULL);
-    assert(cwist_reactor_timer_arm(loop, &settle, 10000));
+    cwist_reactor_post_t settle = {0};
+    pthread_t stopper;
+    assert(pthread_create(&stopper, NULL, delayed_stop, &settle) == 0);
     cwist_reactor_run(loop);
+    assert(pthread_join(stopper, NULL) == 0);
     assert(delivered == 0);
     assert(write(fds[1], "x", 1) == 1);
     cwist_reactor_run(loop);
