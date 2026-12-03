@@ -492,12 +492,12 @@ CI regenerates this block from each benchmark run.
 
 <!-- WEBSERVER_BENCHMARKS:START -->
 Latest Web Server Benchmark (wrk -t12 -c400 -d10s (after 10s warmup, warmup discarded)):
-- **CWIST Classic pool**: 129254 req/s | Latency 1.85ms (P50 1.42ms, P90 3.95ms, P99 7.83ms, P99.999 27.39ms) | RSS 61632KiB | Csw 1244041
-- **CWIST reactor**: 166676 req/s | Latency 2.40ms (P50 2.14ms, P90 4.46ms, P99 7.30ms, P99.999 15.15ms) | RSS 22828KiB | Csw 176971
-- **Actix**: 155213 req/s | Latency 2.56ms (P50 2.34ms, P90 4.59ms, P99 7.33ms, P99.999 13.27ms) | RSS 12040KiB | Csw 195481
-- **Axum**: 136901 req/s | Latency 2.88ms (P50 2.68ms, P90 4.95ms, P99 7.45ms, P99.999 14.32ms) | RSS 15456KiB | Csw 271032
-- **Gin (Go)**: 100004 req/s | Latency 6.43ms (P50 3.82ms, P90 16.28ms, P99 43.81ms, P99.999 117.22ms) | RSS 28200KiB | Csw 395299
-- **Spring Boot**: 74813 req/s | Latency 5.40ms (P50 4.91ms, P90 7.39ms, P99 12.69ms, P99.999 84.41ms) | RSS 1300396KiB | Csw 323755
+- **CWIST Classic pool**: 255844 req/s | Latency 0.95ms (P50 0.70ms, P90 1.91ms, P99 4.64ms, P99.999 43.90ms) | RSS 62088KiB | Csw 2432152
+- **CWIST reactor**: 339797 req/s | Latency 1.30ms (P50 0.98ms, P90 2.83ms, P99 5.09ms, P99.999 13.69ms) | RSS 22484KiB | Csw 436145
+- **Actix**: 312223 req/s | Latency 1.34ms (P50 1.12ms, P90 2.69ms, P99 4.57ms, P99.999 10.63ms) | RSS 12292KiB | Csw 567526
+- **Axum**: 259770 req/s | Latency 1.53ms (P50 1.34ms, P90 2.77ms, P99 4.42ms, P99.999 8.94ms) | RSS 15896KiB | Csw 615816
+- **Gin (Go)**: 196759 req/s | Latency 4.17ms (P50 2.01ms, P90 11.90ms, P99 27.24ms, P99.999 76.28ms) | RSS 27660KiB | Csw 1002022
+- **Spring Boot**: 130684 req/s | Latency 3.11ms (P50 2.77ms, P90 4.31ms, P99 6.97ms, P99.999 60.85ms) | RSS 1288668KiB | Csw 669892
 
 _Settled CWIST-internal tuning variants (glibc arena cap from PR #35, cooperative drain chunk from issue #25) are recorded in docs/cooperative-queuing.md and benchmarks/webserver.json; they are no longer rendered as comparison rows._
 
