@@ -1,6 +1,5 @@
 # Public API functions with no unit test when scripts/ci/check_api_test_coverage.py
 # was added (2026-10-11). This list may only shrink: v3.9.2 works it down to empty.
-cwist_accept_socket
 cwist_app_configure_bdr
 cwist_app_enable_metrics
 cwist_app_get_db
