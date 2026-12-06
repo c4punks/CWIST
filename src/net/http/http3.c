@@ -1607,9 +1607,7 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
 static void h3_reject_malformed_request(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
     st->malformed = 1;
     st->headers_done = 1;
-    lsquic_stream_wantread(stream, 0);
-    lsquic_stream_wantwrite(stream, 0);
-    lsquic_stream_close(stream);
+    lsquic_stream_reset(stream, H3_MESSAGE_ERROR);
 }
 
 /**
