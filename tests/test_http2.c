@@ -1276,6 +1276,55 @@ static void test_http2_server_push(void) {
     test_http2_stop_client(client, sv[1], tid);
 }
 
+/* An authority that fills the PUSH_PROMISE header buffer makes the push fail;
+ * the request itself is still answered. */
+static void test_http2_server_push_long_authority(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char prefix[] = {0x82, 0x87, 0x04, 0x05, '/', 'p', 'u', 's', 'h', 0x01};
+    static const size_t lengths[] = {4078, 4079, 4090};
+    for (size_t c = 0; c < sizeof(lengths) / sizeof(lengths[0]); c++) {
+        size_t authority_len = lengths[c];
+        unsigned char block[sizeof(prefix) + 3 + 4090];
+        size_t pos = sizeof(prefix);
+        memcpy(block, prefix, sizeof(prefix));
+        size_t rest = authority_len - 127; /* 7-bit prefix integer */
+        block[pos++] = 0x7f;
+        block[pos++] = (unsigned char)((rest & 0x7f) | 0x80);
+        block[pos++] = (unsigned char)(rest >> 7);
+        memset(block + pos, 'a', authority_len);
+        pos += authority_len;
+
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_push_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        test_http2_write_frame(client, 0x1, 0x5, 1, block, pos);
+
+        bool main_body = false;
+        for (int i = 0; i < 30 && !main_body; i++) {
+            unsigned char hdr[9];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                                 ((uint32_t)hdr[7] << 8) | hdr[8];
+            unsigned char payload[8192];
+            assert(len <= sizeof(payload));
+            if (len) assert(ssl_read_exact(client, payload, len) == 0);
+            assert(hdr[3] != 0x5 && hdr[3] != 0x7); /* no PUSH_PROMISE, no GOAWAY */
+            if (hdr[3] == 0x0 && stream_id == 1) {
+                assert(len == 13 && memcmp(payload, "push disabled", 13) == 0);
+                main_body = true;
+            }
+        }
+        assert(main_body);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+}
+
 static void test_http2_decoded_header_list_limit(void) {
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
@@ -1389,6 +1438,80 @@ static void test_http2_hook_error_sends_reset(void) {
         if (len) assert(ssl_read_exact(client, payload, len) == 0);
         if (hdr[3] == 0x3 && stream_id == 1) {
             assert(len == 4 && payload[3] == 0x2);
+            reset = true;
+        }
+    }
+    assert(reset);
+    test_http2_stop_client(client, sv[1], tid);
+}
+
+static int test_http2_accept_data(void *conn_ctx, void *stream_ctx, const unsigned char *data,
+                                  size_t len, int end_stream) {
+    (void)conn_ctx;
+    (void)stream_ctx;
+    (void)data;
+    (void)len;
+    (void)end_stream;
+    return 0;
+}
+
+/* A hook that takes a stream owns the request object, so the DATA path must
+ * check content-length without it.  The connection stays usable: the PING
+ * after the DATA frame is answered. */
+static void test_http2_hook_stream_content_length(void) {
+    cwist_http2_stream_hooks hooks = {0};
+    hooks.on_headers = test_http2_take_stream;
+    hooks.on_data = test_http2_accept_data;
+    hooks.on_close = test_http2_close_stream;
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {.fd = sv[0],
+                                    .handler = http2_test_handler,
+                                    .hooks = &hooks,
+                                    .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* :method GET, :scheme https, :path /, :authority h, content-length: 5 */
+    static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h',
+                                            0x0f, 0x0d, 0x01, '5'};
+    static const unsigned char data[] = {'x'};
+    static const unsigned char ping[8] = {'c', 'l', 'e', 'n', 'p', 'i', 'n', 'g'};
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x4, 1, headers, sizeof(headers));
+    test_http2_write_frame(client, 0x0, 0, 1, data, sizeof(data));
+    test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
+
+    unsigned char hdr[9];
+    unsigned char payload[4096];
+    bool acked = false;
+    for (int i = 0; i < 10 && !acked; i++) {
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        assert(hdr[3] != 0x3 && hdr[3] != 0x7); /* no RST_STREAM, no GOAWAY */
+        if (hdr[3] == 0x6 && (hdr[4] & 0x1)) {
+            assert(len == 8 && memcmp(payload, ping, 8) == 0);
+            acked = true;
+        }
+    }
+    assert(acked);
+
+    /* More DATA than content-length announced is a stream error. */
+    static const unsigned char excess[] = {'1', '2', '3', '4', '5'};
+    test_http2_write_frame(client, 0x0, 0, 1, excess, sizeof(excess));
+    bool reset = false;
+    for (int i = 0; i < 10 && !reset; i++) {
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x3 && stream_id == 1) {
+            assert(len == 4 && payload[3] == 0x1); /* PROTOCOL_ERROR */
             reset = true;
         }
     }
@@ -1725,6 +1848,60 @@ static void test_http2_refused_stream_keeps_hpack_state(void) {
         }
     }
     assert(answered);
+    test_http2_stop_client(client, sv[1], tid);
+}
+
+/* A refused header block that continues in CONTINUATION frames is buffered
+ * from its first fragment: the server answers afterwards (no endless loop on
+ * a connection that never buffered a block before), and a table insertion
+ * made in the HEADERS fragment is still known to a later request. */
+static void test_http2_refused_stream_first_fragment(void) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_hpack_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char open_stream[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    /* Request fields plus "x-token: abc123" with incremental indexing. */
+    static const unsigned char first_fragment[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h',  0x40, 0x07,
+                                                   'x',  '-',  't',  'o',  'k',  'e',  'n',  0x06,
+                                                   'a',  'b',  'c',  '1',  '2',  '3'};
+    static const unsigned char second_fragment[] = {0x00, 0x01, 'a', 0x01, 'b'};
+    static const unsigned char indexed[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h', 0xbe};
+    static const unsigned char cancel[] = {0x00, 0x00, 0x00, 0x08};
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    const uint32_t limit = 100;
+    for (uint32_t id = 1; id < 2 * limit; id += 2)
+        test_http2_write_frame(client, 0x1, 0x4, id, open_stream, sizeof(open_stream));
+    const uint32_t refused_id = 2 * limit + 1;
+    test_http2_write_frame(client, 0x1, 0, refused_id, first_fragment, sizeof(first_fragment));
+    test_http2_write_frame(client, 0x9, 0x4, refused_id, second_fragment, sizeof(second_fragment));
+    test_http2_write_frame(client, 0x3, 0, 1, cancel, sizeof(cancel));
+    test_http2_write_frame(client, 0x1, 0x5, refused_id + 2, indexed, sizeof(indexed));
+
+    bool refused = false, answered = false;
+    for (int i = 0; i < 64 && !answered; i++) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[4096];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        assert(hdr[3] != 0x7); /* no GOAWAY */
+        if (hdr[3] == 0x3 && stream_id == refused_id) {
+            assert(len == 4 && payload[3] == 0x7);
+            refused = true;
+        } else if (hdr[3] == 0x0 && stream_id == refused_id + 2) {
+            assert(len == 5 && memcmp(payload, "h2 ok", 5) == 0);
+            answered = true;
+        }
+    }
+    assert(refused && answered);
     test_http2_stop_client(client, sv[1], tid);
 }
 
@@ -3229,6 +3406,14 @@ static void test_hpack_integer_boundaries(void) {
     assert(h2_decode_integer(overflow, sizeof(overflow), &pos, 7, &value) == -1);
     pos = 0;
     assert(h2_decode_string(maximum, sizeof(maximum), &pos) == NULL);
+
+    /* A full buffer: the encoders report 0 and write nothing. */
+    unsigned char *full = malloc(8);
+    assert(full != NULL);
+    assert(h2_encode_integer(full + 8, 0, 5, 7) == 0);
+    assert(h2_encode_string(full + 8, 0, "abc") == 0);
+    assert(h2_encode_string(full + 7, 1, "abc") == 0);
+    free(full);
 }
 
 int main(void) {
@@ -3254,8 +3439,11 @@ int main(void) {
     test_http2_split_cookie_fields();
     test_http2_invalid_final_status();
     test_http2_server_push();
+    test_http2_server_push_long_authority();
     test_http2_decoded_header_list_limit();
     test_http2_hook_error_sends_reset();
+    test_http2_hook_stream_content_length();
+    test_http2_refused_stream_first_fragment();
     test_http2_request_trailers();
     test_http2_hpack_incremental_indexing();
     test_http2_async_defer();
