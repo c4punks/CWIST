@@ -487,6 +487,8 @@ typedef struct h2_conn {
     uint64_t last_activity; /* monotonic ms of the last complete frame read */
     /* HPACK decoder dynamic table state (RFC 7541 section 4). */
     h2_hpack_entry *hpack_head;
+    h2_stream *stream_pool;
+    size_t stream_pool_count;
     uint32_t hpack_size;
     uint32_t hpack_capacity;
     /* Number of currently open streams; enforced against
@@ -637,6 +639,12 @@ static void h2_conn_destroy(h2_conn *hc) {
     if (hc->hooks && hc->hooks->on_conn_close) hc->hooks->on_conn_close(hc->hook_ctx);
     cwist_free(hc->cont_buf);
     cwist_free(hc->out_buf);
+    while (hc->stream_pool) {
+        h2_stream *s = hc->stream_pool;
+        hc->stream_pool = s->next;
+        cwist_free(s);
+    }
+    hc->stream_pool_count = 0;
     h2_hpack_entry *he = hc->hpack_head;
     while (he) {
         h2_hpack_entry *next = he->next;
@@ -778,7 +786,13 @@ static h2_stream *h2_stream_find(h2_conn *hc, uint32_t stream_id) {
  *         unchanged).
  */
 static h2_stream *h2_stream_create(h2_conn *hc, uint32_t stream_id) {
-    h2_stream *s = (h2_stream *)cwist_alloc(sizeof(*s));
+    h2_stream *s = hc->stream_pool;
+    if (s) {
+        hc->stream_pool = s->next;
+        hc->stream_pool_count--;
+    } else {
+        s = (h2_stream *)cwist_alloc(sizeof(*s));
+    }
     if (!s) return NULL;
     memset(s, 0, sizeof(*s));
     s->stream_id = stream_id;
@@ -824,7 +838,13 @@ static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
             h2_stream_response_discard(s);
             if (s->req) cwist_http_request_destroy(s->req);
             cwist_seq_assembler_destroy(s->body_assembler);
-            cwist_free(s);
+            if (hc->stream_pool_count < 16) {
+                s->next = hc->stream_pool;
+                hc->stream_pool = s;
+                hc->stream_pool_count++;
+            } else {
+                cwist_free(s);
+            }
             return;
         }
         pp = &s->next;
