@@ -1,0 +1,9 @@
+{
+  "name": "cwist",
+  "description": "D language bindings for CWIST C web framework",
+  "license": "MIT",
+  "targetType": "library",
+  "sourcePaths": ["source"],
+  "importPaths": ["source"],
+  "libs": ["cwist"]
+}
