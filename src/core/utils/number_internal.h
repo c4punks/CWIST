@@ -8,10 +8,16 @@
 #include <string.h>
 #include <strings.h>
 
+/* The build uses -ffast-math, which lets the compiler assume that no double is
+ * an infinity or a NaN.  Clang recognises the exponent-mask test below as a
+ * finiteness check and folds it to true under that assumption, so the bits go
+ * through a volatile object: the test then runs on a value the optimiser
+ * knows nothing about. */
 static inline bool cwist_number_double_is_finite(double value) {
     uint64_t bits;
     memcpy(&bits, &value, sizeof(bits));
-    return (bits & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
+    volatile uint64_t opaque = bits;
+    return (opaque & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
 }
 
 static inline bool cwist_number_long_double_is_finite(long double value) {
