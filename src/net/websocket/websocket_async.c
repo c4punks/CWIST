@@ -1332,7 +1332,11 @@ static cwist_websocket_async *ws_async_attach_common(
             cwist_reactor_del(reactor, fd);
             ws->write_armed = false;
         }
-        close(fd);
+        /* Ownership of a TLS connection moved here, on failure too. */
+        if (tls)
+            tls_ops->close(tls);
+        else
+            close(fd);
         cwist_free(ws->stash);
         cwist_free(ws->frag_buf);
         ws_async_park_clear(ws);
