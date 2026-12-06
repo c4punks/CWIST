@@ -3503,18 +3503,27 @@ static bool app_bdr_response_is_private(const cwist_http_response *res) {
 }
 
 /**
- * @brief Raw-buffer form of app_bdr_request_is_private() for the classic
- * ingress fast path, which looks up the cache before the request is parsed.
+ * @brief Whether a raw request must go through the full parser instead of
+ * the classic ingress fast path, which looks up the cache before the request
+ * is parsed.
+ *
+ * True for a caller-specific request (the raw-buffer form of
+ * app_bdr_request_is_private()) and for a request that announces a body.
+ * The fast path consumes the header block only, so a request with
+ * Content-Length or Transfer-Encoding has to be framed by the parser:
+ * otherwise its body bytes would be read as the next request.
  * @param buf Start of the request (request line first).
  * @param hdr_end Position of the CRLFCRLF that ends the header block.
  */
-static bool app_bdr_raw_request_is_private(const char *buf, const char *hdr_end) {
+static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_end) {
     const char *line = memchr(buf, '\n', (size_t)(hdr_end - buf));
     while (line && line < hdr_end) {
         line++; /* first byte of the next header line */
         size_t rest = (size_t)(hdr_end - line);
         if ((rest >= 7 && strncasecmp(line, "Cookie:", 7) == 0) ||
-            (rest >= 14 && strncasecmp(line, "Authorization:", 14) == 0)) {
+            (rest >= 14 && strncasecmp(line, "Authorization:", 14) == 0) ||
+            (rest >= 15 && strncasecmp(line, "Content-Length:", 15) == 0) ||
+            (rest >= 18 && strncasecmp(line, "Transfer-Encoding:", 18) == 0)) {
             return true;
         }
         line = memchr(line, '\n', rest);
@@ -4024,7 +4033,7 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                 if (hdr_end &&
                     (read_buf[0] == 'G' && read_buf[1] == 'E' && read_buf[2] == 'T' &&
                      read_buf[3] == ' ') &&
-                    !app_bdr_raw_request_is_private(read_buf, hdr_end)) {
+                    !app_bdr_raw_request_needs_parser(read_buf, hdr_end)) {
                     const char *path_start = read_buf + 4;
                     const char *path_end =
                         (const char *)memchr(path_start, ' ', (size_t)(hdr_end - path_start));
@@ -4035,12 +4044,24 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                             memcpy(path_tmp, path_start, plen);
                             path_tmp[plen] = '\0';
                             size_t cached_len = 0;
-                            const void *cached_blob =
-                                cwist_bdr_get(app->bdr_ctx, "GET", path_tmp, &cached_len);
+                            /* Pinned for the whole write: an unpinned blob
+                             * can be retired while send() still reads it. */
+                            bdr_blob_t *bdr_pin = NULL;
+                            const unsigned char *cached_blob = cwist_bdr_get_pinned(
+                                app->bdr_ctx, "GET", path_tmp, &cached_len, &bdr_pin);
                             if (cached_blob && cached_len > 0) {
-                                ssize_t sret =
-                                    send(client_fd, cached_blob, cached_len, MSG_NOSIGNAL);
-                                if (sret <= 0) {
+                                size_t sent = 0;
+                                while (sent < cached_len) {
+                                    ssize_t sret = send(client_fd, cached_blob + sent,
+                                                        cached_len - sent, MSG_NOSIGNAL);
+                                    if (sret < 0 && errno == EINTR) continue;
+                                    if (sret <= 0) break;
+                                    sent += (size_t)sret;
+                                }
+                                cwist_bdr_unpin(bdr_pin);
+                                /* A reply cut short cannot be followed by
+                                 * another one on this connection. */
+                                if (sent < cached_len) {
                                     close(client_fd);
                                     return;
                                 }
@@ -4055,6 +4076,7 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                                 }
                                 continue;
                             }
+                            if (bdr_pin) cwist_bdr_unpin(bdr_pin);
                         }
                     }
                 }
