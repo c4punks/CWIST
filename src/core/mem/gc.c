@@ -341,6 +341,11 @@ static void cwist_ebr_free_cb(void *ptr) {
  */
 void cwist_ebr_free(void *ptr) {
     if (!ptr) return;
+    /* Under full GC the allocating thread tracks the block.  It is retired
+     * here, so it leaves the pending set: a later flush would retire it a
+     * second time and free it twice.  (cwist_gc_pending_flush() detaches
+     * the set before it calls this, so the lookup finds nothing there.) */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_untrack(ptr);
     ttak_epoch_retire(ptr, cwist_ebr_free_cb);
 }
 
