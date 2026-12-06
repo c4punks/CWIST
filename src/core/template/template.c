@@ -448,6 +448,12 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         cJSON_ArrayForEach(item, array) {
                             cJSON *loop_context = cJSON_Duplicate(context, 1);
                             if (!loop_context) continue;
+                            /* The loop variable shadows a context key of the
+                             * same name (an outer loop variable too). Lookups
+                             * return the first match and ignore case, so
+                             * remove those keys from the copy first. */
+                            while (cJSON_GetObjectItem(loop_context, item_name))
+                                cJSON_DeleteItemFromObject(loop_context, item_name);
                             cJSON_AddItemToObject(loop_context, item_name,
                                                   cJSON_Duplicate(item, 1));
 
