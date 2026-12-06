@@ -531,7 +531,44 @@ static void test_bind_nul_and_precision(void) {
     cwist_http_request_destroy(req);
 }
 
+/* 8-bit and 16-bit integer members bind as integers, with a range check. */
+static void test_bind_small_integers(void) {
+    typedef struct {
+        uint16_t port;
+        uint8_t level;
+        int16_t delta;
+        int8_t tiny;
+    } small_t;
+    CWIST_BIND_RULES(small_rules, CWIST_RULE_REQUIRED());
+    static const cwist_bind_field_t small_fields[] = {
+        CWIST_BIND_FIELD(small_t, port, "port", small_rules),
+        CWIST_BIND_FIELD(small_t, level, "level", small_rules),
+        CWIST_BIND_FIELD(small_t, delta, "delta", small_rules),
+        CWIST_BIND_FIELD(small_t, tiny, "tiny", small_rules),
+    };
+    static const cwist_bind_schema_t small_schema = CWIST_BIND_SCHEMA(small_t, small_fields);
+    assert(small_fields[0].target_type == CWIST_BIND_UINT);
+    assert(small_fields[1].target_type == CWIST_BIND_UINT);
+    assert(small_fields[2].target_type == CWIST_BIND_INT);
+    assert(small_fields[3].target_type == CWIST_BIND_INT);
+
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"port\":8080,\"level\":7,\"delta\":-300,\"tiny\":-5}");
+    small_t out;
+    memset(&out, 0, sizeof(out));
+    cwist_bind_result_t result;
+    assert(cwist_app_req_bind_json(req, &small_schema, &out, &result));
+    assert(out.port == 8080 && out.level == 7 && out.delta == -300 && out.tiny == -5);
+    cwist_http_request_destroy(req);
+
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"port\":70000,\"level\":7,\"delta\":0,\"tiny\":0}");
+    assert(!cwist_app_req_bind_json(req, &small_schema, &out, &result));
+    cwist_http_request_destroy(req);
+}
+
 int main(void) {
+    test_bind_small_integers();
     test_bind_nul_and_precision();
     test_bind_rejects_invalid_numbers_and_shapes();
     test_bind_success();
