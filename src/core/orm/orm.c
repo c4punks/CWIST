@@ -1631,7 +1631,8 @@ static cwist_error_t orm_query_first_i64(cwist_orm_t *orm, const char *sql, cons
 cwist_error_t cwist_orm_select_one_i64(cwist_orm_t *orm, const char *table, const char *column,
                                        const char *where_clause, int64_t *out) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!orm || !table || !column || !out) {
+    if (!orm || !table || !column || !out || !orm_safe_sql_columns(column) ||
+        !orm_safe_sql_predicate(where_clause)) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }

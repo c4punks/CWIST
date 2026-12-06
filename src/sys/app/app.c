@@ -3075,8 +3075,10 @@ int cwist_app_dispatch_stream(cwist_app *app, const char *req_buf, size_t req_le
          * sink), then detach: everything already travelled to write_fn. */
         if (!res->stream_ended) cwist_http_response_stream_end(res);
         res->stream_sink = NULL;
+        /* Read the flag before the destroy, which releases res. */
+        bool stream_failed = res->stream_failed;
         cwist_http_response_destroy(res);
-        return res->stream_failed ? -2 : 0;
+        return stream_failed ? -2 : 0;
     }
     res->stream_sink = NULL;
 

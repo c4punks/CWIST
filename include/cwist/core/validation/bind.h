@@ -215,6 +215,10 @@ bool cwist_app_req_bind_query_or_400(cwist_http_request *req, cwist_http_respons
         bool: CWIST_BIND_BOOL,               \
         char *: CWIST_BIND_STRING,           \
         const char *: CWIST_BIND_STRING,     \
+        signed char: CWIST_BIND_INT,         \
+        unsigned char: CWIST_BIND_UINT,      \
+        short: CWIST_BIND_INT,               \
+        unsigned short: CWIST_BIND_UINT,     \
         int: CWIST_BIND_INT,                 \
         unsigned int: CWIST_BIND_UINT,       \
         long: CWIST_BIND_INT,                \
