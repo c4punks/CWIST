@@ -3674,9 +3674,6 @@ static void h2_session_disown(h2_session *st) {
         cwist_gc_scope_disown(he);
     }
     cwist_gc_scope_disown(hc->hook_ctx);
-    /* Pooled streams stay with the session too: a flush that retired them
-     * would leave the pool with freed entries. */
-    for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
     cwist_gc_scope_disown(st);
 }
 
