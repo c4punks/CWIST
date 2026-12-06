@@ -2215,7 +2215,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
     if (!grpc_mode && !bodyless) {
         char cl_str[32];
         snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
-        int name_idx = h2_static_table_find_name("content-length");
+        int name_idx = 28; /* RFC 7541 static table: content-length */
         if (name_idx > 0) {
             if (pos + 1 > dst_cap) return 0;
             dst[pos] = 0x00;
@@ -2246,7 +2246,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
     }
     char date_str[36];
     if (!have_date && cwist_get_cached_date_header(date_str)) {
-        int name_idx = h2_static_table_find_name("date");
+        int name_idx = 33; /* RFC 7541 static table: date */
         if (pos + 1 > dst_cap) return 0;
         dst[pos] = 0x00;
         size_t n = h2_encode_integer(dst + pos, dst_cap - pos, (uint32_t)name_idx, 4);
