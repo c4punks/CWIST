@@ -253,6 +253,9 @@ typedef struct cwist_h2_stream {
     h2_async_node *async_response;
     bool has_content_length;
     bool expectation_failed;
+    /* Announced body size.  Kept on the stream because a hook that takes
+     * the stream also takes the request object (s->req becomes NULL). */
+    size_t content_length;
     size_t received_content;
     size_t response_sent;
     uint32_t response_chunk_index;
@@ -1945,9 +1948,10 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
     if (st->is_request && strcmp(name, "content-length") == 0) {
         size_t content_length;
         if (h2_parse_content_length(value, value_len, &content_length) != 0 ||
-            (s->has_content_length && req->content_length != content_length))
+            (s->has_content_length && s->content_length != content_length))
             return -1;
         s->has_content_length = true;
+        s->content_length = content_length;
         req->content_length = content_length;
     }
     cwist_error_t herr = st->is_request && strcmp(name, "cookie") == 0
@@ -2097,6 +2101,7 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
  * @return Bytes written, or 0 when @p dst_cap is too small.
  */
 size_t h2_encode_integer(unsigned char *dst, size_t dst_cap, uint32_t value, uint8_t prefix_bits) {
+    if (dst_cap == 0) return 0; /* dst[0] itself is outside the buffer */
     uint8_t mask = (uint8_t)((1u << prefix_bits) - 1u);
     unsigned char first = dst[0] & ~mask;
     if (value < mask) {
@@ -2126,6 +2131,7 @@ size_t h2_encode_integer(unsigned char *dst, size_t dst_cap, uint32_t value, uin
  */
 size_t h2_encode_string(unsigned char *dst, size_t dst_cap, const char *str) {
     size_t len = strlen(str);
+    if (dst_cap == 0) return 0;
     dst[0] = 0x00;
     size_t n = h2_encode_integer(dst, dst_cap, (uint32_t)len, 7);
     if (n == 0 || n + len > dst_cap) return 0;
@@ -3112,7 +3118,7 @@ static int h2_decode_stream_headers(h2_conn *hc, h2_stream *s, const unsigned ch
 }
 
 static bool h2_content_length_matches(const h2_stream *s) {
-    return !s->has_content_length || s->req->content_length == s->received_content;
+    return !s->has_content_length || s->content_length == s->received_content;
 }
 
 static int h2_reject_content_length(h2_conn *hc, h2_stream *s) {
@@ -3154,6 +3160,23 @@ static int h2_decode_refused_headers(h2_conn *hc, const unsigned char *block, si
     int rc = h2_decode_header_block(hc, &s, block, block_len, true);
     cwist_http_request_destroy(s.req);
     return rc == H2_DECODE_COMPRESSION_ERROR ? -1 : 0;
+}
+
+/* Start buffering a header block that continues in CONTINUATION frames and
+ * store its first fragment.  The buffer is kept for the next block; it is
+ * replaced only when it is too small. */
+static int h2_cont_begin(h2_conn *hc, const unsigned char *fragment, size_t len) {
+    size_t need = len < 1024 ? 1024 : len * 2;
+    if (!hc->cont_buf || hc->cont_cap < need) {
+        unsigned char *buf = (unsigned char *)cwist_alloc(need);
+        if (!buf) return -1;
+        cwist_free(hc->cont_buf);
+        hc->cont_buf = buf;
+        hc->cont_cap = need;
+    }
+    if (fragment && len > 0) memcpy(hc->cont_buf, fragment, len);
+    hc->cont_len = len;
+    return 0;
 }
 
 /**
@@ -3232,12 +3255,15 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
                        (unsigned)CWIST_HTTP2_MAX_CONCURRENT_STREAMS);
         int rst_rc = h2_send_rst_stream(hc, stream_id, H2_ERR_REFUSED_STREAM);
         if (rst_rc == -2) return -2; /* outbound budget gone, GOAWAY already sent */
+        /* The block is decoded as a whole at END_HEADERS, so this fragment
+         * is kept too: its table insertions count like any other. */
+        if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0)
+            return -1;
         hc->expecting_continuation = true;
         hc->cont_stream_id = stream_id;
         hc->cont_end_stream = end_stream;
         hc->cont_discard = true;
         hc->cont_frame_count = 0;
-        hc->cont_len = 0;
         return 1;
     }
 
@@ -3247,15 +3273,9 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
     hc->cont_end_stream = end_stream;
     hc->cont_discard = false;
     hc->cont_frame_count = 0;
-    hc->cont_len = block_len;
-    hc->cont_cap = block_len < 1024 ? 1024 : block_len * 2;
-    hc->cont_buf = (unsigned char *)cwist_alloc(hc->cont_cap);
-    if (!hc->cont_buf) {
+    if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0) {
         hc->expecting_continuation = false;
         return -1;
-    }
-    if (payload && block_len > 0) {
-        memcpy(hc->cont_buf, payload + block_offset, block_len);
     }
     return 0;
 }
@@ -3298,7 +3318,7 @@ static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigne
 
     if (len > 0) {
         if (hc->cont_len + len > hc->cont_cap) {
-            size_t new_cap = hc->cont_cap * 2;
+            size_t new_cap = hc->cont_cap ? hc->cont_cap * 2 : 1024;
             while (new_cap < hc->cont_len + len) new_cap *= 2;
             unsigned char *tmp = (unsigned char *)cwist_realloc(hc->cont_buf, new_cap);
             if (!tmp) return -1;
@@ -3669,6 +3689,9 @@ static void h2_session_disown(h2_session *st) {
         cwist_gc_scope_disown(he);
     }
     cwist_gc_scope_disown(hc->hook_ctx);
+    /* Pooled streams stay with the session too: a flush that retired them
+     * would leave the pool with freed entries. */
+    for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
     cwist_gc_scope_disown(st);
 }
 
@@ -4202,7 +4225,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 }
                 if (!hc->sequenced_data) {
                     s->received_content += data_len;
-                    if (s->has_content_length && s->received_content > s->req->content_length) {
+                    if (s->has_content_length && s->received_content > s->content_length) {
                         h2_reject_content_length(hc, s);
                         break;
                     }
@@ -4559,6 +4582,8 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
     header_block[pos++] = 0x82;
     header_block[pos++] = 0x87;
 
+    /* Every write below is bounded: a long authority or path makes the push
+     * fail instead of running past header_block. */
     header_block[pos] = 0x00;
     size_t n = h2_encode_integer(header_block + pos, sizeof(header_block) - pos, 0, 4);
     if (n == 0) return -1;
@@ -4570,6 +4595,7 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
     if (n == 0) return -1;
     pos += n;
 
+    if (pos >= sizeof(header_block)) return -1;
     header_block[pos] = 0x00;
     n = h2_encode_integer(header_block + pos, sizeof(header_block) - pos, 0, 4);
     if (n == 0) return -1;

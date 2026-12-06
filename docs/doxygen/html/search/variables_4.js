@@ -35,5 +35,6 @@ var searchData=
   ['expect_5f100_5fseen_32',['expect_100_seen',['../dd/d68/structcwist__http__request.html#a5b8785aeefb2697d11f7dbe43b0eb23a',1,'cwist_http_request']]],
   ['expect_5fcontinue_5fsent_33',['expect_continue_sent',['../db/d8a/structcwist__http__async__conn.html#a30a010d2d9caa8d4a79e95bcf6acfde1',1,'cwist_http_async_conn']]],
   ['exporter_34',['exporter',['../d3/db2/otel_8c.html#a9a7146ca893fef908251b9399e493fe8',1,'otel.c']]],
-  ['exporter_5falive_35',['exporter_alive',['../d3/db2/otel_8c.html#a57616e7127d6af04775f3ea8ca88c5dd',1,'otel.c']]]
+  ['exporter_5falive_35',['exporter_alive',['../d3/db2/otel_8c.html#a57616e7127d6af04775f3ea8ca88c5dd',1,'otel.c']]],
+  ['exporter_5fstop_36',['exporter_stop',['../d3/db2/otel_8c.html#a5beeaa45e9bcf6c090279d76d529241d',1,'otel.c']]]
 ];
