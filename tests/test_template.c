@@ -138,8 +138,12 @@ static void test_autoescape_filters(cJSON *context) {
 }
 
 static void test_include_root(const cJSON *context) {
-    char base[] = "/tmp/cwist-template-root-XXXXXX";
-    assert(mkdtemp(base) != NULL);
+    /* Confined includes report resolved paths, and /tmp is a symlink on
+     * macOS, so compare against the resolved directory. */
+    char made[] = "/tmp/cwist-template-root-XXXXXX";
+    assert(mkdtemp(made) != NULL);
+    char base[PATH_MAX];
+    assert(realpath(made, base) != NULL);
 
     char root[PATH_MAX], partials[PATH_MAX], outside[PATH_MAX], evil[PATH_MAX];
     join_path(root, sizeof(root), base, "root");
