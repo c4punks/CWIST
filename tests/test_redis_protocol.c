@@ -141,6 +141,27 @@ static void test_pubsub_consumes_nested_extras(void) {
     mock_join(&server);
 }
 
+/* A command whose send fails must report an error.  The mock closes its end
+ * after one reply, so later commands cannot be written (or get no reply). */
+static void test_send_failure_is_an_error(void) {
+    mock_server server;
+    mock_start(&server, "+OK\r\n");
+    cwist_redis_t *redis = mock_connect(&server);
+    char *out = NULL;
+    cwist_error_t err = cwist_redis_get(redis, "key", &out);
+    assert(err.error.err_i16 == 0 && out);
+    cwist_free(out);
+    mock_join(&server);
+    for (int i = 0; i < 4; i++) {
+        out = NULL;
+        err = cwist_redis_get(redis, "key", &out);
+        assert(err.error.err_i16 != 0 && out == NULL);
+        err = cwist_redis_set(redis, "key", "value");
+        assert(err.error.err_i16 != 0);
+    }
+    cwist_redis_close(redis);
+}
+
 #ifdef CWIST_TEST_WRAP
 static void test_command_allocation_failure(void) {
     mock_server server;
@@ -162,6 +183,7 @@ int main(void) {
 #endif
     test_malformed_replies();
     test_pubsub_consumes_nested_extras();
+    test_send_failure_is_an_error();
     puts("strict RESP and pub/sub framing: ok");
     return 0;
 }

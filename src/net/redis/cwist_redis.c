@@ -693,7 +693,7 @@ static cwist_error_t redis_command_frame_tree(cwist_redis_t *r, const char *fram
     pthread_mutex_lock(&r->mtx);
     cwist_error_t err = redis_send_all(r->fd, frame, frame_len) == 0
                             ? redis_read_resp(r, 0, out_tree)
-                            : make_error(CWIST_ERR_INT16);
+                            : redis_fail(-EIO);
     pthread_mutex_unlock(&r->mtx);
     return err;
 }
@@ -857,7 +857,7 @@ static cwist_error_t send_command(cwist_redis_t *r, const char *cmd) {
     pthread_mutex_lock(&r->mtx);
     cwist_error_t err = redis_send_all(r->fd, cmd, strlen(cmd)) == 0
                             ? (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0}
-                            : make_error(CWIST_ERR_INT16);
+                            : redis_fail(-EIO);
     pthread_mutex_unlock(&r->mtx);
     return err;
 }
