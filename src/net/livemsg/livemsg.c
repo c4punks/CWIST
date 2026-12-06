@@ -235,7 +235,11 @@ static cwist_livemsg_peer *find_ws_peer(cwist_livemsg_ctx *ctx, cwist_websocket_
 }
 
 static void ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user) {
-    cwist_livemsg_peer *peer = find_ws_peer(user, ws);
+    /* The async layer also delivers PING and PONG frames (it has already
+     * answered the PING); only data frames are application messages. */
+    bool is_data =
+        frame->opcode == CWIST_WS_FRAME_TEXT || frame->opcode == CWIST_WS_FRAME_BINARY;
+    cwist_livemsg_peer *peer = is_data ? find_ws_peer(user, ws) : NULL;
     if (peer) dispatch(peer, frame->payload, frame->payload_len);
     cwist_websocket_frame_destroy(frame);
 }
