@@ -415,10 +415,13 @@ cwist_error_t cwist_orm_select_one_string(cwist_orm_t *orm, const char *table, c
  * @param orm          Active session.
  * @param table        Table name.
  * @param column       Column name.
- * @param where_clause Optional raw SQL WHERE condition (not escaped).
+ * @param where_clause Optional predicate without @c WHERE, or @c NULL.
  * @param out          [out] Receives the value.
  * @return CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL
- *         arguments; CWIST_ERROR_IO when the worker exchange fails;
+ *         arguments, a column that is not an identifier list, or a
+ *         predicate the ORM rejects (the same validation as
+ *         cwist_orm_select_one_llong()); CWIST_ERROR_IO when the worker
+ *         exchange fails;
  *         CWIST_ERROR_PROTOCOL when no row is returned, or the value is not
  *         an integer or does not fit in int64_t. @p out is unchanged on
  *         failure.
