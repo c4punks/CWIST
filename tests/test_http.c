@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <pthread.h>
 #include "../src/net/http/path_decode.h"
 
@@ -30,6 +31,138 @@ void test_methods() {
     assert(strcmp(cwist_http_status_reason(404), "Not Found") == 0);
     assert(strcmp(cwist_http_status_reason(500), "Internal Server Error") == 0);
     printf("Passed methods.\n");
+}
+
+void test_client_ip_validation() {
+    printf("Testing client IP validation...\n");
+    assert(cwist_get_client_ip_from_fd(-1) == NULL);
+    int fds[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    assert(cwist_get_client_ip_from_fd(fds[0]) == NULL);
+    close(fds[0]);
+    close(fds[1]);
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req != NULL);
+    assert(cwist_http_request_client_ip(req) == NULL);
+    cwist_http_request_destroy(req);
+    printf("Passed client IP validation.\n");
+}
+
+static int open_fd_count(void) {
+#ifdef __linux__
+    DIR *dir = opendir("/proc/self/fd");
+    if (!dir) return -1;
+    int count = 0;
+    while (readdir(dir)) count++;
+    closedir(dir);
+    return count;
+#else
+    return -1;
+#endif
+}
+
+static void connect_to_listener(int listener, uint16_t port, int family) {
+    int fd = socket(family, SOCK_STREAM, 0);
+    assert(fd >= 0);
+    struct sockaddr_storage addr = {0};
+    socklen_t len;
+    if (family == AF_INET) {
+        struct sockaddr_in *v4 = (struct sockaddr_in *)&addr;
+        v4->sin_family = AF_INET;
+        v4->sin_port = htons(port);
+        v4->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        len = sizeof(*v4);
+    } else {
+        struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&addr;
+        v6->sin6_family = AF_INET6;
+        v6->sin6_port = htons(port);
+        v6->sin6_addr = in6addr_loopback;
+        len = sizeof(*v6);
+    }
+    if (connect(fd, (struct sockaddr *)&addr, len) == 0) {
+        int accepted = accept(listener, NULL, NULL);
+        assert(accepted >= 0);
+        close(accepted);
+    } else {
+        assert(family == AF_INET6);
+    }
+    close(fd);
+}
+
+void test_dual_stack_listener(void) {
+    printf("Testing dual-stack listener...\n");
+    struct sockaddr_in6 addr;
+    int listener = cwist_make_socket_dual(&addr, "::", 0, 16);
+    assert(listener >= 0);
+    socklen_t len = sizeof(addr);
+    assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+    uint16_t port = ntohs(addr.sin6_port);
+    assert(port != 0);
+
+    connect_to_listener(listener, port, AF_INET);
+    connect_to_listener(listener, port, AF_INET6);
+
+    setenv("CWIST_REUSEPORT", "0", 1);
+    int before = open_fd_count();
+    struct sockaddr_in6 duplicate;
+    assert(cwist_make_socket_dual(&duplicate, "::", port, 16) < 0);
+    int after = open_fd_count();
+    if (before >= 0) assert(after == before);
+    struct sockaddr_in ipv4 = {0};
+    assert(cwist_make_socket_ipv4(&ipv4, "0.0.0.0", port, 16) < 0);
+    after = open_fd_count();
+    if (before >= 0) assert(after == before);
+    unsetenv("CWIST_REUSEPORT");
+    close(listener);
+    printf("Passed dual-stack listener.\n");
+}
+
+static void accept_twice_handler(int client_fd, void *ctx) {
+    int *accepted = ctx;
+    close(client_fd);
+    if (++*accepted == 2) _exit(0);
+}
+
+/* A dual-stack listener reports 28-byte peer addresses.  accept(2) writes
+ * the real length back, so cwist_accept_socket() has to offer a buffer that
+ * holds it and reset the length before every call.  The child runs the
+ * accept loop (it never returns on its own) and exits 0 after the second
+ * connection; a sanitizer build aborts the child instead when the second
+ * accept writes past the address buffer. */
+void test_accept_socket_dual_stack(void) {
+    printf("Testing cwist_accept_socket on a dual-stack listener...\n");
+    struct sockaddr_in6 addr;
+    int listener = cwist_make_socket_dual(&addr, "::", 0, 16);
+    assert(listener >= 0);
+    socklen_t len = sizeof(addr);
+    assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+    uint16_t port = ntohs(addr.sin6_port);
+
+    fflush(stdout);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int accepted = 0;
+        cwist_accept_socket(listener, NULL, accept_twice_handler, &accepted);
+        _exit(1);
+    }
+    close(listener);
+    for (int i = 0; i < 2; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fd >= 0);
+        struct sockaddr_in v4 = {0};
+        v4.sin_family = AF_INET;
+        v4.sin_port = htons(port);
+        v4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(connect(fd, (struct sockaddr *)&v4, sizeof(v4)) == 0);
+        char byte;
+        (void)read(fd, &byte, 1); /* returns once the child closed its end */
+        close(fd);
+    }
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    printf("Passed cwist_accept_socket on a dual-stack listener.\n");
 }
 
 void test_request_lifecycle() {
@@ -1208,6 +1341,9 @@ static void test_request_target_escapes(void) {
 int main() {
     test_inflight_release_clamps();
     test_methods();
+    test_client_ip_validation();
+    test_dual_stack_listener();
+    test_accept_socket_dual_stack();
     test_request_lifecycle();
     test_response_lifecycle();
     test_parse_request();
