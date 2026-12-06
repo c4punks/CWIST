@@ -1832,9 +1832,7 @@ const char *cwist_http_method_to_string(cwist_http_method_t method) {
 #define MAKE_MAGIC4(a, b, c, d) \
     ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
 
-#define MAGIC_GET MAKE_MAGIC4('G', 'E', 'T', ' ')
 #define MAGIC_POST MAKE_MAGIC4('P', 'O', 'S', 'T')
-#define MAGIC_PUT MAKE_MAGIC4('P', 'U', 'T', ' ')
 #define MAGIC_DELE MAKE_MAGIC4('D', 'E', 'L', 'E')
 #define MAGIC_HEAD MAKE_MAGIC4('H', 'E', 'A', 'D')
 
@@ -1848,18 +1846,18 @@ const char *cwist_http_method_to_string(cwist_http_method_t method) {
 cwist_http_method_t cwist_http_string_to_method_len(const char *str, size_t len) {
     if (!str || len == 0) return CWIST_HTTP_UNKNOWN;
 
-    /* Ultra-fast path: SWAR 4-byte magic lookup for GET, POST, PUT, DELETE, HEAD */
+    /* Fast path: 4-byte magic lookup for POST, DELETE and HEAD.  The length
+     * test keeps the match exact; GET and PUT are three bytes long and are
+     * handled below. */
     if (len >= 4) {
         uint32_t m = 0;
         memcpy(&m, str, sizeof(uint32_t));
         switch (m) {
-            case MAGIC_GET: return CWIST_HTTP_GET;
             case MAGIC_POST:
                 if (len == 4) return CWIST_HTTP_POST;
                 break;
-            case MAGIC_PUT: return CWIST_HTTP_PUT;
             case MAGIC_DELE:
-                if (len == 6) return CWIST_HTTP_DELETE;
+                if (len == 6 && str[4] == 'T' && str[5] == 'E') return CWIST_HTTP_DELETE;
                 break;
             case MAGIC_HEAD:
                 if (len == 4) return CWIST_HTTP_HEAD;
