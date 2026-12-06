@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <pthread.h>
 
 void test_methods() {
@@ -114,6 +115,54 @@ void test_dual_stack_listener(void) {
     unsetenv("CWIST_REUSEPORT");
     close(listener);
     printf("Passed dual-stack listener.\n");
+}
+
+static void accept_twice_handler(int client_fd, void *ctx) {
+    int *accepted = ctx;
+    close(client_fd);
+    if (++*accepted == 2) _exit(0);
+}
+
+/* A dual-stack listener reports 28-byte peer addresses.  accept(2) writes
+ * the real length back, so cwist_accept_socket() has to offer a buffer that
+ * holds it and reset the length before every call.  The child runs the
+ * accept loop (it never returns on its own) and exits 0 after the second
+ * connection; a sanitizer build aborts the child instead when the second
+ * accept writes past the address buffer. */
+void test_accept_socket_dual_stack(void) {
+    printf("Testing cwist_accept_socket on a dual-stack listener...\n");
+    struct sockaddr_in6 addr;
+    int listener = cwist_make_socket_dual(&addr, "::", 0, 16);
+    assert(listener >= 0);
+    socklen_t len = sizeof(addr);
+    assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+    uint16_t port = ntohs(addr.sin6_port);
+
+    fflush(stdout);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int accepted = 0;
+        cwist_accept_socket(listener, NULL, accept_twice_handler, &accepted);
+        _exit(1);
+    }
+    close(listener);
+    for (int i = 0; i < 2; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fd >= 0);
+        struct sockaddr_in v4 = {0};
+        v4.sin_family = AF_INET;
+        v4.sin_port = htons(port);
+        v4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(connect(fd, (struct sockaddr *)&v4, sizeof(v4)) == 0);
+        char byte;
+        (void)read(fd, &byte, 1); /* returns once the child closed its end */
+        close(fd);
+    }
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    printf("Passed cwist_accept_socket on a dual-stack listener.\n");
 }
 
 void test_request_lifecycle() {
@@ -909,6 +958,7 @@ int main() {
     test_methods();
     test_client_ip_validation();
     test_dual_stack_listener();
+    test_accept_socket_dual_stack();
     test_request_lifecycle();
     test_response_lifecycle();
     test_parse_request();
