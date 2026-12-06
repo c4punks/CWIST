@@ -137,26 +137,27 @@ $(document).ready(function(){initNavTree('d1/dd9/uring__sqpoll_8h_source.html','
 <div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span>    uint32_t *sq_ring_mask;</div>
 <div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>    uint32_t *sq_array;</div>
 <div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>    uint32_t entries;</div>
-<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>    <span class="keywordtype">size_t</span> sq_ring_sz;</div>
-<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>    <span class="keywordtype">size_t</span> sqes_sz;</div>
-<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>    <span class="keywordtype">bool</span> active;</div>
-<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>} cwist_sqpoll_ring_t;</div>
-<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span> </div>
-<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span><span class="keywordtype">int</span> cwist_io_uring_init_sqpoll(cwist_sqpoll_ring_t *r, <span class="keywordtype">unsigned</span> entries,</div>
-<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>                               <span class="keywordtype">unsigned</span> sq_thread_idle_ms);</div>
-<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span> </div>
-<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span><span class="keywordtype">bool</span> cwist_io_uring_sqpoll_send(cwist_sqpoll_ring_t *r, <span class="keywordtype">int</span> fd, <span class="keyword">const</span> <span class="keywordtype">void</span> *buf, <span class="keywordtype">size_t</span> len,</div>
-<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>                                uint64_t user_data);</div>
-<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span> </div>
-<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span><span class="keywordtype">void</span> cwist_io_uring_destroy_sqpoll(cwist_sqpoll_ring_t *r);</div>
-<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span> </div>
-<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span><span class="preprocessor">#ifdef __cplusplus</span></div>
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>}</div>
-<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span> </div>
-<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span><span class="preprocessor">#endif </span><span class="comment">/* __linux__ */</span><span class="preprocessor"></span></div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span> </div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span><span class="preprocessor">#endif </span><span class="comment">/* CWIST_SYS_IO_URING_SQPOLL_H */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>    <span class="keywordtype">void</span> *sq_ring;</div>
+<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>    <span class="keywordtype">size_t</span> sq_ring_sz;</div>
+<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>    <span class="keywordtype">size_t</span> sqes_sz;</div>
+<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>    <span class="keywordtype">bool</span> active;</div>
+<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span>} cwist_sqpoll_ring_t;</div>
+<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span> </div>
+<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span><span class="keywordtype">int</span> cwist_io_uring_init_sqpoll(cwist_sqpoll_ring_t *r, <span class="keywordtype">unsigned</span> entries,</div>
+<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>                               <span class="keywordtype">unsigned</span> sq_thread_idle_ms);</div>
+<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span> </div>
+<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span><span class="keywordtype">bool</span> cwist_io_uring_sqpoll_send(cwist_sqpoll_ring_t *r, <span class="keywordtype">int</span> fd, <span class="keyword">const</span> <span class="keywordtype">void</span> *buf, <span class="keywordtype">size_t</span> len,</div>
+<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>                                uint64_t user_data);</div>
+<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span> </div>
+<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span><span class="keywordtype">void</span> cwist_io_uring_destroy_sqpoll(cwist_sqpoll_ring_t *r);</div>
+<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span> </div>
+<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span><span class="preprocessor">#ifdef __cplusplus</span></div>
+<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>}</div>
+<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span> </div>
+<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span><span class="preprocessor">#endif </span><span class="comment">/* __linux__ */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span> </div>
+<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span><span class="preprocessor">#endif </span><span class="comment">/* CWIST_SYS_IO_URING_SQPOLL_H */</span><span class="preprocessor"></span></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->
 <!-- start footer part -->

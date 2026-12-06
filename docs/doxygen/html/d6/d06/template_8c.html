@@ -209,7 +209,7 @@ Macros</h2></td></tr>
 <tr class="memitem:af968837622b7205110fe9c5de074a885" id="r_af968837622b7205110fe9c5de074a885"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#af968837622b7205110fe9c5de074a885">CWIST_TEMPLATE_MAX_DEPTH</a>&#160;&#160;&#160;32</td></tr>
 <tr class="memdesc:af968837622b7205110fe9c5de074a885"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maximum nesting depth for includes/control structures.  <br /></td></tr>
 <tr class="separator:af968837622b7205110fe9c5de074a885"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a2390e87d3f317fa0ed10c808482c107a" id="r_a2390e87d3f317fa0ed10c808482c107a"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a2390e87d3f317fa0ed10c808482c107a">TAG_DELIMS</a>&#160;&#160;&#160;&quot; \t\n&quot;</td></tr>
+<tr class="memitem:a2390e87d3f317fa0ed10c808482c107a" id="r_a2390e87d3f317fa0ed10c808482c107a"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a2390e87d3f317fa0ed10c808482c107a">TAG_DELIMS</a>&#160;&#160;&#160;&quot; \t\r\n&quot;</td></tr>
 <tr class="memdesc:a2390e87d3f317fa0ed10c808482c107a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Separators between the words of a {% ... %} tag.  <br /></td></tr>
 <tr class="separator:a2390e87d3f317fa0ed10c808482c107a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
@@ -289,7 +289,7 @@ Functions</h2></td></tr>
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">#define TAG_DELIMS&#160;&#160;&#160;&quot; \t\n&quot;</td>
+          <td class="memname">#define TAG_DELIMS&#160;&#160;&#160;&quot; \t\r\n&quot;</td>
         </tr>
       </table>
 </div><div class="memdoc">
@@ -401,9 +401,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Heap-allocated rendered output, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00992">992</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01003">1003</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00996">cwist_template_render_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l01007">cwist_template_render_ex()</a>.</p>
 
 </div>
 </div>
@@ -450,9 +450,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00996">996</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01007">1007</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l00992">cwist_template_render()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l01003">cwist_template_render()</a>.</p>
 
 </div>
 </div>
@@ -493,9 +493,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>A new <a class="el" href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a> containing the rendered output. The caller is responsible for destroying the returned string. Returns NULL if the file cannot be read or on rendering failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01137">1137</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01148">1148</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l01141">cwist_template_render_file_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l01152">cwist_template_render_file_ex()</a>.</p>
 
 </div>
 </div>
@@ -542,9 +542,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01141">1141</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01152">1152</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l01137">cwist_template_render_file()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l01148">cwist_template_render_file()</a>.</p>
 
 </div>
 </div>
@@ -599,9 +599,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01148">1148</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01159">1159</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d32/http__client_8c_source.html#l00024">PATH_MAX</a>.</p>
+<p class="reference">References <a class="el" href="../../de/db8/template_8h_source.html#l00041">cwist_template_error_t::code</a>, <a class="el" href="../../de/db8/template_8h_source.html#l00020">CWIST_TEMPLATE_ERROR_IO</a>, and <a class="el" href="../../d6/d32/http__client_8c_source.html#l00024">PATH_MAX</a>.</p>
 
 </div>
 </div>
@@ -656,7 +656,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01023">1023</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01034">1034</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/d32/http__client_8c_source.html#l00024">PATH_MAX</a>.</p>
 
