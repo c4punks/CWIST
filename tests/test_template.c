@@ -340,8 +340,21 @@ static void test_loop_variable_shadows_context(void) {
                   "{\"user\":\"outer\",\"users\":[\"a\"]}", "aouter");
 }
 
+/* Any whitespace separates the words of a tag, a CR or a line break
+ * included; the block scanner and the renderer agree on where a tag name
+ * ends. */
+static void test_tag_whitespace(void) {
+    expect_render("{% if a %}X{% endif\r\n%}Y", "{\"a\":true}", "XY");
+    expect_render("{% for x in xs %}[{{ x }}]{% endfor\r\n%}T", "{\"xs\":[1,2]}", "[1][2]T");
+    expect_render("{% if a %}X{% else\r\n%}Z{% endif %}Y", "{\"a\":true}", "XY");
+    expect_render("{% if name\r%}Y{% else %}N{% endif %}", "{\"name\":\"n\"}", "Y");
+    expect_render("{{\n  name | upper\n}}", "{\"name\":\"n\"}", "N");
+    expect_render("{{\tname\t}}", "{\"name\":\"n\"}", "n");
+}
+
 int main(void) {
     test_loop_variable_shadows_context();
+    test_tag_whitespace();
     cJSON *context = cJSON_CreateObject();
     assert(context != NULL);
     assert(cJSON_AddStringToObject(context, "name", "world") != NULL);

@@ -66,7 +66,7 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
 #define CWIST_TEMPLATE_MAX_DEPTH 32
 
 /** @brief Separators between the words of a {% ... %} tag. */
-#define TAG_DELIMS " \t\n"
+#define TAG_DELIMS " \t\r\n"
 
 /**
  * @brief Extract the directory component of a file path into a caller-supplied buffer.
@@ -686,12 +686,11 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                 if (cmd && classify_command(cmd, strlen(cmd)) == TAG_EXTENDS) {
                     char *parent_path = strtok_r(NULL, TAG_DELIMS, &sp);
                     if (parent_path) {
-                        while (*parent_path == ' ' || *parent_path == '\t' || *parent_path == '\n')
-                            parent_path++;
+                        while (isspace((unsigned char)*parent_path)) parent_path++;
                         char *end = parent_path + strlen(parent_path);
                         while (end > parent_path &&
-                               (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\n' ||
-                                end[-1] == '"' || end[-1] == '\''))
+                               (isspace((unsigned char)end[-1]) || end[-1] == '"' ||
+                                end[-1] == '\''))
                             *--end = '\0';
                         if (parent_path[0] == '"' || parent_path[0] == '\'') parent_path++;
 
@@ -769,9 +768,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                 memcpy(var_buf, var_start, var_len);
 
                 char *trimmed_var = var_buf;
-                while (*trimmed_var == ' ') trimmed_var++;
+                while (isspace((unsigned char)*trimmed_var)) trimmed_var++;
                 char *end = trimmed_var + strlen(trimmed_var);
-                while (end > trimmed_var && end[-1] == ' ') *--end = '\0';
+                while (end > trimmed_var && isspace((unsigned char)end[-1])) *--end = '\0';
 
                 char *filter = NULL;
                 char *pipe = strstr(trimmed_var, "|");
@@ -780,9 +779,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     while (ve > trimmed_var && isspace((unsigned char)ve[-1])) *--ve = '\0';
                     *pipe = '\0';
                     filter = pipe + 1;
-                    while (*filter == ' ') filter++;
+                    while (isspace((unsigned char)*filter)) filter++;
                     char *fe = filter + strlen(filter);
-                    while (fe > filter && fe[-1] == ' ') *--fe = '\0';
+                    while (fe > filter && isspace((unsigned char)fe[-1])) *--fe = '\0';
                 }
 
                 const cJSON *value = get_value_from_context(context, trimmed_var);
@@ -911,10 +910,10 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     case TAG_INCLUDE: {
                         char *path = strtok_r(NULL, TAG_DELIMS, &tag_saveptr);
                         if (!path) break;
-                        while (*path == ' ' || *path == '\t' || *path == '\n') path++;
+                        while (isspace((unsigned char)*path)) path++;
                         char *end = path + strlen(path);
-                        while (end > path && (end[-1] == ' ' || end[-1] == '\t' ||
-                                              end[-1] == '\n' || end[-1] == '"' || end[-1] == '\''))
+                        while (end > path && (isspace((unsigned char)end[-1]) ||
+                                              end[-1] == '"' || end[-1] == '\''))
                             *--end = '\0';
                         if (path[0] == '"' || path[0] == '\'') path++;
                         if (!path[0]) break;
