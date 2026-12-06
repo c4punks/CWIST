@@ -268,9 +268,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                 memcpy(var_buf, var_start, var_len);
 
                 char *trimmed_var = var_buf;
-                while (*trimmed_var == ' ') trimmed_var++;
+                while (isspace((unsigned char)*trimmed_var)) trimmed_var++;
                 char *end = trimmed_var + strlen(trimmed_var);
-                while (end > trimmed_var && end[-1] == ' ') *--end = '\0';
+                while (end > trimmed_var && isspace((unsigned char)end[-1])) *--end = '\0';
 
                 char *filter = NULL;
                 char *pipe = strstr(trimmed_var, "|");
@@ -279,9 +279,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     while (ve > trimmed_var && isspace((unsigned char)ve[-1])) *--ve = '\0';
                     *pipe = '\0';
                     filter = pipe + 1;
-                    while (*filter == ' ') filter++;
+                    while (isspace((unsigned char)*filter)) filter++;
                     char *fe = filter + strlen(filter);
-                    while (fe > filter && fe[-1] == ' ') *--fe = '\0';
+                    while (fe > filter && isspace((unsigned char)fe[-1])) *--fe = '\0';
                 }
 
                 const cJSON *value = get_value_from_context(context, trimmed_var);
@@ -326,7 +326,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                 memcpy(tag, tag_start, tag_len);
 
                 char *tag_saveptr = NULL;
-                char *cmd = strtok_r(tag, " \t\n", &tag_saveptr);
+                char *cmd = strtok_r(tag, " \t\r\n", &tag_saveptr);
                 if (!cmd) {
                     p += 2;
                     start = p;
@@ -334,11 +334,11 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                 }
 
                 if (strcmp(cmd, "if") == 0) {
-                    char *tok = strtok_r(NULL, " \t\n", &tag_saveptr);
+                    char *tok = strtok_r(NULL, " \t\r\n", &tag_saveptr);
                     bool negate = false;
                     if (tok && strcmp(tok, "not") == 0) {
                         negate = true;
-                        tok = strtok_r(NULL, " \t\n", &tag_saveptr);
+                        tok = strtok_r(NULL, " \t\r\n", &tag_saveptr);
                     }
                     const cJSON *val = tok ? get_value_from_context(context, tok) : NULL;
                     bool cond = false;
@@ -359,9 +359,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     while (*scan) {
                         if (scan[0] == '{' && scan[1] == '%') {
                             const char *inner = scan + 2;
-                            while (*inner == ' ' || *inner == '\t' || *inner == '\n') inner++;
+                            while (isspace((unsigned char)*inner)) inner++;
                             if (strncmp(inner, "if ", 3) == 0 || strncmp(inner, "if\t", 3) == 0 ||
-                                strncmp(inner, "if\n", 3) == 0) {
+                                strncmp(inner, "if\r", 3) == 0 || strncmp(inner, "if\n", 3) == 0) {
                                 nested++;
                             } else if (strncmp(inner, "endif", 5) == 0) {
                                 if (nested == 0) {
@@ -407,9 +407,9 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     start = p;
 
                 } else if (strcmp(cmd, "for") == 0) {
-                    char *item_name = strtok_r(NULL, " \t\n", &tag_saveptr);
-                    strtok_r(NULL, " \t\n", &tag_saveptr); /* "in" */
-                    char *array_name = strtok_r(NULL, " \t\n", &tag_saveptr);
+                    char *item_name = strtok_r(NULL, " \t\r\n", &tag_saveptr);
+                    strtok_r(NULL, " \t\r\n", &tag_saveptr); /* "in" */
+                    char *array_name = strtok_r(NULL, " \t\r\n", &tag_saveptr);
 
                     const cJSON *array = (array_name && context)
                                              ? get_value_from_context(context, array_name)
@@ -426,10 +426,10 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         while (*scan) {
                             if (scan[0] == '{' && scan[1] == '%') {
                                 const char *tag = scan + 2;
-                                while (*tag == ' ' || *tag == '\t' || *tag == '\n') tag++;
+                                while (isspace((unsigned char)*tag)) tag++;
                                 if (strncmp(tag, "for ", 4) == 0 ||
                                     strncmp(tag, "for\t", 4) == 0 ||
-                                    strncmp(tag, "for\n", 4) == 0) {
+                                    strncmp(tag, "for\r", 4) == 0 || strncmp(tag, "for\n", 4) == 0) {
                                     depth++;
                                 } else if (strncmp(tag, "endfor", 6) == 0) {
                                     if (depth == 0) {
@@ -476,13 +476,12 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     start = p;
 
                 } else if (strcmp(cmd, "include") == 0) {
-                    char *path = strtok_r(NULL, " \t\n", &tag_saveptr);
+                    char *path = strtok_r(NULL, " \t\r\n", &tag_saveptr);
                     if (path) {
-                        while (*path == ' ' || *path == '\t' || *path == '\n') path++;
+                        while (isspace((unsigned char)*path)) path++;
                         char *end = path + strlen(path);
                         while (end > path &&
-                               (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\n' ||
-                                end[-1] == '"'))
+                               (isspace((unsigned char)end[-1]) || end[-1] == '"'))
                             *--end = '\0';
                         if (path[0] == '"') path++;
                         if (path[0]) {
