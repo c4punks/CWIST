@@ -16,8 +16,9 @@ var searchData=
   ['async_13',['async',['../dd/d22/structcwist__http__response.html#aba9a54d6190af36db7ffcd4a9bf6d77a',1,'cwist_http_response']]],
   ['async_5fconn_14',['async_conn',['../dd/d68/structcwist__http__request.html#a3ae269550a9725fd7b28ee78a73ccf98',1,'cwist_http_request']]],
   ['async_5fqueue_15',['async_queue',['../d9/dae/structcwist__http3__context.html#aa4dc2d3ad070f9bcc4bf636e65d8e786',1,'cwist_http3_context']]],
-  ['attributes_16',['attributes',['../d5/d4f/structcwist__html__element.html#a04181b1206422f6e09b09e563e55aeda',1,'cwist_html_element']]],
-  ['authority_17',['authority',['../d7/d79/structcwist__grpc__channel__options.html#ad5cb73b433b6e84490f9bc0140583c63',1,'cwist_grpc_channel_options::authority'],['../da/d65/structcwist__grpc__client__options.html#a08c5ee6fbb1a23c063da80e61b02a1bd',1,'cwist_grpc_client_options::authority']]],
-  ['auto_5frotated_18',['auto_rotated',['../d8/d25/structcwist__gc.html#a829967dbb6a658ce883235c87cb50d46',1,'cwist_gc']]],
-  ['auto_5fsync_19',['auto_sync',['../d4/d32/structcwist__nuke__db__t.html#aa28772404874b4c25be7d32beed7759e',1,'cwist_nuke_db_t']]]
+  ['atexit_5fregistered_16',['atexit_registered',['../d3/db2/otel_8c.html#ae06b7687b36522bca7c8beaab791373f',1,'otel.c']]],
+  ['attributes_17',['attributes',['../d5/d4f/structcwist__html__element.html#a04181b1206422f6e09b09e563e55aeda',1,'cwist_html_element']]],
+  ['authority_18',['authority',['../d7/d79/structcwist__grpc__channel__options.html#ad5cb73b433b6e84490f9bc0140583c63',1,'cwist_grpc_channel_options::authority'],['../da/d65/structcwist__grpc__client__options.html#a08c5ee6fbb1a23c063da80e61b02a1bd',1,'cwist_grpc_client_options::authority']]],
+  ['auto_5frotated_19',['auto_rotated',['../d8/d25/structcwist__gc.html#a829967dbb6a658ce883235c87cb50d46',1,'cwist_gc']]],
+  ['auto_5fsync_20',['auto_sync',['../d4/d32/structcwist__nuke__db__t.html#aa28772404874b4c25be7d32beed7759e',1,'cwist_nuke_db_t']]]
 ];

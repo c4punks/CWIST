@@ -1,19 +1,21 @@
 <map id="src/sys/app/shutdown.c" name="src/sys/app/shutdown.c">
-<area shape="rect" id="Node000001" title="Graceful shutdown implementation." alt="" coords="384,5,557,31"/>
+<area shape="rect" id="Node000001" title="Graceful shutdown implementation." alt="" coords="431,5,604,31"/>
 <area shape="rect" id="Node000002" href="$da/d39/shutdown_8h.html" title="Unified Graceful Shutdown support for CWIST." alt="" coords="73,79,263,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="423,33,231,78,230,73,421,28"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="462,33,238,79,237,73,461,28"/>
 <area shape="rect" id="Node000004" href="$de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="227,152,381,177"/>
-<area shape="poly" id="edge10_Node000001_Node000004" title=" " alt="" coords="412,33,367,51,347,64,329,80,314,108,308,138,302,137,309,106,325,77,343,60,365,46,411,28"/>
+<area shape="poly" id="edge11_Node000001_Node000004" title=" " alt="" coords="431,30,376,48,351,62,329,80,319,93,313,108,307,139,302,138,308,107,315,91,325,77,348,58,374,43,429,25"/>
 <area shape="rect" id="Node000007" title=" " alt="" coords="339,79,413,104"/>
-<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="457,33,404,72,401,68,454,29"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="496,33,412,75,410,70,493,28"/>
 <area shape="rect" id="Node000008" title=" " alt="" coords="437,79,504,104"/>
-<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="473,31,473,65,468,65,468,31"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="512,32,488,69,484,66,507,30"/>
 <area shape="rect" id="Node000009" title=" " alt="" coords="529,79,599,104"/>
-<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="487,29,540,68,536,72,484,33"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="527,30,551,66,547,69,523,32"/>
 <area shape="rect" id="Node000010" title=" " alt="" coords="624,79,707,104"/>
-<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="503,28,622,71,620,76,501,33"/>
-<area shape="rect" id="Node000011" title=" " alt="" coords="731,79,834,104"/>
-<area shape="poly" id="edge11_Node000001_Node000011" title=" " alt="" coords="521,28,720,73,718,78,520,33"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="542,28,630,70,628,75,540,33"/>
+<area shape="rect" id="Node000011" title=" " alt="" coords="731,79,815,104"/>
+<area shape="poly" id="edge10_Node000001_Node000011" title=" " alt="" coords="559,28,720,72,718,78,558,33"/>
+<area shape="rect" id="Node000012" title=" " alt="" coords="839,79,942,104"/>
+<area shape="poly" id="edge12_Node000001_Node000012" title=" " alt="" coords="578,28,826,75,825,80,577,33"/>
 <area shape="rect" id="Node000003" title=" " alt="" coords="5,152,104,177"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="151,106,86,147,83,142,148,102"/>
 <area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="191,102,271,143,269,148,189,106"/>

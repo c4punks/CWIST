@@ -1,5 +1,11 @@
 var NAVTREEINDEX14 =
 {
+"da/d0d/worker__affinity_8h_source.html":[67,0,2,4,0,19],
+"da/d2c/big__dumb__reply_8h.html":[67,0,1,0,4,0,2],
+"da/d2c/big__dumb__reply_8h.html#a01bb80e92b805f1513a17cd837ad39d0":[67,0,1,0,4,0,2,19],
+"da/d2c/big__dumb__reply_8h.html#a134e764e60a3cba3be9bdef79dff8afa":[67,0,1,0,4,0,2,9],
+"da/d2c/big__dumb__reply_8h.html#a290a9d0f43e8d80a4a61adfb1af72faf":[67,0,1,0,4,0,2,4],
+"da/d2c/big__dumb__reply_8h.html#a31b00c7156cbbbc3b57e3f745100a89f":[67,0,1,0,4,0,2,5],
 "da/d2c/big__dumb__reply_8h.html#a32a762ada95f817b25cff4e5e888dc09":[67,0,1,0,4,0,2,17],
 "da/d2c/big__dumb__reply_8h.html#a3575797cc78cb48d34d455bea610e775":[67,0,1,0,4,0,2,20],
 "da/d2c/big__dumb__reply_8h.html#a369fe503efcdcb50d233949db52fea9b":[67,0,1,0,4,0,2,18],
@@ -243,11 +249,5 @@ var NAVTREEINDEX14 =
 "da/dca/md_docs_2REFERENCE.html#autotoc_md531":[51,0,4],
 "da/dca/md_docs_2REFERENCE.html#autotoc_md532":[51,0,5],
 "da/dca/md_docs_2REFERENCE.html#autotoc_md533":[51,0,6],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md534":[51,0,7],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md535":[51,1],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md536":[51,2],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md537":[51,3],
-"da/dca/md_docs_2REFERENCE.html#autotoc_md538":[51,4],
-"da/dd4/mysql_8c.html":[67,0,2,0,0,2],
-"da/dd4/mysql_8c.html#a18a9452f432c7afaf0fada025fb20bbe":[67,0,2,0,0,2,5]
+"da/dca/md_docs_2REFERENCE.html#autotoc_md534":[51,0,7]
 };

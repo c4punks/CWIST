@@ -120,6 +120,7 @@ $(document).ready(function(){initNavTree('d3/db2/shutdown_8c.html','../../'); in
 <code>#include &lt;stdio.h&gt;</code><br />
 <code>#include &lt;stdlib.h&gt;</code><br />
 <code>#include &lt;stdbool.h&gt;</code><br />
+<code>#include &lt;pthread.h&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../de/d03/platform_8h_source.html">cwist/sys/platform.h</a>&gt;</code><br />
 <code>#include &lt;sys/socket.h&gt;</code><br />
 </div><div class="textblock"><div class="dynheader">
@@ -127,21 +128,23 @@ Include dependency graph for shutdown.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d9/dac/shutdown_8c__incl.png" border="0" usemap="#asrc_2sys_2app_2shutdown_8c" alt=""/></div>
 <map name="asrc_2sys_2app_2shutdown_8c" id="asrc_2sys_2app_2shutdown_8c">
-<area shape="rect" title="Graceful shutdown implementation." alt="" coords="384,5,557,31"/>
+<area shape="rect" title="Graceful shutdown implementation." alt="" coords="431,5,604,31"/>
 <area shape="rect" href="../../da/d39/shutdown_8h.html" title="Unified Graceful Shutdown support for CWIST." alt="" coords="73,79,263,104"/>
-<area shape="poly" title=" " alt="" coords="423,33,231,78,230,73,421,28"/>
+<area shape="poly" title=" " alt="" coords="462,33,238,79,237,73,461,28"/>
 <area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="227,152,381,177"/>
-<area shape="poly" title=" " alt="" coords="412,33,367,51,347,64,329,80,314,108,308,138,302,137,309,106,325,77,343,60,365,46,411,28"/>
+<area shape="poly" title=" " alt="" coords="431,30,376,48,351,62,329,80,319,93,313,108,307,139,302,138,308,107,315,91,325,77,348,58,374,43,429,25"/>
 <area shape="rect" title=" " alt="" coords="339,79,413,104"/>
-<area shape="poly" title=" " alt="" coords="457,33,404,72,401,68,454,29"/>
+<area shape="poly" title=" " alt="" coords="496,33,412,75,410,70,493,28"/>
 <area shape="rect" title=" " alt="" coords="437,79,504,104"/>
-<area shape="poly" title=" " alt="" coords="473,31,473,65,468,65,468,31"/>
+<area shape="poly" title=" " alt="" coords="512,32,488,69,484,66,507,30"/>
 <area shape="rect" title=" " alt="" coords="529,79,599,104"/>
-<area shape="poly" title=" " alt="" coords="487,29,540,68,536,72,484,33"/>
+<area shape="poly" title=" " alt="" coords="527,30,551,66,547,69,523,32"/>
 <area shape="rect" title=" " alt="" coords="624,79,707,104"/>
-<area shape="poly" title=" " alt="" coords="503,28,622,71,620,76,501,33"/>
-<area shape="rect" title=" " alt="" coords="731,79,834,104"/>
-<area shape="poly" title=" " alt="" coords="521,28,720,73,718,78,520,33"/>
+<area shape="poly" title=" " alt="" coords="542,28,630,70,628,75,540,33"/>
+<area shape="rect" title=" " alt="" coords="731,79,815,104"/>
+<area shape="poly" title=" " alt="" coords="559,28,720,72,718,78,558,33"/>
+<area shape="rect" title=" " alt="" coords="839,79,942,104"/>
+<area shape="poly" title=" " alt="" coords="578,28,826,75,825,80,577,33"/>
 <area shape="rect" title=" " alt="" coords="5,152,104,177"/>
 <area shape="poly" title=" " alt="" coords="151,106,86,147,83,142,148,102"/>
 <area shape="poly" title=" " alt="" coords="191,102,271,143,269,148,189,106"/>
@@ -231,9 +234,9 @@ Variables</h2></td></tr>
 <p>Install SIGTERM and SIGINT handlers for graceful shutdown.</p>
 <p>Both signals are routed to cwist_shutdown_handler() with SA_RESTART. The pre-existing handlers are saved on the first install after a restore so <a class="el" href="../../da/d39/shutdown_8h.html#ab4c262bb875f1568c4944e36bfa68a5d" title="Put back the SIGTERM and SIGINT handlers that were in place before cwist_shutdown_install_handlers()....">cwist_shutdown_restore_handlers()</a> can put them back; a second install without a restore does not overwrite the saved handlers. The previous handlers are only recorded when both sigaction() calls succeed. No-op on WASI hosts, which own the instance lifecycle. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00111">111</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00113">113</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05448">cwist_app_listen_ex()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05470">cwist_app_listen_ex()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
 
 </div>
 </div>
@@ -258,9 +261,9 @@ Variables</h2></td></tr>
 <p>Clears the g_cwist_running flag and releases the listening and UDP descriptors (if open). Closing the listen descriptor also calls shutdown(SHUT_RDWR) so accept() loops blocked in other threads wake up with EINVAL. Safe to call more than once and from any thread: each descriptor is claimed atomically, so a second call cannot close a descriptor number that has been reused for an unrelated file.</p>
 <p>The UDP descriptor is only claimed, never closed here: the HTTP/3 loop thread may be inside recvmmsg() on it, and closing under it both races with the read and can later close a reused descriptor number. The loop observes g_cwist_running within its poll timeout (&lt;= 1s) and the owning server path closes the descriptor after joining that thread. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00063">63</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00064">64</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00018">g_cwist_listen_fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00017">g_cwist_running</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00019">g_cwist_udp_fd</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00019">g_cwist_listen_fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00018">g_cwist_running</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00020">g_cwist_udp_fd</a>.</p>
 
 </div>
 </div>
@@ -284,9 +287,9 @@ Variables</h2></td></tr>
 <p>Reset shutdown state (useful in test suites).</p>
 <p>Sets g_cwist_running back to 1 and marks the listening and UDP descriptors as closed (-1). Does not close any open descriptors or touch signal handlers. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00173">173</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00180">180</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00018">g_cwist_listen_fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00017">g_cwist_running</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00019">g_cwist_udp_fd</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00019">g_cwist_listen_fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00018">g_cwist_running</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00020">g_cwist_udp_fd</a>.</p>
 
 </div>
 </div>
@@ -310,9 +313,9 @@ Variables</h2></td></tr>
 <p>Put back the SIGTERM and SIGINT handlers that were in place before <a class="el" href="../../da/d39/shutdown_8h.html#a842323fa5d238344cac27795d7b1f0a0" title="Install SIGTERM and SIGINT handlers for graceful shutdown.">cwist_shutdown_install_handlers()</a>. Does nothing if they are not installed. <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ac41b80406f8bc60ccf68ba36b2810db2" title="cwist_app_listen() with the worker count and server mode given explicitly.">cwist_app_listen_ex()</a> calls it before returning, so the signals request a graceful stop only while a server runs.</p>
 <p>Does nothing if no previous handlers were saved. After restoring, the saved state is cleared so a later install records the handlers then in effect. No-op on WASI hosts. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00133">133</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00137">137</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05448">cwist_app_listen_ex()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05470">cwist_app_listen_ex()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
 
 </div>
 </div>
@@ -331,7 +334,7 @@ Variables</h2></td></tr>
 
 <p>Drain timeout in seconds before process exits. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00024">24</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">25</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
 </div>
 </div>
@@ -349,9 +352,9 @@ Variables</h2></td></tr>
 
 <p>Registered TCP listening socket (for signal-handler closure). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00018">18</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00019">19</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00214">cwist_async_server_loop()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00063">cwist_shutdown_request()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00173">cwist_shutdown_reset()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00214">cwist_async_server_loop()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00064">cwist_shutdown_request()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00180">cwist_shutdown_reset()</a>.</p>
 
 </div>
 </div>
@@ -369,9 +372,9 @@ Variables</h2></td></tr>
 
 <p>Global running flag. Checked by all server event loops. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00017">17</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00018">18</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00601">cwist_async_stream_start()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l03675">cwist_http2_serve_connection_ex()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l03684">cwist_http3_server_loop()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03479">cwist_http_async_finish_stream()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04052">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04332">cwist_http_coalesce_flush()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06744">cwist_http_server_loop()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02484">cwist_https_server_loop()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00776">cwist_https_yield()</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00063">cwist_shutdown_request()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00173">cwist_shutdown_reset()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00601">cwist_async_stream_start()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l03698">cwist_http2_serve_connection_ex()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l03682">cwist_http3_server_loop()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03479">cwist_http_async_finish_stream()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04052">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04332">cwist_http_coalesce_flush()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06744">cwist_http_server_loop()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02484">cwist_https_server_loop()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00776">cwist_https_yield()</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00064">cwist_shutdown_request()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00180">cwist_shutdown_reset()</a>.</p>
 
 </div>
 </div>
@@ -389,9 +392,9 @@ Variables</h2></td></tr>
 
 <p>Registered UDP socket for HTTP/3 (for signal-handler closure). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00019">19</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00020">20</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00063">cwist_shutdown_request()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00173">cwist_shutdown_reset()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00064">cwist_shutdown_request()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00180">cwist_shutdown_reset()</a>.</p>
 
 </div>
 </div>

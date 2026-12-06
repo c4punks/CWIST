@@ -228,7 +228,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:ad29177b199f44f65ef4752e5e46dfd3f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Insert a JSON object into a table.  <br /></td></tr>
 <tr class="separator:ad29177b199f44f65ef4752e5e46dfd3f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae60802ae3dc052ebe5e495bc56a81360" id="r_ae60802ae3dc052ebe5e495bc56a81360"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d8/d03/orm_8c.html#ae60802ae3dc052ebe5e495bc56a81360">cwist_orm_update</a> (<a class="el" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, const char *table, const cJSON *data, const char *where_clause)</td></tr>
-<tr class="memdesc:ae60802ae3dc052ebe5e495bc56a81360"><td class="mdescLeft">&#160;</td><td class="mdescRight">Update rows of a table with values from a JSON object.  <br /></td></tr>
+<tr class="memdesc:ae60802ae3dc052ebe5e495bc56a81360"><td class="mdescLeft">&#160;</td><td class="mdescRight">Update rows in a table.  <br /></td></tr>
 <tr class="separator:ae60802ae3dc052ebe5e495bc56a81360"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a44c4c64eae50d22d4a0da07bb17938a3" id="r_a44c4c64eae50d22d4a0da07bb17938a3"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d8/d03/orm_8c.html#a44c4c64eae50d22d4a0da07bb17938a3">cwist_orm_delete</a> (<a class="el" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, const char *table, const char *where_clause)</td></tr>
 <tr class="memdesc:a44c4c64eae50d22d4a0da07bb17938a3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Delete rows from a table.  <br /></td></tr>
@@ -423,13 +423,13 @@ Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments, CWIST_ERROR_NOMEM on allocation failure, otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#ab76f4beb5566412be5ade72890ae419e" title="Execute a single SQL statement, discarding any result rows.">cwist_orm_exec()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00802">802</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00927">927</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00264">cwist_orm_exec()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -477,7 +477,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00151">CWIST_ERROR_IO</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l00234">cwist_orm_commit()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00802">cwist_orm_delete()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00661">cwist_orm_insert()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00244">cwist_orm_rollback()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l00704">cwist_orm_update()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l00234">cwist_orm_commit()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00927">cwist_orm_delete()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00661">cwist_orm_insert()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00244">cwist_orm_rollback()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l00828">cwist_orm_update()</a>.</p>
 
 </div>
 </div>
@@ -609,7 +609,7 @@ Functions</h2></td></tr>
 <p>Same statement as <a class="el" href="../../d6/d9b/orm_8h.html#a6da79c3b09779f44b4c818a30a3d8720" title="Insert a row and return a column value as a long long.">cwist_orm_insert_returning_llong()</a>, with the returned value read as in <a class="el" href="../../d6/d9b/orm_8h.html#a9f9cc4e28af2616d893fefbb3dde261a" title="Select a single integer cell exactly as an int64_t.">cwist_orm_select_one_i64()</a>.</p>
 <dl class="section return"><dt>Returns</dt><dd>As <a class="el" href="../../d6/d9b/orm_8h.html#a9f9cc4e28af2616d893fefbb3dde261a" title="Select a single integer cell exactly as an int64_t.">cwist_orm_select_one_i64()</a>; CWIST_ERROR_NOMEM when the SQL cannot be built. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01521">1521</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01648">1648</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -672,9 +672,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a43aaa5a15c9ce87e5f62f566a1bcab4d" title="Insert a row and return a JSON value from the new row.">cwist_orm_insert_returning_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not an integer in range. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01035">1035</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01161">1161</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00949">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01075">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
 
 </div>
 </div>
@@ -736,11 +736,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments, CWIST_ERROR_NOMEM on allocation failure, CWIST_ERROR_PROTOCOL when the value is missing from the result. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00949">949</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01075">1075</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00329">cwist_orm_query()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01035">cwist_orm_insert_returning_int()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01080">cwist_orm_insert_returning_llong()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l01057">cwist_orm_insert_returning_long()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01161">cwist_orm_insert_returning_int()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01206">cwist_orm_insert_returning_llong()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l01183">cwist_orm_insert_returning_long()</a>.</p>
 
 </div>
 </div>
@@ -801,9 +801,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a43aaa5a15c9ce87e5f62f566a1bcab4d" title="Insert a row and return a JSON value from the new row.">cwist_orm_insert_returning_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not an integer in range. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01080">1080</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01206">1206</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00949">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01075">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
 
 </div>
 </div>
@@ -864,9 +864,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a43aaa5a15c9ce87e5f62f566a1bcab4d" title="Insert a row and return a JSON value from the new row.">cwist_orm_insert_returning_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not an integer in range. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01057">1057</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01183">1183</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00949">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01075">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
 
 </div>
 </div>
@@ -899,7 +899,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00164">164</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00040">CWIST_ORM_SQLITE</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00041">CWIST_ORM_SQLITE</a>.</p>
 
 </div>
 </div>
@@ -952,7 +952,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00151">CWIST_ERROR_IO</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l00949">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00848">cwist_orm_select()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l01144">cwist_orm_select_one_json()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01075">cwist_orm_insert_returning_json()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00973">cwist_orm_select()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l01270">cwist_orm_select_one_json()</a>.</p>
 
 </div>
 </div>
@@ -1000,9 +1000,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments, CWIST_ERROR_IO on transport failure, or CWIST_ERROR_PROTOCOL on a backend error or a malformed typed payload. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01690">1690</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01817">1817</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00320">cwist_orm_result::cells</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00317">cwist_orm_result::column_count</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00319">cwist_orm_result::columns</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00151">CWIST_ERROR_IO</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01789">cwist_orm_result_free()</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::row_count</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00321">cwist_orm_result::cells</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::column_count</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00320">cwist_orm_result::columns</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00151">CWIST_ERROR_IO</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01916">cwist_orm_result_free()</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00319">cwist_orm_result::row_count</a>.</p>
 
 </div>
 </div>
@@ -1049,9 +1049,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Pointer to the cell, or <code>NULL</code> when the coordinates are out of range or <code>result</code> is NULL. The pointer is owned by the result set and stays valid until <a class="el" href="../../d6/d9b/orm_8h.html#ad7d2e9d452adfafd39bff0b407604ae4" title="Release a result set from cwist_orm_query_typed().">cwist_orm_result_free()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01814">1814</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01941">1941</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00320">cwist_orm_result::cells</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00317">cwist_orm_result::column_count</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::row_count</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00321">cwist_orm_result::cells</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::column_count</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00319">cwist_orm_result::row_count</a>.</p>
 
 </div>
 </div>
@@ -1091,9 +1091,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The column index, or <code>result-&gt;column_count</code> when the name is not present (or either argument is NULL). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01806">1806</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01933">1933</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00317">cwist_orm_result::column_count</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00319">cwist_orm_result::columns</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::column_count</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00320">cwist_orm_result::columns</a>.</p>
 
 </div>
 </div>
@@ -1122,11 +1122,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01789">1789</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01916">1916</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00304">cwist_orm_value::blob</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00320">cwist_orm_result::cells</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00317">cwist_orm_result::column_count</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00319">cwist_orm_result::columns</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::row_count</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00303">cwist_orm_value::text</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d9b/orm_8h_source.html#l00305">cwist_orm_value::blob</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00321">cwist_orm_result::cells</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00318">cwist_orm_result::column_count</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00320">cwist_orm_result::columns</a>, <a class="el" href="../../d6/d9b/orm_8h_source.html#l00319">cwist_orm_result::row_count</a>, and <a class="el" href="../../d6/d9b/orm_8h_source.html#l00304">cwist_orm_value::text</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01690">cwist_orm_query_typed()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01817">cwist_orm_query_typed()</a>.</p>
 
 </div>
 </div>
@@ -1211,15 +1211,15 @@ Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
-    <tr><td class="paramname">columns</td><td>Raw comma-separated column list (not escaped). </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">columns</td><td>Comma-separated identifiers or "*"; SQL expressions are rejected. </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">result</td><td>[out] Receives a cJSON array of row objects; caller must release with cJSON_Delete(). </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments, CWIST_ERROR_NOMEM on allocation failure, otherwise the error from <a class="el" href="../../d6/d9b/orm_8h.html#a11e221d99d7e127b9402507b67965127" title="Execute a SELECT query and return the result set.">cwist_orm_query()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00848">848</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00973">973</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00329">cwist_orm_query()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -1275,16 +1275,16 @@ Functions</h2></td></tr>
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
     <tr><td class="paramname">column</td><td>Column name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">out</td><td>[out] Receives the value as a double. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a214ea2d56811b05e47ebc3db54a556a5" title="Select a single column value from the first matching row as JSON.">cwist_orm_select_one_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not a number. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01296">1296</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01423">1423</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01144">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01270">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -1346,7 +1346,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments; CWIST_ERROR_IO when the worker exchange fails; CWIST_ERROR_PROTOCOL when no row is returned, or the value is not an integer or does not fit in int64_t. <code>out</code> is unchanged on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01504">1504</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01631">1631</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -1402,16 +1402,16 @@ Functions</h2></td></tr>
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
     <tr><td class="paramname">column</td><td>Column name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">out</td><td>[out] Receives the value as an int. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a214ea2d56811b05e47ebc3db54a556a5" title="Select a single column value from the first matching row as JSON.">cwist_orm_select_one_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not a number. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01203">1203</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01330">1330</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01144">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01270">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, and <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>.</p>
 
 </div>
 </div>
@@ -1466,18 +1466,18 @@ Functions</h2></td></tr>
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
     <tr><td class="paramname">column</td><td>Column name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">out</td><td>[out] Receives a duplicated cJSON value; caller must release with cJSON_Delete(). </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments, CWIST_ERROR_NOMEM on allocation failure, CWIST_ERROR_PROTOCOL when no row or column value is returned. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01144">1144</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01270">1270</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00329">cwist_orm_query()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01296">cwist_orm_select_one_double()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01203">cwist_orm_select_one_int()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01256">cwist_orm_select_one_llong()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l01329">cwist_orm_select_one_string()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01423">cwist_orm_select_one_double()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01330">cwist_orm_select_one_int()</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01383">cwist_orm_select_one_llong()</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l01456">cwist_orm_select_one_string()</a>.</p>
 
 </div>
 </div>
@@ -1531,18 +1531,18 @@ Functions</h2></td></tr>
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
     <tr><td class="paramname">column</td><td>Column name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">out</td><td>[out] Receives the value as a long long. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a214ea2d56811b05e47ebc3db54a556a5" title="Select a single column value from the first matching row as JSON.">cwist_orm_select_one_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not a number or canonical integer string. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01256">1256</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01383">1383</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01144">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01270">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01225">cwist_orm_select_one_long()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d03/orm_8c_source.html#l01352">cwist_orm_select_one_long()</a>.</p>
 
 </div>
 </div>
@@ -1596,16 +1596,16 @@ Functions</h2></td></tr>
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
     <tr><td class="paramname">column</td><td>Column name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">out</td><td>[out] Receives the value as a long. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a214ea2d56811b05e47ebc3db54a556a5" title="Select a single column value from the first matching row as JSON.">cwist_orm_select_one_json()</a> or CWIST_ERROR_PROTOCOL when the returned value is not a number or canonical integer string. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01225">1225</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01352">1352</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01256">cwist_orm_select_one_llong()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01383">cwist_orm_select_one_llong()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -1659,16 +1659,16 @@ Functions</h2></td></tr>
     <tr><td class="paramname">orm</td><td>Active session. </td></tr>
     <tr><td class="paramname">table</td><td>Table name. </td></tr>
     <tr><td class="paramname">column</td><td>Column name. </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional comparison predicate joined by AND; unsafe SQL is rejected. </td></tr>
     <tr><td class="paramname">out</td><td>[out] Receives a heap-allocated copy of the string; caller must release with free(). </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; otherwise the error from <a class="el" href="../../d8/d03/orm_8c.html#a214ea2d56811b05e47ebc3db54a556a5" title="Select a single column value from the first matching row as JSON.">cwist_orm_select_one_json()</a>, CWIST_ERROR_PROTOCOL when the returned value is not a string, or CWIST_ERROR_NOMEM when the string copy cannot be allocated. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01329">1329</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l01456">1456</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01144">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00154">CWIST_ERROR_PROTOCOL</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l01270">cwist_orm_select_one_json()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -1710,21 +1710,20 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Update rows of a table with values from a JSON object. </p>
-<p>Update rows in a table.</p>
-<p>Builds UPDATE table SET key=value,... from the object's entries; an empty object is rejected. If <code>where_clause</code> is non-empty it is appended as a WHERE clause (a NULL or empty clause updates all rows).</p>
+<p>Update rows in a table. </p>
+<p>Builds an <code>UPDATE</code> statement from the key-value pairs in <code>data</code>. If <code>where_clause</code> is non-NULL it is appended as the <code>WHERE</code> clause.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">orm</td><td>Active session. </td></tr>
-    <tr><td class="paramname">table</td><td>Table name. </td></tr>
-    <tr><td class="paramname">data</td><td>JSON object with column names as keys (must be non-empty). </td></tr>
-    <tr><td class="paramname">where_clause</td><td>Optional raw SQL WHERE condition (not escaped). </td></tr>
+    <tr><td class="paramname">orm</td><td>ORM session. </td></tr>
+    <tr><td class="paramname">table</td><td>Target table name. </td></tr>
+    <tr><td class="paramname">data</td><td>cJSON object with columns to update. </td></tr>
+    <tr><td class="paramname">where_clause</td><td>Optional SQL predicate (without the leading <code>WHERE</code> keyword), or <code>NULL</code> to update all rows. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success; CWIST_ERROR_INVALID_PARAM for NULL arguments or an empty object, CWIST_ERROR_NOMEM on allocation failure, otherwise the error from <a class="el" href="../../d6/d9b/orm_8h.html#ab76f4beb5566412be5ade72890ae419e" title="Execute a non-query SQL statement.">cwist_orm_exec()</a>. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> with err_i16 == 0 on success. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00704">704</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d03/orm_8c_source.html#l00828">828</a> of file <a class="el" href="../../d8/d03/orm_8c_source.html">orm.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00264">cwist_orm_exec()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 

@@ -388,9 +388,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when <code>handle</code> is tracked (and now owned by the caller); false when it is not tracked or full GC is off. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01027">1027</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01019">1019</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00515">cwist_full_gc_enabled()</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00507">cwist_full_gc_enabled()</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00752">cwist_https_reactor_handoff()</a>.</p>
 
@@ -417,7 +417,7 @@ Functions</h2></td></tr>
 <p>Close every handle the calling thread owns right now, without waiting for thread exit. Analogous to <a class="el" href="../../d0/daa/gc_8h.html#a9722c1690dcf7f4e07c62bd0d1dd8047" title="Retire every block still on the current thread&#39;s pending-sweep list right now, instead of waiting for...">cwist_gc_scope_flush()</a> but for connections.</p>
 <p>The registry stays usable afterwards; later tracks work as before. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01055">1055</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01047">1047</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -442,7 +442,7 @@ Functions</h2></td></tr>
 <p>Number of tracked connections the calling thread owns. Introspection/testing helper.</p>
 <dl class="section return"><dt>Returns</dt><dd>Number of owned entries; 0 when nothing is tracked. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01074">1074</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01066">1066</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -466,7 +466,7 @@ Functions</h2></td></tr>
 <p>Sweep every thread's pending-sweep list right now. This is what the process-exit (atexit) hook calls; exposed directly for testing, or for callers that want a deterministic sweep point earlier than actual process exit (e.g. <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a8d6f015a001b2d189ebea808de9da254" title="Destroys the application and frees all resources.">cwist_app_destroy()</a>).</p>
 <p>Intended for process-exit paths. Each handle is removed before it is closed, so racing sweeps (atexit vs. a thread's own exit) close it once. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01066">1066</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01058">1058</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -515,9 +515,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00985">985</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00977">977</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00515">cwist_full_gc_enabled()</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00507">cwist_full_gc_enabled()</a>.</p>
 
 </div>
 </div>
@@ -549,7 +549,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when found and removed; false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01012">1012</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l01004">1004</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l02003">cwist_https_close_connection()</a>.</p>
 
@@ -589,7 +589,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated block, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00331">331</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00323">323</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
@@ -629,7 +629,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00350">350</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00342">342</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -666,7 +666,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00483">483</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00475">475</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00212">cwist_gc_auto_rotate()</a>.</p>
 
@@ -692,9 +692,9 @@ Functions</h2></td></tr>
 <p>Check whether full-GC mode is currently enabled.</p>
 <dl class="section return"><dt>Returns</dt><dd>Current enabled state; false when the guard page was never mapped. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00515">515</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00507">507</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00105">cwist_async_add_completion_hook()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00181">cwist_async_defer()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00477">cwist_bdr_create()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00035">cwist_config_create()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01027">cwist_conn_registry_adopt()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01038">cwist_conn_registry_disown()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00985">cwist_conn_registry_track()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00096">cwist_db_pool_create()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00379">cwist_h2_async_queue_enqueue()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00658">cwist_http_async_disown_session()</a>, <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00272">cwist_http_client_file_request()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02003">cwist_https_close_connection()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02015">cwist_https_receive_request()</a>, <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00228">cwist_io_queue_create()</a>, <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00293">cwist_io_queue_run()</a>, <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00080">cwist_io_queue_submit()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00115">cwist_mux_router_create()</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00341">cwist_mw_otel_trace()</a>, <a class="el" href="../../da/dec/rdbms__auto__mount_8c_source.html#l00286">cwist_rdbms_mount_runtime()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01191">cwist_redis_pool_create()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00303">cwist_scheduler_create()</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00239">cwist_seq_auth_context_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00105">cwist_async_add_completion_hook()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00181">cwist_async_defer()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00493">cwist_bdr_create()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00035">cwist_config_create()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01019">cwist_conn_registry_adopt()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01030">cwist_conn_registry_disown()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00977">cwist_conn_registry_track()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00096">cwist_db_pool_create()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00382">cwist_h2_async_queue_enqueue()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00658">cwist_http_async_disown_session()</a>, <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00272">cwist_http_client_file_request()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02003">cwist_https_close_connection()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02015">cwist_https_receive_request()</a>, <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00228">cwist_io_queue_create()</a>, <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00293">cwist_io_queue_run()</a>, <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00080">cwist_io_queue_submit()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00115">cwist_mux_router_create()</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00377">cwist_mw_otel_trace()</a>, <a class="el" href="../../da/dec/rdbms__auto__mount_8c_source.html#l00286">cwist_rdbms_mount_runtime()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01191">cwist_redis_pool_create()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00303">cwist_scheduler_create()</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00239">cwist_seq_auth_context_create()</a>.</p>
 
 </div>
 </div>
@@ -718,7 +718,7 @@ Functions</h2></td></tr>
 <p>Raw pointer to the full-GC toggle's guard page, or NULL if the mmap() backing it failed at process startup. Advanced/testing use only &ndash; e.g. to confirm the page is actually read-only after <a class="el" href="../../d0/daa/gc_8h.html#a0d7297e8d4a073c018f97fa6e7f0a372" title="Enable or disable full-GC mode process-wide.">cwist_full_gc()</a> has been called once.</p>
 <dl class="section return"><dt>Returns</dt><dd>Pointer to the guard page, or NULL if mmap() failed at startup. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">533</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00525">525</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -742,7 +742,7 @@ Functions</h2></td></tr>
 <p>Check whether the full-GC toggle has been latched (i.e. <a class="el" href="../../d0/daa/gc_8h.html#a0d7297e8d4a073c018f97fa6e7f0a372" title="Enable or disable full-GC mode process-wide.">cwist_full_gc()</a> has been called once already and every further call will be ignored). Diagnostic/testing use.</p>
 <dl class="section return"><dt>Returns</dt><dd>true once <a class="el" href="../../d0/daa/gc_8h.html#a0d7297e8d4a073c018f97fa6e7f0a372" title="Enable or disable full-GC mode process-wide.">cwist_full_gc()</a> has run its claiming path exactly once. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00524">524</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00516">516</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -841,7 +841,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d0/daa/gc_8h_source.html#l00025">cwist_gc::auto_rotated</a>, and <a class="el" href="../../d0/daa/gc_8h_source.html#l00023">cwist_gc::initialized</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d16/gc_8c_source.html#l00483">cwist_full_gc()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d16/gc_8c_source.html#l00475">cwist_full_gc()</a>.</p>
 
 </div>
 </div>
@@ -890,7 +890,7 @@ Functions</h2></td></tr>
 <p>Call this periodically (e.g. once per event-loop tick) from a single well-known place; nothing retired via <a class="el" href="../../d0/daa/gc_8h.html#a2406b97d2e5c876a65e828c15e656347" title="Defer release of a block shared across threads via epoch reclamation.">cwist_ebr_free()</a> is ever actually released unless this runs.</p>
 <p>Drive the EBR pipeline: attempt to advance the epoch and run any <a class="el" href="../../d0/daa/gc_8h.html#a2406b97d2e5c876a65e828c15e656347" title="Defer release of a block shared across threads via epoch reclamation.">cwist_ebr_free()</a> callbacks that are now safe to execute. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00358">358</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00350">350</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -922,7 +922,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Raw libttak GC handle, or NULL when the wrapper is unavailable. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00321">321</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00313">313</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/daa/gc_8h_source.html#l00021">cwist_gc::impl</a>, and <a class="el" href="../../d0/daa/gc_8h_source.html#l00023">cwist_gc::initialized</a>.</p>
 
@@ -988,11 +988,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when <code>ptr</code> was tracked and removed; false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00766">766</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00758">758</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00734">cwist_gc_scope_untrack()</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00726">cwist_gc_scope_untrack()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00105">cwist_async_add_completion_hook()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00181">cwist_async_defer()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00541">cwist_async_respond()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00477">cwist_bdr_create()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00035">cwist_config_create()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00096">cwist_db_pool_create()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00379">cwist_h2_async_queue_enqueue()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00658">cwist_http_async_disown_session()</a>, <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00272">cwist_http_client_file_request()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02015">cwist_https_receive_request()</a>, <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00228">cwist_io_queue_create()</a>, <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00080">cwist_io_queue_submit()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00115">cwist_mux_router_create()</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00341">cwist_mw_otel_trace()</a>, <a class="el" href="../../da/dec/rdbms__auto__mount_8c_source.html#l00286">cwist_rdbms_mount_runtime()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01191">cwist_redis_pool_create()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00303">cwist_scheduler_create()</a>, <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00239">cwist_seq_auth_context_create()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00665">cwist_session_commit()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00503">cwist_session_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00105">cwist_async_add_completion_hook()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00181">cwist_async_defer()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00541">cwist_async_respond()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00493">cwist_bdr_create()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00035">cwist_config_create()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00096">cwist_db_pool_create()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00382">cwist_h2_async_queue_enqueue()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00658">cwist_http_async_disown_session()</a>, <a class="el" href="../../d2/dcb/http__client__file_8c_source.html#l00272">cwist_http_client_file_request()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02015">cwist_https_receive_request()</a>, <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00228">cwist_io_queue_create()</a>, <a class="el" href="../../dd/d2e/kqueue_8c_source.html#l00080">cwist_io_queue_submit()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00115">cwist_mux_router_create()</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00377">cwist_mw_otel_trace()</a>, <a class="el" href="../../da/dec/rdbms__auto__mount_8c_source.html#l00286">cwist_rdbms_mount_runtime()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01191">cwist_redis_pool_create()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00303">cwist_scheduler_create()</a>, <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00239">cwist_seq_auth_context_create()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00665">cwist_session_commit()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00503">cwist_session_start()</a>.</p>
 
 </div>
 </div>
@@ -1024,7 +1024,7 @@ flushes and reclamation", and c4punks/CWIST#347.</p>
 <p>Retire every block still on the current thread's pending-sweep list right now, instead of waiting for the thread to exit.</p>
 <p>Each tracked block is handed to <a class="el" href="../../d0/daa/gc_8h.html#a2406b97d2e5c876a65e828c15e656347" title="Defer release of a block shared across threads via epoch reclamation.">cwist_ebr_free()</a>, so reclamation is deferred until no thread can still be reading inside an epoch. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00776">776</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00768">768</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d1/de4/io__queue_8c_source.html#l00293">cwist_io_queue_run()</a>.</p>
 
@@ -1050,7 +1050,7 @@ flushes and reclamation", and c4punks/CWIST#347.</p>
 <p>Number of blocks currently on the calling thread's pending-sweep list. Introspection/testing helper.</p>
 <dl class="section return"><dt>Returns</dt><dd>Number of pending entries; 0 when nothing is tracked. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">784</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00776">776</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -1081,7 +1081,7 @@ flushes and reclamation", and c4punks/CWIST#347.</p>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00707">707</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00699">699</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -1114,9 +1114,9 @@ flushes and reclamation", and c4punks/CWIST#347.</p>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when <code>ptr</code> was tracked and removed; false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00734">734</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00726">726</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d16/gc_8c_source.html#l00766">cwist_gc_scope_disown()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d16/gc_8c_source.html#l00758">cwist_gc_scope_disown()</a>.</p>
 
 </div>
 </div>
@@ -1279,7 +1279,7 @@ flushes and reclamation", and c4punks/CWIST#347.</p>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true for exactly one caller across all racers; false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00376">376</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00368">368</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>
@@ -1308,7 +1308,7 @@ flushes and reclamation", and c4punks/CWIST#347.</p>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00366">366</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d16/gc_8c_source.html#l00358">358</a> of file <a class="el" href="../../d8/d16/gc_8c_source.html">gc.c</a>.</p>
 
 </div>
 </div>

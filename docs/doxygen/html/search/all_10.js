@@ -87,7 +87,7 @@ var searchData=
   ['evp_5fmax_5fmd_5fsize_84',['EVP_MAX_MD_SIZE',['../d5/d67/evp_8h.html#a71bfc78a168f00f0c4ffd2535082b129',1,'evp.h']]],
   ['evp_5fmd_85',['EVP_MD',['../d5/d67/evp_8h.html#abc20bf03e24fda3bbe561e0274cab0bc',1,'evp.h']]],
   ['evp_5fsha256_86',['EVP_sha256',['../d5/d67/evp_8h.html#ac38c03bb894d575cfd09229af481c15d',1,'evp.h']]],
-  ['example_87',['example',['../d8/deb/md_docs_2api_2json.html#autotoc_md151',1,'Example'],['../d8/d83/md_docs_2api_2html.html#autotoc_md112',1,'Example'],['../d0/d89/md_docs_2api_2sse.html#autotoc_md204',1,'Example'],['../dc/d80/md_docs_2api_2cookie.html#autotoc_md90',1,'Example'],['../d8/d83/md_docs_2api_2html.html#autotoc_md106',1,'Handler example']]],
+  ['example_87',['example',['../dc/d80/md_docs_2api_2cookie.html#autotoc_md90',1,'Example'],['../d8/d83/md_docs_2api_2html.html#autotoc_md112',1,'Example'],['../d8/deb/md_docs_2api_2json.html#autotoc_md151',1,'Example'],['../d0/d89/md_docs_2api_2sse.html#autotoc_md204',1,'Example'],['../d8/d83/md_docs_2api_2html.html#autotoc_md106',1,'Handler example']]],
   ['example_20with_20wasmtime_88',['Deploy the WASI 0.2 example with Wasmtime',['../db/de3/md_docs_2deployment_2wasmtime-appliance.html',1,'']]],
   ['example_3a_20othello_20web_89',['Example: Othello Web',['../da/dca/md_docs_2REFERENCE.html#autotoc_md536',1,'']]],
   ['example_3a_20service_20worker_20app_90',['Runnable example: Service Worker app',['../d5/d0e/md_docs_2api_2wasm.html#autotoc_md240',1,'']]],
@@ -104,9 +104,10 @@ var searchData=
   ['exported_20inline_20helpers_101',['Other exported inline helpers',['../d1/d7e/md_docs_2api-quickref.html#autotoc_md33',1,'']]],
   ['exporter_102',['exporter',['../d3/db2/otel_8c.html#a9a7146ca893fef908251b9399e493fe8',1,'otel.c']]],
   ['exporter_5falive_103',['exporter_alive',['../d3/db2/otel_8c.html#a57616e7127d6af04775f3ea8ca88c5dd',1,'otel.c']]],
-  ['extension_104',['3. Three-letter extension',['../d0/db4/md_docs_2versioning.html#autotoc_md632',1,'']]],
-  ['external_20signaling_20and_20embedding_105',['External signaling and embedding',['../db/dbb/md_docs_2api_2livemsg.html#autotoc_md157',1,'']]],
-  ['external_20state_106',['Borrowed and external state',['../df/dc5/md_docs_2async-gc-ownership.html#autotoc_md260',1,'']]],
-  ['external_20the_20benchmarker_20zrk_20results_20for_20v4_203_2010_107',['External the-benchmarker / zrk results for v4.3.10',['../index.html#autotoc_md9',1,'']]],
-  ['extrapolation_108',['5. Single-Step Linear Extrapolation',['../d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md553',1,'']]]
+  ['exporter_5fstop_104',['exporter_stop',['../d3/db2/otel_8c.html#a5beeaa45e9bcf6c090279d76d529241d',1,'otel.c']]],
+  ['extension_105',['3. Three-letter extension',['../d0/db4/md_docs_2versioning.html#autotoc_md632',1,'']]],
+  ['external_20signaling_20and_20embedding_106',['External signaling and embedding',['../db/dbb/md_docs_2api_2livemsg.html#autotoc_md157',1,'']]],
+  ['external_20state_107',['Borrowed and external state',['../df/dc5/md_docs_2async-gc-ownership.html#autotoc_md260',1,'']]],
+  ['external_20the_20benchmarker_20zrk_20results_20for_20v4_203_2010_108',['External the-benchmarker / zrk results for v4.3.10',['../index.html#autotoc_md9',1,'']]],
+  ['extrapolation_109',['5. Single-Step Linear Extrapolation',['../d6/d9f/md_docs_2references_2mux__algorithm__references.html#autotoc_md553',1,'']]]
 ];

@@ -154,7 +154,7 @@ $(document).ready(function(){initNavTree('db/d6e/waf_8c_source.html','../../'); 
 <div class="line"><a id="l00042" name="l00042"></a><span class="lineno"><a class="line" href="../../db/d6e/waf_8c.html#a8bd6e03c93445c706149208856d62c9b">   42</a></span><span class="preprocessor">#define WAF_MAX_TEXT 4096</span></div>
 <div class="line"><a id="l00043" name="l00043"></a><span class="lineno"><a class="line" href="../../db/d6e/waf_8c.html#af9b2c24183516121184552fd8425b624">   43</a></span><span class="preprocessor">#define WAF_ALPHABET 128</span></div>
 <div class="line"><a id="l00044" name="l00044"></a><span class="lineno">   44</span> </div>
-<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span><span class="keyword">static</span> uint8_t waf_goto[<a class="code hl_define" href="../../db/d6e/waf_8c.html#a8bd6e03c93445c706149208856d62c9b">WAF_MAX_TEXT</a>][<a class="code hl_define" href="../../db/d6e/waf_8c.html#af9b2c24183516121184552fd8425b624">WAF_ALPHABET</a>];</div>
+<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span><span class="keyword">static</span> uint16_t waf_goto[<a class="code hl_define" href="../../db/d6e/waf_8c.html#a8bd6e03c93445c706149208856d62c9b">WAF_MAX_TEXT</a>][<a class="code hl_define" href="../../db/d6e/waf_8c.html#af9b2c24183516121184552fd8425b624">WAF_ALPHABET</a>];</div>
 <div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span><span class="keyword">static</span> uint16_t waf_fail[<a class="code hl_define" href="../../db/d6e/waf_8c.html#a8bd6e03c93445c706149208856d62c9b">WAF_MAX_TEXT</a>];</div>
 <div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span><span class="keyword">static</span> <span class="keywordtype">bool</span> waf_out[<a class="code hl_define" href="../../db/d6e/waf_8c.html#a8bd6e03c93445c706149208856d62c9b">WAF_MAX_TEXT</a>];</div>
 <div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span><span class="keyword">static</span> uint16_t waf_states;</div>
@@ -169,8 +169,8 @@ $(document).ready(function(){initNavTree('db/d6e/waf_8c_source.html','../../'); 
 <div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>        <span class="keywordflow">for</span> (<span class="keywordtype">size_t</span> i = 0; i &lt; waf_signatures[rule].length; ++i) {</div>
 <div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>            <span class="keywordtype">unsigned</span> <span class="keywordtype">char</span> c = (<span class="keywordtype">unsigned</span> char)waf_signatures[rule].text[i];</div>
 <div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>            <span class="keywordflow">if</span> (waf_goto[s][c] == 0) {</div>
-<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>                <span class="keywordflow">if</span> (waf_states &gt; 255) <span class="keywordflow">return</span>; <span class="comment">/* uint8_t state space exhausted: fail open */</span></div>
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>                waf_goto[s][c] = (uint8_t)waf_states++;</div>
+<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>                <span class="keywordflow">if</span> (waf_states &gt;= <a class="code hl_define" href="../../db/d6e/waf_8c.html#a8bd6e03c93445c706149208856d62c9b">WAF_MAX_TEXT</a>) <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>                waf_goto[s][c] = waf_states++;</div>
 <div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>            }</div>
 <div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>            s = waf_goto[s][c];</div>
 <div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>        }</div>
@@ -187,7 +187,7 @@ $(document).ready(function(){initNavTree('db/d6e/waf_8c_source.html','../../'); 
 <div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>        uint16_t r = queue[qh++];</div>
 <div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>        <span class="keywordflow">if</span> (waf_out[waf_fail[r]]) waf_out[r] = <span class="keyword">true</span>;</div>
 <div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>        <span class="keywordflow">for</span> (<span class="keywordtype">unsigned</span> c = 0; c &lt; <a class="code hl_define" href="../../db/d6e/waf_8c.html#af9b2c24183516121184552fd8425b624">WAF_ALPHABET</a>; ++c) {</div>
-<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>            uint8_t s = waf_goto[r][c];</div>
+<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>            uint16_t s = waf_goto[r][c];</div>
 <div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>            <span class="keywordflow">if</span> (s) {</div>
 <div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>                queue[qt++] = s;</div>
 <div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>                uint16_t f = waf_fail[r];</div>

@@ -342,8 +342,11 @@ Functions</h2></td></tr>
 <tr class="memdesc:a191277779bc3efb796dad9be0b0ab8b7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Prometheus metrics collection middleware.  <br /></td></tr>
 <tr class="separator:a191277779bc3efb796dad9be0b0ab8b7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a502f7df4b6e4faeb32a3dac05175359d" id="r_a502f7df4b6e4faeb32a3dac05175359d"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#a502f7df4b6e4faeb32a3dac05175359d">cwist_mw_cors</a> (void)</td></tr>
-<tr class="memdesc:a502f7df4b6e4faeb32a3dac05175359d"><td class="mdescLeft">&#160;</td><td class="mdescRight">CORS middleware. Adds CORS headers and handles OPTIONS requests (returns 204).  <br /></td></tr>
+<tr class="memdesc:a502f7df4b6e4faeb32a3dac05175359d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Same-origin-only middleware with no cross-origin access by default.  <br /></td></tr>
 <tr class="separator:a502f7df4b6e4faeb32a3dac05175359d"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa29700344d0115bb9b1f817bd41ec763" id="r_aa29700344d0115bb9b1f817bd41ec763"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aa29700344d0115bb9b1f817bd41ec763">cwist_mw_cors_allow_origin</a> (const char *allowed_origin)</td></tr>
+<tr class="memdesc:aa29700344d0115bb9b1f817bd41ec763"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allow one exact Origin, or every origin when <code>allowed_origin</code> is "*".  <br /></td></tr>
+<tr class="separator:aa29700344d0115bb9b1f817bd41ec763"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a49bd9e920c1ec6ff450b7225b544ff40" id="r_a49bd9e920c1ec6ff450b7225b544ff40"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#a49bd9e920c1ec6ff450b7225b544ff40">cwist_mw_jwt_auth</a> (const char *secret)</td></tr>
 <tr class="memdesc:a49bd9e920c1ec6ff450b7225b544ff40"><td class="mdescLeft">&#160;</td><td class="mdescRight">JWT authentication middleware factory.  <br /></td></tr>
 <tr class="separator:a49bd9e920c1ec6ff450b7225b544ff40"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -513,13 +516,37 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>CORS middleware. Adds CORS headers and handles OPTIONS requests (returns 204). </p>
-<p>CORS middleware. Adds CORS headers and handles OPTIONS requests (returns 204).</p>
-<dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for CORS handling. </dd></dl>
+<p>Same-origin-only middleware with no cross-origin access by default. </p>
+<p>This compatibility entry point emits no Access-Control-Allow-Origin header. Use <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aa29700344d0115bb9b1f817bd41ec763" title="Allow one exact Origin, or every origin when allowed_origin is &quot;*&quot;.">cwist_mw_cors_allow_origin()</a> to opt in to a specific origin or "*". </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00695">695</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00728">728</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00641">cwist_mw_cors_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00671">cwist_mw_cors_handler()</a>.</p>
+
+</div>
+</div>
+<a id="aa29700344d0115bb9b1f817bd41ec763" name="aa29700344d0115bb9b1f817bd41ec763"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa29700344d0115bb9b1f817bd41ec763">&#9670;&#160;</a></span>cwist_mw_cors_allow_origin()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a> cwist_mw_cors_allow_origin </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>allowed_origin</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Allow one exact Origin, or every origin when <code>allowed_origin</code> is "*". </p>
+<p>Matching requests receive CORS headers and valid preflights return 204. Disallowed origins receive no CORS headers and continue through the chain. The origin string is copied. Eight distinct configurations are supported. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00700">700</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00676">CWIST_CORS_MAX_CFGS</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -557,7 +584,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware wrapper bound to the supplied secret, or NULL on overflow or when the JWT module is compiled out (CWIST_JWT=0). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00825">825</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00858">858</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -595,7 +622,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Active decoded claims, or NULL when the request is not inside JWT auth on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00863">863</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00896">896</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -650,7 +677,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>32 lowercase hex characters (the caller's trace id when the request carried a valid <code>traceparent</code>, a fresh one otherwise), or NULL when <code>req</code> is not running behind the middleware on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00370">370</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00409">409</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -682,9 +709,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The middleware, or NULL when memory could not be had. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00341">341</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00377">377</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00057">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00126">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00059">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00515">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00766">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00122">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00055">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00032">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00125">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00124">cwist_otel_cfg_t::service_name</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00137">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00507">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00758">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00133">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00056">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00136">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00135">cwist_otel_cfg_t::service_name</a>.</p>
 
 </div>
 </div>
