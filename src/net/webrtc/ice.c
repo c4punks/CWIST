@@ -275,7 +275,7 @@ int cwist_ice_stun_build_response(uint8_t *out, size_t cap, const uint8_t *req, 
     blen += 4;
     body[blen++] = 0x00;
     body[blen++] = 0x01; /* family IPv4 */
-    wr16(body + blen, (uint16_t)(ntohs(mapped->sin_port) ^ 0xFFFF));
+    wr16(body + blen, (uint16_t)(ntohs(mapped->sin_port) ^ (STUN_MAGIC >> 16)));
     blen += 2;
     uint32_t addr = ntohl(mapped->sin_addr.s_addr) ^ STUN_MAGIC;
     wr32(body + blen, addr);
@@ -467,7 +467,7 @@ static bool parse_resp_cb(uint16_t type, const uint8_t *val, uint16_t val_len, v
     } else if (type == ATTR_XOR_MAPPED_ADDRESS) {
         if (a->has_mapped || val_len != 8 || val[1] != 0x01) return false;
         a->mapped.sin_family = AF_INET;
-        a->mapped.sin_port = htons((uint16_t)(rd16(val + 2) ^ 0xFFFF));
+        a->mapped.sin_port = htons((uint16_t)(rd16(val + 2) ^ (STUN_MAGIC >> 16)));
         a->mapped.sin_addr.s_addr = htonl(rd32(val + 4) ^ STUN_MAGIC);
         a->has_mapped = true;
     }
