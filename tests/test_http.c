@@ -20,6 +20,12 @@ void test_methods() {
     assert(cwist_http_string_to_method_len("GET /", 3) == CWIST_HTTP_GET);
     const char exact_get[3] = {'G', 'E', 'T'};
     assert(cwist_http_string_to_method_len(exact_get, sizeof(exact_get)) == CWIST_HTTP_GET);
+    /* A method matches only as a whole token (RFC 9110 section 9.1). */
+    assert(cwist_http_string_to_method_len("DELETE", 6) == CWIST_HTTP_DELETE);
+    assert(cwist_http_string_to_method_len("DELEXY", 6) == CWIST_HTTP_UNKNOWN);
+    assert(cwist_http_string_to_method_len("DELETX", 6) == CWIST_HTTP_UNKNOWN);
+    assert(cwist_http_string_to_method("GET junk") == CWIST_HTTP_UNKNOWN);
+    assert(cwist_http_string_to_method("PUT x") == CWIST_HTTP_UNKNOWN);
     assert(strcmp(cwist_http_status_reason(200), "OK") == 0);
     assert(strcmp(cwist_http_status_reason(404), "Not Found") == 0);
     assert(strcmp(cwist_http_status_reason(500), "Internal Server Error") == 0);
