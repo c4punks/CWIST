@@ -155,8 +155,10 @@ void test_accept_socket_dual_stack(void) {
         v4.sin_port = htons(port);
         v4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         assert(connect(fd, (struct sockaddr *)&v4, sizeof(v4)) == 0);
+        /* Returns once the child closed its end (or exited). */
         char byte;
-        (void)read(fd, &byte, 1); /* returns once the child closed its end */
+        ssize_t got = read(fd, &byte, 1);
+        (void)got;
         close(fd);
     }
     int status = 0;
