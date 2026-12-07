@@ -11,7 +11,9 @@
  *  - a handler faster than latency_threshold_ms is never learned, whatever
  *    connection it arrives on;
  *  - an ordinary slow GET is still learned (the cache stays useful, and the
- *    checks above are not vacuous).
+ *    checks above are not vacuous);
+ *  - a cached GET with a body produces one reply, and its body is never
+ *    interpreted as another request on the same connection.
  *
  * Each handler counts its invocations; GET /count?p=<path> (a query string,
  * so never cached) reports the count for a path.
@@ -184,6 +186,43 @@ static int hits(const char *path) {
     return b ? atoi(b) : -1;
 }
 
+static int cached_get_body_reply_count(const char *framing, const char *body) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct timeval timeout = {2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)g_port)};
+    inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return -1;
+    }
+
+    char request[2048];
+    int len = snprintf(request, sizeof(request),
+                       "GET /public HTTP/1.1\r\nHost: localhost\r\n%s\r\nConnection: close\r\n\r\n%s",
+                       framing, body);
+    if (len < 0 || (size_t)len >= sizeof(request) || send(fd, request, (size_t)len, 0) != len) {
+        close(fd);
+        return -1;
+    }
+    shutdown(fd, SHUT_WR);
+
+    char replies[16384];
+    size_t used = 0;
+    ssize_t n;
+    while (used + 1 < sizeof(replies) &&
+           (n = recv(fd, replies + used, sizeof(replies) - 1 - used, 0)) > 0) {
+        used += (size_t)n;
+    }
+    replies[used] = '\0';
+    close(fd);
+
+    int count = 0;
+    for (char *p = replies; (p = strstr(p, "HTTP/1.1 ")) != NULL; p += 9) count++;
+    return count;
+}
+
 static int failures;
 #define CHECK(cond, ...)                                                                           \
     do {                                                                                           \
@@ -335,6 +374,24 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
     if (expect_learning) {
         int n = hits("/public");
         CHECK(n >= 1 && n < 5, "/public reached the handler %d/5 times (expected cache hits)", n);
+
+        /* 5. The body is a complete second request. It must stay inside the
+         * outer request instead of being dispatched on the keep-alive link. */
+        static const char smuggled[] =
+            "GET /who HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        char framing[64];
+        snprintf(framing, sizeof(framing), "Content-Length: %zu", strlen(smuggled));
+        int who_before = hits("/who");
+        int replies = cached_get_body_reply_count(framing, smuggled);
+        CHECK(replies == 1, "GET with Content-Length produced %d replies", replies);
+        CHECK(hits("/who") == who_before, "Content-Length body reached the /who handler");
+
+        char chunked[1024];
+        snprintf(chunked, sizeof(chunked), "%zx\r\n%s\r\n0\r\n\r\n", strlen(smuggled), smuggled);
+        who_before = hits("/who");
+        replies = cached_get_body_reply_count("Transfer-Encoding: chunked", chunked);
+        CHECK(replies == 1, "chunked GET produced %d replies", replies);
+        CHECK(hits("/who") == who_before, "chunked body reached the /who handler");
     }
 
 out:
