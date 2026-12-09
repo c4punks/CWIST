@@ -1041,6 +1041,163 @@ static void test_http2_write_frame(SSL *client, uint8_t type, uint8_t flags, uin
     if (len) assert(ssl_write_all(client, payload, len) == 0);
 }
 
+typedef struct {
+    _Atomic bool done;
+} test_http2_frame_race_state;
+
+typedef struct {
+    cwist_h2_stream *stream;
+    cwist_http_request *req;
+    test_http2_frame_race_state *state;
+    pthread_t thread;
+    _Atomic bool stop;
+} test_http2_frame_writer;
+
+static void *test_http2_write_frames(void *arg) {
+    test_http2_frame_writer *writer = arg;
+    static const unsigned char payload[4096] = {0x5a};
+    for (int i = 0; i < 200 && !atomic_load(&writer->stop); i++)
+        (void)cwist_http2_stream_send_data(writer->stream, payload, sizeof(payload));
+    atomic_store(&writer->state->done, true);
+    return NULL;
+}
+
+static void *test_http2_start_frame_writer(void *conn_ctx, cwist_http_request *req,
+                                           cwist_h2_stream *stream) {
+    test_http2_frame_writer *writer = calloc(1, sizeof(*writer));
+    assert(writer != NULL);
+    writer->stream = stream;
+    writer->req = req;
+    writer->state = conn_ctx;
+    assert(pthread_create(&writer->thread, NULL, test_http2_write_frames, writer) == 0);
+    return writer;
+}
+
+static void test_http2_stop_frame_writer(void *conn_ctx, void *stream_ctx) {
+    (void)conn_ctx;
+    test_http2_frame_writer *writer = stream_ctx;
+    atomic_store(&writer->stop, true);
+    pthread_join(writer->thread, NULL);
+    cwist_http_request_destroy(writer->req);
+    free(writer);
+}
+
+static void test_http2_frame_write_atomicity(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    static const unsigned char ping[] = {'1', '2', '3', '4', '5', '6', '7', '8'};
+    test_http2_frame_race_state state = {0};
+    cwist_http2_stream_hooks hooks = {.on_headers = test_http2_start_frame_writer,
+                                      .on_close = test_http2_stop_frame_writer};
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {.fd = sv[0],
+                                    .handler = http2_test_handler,
+                                    .handler_ctx = &state,
+                                    .hooks = &hooks,
+                                    .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x5, 1, headers, sizeof(headers));
+    for (int i = 0; i < 3; i++) test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
+
+    int ping_acks = 0;
+    int bad_acks = 0;
+    bool invalid = false;
+    for (int i = 0; i < 512 && (!atomic_load(&state.done) || ping_acks < 3); i++) {
+        unsigned char hdr[9];
+        if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[16384];
+        if (len > sizeof(payload)) {
+            invalid = true;
+            break;
+        }
+        if (len && ssl_read_exact(client, payload, len) != 0) {
+            invalid = true;
+            break;
+        }
+        if (hdr[3] == 0x6 && (hdr[4] & 0x1)) {
+            ping_acks++;
+            if (len != sizeof(ping) || memcmp(payload, ping, sizeof(ping)) != 0) bad_acks++;
+        } else if (hdr[3] == 0x0 && stream_id == 1) {
+            unsigned char update[4] = {(unsigned char)(len >> 24), (unsigned char)(len >> 16),
+                                       (unsigned char)(len >> 8), (unsigned char)len};
+            test_http2_write_frame(client, 0x8, 0, 0, update, sizeof(update));
+            test_http2_write_frame(client, 0x8, 0, 1, update, sizeof(update));
+        }
+    }
+    test_http2_stop_client(client, sv[1], tid);
+    assert(!invalid);
+    assert(atomic_load(&state.done));
+    assert(ping_acks == 3);
+    assert(bad_acks == 0);
+}
+
+static void http2_grpc_long_message_handler(void *user_ctx, cwist_http_request *req,
+                                            cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_OK;
+    cwist_http_header_add(&res->headers, "content-type", "application/grpc");
+    cwist_http_header_add(&res->headers, "grpc-status", "13");
+    cwist_http_header_add(&res->headers, "grpc-message", user_ctx);
+}
+
+static void test_http2_grpc_long_trailers_only_message(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    enum { message_len = 2000 };
+    char *message = malloc(message_len + 1);
+    assert(message != NULL);
+    memset(message, 'x', message_len);
+    message[message_len] = '\0';
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {.fd = sv[0],
+                                    .handler = http2_grpc_long_message_handler,
+                                    .handler_ctx = message,
+                                    .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x5, 1, headers, sizeof(headers));
+
+    bool saw_message = false;
+    for (int i = 0; i < 20 && !saw_message; i++) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[16384];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] != 0x1 || stream_id != 1) continue;
+        assert((hdr[4] & 0x5) == 0x5);
+        for (size_t pos = 0; pos + sizeof("grpc-message") - 1 <= len; pos++) {
+            if (memcmp(payload + pos, "grpc-message", sizeof("grpc-message") - 1) != 0) continue;
+            size_t value_pos = pos + sizeof("grpc-message") - 1;
+            assert(value_pos < len && (payload[value_pos] & 0x80) == 0);
+            uint32_t decoded_len = 0;
+            assert(h2_decode_integer(payload, len, &value_pos, 7, &decoded_len) == 0);
+            assert(decoded_len == message_len);
+            assert(value_pos + decoded_len <= len);
+            assert(memcmp(payload + value_pos, message, message_len) == 0);
+            saw_message = true;
+            break;
+        }
+    }
+    assert(saw_message);
+    free(message);
+    test_http2_stop_client(client, sv[1], tid);
+}
+
 static void http2_cookie_handler(void *user_ctx, cwist_http_request *req,
                                  cwist_http_response *res) {
     (void)user_ctx;
@@ -3427,6 +3584,8 @@ int main(void) {
     test_http2_roundtrip();
     test_http2_large_body_interleave();
     test_http2_ping();
+    test_http2_frame_write_atomicity();
+    test_http2_grpc_long_trailers_only_message();
     test_http2_multi_stream_concurrent();
     test_http2_continuation();
 #if defined(CWIST_TEST_WRAP) && !defined(CWIST_TLS_MBEDTLS)
