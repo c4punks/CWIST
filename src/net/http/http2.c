@@ -1207,15 +1207,20 @@ static bool h2_headers_need_size_update(const h2_conn *hc, uint8_t type) {
            atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed);
 }
 
+static void h2_out_lock(h2_conn *hc);
+static void h2_out_unlock(h2_conn *hc);
+
 static int h2_write_frame(h2_conn *hc, uint8_t type, uint8_t flags, uint32_t stream_id,
                           const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
     bool prefix = h2_headers_need_size_update(hc, type);
     h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
-    if (h2_out_append(hc, frame, sizeof(frame)) != 0) return -1;
-    if (prefix && h2_out_append(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
-    if (len > 0 && payload) return h2_out_append(hc, payload, len);
-    return 0;
+    h2_out_lock(hc);
+    int rc = h2_out_append_raw(hc, frame, sizeof(frame));
+    if (rc == 0 && prefix) rc = h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1);
+    if (rc == 0 && len > 0 && payload) rc = h2_out_append_raw(hc, payload, len);
+    h2_out_unlock(hc);
+    return rc;
 }
 
 /* Immediate frame write for paths without a connection context (push). */
@@ -2875,20 +2880,37 @@ static int h2_send_grpc_trailers_only(h2_conn *hc, uint32_t stream_id, cwist_htt
         pairs[count].value = pushback;
         count++;
     }
-    unsigned char tail[1024];
-    size_t tail_len = h2_encode_header_pairs(tail, sizeof(tail), pairs, count);
-    if (tail_len == 0) {
+    size_t cap = 4096;
+    size_t tail_len = 0;
+    unsigned char *tail = NULL;
+    while (cap <= (1u << 20)) {
+        unsigned char *nb = (unsigned char *)cwist_realloc(tail, cap);
+        if (!nb) {
+            cwist_free(tail);
+            cwist_free(block);
+            return -1;
+        }
+        tail = nb;
+        tail_len = h2_encode_header_pairs(tail, cap, pairs, count);
+        if (tail_len > 0) break;
+        cap *= 2;
+    }
+    if (tail_len == 0 || tail_len > SIZE_MAX - base_len) {
+        cwist_free(tail);
         cwist_free(block);
         return -1;
     }
-    unsigned char *nb = (unsigned char *)cwist_realloc(block, base_len + tail_len);
+    size_t total_len = base_len + tail_len;
+    unsigned char *nb = (unsigned char *)cwist_realloc(block, total_len);
     if (!nb) {
+        cwist_free(tail);
         cwist_free(block);
         return -1;
     }
     block = nb;
     memcpy(block + base_len, tail, tail_len);
-    int rc = h2_send_header_block(hc, hc->conn, stream_id, block, base_len + tail_len, max_frame,
+    cwist_free(tail);
+    int rc = h2_send_header_block(hc, hc->conn, stream_id, block, total_len, max_frame,
                                   CWIST_HTTP2_FLAG_END_STREAM);
     cwist_free(block);
     return rc;
