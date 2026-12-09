@@ -2885,11 +2885,32 @@ static int h2_send_grpc_trailers(h2_conn *hc, uint32_t stream_id, cwist_http_res
         pairs[count].value = pushback;
         count++;
     }
-    unsigned char block[1024];
-    size_t block_len = h2_encode_header_pairs(block, sizeof(block), pairs, count);
-    if (block_len == 0) return -1;
-    return h2_send_header_block(hc, hc->conn, stream_id, block, block_len, max_frame,
-                                CWIST_HTTP2_FLAG_END_STREAM);
+    unsigned char stack_block[1024];
+    size_t block_len = h2_encode_header_pairs(stack_block, sizeof(stack_block), pairs, count);
+    unsigned char *block = stack_block;
+    if (block_len == 0) {
+        size_t cap = 4096;
+        block = NULL;
+        while (cap <= (1u << 20)) {
+            unsigned char *nb = (unsigned char *)cwist_realloc(block, cap);
+            if (!nb) {
+                cwist_free(block);
+                return -1;
+            }
+            block = nb;
+            block_len = h2_encode_header_pairs(block, cap, pairs, count);
+            if (block_len > 0) break;
+            cap *= 2;
+        }
+        if (block_len == 0) {
+            cwist_free(block);
+            return -1;
+        }
+    }
+    int rc = h2_send_header_block(hc, hc->conn, stream_id, block, block_len, max_frame,
+                                  CWIST_HTTP2_FLAG_END_STREAM);
+    if (block != stack_block) cwist_free(block);
+    return rc;
 }
 
 /* gRPC error responses go out Trailers-Only (PROTOCOL-HTTP2, gRFC A6): one
