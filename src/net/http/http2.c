@@ -488,7 +488,7 @@ typedef struct h2_conn {
     bool cont_end_stream;
     bool sequenced_data;   /* CWIST extension: DATA frames carry seq chunks */
     uint32_t last_processed_stream_id;
-    uint64_t last_activity; /* monotonic ms of the last complete frame read */
+    _Atomic uint64_t last_activity; /* monotonic ms of the last complete frame read */
     /* HPACK decoder dynamic table state (RFC 7541 section 4). */
     h2_hpack_entry *hpack_head;
     uint32_t hpack_size;
@@ -558,7 +558,7 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     cwist_http2_flow_control_init(&hc->fc, 0, CWIST_HTTP2_MAX_RECEIVE_WINDOW);
     hc->fc.send_window = 65535;
     hc->cont_end_stream = false;
-    hc->last_activity = h2_now_ms();
+    atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
     hc->rst_budget = h2_max_rst_burst();
     hc->rst_last_refill_ms = hc->last_activity;
     hc->ping_budget = CWIST_HTTP2_DEFAULT_PING_BURST;
@@ -1035,7 +1035,7 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
         int n = h2_read(hc->conn, p + got, (int)(len - got));
         if (n > 0) {
             got += (size_t)n;
-            hc->last_activity = h2_now_ms();
+            atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
             continue;
         }
         if (n < 0) {
@@ -1316,9 +1316,17 @@ static int h2_auto_window_update(h2_conn *hc, h2_stream *s) {
     return 0;
 }
 
+static void h2_fc_lock(h2_conn *hc) {
+    if (hc->fc_mu_init) pthread_mutex_lock(&hc->fc_mu);
+}
+
+static void h2_fc_unlock(h2_conn *hc) {
+    if (hc->fc_mu_init) pthread_mutex_unlock(&hc->fc_mu);
+}
+
 /* How many bytes may be sent right now: peer window credit, throttled by
  * RTT pacing once the first PING sample has calibrated it. */
-static uint32_t h2_send_allowance(h2_conn *hc, h2_stream *s, uint32_t requested) {
+static uint32_t h2_send_allowance_raw(h2_conn *hc, h2_stream *s, uint32_t requested) {
     if (s && s->fc.send_window <= 0) return 0;
     uint32_t allowed = requested;
     if (allowed > hc->fc.send_window) allowed = hc->fc.send_window;
@@ -1331,7 +1339,14 @@ static uint32_t h2_send_allowance(h2_conn *hc, h2_stream *s, uint32_t requested)
     return allowed;
 }
 
-static void h2_commit_send(h2_conn *hc, h2_stream *s, uint32_t bytes) {
+static uint32_t h2_send_allowance(h2_conn *hc, h2_stream *s, uint32_t requested) {
+    h2_fc_lock(hc);
+    uint32_t allowed = h2_send_allowance_raw(hc, s, requested);
+    h2_fc_unlock(hc);
+    return allowed;
+}
+
+static void h2_commit_send_raw(h2_conn *hc, h2_stream *s, uint32_t bytes) {
     if (s && hc->fc.rtt_initialized) {
         /* Allowance was already vetted by h2_send_allowance, so this always
          * succeeds and debits windows + pacing tokens together. */
@@ -1340,6 +1355,26 @@ static void h2_commit_send(h2_conn *hc, h2_stream *s, uint32_t bytes) {
     }
     hc->fc.send_window -= bytes;
     if (s) s->fc.send_window -= bytes;
+}
+
+static void h2_commit_send(h2_conn *hc, h2_stream *s, uint32_t bytes) {
+    h2_fc_lock(hc);
+    h2_commit_send_raw(hc, s, bytes);
+    h2_fc_unlock(hc);
+}
+
+static uint32_t h2_connection_send_window(h2_conn *hc) {
+    h2_fc_lock(hc);
+    uint32_t window = hc->fc.send_window;
+    h2_fc_unlock(hc);
+    return window;
+}
+
+static int64_t h2_stream_send_window(h2_conn *hc, h2_stream *s) {
+    h2_fc_lock(hc);
+    int64_t window = s->fc.send_window;
+    h2_fc_unlock(hc);
+    return window;
 }
 
 /* Park a hook-taken handler thread until send credit may be available again,
@@ -1356,7 +1391,7 @@ static int h2_fc_wait_credit(h2_conn *hc, h2_stream *s) {
     int rc = -1;
     for (;;) {
         if (s->send_aborted || s->fc_detached) break;
-        if (h2_send_allowance(hc, s, 1) > 0) {
+        if (h2_send_allowance_raw(hc, s, 1) > 0) {
             rc = 0;
             break;
         }
@@ -2449,8 +2484,8 @@ static int h2_send_seq_file_body(h2_conn *hc, h2_stream *s, uint32_t stream_id, 
     if (s->response_chunk_payload == 0) {
         uint16_t chunk_payload = h2_seq_chunk_payload(hc, s, max_frame_size);
         while (chunk_payload == 0) {
-            if (hc->fc.send_window <= CWIST_SEQ_HEADER_SIZE ||
-                (int64_t)s->fc.send_window <= CWIST_SEQ_HEADER_SIZE) {
+            if (h2_connection_send_window(hc) <= CWIST_SEQ_HEADER_SIZE ||
+                h2_stream_send_window(hc, s) <= CWIST_SEQ_HEADER_SIZE) {
                 if (h2_out_flush(hc) != 0) return -1;
                 return 1;
             }
@@ -2463,7 +2498,7 @@ static int h2_send_seq_file_body(h2_conn *hc, h2_stream *s, uint32_t stream_id, 
 
     uint16_t chunk_payload = s->response_chunk_payload;
     while (s->response_chunk_index < s->response_total_chunks && s->response_sent < body_len) {
-        if (hc->fc.send_window == 0 || s->fc.send_window <= 0) {
+        if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
             if (h2_out_flush(hc) != 0) return -1;
             return 1;
         }
@@ -2471,8 +2506,8 @@ static int h2_send_seq_file_body(h2_conn *hc, h2_stream *s, uint32_t stream_id, 
         size_t plen = remaining > chunk_payload ? chunk_payload : remaining;
         size_t chunk_len = CWIST_SEQ_HEADER_SIZE + plen;
         if (h2_send_allowance(hc, s, (uint32_t)chunk_len) < chunk_len) {
-            if (hc->fc.send_window < (uint32_t)chunk_len ||
-                (int64_t)s->fc.send_window < (int64_t)chunk_len) {
+            if (h2_connection_send_window(hc) < (uint32_t)chunk_len ||
+                h2_stream_send_window(hc, s) < (int64_t)chunk_len) {
                 if (h2_out_flush(hc) != 0) return -1;
                 return 1;
             }
@@ -2511,8 +2546,8 @@ static int h2_send_seq_memory_body(h2_conn *hc, h2_stream *s, uint32_t stream_id
     if (s->response_chunk_payload == 0) {
         uint16_t chunk_payload = h2_seq_chunk_payload(hc, s, max_frame_size);
         while (chunk_payload == 0) {
-            if (hc->fc.send_window <= CWIST_SEQ_HEADER_SIZE ||
-                (int64_t)s->fc.send_window <= CWIST_SEQ_HEADER_SIZE) {
+            if (h2_connection_send_window(hc) <= CWIST_SEQ_HEADER_SIZE ||
+                h2_stream_send_window(hc, s) <= CWIST_SEQ_HEADER_SIZE) {
                 if (h2_out_flush(hc) != 0) return -1;
                 return 1;
             }
@@ -2527,15 +2562,15 @@ static int h2_send_seq_memory_body(h2_conn *hc, h2_stream *s, uint32_t stream_id
     if (!cwist_seq_split(body_data, body_len, s->response_chunk_payload, &msg)) return -1;
 
     for (size_t i = s->response_chunk_index; i < msg.count; i = s->response_chunk_index) {
-        if (hc->fc.send_window == 0 || s->fc.send_window <= 0) {
+        if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
             if (h2_out_flush(hc) != 0) goto fail;
             cwist_seq_message_free(&msg);
             return 1;
         }
         size_t chunk_len = msg.chunk_lens[i];
         if (h2_send_allowance(hc, s, (uint32_t)chunk_len) < chunk_len) {
-            if (hc->fc.send_window < (uint32_t)chunk_len ||
-                (int64_t)s->fc.send_window < (int64_t)chunk_len) {
+            if (h2_connection_send_window(hc) < (uint32_t)chunk_len ||
+                h2_stream_send_window(hc, s) < (int64_t)chunk_len) {
                 if (h2_out_flush(hc) != 0) goto fail;
                 cwist_seq_message_free(&msg);
                 return 1;
@@ -2702,22 +2737,26 @@ int cwist_http2_stream_send_data(cwist_h2_stream *stream, const unsigned char *d
             }
         }
         h2_out_lock(hc);
+        h2_fc_lock(hc);
         /* Recheck under out_mu: another handler thread may have consumed the
          * credit between our wait and the lock. */
-        uint32_t allowed = h2_send_allowance(hc, stream, chunk);
+        uint32_t allowed = h2_send_allowance_raw(hc, stream, chunk);
         if (allowed == 0) {
+            h2_fc_unlock(hc);
             h2_out_unlock(hc);
             continue;
         }
         if (h2_stream_write_frame_locked(hc, CWIST_HTTP2_FRAME_DATA, 0, stream->stream_id,
                                          data + sent, allowed) != 0) {
+            h2_fc_unlock(hc);
             h2_out_unlock(hc);
             rc = -1;
             break;
         }
-        h2_commit_send(hc, stream, allowed);
+        h2_commit_send_raw(hc, stream, allowed);
         sent += allowed;
         if (sent >= len) rc = h2_out_flush_raw(hc);
+        h2_fc_unlock(hc);
         h2_out_unlock(hc);
         if (rc != 0) break;
     }
@@ -2960,7 +2999,7 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
     if (grpc_mode) {
         size_t sent = s->response_sent;
         while (sent < body_len) {
-            if (hc->fc.send_window == 0 || s->fc.send_window <= 0) {
+            if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
                 if (h2_out_flush(hc) != 0) return -1;
                 return 1;
             }
@@ -2979,7 +3018,8 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
             h2_commit_send(hc, s, allowed);
             sent += allowed;
             s->response_sent = sent;
-            if (allowed < chunk && hc->fc.send_window > 0 && s->fc.send_window > 0) {
+            if (allowed < chunk && h2_connection_send_window(hc) > 0 &&
+                h2_stream_send_window(hc, s) > 0) {
                 if (h2_out_flush(hc) != 0) return -1;
                 hc->pacing_waiting = true;
                 return 1;
@@ -2997,7 +3037,7 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
 
     size_t sent = s->response_sent;
     while (sent < body_len) {
-        if (hc->fc.send_window == 0 || s->fc.send_window <= 0) {
+        if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
             if (h2_out_flush(hc) != 0) return -1;
             return 1;
         }
@@ -3027,7 +3067,8 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
         h2_commit_send(hc, s, allowed);
         sent += allowed;
         s->response_sent = sent;
-        if (allowed < chunk && hc->fc.send_window > 0 && s->fc.send_window > 0) {
+        if (allowed < chunk && h2_connection_send_window(hc) > 0 &&
+            h2_stream_send_window(hc, s) > 0) {
             if (h2_out_flush(hc) != 0) return -1;
             hc->pacing_waiting = true;
             return 1;
@@ -3414,6 +3455,7 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
             case 0x4: /* SETTINGS_INITIAL_WINDOW_SIZE */
                 if (value > 2147483647U) return H2_ERR_FLOW_CONTROL_ERROR;
                 {
+                    h2_fc_lock(hc);
                     int32_t delta = (int32_t)value - (int32_t)hc->peer_initial_window_size;
                     /* RFC 9113 section 6.9.2: when SETTINGS_INITIAL_WINDOW_SIZE
                      * causes a stream flow-control window to exceed 2^31 - 1,
@@ -3422,6 +3464,7 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                     while (s) {
                         int64_t next = (int64_t)s->fc.send_window + delta;
                         if (next > (int64_t)CWIST_HTTP2_MAX_WINDOW) {
+                            h2_fc_unlock(hc);
                             return H2_ERR_FLOW_CONTROL_ERROR;
                         }
                         s = s->next;
@@ -3432,6 +3475,7 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                         cwist_http2_stream_flow_control_adjust_send_window(&s->fc, delta);
                         s = s->next;
                     }
+                    h2_fc_unlock(hc);
                     h2_fc_credit_signal(hc);
                 }
                 break;
@@ -3475,26 +3519,39 @@ static int h2_handle_window_update(h2_conn *hc, uint32_t stream_id, const unsign
     if (len != 4) return -1;
 
     int32_t increment = (int32_t)h2_get_u31(payload);
-
+    int rc = 0;
+    bool credit_changed = false;
+    h2_fc_lock(hc);
     if (stream_id == 0) {
-        if (increment <= 0) return -1;
-        if ((uint64_t)hc->fc.send_window + (uint32_t)increment > CWIST_HTTP2_MAX_WINDOW) return -2;
-        hc->fc.send_window += (uint32_t)increment;
+        if (increment <= 0) {
+            rc = -1;
+        } else if ((uint64_t)hc->fc.send_window + (uint32_t)increment > CWIST_HTTP2_MAX_WINDOW) {
+            rc = -2;
+        } else {
+            hc->fc.send_window += (uint32_t)increment;
+            credit_changed = true;
+        }
     } else {
         h2_stream *s = h2_stream_find(hc, stream_id);
         if (!s) {
             /* Idle client stream: connection error (section 5.1). A closed
              * stream may still see WINDOW_UPDATE in flight; ignore it. */
-            if (h2_stream_is_idle(hc, stream_id)) return -1;
-            return 0;
+            rc = h2_stream_is_idle(hc, stream_id) ? -1 : 0;
+        } else if (increment <= 0) {
+            rc = H2_ERR_PROTOCOL_ERROR;
+        } else {
+            int64_t next = (int64_t)s->fc.send_window + (uint32_t)increment;
+            if (next > CWIST_HTTP2_MAX_WINDOW) {
+                rc = H2_ERR_FLOW_CONTROL_ERROR;
+            } else {
+                s->fc.send_window = (int32_t)next;
+                credit_changed = true;
+            }
         }
-        if (increment <= 0) return H2_ERR_PROTOCOL_ERROR;
-        int64_t next = (int64_t)s->fc.send_window + (uint32_t)increment;
-        if (next > CWIST_HTTP2_MAX_WINDOW) return H2_ERR_FLOW_CONTROL_ERROR;
-        s->fc.send_window = (int32_t)next;
     }
-    h2_fc_credit_signal(hc);
-    return 0;
+    h2_fc_unlock(hc);
+    if (credit_changed) h2_fc_credit_signal(hc);
+    return rc;
 }
 
 /* --- Preface Verification --- */
@@ -3966,7 +4023,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             if (!connected) break;
         }
 
-        hc->last_activity = h2_now_ms();
+        atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
 
         switch (type) {
             case CWIST_HTTP2_FRAME_SETTINGS: {
@@ -4421,7 +4478,11 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                      * estimate tracks changing network conditions. */
                     uint64_t sample = h2_now_us() - hc->ping_sent_us;
                     hc->ping_outstanding = false;
-                    if (sample > 0) cwist_http2_flow_control_update_rtt(&hc->fc, sample);
+                    if (sample > 0) {
+                        h2_fc_lock(hc);
+                        cwist_http2_flow_control_update_rtt(&hc->fc, sample);
+                        h2_fc_unlock(hc);
+                    }
                     if (hc->streams) h2_send_ping(hc);
                 }
                 break;
