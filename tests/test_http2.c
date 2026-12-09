@@ -1107,6 +1107,18 @@ static void test_http2_frame_write_atomicity(void) {
     int bad_acks = 0;
     bool invalid = false;
     for (int i = 0; i < 512 && (!atomic_load(&state.done) || ping_acks < 3); i++) {
+        if (SSL_pending(client) == 0) {
+            struct pollfd input = {.fd = sv[1], .events = POLLIN};
+            int ready;
+            do {
+                ready = poll(&input, 1, 100);
+            } while (ready < 0 && errno == EINTR);
+            assert(ready >= 0);
+            if (ready == 0) {
+                if (atomic_load(&state.done) && ping_acks == 3) break;
+                continue;
+            }
+        }
         unsigned char hdr[9];
         if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
         uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
