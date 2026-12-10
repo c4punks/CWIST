@@ -736,6 +736,17 @@ static void test_repeated_connection_and_unmasked_close(void) {
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
     cwist_websocket *ws = cwist_websocket_upgrade(req, sv[0]);
     assert(ws != NULL);
+    /* Drain the 101 Switching Protocols handshake response written by upgrade(). */
+    char hs_buf[1024] = {0};
+    size_t hs_len = 0;
+    while (hs_len < sizeof(hs_buf) - 1) {
+        ssize_t n = read(sv[1], hs_buf + hs_len, sizeof(hs_buf) - 1 - hs_len);
+        assert(n > 0);
+        hs_len += (size_t)n;
+        hs_buf[hs_len] = '\0';
+        if (strstr(hs_buf, "\r\n\r\n")) break;
+    }
+
     uint8_t unmasked_text[2] = {0x81, 0x00}; /* FIN=1, TEXT, MASK=0, len=0 */
     assert(write(sv[1], unmasked_text, sizeof(unmasked_text)) == sizeof(unmasked_text));
     cwist_ws_frame *frame = cwist_websocket_receive(ws);
