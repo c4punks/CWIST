@@ -343,5 +343,20 @@
     "http_big_gbps": 11.29,
     "https_churn_ratio": 0.054,
     "https_big_ratio": 0.42
+  },
+  {
+    "timestamp": "2026-12-10T06:22:50+0000",
+    "runner_hw": "4 vCPU | AMD EPYC 9V74 80-Core Processor",
+    "tls_rtt_p50_ms": 0.098,
+    "tls_rtt_p90_ms": 0.168,
+    "https_churn_rps": 1499.34,
+    "http_churn_rps": 14412.3,
+    "https_keepalive_rps": 126062.78,
+    "http_keepalive_rps": 169276.31,
+    "https_keepalive_ratio": 0.745,
+    "https_big_gbps": 2.92,
+    "http_big_gbps": 6.63,
+    "https_churn_ratio": 0.104,
+    "https_big_ratio": 0.44
   }
 ]
