@@ -43,4 +43,21 @@ cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, 
  */
 cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value);
 
+/**
+ * @brief Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo).
+ */
+bool cwist_http_host_is_valid(const char *host, size_t len);
+
+/**
+ * @brief Blocking read callback for cwist_http_read_chunked_body_with().
+ * @return > 0 bytes read, 0 on EOF/timeout, < 0 on fatal error.
+ */
+typedef ssize_t (*cwist_http_chunk_read_fn)(void *ctx, char *dst, size_t cap, int timeout_ms);
+
+/**
+ * @brief Read and decode a Transfer-Encoding: chunked body using @p read_fn.
+ */
+int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ctx, char *buf,
+                                      size_t *avail, size_t buf_cap, cwist_sstring *out);
+
 #endif
