@@ -552,6 +552,10 @@ typedef struct cwist_http_async_conn {
     bool reap_dead;    /* Initial arm failed; the owner sweep releases the shell. */
     void *https_conn; /* Established TLS transport; NULL for cleartext. */
     uint8_t tls_wait; /* 0 = read readiness, 1 = write readiness. */
+    /* Incremental chunked body decode state for cwist_http_receive_request_nb(). */
+    cwist_sstring *chunk_assembled;
+    size_t chunk_rem;
+    bool chunk_need_crlf;
 } cwist_http_async_conn_t;
 
 /* Re-arm a connection after a deferred response completed on the reactor

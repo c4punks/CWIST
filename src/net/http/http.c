@@ -1213,6 +1213,10 @@ static void http_async_conn_release(cwist_http_async_conn_t *conn) {
     }
     cwist_free(conn->rbuf);
     cwist_free(conn->obuf);
+    if (conn->chunk_assembled) {
+        cwist_sstring_destroy(conn->chunk_assembled);
+        conn->chunk_assembled = NULL;
+    }
     cwist_free(conn);
     atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
 }
@@ -4891,6 +4895,10 @@ static bool http_host_is_valid(const char *host, size_t len) {
     return port <= 65535;
 }
 
+bool cwist_http_host_is_valid(const char *host, size_t len) {
+    return http_host_is_valid(host, len);
+}
+
 static bool http_header_token_present(const char *value, size_t len, const char *wanted) {
     size_t wanted_len = strlen(wanted);
     size_t pos = 0;
@@ -5628,28 +5636,65 @@ static bool http_chunk_append(cwist_sstring *out, const char *data, size_t len) 
  * leftover bytes to the buffer head, and appends decoded chunks to @p out.
  * @return 0 on success, -1 on malformed framing, overflow, or I/O error.
  */
-static int http_read_chunked_body(int client_fd, char *buf, size_t *avail, size_t buf_cap,
-                                  cwist_sstring *out) {
+static long http_monotonic_elapsed_ms(const struct timespec *since) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - since->tv_sec) * 1000L + (now.tv_nsec - since->tv_nsec) / 1000000L;
+}
+
+static ssize_t http_chunked_fd_read(void *ctx, char *dst, size_t cap, int timeout_ms) {
+    int client_fd = *(const int *)ctx;
+    for (;;) {
+        ssize_t bytes = recv(client_fd, dst, cap, 0);
+        if (bytes < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
+                int ret = poll(&pfd, 1, timeout_ms);
+                if (ret <= 0) return -1;
+                continue;
+            }
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        return bytes;
+    }
+}
+
+static int http_chunked_fill_buf(cwist_http_chunk_read_fn read_fn, void *ctx, char *buf,
+                                 size_t *avail, size_t buf_cap, size_t *offset,
+                                 struct timespec *idle_start) {
+    if (*offset > 0) {
+        size_t left = *avail - *offset;
+        if (left > 0) memmove(buf, buf + *offset, left);
+        *avail = left;
+        *offset = 0;
+        buf[*avail] = '\0';
+    }
+    if (*avail >= buf_cap - 1) return -1;
+    long elapsed_ms = http_monotonic_elapsed_ms(idle_start);
+    long idle_left = (long)CWIST_HTTP_BODY_IDLE_TIMEOUT_MS - elapsed_ms;
+    if (idle_left <= 0) return -1;
+    int wait_ms = idle_left < (long)CWIST_HTTP_TIMEOUT_MS ? (int)idle_left : CWIST_HTTP_TIMEOUT_MS;
+    ssize_t bytes = read_fn(ctx, buf + *avail, buf_cap - 1 - *avail, wait_ms);
+    if (bytes <= 0) return -1;
+    *avail += (size_t)bytes;
+    buf[*avail] = '\0';
+    clock_gettime(CLOCK_MONOTONIC, idle_start);
+    return 0;
+}
+
+int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ctx, char *buf,
+                                      size_t *avail, size_t buf_cap, cwist_sstring *out) {
+    if (!read_fn || !buf || !avail || buf_cap < 4 || !out) return -1;
     size_t offset = 0;
+    struct timespec idle_start;
+    clock_gettime(CLOCK_MONOTONIC, &idle_start);
 
     while (1) {
         char *crlf = memmem(buf + offset, *avail - offset, "\r\n", 2);
         while (!crlf) {
-            if (*avail >= buf_cap - 1) return -1;
-            ssize_t bytes = recv(client_fd, buf + *avail, buf_cap - 1 - *avail, 0);
-            if (bytes < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
-                    int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
-                    if (ret <= 0) return -1;
-                    continue;
-                }
-                if (errno == EINTR) continue;
+            if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &idle_start) != 0)
                 return -1;
-            }
-            if (bytes == 0) return -1;
-            *avail += (size_t)bytes;
-            buf[*avail] = '\0';
             crlf = memmem(buf + offset, *avail - offset, "\r\n", 2);
         }
 
@@ -5671,21 +5716,9 @@ static int http_read_chunked_body(int client_fd, char *buf, size_t *avail, size_
                     trailer_crlf = memmem(buf + offset, *avail - offset, "\r\n", 2);
                 }
                 if (!trailer_crlf) {
-                    if (*avail >= buf_cap - 1) return -1;
-                    ssize_t bytes = recv(client_fd, buf + *avail, buf_cap - 1 - *avail, 0);
-                    if (bytes < 0) {
-                        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                            struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
-                            int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
-                            if (ret <= 0) return -1;
-                            continue;
-                        }
-                        if (errno == EINTR) continue;
+                    if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset,
+                                              &idle_start) != 0)
                         return -1;
-                    }
-                    if (bytes == 0) return -1;
-                    *avail += (size_t)bytes;
-                    buf[*avail] = '\0';
                     continue;
                 }
                 size_t trailer_len = (size_t)(trailer_crlf - (buf + offset));
@@ -5699,27 +5732,28 @@ static int http_read_chunked_body(int client_fd, char *buf, size_t *avail, size_
             out->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE)
             return -1;
 
-        while (*avail - offset < chunk_size + 2) {
-            if (*avail >= buf_cap - 1) return -1;
-            ssize_t bytes = recv(client_fd, buf + *avail, buf_cap - 1 - *avail, 0);
-            if (bytes < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
-                    int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
-                    if (ret <= 0) return -1;
-                    continue;
-                }
-                if (errno == EINTR) continue;
-                return -1;
+        /* Stream chunk payload directly into `out` so chunks >= buf_cap - 1 succeed. */
+        size_t rem = chunk_size;
+        while (rem > 0) {
+            size_t have = *avail - offset;
+            if (have == 0) {
+                if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &idle_start) !=
+                    0)
+                    return -1;
+                have = *avail - offset;
             }
-            if (bytes == 0) return -1;
-            *avail += (size_t)bytes;
-            buf[*avail] = '\0';
+            size_t take = have < rem ? have : rem;
+            if (!http_chunk_append(out, buf + offset, take)) return -1;
+            offset += take;
+            rem -= take;
         }
 
-        if (buf[offset + chunk_size] != '\r' || buf[offset + chunk_size + 1] != '\n') return -1;
-        if (!http_chunk_append(out, buf + offset, chunk_size)) return -1;
-        offset += chunk_size + 2;
+        while (*avail - offset < 2) {
+            if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &idle_start) != 0)
+                return -1;
+        }
+        if (buf[offset] != '\r' || buf[offset + 1] != '\n') return -1;
+        offset += 2;
     }
 
     size_t leftover = *avail - offset;
@@ -5728,6 +5762,12 @@ static int http_read_chunked_body(int client_fd, char *buf, size_t *avail, size_
     }
     *avail = leftover;
     return 0;
+}
+
+static int http_read_chunked_body(int client_fd, char *buf, size_t *avail, size_t buf_cap,
+                                  cwist_sstring *out) {
+    return cwist_http_read_chunked_body_with(http_chunked_fd_read, &client_fd, buf, avail, buf_cap,
+                                             out);
 }
 
 /**
@@ -5844,13 +5884,25 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
         memcpy(body, header_end + 4, to_copy);
         size_t current_body_len = to_copy;
 
+        struct timespec body_idle_start;
+        clock_gettime(CLOCK_MONOTONIC, &body_idle_start);
+
         while (current_body_len < (size_t)req->content_length) {
             ssize_t bytes = recv(client_fd, body + current_body_len,
                                  (size_t)req->content_length - current_body_len, 0);
             if (bytes < 0) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    long idle_left = (long)CWIST_HTTP_BODY_IDLE_TIMEOUT_MS -
+                                     http_monotonic_elapsed_ms(&body_idle_start);
+                    if (idle_left <= 0) {
+                        cwist_free(body);
+                        cwist_http_request_destroy(req);
+                        return NULL;
+                    }
+                    int wait_ms = idle_left < (long)CWIST_HTTP_TIMEOUT_MS ? (int)idle_left
+                                                                          : CWIST_HTTP_TIMEOUT_MS;
                     struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
-                    int ret = poll(&pfd, 1, CWIST_HTTP_TIMEOUT_MS);
+                    int ret = poll(&pfd, 1, wait_ms);
                     if (ret <= 0) {
                         cwist_free(body);
                         cwist_http_request_destroy(req);
@@ -5869,6 +5921,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
                 return NULL;
             }
             current_body_len += (size_t)bytes;
+            clock_gettime(CLOCK_MONOTONIC, &body_idle_start);
         }
         body[req->content_length] = '\0';
         /* Adopt the filled buffer: one allocation, zero copies. The partial
@@ -6048,44 +6101,6 @@ int cwist_http_async_conn_fill(cwist_http_async_conn_t *conn) {
  * in the stash.  Strict size-line parsing is shared with the blocking path.
  * @return 1 complete, 0 need more bytes, -1 malformed.
  */
-static int http_chunked_scan(const char *buf, size_t avail, size_t *consumed,
-                             cwist_sstring *assemble) {
-    size_t pos = 0;
-    for (;;) {
-        char *crlf = memmem(buf + pos, avail - pos, "\r\n", 2);
-        if (!crlf) return avail > CWIST_ASYNC_STASH_MAX ? -1 : 0;
-        size_t line_len = (size_t)(crlf - (buf + pos));
-        size_t chunk_size = 0;
-        if (http_parse_chunk_size(buf + pos, line_len, &chunk_size) != 0) return -1;
-        pos += line_len + 2;
-
-        if (chunk_size == 0) {
-            /* Trailers until an empty line. */
-            for (;;) {
-                if (avail - pos < 2) return 0;
-                if (buf[pos] == '\r' && buf[pos + 1] == '\n') {
-                    *consumed = pos + 2;
-                    return 1;
-                }
-                char *tcrlf = memmem(buf + pos, avail - pos, "\r\n", 2);
-                if (!tcrlf) return 0;
-                size_t trailer_len = (size_t)(tcrlf - (buf + pos));
-                if (!http_trailer_line_is_valid(buf + pos, trailer_len)) return -1;
-                pos = (size_t)(tcrlf - buf) + 2;
-            }
-        }
-
-        if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE) return -1;
-        if (avail - pos < chunk_size + 2) return 0;
-        if (buf[pos + chunk_size] != '\r' || buf[pos + chunk_size + 1] != '\n') return -1;
-        if (assemble) {
-            if (assemble->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) return -1;
-            if (!http_chunk_append(assemble, (const char *)buf + pos, chunk_size)) return -1;
-        }
-        pos += chunk_size + 2;
-    }
-}
-
 /**
  * @brief Try to assemble one complete request from the stash without any
  * blocking IO.  On CWIST_RECV_OK the consumed bytes are removed from the
@@ -6193,37 +6208,141 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             consumed += (size_t)req->content_length;
         }
     } else {
-        /* Presence of TE implies parser-validated chunked framing. */
+        /* Presence of TE implies parser-validated chunked framing.
+         * Consume incrementally into conn->chunk_assembled and compact
+         * consumed chunk bytes out of conn->rbuf so NEED_MORE turns are O(1). */
         if (te) {
-            cwist_sstring *assembled = cwist_sstring_create();
-            if (!assembled) {
-                cwist_http_request_destroy(req);
-                if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
-                return CWIST_RECV_FATAL;
+            if (!conn->chunk_assembled) {
+                conn->chunk_assembled = cwist_sstring_create();
+                if (!conn->chunk_assembled) {
+                    cwist_http_request_destroy(req);
+                    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                    return CWIST_RECV_FATAL;
+                }
+                conn->chunk_rem = 0;
+                conn->chunk_need_crlf = false;
             }
-            size_t chunk_bytes = 0;
-            int scan =
-                http_chunked_scan(conn->rbuf + header_len, body_received, &chunk_bytes, assembled);
+            size_t pos = header_len;
+            int scan = 0; /* 0 = need more, 1 = done, -1 = malformed/oom */
+            for (;;) {
+                if (conn->chunk_rem > 0) {
+                    size_t have = conn->len - pos;
+                    if (have == 0) {
+                        scan = 0;
+                        break;
+                    }
+                    size_t take = have < conn->chunk_rem ? have : conn->chunk_rem;
+                    if (conn->chunk_assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE ||
+                        !http_chunk_append(conn->chunk_assembled, conn->rbuf + pos, take)) {
+                        scan = -1;
+                        break;
+                    }
+                    pos += take;
+                    conn->chunk_rem -= take;
+                    if (conn->chunk_rem == 0) conn->chunk_need_crlf = true;
+                    continue;
+                }
+                if (conn->chunk_need_crlf) {
+                    if (conn->len - pos < 2) {
+                        scan = 0;
+                        break;
+                    }
+                    if (conn->rbuf[pos] != '\r' || conn->rbuf[pos + 1] != '\n') {
+                        scan = -1;
+                        break;
+                    }
+                    pos += 2;
+                    conn->chunk_need_crlf = false;
+                    continue;
+                }
+                char *crlf = memmem(conn->rbuf + pos, conn->len - pos, "\r\n", 2);
+                if (!crlf) {
+                    scan = (conn->len - pos > CWIST_ASYNC_STASH_MAX) ? -1 : 0;
+                    break;
+                }
+                size_t line_len = (size_t)(crlf - (conn->rbuf + pos));
+                size_t chunk_size = 0;
+                if (http_parse_chunk_size(conn->rbuf + pos, line_len, &chunk_size) != 0) {
+                    scan = -1;
+                    break;
+                }
+                pos += line_len + 2;
+                if (chunk_size == 0) {
+                    /* Trailers until an empty line. */
+                    size_t tpos = pos;
+                    bool done_trailers = false;
+                    for (;;) {
+                        if (conn->len - tpos < 2) {
+                            scan = 0;
+                            break;
+                        }
+                        if (conn->rbuf[tpos] == '\r' && conn->rbuf[tpos + 1] == '\n') {
+                            pos = tpos + 2;
+                            done_trailers = true;
+                            scan = 1;
+                            break;
+                        }
+                        char *tcrlf = memmem(conn->rbuf + tpos, conn->len - tpos, "\r\n", 2);
+                        if (!tcrlf) {
+                            scan = 0;
+                            break;
+                        }
+                        size_t trailer_len = (size_t)(tcrlf - (conn->rbuf + tpos));
+                        if (!http_trailer_line_is_valid(conn->rbuf + tpos, trailer_len)) {
+                            scan = -1;
+                            break;
+                        }
+                        tpos = (size_t)(tcrlf - conn->rbuf) + 2;
+                    }
+                    if (!done_trailers && scan == 0) {
+                        /* Rewind pos to the 0\r\n chunk line if trailers are incomplete. */
+                        pos -= line_len + 2;
+                    }
+                    break;
+                }
+                if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
+                    conn->chunk_assembled->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) {
+                    scan = -1;
+                    break;
+                }
+                conn->chunk_rem = chunk_size;
+            }
+            if (pos > header_len) {
+                size_t rem_bytes = conn->len - pos;
+                if (rem_bytes > 0) memmove(conn->rbuf + header_len, conn->rbuf + pos, rem_bytes);
+                conn->len = header_len + rem_bytes;
+                conn->rbuf[conn->len] = '\0';
+            }
             if (scan <= 0) {
-                cwist_sstring_destroy(assembled);
                 cwist_http_request_destroy(req);
                 if (scan == 0) {
                     if (!http_async_stash_grow(conn, conn->len + 4096)) {
+                        cwist_sstring_destroy(conn->chunk_assembled);
+                        conn->chunk_assembled = NULL;
+                        conn->chunk_rem = 0;
+                        conn->chunk_need_crlf = false;
                         if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                         return CWIST_RECV_FATAL;
                     }
                     return CWIST_RECV_NEED_MORE;
                 }
+                cwist_sstring_destroy(conn->chunk_assembled);
+                conn->chunk_assembled = NULL;
+                conn->chunk_rem = 0;
+                conn->chunk_need_crlf = false;
                 if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
                 return CWIST_RECV_FATAL;
             }
+            cwist_sstring *assembled = conn->chunk_assembled;
+            conn->chunk_assembled = NULL;
+            conn->chunk_rem = 0;
+            conn->chunk_need_crlf = false;
             char *data = assembled->data;
             size_t dlen = assembled->size;
             assembled->data = NULL;
             assembled->size = 0;
             cwist_sstring_destroy(assembled);
             cwist_sstring_adopt_len(req->body, data, dlen);
-            consumed += chunk_bytes;
         }
     }
 

@@ -11,6 +11,7 @@
 #include "../../core/mem/gc_internal.h"
 #include "tls_chain.h"
 #include "async_internal.h"
+#include "http_header_internal.h"
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -2008,6 +2009,28 @@ void cwist_https_close_connection(cwist_https_connection *conn) {
     https_connection_teardown(conn);
 }
 
+static ssize_t https_chunked_ssl_read(void *ctx, char *dst, size_t cap, int timeout_ms) {
+    cwist_https_connection *conn = (cwist_https_connection *)ctx;
+    for (;;) {
+        if (SSL_pending(conn->ssl) == 0) {
+            struct pollfd pfd = {.fd = conn->fd, .events = POLLIN};
+            int pret = poll(&pfd, 1, timeout_ms);
+            if (pret <= 0) {
+                if (pret < 0 && errno == EINTR) continue;
+                return -1;
+            }
+        }
+        int bytes = SSL_read(conn->ssl, dst, (int)cap);
+        if (bytes > 0) return (ssize_t)bytes;
+        int ssl_err = SSL_get_error(conn->ssl, bytes);
+        if (ssl_err == SSL_ERROR_WANT_READ || ssl_err == SSL_ERROR_WANT_WRITE) {
+            if (cwist_ssl_wait(conn->fd, ssl_err, timeout_ms) != 0) return -1;
+            continue;
+        }
+        return -1;
+    }
+}
+
 /**
  * @brief Read from the TLS stream until a full HTTP request has been assembled.
  * @param conn Active HTTPS connection wrapper.
@@ -2174,6 +2197,32 @@ cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
         } else {
             conn->buf_len = 0;
         }
+    } else if (req->te_chunked_seen) {
+        if (body_received > 0) {
+            memmove(conn->read_buf, header_end + 4, body_received);
+        }
+        conn->buf_len = body_received;
+        conn->read_buf[conn->buf_len] = '\0';
+
+        cwist_sstring *chunked = cwist_sstring_create();
+        if (!chunked) {
+            cwist_http_request_destroy(req);
+            return NULL;
+        }
+        if (cwist_http_read_chunked_body_with(https_chunked_ssl_read, conn, conn->read_buf,
+                                             &conn->buf_len, CWIST_HTTP_READ_BUFFER_SIZE,
+                                             chunked) != 0) {
+            cwist_sstring_destroy(chunked);
+            cwist_http_request_destroy(req);
+            return NULL;
+        }
+        char *chunked_data = chunked->data;
+        size_t chunked_len = chunked->size;
+        chunked->data = NULL;
+        chunked->size = 0;
+        cwist_sstring_destroy(chunked);
+        cwist_sstring_adopt_len(req->body, chunked_data, chunked_len);
+        conn->read_buf[conn->buf_len] = '\0';
     } else {
         if (body_received > 0) {
             memmove(conn->read_buf, header_end + 4, body_received);
