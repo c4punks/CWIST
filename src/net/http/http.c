@@ -1108,6 +1108,50 @@ static void http_reap_teardown(http_thread_worker_t *w) {
  * Decrements the worker load slot and the global inflight count, and frees
  * rbuf, obuf, and the shell itself. The fd is NOT closed here.
  */
+typedef struct http_nb_chunk_state {
+    const cwist_http_async_conn_t *conn;
+    cwist_sstring *assembled;
+    size_t rem;
+    bool need_crlf;
+    struct http_nb_chunk_state *next;
+} http_nb_chunk_state_t;
+
+static pthread_mutex_t g_nb_chunk_mu = PTHREAD_MUTEX_INITIALIZER;
+static http_nb_chunk_state_t *g_nb_chunk_head = NULL;
+
+static http_nb_chunk_state_t *http_nb_chunk_take(const cwist_http_async_conn_t *conn) {
+    pthread_mutex_lock(&g_nb_chunk_mu);
+    http_nb_chunk_state_t **pp = &g_nb_chunk_head;
+    while (*pp) {
+        if ((*pp)->conn == conn) {
+            http_nb_chunk_state_t *found = *pp;
+            *pp = found->next;
+            found->next = NULL;
+            pthread_mutex_unlock(&g_nb_chunk_mu);
+            return found;
+        }
+        pp = &(*pp)->next;
+    }
+    pthread_mutex_unlock(&g_nb_chunk_mu);
+    return NULL;
+}
+
+static void http_nb_chunk_put(http_nb_chunk_state_t *st) {
+    if (!st) return;
+    pthread_mutex_lock(&g_nb_chunk_mu);
+    st->next = g_nb_chunk_head;
+    g_nb_chunk_head = st;
+    pthread_mutex_unlock(&g_nb_chunk_mu);
+}
+
+static void http_nb_chunk_discard(const cwist_http_async_conn_t *conn) {
+    http_nb_chunk_state_t *st = http_nb_chunk_take(conn);
+    if (st) {
+        cwist_sstring_destroy(st->assembled);
+        cwist_free(st);
+    }
+}
+
 static void http_async_conn_release(cwist_http_async_conn_t *conn) {
     if (!conn) return;
     /* The fd is closed (or handed off) by now; give up the RX slot before the
@@ -1120,10 +1164,7 @@ static void http_async_conn_release(cwist_http_async_conn_t *conn) {
     }
     cwist_free(conn->rbuf);
     cwist_free(conn->obuf);
-    if (conn->chunk_assembled) {
-        cwist_sstring_destroy(conn->chunk_assembled);
-        conn->chunk_assembled = NULL;
-    }
+    http_nb_chunk_discard(conn);
     cwist_free(conn);
     atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
 }
@@ -5816,40 +5857,51 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
         }
     } else {
         /* Presence of TE implies parser-validated chunked framing.
-         * Consume incrementally into conn->chunk_assembled and compact
-         * consumed chunk bytes out of conn->rbuf so NEED_MORE turns are O(1). */
+         * Consume incrementally into st->assembled and compact consumed chunk
+         * bytes out of conn->rbuf so NEED_MORE turns are O(1) without altering
+         * cwist_http_async_conn_t ABI layout. */
         if (te) {
-            if (!conn->chunk_assembled) {
-                conn->chunk_assembled = cwist_sstring_create();
-                if (!conn->chunk_assembled) {
-                    cwist_http_request_destroy(req);
-                    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
-                    return CWIST_RECV_FATAL;
+            http_nb_chunk_state_t *st = http_nb_chunk_take(conn);
+            if (!st) {
+                st = (http_nb_chunk_state_t *)cwist_alloc(sizeof(*st));
+                if (st) {
+                    st->conn = conn;
+                    st->assembled = cwist_sstring_create();
+                    st->rem = 0;
+                    st->need_crlf = false;
+                    st->next = NULL;
                 }
-                conn->chunk_rem = 0;
-                conn->chunk_need_crlf = false;
+            }
+            if (!st || !st->assembled) {
+                if (st) {
+                    cwist_sstring_destroy(st->assembled);
+                    cwist_free(st);
+                }
+                cwist_http_request_destroy(req);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                return CWIST_RECV_FATAL;
             }
             size_t pos = header_len;
             int scan = 0; /* 0 = need more, 1 = done, -1 = malformed/oom */
             for (;;) {
-                if (conn->chunk_rem > 0) {
+                if (st->rem > 0) {
                     size_t have = conn->len - pos;
                     if (have == 0) {
                         scan = 0;
                         break;
                     }
-                    size_t take = have < conn->chunk_rem ? have : conn->chunk_rem;
-                    if (conn->chunk_assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE ||
-                        !http_chunk_append(conn->chunk_assembled, conn->rbuf + pos, take)) {
+                    size_t take = have < st->rem ? have : st->rem;
+                    if (st->assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE ||
+                        !http_chunk_append(st->assembled, conn->rbuf + pos, take)) {
                         scan = -1;
                         break;
                     }
                     pos += take;
-                    conn->chunk_rem -= take;
-                    if (conn->chunk_rem == 0) conn->chunk_need_crlf = true;
+                    st->rem -= take;
+                    if (st->rem == 0) st->need_crlf = true;
                     continue;
                 }
-                if (conn->chunk_need_crlf) {
+                if (st->need_crlf) {
                     if (conn->len - pos < 2) {
                         scan = 0;
                         break;
@@ -5859,7 +5911,7 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                         break;
                     }
                     pos += 2;
-                    conn->chunk_need_crlf = false;
+                    st->need_crlf = false;
                     continue;
                 }
                 char *crlf = memmem(conn->rbuf + pos, conn->len - pos, "\r\n", 2);
@@ -5908,11 +5960,11 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                     break;
                 }
                 if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
-                    conn->chunk_assembled->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) {
+                    st->assembled->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) {
                     scan = -1;
                     break;
                 }
-                conn->chunk_rem = chunk_size;
+                st->rem = chunk_size;
             }
             if (pos > header_len) {
                 size_t rem_bytes = conn->len - pos;
@@ -5924,26 +5976,21 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 cwist_http_request_destroy(req);
                 if (scan == 0) {
                     if (!http_async_stash_grow(conn, conn->len + 4096)) {
-                        cwist_sstring_destroy(conn->chunk_assembled);
-                        conn->chunk_assembled = NULL;
-                        conn->chunk_rem = 0;
-                        conn->chunk_need_crlf = false;
+                        cwist_sstring_destroy(st->assembled);
+                        cwist_free(st);
                         if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                         return CWIST_RECV_FATAL;
                     }
+                    http_nb_chunk_put(st);
                     return CWIST_RECV_NEED_MORE;
                 }
-                cwist_sstring_destroy(conn->chunk_assembled);
-                conn->chunk_assembled = NULL;
-                conn->chunk_rem = 0;
-                conn->chunk_need_crlf = false;
+                cwist_sstring_destroy(st->assembled);
+                cwist_free(st);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
                 return CWIST_RECV_FATAL;
             }
-            cwist_sstring *assembled = conn->chunk_assembled;
-            conn->chunk_assembled = NULL;
-            conn->chunk_rem = 0;
-            conn->chunk_need_crlf = false;
+            cwist_sstring *assembled = st->assembled;
+            cwist_free(st);
             char *data = assembled->data;
             size_t dlen = assembled->size;
             assembled->data = NULL;
