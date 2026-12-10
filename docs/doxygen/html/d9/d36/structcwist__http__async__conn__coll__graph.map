@@ -6,4 +6,11 @@
 <area shape="rect" id="Node000003" href="$d5/d26/structbdr__entry__t.html" title="Big Dumb Reply Entry. Holds an atomically swappable cached response blob." alt="" coords="43,5,139,31"/>
 <area shape="poly" id="edge3_Node000002_Node000003" title=" " alt="" coords="94,45,94,93,89,93,89,45"/>
 <area shape="poly" id="edge4_Node000003_Node000003" title=" " alt="" coords="154,9,166,18,158,26,140,29,139,23,155,21,161,18,152,14"/>
+<area shape="rect" id="Node000004" href="$d5/ddc/structcwist__sstring.html" title=" " alt="" coords="333,93,439,119"/>
+<area shape="poly" id="edge5_Node000001_Node000004" title=" " alt="" coords="328,125,260,145,119,200,117,195,258,140,327,120"/>
+<area shape="rect" id="Node000006" href="$d6/d55/structprim____cwist__error__t.html" title="Internal union&#45;like structure to store the actual error value." alt="" coords="311,198,461,223"/>
+<area shape="poly" id="edge8_Node000006_Node000004" title=" " alt="" coords="389,133,389,198,383,198,383,133"/>
+<area shape="rect" id="Node000005" href="$d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system." alt="" coords="395,303,502,328"/>
+<area shape="poly" id="edge6_Node000004_Node000005" title=" " alt="" coords="461,289,466,278,476,230,470,182,466,161,456,144,440,131,421,121,423,116,443,127,460,141,471,159,475,181,481,231,471,279,466,291"/>
+<area shape="poly" id="edge7_Node000005_Node000006" title=" " alt="" coords="403,234,444,301,439,304,398,237"/>
 </map>

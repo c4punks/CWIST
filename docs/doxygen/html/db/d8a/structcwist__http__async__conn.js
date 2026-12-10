@@ -2,6 +2,9 @@ var structcwist__http__async__conn =
 [
     [ "bdr_cursor", "db/d8a/structcwist__http__async__conn.html#ab1a249f9baec8eb6e2624c8d08dad0b8", null ],
     [ "cap", "db/d8a/structcwist__http__async__conn.html#ab9e6b43ab32ffdfc78964f1c51b3c754", null ],
+    [ "chunk_assembled", "db/d8a/structcwist__http__async__conn.html#aefe19c244b7acd28ad7901a77dcb8cbb", null ],
+    [ "chunk_need_crlf", "db/d8a/structcwist__http__async__conn.html#ae8ff1e774c5d25b02a9e56b9f8cb9139", null ],
+    [ "chunk_rem", "db/d8a/structcwist__http__async__conn.html#af01f172da7bafb273ebc9633c521a985", null ],
     [ "expect_continue_sent", "db/d8a/structcwist__http__async__conn.html#a30a010d2d9caa8d4a79e95bcf6acfde1", null ],
     [ "fd", "db/d8a/structcwist__http__async__conn.html#a47b7632336be932d12e25ab0cd318a34", null ],
     [ "handler", "db/d8a/structcwist__http__async__conn.html#a9f171f79675a67ca7b618ebc58da2366", null ],

@@ -106,6 +106,7 @@ $(document).ready(function(){initNavTree('de/da4/http__header__internal_8h.html'
 
 <div class="header">
   <div class="summary">
+<a href="#typedef-members">Typedefs</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">http_header_internal.h File Reference</div></div>
 </div><!--header-->
@@ -201,22 +202,30 @@ This graph shows which files directly or indirectly include this file:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../db/dcf/http__header__internal_8h__dep__incl.png" border="0" usemap="#asrc_2net_2http_2http__header__internal_8hdep" alt=""/></div>
 <map name="asrc_2net_2http_2http__header__internal_8hdep" id="asrc_2net_2http_2http__header__internal_8hdep">
-<area shape="rect" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="319,5,498,45"/>
+<area shape="rect" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="403,5,582,45"/>
 <area shape="rect" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="5,93,143,119"/>
-<area shape="poly" title=" " alt="" coords="316,51,124,96,122,91,315,46"/>
+<area shape="poly" title=" " alt="" coords="390,49,136,96,135,91,389,43"/>
 <area shape="rect" href="../../d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="167,93,312,119"/>
-<area shape="poly" title=" " alt="" coords="357,53,265,96,263,91,355,49"/>
+<area shape="poly" title=" " alt="" coords="420,52,277,96,276,91,418,47"/>
 <area shape="rect" href="../../de/daf/http3_8c.html" title="lsquic/BoringSSL&#45;based HTTP/3 server for CWIST." alt="" coords="336,93,481,119"/>
-<area shape="poly" title=" " alt="" coords="411,59,411,93,406,93,406,59"/>
-<area shape="rect" href="../../df/d7f/app_8c.html" title=" " alt="" coords="505,93,640,119"/>
-<area shape="poly" title=" " alt="" coords="461,49,550,91,547,96,459,54"/>
-<area shape="rect" href="../../d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="665,93,817,119"/>
-<area shape="poly" title=" " alt="" coords="502,46,693,91,692,96,501,51"/>
+<area shape="poly" title=" " alt="" coords="464,57,423,95,419,91,461,53"/>
+<area shape="rect" href="../../d2/db2/https_8c.html" title="OpenSSL&#45;backed HTTPS accept, receive, send, and server&#45;loop helpers." alt="" coords="506,93,650,119"/>
+<area shape="poly" title=" " alt="" coords="525,53,567,91,563,95,522,57"/>
+<area shape="rect" href="../../df/d7f/app_8c.html" title=" " alt="" coords="675,93,809,119"/>
+<area shape="poly" title=" " alt="" coords="566,47,706,91,705,96,565,52"/>
+<area shape="rect" href="../../d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="834,93,986,119"/>
+<area shape="poly" title=" " alt="" coords="596,43,849,91,848,96,595,49"/>
 </map>
 </div>
 </div>
 <p><a href="../../de/da4/http__header__internal_8h_source.html">Go to the source code of this file.</a></p>
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
+Typedefs</h2></td></tr>
+<tr class="memitem:a2549cc25df5c7a0e3c7c41be608409c3" id="r_a2549cc25df5c7a0e3c7c41be608409c3"><td class="memItemLeft" align="right" valign="top">typedef ssize_t(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#a2549cc25df5c7a0e3c7c41be608409c3">cwist_http_chunk_read_fn</a>) (void *ctx, char *dst, size_t <a class="el" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>, int timeout_ms)</td></tr>
+<tr class="memdesc:a2549cc25df5c7a0e3c7c41be608409c3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Blocking read callback for <a class="el" href="../../de/da4/http__header__internal_8h.html#af5d3e6041d2a007638a8c611a29433ec" title="Read and decode a Transfer-Encoding: chunked body using read_fn.">cwist_http_read_chunked_body_with()</a>.  <br /></td></tr>
+<tr class="separator:a2549cc25df5c7a0e3c7c41be608409c3"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
 <tr class="memitem:a261d23c076c54296b263ed7bfd080d58" id="r_a261d23c076c54296b263ed7bfd080d58"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#a261d23c076c54296b263ed7bfd080d58">cwist_http_response_header_add_borrowed</a> (<a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const char *key, const char *value)</td></tr>
@@ -225,12 +234,38 @@ Functions</h2></td></tr>
 <tr class="memitem:ac63f42e5ffa28351d8f216c72bc265dd" id="r_ac63f42e5ffa28351d8f216c72bc265dd"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#ac63f42e5ffa28351d8f216c72bc265dd">cwist_http_header_add_cookie_field</a> (<a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> **<a class="el" href="../../d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af">head</a>, const char *value)</td></tr>
 <tr class="memdesc:ac63f42e5ffa28351d8f216c72bc265dd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add one "cookie" field of an HTTP/2 or HTTP/3 request.  <br /></td></tr>
 <tr class="separator:ac63f42e5ffa28351d8f216c72bc265dd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:adaf8dd80fe35cd08e4488082fd432d4c" id="r_adaf8dd80fe35cd08e4488082fd432d4c"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#adaf8dd80fe35cd08e4488082fd432d4c">cwist_http_host_is_valid</a> (const char *host, size_t len)</td></tr>
+<tr class="memdesc:adaf8dd80fe35cd08e4488082fd432d4c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo).  <br /></td></tr>
+<tr class="separator:adaf8dd80fe35cd08e4488082fd432d4c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af5d3e6041d2a007638a8c611a29433ec" id="r_af5d3e6041d2a007638a8c611a29433ec"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#af5d3e6041d2a007638a8c611a29433ec">cwist_http_read_chunked_body_with</a> (<a class="el" href="../../de/da4/http__header__internal_8h.html#a2549cc25df5c7a0e3c7c41be608409c3">cwist_http_chunk_read_fn</a> read_fn, void *ctx, char *buf, size_t *avail, size_t buf_cap, <a class="el" href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a> *out)</td></tr>
+<tr class="memdesc:af5d3e6041d2a007638a8c611a29433ec"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>.  <br /></td></tr>
+<tr class="separator:af5d3e6041d2a007638a8c611a29433ec"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Private header-list helpers shared between <a class="el" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server-loop helpers.">http.c</a> and the app layer. </p>
 
 <p class="definition">Definition in file <a class="el" href="../../de/da4/http__header__internal_8h_source.html">http_header_internal.h</a>.</p>
-</div><h2 class="groupheader">Function Documentation</h2>
+</div><h2 class="groupheader">Typedef Documentation</h2>
+<a id="a2549cc25df5c7a0e3c7c41be608409c3" name="a2549cc25df5c7a0e3c7c41be608409c3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2549cc25df5c7a0e3c7c41be608409c3">&#9670;&#160;</a></span>cwist_http_chunk_read_fn</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef ssize_t(* cwist_http_chunk_read_fn) (void *ctx, char *dst, size_t <a class="el" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>, int timeout_ms)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Blocking read callback for <a class="el" href="../../de/da4/http__header__internal_8h.html#af5d3e6041d2a007638a8c611a29433ec" title="Read and decode a Transfer-Encoding: chunked body using read_fn.">cwist_http_read_chunked_body_with()</a>. </p>
+<dl class="section return"><dt>Returns</dt><dd>&gt; 0 bytes read, 0 on EOF/timeout, &lt; 0 on fatal error. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../de/da4/http__header__internal_8h_source.html#l00055">55</a> of file <a class="el" href="../../de/da4/http__header__internal_8h_source.html">http_header_internal.h</a>.</p>
+
+</div>
+</div>
+<h2 class="groupheader">Function Documentation</h2>
 <a id="ac63f42e5ffa28351d8f216c72bc265dd" name="ac63f42e5ffa28351d8f216c72bc265dd"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ac63f42e5ffa28351d8f216c72bc265dd">&#9670;&#160;</a></span>cwist_http_header_add_cookie_field()</h2>
 
@@ -277,9 +312,101 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Raw header value string, or NULL when absent. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02174">2174</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02178">2178</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02134">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02198">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02225">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">head</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02138">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02202">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02229">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">head</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+</div>
+</div>
+<a id="adaf8dd80fe35cd08e4488082fd432d4c" name="adaf8dd80fe35cd08e4488082fd432d4c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adaf8dd80fe35cd08e4488082fd432d4c">&#9670;&#160;</a></span>cwist_http_host_is_valid()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_http_host_is_valid </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>host</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>len</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l04898">4898</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+
+</div>
+</div>
+<a id="af5d3e6041d2a007638a8c611a29433ec" name="af5d3e6041d2a007638a8c611a29433ec"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af5d3e6041d2a007638a8c611a29433ec">&#9670;&#160;</a></span>cwist_http_read_chunked_body_with()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_http_read_chunked_body_with </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../de/da4/http__header__internal_8h.html#a2549cc25df5c7a0e3c7c41be608409c3">cwist_http_chunk_read_fn</a>&#160;</td>
+          <td class="paramname"><em>read_fn</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">char *&#160;</td>
+          <td class="paramname"><em>buf</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t *&#160;</td>
+          <td class="paramname"><em>avail</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>buf_cap</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a> *&#160;</td>
+          <td class="paramname"><em>out</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05686">5686</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l02039">cwist_https_receive_request()</a>.</p>
 
 </div>
 </div>
@@ -327,7 +454,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error: success, -1 for invalid input, or an allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02147">2147</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02151">2151</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00244">cwist_http_response::arena</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 

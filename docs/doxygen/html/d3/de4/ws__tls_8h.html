@@ -363,7 +363,7 @@ Functions</h2></td></tr>
 <p>The binding is dropped by <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#adfa3c97f06abeb3ba1a0fe252b8e4eac" title="Destroy the WebSocket context.">cwist_websocket_destroy()</a>. A connection is used by one thread at a time, as for a plain socket.</p>
 <dl class="section return"><dt>Returns</dt><dd>false on allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00200">200</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00209">209</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
@@ -390,9 +390,9 @@ Functions</h2></td></tr>
 <p>Close a WebSocket's socket without turning the close into a reset. </p>
 <p>close() on a socket with unread received data makes the kernel answer with RST, and the peer can then lose data it was still receiving (such as the last echo before a protocol error). Send FIN, discard what is pending, then close. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00273">273</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00282">282</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00263">cwist_ws_internal_finish_fd()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00272">cwist_ws_internal_finish_fd()</a>.</p>
 
 </div>
 </div>
@@ -413,11 +413,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p><a class="el" href="../../d3/de4/ws__tls_8h.html#abf651812e871107e2c0b23b4f253a3b6" title="Close a WebSocket&#39;s socket without turning the close into a reset.">cwist_ws_internal_close_fd()</a> without the close(), for a socket whose owner (the HTTP layer) closes it afterwards. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00263">263</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00272">272</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../de/daf/http3_8c_source.html#l00091">MSG_DONTWAIT</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00273">cwist_ws_internal_close_fd()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00282">cwist_ws_internal_close_fd()</a>.</p>
 
 </div>
 </div>
@@ -440,11 +440,11 @@ Functions</h2></td></tr>
 <p>Allocate a WebSocket wrapper for an already-upgraded fd. </p>
 <dl class="section return"><dt>Returns</dt><dd>The wrapper, or NULL on allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00279">279</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00288">288</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00023">cwist_websocket::fd</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00028">cwist_websocket::frag_buf</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00030">cwist_websocket::frag_cap</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00029">cwist_websocket::frag_len</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00031">cwist_websocket::frag_opcode</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00291">cwist_websocket_upgrade_ex()</a>, and <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">cwist_ws_internal_upgrade_tls()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00300">cwist_websocket_upgrade_ex()</a>, and <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">cwist_ws_internal_upgrade_tls()</a>.</p>
 
 </div>
 </div>
@@ -480,7 +480,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">68</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02676">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02700">cwist_http_response_destroy()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02264">cwist_https_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00809">cwist_websocket_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00174">cwist_websocket_upgrade_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00200">cwist_ws_internal_bind_tls()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00279">cwist_ws_internal_new()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
+<p class="reference">References <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02680">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02704">cwist_http_response_destroy()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02313">cwist_https_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00825">cwist_websocket_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00183">cwist_websocket_upgrade_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00209">cwist_ws_internal_bind_tls()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00288">cwist_ws_internal_new()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
 
 </div>
 </div>

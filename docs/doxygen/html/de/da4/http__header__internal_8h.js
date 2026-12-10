@@ -1,5 +1,8 @@
 var http__header__internal_8h =
 [
+    [ "cwist_http_chunk_read_fn", "de/da4/http__header__internal_8h.html#a2549cc25df5c7a0e3c7c41be608409c3", null ],
     [ "cwist_http_header_add_cookie_field", "de/da4/http__header__internal_8h.html#ac63f42e5ffa28351d8f216c72bc265dd", null ],
+    [ "cwist_http_host_is_valid", "de/da4/http__header__internal_8h.html#adaf8dd80fe35cd08e4488082fd432d4c", null ],
+    [ "cwist_http_read_chunked_body_with", "de/da4/http__header__internal_8h.html#af5d3e6041d2a007638a8c611a29433ec", null ],
     [ "cwist_http_response_header_add_borrowed", "de/da4/http__header__internal_8h.html#a261d23c076c54296b263ed7bfd080d58", null ]
 ];
