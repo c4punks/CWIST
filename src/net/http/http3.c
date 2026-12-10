@@ -1193,6 +1193,7 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
         return 0;
     }
     if (strcmp(name, ":authority") == 0 || strcmp(name, "host") == 0) {
+        if (!cwist_http_host_is_valid(value, value_len)) return -1;
         const char *existing = cwist_http_header_get(req->headers, "host");
         if (existing && (strlen(existing) != value_len || memcmp(existing, value, value_len) != 0))
             return -1;
@@ -1865,16 +1866,19 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                     lsquic_stream_wantwrite(stream, 0);
                     return;
                 }
-                /* Accept failed: falling through with the default 200/empty
-                 * response used to send the client a silent 0-byte body. */
-                CWIST_LOG_WARN("[HTTP/3] WebTransport accept failed; answering 500");
-                st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
-                if (st->res->body && st->res->body->size == 0) {
-                    cwist_sstring_assign(st->res->body,
-                                         "{\"error\":\"webtransport accept failed\"}");
-                }
-                if (st->res->headers) {
-                    cwist_http_header_add(&st->res->headers, "Content-Type", "application/json");
+                /* Accept failed or app rejected: preserve a non-2xx status
+                 * set by wt_handler; otherwise answer 500. */
+                if (st->res->status_code >= 200 && st->res->status_code < 300) {
+                    CWIST_LOG_WARN("[HTTP/3] WebTransport accept failed; answering 500");
+                    st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+                    if (st->res->body && st->res->body->size == 0) {
+                        cwist_sstring_assign(st->res->body,
+                                             "{\"error\":\"webtransport accept failed\"}");
+                    }
+                    if (st->res->headers) {
+                        cwist_http_header_add(&st->res->headers, "Content-Type",
+                                              "application/json");
+                    }
                 }
             } else
 #endif
@@ -2386,6 +2390,10 @@ cwist_h3_wt_on_session_open(void *ctx, lsquic_wt_session_t *sess,
         if (!session_handle) return NULL;
         if (h3_ctx && h3_ctx->wt_handler) {
             h3_ctx->wt_handler(st->req, st->res, session_handle);
+            if (st->res->status_code < 200 || st->res->status_code >= 300) {
+                cwist_wt_handle_free(session_handle);
+                return NULL;
+            }
         }
         return (lsquic_wt_session_ctx_t *)session_handle;
     }

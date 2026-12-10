@@ -806,6 +806,73 @@ static void test_null_pointer_body(void) {
     cwist_http_response_destroy(res);
 }
 
+static void test_chunked_16kib_and_nb_incremental(void) {
+    printf("Testing 16 KiB single chunk and incremental nb chunked decode...\n");
+
+    /* 1. Classic blocking cwist_http_receive_request() with a 0x4000 (16384B) chunk
+     *    using the default 16 KiB read buffer (#1491). */
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    const char *hdr = "POST /chunk HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n4000\r\n";
+    assert(write(sv[1], hdr, strlen(hdr)) == (ssize_t)strlen(hdr));
+    char payload[16384];
+    memset(payload, 'A', sizeof(payload));
+    size_t sent = 0;
+    while (sent < sizeof(payload)) {
+        ssize_t n = write(sv[1], payload + sent, sizeof(payload) - sent);
+        assert(n > 0);
+        sent += (size_t)n;
+    }
+    const char *tail = "\r\n0\r\n\r\n";
+    assert(write(sv[1], tail, strlen(tail)) == (ssize_t)strlen(tail));
+    shutdown(sv[1], SHUT_WR);
+
+    char read_buf[CWIST_HTTP_READ_BUFFER_SIZE];
+    size_t buf_len = 0;
+    cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+    cwist_http_request *req =
+        cwist_http_receive_request(sv[0], read_buf, sizeof(read_buf), &buf_len, &perr);
+    assert(req != NULL);
+    assert(perr == CWIST_HTTP_PARSE_OK);
+    assert(req->body != NULL && req->body->size == 16384);
+    assert(memcmp(req->body->data, payload, 16384) == 0);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* 2. Non-blocking cwist_http_receive_request_nb() with incremental chunks (#1494). */
+    cwist_http_async_conn_t conn = {0};
+    conn.fd = -1;
+    conn.cap = CWIST_HTTP_READ_BUFFER_SIZE;
+    conn.rbuf = cwist_alloc(conn.cap);
+    assert(conn.rbuf != NULL);
+    const char *nb_parts[] = {
+        "POST /nb HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello",
+        "\r\n6\r\n world\r\n0\r\n\r\n",
+    };
+    cwist_http_request *nb_req = NULL;
+    for (size_t i = 0; i < 2; i++) {
+        size_t plen = strlen(nb_parts[i]);
+        memcpy(conn.rbuf + conn.len, nb_parts[i], plen);
+        conn.len += plen;
+        conn.rbuf[conn.len] = '\0';
+        cwist_recv_status_t st = cwist_http_receive_request_nb(&conn, &nb_req, &perr);
+        if (i == 0) {
+            assert(st == CWIST_RECV_NEED_MORE);
+            assert(nb_req == NULL);
+        } else {
+            assert(st == CWIST_RECV_OK);
+            assert(nb_req != NULL);
+            assert(nb_req->body != NULL && nb_req->body->size == 11);
+            assert(memcmp(nb_req->body->data, "hello world", 11) == 0);
+        }
+    }
+    cwist_http_request_destroy(nb_req);
+    cwist_free(conn.rbuf);
+    cwist_sstring_destroy(conn.chunk_assembled);
+    printf("Passed 16 KiB single chunk and incremental nb chunked decode.\n");
+}
+
 int main() {
     test_methods();
     test_request_lifecycle();
@@ -826,6 +893,7 @@ int main() {
     test_response_header_overflow();
     test_error_response_long_message();
     test_null_pointer_body();
+    test_chunked_16kib_and_nb_incremental();
     printf("All HTTP tests passed!\n");
     return 0;
 }

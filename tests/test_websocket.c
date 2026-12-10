@@ -715,6 +715,45 @@ static void test_utf8_fail_fast(void) {
     puts("WebSocket UTF-8 fail-fast tests passed.");
 }
 
+static void test_repeated_connection_and_unmasked_close(void) {
+    /* #1485: repeated Connection headers in forward order ("Upgrade" then "keep-alive"). */
+    const char *raw_req = "GET /ws HTTP/1.1\r\n"
+                          "Host: localhost\r\n"
+                          "Connection: Upgrade\r\n"
+                          "Connection: keep-alive\r\n"
+                          "Upgrade: websocket\r\n"
+                          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                          "Sec-WebSocket-Version: 13\r\n\r\n";
+    cwist_http_request *req = cwist_http_parse_request(raw_req);
+    cwist_http_response *res = cwist_http_response_create();
+    assert(req && res);
+    assert(cwist_websocket_upgrade_response(req, res) == true);
+    assert(res->status_code == CWIST_HTTP_SWITCHING_PROTOCOLS);
+    cwist_http_response_destroy(res);
+
+    /* #1486: unmasked client frame MUST close connection with 1002 and set is_closed. */
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_websocket *ws = cwist_websocket_upgrade(req, sv[0]);
+    assert(ws != NULL);
+    uint8_t unmasked_text[2] = {0x81, 0x00}; /* FIN=1, TEXT, MASK=0, len=0 */
+    assert(write(sv[1], unmasked_text, sizeof(unmasked_text)) == sizeof(unmasked_text));
+    cwist_ws_frame *frame = cwist_websocket_receive(ws);
+    assert(frame == NULL);
+    assert(ws->is_closed == true);
+
+    uint8_t close_reply[4] = {0};
+    assert(read(sv[1], close_reply, sizeof(close_reply)) == 4);
+    assert((close_reply[0] & 0x0F) == CWIST_WS_FRAME_CLOSE);
+    assert(close_reply[1] == 2 && close_reply[2] == 0x03 && close_reply[3] == 0xEA);
+
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+    puts("WebSocket repeated Connection and unmasked 1002 close tests passed.");
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -726,5 +765,6 @@ int main() {
     test_fragmentation_state();
     test_frame_validation();
     test_utf8_fail_fast();
+    test_repeated_connection_and_unmasked_close();
     return 0;
 }

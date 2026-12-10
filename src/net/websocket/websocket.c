@@ -61,6 +61,17 @@ static bool ws_header_has_token(const char *value, const char *token) {
     return false;
 }
 
+static bool ws_header_list_has_token(const cwist_http_header_node *head, const char *key,
+                                     const char *wanted) {
+    for (const cwist_http_header_node *curr = head; curr; curr = curr->next) {
+        if (curr->key && curr->key->data && strcasecmp(curr->key->data, key) == 0 &&
+            curr->value && curr->value->data && ws_header_has_token(curr->value->data, wanted)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int ws_b64_value(int c) {
     if (c >= 'A' && c <= 'Z') return c - 'A';
     if (c >= 'a' && c <= 'z') return c - 'a' + 26;
@@ -118,14 +129,11 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
         (major == 1 && minor < 1))
         return false;
 
-    // Validate Headers
-    char *connection = cwist_http_header_get(req->headers, "Connection");
-    char *upgrade = cwist_http_header_get(req->headers, "Upgrade");
     char *key = cwist_http_header_get(req->headers, "Sec-WebSocket-Key");
 
-    if (!connection || !upgrade || !key) return false;
-    if (!ws_header_has_token(connection, "Upgrade")) return false;
-    if (!ws_header_has_token(upgrade, "websocket")) return false;
+    if (!key) return false;
+    if (!ws_header_list_has_token(req->headers, "Connection", "Upgrade")) return false;
+    if (!ws_header_list_has_token(req->headers, "Upgrade", "websocket")) return false;
     if (!ws_valid_handshake_key(key)) return false;
 
     /* RFC 6455 section 4.2.1: the client MUST include Sec-WebSocket-Version: 13. */
@@ -377,6 +385,13 @@ static bool ws_frag_append(cwist_websocket *ws, const uint8_t *src, size_t len) 
  * @param ws WebSocket connection wrapper returned by cwist_websocket_upgrade().
  * @return Newly allocated frame, or NULL when the connection is closed or invalid.
  */
+static cwist_ws_frame *ws_fail_protocol(cwist_websocket *ws) {
+    uint8_t body[2] = {0x03, 0xEA};
+    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+    ws->is_closed = true;
+    return NULL;
+}
+
 cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
     if (!ws || ws->is_closed) return NULL;
 
@@ -389,16 +404,16 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         if (opcode != CWIST_WS_FRAME_CONTINUATION && opcode != CWIST_WS_FRAME_TEXT &&
             opcode != CWIST_WS_FRAME_BINARY && opcode != CWIST_WS_FRAME_CLOSE &&
             opcode != CWIST_WS_FRAME_PING && opcode != CWIST_WS_FRAME_PONG)
-            return NULL;
+            return ws_fail_protocol(ws);
         bool masked = (head[1] & 0x80) != 0;
         uint64_t payload_len = head[1] & 0x7F;
 
         /* RFC 6455 section 5.2: RSV1/RSV2/RSV3 MUST be 0 unless an extension
          * defines their meaning.  CWIST has no such extension. */
-        if (head[0] & 0x70) return NULL;
+        if (head[0] & 0x70) return ws_fail_protocol(ws);
 
         /* Client-to-server frames must be masked per RFC 6455 section 5.3. */
-        if (!masked) return NULL;
+        if (!masked) return ws_fail_protocol(ws);
 
         if (payload_len == 126) {
             uint16_t len16;

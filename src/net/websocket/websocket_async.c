@@ -256,22 +256,11 @@ static void ws_async_sweep_unlink(cwist_websocket_async *ws) {
 static void ws_async_terminate(cwist_websocket_async *ws) {
     if (!ws) return;
     ws_async_sweep_unlink(ws);
-    /* A write slot can stay registered after an inline send drained the
-     * parked output (ws_async_queue_frame); freeing ws now would let that
-     * slot fire on freed memory, so it counts as pending output. */
-    bool parked = ws->park_head != NULL || ws->write_armed;
-    if (ws->read_armed || parked) {
+    bool armed = ws->read_armed || ws->write_armed;
+    if (armed) {
         ws->closing = true;
-        /* With a read slot armed, the read callback performs the teardown;
-         * cancel the parked-write slot so it cannot dispatch as well.  With
-         * only the write slot pending, shutdown() wakes it and its callback
-         * performs the teardown. */
-        if (ws->read_armed && parked) {
-            cwist_reactor_del(ws->reactor, ws->fd);
-            ws->write_armed = false;
-        }
-        /* FIN now; the peer sees EOF immediately even though the final close
-         * waits for the woken slot. */
+        /* FIN now; the peer sees EOF immediately and the single armed slot
+         * performs the real teardown once woken. */
         shutdown(ws->fd, SHUT_RDWR);
         return;
     }
@@ -488,13 +477,16 @@ static void ws_async_sweep_post_cb(void *ctx) {
         }
     }
 
+    pthread_mutex_lock(&sweep->lock);
+    bool empty = (sweep->head == NULL);
+    pthread_mutex_unlock(&sweep->lock);
+    if (empty) ws_async_sweep_mark_dead(sweep);
+
     /* posts-- is the last touch of the context: the watchdog frees it only
      * after observing posts == 0. */
     pthread_mutex_lock(&sweep->lock);
-    bool empty = (sweep->head == NULL);
     if (sweep->posts > 0) sweep->posts--;
     pthread_mutex_unlock(&sweep->lock);
-    if (empty) ws_async_sweep_mark_dead(sweep);
 }
 
 /* Sleep the interval in 100 ms slices so dead-flag shutdown latency stays
@@ -729,6 +721,8 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     ws_async_slot_t slot = {.ws = ws};
     if (!cwist_reactor_add_out(ws->reactor, ws->fd, ws_async_write_ready, &slot, sizeof(slot)))
         return -1;
+    /* Reactor keeps one one-shot registration per fd; add_out replaces read. */
+    ws->read_armed = false;
     ws->write_armed = true;
     return 0;
 }
@@ -1226,12 +1220,16 @@ static void ws_async_read_ready(int fd, void *ctx) {
         return;
     }
 
-    /* One-shot slot consumed: re-arm for the next read event. */
-    if (!cwist_reactor_add(ws->reactor, fd, ws_async_read_ready, slot, sizeof(*slot))) {
-        ws_async_terminate(ws);
-        return;
+    /* One-shot slot consumed: re-arm read only when write is not armed
+     * (cwist_reactor_add would otherwise overwrite the EPOLLOUT registration;
+     * ws_async_write_ready re-arms read once parked output drains). */
+    if (!ws->write_armed) {
+        if (!cwist_reactor_add(ws->reactor, fd, ws_async_read_ready, slot, sizeof(*slot))) {
+            ws_async_terminate(ws);
+            return;
+        }
+        ws->read_armed = true;
     }
-    ws->read_armed = true;
 }
 
 /**
