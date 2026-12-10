@@ -1296,6 +1296,15 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
     return false;
 }
 
+bool cwist_reactor_is_single_slot(const cwist_reactor_t *reactor) {
+#ifdef __linux__
+    return reactor && reactor->impl.use_epoll;
+#else
+    (void)reactor;
+    return false;
+#endif
+}
+
 bool cwist_reactor_add(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, const void *payload,
                        size_t payload_size) {
     return reactor_add_common(reactor, fd, cb, payload, payload_size, false);
