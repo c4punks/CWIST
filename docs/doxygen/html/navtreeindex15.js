@@ -1,5 +1,7 @@
 var NAVTREEINDEX15 =
 {
+"da/d58/deprecated.html":[97],
+"da/d65/structcwist__grpc__client__options.html":[98,0,28],
 "da/d65/structcwist__grpc__client__options.html#a04b2c0e299109ff5c96b01338cbd57c7":[98,0,28,3],
 "da/d65/structcwist__grpc__client__options.html#a08c5ee6fbb1a23c063da80e61b02a1bd":[98,0,28,0],
 "da/d65/structcwist__grpc__client__options.html#a0bd122d07a2a1d51ed938d9e76490ae0":[98,0,28,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX15 =
 "da/dec/core_2macros_8h_source.html":[99,0,1,0,0,12],
 "da/dec/rdbms__auto__mount_8c.html":[99,0,2,0,5,2],
 "da/dec/rdbms__auto__mount_8c.html#a09a61118d4a0a593bb221345ec265c2c":[99,0,2,0,5,2,3],
-"da/dec/rdbms__auto__mount_8c.html#a0cff9c4e9aea2cfe90d728561211186c":[99,0,2,0,5,2,4],
-"da/dec/rdbms__auto__mount_8c.html#a7c3eba79841911d3e8219ba772550ef5":[99,0,2,0,5,2,1],
-"da/dec/rdbms__auto__mount_8c.html#a9f55d0e90dc8cc6b2287312435cdde48":[99,0,2,0,5,2,0]
+"da/dec/rdbms__auto__mount_8c.html#a0cff9c4e9aea2cfe90d728561211186c":[99,0,2,0,5,2,4]
 };

@@ -20,6 +20,7 @@ var http_8c =
     [ "MAGIC_POST", "dd/d43/http_8c.html#a465d6710c431dc2fbb6b01aa9d1f9dca", null ],
     [ "MAKE_MAGIC4", "dd/d43/http_8c.html#a0788789cf191c463a373244a614de6fb", null ],
     [ "http_live_conn_t", "dd/d43/http_8c.html#abc91aea12d2bc1b9d32bb71ddac47441", null ],
+    [ "http_nb_chunk_state_t", "dd/d43/http_8c.html#a6930bf90fe4ea4f03665742406c64407", null ],
     [ "http_pool_task_t", "dd/d43/http_8c.html#a007e42fe37b0945ea4b8de40c8010467", null ],
     [ "cwist_file_begin_result_t", "dd/d43/http_8c.html#a0b81a796f3b4a97e970b2c3ba54906f9", [
       [ "CWIST_FILE_BEGIN_FALLBACK", "dd/d43/http_8c.html#a0b81a796f3b4a97e970b2c3ba54906f9a8ab9af38d2ea5bd8afd42fdcdcd060ee", null ],

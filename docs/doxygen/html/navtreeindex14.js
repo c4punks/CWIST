@@ -1,5 +1,7 @@
 var NAVTREEINDEX14 =
 {
+"d9/dae/structcwist__http3__context.html#aa67d194bf7094104aba0cf8b7cc4ea88":[98,0,43,11],
+"d9/dae/structcwist__http3__context.html#aaf1e9459a1d6cfd87a2ab60d99e75f46":[98,0,43,8],
 "d9/dae/structcwist__http3__context.html#abbbf282674f104c49b0f205f81c683fe":[98,0,43,12],
 "d9/dae/structcwist__http3__context.html#acd907e9a760e9806a20553ac355d0dd4":[98,0,43,9],
 "d9/dae/structcwist__http3__context.html#ad01f3f1bb72329239f9a7f57e93616b9":[98,0,43,6],
@@ -247,7 +249,5 @@ var NAVTREEINDEX14 =
 "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md912":[92,1],
 "da/d48/md_docs_2tutorials_2nats-integration.html#autotoc_md913":[92,2],
 "da/d49/sse_8h.html":[99,0,1,0,22],
-"da/d49/sse_8h_source.html":[99,0,1,0,22],
-"da/d58/deprecated.html":[97],
-"da/d65/structcwist__grpc__client__options.html":[98,0,28]
+"da/d49/sse_8h_source.html":[99,0,1,0,22]
 };

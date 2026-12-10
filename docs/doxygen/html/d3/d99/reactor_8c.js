@@ -10,6 +10,7 @@ var reactor_8c =
     [ "cwist_reactor_create", "d3/d99/reactor_8c.html#a9ff56888792460aa778107dde4e91bbe", null ],
     [ "cwist_reactor_del", "d3/d99/reactor_8c.html#a48813b43eecb4b6630de99cb0006f8df", null ],
     [ "cwist_reactor_destroy", "d3/d99/reactor_8c.html#a7596f973cbd936b017e527e3ddde5808", null ],
+    [ "cwist_reactor_is_single_slot", "d3/d99/reactor_8c.html#aef2e17becc9d214cb102652e008181dc", null ],
     [ "cwist_reactor_mod", "d3/d99/reactor_8c.html#ac41bb6897a1bfa0bf507bc50183f2311", null ],
     [ "cwist_reactor_post", "d3/d99/reactor_8c.html#a12b1bfc8494d5238531ea40fb0197944", null ],
     [ "cwist_reactor_run", "d3/d99/reactor_8c.html#ac07bb3ce2393c0588f863eb97c4d6f5c", null ],
