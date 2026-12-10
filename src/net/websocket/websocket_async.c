@@ -21,6 +21,7 @@
 #include <cwist/core/mem/alloc.h>
 #include <cwist/net/http/writer_fast.h>
 #include <cwist/sys/io/reactor.h>
+bool cwist_reactor_is_single_slot(const cwist_reactor_t *reactor);
 #include "ws_frame_validation.h"
 #include "ws_tls.h"
 
@@ -257,13 +258,26 @@ static void ws_async_sweep_unlink(cwist_websocket_async *ws) {
 static void ws_async_terminate(cwist_websocket_async *ws) {
     if (!ws) return;
     ws_async_sweep_unlink(ws);
-    bool armed = ws->read_armed || ws->write_armed;
-    if (armed) {
-        ws->closing = true;
-        /* FIN now; the peer sees EOF immediately and the single armed slot
-         * performs the real teardown once woken. */
-        shutdown(ws->fd, SHUT_RDWR);
-        return;
+    if (cwist_reactor_is_single_slot(ws->reactor)) {
+        bool armed = ws->read_armed || ws->write_armed;
+        if (armed) {
+            ws->closing = true;
+            /* FIN now; the peer sees EOF immediately and the single armed slot
+             * performs the real teardown once woken. */
+            shutdown(ws->fd, SHUT_RDWR);
+            return;
+        }
+    } else {
+        bool parked = ws->park_head != NULL || ws->write_armed;
+        if (ws->read_armed || parked) {
+            ws->closing = true;
+            if (ws->read_armed && parked) {
+                cwist_reactor_del(ws->reactor, ws->fd);
+                ws->write_armed = false;
+            }
+            shutdown(ws->fd, SHUT_RDWR);
+            return;
+        }
     }
     ws_async_teardown(ws);
 }
@@ -723,8 +737,8 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     ws_async_slot_t slot = {.ws = ws};
     if (!cwist_reactor_add_out(ws->reactor, ws->fd, ws_async_write_ready, &slot, sizeof(slot)))
         return -1;
-    /* Reactor keeps one one-shot registration per fd; add_out replaces read. */
-    ws->read_armed = false;
+    /* On single-slot epoll, add_out replaces the fd's EPOLLIN registration. */
+    if (cwist_reactor_is_single_slot(ws->reactor)) ws->read_armed = false;
     ws->write_armed = true;
     return 0;
 }
@@ -1227,10 +1241,9 @@ static void ws_async_read_ready(int fd, void *ctx) {
         return;
     }
 
-    /* One-shot slot consumed: re-arm read only when write is not armed
-     * (cwist_reactor_add would otherwise overwrite the EPOLLOUT registration;
-     * ws_async_write_ready re-arms read once parked output drains). */
-    if (!ws->write_armed) {
+    /* One-shot slot consumed: on single-slot epoll, skip re-arming read while
+     * write is armed so EPOLLIN does not overwrite EPOLLOUT. */
+    if (!cwist_reactor_is_single_slot(ws->reactor) || !ws->write_armed) {
         if (!cwist_reactor_add(ws->reactor, fd, ws_async_read_ready, slot, sizeof(*slot))) {
             ws_async_terminate(ws);
             return;
