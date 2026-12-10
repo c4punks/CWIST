@@ -962,7 +962,6 @@ static void test_chunked_16kib_and_nb_incremental(void) {
     }
     cwist_http_request_destroy(nb_req);
     cwist_free(conn.rbuf);
-    cwist_sstring_destroy(conn.chunk_assembled);
     printf("Passed 16 KiB single chunk and incremental nb chunked decode.\n");
 }
 
