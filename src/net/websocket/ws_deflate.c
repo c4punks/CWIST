@@ -109,10 +109,6 @@ static bool ws_deflate_try_offer(const char *offer, size_t olen, ws_deflate_nego
             } else if (ws_ci_eq(pn, pn_len, "client_no_context_takeover")) {
                 if (have_client_nct) return false;
                 have_client_nct = true;
-            } else if (ws_ci_eq(pn, pn_len, "server_max_window_bits")) {
-                if (have_server_bits) return false;
-                have_server_bits = true;
-                server_bits = 15;
             } else if (ws_ci_eq(pn, pn_len, "client_max_window_bits")) {
                 if (have_client_bits) return false;
                 have_client_bits = true;
@@ -201,11 +197,11 @@ static void ws_pending_init_locked(void) {
 }
 
 void ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg) {
-    if (!neg) return;
+    if (fd < 0 || !neg) return;
     pthread_mutex_lock(&g_pending_lock);
     ws_pending_init_locked();
     size_t start = (size_t)((unsigned)fd % WS_DEFLATE_PENDING_SLOTS);
-    size_t slot = start;
+    size_t slot = WS_DEFLATE_PENDING_SLOTS;
     for (size_t i = 0; i < WS_DEFLATE_PENDING_SLOTS; i++) {
         size_t idx = (start + i) % WS_DEFLATE_PENDING_SLOTS;
         if (g_pending[idx].fd == fd || g_pending[idx].fd == -1) {
@@ -213,12 +209,15 @@ void ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg) {
             break;
         }
     }
-    g_pending[slot].fd = fd;
-    g_pending[slot].neg = *neg;
+    if (slot < WS_DEFLATE_PENDING_SLOTS) {
+        g_pending[slot].fd = fd;
+        g_pending[slot].neg = *neg;
+    }
     pthread_mutex_unlock(&g_pending_lock);
 }
 
 bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out) {
+    if (fd < 0) return false;
     bool found = false;
     pthread_mutex_lock(&g_pending_lock);
     if (atomic_load(&g_pending_init)) {
