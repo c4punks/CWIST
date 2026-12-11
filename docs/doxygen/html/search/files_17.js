@@ -3,7 +3,7 @@ var searchData=
   ['waf_2ec_0',['waf.c',['../db/d6e/waf_8c.html',1,'']]],
   ['waf_2eh_1',['waf.h',['../d0/d2a/waf_8h.html',1,'']]],
   ['wasi_2eh_2',['wasi.h',['../d3/da3/wasi_8h.html',1,'']]],
-  ['wasi_2emd_3',['wasi.md',['../d6/da1/api_2wasi_8md.html',1,'(Global Namespace)'],['../d5/d1d/ko_2api_2wasi_8md.html',1,'(Global Namespace)']]],
+  ['wasi_2emd_3',['wasi.md',['../d5/d1d/ko_2api_2wasi_8md.html',1,'(Global Namespace)'],['../d6/da1/api_2wasi_8md.html',1,'(Global Namespace)']]],
   ['wasm_2dcomponent_2emd_4',['wasm-component.md',['../d9/d53/api_2wasm-component_8md.html',1,'(Global Namespace)'],['../da/d7d/ko_2api_2wasm-component_8md.html',1,'(Global Namespace)']]],
   ['wasm_2emd_5',['wasm.md',['../dd/d12/api_2wasm_8md.html',1,'(Global Namespace)'],['../d0/d5a/ko_2api_2wasm_8md.html',1,'(Global Namespace)']]],
   ['wasm_5fcomponent_2eh_6',['wasm_component.h',['../d2/dce/wasm__component_8h.html',1,'']]],
