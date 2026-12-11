@@ -4030,6 +4030,15 @@ static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     for (size_t i = 0; i + 1 < len; ++i) {
         if (buf[i] != '\r' || buf[i + 1] != '\n') continue;
         size_t line_len = i;
+        /* A request-target that begins with "/" or "*" makes the line an
+         * HTTP/1 request-line even when its version field is absent or broken
+         * (e.g. "GET /\r\n", "GET / HTTX/1.1\r\n").  Route it to the HTTP/1
+         * parser so the client gets the 400/505 it is owed instead of an h2c
+         * GOAWAY for what is really a malformed HTTP/1 request (#1499). */
+        const char *line_sp = memchr(buf, ' ', line_len);
+        if (line_sp && (size_t)(line_sp - buf) + 1 < line_len &&
+            (line_sp[1] == '/' || line_sp[1] == '*'))
+            return false;
         if (line_len >= 9 && buf[line_len - 9] == ' ') {
             const char *version = buf + line_len - 8;
             /* An HTTP/1-style request-line is HTTP/1, whatever its version:

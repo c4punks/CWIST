@@ -81,6 +81,9 @@ def parse(data, complete_only=False):
 # (name, RFC reference, raw request, allowed final statuses, must_close)
 CASES = [
     ("valid request", "9112 3", f"GET / HTTP/1.1\r\n{H}\r\n", {200}, False),
+    ("request-line without version", "9112 3", f"GET /\r\n{H}\r\n", {400}, True),
+    ("request-line with extra field", "9112 3", f"GET / HTTP/1.1 extra\r\n{H}\r\n", {400}, True),
+    ("request-line with bad version token", "9112 3", f"GET / HTTX/1.1\r\n{H}\r\n", {400}, True),
     ("leading empty lines", "9112 2.2", f"\r\n\r\nGET / HTTP/1.1\r\n{H}\r\n", {200}, False),
     ("bare LF line ends", "9112 2.2", "GET / HTTP/1.1\nHost: x\n\n", {200, 400}, False),
     ("missing Host", "9112 3.2", "GET / HTTP/1.1\r\n\r\n", {400}, False),
