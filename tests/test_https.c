@@ -1055,6 +1055,14 @@ static void test_https_handshake_total_deadline(void) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+#ifdef __linux__
+    /* Fork first, before any test has started pool or shepherd threads in
+     * this process: TSan kills a child that creates threads when the parent
+     * was multi-threaded at fork time. It also runs before any dispatch so
+     * the child's CWIST_HTTPS_HANDSHAKE_MAX_MS is the first reader of
+     * https_hs_total_budget_ms()'s process-wide cache. */
+    test_https_handshake_total_deadline();
+#endif
     test_internal_buffer_growth();
     test_https_defaults();
     test_https_alpn_negotiates_h2_and_http11_fallback();
@@ -1079,9 +1087,6 @@ int main(void) {
     test_https_receive_pipelined_no_body();
     test_https_receive_parse_errors();
     test_https_receive_expect_100_continue();
-#ifdef __linux__
-    test_https_handshake_total_deadline();
-#endif
     printf("All HTTPS tests passed!\n");
     return 0;
 }
