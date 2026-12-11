@@ -280,7 +280,7 @@ WebSocket (RFC 6455)</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">8.1   </td><td class="markdownTableBodyNone">Invalid UTF-8 fails the connection at once   </td><td class="markdownTableBodyNone"><b>fixed</b> (#1366)   </td><td class="markdownTableBodyNone">Autobahn, unit tests    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">9 / RFC 7692   </td><td class="markdownTableBodyNone">permessage-deflate   </td><td class="markdownTableBodyNone">n/a (optional, not offered)   </td><td class="markdownTableBodyNone">Autobahn 12.*/13.* UNIMPLEMENTED    </td></tr>
+<td class="markdownTableBodyNone">9 / RFC 7692   </td><td class="markdownTableBodyNone">permessage-deflate negotiated on request; both directions, fragmented messages, <code>no_context_takeover</code>, window-bits parameters, 64 MiB decompressed cap   </td><td class="markdownTableBodyNone">ok (#1500)   </td><td class="markdownTableBodyNone">Autobahn 12.*/13.* (blocking + reactor)    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">RFC 8441 / 9220   </td><td class="markdownTableBodyNone">WebSocket over HTTP/2 / HTTP/3   </td><td class="markdownTableBodyNone">n/a (not advertised)   </td><td class="markdownTableBodyNone">h2probe   </td></tr>
 </table>
