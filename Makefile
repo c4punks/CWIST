@@ -290,6 +290,7 @@ SRCS = src/core/sstring/sstring.c \
        src/net/websocket/websocket.c \
        src/net/websocket/websocket_async.c \
        src/net/websocket/ws_tls.c \
+       src/net/websocket/ws_deflate.c \
        src/net/websocket/ws_utils.c \
        src/core/utils/json_builder.c \
        src/core/utils/json_heal.c \

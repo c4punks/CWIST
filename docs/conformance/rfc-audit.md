@@ -110,5 +110,5 @@ CWIST layer in `src/net/http/http3.c`.
 | 4.1 | Frames before the 101 rejected | ok (#1366) | test_websocket_app_modes |
 | 5, 6, 7 | Framing, masking, fragmentation, control frames, close codes | ok | Autobahn (six routes, TCP and TLS; **LTS** five, no async route over TLS) |
 | 8.1 | Invalid UTF-8 fails the connection at once | **fixed** (#1366) | Autobahn, unit tests |
-| 9 / RFC 7692 | permessage-deflate | n/a (optional, not offered) | Autobahn 12.*/13.* UNIMPLEMENTED |
+| 9 / RFC 7692 | permessage-deflate negotiated on request; both directions, fragmented messages, `no_context_takeover`, window-bits parameters, 64 MiB decompressed cap | ok (#1500) | Autobahn 12.*/13.* (blocking + reactor) |
 | RFC 8441 / 9220 | WebSocket over HTTP/2 / HTTP/3 | n/a (not advertised) | h2probe |

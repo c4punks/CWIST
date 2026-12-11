@@ -153,9 +153,8 @@ EOF
     docker run --rm --network host -v "$WORKDIR/ab:/config" -v "$WORKDIR/ab/reports:/reports" \
         "$AUTOBAHN_IMAGE" wstest -m fuzzingclient -s /config/fuzzingclient.json \
         >"$WORKDIR/ab/run.log" 2>&1
-    # 12.* and 13.* test permessage-deflate (RFC 7692), an optional extension
-    # CWIST does not offer: UNIMPLEMENTED is the expected result there and
-    # nowhere else.
+    # 12.* and 13.* exercise permessage-deflate (RFC 7692), which CWIST now
+    # negotiates on every WebSocket path, so they must fully conform too.
     python3 - "$WORKDIR/ab/reports/index.json" <<'EOF'
 import json, sys
 from collections import Counter
@@ -165,8 +164,7 @@ status = 0
 for agent, cases in sorted(report.items()):
     bad = []
     for case, r in cases.items():
-        allowed = ok | ({"UNIMPLEMENTED"} if case.split(".")[0] in ("12", "13") else set())
-        if r["behavior"] not in allowed or r["behaviorClose"] not in allowed:
+        if r["behavior"] not in ok or r["behaviorClose"] not in ok:
             bad.append("%s (%s/%s)" % (case, r["behavior"], r["behaviorClose"]))
     counts = Counter(r["behavior"] for r in cases.values())
     print("autobahn %s: %d cases, %s" % (agent, len(cases), dict(sorted(counts.items()))))
