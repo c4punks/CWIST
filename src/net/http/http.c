@@ -1048,8 +1048,11 @@ static uint32_t http_async_stash_idle_sec(void) {
  * shutdown() completes the armed POLL or RECV, and the existing event path
  * closes the connection on its owner thread, so ownership never moves.
  *
- * Only connections with an armed receive wait are candidates: deferred
- * responses (SSE, long poll) and parked writers have their own deadlines. */
+ * Only connections with an armed wait are candidates: deferred responses
+ * (SSE, long poll) are running a handler and are skipped, while a parked
+ * writer marks reap_waiting from its first park (#1521) so the same kick
+ * enforces its write deadline even when the reader stops draining the
+ * socket and POLLOUT never fires. */
 
 #define CWIST_HTTP_REAP_ST_NONE 0
 #define CWIST_HTTP_REAP_ST_INCOMING 1
@@ -1201,48 +1204,116 @@ static void http_reap_teardown(http_thread_worker_t *w) {
  * Decrements the worker load slot and the global inflight count, and frees
  * rbuf, obuf, and the shell itself. The fd is NOT closed here.
  */
-typedef struct http_nb_chunk_state {
+/* Progress of a request that cwist_http_receive_request_nb() could not
+ * finish in one turn. Kept in a side table keyed by the connection so that
+ * cwist_http_async_conn_t keeps its v4.0 layout. Only the connection's
+ * owner thread takes, changes and puts back its entry. */
+typedef struct http_nb_state {
     const cwist_http_async_conn_t *conn;
+    struct http_nb_state *next;
+    cwist_http_request *req; /* Parsed header block; NULL while it is incomplete. */
+    size_t header_len;       /* Bytes of the parsed header block at the stash head. */
+    uint32_t start_sec;      /* Turn that first saw bytes of this request. */
+    bool body_started;       /* Body progress window below is running. */
+    uint32_t window_sec;     /* Start of the current body progress window. */
+    uint64_t window_base;    /* Body bytes received when the window started. */
+    uint64_t body_seen;      /* Chunked bytes already consumed out of the stash. */
+    /* Chunked decode. */
     cwist_sstring *assembled;
-    size_t rem;
+    size_t rem; /* Data bytes left in the current chunk. */
     bool need_crlf;
-    struct http_nb_chunk_state *next;
-} http_nb_chunk_state_t;
+    bool in_trailers; /* Bytes after the 0-size line are trailers, not framing. */
+} http_nb_state_t;
 
-static pthread_mutex_t g_nb_chunk_mu = PTHREAD_MUTEX_INITIALIZER;
-static http_nb_chunk_state_t *g_nb_chunk_head = NULL;
+#define HTTP_NB_STATE_BUCKETS 1024u
 
-static http_nb_chunk_state_t *http_nb_chunk_take(const cwist_http_async_conn_t *conn) {
-    pthread_mutex_lock(&g_nb_chunk_mu);
-    http_nb_chunk_state_t **pp = &g_nb_chunk_head;
+static pthread_mutex_t g_nb_state_mu = PTHREAD_MUTEX_INITIALIZER;
+static http_nb_state_t *g_nb_state_tab[HTTP_NB_STATE_BUCKETS];
+/* Entries in the table: zero lets complete single-turn requests skip the lock. */
+static _Atomic size_t g_nb_state_count;
+
+static size_t http_nb_state_bucket(const cwist_http_async_conn_t *conn) {
+    uintptr_t p = (uintptr_t)conn;
+    return (size_t)(((p >> 4) * 0x9E3779B97F4A7C15ull) >> 32) & (HTTP_NB_STATE_BUCKETS - 1);
+}
+
+static http_nb_state_t *http_nb_state_take(const cwist_http_async_conn_t *conn) {
+    if (atomic_load_explicit(&g_nb_state_count, memory_order_acquire) == 0) return NULL;
+    http_nb_state_t *found = NULL;
+    pthread_mutex_lock(&g_nb_state_mu);
+    http_nb_state_t **pp = &g_nb_state_tab[http_nb_state_bucket(conn)];
     while (*pp) {
         if ((*pp)->conn == conn) {
-            http_nb_chunk_state_t *found = *pp;
+            found = *pp;
             *pp = found->next;
             found->next = NULL;
-            pthread_mutex_unlock(&g_nb_chunk_mu);
-            return found;
+            atomic_fetch_sub_explicit(&g_nb_state_count, 1, memory_order_relaxed);
+            break;
         }
         pp = &(*pp)->next;
     }
-    pthread_mutex_unlock(&g_nb_chunk_mu);
-    return NULL;
+    pthread_mutex_unlock(&g_nb_state_mu);
+    return found;
 }
 
-static void http_nb_chunk_put(http_nb_chunk_state_t *st) {
+static void http_nb_state_put(http_nb_state_t *st) {
     if (!st) return;
-    pthread_mutex_lock(&g_nb_chunk_mu);
-    st->next = g_nb_chunk_head;
-    g_nb_chunk_head = st;
-    pthread_mutex_unlock(&g_nb_chunk_mu);
+    pthread_mutex_lock(&g_nb_state_mu);
+    http_nb_state_t **head = &g_nb_state_tab[http_nb_state_bucket(st->conn)];
+    st->next = *head;
+    *head = st;
+    atomic_fetch_add_explicit(&g_nb_state_count, 1, memory_order_release);
+    pthread_mutex_unlock(&g_nb_state_mu);
 }
 
-static void http_nb_chunk_discard(const cwist_http_async_conn_t *conn) {
-    http_nb_chunk_state_t *st = http_nb_chunk_take(conn);
-    if (st) {
-        cwist_sstring_destroy(st->assembled);
-        cwist_free(st);
+static void http_nb_state_free(http_nb_state_t *st) {
+    if (!st) return;
+    cwist_http_request_destroy(st->req);
+    cwist_sstring_destroy(st->assembled);
+    cwist_free(st);
+}
+
+static void http_nb_state_discard(const cwist_http_async_conn_t *conn) {
+    http_nb_state_free(http_nb_state_take(conn));
+}
+
+/** Fresh mid-request state stamped with @p now_sec (the header-budget start). */
+static http_nb_state_t *http_nb_state_new(const cwist_http_async_conn_t *conn, uint32_t now_sec) {
+    http_nb_state_t *st = (http_nb_state_t *)cwist_alloc(sizeof(*st));
+    if (!st) return NULL;
+    memset(st, 0, sizeof(*st));
+    st->conn = conn;
+    st->start_sec = now_sec;
+    return st;
+}
+
+/* Body progress window (#1520): a body must move CWIST_HTTP_READ_BUFFER_SIZE-ish
+ * worth of bytes inside CWIST_HTTP_BODY_IDLE_TIMEOUT_MS, otherwise the trickle
+ * is a slowloris. False means the budget expired. */
+#define HTTP_NB_BODY_PROGRESS_MIN 4096u
+
+static bool http_nb_body_progress(http_nb_state_t *st, uint64_t body_seen, uint32_t now_sec) {
+    if (!st->body_started) {
+        st->body_started = true;
+        st->window_sec = now_sec;
+        st->window_base = body_seen;
+        return true;
     }
+    if (body_seen - st->window_base >= HTTP_NB_BODY_PROGRESS_MIN) {
+        st->window_sec = now_sec;
+        st->window_base = body_seen;
+    }
+    return now_sec - st->window_sec <= (CWIST_HTTP_BODY_IDLE_TIMEOUT_MS / 1000u);
+}
+
+/** A read deadline expired (#1520): answer 408 and fail the receive. */
+static cwist_recv_status_t http_nb_receive_timeout(cwist_http_async_conn_t *conn,
+                                                   http_nb_state_t *st,
+                                                   cwist_http_parse_error_t *err_out) {
+    (void)cwist_http_coalesce_error_response(conn, 408);
+    http_nb_state_free(st);
+    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+    return CWIST_RECV_FATAL;
 }
 
 static void http_async_conn_release(cwist_http_async_conn_t *conn) {
@@ -1257,7 +1328,7 @@ static void http_async_conn_release(cwist_http_async_conn_t *conn) {
     }
     cwist_free(conn->rbuf);
     cwist_free(conn->obuf);
-    http_nb_chunk_discard(conn);
+    http_nb_state_discard(conn);
     cwist_free(conn);
     atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
 }
@@ -1424,9 +1495,10 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         return;
     }
     if (action == CWIST_ASYNC_DETACH) {
-        /* The handler owns fd now (h2c preface, protocol upgrade).  Free the
-         * shell but never touch the fd. */
+        /* The handler owns fd now (h2c preface, protocol upgrade).  Free
+         * the shell but never touch the fd. */
         http_reap_unlink(conn);
+        http_nb_state_discard(conn);
         if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
             atomic_fetch_sub_explicit(&g_worker_loads[conn->worker_id], 1, memory_order_relaxed);
         }
@@ -3687,6 +3759,16 @@ static void http_parked_write_cb(int fd, void *ctx);
  */
 static bool http_parked_rearm(int fd, http_parked_write_t *w) {
     if (cwist_fast_monotonic_sec() > w->deadline_sec) return false;
+    /* Idle-sweep ownership while parked (#1521): reap_waiting marks the armed
+     * POLLOUT slot so http_reap_sweep_cb may kick it, and the first park
+     * stamps last_active. Progress refreshes last_active where the write
+     * deadline is refreshed, so a reader that stops draining gets the same
+     * deadline a firing POLLOUT would have enforced -- the sweep's shutdown()
+     * makes POLLOUT fire, and the callback finishes with drained=false. */
+    if (!__atomic_load_n(&w->conn->reap_waiting, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&w->conn->reap_waiting, true, __ATOMIC_RELEASE);
+        __atomic_store_n(&w->conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
+    }
     if (w->conn->https_conn && !w->conn->tls_wait) {
         return cwist_reactor_add(w->reactor, fd, http_parked_write_cb, w, sizeof(*w));
     }
@@ -3742,7 +3824,11 @@ static int http_parked_drain(http_parked_write_t *w, const char *buf, size_t *of
     cwist_write_status_t st = http_async_write_speculative(w->conn, &iov, 1, flags, &sent);
     *off += sent;
     *left -= sent;
-    if (sent > 0) w->deadline_sec = http_parked_write_deadline();
+    if (sent > 0) {
+        w->deadline_sec = http_parked_write_deadline();
+        /* #1521: the sweep's idle clock must track parked progress too. */
+        __atomic_store_n(&w->conn->last_active_sec, cwist_fast_monotonic_sec(), __ATOMIC_RELEASE);
+    }
     if (st == CWIST_WRITE_PENDING) return http_parked_rearm(w->conn->fd, w) ? 0 : -1;
     return st == CWIST_WRITE_DONE ? 1 : -1;
 }
@@ -3792,6 +3878,8 @@ static void http_parked_write_cb(int fd, void *ctx) {
             if (n > 0) {
                 f->file_left -= (size_t)n;
                 w->deadline_sec = http_parked_write_deadline();
+                __atomic_store_n(&w->conn->last_active_sec, cwist_fast_monotonic_sec(),
+                                 __ATOMIC_RELEASE);
                 continue;
             }
             if (n < 0 && errno == EINTR) continue;
@@ -5365,11 +5453,27 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
      * request is ignored, and section 15.2 forbids 1xx to HTTP/1.0 clients. */
     req->expect_100_seen = expect_100 && is_http11;
     if (absolute_authority) {
+        /* RFC 9112 section 3.2.2: the target authority replaces Host, and
+         * stands in for it when an HTTP/1.0 request sent none. */
+        bool host_set = false;
         for (cwist_http_header_node *n = req->headers; n; n = n->next) {
             if (n->key && n->key->data && strcasecmp(n->key->data, "Host") == 0) {
                 cwist_http_sstring_assign_arena(n->value, (cwist_arena_t *)req->arena,
                                                 absolute_authority, absolute_authority_len);
+                host_set = true;
                 break;
+            }
+        }
+        if (!host_set) {
+            cwist_error_t herr =
+                cwist_http_header_add_ex_len(&req->headers, (cwist_arena_t *)req->arena, "Host",
+                                             4, absolute_authority, absolute_authority_len);
+            bool header_ok = cwist_error_is_ok(&herr);
+            cwist_error_dispose(&herr);
+            if (!header_ok) {
+                cwist_http_request_destroy(req);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                return NULL;
             }
         }
     }
@@ -6086,6 +6190,13 @@ int cwist_http_async_conn_fill(cwist_http_async_conn_t *conn) {
     if (conn->https_conn) {
         cwist_https_connection *https = (cwist_https_connection *)conn->https_conn;
         for (;;) {
+            /* #1515: no terminator yet and the header block has reached the
+             * read-buffer limit: stop instead of growing toward
+             * CWIST_ASYNC_STASH_MAX; the receive answers 431. */
+            if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1 &&
+                !http_find_header_end(conn->rbuf, conn->len)) {
+                return 0;
+            }
             if (conn->len + 1 >= conn->cap && !http_async_stash_grow(conn, conn->len + 4096)) {
                 return -1;
             }
@@ -6114,6 +6225,11 @@ int cwist_http_async_conn_fill(cwist_http_async_conn_t *conn) {
     }
 #endif
     for (;;) {
+        /* #1515: same header-limit stop as the TLS fill above. */
+        if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1 &&
+            !http_find_header_end(conn->rbuf, conn->len)) {
+            return 0;
+        }
         if (conn->len + 1 >= conn->cap && !http_async_stash_grow(conn, conn->len + 4096)) {
             return -1;
         }
@@ -6138,15 +6254,17 @@ int cwist_http_async_conn_fill(cwist_http_async_conn_t *conn) {
 }
 
 /**
- * @brief Walk a chunked transfer coding and tell whether a full message sits
- * in the stash.  Strict size-line parsing is shared with the blocking path.
- * @return 1 complete, 0 need more bytes, -1 malformed.
- */
-/**
  * @brief Try to assemble one complete request from the stash without any
  * blocking IO.  On CWIST_RECV_OK the consumed bytes are removed from the
  * stash and *out holds a fully parsed request.
+ *
+ * Incomplete requests keep their progress in a per-connection side state:
+ * the parsed header block (#1517), the header budget start (#1520) and the
+ * chunked decoder position (#1516), so a trickle cannot re-parse, re-scan
+ * or extend a request forever.
  */
+#define HTTP_NB_CHUNK_LINE_MAX 4096u
+
 cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                                                   cwist_http_request **out,
                                                   cwist_http_parse_error_t *err_out) {
@@ -6154,64 +6272,130 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
     if (err_out) *err_out = CWIST_HTTP_PARSE_OK;
     if (!conn->rbuf || conn->len == 0) return CWIST_RECV_NEED_MORE;
 
-    char *header_end = (char *)http_find_header_end(conn->rbuf, conn->len);
-    if (!header_end) {
-        if (http_has_bare_lf(conn->rbuf, conn->len)) {
-            if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
-            return CWIST_RECV_FATAL;
+    uint32_t now_sec = 0; /* coarse clock, read only when a deadline needs it */
+    http_nb_state_t *st = http_nb_state_take(conn);
+    cwist_http_request *req = NULL;
+    size_t header_len = 0;
+
+    if (st && st->req) {
+        /* #1517: the header block was parsed on an earlier turn.  This stash
+         * prefix is body bytes only; the parsed request must not be rebuilt
+         * from bytes the test/app may overwrite or that compaction moves. */
+        req = st->req;
+        header_len = st->header_len;
+    } else {
+        /* #1520: an unfinished header block has one total budget from its
+         * first byte, so a byte-by-byte trickle cannot hold the connection. */
+        if (st) {
+            now_sec = cwist_fast_monotonic_sec();
+            if (now_sec - st->start_sec > CWIST_HTTP_HEADERS_TIMEOUT_MS / 1000u)
+                return http_nb_receive_timeout(conn, st, err_out);
         }
-        if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
+
+        char *header_end = (char *)http_find_header_end(conn->rbuf, conn->len);
+        if (!header_end) {
+            if (http_has_bare_lf(conn->rbuf, conn->len)) {
+                if (st) http_nb_state_free(st);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
+                return CWIST_RECV_FATAL;
+            }
+            if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
+                cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
+                CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
+                               CWIST_HTTP_READ_BUFFER_SIZE);
+                if (st) http_nb_state_free(st);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+                return CWIST_RECV_FATAL;
+            }
+            /* Remember when this request's header budget started. */
+            if (!st) {
+                if (!now_sec) now_sec = cwist_fast_monotonic_sec();
+                st = http_nb_state_new(conn, now_sec);
+            }
+            if (!st) {
+                if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                return CWIST_RECV_FATAL;
+            }
+            http_nb_state_put(st);
+            return CWIST_RECV_NEED_MORE;
+        }
+
+        /* #1515: a header block that arrived in one burst is held to the
+         * same limit as one that trickled in. */
+        header_len = (size_t)(header_end + 4 - conn->rbuf);
+        if (header_len > CWIST_HTTP_READ_BUFFER_SIZE - 1) {
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
             CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
                            CWIST_HTTP_READ_BUFFER_SIZE);
+            if (st) http_nb_state_free(st);
             if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
             return CWIST_RECV_FATAL;
         }
-        return CWIST_RECV_NEED_MORE;
-    }
-
-    /* Framing below assembles this request's body. Passing the whole stash
-     * here copies later pipelined messages into body-less requests too. */
-    size_t header_len = (size_t)(header_end + 4 - conn->rbuf);
-    cwist_http_request *req =
-        cwist_http_parse_request_with_header_end(conn->rbuf, header_len, header_end, err_out);
-    if (!req) return CWIST_RECV_FATAL;
-
-    size_t body_received = conn->len - header_len;
-    size_t consumed = header_len;
-
-    /* RFC 9110 section 10.1.1: answer a validated Expect: 100-continue once, before
-     * the stash accumulates the full body. Flags come from the header pass. */
-    const bool te = req->te_chunked_seen;
-    const bool expect = req->expect_100_seen;
-    if (expect && !conn->expect_continue_sent &&
-        ((size_t)req->content_length > body_received || (te && req->content_length == 0))) {
-        /* Buffered coalesced responses must drain first: the client holds
-         * the body until this interim reply arrives. */
-        cwist_http_coalesce_flush_blocking(conn->fd, conn);
-        if (conn->https_conn) {
-            static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
-            http_async_write_raw(conn, conn->fd, interim, sizeof(interim) - 1);
-        } else {
-            http_send_100_continue(conn->fd);
+        req = cwist_http_parse_request_with_header_end(conn->rbuf, header_len, header_end, err_out);
+        if (!req) {
+            if (st) http_nb_state_free(st);
+            return CWIST_RECV_FATAL;
         }
-        conn->expect_continue_sent = true;
-    }
+        if (st) {
+            st->req = req;
+            st->header_len = header_len;
+        }
 
-    if (req->content_length > 0) {
+        /* RFC 9110 section 10.1.1: answer a validated Expect: 100-continue once, before
+         * the stash accumulates the full body. Flags come from the header pass. */
+        const bool te = req->te_chunked_seen;
+        const bool expect = req->expect_100_seen;
+        size_t body_received = conn->len - header_len;
+        if (expect && !conn->expect_continue_sent &&
+            ((size_t)req->content_length > body_received || (te && req->content_length == 0))) {
+            /* Buffered coalesced responses must drain first: the client holds
+             * the body until this interim reply arrives. */
+            cwist_http_coalesce_flush_blocking(conn->fd, conn);
+            if (conn->https_conn) {
+                static const char interim[] = "HTTP/1.1 100 Continue\r\n\r\n";
+                http_async_write_raw(conn, conn->fd, interim, sizeof(interim) - 1);
+            } else {
+                http_send_100_continue(conn->fd);
+            }
+            conn->expect_continue_sent = true;
+        }
+
         if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
-            cwist_http_request_destroy(req);
+            if (st) http_nb_state_free(st);
+            else cwist_http_request_destroy(req);
             if (err_out) *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
             return CWIST_RECV_FATAL;
         }
+    }
+
+    const bool te = req->te_chunked_seen;
+    size_t body_received = conn->len - header_len;
+    size_t consumed = header_len;
+
+    if (req->content_length > 0) {
         if (body_received < (size_t)req->content_length) {
-            /* Not all here yet; make sure the stash can hold the full message. */
-            if (!http_async_stash_grow(conn, header_len + (size_t)req->content_length + 1)) {
+            /* Not all here yet; the request stays open under a progress
+             * window (#1520) and the stash is sized for the full message. */
+            if (!st) {
+                if (!now_sec) now_sec = cwist_fast_monotonic_sec();
+                st = http_nb_state_new(conn, now_sec);
+            }
+            if (!st) {
                 cwist_http_request_destroy(req);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                 return CWIST_RECV_FATAL;
             }
-            cwist_http_request_destroy(req);
+            st->req = req;
+            st->header_len = header_len;
+            if (!now_sec) now_sec = cwist_fast_monotonic_sec();
+            if (!http_nb_body_progress(st, body_received, now_sec))
+                return http_nb_receive_timeout(conn, st, err_out);
+            if (!http_async_stash_grow(conn, header_len + (size_t)req->content_length + 1)) {
+                http_nb_state_free(st);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                return CWIST_RECV_FATAL;
+            }
+            http_nb_state_put(st);
             return CWIST_RECV_NEED_MORE;
         }
         /* Zero-copy handover: a large body ending exactly at the stash end
@@ -6239,7 +6423,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
         if (consumed > 0) {
             char *body = cwist_alloc((size_t)req->content_length + 1);
             if (!body) {
-                cwist_http_request_destroy(req);
+                if (st) http_nb_state_free(st);
+                else cwist_http_request_destroy(req);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                 return CWIST_RECV_FATAL;
             }
@@ -6248,149 +6433,172 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             cwist_sstring_adopt_len(req->body, body, (size_t)req->content_length);
             consumed += (size_t)req->content_length;
         }
-    } else {
-        /* Presence of TE implies parser-validated chunked framing.
-         * Consume incrementally into st->assembled and compact consumed chunk
-         * bytes out of conn->rbuf so NEED_MORE turns are O(1) without altering
+    } else if (te) {
+        /* Presence of TE implies parser-validated chunked framing.  Consume
+         * incrementally into st->assembled and compact consumed chunk bytes
+         * out of conn->rbuf so NEED_MORE turns are O(1) without altering
          * cwist_http_async_conn_t ABI layout. */
-        if (te) {
-            http_nb_chunk_state_t *st = http_nb_chunk_take(conn);
-            if (!st) {
-                st = (http_nb_chunk_state_t *)cwist_alloc(sizeof(*st));
-                if (st) {
-                    st->conn = conn;
-                    st->assembled = cwist_sstring_create();
-                    st->rem = 0;
-                    st->need_crlf = false;
-                    st->next = NULL;
-                }
-            }
-            if (!st || !st->assembled) {
-                if (st) {
-                    cwist_sstring_destroy(st->assembled);
-                    cwist_free(st);
-                }
-                cwist_http_request_destroy(req);
+        if (!st) {
+            if (!now_sec) now_sec = cwist_fast_monotonic_sec();
+            st = http_nb_state_new(conn, now_sec);
+        }
+        if (!st) {
+            cwist_http_request_destroy(req);
+            if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+            return CWIST_RECV_FATAL;
+        }
+        st->req = req;
+        st->header_len = header_len;
+        if (!st->assembled) {
+            st->assembled = cwist_sstring_create();
+            if (!st->assembled) {
+                http_nb_state_free(st);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                 return CWIST_RECV_FATAL;
             }
-            size_t pos = header_len;
-            int scan = 0; /* 0 = need more, 1 = done, -1 = malformed/oom */
-            for (;;) {
-                if (st->rem > 0) {
-                    size_t have = conn->len - pos;
-                    if (have == 0) {
-                        scan = 0;
-                        break;
-                    }
-                    size_t take = have < st->rem ? have : st->rem;
-                    if (st->assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE ||
-                        !http_chunk_append(st->assembled, conn->rbuf + pos, take)) {
-                        scan = -1;
-                        break;
-                    }
-                    pos += take;
-                    st->rem -= take;
-                    if (st->rem == 0) st->need_crlf = true;
-                    continue;
-                }
-                if (st->need_crlf) {
-                    if (conn->len - pos < 2) {
-                        scan = 0;
-                        break;
-                    }
-                    if (conn->rbuf[pos] != '\r' || conn->rbuf[pos + 1] != '\n') {
-                        scan = -1;
-                        break;
-                    }
-                    pos += 2;
-                    st->need_crlf = false;
-                    continue;
-                }
-                char *crlf = memmem(conn->rbuf + pos, conn->len - pos, "\r\n", 2);
-                if (!crlf) {
-                    scan = (conn->len - pos > CWIST_ASYNC_STASH_MAX) ? -1 : 0;
-                    break;
-                }
-                size_t line_len = (size_t)(crlf - (conn->rbuf + pos));
-                size_t chunk_size = 0;
-                if (http_parse_chunk_size(conn->rbuf + pos, line_len, &chunk_size) != 0) {
-                    scan = -1;
-                    break;
-                }
-                pos += line_len + 2;
-                if (chunk_size == 0) {
-                    /* Trailers until an empty line. */
-                    size_t tpos = pos;
-                    bool done_trailers = false;
-                    for (;;) {
-                        if (conn->len - tpos < 2) {
-                            scan = 0;
-                            break;
-                        }
-                        if (conn->rbuf[tpos] == '\r' && conn->rbuf[tpos + 1] == '\n') {
-                            pos = tpos + 2;
-                            done_trailers = true;
-                            scan = 1;
-                            break;
-                        }
-                        char *tcrlf = memmem(conn->rbuf + tpos, conn->len - tpos, "\r\n", 2);
-                        if (!tcrlf) {
-                            scan = 0;
-                            break;
-                        }
-                        size_t trailer_len = (size_t)(tcrlf - (conn->rbuf + tpos));
-                        if (!http_trailer_line_is_valid(conn->rbuf + tpos, trailer_len)) {
-                            scan = -1;
-                            break;
-                        }
-                        tpos = (size_t)(tcrlf - conn->rbuf) + 2;
-                    }
-                    if (!done_trailers && scan == 0) {
-                        /* Rewind pos to the 0\r\n chunk line if trailers are incomplete. */
-                        pos -= line_len + 2;
-                    }
-                    break;
-                }
-                if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
-                    st->assembled->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) {
-                    scan = -1;
-                    break;
-                }
-                st->rem = chunk_size;
-            }
-            if (pos > header_len) {
-                size_t rem_bytes = conn->len - pos;
-                if (rem_bytes > 0) memmove(conn->rbuf + header_len, conn->rbuf + pos, rem_bytes);
-                conn->len = header_len + rem_bytes;
-                conn->rbuf[conn->len] = '\0';
-            }
-            if (scan <= 0) {
-                cwist_http_request_destroy(req);
-                if (scan == 0) {
-                    if (!http_async_stash_grow(conn, conn->len + 4096)) {
-                        cwist_sstring_destroy(st->assembled);
-                        cwist_free(st);
-                        if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
-                        return CWIST_RECV_FATAL;
-                    }
-                    http_nb_chunk_put(st);
-                    return CWIST_RECV_NEED_MORE;
-                }
-                cwist_sstring_destroy(st->assembled);
-                cwist_free(st);
-                if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
-                return CWIST_RECV_FATAL;
-            }
-            cwist_sstring *assembled = st->assembled;
-            cwist_free(st);
-            char *data = assembled->data;
-            size_t dlen = assembled->size;
-            assembled->data = NULL;
-            assembled->size = 0;
-            cwist_sstring_destroy(assembled);
-            cwist_sstring_adopt_len(req->body, data, dlen);
         }
+        size_t pos = header_len;
+        int scan = 0; /* 0 = need more, 1 = done, -1 = malformed, -2 = too big */
+        for (;;) {
+            if (st->rem > 0) {
+                size_t have = conn->len - pos;
+                if (have == 0) {
+                    scan = 0;
+                    break;
+                }
+                size_t take = have < st->rem ? have : st->rem;
+                if (st->assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE ||
+                    !http_chunk_append(st->assembled, conn->rbuf + pos, take)) {
+                    scan = -1;
+                    break;
+                }
+                pos += take;
+                st->rem -= take;
+                st->body_seen += take;
+                if (st->rem == 0) st->need_crlf = true;
+                continue;
+            }
+            if (st->need_crlf) {
+                if (conn->len - pos < 2) {
+                    scan = 0;
+                    break;
+                }
+                if (conn->rbuf[pos] != '\r' || conn->rbuf[pos + 1] != '\n') {
+                    scan = -1;
+                    break;
+                }
+                pos += 2;
+                st->need_crlf = false;
+                continue;
+            }
+            if (st->in_trailers) {
+                /* #1516: the trailer section is held to the request header
+                 * limit.  The 0-size line is not rewound: trailers stay at
+                 * the stash head (compaction below slides them there), so a
+                 * later turn resumes past the bytes already validated. */
+                size_t entry_pos = pos;
+                size_t tpos = entry_pos;
+                bool done = false;
+                for (;;) {
+                    if (conn->len - tpos < 2) break;
+                    if (conn->rbuf[tpos] == '\r' && conn->rbuf[tpos + 1] == '\n') {
+                        pos = tpos + 2;
+                        done = true;
+                        break;
+                    }
+                    char *tcrlf = memmem(conn->rbuf + tpos, conn->len - tpos, "\r\n", 2);
+                    if (!tcrlf) break;
+                    size_t trailer_len = (size_t)(tcrlf - (conn->rbuf + tpos));
+                    if (!http_trailer_line_is_valid(conn->rbuf + tpos, trailer_len)) {
+                        scan = -1;
+                        break;
+                    }
+                    tpos = (size_t)(tcrlf - conn->rbuf) + 2;
+                }
+                if (scan < 0) break;
+                if (done) {
+                    scan = ((size_t)(pos - entry_pos) > CWIST_HTTP_READ_BUFFER_SIZE) ? -2 : 1;
+                    break;
+                }
+                if (conn->len - entry_pos > CWIST_HTTP_READ_BUFFER_SIZE) {
+                    scan = -2;
+                    break;
+                }
+                scan = 0;
+                break;
+            }
+            /* #1516: a chunk-size line, extensions included, is bounded; the
+             * scan resumes from the line start only (no rewind, no state). */
+            char *crlf = memmem(conn->rbuf + pos, conn->len - pos, "\r\n", 2);
+            if (!crlf) {
+                if (conn->len - pos > HTTP_NB_CHUNK_LINE_MAX) {
+                    scan = -1;
+                    break;
+                }
+                scan = 0;
+                break;
+            }
+            size_t line_len = (size_t)(crlf - (conn->rbuf + pos));
+            if (line_len > HTTP_NB_CHUNK_LINE_MAX) {
+                scan = -1;
+                break;
+            }
+            size_t chunk_size = 0;
+            if (http_parse_chunk_size(conn->rbuf + pos, line_len, &chunk_size) != 0) {
+                scan = -1;
+                break;
+            }
+            pos += line_len + 2;
+            if (chunk_size == 0) {
+                st->in_trailers = true;
+                continue;
+            }
+            if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
+                st->assembled->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) {
+                scan = -1;
+                break;
+            }
+            st->rem = chunk_size;
+        }
+        /* Compact the framing consumed out of this message so NEED_MORE
+         * turns stay O(1); on the trailer path pos marks the section start,
+         * which slides the validated trailers to the stash head. */
+        if (pos > header_len) {
+            size_t rem_bytes = conn->len - pos;
+            if (rem_bytes > 0) memmove(conn->rbuf + header_len, conn->rbuf + pos, rem_bytes);
+            conn->len = header_len + rem_bytes;
+            conn->rbuf[conn->len] = '\0';
+        }
+        if (scan <= 0) {
+            if (scan == 0) {
+                if (!now_sec) now_sec = cwist_fast_monotonic_sec();
+                if (!http_nb_body_progress(st, st->body_seen, now_sec))
+                    return http_nb_receive_timeout(conn, st, err_out);
+                if (!http_async_stash_grow(conn, conn->len + 4096)) {
+                    http_nb_state_free(st);
+                    if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
+                    return CWIST_RECV_FATAL;
+                }
+                http_nb_state_put(st);
+                return CWIST_RECV_NEED_MORE;
+            }
+            http_nb_state_free(st);
+            if (err_out)
+                *err_out = scan == -2 ? CWIST_HTTP_PARSE_HEADER_OVERFLOW : CWIST_HTTP_PARSE_MALFORMED;
+            return CWIST_RECV_FATAL;
+        }
+        /* Complete: hand the assembled body over to the request. */
+        cwist_sstring *assembled = st->assembled;
+        st->assembled = NULL;
+        st->req = NULL;
+        http_nb_state_free(st);
+        st = NULL;
+        char *data = assembled->data;
+        size_t dlen = assembled->size;
+        assembled->data = NULL;
+        assembled->size = 0;
+        cwist_sstring_destroy(assembled);
+        cwist_sstring_adopt_len(req->body, data, dlen);
     }
 
     /* Shift the leftover (pipelined bytes) to the stash head. */
@@ -6400,6 +6608,10 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
     conn->rbuf[leftover] = '\0';
     conn->expect_continue_sent = false;
 
+    if (st) {
+        st->req = NULL; /* ownership of req moves to the caller */
+        http_nb_state_free(st);
+    }
     req->client_fd = conn->fd;
     *out = req;
     return CWIST_RECV_OK;
