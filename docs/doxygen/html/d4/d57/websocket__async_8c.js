@@ -9,6 +9,7 @@ var websocket__async_8c =
     [ "WS_ASYNC_SWEEP_SLICE_MS", "d4/d57/websocket__async_8c.html#aa28675a91478dc851ce867eb04a5eda1", null ],
     [ "ws_async_park_node", "d4/d57/websocket__async_8c.html#a0b4951dfba578f6e4fd07502f75549b1", null ],
     [ "ws_async_sweep_t", "d4/d57/websocket__async_8c.html#a25620353edaccff62b19c338b85c4311", null ],
+    [ "cwist_reactor_is_single_slot", "d4/d57/websocket__async_8c.html#aef2e17becc9d214cb102652e008181dc", null ],
     [ "cwist_websocket_async_attach", "d4/d57/websocket__async_8c.html#a73e36956d0653cb9ca562cadaaa53851", null ],
     [ "cwist_websocket_async_attach_ex", "d4/d57/websocket__async_8c.html#a640996b854bf04f108f28eaad63f7133", null ],
     [ "cwist_websocket_async_attach_full", "d4/d57/websocket__async_8c.html#a9de5ca340ce3e4ff09fac7190a51564f", null ],

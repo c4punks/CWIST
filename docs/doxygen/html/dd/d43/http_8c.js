@@ -22,6 +22,7 @@ var http_8c =
     [ "MAGIC_PUT", "dd/d43/http_8c.html#af5e0434abab450cce6d948614d41d2d0", null ],
     [ "MAKE_MAGIC4", "dd/d43/http_8c.html#a0788789cf191c463a373244a614de6fb", null ],
     [ "http_live_conn_t", "dd/d43/http_8c.html#abc91aea12d2bc1b9d32bb71ddac47441", null ],
+    [ "http_nb_chunk_state_t", "dd/d43/http_8c.html#a6930bf90fe4ea4f03665742406c64407", null ],
     [ "http_pool_task_t", "dd/d43/http_8c.html#a007e42fe37b0945ea4b8de40c8010467", null ],
     [ "cwist_file_begin_result_t", "dd/d43/http_8c.html#a0b81a796f3b4a97e970b2c3ba54906f9", [
       [ "CWIST_FILE_BEGIN_FALLBACK", "dd/d43/http_8c.html#a0b81a796f3b4a97e970b2c3ba54906f9a8ab9af38d2ea5bd8afd42fdcdcd060ee", null ],
@@ -47,6 +48,7 @@ var http_8c =
     [ "cwist_http_header_free_all", "dd/d43/http_8c.html#ac12c6d41a5af1dea9d3f825c245e7fbd", null ],
     [ "cwist_http_header_get", "dd/d43/http_8c.html#a8b09daf7dd857271cac1bccc2666d2cb", null ],
     [ "cwist_http_header_remove", "dd/d43/http_8c.html#a634dbffe29953aca5d6beab2d448f0f9", null ],
+    [ "cwist_http_host_is_valid", "dd/d43/http_8c.html#adaf8dd80fe35cd08e4488082fd432d4c", null ],
     [ "cwist_http_inflight_count", "dd/d43/http_8c.html#a271b6ff4d4b20977c09a3a86429fb977", null ],
     [ "cwist_http_live_idle_enter", "dd/d43/http_8c.html#aaeb49d8212674bd651617cd5e0e82710", null ],
     [ "cwist_http_live_idle_leave", "dd/d43/http_8c.html#a2c1a65f0ecee7a4a18bfe23ac8e80fe8", null ],
@@ -64,6 +66,7 @@ var http_8c =
     [ "cwist_http_pool_submit_https_async", "dd/d43/http_8c.html#a19cccc2de9833defa78bb6edda64b9fd", null ],
     [ "cwist_http_reactor_generation", "dd/d43/http_8c.html#a4212369d5a88e570c7c231df1f26e36c", null ],
     [ "cwist_http_reactor_post_live", "dd/d43/http_8c.html#af3261ed92180c369e2b52cbcfb0e174f", null ],
+    [ "cwist_http_read_chunked_body_with", "dd/d43/http_8c.html#af5d3e6041d2a007638a8c611a29433ec", null ],
     [ "cwist_http_receive_request", "dd/d43/http_8c.html#a0d582b995b805e28d989c8a27b9eec2b", null ],
     [ "cwist_http_receive_request_nb", "dd/d43/http_8c.html#a95f102e9f7cb03e3f3fbe7742452096d", null ],
     [ "cwist_http_request_client_ip", "dd/d43/http_8c.html#a57ce1b9bf93d4a920794ac046b79bc14", null ],

@@ -18,15 +18,17 @@ var searchData=
   ['websocket_2emd_15',['websocket.md',['../d2/d1b/ko_2api_2websocket_8md.html',1,'(Global Namespace)'],['../da/d6f/api_2websocket_8md.html',1,'(Global Namespace)']]],
   ['websocket_5fasync_2ec_16',['websocket_async.c',['../d4/d57/websocket__async_8c.html',1,'']]],
   ['websocket_5fasync_2eh_17',['websocket_async.h',['../d6/dad/websocket__async_8h.html',1,'']]],
-  ['webtransport_2dserver_2emd_18',['webtransport-server.md',['../d2/d98/ko_2tutorials_2webtransport-server_8md.html',1,'(Global Namespace)'],['../df/df9/tutorials_2webtransport-server_8md.html',1,'(Global Namespace)']]],
+  ['webtransport_2dserver_2emd_18',['webtransport-server.md',['../df/df9/tutorials_2webtransport-server_8md.html',1,'(Global Namespace)'],['../d2/d98/ko_2tutorials_2webtransport-server_8md.html',1,'(Global Namespace)']]],
   ['worker_5faffinity_2eh_19',['worker_affinity.h',['../da/d0d/worker__affinity_8h.html',1,'']]],
   ['writer_5ffast_2ec_20',['writer_fast.c',['../d5/d23/writer__fast_8c.html',1,'']]],
   ['writer_5ffast_2eh_21',['writer_fast.h',['../d2/d7d/writer__fast_8h.html',1,'']]],
   ['wrk_2ddual_2dhistogram_2emd_22',['wrk-dual-histogram.md',['../da/d4d/wrk-dual-histogram_8md.html',1,'']]],
   ['ws_5fasync_5finternal_2eh_23',['ws_async_internal.h',['../db/dec/ws__async__internal_8h.html',1,'']]],
-  ['ws_5fframe_5fvalidation_2eh_24',['ws_frame_validation.h',['../d9/d01/ws__frame__validation_8h.html',1,'']]],
-  ['ws_5ftls_2ec_25',['ws_tls.c',['../d6/d06/ws__tls_8c.html',1,'']]],
-  ['ws_5ftls_2eh_26',['ws_tls.h',['../d3/de4/ws__tls_8h.html',1,'']]],
-  ['ws_5futils_2ec_27',['ws_utils.c',['../df/db2/ws__utils_8c.html',1,'']]],
-  ['ws_5futils_2eh_28',['ws_utils.h',['../d9/de5/ws__utils_8h.html',1,'']]]
+  ['ws_5fdeflate_2ec_24',['ws_deflate.c',['../d4/d9b/ws__deflate_8c.html',1,'']]],
+  ['ws_5fdeflate_2eh_25',['ws_deflate.h',['../d7/dd3/ws__deflate_8h.html',1,'']]],
+  ['ws_5fframe_5fvalidation_2eh_26',['ws_frame_validation.h',['../d9/d01/ws__frame__validation_8h.html',1,'']]],
+  ['ws_5ftls_2ec_27',['ws_tls.c',['../d6/d06/ws__tls_8c.html',1,'']]],
+  ['ws_5ftls_2eh_28',['ws_tls.h',['../d3/de4/ws__tls_8h.html',1,'']]],
+  ['ws_5futils_2ec_29',['ws_utils.c',['../df/db2/ws__utils_8c.html',1,'']]],
+  ['ws_5futils_2eh_30',['ws_utils.h',['../d9/de5/ws__utils_8h.html',1,'']]]
 ];

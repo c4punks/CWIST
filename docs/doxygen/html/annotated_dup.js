@@ -123,5 +123,6 @@ var annotated_dup =
     [ "quic_stream_fc", "d9/d1b/structquic__stream__fc.html", "d9/d1b/structquic__stream__fc" ],
     [ "session_arena", "d4/d6b/structsession__arena.html", "d4/d6b/structsession__arena" ],
     [ "session_manager", "de/d64/structsession__manager.html", "de/d64/structsession__manager" ],
-    [ "session_rc_header", "d7/d9b/structsession__rc__header.html", "d7/d9b/structsession__rc__header" ]
+    [ "session_rc_header", "d7/d9b/structsession__rc__header.html", "d7/d9b/structsession__rc__header" ],
+    [ "ws_deflate_negotiation", "da/df7/structws__deflate__negotiation.html", "da/df7/structws__deflate__negotiation" ]
 ];

@@ -114,7 +114,8 @@ var menudata={children:[
 {text:"h",url:"globals_func_h.html#index_h"},
 {text:"m",url:"globals_func_m.html#index_m"},
 {text:"q",url:"globals_func_q.html#index_q"},
-{text:"s",url:"globals_func_s.html#index_s"}]},
+{text:"s",url:"globals_func_s.html#index_s"},
+{text:"w",url:"globals_func_w.html#index_w"}]},
 {text:"Variables",url:"globals_vars.html",children:[
 {text:"a",url:"globals_vars.html#index_a"},
 {text:"b",url:"globals_vars.html#index_b"},
