@@ -13,6 +13,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <zlib.h>
 
 #ifdef CWIST_TEST_WRAP
 static int fail_handshake_header;
@@ -917,6 +918,151 @@ static void test_repeated_connection_and_unmasked_close(void) {
     puts("WebSocket repeated Connection and unmasked 1002 close tests passed.");
 }
 
+/* --- RFC 7692 permessage-deflate ------------------------------------------ */
+
+static void zlib_compress_msg(const uint8_t *in, size_t len, uint8_t *out, size_t *out_len) {
+    z_stream z;
+    memset(&z, 0, sizeof(z));
+    assert(deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) == Z_OK);
+    z.next_in = (Bytef *)in;
+    z.avail_in = (uInt)len;
+    z.next_out = out;
+    z.avail_out = (uInt)*out_len;
+    assert(deflate(&z, Z_SYNC_FLUSH) == Z_OK);
+    *out_len -= z.avail_out;
+    assert(*out_len >= 4);
+    assert(out[*out_len - 4] == 0x00 && out[*out_len - 3] == 0x00 &&
+           out[*out_len - 2] == 0xff && out[*out_len - 1] == 0xff);
+    *out_len -= 4;
+    deflateEnd(&z);
+}
+
+static size_t zlib_decompress_msg(const uint8_t *in, size_t len, uint8_t *out, size_t cap) {
+    z_stream z;
+    memset(&z, 0, sizeof(z));
+    assert(inflateInit2(&z, -15) == Z_OK);
+    uint8_t *tmp = (uint8_t *)cwist_alloc(len + 4);
+    assert(tmp);
+    memcpy(tmp, in, len);
+    tmp[len] = 0x00;
+    tmp[len + 1] = 0x00;
+    tmp[len + 2] = 0xff;
+    tmp[len + 3] = 0xff;
+    z.next_in = tmp;
+    z.avail_in = (uInt)(len + 4);
+    z.next_out = out;
+    z.avail_out = (uInt)cap;
+    int rc = inflate(&z, Z_SYNC_FLUSH);
+    assert(rc == Z_OK || rc == Z_BUF_ERROR || rc == Z_STREAM_END);
+    size_t got = cap - z.avail_out;
+    cwist_free(tmp);
+    inflateEnd(&z);
+    return got;
+}
+
+static cwist_websocket *upgrade_deflate(int sv[2], cwist_http_request **out_req) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_header_add(&req->headers, "Connection", "Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "websocket");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions",
+                          "permessage-deflate; client_max_window_bits");
+    req->client_fd = sv[0];
+    cwist_websocket *ws = cwist_websocket_upgrade(req, sv[0]);
+    assert(ws != NULL);
+
+    char hs[1024];
+    size_t hs_len = 0;
+    while (hs_len < sizeof(hs) - 1) {
+        ssize_t n = read(sv[1], hs + hs_len, sizeof(hs) - 1 - hs_len);
+        assert(n > 0);
+        hs_len += (size_t)n;
+        hs[hs_len] = '\0';
+        if (strstr(hs, "\r\n\r\n")) break;
+    }
+    assert(strstr(hs, "Sec-WebSocket-Extensions: permessage-deflate") != NULL);
+    *out_req = req;
+    return ws;
+}
+
+static void read_exact_fd(int fd, uint8_t *buf, size_t len) {
+    size_t got = 0;
+    while (got < len) {
+        ssize_t n = read(fd, buf + got, len - got);
+        assert(n > 0);
+        got += (size_t)n;
+    }
+}
+
+static void test_permessage_deflate(void) {
+    printf("Testing RFC 7692 permessage-deflate...\n");
+
+    const char *msg = "Hello, permessage-deflate!";
+    size_t msg_len = strlen(msg);
+
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_deflate(sv, &req);
+
+        /* Server -> client: the echoed message must carry RSV1 and decompress. */
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)msg, msg_len) == 0);
+        uint8_t head[2];
+        read_exact_fd(sv[1], head, 2);
+        assert(head[0] == 0xC1); /* FIN|RSV1|TEXT */
+        assert((head[1] & 0x80) == 0); /* server frames are unmasked */
+        size_t plen = head[1] & 0x7F;
+        assert(plen < 126);
+        uint8_t payload[256];
+        read_exact_fd(sv[1], payload, plen);
+        uint8_t out[256];
+        size_t got = zlib_decompress_msg(payload, plen, out, sizeof(out));
+        assert(got == msg_len && memcmp(out, msg, got) == 0);
+
+        /* Client -> server: a compressed frame is reassembled and decoded. */
+        uint8_t cbuf[256];
+        size_t clen = sizeof(cbuf);
+        zlib_compress_msg((const uint8_t *)msg, msg_len, cbuf, &clen);
+        send_masked_frame(sv[1], 0xC1, cbuf, clen); /* FIN|RSV1|TEXT */
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        assert(frame != NULL && frame->opcode == CWIST_WS_FRAME_TEXT);
+        assert(frame->payload_len == msg_len && memcmp(frame->payload, msg, msg_len) == 0);
+        cwist_websocket_frame_destroy(frame);
+
+        /* Compressed fragmented message: RSV1 only on the first fragment. */
+        size_t half = clen / 2;
+        send_masked_frame(sv[1], 0x41, cbuf, half);             /* FIN=0|RSV1|TEXT */
+        send_masked_frame(sv[1], 0x80, cbuf + half, clen - half); /* FIN=1|CONTINUATION */
+        frame = cwist_websocket_receive(ws);
+        assert(frame != NULL && frame->opcode == CWIST_WS_FRAME_TEXT);
+        assert(frame->payload_len == msg_len && memcmp(frame->payload, msg, msg_len) == 0);
+        cwist_websocket_frame_destroy(frame);
+
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+    }
+
+    {
+        /* RSV1 is a protocol error when the extension was not negotiated. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        send_masked_frame(sv[1], 0xC1, (const uint8_t *)"x", 1);
+        assert(cwist_websocket_receive(ws) == NULL);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+    }
+
+    printf("RFC 7692 permessage-deflate test passed.\n");
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -929,6 +1075,7 @@ int main() {
     test_websocket_send_fragments();
     test_frame_validation();
     test_utf8_fail_fast();
+    test_permessage_deflate();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }

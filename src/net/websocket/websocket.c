@@ -8,6 +8,7 @@
 #include "ws_utils.h"
 #include "ws_frame_validation.h"
 #include "ws_tls.h"
+#include "ws_deflate.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -176,7 +177,22 @@ bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_res
               ws_output_ok(cwist_http_header_add(&res->headers, "Sec-WebSocket-Accept", accept_key));
 
     cwist_free(accept_key);
+
+    /* RFC 7692: negotiate permessage-deflate from the client's offer and echo
+     * the outcome in the handshake response.  The decision is stashed for this
+     * fd so the blocking or reactor connection-creation path that immediately
+     * follows can build the matching zlib codec. */
+    ws_deflate_negotiation neg;
+    ws_deflate_negotiate_request(req, &neg);
+    if (ok && neg.enabled &&
+        !ws_output_ok(cwist_http_header_add(&res->headers, "Sec-WebSocket-Extensions", neg.response)))
+        ok = false;
+
     if (!ok) return ws_reject(res, CWIST_HTTP_INTERNAL_ERROR, "WebSocket Upgrade Failed");
+
+    /* Always store the decision (even "not negotiated") so a reused fd can
+     * never inherit a stale offer from an earlier failed handshake. */
+    ws_deflate_pending_set(req->client_fd, &neg);
     return true;
 }
 
@@ -294,6 +310,16 @@ cwist_websocket *cwist_ws_internal_new(int fd) {
     ws->frag_len = 0;
     ws->frag_cap = 0;
     ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+
+    ws_deflate_negotiation neg;
+    if (ws_deflate_pending_take(fd, &neg) && neg.enabled) {
+        ws_deflate *d = ws_deflate_create(&neg);
+        if (!d || !ws_deflate_bind(ws, d)) {
+            if (d) ws_deflate_destroy(d);
+            cwist_free(ws);
+            return NULL;
+        }
+    }
     return ws;
 }
 
@@ -419,9 +445,16 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         bool masked = (head[1] & 0x80) != 0;
         uint64_t payload_len = head[1] & 0x7F;
 
-        /* RFC 6455 section 5.2: RSV1/RSV2/RSV3 MUST be 0 unless an extension
-         * defines their meaning.  CWIST has no such extension. */
-        if (head[0] & 0x70) return ws_fail_protocol(ws);
+        /* RFC 6455 section 5.2: RSV1..RSV3 MUST be 0 unless an extension
+         * defines their meaning.  permessage-deflate (RFC 7692) reuses RSV1 on
+         * the first frame of a compressed data message; RSV2/RSV3 stay
+         * reserved. */
+        ws_deflate *wsd = ws_deflate_get(ws);
+        bool rsv1 = (head[0] & 0x40) != 0;
+        if (head[0] & 0x30) return ws_fail_protocol(ws);
+        if (rsv1 && (!wsd || (opcode != CWIST_WS_FRAME_TEXT && opcode != CWIST_WS_FRAME_BINARY)))
+            return ws_fail_protocol(ws);
+        bool final_compressed = rsv1;
 
         /* Client-to-server frames must be masked per RFC 6455 section 5.3. */
         if (!masked) return ws_fail_protocol(ws);
@@ -472,8 +505,10 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
              * (RFC 6455 section 8.1). A continuation of a text message
              * resumes from the reassembled fragments' trailing sequence. */
             bool text_stream =
-                opcode == CWIST_WS_FRAME_TEXT ||
-                (opcode == CWIST_WS_FRAME_CONTINUATION && ws->frag_opcode == CWIST_WS_FRAME_TEXT);
+                !rsv1 && !ws_deflate_frag_compressed(wsd) &&
+                (opcode == CWIST_WS_FRAME_TEXT ||
+                 (opcode == CWIST_WS_FRAME_CONTINUATION &&
+                  ws->frag_opcode == CWIST_WS_FRAME_TEXT));
             cwist_ws_utf8_stream utf8 = {.pend_len = 0};
             if (text_stream && opcode == CWIST_WS_FRAME_CONTINUATION)
                 cwist_ws_internal_utf8_stream_seed(&utf8, ws->frag_buf, ws->frag_len);
@@ -522,6 +557,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                     return NULL;
                 }
                 ws->frag_opcode = opcode;
+                ws_deflate_set_frag_compressed(wsd, rsv1);
             }
             size_t old_len = ws->frag_len;
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
@@ -537,6 +573,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             /* Fail fast on invalid UTF-8 in a text message instead of
              * waiting for the final fragment (RFC 6455 section 8.1). */
             if (ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
+                !ws_deflate_frag_compressed(wsd) &&
                 !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
                 uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
                 cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
@@ -574,6 +611,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             payload = ws->frag_buf;
             payload_len = ws->frag_len;
             opcode = ws->frag_opcode;
+            final_compressed = ws_deflate_frag_compressed(wsd);
+            ws_deflate_set_frag_compressed(wsd, false);
             if (!payload) {
                 payload = cwist_alloc(1);
                 if (!payload) return NULL;
@@ -586,6 +625,20 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         }
 
         /* --- Deliver the complete frame ---------------------------------- */
+
+        if (final_compressed) {
+            size_t decompressed_len = 0;
+            uint8_t *decompressed =
+                ws_deflate_decompress(wsd, payload, (size_t)payload_len,
+                                      CWIST_WS_MAX_MESSAGE_BYTES, &decompressed_len);
+            if (!decompressed) {
+                cwist_free(payload);
+                return ws_fail_protocol(ws);
+            }
+            cwist_free(payload);
+            payload = decompressed;
+            payload_len = decompressed_len;
+        }
 
         if (opcode == CWIST_WS_FRAME_TEXT &&
             !cwist_ws_internal_utf8_valid(payload, (size_t)payload_len)) {
@@ -705,6 +758,19 @@ int cwist_websocket_send(cwist_websocket *ws, cwist_ws_opcode_t opcode, const ui
         !cwist_ws_internal_send_args_valid(opcode, len))
         return -1;
 
+    ws_deflate *d = (opcode == CWIST_WS_FRAME_TEXT || opcode == CWIST_WS_FRAME_BINARY)
+                        ? ws_deflate_get(ws)
+                        : NULL;
+    if (d) {
+        size_t compressed_len = 0;
+        uint8_t *compressed = ws_deflate_compress(d, data, len, &compressed_len);
+        if (!compressed) return -1;
+        int rc =
+            ws_send_frame(ws, (uint8_t)(0x80 | 0x40 | (opcode & 0x0F)), compressed, compressed_len);
+        cwist_free(compressed);
+        return rc;
+    }
+
     return ws_send_frame(ws, (uint8_t)(0x80 | (opcode & 0x0F)), data, len); // FIN=1
 }
 
@@ -719,6 +785,46 @@ int cwist_websocket_send_fragments(cwist_websocket *ws, cwist_ws_opcode_t opcode
         return -1;
     for (size_t i = 0; i < count; i++) {
         if (!fragments[i].data && fragments[i].len > 0) return -1;
+    }
+
+    /* When deflate is negotiated the whole message is compressed as one RFC
+     * 7692 stream; RSV1 rides on the first frame and the compressed bytes are
+     * spread over the caller's chosen frame count. */
+    ws_deflate *d = ws_deflate_get(ws);
+    if (d) {
+        size_t total = 0;
+        for (size_t i = 0; i < count; i++) total += fragments[i].len;
+        uint8_t *joined = (uint8_t *)cwist_alloc(total ? total : 1);
+        if (!joined) return -1;
+        size_t off = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (fragments[i].len) {
+                memcpy(joined + off, fragments[i].data, fragments[i].len);
+                off += fragments[i].len;
+            }
+        }
+        size_t compressed_len = 0;
+        uint8_t *compressed = ws_deflate_compress(d, joined, total, &compressed_len);
+        cwist_free(joined);
+        if (!compressed) return -1;
+
+        size_t frames = count ? count : 1;
+        size_t pos = 0;
+        int rc = 0;
+        for (size_t i = 0; i < frames; i++) {
+            size_t left = frames - i;
+            size_t part = (compressed_len - pos) / left;
+            uint8_t head0 = (i == 0) ? (uint8_t)(0x40 | (opcode & 0x0F))
+                                     : (uint8_t)CWIST_WS_FRAME_CONTINUATION;
+            if (i + 1 == frames) head0 |= 0x80; // FIN on the last fragment only
+            if (ws_send_frame(ws, head0, compressed + pos, part) != 0) {
+                rc = -1;
+                break;
+            }
+            pos += part;
+        }
+        cwist_free(compressed);
+        return rc;
     }
 
     if (count == 0) return ws_send_frame(ws, (uint8_t)(0x80 | opcode), NULL, 0);
@@ -824,6 +930,7 @@ void cwist_websocket_close(cwist_websocket *ws) {
  */
 void cwist_websocket_destroy(cwist_websocket *ws) {
     if (ws) {
+        ws_deflate_unbind(ws);
         ws_tls_unbind(ws);
         cwist_free(ws->frag_buf);
         cwist_free(ws);

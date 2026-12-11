@@ -1,0 +1,74 @@
+/**
+ * @file ws_deflate.h
+ * @brief Internal RFC 7692 permessage-deflate support for CWIST WebSockets.
+ *
+ * Not part of the public v4 API. The negotiation is decided once from the
+ * upgrade request; the per-connection zlib codec lives in a side table keyed
+ * by the (frozen-layout) cwist_websocket pointer, or in the opaque async
+ * connection struct.
+ */
+
+#ifndef __CWIST_WS_DEFLATE_H__
+#define __CWIST_WS_DEFLATE_H__
+
+#include <cwist/net/websocket/websocket.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct ws_deflate ws_deflate;
+
+typedef struct {
+    bool enabled;
+    bool server_no_context_takeover;
+    bool client_no_context_takeover;
+    int server_window_bits; /* raw deflate window, 9..15 */
+    int client_window_bits; /* raw inflate window, 8..15 */
+    /* Value for the Sec-WebSocket-Extensions response header (NUL-terminated). */
+    char response[160];
+} ws_deflate_negotiation;
+
+/** Decide permessage-deflate from the request's Sec-WebSocket-Extensions. */
+void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_negotiation *out);
+
+/** Remember the decision for @p fd so the connection-creation path can pick it up. */
+void ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg);
+/** Take (and clear) the decision for @p fd. Returns false when none was set. */
+bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out);
+/** Drop any pending decision for @p fd (handshake rejected). */
+void ws_deflate_pending_clear(int fd);
+
+/** Allocate the per-connection codec for an accepted negotiation, or NULL. */
+ws_deflate *ws_deflate_create(const ws_deflate_negotiation *neg);
+void ws_deflate_destroy(ws_deflate *d);
+
+/** Bind/get/unbind the codec for a blocking cwist_websocket. */
+bool ws_deflate_bind(const cwist_websocket *ws, ws_deflate *d);
+ws_deflate *ws_deflate_get(const cwist_websocket *ws);
+void ws_deflate_unbind(const cwist_websocket *ws);
+
+/** Track whether the fragmented message being reassembled was compressed. */
+bool ws_deflate_frag_compressed(const ws_deflate *d);
+void ws_deflate_set_frag_compressed(ws_deflate *d, bool v);
+
+/**
+ * @brief Compress one whole data message (RFC 7692 section 7.2.1).
+ *
+ * The trailing 0x00 0x00 0xff 0xff DEFLATE sync flush marker is removed, as the
+ * extension requires. The codec resets after the message (no context takeover).
+ *
+ * @return cwist_alloc()'d buffer (at least one byte, even for an empty message),
+ *         or NULL on allocation/codec failure.
+ */
+uint8_t *ws_deflate_compress(ws_deflate *d, const uint8_t *data, size_t len, size_t *out_len);
+
+/**
+ * @brief Decompress one whole data message, bounded by @p max_out.
+ *
+ * @return cwist_alloc()'d buffer, or NULL on invalid DEFLATE data, incomplete
+ *         input, or when the message would exceed @p max_out.
+ */
+uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out,
+                               size_t *out_len);
+
+#endif
