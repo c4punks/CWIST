@@ -1080,6 +1080,7 @@ ifeq ($(CWIST_WS),1)
     SRCS += src/net/websocket/websocket.c \
             src/net/websocket/websocket_async.c \
             src/net/websocket/ws_tls.c \
+            src/net/websocket/ws_deflate.c \
             src/net/websocket/ws_utils.c \
             src/net/graphql/graphql_ws.c
 endif
