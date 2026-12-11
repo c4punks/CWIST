@@ -12,6 +12,7 @@
 #include "tls_chain.h"
 #include "async_internal.h"
 #include "http_header_internal.h"
+#include "simd_parser.h"
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -884,7 +885,10 @@ static SSL *cwist_https_ssl_new(cwist_https_context *ctx) {
  * reaps connections whose handshake stalls for CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS
  * (any completed event round refreshes the budget — the deadline bounds
  * stalls, not queueing, so healthy clients under connect bursts are never
- * swept for waiting).  Only fully established sessions enter the worker pool.
+ * swept for waiting).  The refresh never extends past a total budget counted
+ * from dispatch (CWIST_HTTPS_HANDSHAKE_MAX_MS), so a client that trickles
+ * one byte per stall window cannot hold the fd and SSL forever.  Only fully
+ * established sessions enter the worker pool.
  *
  * The shepherd is sharded (CWIST_HTTPS_HS_MAX_SHARDS threads, hashed by fd):
  * a single thread caps per-process handshake crypto at one core, and under
@@ -905,6 +909,7 @@ typedef struct https_hs_pending {
     void (*handler)(cwist_https_connection *, void *);
     void *user_ctx;
     uint64_t deadline_ms;
+    uint64_t total_deadline_ms; /* never refreshed; caps deadline_ms */
     struct https_hs_pending *prev, *next;
     bool linked;
 } https_hs_pending_t;
@@ -920,13 +925,35 @@ typedef struct https_hs_shard {
     pthread_mutex_t lock;
     /* Pending handshakes in deadline order: every entry is (re)queued at the
      * tail with now + CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS, so the sweep only
-     * looks at the head. */
+     * looks at the head. An entry clamped to its total budget can sit
+     * behind later deadlines; it is then reaped on its next event or once
+     * the entries ahead of it expire, at most one stall window late. */
     https_hs_pending_t *head, *tail;
     _Atomic uint32_t pending;
 } https_hs_shard_t;
 
 /* One shepherd thread per shard; the count is fixed at start (see below). */
 #define CWIST_HTTPS_HS_MAX_SHARDS 16
+
+/* Total handshake budget from dispatch, independent of progress. Twice the
+ * stall budget by default so queueing under connect bursts (see the comment
+ * above) still fits; CWIST_HTTPS_HANDSHAKE_MAX_MS overrides it. */
+static uint64_t https_hs_total_budget_ms(void) {
+    static _Atomic uint64_t cached;
+    uint64_t c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (!c) {
+        uint64_t v = 2 * (uint64_t)CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS;
+        const char *env = getenv("CWIST_HTTPS_HANDSHAKE_MAX_MS");
+        if (env && *env) {
+            char *end = NULL;
+            unsigned long long parsed = strtoull(env, &end, 10);
+            if (end != env && *end == '\0' && parsed > 0) v = (uint64_t)parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+        c = v;
+    }
+    return c;
+}
 
 static https_hs_shard_t g_hs_shards[CWIST_HTTPS_HS_MAX_SHARDS];
 static long g_hs_shard_count = 0;
@@ -1015,13 +1042,16 @@ static void *https_hs_shepherd(void *arg) {
             }
             int ssl_err = SSL_get_error(p->ssl, rc);
             if ((ssl_err == SSL_ERROR_WANT_READ || ssl_err == SSL_ERROR_WANT_WRITE) &&
-                now < p->deadline_ms) {
+                now < p->deadline_ms && now < p->total_deadline_ms) {
                 /* The deadline bounds *stall*, not queueing: every completed
                  * event round means the client is alive and the handshake is
                  * progressing, so refresh the budget.  Under C100k-scale
                  * bursts a fixed from-accept deadline was consumed by queue
-                 * delay alone and healthy handshakes were swept en masse. */
+                 * delay alone and healthy handshakes were swept en masse.
+                 * The refresh stops at the total budget: a peer sending one
+                 * byte per stall window is still progressing by this test. */
                 p->deadline_ms = now + CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS;
+                if (p->deadline_ms > p->total_deadline_ms) p->deadline_ms = p->total_deadline_ms;
                 struct epoll_event ev = {
                     .events = (ssl_err == SSL_ERROR_WANT_WRITE ? EPOLLOUT : EPOLLIN) | EPOLLRDHUP,
                     .data.ptr = p,
@@ -1214,7 +1244,10 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
     p->ctx = ctx;
     p->handler = handler;
     p->user_ctx = user_ctx;
-    p->deadline_ms = cwist_https_now_ms() + CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS;
+    uint64_t dispatched_ms = cwist_https_now_ms();
+    p->deadline_ms = dispatched_ms + CWIST_HTTPS_HANDSHAKE_TIMEOUT_MS;
+    p->total_deadline_ms = dispatched_ms + https_hs_total_budget_ms();
+    if (p->deadline_ms > p->total_deadline_ms) p->deadline_ms = p->total_deadline_ms;
 
     /* P2C (Power of Two Choices) Shard Selection:
      * Samples two shepherd shards and assigns to the one with lower pending count. */
@@ -2031,13 +2064,27 @@ static ssize_t https_chunked_ssl_read(void *ctx, char *dst, size_t cap, int time
     }
 }
 
-/**
- * @brief Read from the TLS stream until a full HTTP request has been assembled.
- * @param conn Active HTTPS connection wrapper.
- * @return Parsed HTTP request, or NULL on timeout, parse failure, or IO failure.
- */
-cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
-    if (!conn || !conn->ssl) return NULL;
+/* Header block end, found the way the request parser finds it: empty lines
+ * before the request-line are skipped (RFC 9112 section 2.2), so the
+ * receiver's framing and the parser's view of the request always agree.
+ * The search resumes at @p scan_from; the skipped prefix only grows as
+ * bytes arrive, so no earlier terminator can be missed. */
+static const char *https_find_header_end(const char *buf, size_t len, size_t scan_from) {
+    size_t start = 0;
+    while (start + 1 < len && buf[start] == '\r' && buf[start + 1] == '\n') start += 2;
+    if (scan_from > start) start = scan_from;
+    if (start >= len) return NULL;
+    return cwist_simd_find_crlfcrlf(buf + start, len - start);
+}
+
+static void https_send_continue(cwist_https_connection *conn);
+static void https_send_parse_error(cwist_https_connection *conn, cwist_http_parse_error_t perr);
+
+/* On NULL, *perr says whether the client is owed an error status
+ * (CWIST_HTTP_PARSE_EOF: close quietly). */
+static cwist_http_request *https_receive_request(cwist_https_connection *conn,
+                                                 cwist_http_parse_error_t *perr) {
+    *perr = CWIST_HTTP_PARSE_EOF;
     if (!conn->read_buf) {
         /* Released when the connection was parked (cwist_https_park()). */
         conn->read_buf = cwist_alloc(CWIST_HTTP_READ_BUFFER_SIZE);
@@ -2059,14 +2106,27 @@ cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
      * headers; resume 3 bytes back so a terminator split across two reads
      * is still found. */
     size_t scan_from = 0;
+    size_t lf_from = 0;
     bool deadline_grace_used = false;
 
     while (1) {
-        header_end = strstr(conn->read_buf + scan_from, "\r\n\r\n");
+        header_end = (char *)https_find_header_end(conn->read_buf, total_received, scan_from);
         if (header_end) break;
         scan_from = total_received > 3 ? total_received - 3 : 0;
 
+        /* A bare LF can never complete a CRLF header block: reject it now
+         * instead of holding the worker until the buffer or the deadline
+         * runs out. */
+        for (; lf_from < total_received; lf_from++) {
+            if (conn->read_buf[lf_from] == '\n' &&
+                (lf_from == 0 || conn->read_buf[lf_from - 1] != '\r')) {
+                *perr = CWIST_HTTP_PARSE_MALFORMED;
+                return NULL;
+            }
+        }
+
         if (total_received >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
+            *perr = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
             return NULL;
         }
 
@@ -2116,18 +2176,31 @@ cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
         conn->read_buf[total_received] = '\0';
     }
 
-    cwist_http_request *req = cwist_http_parse_request(conn->read_buf);
+    /* Parse only this header block: body bytes and pipelined requests
+     * after it are framed below and must not become req->body. */
+    size_t header_len = (size_t)(header_end + 4 - conn->read_buf);
+    cwist_http_request *req =
+        cwist_http_parse_request_block(conn->read_buf, header_len, header_end, perr);
     if (!req) return NULL;
+    *perr = CWIST_HTTP_PARSE_EOF;
 
     req->client_fd = conn->fd;
     req->https_conn = conn;
 
-    size_t header_len = (header_end + 4) - conn->read_buf;
     size_t body_received = total_received - header_len;
+
+    /* RFC 9110 section 10.1.1: the parser accepted Expect: 100-continue;
+     * answer it before waiting for a body the client is holding back. */
+    if (req->expect_100_seen &&
+        ((size_t)req->content_length > body_received ||
+         (req->te_chunked_seen && req->content_length == 0))) {
+        https_send_continue(conn);
+    }
 
     if (req->content_length > 0) {
         if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
             cwist_http_request_destroy(req);
+            *perr = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
             return NULL;
         }
 
@@ -2214,6 +2287,7 @@ cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
                                              chunked) != 0) {
             cwist_sstring_destroy(chunked);
             cwist_http_request_destroy(req);
+            *perr = CWIST_HTTP_PARSE_MALFORMED;
             return NULL;
         }
         char *chunked_data = chunked->data;
@@ -2233,6 +2307,24 @@ cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
     }
     conn->read_buf[conn->buf_len] = '\0';
 
+    return req;
+}
+
+/**
+ * @brief Read from the TLS stream until a full HTTP request has been assembled.
+ *
+ * Answers a validated Expect: 100-continue before reading the body. When the
+ * request is malformed or over a limit, the matching error response
+ * (400/413/417/431/501/505, Connection: close) is written before NULL is
+ * returned, so the caller only has to close the connection.
+ * @param conn Active HTTPS connection wrapper.
+ * @return Parsed HTTP request, or NULL on timeout, parse failure, or IO failure.
+ */
+cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
+    if (!conn || !conn->ssl) return NULL;
+    cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_EOF;
+    cwist_http_request *req = https_receive_request(conn, &perr);
+    if (!req) https_send_parse_error(conn, perr);
     return req;
 }
 
@@ -2298,6 +2390,42 @@ static int cwist_ssl_write_all(cwist_https_connection *conn, const char *buf, si
         budget->last_progress_ms = cwist_https_now_ms();
     }
     return 0;
+}
+
+/* Interim 100 Continue. Best effort: a failed write surfaces on the next
+ * read of the body. */
+static void https_send_continue(cwist_https_connection *conn) {
+    static const char k_continue[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    cwist_ssl_write_budget budget;
+    cwist_ssl_write_budget_init(&budget);
+    (void)cwist_ssl_write_all(conn, k_continue, sizeof(k_continue) - 1, &budget);
+}
+
+/* Same status mapping and response shape as the cleartext receivers
+ * (app.c app_parse_error_status(), cwist_http_send_error_response()). */
+static void https_send_parse_error(cwist_https_connection *conn, cwist_http_parse_error_t perr) {
+    int status;
+    switch (perr) {
+        case CWIST_HTTP_PARSE_MALFORMED: status = 400; break;
+        case CWIST_HTTP_PARSE_BODY_TOO_LARGE: status = 413; break;
+        case CWIST_HTTP_PARSE_EXPECT_FAILED: status = 417; break;
+        case CWIST_HTTP_PARSE_HEADER_OVERFLOW: status = 431; break;
+        case CWIST_HTTP_PARSE_TE_UNSUPPORTED: status = 501; break;
+        case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: status = 505; break;
+        default: return;
+    }
+    if (!conn->ssl) return;
+    const char *reason = cwist_http_status_reason(status);
+    if (!reason) reason = "Error";
+    char buf[256];
+    int n = snprintf(buf, sizeof(buf),
+                     "HTTP/1.1 %d %s\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n"
+                     "Connection: close\r\n\r\n%s",
+                     status, reason, strlen(reason), reason);
+    if (n <= 0 || (size_t)n >= sizeof(buf)) return;
+    cwist_ssl_write_budget budget;
+    cwist_ssl_write_budget_init(&budget);
+    (void)cwist_ssl_write_all(conn, buf, (size_t)n, &budget);
 }
 
 /**
