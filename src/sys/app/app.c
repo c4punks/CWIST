@@ -4014,6 +4014,11 @@ static unsigned int app_http_yield_batch(void) {
  * thread per connection so an abandoned connection's idle poll never pins
  * a reactor loop.  Owns the fd, the sniffed-byte replay, and the app. */
 #define CWIST_H2C_THREAD_STACK_SIZE (256 * 1024)
+/* Cap on concurrently serving handoff threads (#1523): each parks in the
+ * blocking HTTP/2 loop for up to the idle budget, so an unauthenticated peer
+ * must not be able to mint them without limit. */
+#define CWIST_H2C_MAX_THREADS 64
+static atomic_uint g_h2c_active;
 
 static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     static const char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
@@ -4075,6 +4080,9 @@ static void *h2c_handoff_main(void *arg) {
     close(h->fd);
     cwist_free(h->replay);
     cwist_free(h);
+    atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
+    /* The connection held its inflight slot for the whole handoff (#1523). */
+    cwist_http_inflight_release();
     return NULL;
 }
 
@@ -4109,8 +4117,26 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
      * running it inline here would pin this reactor for that long, and every
      * other connection on the loop would stall behind it (surfaced as h2spec
      * error-response timeouts cascading once a loop was pinned).  The thread
-     * owns fd and replay; the reactor never touches either again (DETACH). */
+     * owns fd and replay; the reactor never touches either again (DETACH).
+     * The connection keeps its inflight slot until the thread finishes, and
+     * at most CWIST_H2C_MAX_THREADS threads may run at once (#1523). */
     if (!conn->https_conn && app->use_http2 && app_h2c_preface_candidate(conn->rbuf, conn->len)) {
+        unsigned prev_active =
+            atomic_fetch_add_explicit(&g_h2c_active, 1, memory_order_relaxed);
+        if (prev_active >= CWIST_H2C_MAX_THREADS) {
+            atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
+            /* Goaway (NO_ERROR): the peer reached the handoff-thread cap. */
+            static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00,
+                                                   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                   0x00};
+#ifdef MSG_NOSIGNAL
+            (void)send(client_fd, goaway, sizeof(goaway), MSG_NOSIGNAL | MSG_DONTWAIT);
+#else
+            (void)send(client_fd, goaway, sizeof(goaway), MSG_DONTWAIT);
+#endif
+            close(client_fd);
+            return CWIST_ASYNC_DETACH;
+        }
         char *replay = cwist_alloc(conn->len);
         h2c_handoff_t *handoff = replay ? cwist_alloc(sizeof(*handoff)) : NULL;
         if (handoff) {
@@ -4134,23 +4160,14 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
             handoff->app = app;
             rc = pthread_create(&tid, &attr, h2c_handoff_main, handoff);
             pthread_attr_destroy(&attr);
-            if (rc == 0) return CWIST_ASYNC_DETACH;
+            if (rc == 0) return CWIST_ASYNC_DETACH_HELD;
             cwist_free(handoff);
         }
-        /* Thread creation failed: preserve the old inline behavior rather
-         * than dropping the connection. */
-        if (replay) {
-            memcpy(replay, conn->rbuf, conn->len);
-            cwist_https_connection h2c = {.fd = client_fd,
-                                          .ssl = NULL,
-                                          .read_buf = replay,
-                                          .buf_len = conn->len,
-                                          .negotiated_http2 = true,
-                                          .negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2};
-            cwist_http2_serve_connection_ex(&h2c, app, static_http2_route_bridge,
-                                            cwist_grpc_http2_hooks());
-            cwist_free(replay);
-        }
+        /* Thread creation failed: never serve h2 inline -- that pins this
+         * reactor for up to the idle budget (#1523).  Drop the connection
+         * instead; DETACH releases the inflight slot. */
+        atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
+        if (replay) cwist_free(replay);
         close(client_fd);
         return CWIST_ASYNC_DETACH;
     }
@@ -4914,6 +4931,30 @@ static int cwist_multiport_set_nonblocking(int fd) {
     return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+/**
+ * @brief Back off after an accept() failure caused by resource exhaustion.
+ *
+ * EMFILE, ENFILE, ENOBUFS and ENOMEM leave the pending connection in the
+ * backlog, so the listener stays readable and retrying at once spins this
+ * thread at 100% CPU without serving anyone. Sleep briefly instead and let
+ * the caller go back to poll().
+ * @param err errno value from accept().
+ * @return true when @p err was a resource error and the caller backed off.
+ */
+static bool cwist_multiport_accept_backoff(int err) {
+    switch (err) {
+        case EMFILE:
+        case ENFILE:
+        case ENOBUFS:
+        case ENOMEM: {
+            struct timespec ts = {.tv_sec = 0, .tv_nsec = 100L * 1000L * 1000L}; /* 100 ms */
+            nanosleep(&ts, NULL);
+            return true;
+        }
+        default: return false;
+    }
+}
+
 static void cwist_multiport_close_all(struct pollfd *pfds, size_t count) {
     if (!pfds) return;
     for (size_t i = 0; i < count; i++) {
@@ -5362,6 +5403,7 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
                         atomic_store(&g_cwist_running, 0);
                         break;
                     }
+                    if (cwist_multiport_accept_backoff(accept_err)) break;
                     continue;
                 }
 
@@ -5378,13 +5420,19 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
         }
     }
 
+    /* cwist_shutdown_request() takes g_cwist_listen_fd and closes it. Take
+     * it back here first: if shutdown already closed pfds[0].fd, that number
+     * may belong to a file another thread opened since, so it must not be
+     * closed (or polled) again below. */
+    if (__atomic_exchange_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST) != pfds[0].fd) {
+        pfds[0].fd = -1;
+    }
     cwist_multiport_reap_clear_clients(true);
     if (needs_https_pool) {
         https_pool_destroy();
     }
     cwist_multiport_h3_stop_group(group);
     cwist_multiport_close_all(pfds, port_count);
-    __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_cwist_udp_fd, -1, __ATOMIC_SEQ_CST);
 
     if (app->mem_manager) {
@@ -5794,12 +5842,11 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
         __atomic_store_n(&app->mem_manager->watcher_running, false, __ATOMIC_RELEASE);
     }
 
-    /* Post-stop drain: give in-flight C1M connections a bounded window to
-     * finish before the process exits, but only for as long as something is
-     * actually alive. The reactor and pool are already torn down at this
-     * point, so an idle server used to sleep out the full timeout on every
-     * shutdown; exit as soon as no connection remains. */
-    printf("[CWIST] Draining connections for %d seconds...\n", g_cwist_drain_timeout_sec);
+    /* Safety net after the real drain (async_server_drain() waited while the
+     * worker reactors were still alive): the pools are torn down at this
+     * point, so anything still counted here can only be a leftover the
+     * teardown already released. Exit as soon as nothing remains instead of
+     * sleeping out the timeout on every shutdown. */
     if ((is_worker_child || workers == 1) && g_cwist_drain_timeout_sec > 0) {
         for (int i = 0; i < g_cwist_drain_timeout_sec * 10; i++) {
             if (cwist_http_inflight_count() <= 0) break;

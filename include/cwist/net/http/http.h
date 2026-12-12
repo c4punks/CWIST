@@ -484,7 +484,11 @@ typedef enum {
     CWIST_ASYNC_CLOSE = 0,  /* Close fd and release the connection. */
     CWIST_ASYNC_REARM,      /* Keep the connection; wait for more reads. */
     CWIST_ASYNC_DETACH,     /* Handler took ownership of fd (h2c, upgrades). */
-    CWIST_ASYNC_DEFER       /* Completion/continuation owns fd and conn; leave untouched. */
+    CWIST_ASYNC_DEFER,      /* Completion/continuation owns fd and conn; leave untouched. */
+    /* Like DETACH, but the inflight slot stays counted: the handler must call
+     * cwist_http_inflight_release() once it has closed the fd (h2c handoff
+     * threads, which must stay inside the inflight cap while they run). */
+    CWIST_ASYNC_DETACH_HELD
 } cwist_async_action_t;
 
 typedef cwist_async_action_t (*cwist_async_handler_t)(int fd, struct cwist_http_async_conn *conn);
@@ -565,6 +569,9 @@ long cwist_http_continuation_shed_count(void);
 /* Live C1M connections (accepted, not yet released). Shutdown drain polls
  * this for an early exit; also useful for metrics. */
 long cwist_http_inflight_count(void);
+/* Drop one inflight slot held by a CWIST_ASYNC_DETACH_HELD handler (h2c
+ * handoff thread) once its connection is closed. */
+void cwist_http_inflight_release(void);
 
 /* Send a deferred completion's response on the reactor path without ever
  * blocking the reactor thread: speculative non-blocking write first; on a

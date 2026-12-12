@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (854) ==
+== functions (855) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -385,6 +385,7 @@ cwist_http_header_free_all
 cwist_http_header_get
 cwist_http_header_remove
 cwist_http_inflight_count
+cwist_http_inflight_release
 cwist_http_method_to_string
 cwist_http_parse_date
 cwist_http_parse_request
@@ -860,7 +861,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (855) ==
+== function signatures (856) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1242,6 +1243,7 @@ cwist_http_header_free_all: void (cwist_http_header_node *)
 cwist_http_header_get: char * (cwist_http_header_node *, const char *)
 cwist_http_header_remove: size_t (cwist_http_header_node **, const char *)
 cwist_http_inflight_count: long (void)
+cwist_http_inflight_release: void (void)
 cwist_http_method_to_string: const char * (cwist_http_method_t)
 cwist_http_parse_date: time_t (const char *)
 cwist_http_parse_request: cwist_http_request * (const char *)
@@ -2131,10 +2133,11 @@ quic_conn_fc_t
 quic_net_quality_t
 quic_stream_fc_t
 
-== enum constants (248) ==
+== enum constants (249) ==
 CWIST_ASYNC_CLOSE
 CWIST_ASYNC_DEFER
 CWIST_ASYNC_DETACH
+CWIST_ASYNC_DETACH_HELD
 CWIST_ASYNC_REARM
 CWIST_ASYNC_SEND_CLOSE
 CWIST_ASYNC_SEND_DEFERRED
@@ -2389,6 +2392,7 @@ enum cwist_async_action_t [0] CWIST_ASYNC_CLOSE = 0
 enum cwist_async_action_t [1] CWIST_ASYNC_REARM
 enum cwist_async_action_t [2] CWIST_ASYNC_DETACH
 enum cwist_async_action_t [3] CWIST_ASYNC_DEFER
+enum cwist_async_action_t [4] CWIST_ASYNC_DETACH_HELD
 enum cwist_async_send_status_t [0] CWIST_ASYNC_SEND_KEEPALIVE = 0
 enum cwist_async_send_status_t [1] CWIST_ASYNC_SEND_CLOSE
 enum cwist_async_send_status_t [2] CWIST_ASYNC_SEND_DEFERRED
