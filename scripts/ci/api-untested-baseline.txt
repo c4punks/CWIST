@@ -5,7 +5,6 @@ cwist_app_enable_metrics
 cwist_app_get_db
 cwist_app_get_redis_pool
 cwist_app_http_handler
-cwist_app_multiport
 cwist_app_register_error_handler
 cwist_app_set_max_memspace
 cwist_app_static_with_cache
@@ -87,7 +86,6 @@ cwist_nuke_serialize
 cwist_nuke_signal_handler
 cwist_nuke_sync
 cwist_reactor_add_out
-cwist_reactor_del
 cwist_redis_auth
 cwist_redis_command
 cwist_redis_pool_publish

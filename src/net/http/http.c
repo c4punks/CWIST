@@ -323,6 +323,19 @@ long cwist_http_continuation_shed_count(void) {
 long cwist_http_inflight_count(void) {
     return atomic_load_explicit(&g_http_inflight, memory_order_acquire);
 }
+
+void cwist_http_inflight_release(void) {
+    /* Clamp at zero: a stray or double release (the DETACH_HELD handoff owns
+     * one slot for a whole thread lifetime, #1523) must never wrap the
+     * counter the shutdown drain trusts to reach zero. */
+    long prev = atomic_load_explicit(&g_http_inflight, memory_order_relaxed);
+    while (prev > 0) {
+        if (atomic_compare_exchange_weak_explicit(&g_http_inflight, &prev, prev - 1,
+                                                  memory_order_acq_rel,
+                                                  memory_order_relaxed))
+            break;
+    }
+}
 #define CWIST_HTTP_INFLIGHT_PER_THREAD 32
 #define CWIST_HTTP_INFLIGHT_FD_RESERVE 4096
 
@@ -364,6 +377,11 @@ static void *http_pool_worker(void *arg) {
     t_current_worker = w;
     ttak_net_lattice_set_worker_id(w->worker_id);
 
+    /* Keep serving through the shutdown drain (#1522): only
+     * cwist_http_pool_destroy() stops this reactor, so in-flight responses
+     * finish and the idle sweep can close keep-alive connections while
+     * g_cwist_running is already clear. */
+    cwist_reactor_ignore_global_shutdown(w->reactor);
     cwist_reactor_run(w->reactor);
     return NULL;
 }
@@ -1154,6 +1172,11 @@ static void http_reap_sweep_cb(void *ctx) {
     http_thread_worker_t *w = (http_thread_worker_t *)ctx;
     http_reap_drain_incoming(w);
     uint32_t now = cwist_fast_monotonic_sec();
+    /* Shutdown drain (#1522): close waiting connections between requests at
+     * once instead of waiting out their keep-alive timeout, so the drain
+     * window is spent on in-flight responses only. Connections mid-request
+     * (partial bytes buffered) are left alone to finish. */
+    const bool draining = !atomic_load(&g_cwist_running);
     cwist_http_async_conn_t *c = w->reap_head;
     while (c) {
         cwist_http_async_conn_t *next = c->reap_next;
@@ -1163,32 +1186,47 @@ static void http_reap_sweep_cb(void *ctx) {
         }
         uint32_t last_active = __atomic_load_n(&c->last_active_sec, __ATOMIC_ACQUIRE);
         if (__atomic_load_n(&c->reap_waiting, __ATOMIC_ACQUIRE) &&
-            !__atomic_load_n(&c->reap_kicked, __ATOMIC_ACQUIRE) && last_active > 0 &&
-            now - last_active > http_async_idle_timeout_sec(c)) {
-            /* Completes the armed wait; http_async_event_cb (POLL) sees the
-             * idle deadline and closes, a RECV completes with EOF. */
-            __atomic_store_n(&c->reap_kicked, true, __ATOMIC_RELEASE);
-            shutdown(c->fd, SHUT_RDWR);
-            cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_IDLE_REAPED);
+            !__atomic_load_n(&c->reap_kicked, __ATOMIC_ACQUIRE) && last_active > 0) {
+            uint32_t timeout_sec = http_async_idle_timeout_sec(c);
+            bool expired = now - last_active > timeout_sec;
+            if (expired || (draining && c->len == 0)) {
+                if (!expired) {
+                    /* Backdate the deadline so the completing event takes the
+                     * existing idle-reap branch and closes the connection;
+                     * the sweep runs on the owner thread, so this is safe. */
+                    __atomic_store_n(&c->last_active_sec, now - timeout_sec - 1,
+                                     __ATOMIC_RELEASE);
+                }
+                /* Completes the armed wait; http_async_event_cb (POLL) sees the
+                 * idle deadline and closes, a RECV completes with EOF. */
+                __atomic_store_n(&c->reap_kicked, true, __ATOMIC_RELEASE);
+                shutdown(c->fd, SHUT_RDWR);
+                cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_IDLE_REAPED);
+            }
         }
         c = next;
     }
     if (!atomic_load(&g_http_pool_stopping))
-        cwist_reactor_timer_arm(w->reactor, &w->reap_timer, http_reap_interval_us());
+        cwist_reactor_timer_arm(w->reactor, &w->reap_timer,
+                                draining ? 100000ull : http_reap_interval_us());
 }
 
-/** Pool teardown, after every worker thread joined: forget the lists so a
- * connection released later (close_orphan) never walks freed worker state. */
+/** Pool teardown, after every worker thread joined: close what reached the
+ * drain-window leftovers (parked writers, abandoned connections) while
+ * keeping the struct itself alive. The fd is closed here and the completion
+ * path (http_async_close) then retires the shell exactly once by observing
+ * fd == -1; releasing it here too would free the struct while an already
+ * deferred cwist_async still holds it (#1522). */
 static void http_reap_teardown(http_thread_worker_t *w) {
     http_reap_drain_incoming(w);
     cwist_http_async_conn_t *c = w->reap_head;
     while (c) {
         cwist_http_async_conn_t *next = c->reap_next;
-        if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
-            http_async_conn_release(c);
-        } else {
-            c->reap_prev = c->reap_next = NULL;
-            c->reap_state = CWIST_HTTP_REAP_ST_NONE;
+        __atomic_store_n(&c->reap_state, CWIST_HTTP_REAP_ST_NONE, __ATOMIC_RELEASE);
+        c->reap_prev = c->reap_next = NULL;
+        if (c->fd >= 0) {
+            if (!http_async_close_https(c)) close(c->fd);
+            c->fd = -1;
         }
         c = next;
     }
@@ -1423,9 +1461,10 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         http_async_stash_idle_shrink(conn);
         return;
     }
-    if (action == CWIST_ASYNC_DETACH) {
+    if (action == CWIST_ASYNC_DETACH || action == CWIST_ASYNC_DETACH_HELD) {
         /* The handler owns fd now (h2c preface, protocol upgrade).  Free the
-         * shell but never touch the fd. */
+         * shell but never touch the fd. DETACH_HELD keeps the inflight slot
+         * counted until the handler calls cwist_http_inflight_release(). */
         http_reap_unlink(conn);
         if (g_worker_loads && conn->worker_id < (uint32_t)g_http_thread_count) {
             atomic_fetch_sub_explicit(&g_worker_loads[conn->worker_id], 1, memory_order_relaxed);
@@ -1433,7 +1472,9 @@ static void http_async_dispatch(int fd, cwist_http_async_conn_t *conn,
         cwist_free(conn->rbuf);
         cwist_free(conn->obuf);
         cwist_free(conn);
-        atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
+        if (action == CWIST_ASYNC_DETACH) {
+            atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
+        }
         return;
     }
     if (action == CWIST_ASYNC_CLOSE) {
@@ -1626,7 +1667,9 @@ static void http_async_continue(void *ctx) {
     http_async_continuation_t *continuation = ctx;
     http_async_ctx_t next = continuation->next;
     cwist_free(continuation);
-    if (!atomic_load(&g_cwist_running) || atomic_load(&g_http_pool_stopping)) {
+    /* Workers outlive g_cwist_running for the shutdown drain (#1522); only a
+     * dying pool must drop the continuation instead of serving it. */
+    if (atomic_load(&g_http_pool_stopping)) {
         http_async_close(next.client_fd, next.conn);
         return;
     }
@@ -4384,9 +4427,11 @@ cwist_http_coalesce_flush(int client_fd, cwist_http_async_conn_t *conn, bool kee
     flags |= MSG_DONTWAIT;
 #endif
 
-    if (!atomic_load(&g_cwist_running)) {
-        /* Shutdown stops the reactor loop: finish this already-built batch
-         * here instead of parking bytes on a callback that cannot run. */
+    if (atomic_load(&g_http_pool_stopping)) {
+        /* The pool is tearing the reactor down: finish this already-built
+         * batch here instead of parking bytes on a callback that cannot run.
+         * A mere g_cwist_running clear keeps the workers alive for the
+         * drain (#1522), so the parked-POLLOUT path stays correct there. */
         int rc = http_async_write_raw(conn, client_fd, conn->obuf, conn->olen);
         conn->olen = 0;
         return rc == 0 ? CWIST_COALESCE_FLUSH_DONE : CWIST_COALESCE_FLUSH_ERROR;
