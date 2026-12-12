@@ -231,6 +231,10 @@ int main(void) {
     https_pool_destroy();
     cwist_http_pool_destroy();
     cwist_app_destroy(app);
+    /* A stray release with nothing in flight must not underflow the counter
+     * the shutdown drain trusts (#1523). */
+    cwist_http_inflight_release();
+    assert(cwist_http_inflight_count() == 0);
     printf("HTTPS reactor tests passed\n");
     return 0;
 }

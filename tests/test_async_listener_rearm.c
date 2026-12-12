@@ -21,6 +21,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <sys/resource.h>
 
 static int add_calls;
 static int timer_calls;
@@ -29,6 +30,7 @@ static int add_sequence;
 static int run_calls;
 static int reactor_destroy_calls;
 static int pool_destroy_calls;
+static uint64_t last_timer_delay_us;
 
 bool test_reactor_add(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, const void *payload,
                       size_t payload_size) {
@@ -45,7 +47,7 @@ bool test_reactor_timer_arm(cwist_reactor_t *reactor, cwist_reactor_timer_t *tim
                             uint64_t delay_us) {
     (void)reactor;
     (void)timer;
-    (void)delay_us;
+    last_timer_delay_us = delay_us;
     timer_calls++;
     return true;
 }
@@ -158,6 +160,76 @@ int main(void) {
     atomic_store(&g_cwist_running, 0);
     g_accept_rearm_timer.cb(app);
     assert(stop_calls == 1 && !g_accept_rearm_pending);
+
+    /* Issue #1519: accept failing with EMFILE leaves the connection in the
+     * backlog, so re-arming the listener at once fires again immediately and
+     * the acceptor spins. It must stay disarmed behind the backoff timer. */
+    {
+        int lfd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(lfd >= 0);
+        struct sockaddr_in sa = {.sin_family = AF_INET,
+                                 .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        socklen_t sl = sizeof(sa);
+        assert(bind(lfd, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+        assert(listen(lfd, 8) == 0);
+        assert(getsockname(lfd, (struct sockaddr *)&sa, &sl) == 0);
+        assert(fcntl(lfd, F_SETFL, fcntl(lfd, F_GETFL, 0) | O_NONBLOCK) == 0);
+        int cfd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(cfd >= 0);
+        assert(connect(cfd, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+
+        struct rlimit saved;
+        assert(getrlimit(RLIMIT_NOFILE, &saved) == 0);
+        struct rlimit low = saved;
+        low.rlim_cur = 64;
+        assert(setrlimit(RLIMIT_NOFILE, &low) == 0);
+        int fillers[64];
+        int nfill = 0;
+        for (;;) {
+            int d = dup(0);
+            if (d < 0) {
+                assert(errno == EMFILE);
+                break;
+            }
+            assert(nfill < 64);
+            fillers[nfill++] = d;
+        }
+
+        reset_case(app);
+        add_sequence = 2; /* listener re-adds succeed */
+        async_accept_cb(lfd, &app);
+        assert(add_calls == 0 && timer_calls == 1 && stop_calls == 0);
+        assert(last_timer_delay_us == ASYNC_ACCEPT_BACKOFF_US);
+        assert(g_accept_rearm_pending && g_accept_rearm_attempt == 0);
+        /* A second wake while paused must not re-arm or stack timers. */
+        async_accept_cb(lfd, &app);
+        assert(add_calls == 0 && timer_calls == 1);
+
+        /* Descriptors are back: the timer re-arms the listener and the
+         * pending connection is accepted. */
+        for (int i = 0; i < nfill; i++) close(fillers[i]);
+        assert(setrlimit(RLIMIT_NOFILE, &saved) == 0);
+        g_cwist_listen_fd = lfd;
+        g_accept_rearm_timer.cb(app);
+        assert(add_calls == 1 && !g_accept_rearm_pending);
+        int accepted_before = add_calls;
+        async_accept_cb(lfd, &app);
+        assert(add_calls == accepted_before + 1 && timer_calls == 1);
+        assert(accept4(lfd, NULL, NULL, SOCK_NONBLOCK) < 0 && errno == EAGAIN);
+
+#if defined(__linux__)
+        /* Multishot accept ending with -EMFILE takes the same pause. */
+        reset_case(app);
+        add_sequence = 2;
+        g_accept_ctx.app = app;
+        g_accept_ctx.listen_fd = lfd;
+        async_accept_uring_cb(&g_accept_ctx, -EMFILE);
+        assert(add_calls == 0 && timer_calls == 1);
+        assert(last_timer_delay_us == ASYNC_ACCEPT_BACKOFF_US && g_accept_rearm_pending);
+#endif
+        close(cfd);
+        close(lfd);
+    }
 
     reset_case(app);
     cwist_error_t startup_err = cwist_async_server_loop(fd, app);

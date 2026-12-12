@@ -1412,6 +1412,7 @@ TEST_TARGETS = test_worker_affinity \
                test_classic_pool_scaling \
                test_reactor_wake \
                test_reactor_timer \
+               test_reactor_deferred_submit \
                test_rx_epoll \
                test_reactor_accept \
                test_reactor_drain_chunk \
@@ -1761,6 +1762,12 @@ test_reactor_timer: tests/test_reactor_timer.c src/sys/io/reactor.c
 ifeq ($(UNAME_S),Linux)
 	CWIST_REACTOR_BACKEND=epoll ./$@
 endif
+
+# Deferred SQE submit failure (issue #1524): failing io_uring_enter must not
+# close the owner's fd; the SQE is retried on the next round.
+test_reactor_deferred_submit: tests/test_reactor_deferred_submit.c src/sys/io/reactor.c
+	$(CC) $(CFLAGS) -o $@ tests/test_reactor_deferred_submit.c -pthread
+	./$@
 
 # RX-epoll receive path (reactor_rx.h) on a forced epoll reactor.
 test_rx_epoll: tests/test_rx_epoll.c src/sys/io/reactor.c src/sys/io/reactor_rx.h

@@ -171,6 +171,13 @@ static inline bool cwist_reactor_accept_arm(cwist_reactor_t *reactor, int listen
 
 #endif /* __linux__ */
 
+/* By default cwist_reactor_run() also returns once g_cwist_running is
+ * cleared.  A reactor that must keep serving through the shutdown drain (the
+ * C1M HTTP workers, which finish in-flight responses and close idle
+ * keep-alive connections after SIGTERM) calls this before running; it then
+ * stops only on cwist_reactor_stop().  Call before cwist_reactor_run(). */
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
+
 #ifdef __cplusplus
 }
 #endif

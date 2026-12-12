@@ -26,12 +26,51 @@ static cwist_reactor_t *g_reactor = NULL;
 
 #define ASYNC_ACCEPT_REARM_MAX_ATTEMPTS 1000
 #define ASYNC_ACCEPT_REARM_DELAY_US 10000
+/* Pause before accepting again after EMFILE/ENFILE/ENOBUFS/ENOMEM. */
+#define ASYNC_ACCEPT_BACKOFF_US 100000
 
 static cwist_reactor_timer_t g_accept_rearm_timer;
 static unsigned int g_accept_rearm_attempt;
 static bool g_accept_rearm_pending;
+/* One log line per exhaustion episode; cleared by the next accepted socket. */
+static bool g_accept_backoff_logged;
 
 static void async_accept_cb(int fd, void *ctx);
+
+/**
+ * @brief Report whether an accept error means the process ran out of a
+ *        resource (descriptors, socket buffers, memory).
+ */
+static bool async_accept_error_is_exhaustion(int err) {
+    return err == EMFILE || err == ENFILE || err == ENOBUFS || err == ENOMEM;
+}
+
+/**
+ * @brief Pause accepting after a resource-exhaustion accept error.
+ *
+ * The connection that could not be accepted stays in the backlog, so the
+ * listener is still readable: re-arming it at once fires again in the same
+ * reactor round and the acceptor spins at 100% CPU. Leave the listener
+ * disarmed and let the re-arm timer put it back after
+ * ASYNC_ACCEPT_BACKOFF_US. Run thread only.
+ * @return true when the backoff timer is armed (or already pending); false
+ *         when the timer could not be armed and the caller must re-arm.
+ */
+static bool async_accept_backoff(cwist_app *app, int err) {
+    if (g_accept_rearm_pending) return true;
+    g_accept_rearm_pending = true;
+    g_accept_rearm_timer.ctx = app;
+    if (!cwist_reactor_timer_arm(g_reactor, &g_accept_rearm_timer, ASYNC_ACCEPT_BACKOFF_US)) {
+        g_accept_rearm_pending = false;
+        return false;
+    }
+    if (!g_accept_backoff_logged) {
+        g_accept_backoff_logged = true;
+        fprintf(stderr, "[async] accept() failed: %s; pausing accept for %d ms at a time\n",
+                strerror(err), ASYNC_ACCEPT_BACKOFF_US / 1000);
+    }
+    return true;
+}
 
 static void async_accept_rearm_schedule(cwist_app *app) {
     if (g_accept_rearm_pending) return;
@@ -131,6 +170,11 @@ static void async_accept_uring_cb(void *ctx, int fd) {
     async_accept_ctx_t *ac = (async_accept_ctx_t *)ctx;
     if (fd < 0) {
         if (g_reactor && atomic_load(&g_cwist_running)) {
+            /* EMFILE and friends end the multishot accept too; resume on
+             * the one-shot path only after the backoff. */
+            if (async_accept_error_is_exhaustion(-fd) && async_accept_backoff(ac->app, -fd)) {
+                return;
+            }
             if (cwist_reactor_add(g_reactor, ac->listen_fd, async_accept_cb, &ac->app,
                                   sizeof(ac->app))) {
                 return;
@@ -142,6 +186,7 @@ static void async_accept_uring_cb(void *ctx, int fd) {
         }
         return;
     }
+    g_accept_backoff_logged = false;
     async_accept_dispatch(ac->app, fd);
 }
 #endif
@@ -155,7 +200,9 @@ static void async_accept_uring_cb(void *ctx, int fd) {
  * After the accept loop drains, the listening socket is re-armed so the worker
  * keeps accepting: transient reactor re-add failures (e.g. a full io_uring SQ)
  * are retried by a reactor timer up to 1000 times with a 10 ms backoff before
- * giving up with a fatal message, never by sleeping in this callback. If the
+ * giving up with a fatal message, never by sleeping in this callback. When
+ * accept failed with EMFILE/ENFILE/ENOBUFS/ENOMEM the listener is left
+ * disarmed for ASYNC_ACCEPT_BACKOFF_US instead (see async_accept_backoff()). If the
  * process is shutting down (@c g_cwist_running cleared),
  * the reactor is stopped instead. Runs on a reactor worker thread; the
  * accepted sockets are owned by the HTTP/HTTPS pools once dispatched.
@@ -174,13 +221,19 @@ static void async_accept_cb(int fd, void *ctx) {
     socklen_t len = sizeof(addr);
     while ((client_fd = accept(fd, (struct sockaddr *)&addr, &len)) >= 0) {
 #endif
+        g_accept_backoff_logged = false;
         async_accept_dispatch(app, client_fd);
     }
+    int accept_err = errno;
 
     /* Re-arm through the reactor timer so submission backoff never blocks
      * this worker's other connections. */
     if (g_reactor) {
         if (atomic_load(&g_cwist_running)) {
+            if (async_accept_error_is_exhaustion(accept_err) &&
+                async_accept_backoff(app, accept_err)) {
+                return;
+            }
             if (cwist_reactor_add(g_reactor, fd, async_accept_cb, &app, sizeof(app))) {
                 g_accept_rearm_attempt = 0;
                 return;
@@ -211,6 +264,25 @@ static void async_accept_cb(int fd, void *ctx) {
  *         any initialized resources are cleaned up first and a message is
  *         printed to stderr.
  */
+/**
+ * @brief Wait for in-flight C1M connections before the pools are destroyed.
+ *
+ * The acceptor has stopped; the worker reactors keep running through the
+ * drain (they ignore g_cwist_running), the sweep closes connections between
+ * requests at once, and responses marked Connection: close finish on their
+ * own. Returns as soon as nothing is left or the drain timeout passes.
+ * Runs on the acceptor thread; #1522.
+ */
+static void async_server_drain(void) {
+    if (g_cwist_drain_timeout_sec <= 0) return;
+    if (cwist_http_inflight_count() <= 0) return;
+    printf("[CWIST] Draining connections for %d seconds...\n", g_cwist_drain_timeout_sec);
+    for (int i = 0; i < g_cwist_drain_timeout_sec * 10; i++) {
+        if (cwist_http_inflight_count() <= 0) return;
+        usleep(100 * 1000);
+    }
+}
+
 cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
     cwist_error_t err;
     memset(&err, 0, sizeof(err));
@@ -288,6 +360,8 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
 
     cwist_reactor_destroy(g_reactor);
     g_reactor = NULL;
+
+    async_server_drain();
 
     if (use_https) https_pool_destroy();
     cwist_http_pool_destroy();

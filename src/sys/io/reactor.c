@@ -264,6 +264,11 @@ typedef struct reactor_accept_slot {
 struct cwist_reactor {
     reactor_impl_t impl;
     bool running;
+    /* Set by cwist_reactor_ignore_global_shutdown(): only
+     * cwist_reactor_stop() ends the run loop, not g_cwist_running. */
+    bool ignore_global_shutdown;
+    /* Set by cwist_reactor_stop(); a run that starts after it exits at once. */
+    bool stop_pending;
     /* Foreign-thread completion stack (Treiber MPSC) plus the self-pipe that
      * wakes a parked run thread: producers push a node and write a byte to
      * wake_wr; the run thread drains the stack on the wake event (and once
@@ -904,7 +909,12 @@ static void reactor_drain_posts(cwist_reactor_t *r) {
 
 /* run flag: cleared by cwist_reactor_stop() from any thread. */
 static bool reactor_running(cwist_reactor_t *r) {
-    return __atomic_load_n(&r->running, __ATOMIC_ACQUIRE) && atomic_load(&g_cwist_running);
+    return __atomic_load_n(&r->running, __ATOMIC_ACQUIRE) &&
+           (r->ignore_global_shutdown || atomic_load(&g_cwist_running));
+}
+
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor) {
+    if (reactor) reactor->ignore_global_shutdown = true;
 }
 
 /* ---- one-shot timers (min-heap, run thread only) ---- */
@@ -1276,34 +1286,32 @@ static bool uring_submit_batch(cwist_reactor_t *reactor, struct io_uring_sqe *ba
     return ok;
 }
 
+/* Submit the deferred SQEs now.  Whatever the kernel does not take stays
+ * queued, in order, for the next loop round (the run loop retries before its
+ * next wait and shortens that wait while anything is pending).  Nothing is
+ * closed or completed here: the fd and the callback state belong to whoever
+ * armed the wait, and closing the fd behind their back left them holding a
+ * number the kernel could hand to another socket (issue #1524). */
 static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
-    reactor->deferred_n = 0;
     if (n == 0) return;
-    if (uring_submit_batch(reactor, reactor->deferred_sqes, n)) return;
-    for (uint32_t i = 0; i < n; i++) {
-        struct io_uring_sqe *sqe = &reactor->deferred_sqes[i];
-        reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
-        int attempt;
-        for (attempt = 0; attempt < 100; attempt++) {
-            if (uring_submit(reactor, sqe)) break;
-            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000 * 1000};
-            nanosleep(&ts, NULL); /* SQ drains without our help; wait it out */
-        }
-        if (attempt == 100) {
-            if (cwist_async_debug_enabled()) {
-                fprintf(stderr, "[reactor] deferred submit failed fd=%d; closing\n", (int)sqe->fd);
-            }
-            if (ev_ctx) {
-                close((int)sqe->fd);
-                free_reactor_ctx(reactor, ev_ctx);
-            } else if (reactor->rx_cb) {
-                /* Tagged RECV SQE: the connection owns the fd and shell, so
-                 * report the cancellation and let its handler clean up. */
-                reactor->rx_cb((void *)(sqe->user_data & ~(uint64_t)1u), -ECANCELED);
-            }
-        }
+    if (uring_submit_batch(reactor, reactor->deferred_sqes, n)) {
+        reactor->deferred_n = 0;
+        return;
     }
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (uring_submit(reactor, &reactor->deferred_sqes[i])) continue;
+        if (kept != i) {
+            reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
+            reactor->deferred_ctxs[kept] = reactor->deferred_ctxs[i];
+        }
+        kept++;
+    }
+    if (kept && cwist_async_debug_enabled()) {
+        fprintf(stderr, "[reactor] %u deferred submits failed; retrying next round\n", kept);
+    }
+    reactor->deferred_n = kept;
 }
 
 /* Copy the deferred SQEs into the SQ without an io_uring_enter: the run
@@ -1467,6 +1475,23 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
 
 #ifdef __linux__
     if (!reactor->impl.use_epoll) {
+        /* A POLL still waiting in the deferred queue is not in the kernel
+         * yet, so the cancel below cannot reach it; drop it here, or it
+         * would be submitted after the caller closed the fd. */
+        if (reactor_on_run_thread(reactor)) {
+            uint32_t kept = 0;
+            for (uint32_t i = 0; i < reactor->deferred_n; i++) {
+                reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
+                if (ev_ctx && reactor->deferred_sqes[i].fd == fd) {
+                    free_reactor_ctx(reactor, ev_ctx);
+                    continue;
+                }
+                reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
+                reactor->deferred_ctxs[kept] = ev_ctx;
+                kept++;
+            }
+            reactor->deferred_n = kept;
+        }
         struct io_uring_sqe sqe;
         memset(&sqe, 0, sizeof(sqe));
         sqe.opcode = IORING_OP_ASYNC_CANCEL;
@@ -1651,6 +1676,10 @@ static void reactor_ctx_invoke(reactor_event_ctx_t *ev_ctx) {
 void cwist_reactor_run(cwist_reactor_t *reactor) {
     if (!reactor) return;
     __atomic_store_n(&reactor->running, true, __ATOMIC_RELEASE);
+    /* A stop() that landed before this run started still counts; without
+     * this a reactor that ignores g_cwist_running would run forever. */
+    if (__atomic_exchange_n(&reactor->stop_pending, false, __ATOMIC_ACQ_REL))
+        __atomic_store_n(&reactor->running, false, __ATOMIC_RELEASE);
     t_run_reactor = reactor;
 
 #ifdef __linux__
@@ -1659,6 +1688,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         while (reactor_running(reactor)) {
             reactor_drain_posts(reactor);
             reactor_run_timers(reactor);
+            /* SQEs a failed flush kept back go out with this round's submit
+             * enter. */
+            queue_deferred(reactor);
             /* Submit the re-arms queued by the previous dispatch batch under
              * the SQ lock, then wait in a separate call.  The submit enter
              * MUST hold the lock: uring_submit/uring_submit_batch roll the
@@ -1708,8 +1740,10 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                 }
             }
 
-            /* Bounded by the idle wait, shortened to the next timer. */
-            const uint64_t wait_ns = reactor_wait_ns(reactor);
+            /* Bounded by the idle wait, shortened to the next timer, and to
+             * 1 ms while kept-back SQEs still wait for room in the SQ. */
+            uint64_t wait_ns = reactor_wait_ns(reactor);
+            if (reactor->deferred_n && wait_ns > 1000000ull) wait_ns = 1000000ull;
             const struct __kernel_timespec idle_ts = {
                 .tv_sec = (long long)(wait_ns / 1000000000ull),
                 .tv_nsec = (long long)(wait_ns % 1000000000ull)};
@@ -1967,12 +2001,14 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         }
     }
 #endif
+    __atomic_store_n(&reactor->stop_pending, false, __ATOMIC_RELEASE);
     t_run_reactor = NULL;
 }
 
 void cwist_reactor_stop(cwist_reactor_t *reactor) {
     if (!reactor) return;
     /* Called from foreign threads (shutdown paths, embedders). */
+    __atomic_store_n(&reactor->stop_pending, true, __ATOMIC_RELEASE);
     __atomic_store_n(&reactor->running, false, __ATOMIC_RELEASE);
     /* A run thread parked in io_uring_enter(GETEVENTS) on an idle SQPOLL
      * ring sleeps until a CQE arrives: the kernel ignores the enter
