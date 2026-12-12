@@ -6,7 +6,6 @@ cwist_app_get_db
 cwist_app_get_opt
 cwist_app_get_redis_pool
 cwist_app_http_handler
-cwist_app_multiport
 cwist_app_patch_named
 cwist_app_patch_opt
 cwist_app_post_opt
@@ -83,7 +82,6 @@ cwist_http_async_send_response
 cwist_http_coalesce_append
 cwist_http_coalesce_error_response
 cwist_http_coalesce_flush
-cwist_http_inflight_count
 cwist_http_pool_init_mode
 cwist_http_pool_rearm_current
 cwist_http_response_create_in_arena
@@ -116,7 +114,6 @@ cwist_nuke_serialize
 cwist_nuke_signal_handler
 cwist_nuke_sync
 cwist_reactor_add_out
-cwist_reactor_del
 cwist_realloc_shim
 cwist_redis_auth
 cwist_redis_command

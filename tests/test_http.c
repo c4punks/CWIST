@@ -999,7 +999,18 @@ static void test_nb_header_scan_resumes(void) {
     printf("Passed async header trickle.\n");
 }
 
+/* A stray release with nothing in flight must not underflow the counter the
+ * shutdown drain trusts (#1523: the h2c handoff thread releases the slot its
+ * DETACH_HELD connection kept). */
+static void test_inflight_release_clamps(void) {
+    assert(cwist_http_inflight_count() == 0);
+    cwist_http_inflight_release();
+    assert(cwist_http_inflight_count() == 0);
+    printf("Passed inflight release clamps at zero.\n");
+}
+
 int main() {
+    test_inflight_release_clamps();
     test_methods();
     test_request_lifecycle();
     test_response_lifecycle();
