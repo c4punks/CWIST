@@ -1127,7 +1127,11 @@ static void http_reap_sweep_cb(void *ctx) {
 }
 
 /** Pool teardown, after every worker thread joined: forget the lists so a
- * connection released later (close_orphan) never walks freed worker state. */
+ * connection released later (close_orphan) never walks freed worker state.
+ * Only shells whose initial arm failed (reap_dead) are released here; any
+ * other connection may still be owned by a deferred cwist_async, whose
+ * completion closes its fd and releases it exactly once (#1522). Idle
+ * keep-alive connections were already closed by the drain sweep. */
 static void http_reap_teardown(http_thread_worker_t *w) {
     http_reap_drain_incoming(w);
     cwist_http_async_conn_t *c = w->reap_head;
