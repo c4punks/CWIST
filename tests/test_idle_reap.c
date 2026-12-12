@@ -8,7 +8,9 @@
  * the parent checks that:
  *   1. a connection that never sends a byte is closed,
  *   2. a keep-alive connection that goes quiet after one request is closed,
- *   3. a connection that keeps sending requests inside the timeout survives.
+ *   3. a connection that keeps sending requests inside the timeout survives,
+ *   4. a large response parked on a client that stopped reading is dropped
+ *      (#1521): the parked writer used to wait for POLLOUT forever.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/app.h>
@@ -68,6 +70,17 @@ static void ok_handler(cwist_http_request *req, cwist_http_response *res) {
     cwist_sstring_assign(res->body, "ok");
 }
 
+#define BIG_BODY_LEN (32u * 1024u * 1024u)
+
+static void big_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    char *body = malloc(BIG_BODY_LEN);
+    if (!body) return;
+    memset(body, 'B', BIG_BODY_LEN);
+    cwist_sstring_assign_len(res->body, body, BIG_BODY_LEN);
+    free(body);
+}
+
 static void run_server(int port) {
     /* The server forks its workers: a process group lets the test stop them
      * all at once. */
@@ -79,6 +92,7 @@ static void run_server(int port) {
     cwist_app *app = cwist_app_create();
     if (!app) _exit(2);
     cwist_app_get(app, "/", ok_handler);
+    cwist_app_get(app, "/big", big_handler);
     cwist_app_listen_ex(app, port, 2, 1);
     _exit(0);
 }
@@ -89,9 +103,10 @@ static double now_s(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-static int connect_port(int port) {
+static int connect_port_rcvbuf(int port, int rcvbuf) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
+    if (rcvbuf > 0) setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
     struct sockaddr_in a = {0};
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
@@ -102,6 +117,8 @@ static int connect_port(int port) {
     }
     return fd;
 }
+
+static int connect_port(int port) { return connect_port_rcvbuf(port, 0); }
 
 /* Send one keep-alive GET and read until the response body "ok" arrives. */
 static int do_request(int fd) {
@@ -179,6 +196,38 @@ int main(void) {
     CHECK(s1 >= 0, "connection that never sent a byte is closed (%.1fs after the check)", s1);
     double s2 = wait_closed(quiet, 5.0);
     CHECK(s2 >= 0, "keep-alive connection idle after one request is closed (%.1fs)", s2);
+
+    /* A client that asks for a large body and then stops reading. After the
+     * stall it drains its socket: a server that dropped the parked response
+     * closes the stream before the full body; one still holding it delivers
+     * every byte and keeps the connection open. */
+    int stalled = connect_port_rcvbuf(port, 4096);
+    CHECK(stalled >= 0, "stalled-reader connection open");
+    static const char big_req[] = "GET /big HTTP/1.1\r\nHost: x\r\n\r\n";
+    CHECK(send(stalled, big_req, sizeof(big_req) - 1, 0) == (ssize_t)(sizeof(big_req) - 1),
+          "large-body request sent");
+    usleep(5 * 1000 * 1000);
+    size_t got = 0;
+    int eof = 0;
+    double drain_start = now_s();
+    char sink[65536];
+    while (now_s() - drain_start < 10.0) {
+        struct pollfd p = {.fd = stalled, .events = POLLIN};
+        if (poll(&p, 1, 200) <= 0) continue;
+        ssize_t n = recv(stalled, sink, sizeof(sink), 0);
+        if (n > 0) {
+            got += (size_t)n;
+            continue;
+        }
+        if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
+            eof = 1;
+            break;
+        }
+    }
+    CHECK(eof && got < BIG_BODY_LEN,
+          "parked response to a stalled reader is dropped (%zu of %u body bytes, eof=%d)", got,
+          BIG_BODY_LEN, eof);
+    close(stalled);
 
     close(silent);
     close(quiet);

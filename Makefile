@@ -2724,8 +2724,10 @@ test_durable_queue:
 	@echo "CWIST_NATS=0: skipping $@"
 endif
 
+# --wrap of the monotonic clock drives the async receive deadlines (#1520);
+# without ld --wrap (Apple ld) those checks report a skip.
 test_http_pipeline: $(LIB_NAME) tests/test_http_pipeline.c
-	$(CC) $(CFLAGS) -o $@ tests/test_http_pipeline.c $(LIB_NAME) $(LIBS)
+	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_fast_monotonic_sec) -o $@ tests/test_http_pipeline.c $(LIB_NAME) $(LIBS)
 	./$@
 
 test_http_fairness: $(LIB_NAME) tests/test_http_fairness.c

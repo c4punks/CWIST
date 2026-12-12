@@ -872,6 +872,19 @@ static void test_request_target_and_header_hardening(void) {
     req = expect_parse_success("GET http://other.example HTTP/1.1\r\nHost: h\r\n\r\n");
     assert(strcmp(req->path->data, "/") == 0);
     cwist_http_request_destroy(req);
+    /* RFC 9112 section 3.2.2: the absolute-form authority is the target host
+     * even when an HTTP/1.0 request sends no Host header (#1518). */
+    req = expect_parse_success("GET http://other.example/x HTTP/1.0\r\n\r\n");
+    assert(strcmp(req->path->data, "/x") == 0);
+    assert(cwist_http_header_get(req->headers, "Host") != NULL);
+    assert(strcmp(cwist_http_header_get(req->headers, "Host"), "other.example") == 0);
+    cwist_http_request_destroy(req);
+    cwist_http_request *abs10 =
+        cwist_http_parse_request_len("GET http://other.example:8080 HTTP/1.0\r\n\r\n",
+                                     strlen("GET http://other.example:8080 HTTP/1.0\r\n\r\n"));
+    assert(abs10 != NULL);
+    assert(strcmp(cwist_http_header_get(abs10->headers, "host"), "other.example:8080") == 0);
+    cwist_http_request_destroy(abs10);
     req = expect_parse_success("OPTIONS * HTTP/1.1\r\nHost: h\r\n\r\n");
     assert(strcmp(req->path->data, "*") == 0);
     cwist_http_request_destroy(req);
