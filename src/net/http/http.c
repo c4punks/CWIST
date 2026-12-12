@@ -1211,22 +1211,22 @@ static void http_reap_sweep_cb(void *ctx) {
                                 draining ? 100000ull : http_reap_interval_us());
 }
 
-/** Pool teardown, after every worker thread joined: close what reached the
- * drain-window leftovers (parked writers, abandoned connections) while
- * keeping the struct itself alive. The fd is closed here and the completion
- * path (http_async_close) then retires the shell exactly once by observing
- * fd == -1; releasing it here too would free the struct while an already
- * deferred cwist_async still holds it (#1522). */
+/** Pool teardown, after every worker thread joined: forget the lists so a
+ * connection released later (close_orphan) never walks freed worker state.
+ * Only shells whose initial arm failed (reap_dead) are released here; any
+ * other connection may still be owned by a deferred cwist_async, whose
+ * completion closes its fd and releases it exactly once (#1522). Idle
+ * keep-alive connections were already closed by the drain sweep. */
 static void http_reap_teardown(http_thread_worker_t *w) {
     http_reap_drain_incoming(w);
     cwist_http_async_conn_t *c = w->reap_head;
     while (c) {
         cwist_http_async_conn_t *next = c->reap_next;
-        __atomic_store_n(&c->reap_state, CWIST_HTTP_REAP_ST_NONE, __ATOMIC_RELEASE);
-        c->reap_prev = c->reap_next = NULL;
-        if (c->fd >= 0) {
-            if (!http_async_close_https(c)) close(c->fd);
-            c->fd = -1;
+        if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
+            http_async_conn_release(c);
+        } else {
+            c->reap_prev = c->reap_next = NULL;
+            c->reap_state = CWIST_HTTP_REAP_ST_NONE;
         }
         c = next;
     }
