@@ -62,6 +62,7 @@
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false`면 끔 | 켜짐 | 유휴 TLS 연결이 풀 스레드를 붙잡지 않고 reactor에 대기합니다. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0`/`false`면 끔 | 켜짐 | 핸드셰이크가 끝난 HTTP/1.1 TLS 연결을 C1M reactor에서 처리합니다. HTTP/2는 기존 HTTPS 풀을 사용하며, 끄면 HTTP/1.1도 기존 풀 경로로 돌아갑니다. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU 코어 수, `4`–`16`으로 제한 | 핸드셰이크 샤드 수. 연결 폭주 튜닝용. |
+| `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | 밀리초 > 0 | `90000`(스톨 예산의 2배) | 디스패치 시점부터 재는 총 TLS 핸드셰이크 예산. 클라이언트가 계속 진행하는 동안 스톨 타임아웃은 갱신될 수 있지만 이 상한을 넘지는 못하므로, 스톨 구간마다 1바이터를 흘려보내는 상대가 연결을 무한히 붙잡을 수 없습니다. |
 | `CWIST_TLS_SESS_CACHE_SIZE` | tuning | 정수, `0`–`1048576` | `1024` | BoringSSL 서버측 세션 캐시 상한(`SSL_CTX_sess_set_cache_size`)으로, 모든 서버 TLS 컨텍스트(HTTP/1.1, HTTP/2, HTTP/3)에 적용됩니다. 워커 프로세스당 TLS 1.2 세션 ID 보유량을 제한합니다. `0`이면 BoringSSL 기본값(제한 없음)을 씁니다. 세션 삽입 시에만 참조합니다. |
 
 ## HTTP/2

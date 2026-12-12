@@ -62,6 +62,7 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_HTTPS_PARK` | tuning | `0`/`false` disables | on | Park idle TLS connections in the reactor instead of holding a pool thread. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0`/`false` disables | on | Serve established HTTP/1.1 TLS connections on the C1M reactor. HTTP/2 remains on the HTTPS pool; disabling also restores the pool for HTTP/1.1. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU cores, clamped to `4`–`16` | Handshake shards. For connect-burst tuning. |
+| `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | milliseconds > 0 | `90000` (twice the stall budget) | Total TLS handshake budget counted from dispatch. The per-stall deadline may be refreshed while a client keeps progressing, but never past this cap, so a peer trickling one byte per stall window cannot hold the connection open forever. |
 | `CWIST_TLS_SESS_CACHE_SIZE` | tuning | integer, `0`–`1048576` | `1024` | Cap on the BoringSSL server-side session cache (`SSL_CTX_sess_set_cache_size`), applied to every server TLS context (HTTP/1.1, HTTP/2, HTTP/3). Bounds TLS 1.2 session-ID retention per worker process. `0` leaves the BoringSSL default (uncapped). Consulted on session insert only. |
 
 ## HTTP/2

@@ -868,6 +868,13 @@ struct cwist_mtls_ssl {
     SSL_CTX *ctx; /* reference held for the connection's lifetime */
     int last_err; /* SSL_ERROR_* from the last failing operation */
     int fd;
+    /* In-progress SSL_write under OpenSSL's all-or-error contract: mbedTLS
+     * sends at most one record per call, so the shim loops, and a WANT_* in
+     * the middle must resume on the retry with identical arguments without
+     * resending the records that already went out. */
+    const unsigned char *wr_buf;
+    int wr_total;
+    int wr_off;
 };
 
 SSL *cwist_mtls_SSL_new(SSL_CTX *ctx) {
@@ -975,22 +982,49 @@ int cwist_mtls_SSL_read(SSL *ssl, void *buf, int num) {
 
 int cwist_mtls_SSL_write(SSL *ssl, const void *buf, int num) {
     if (!ssl || !buf || num < 0) return -1;
-    int ret = mbedtls_ssl_write(&ssl->ssl, (const unsigned char *)buf, (size_t)num);
-    if (ret > 0) {
-        ssl->last_err = SSL_ERROR_NONE;
-        return ret;
+    const unsigned char *p = (const unsigned char *)buf;
+    int left = num;
+    if (ssl->wr_total == num && ssl->wr_buf == p && ssl->wr_off > 0) {
+        /* Retry of the same request after WANT_*: skip what already went
+         * out; mbedTLS resumes its own partially flushed record itself. */
+        p = ssl->wr_buf + ssl->wr_off;
+        left = ssl->wr_total - ssl->wr_off;
+    } else {
+        ssl->wr_buf = p;
+        ssl->wr_total = num;
+        ssl->wr_off = 0;
     }
-    if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
-        ssl->last_err = SSL_ERROR_WANT_READ;
+    while (left > 0) {
+        /* mbedtls_ssl_write sends at most one record (<= max fragment) per
+         * call and returns the count; OpenSSL's SSL_write sends all num
+         * bytes or fails, so keep going until the buffer is drained. */
+        int ret = mbedtls_ssl_write(&ssl->ssl, p, (size_t)left);
+        if (ret > 0) {
+            ssl->wr_off += ret;
+            p += ret;
+            left -= ret;
+            continue;
+        }
+        if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
+            ssl->last_err = SSL_ERROR_WANT_READ;
+            return -1;
+        }
+        if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            ssl->last_err = SSL_ERROR_WANT_WRITE;
+            return -1;
+        }
+        cwist_mtls_set_err(ret);
+        ssl->last_err = SSL_ERROR_SSL;
+        ssl->wr_buf = NULL;
+        ssl->wr_total = 0;
+        ssl->wr_off = 0;
         return -1;
     }
-    if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-        ssl->last_err = SSL_ERROR_WANT_WRITE;
-        return -1;
-    }
-    cwist_mtls_set_err(ret);
-    ssl->last_err = SSL_ERROR_SSL;
-    return -1;
+    ssl->last_err = SSL_ERROR_NONE;
+    ssl->wr_buf = NULL;
+    ssl->wr_total = 0;
+    ssl->wr_off = 0;
+    return num;
 }
 
 int cwist_mtls_SSL_pending(const SSL *ssl) {

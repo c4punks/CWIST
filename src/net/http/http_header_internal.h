@@ -60,4 +60,19 @@ typedef ssize_t (*cwist_http_chunk_read_fn)(void *ctx, char *dst, size_t cap, in
 int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ctx, char *buf,
                                       size_t *avail, size_t buf_cap, cwist_sstring *out);
 
+/**
+ * @brief Parse one request header block whose end the caller already found.
+ *
+ * @param buf Start of the buffer; empty lines before the request-line are
+ *        skipped (RFC 9112 section 2.2).
+ * @param header_len Bytes of @p buf through the terminating CRLFCRLF. Bytes
+ *        after it (body or pipelined requests) are not passed in and never
+ *        become part of req->body.
+ * @param header_end Pointer to the terminating CRLFCRLF inside @p buf.
+ * @param err_out Optional; set to the parse failure on NULL return.
+ */
+cwist_http_request *cwist_http_parse_request_block(const char *buf, size_t header_len,
+                                                   const char *header_end,
+                                                   cwist_http_parse_error_t *err_out);
+
 #endif
