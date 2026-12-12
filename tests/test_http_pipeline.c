@@ -5,6 +5,7 @@
 #undef NDEBUG /* Test operations must also run in release builds. */
 #endif
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -167,17 +168,30 @@ static void check_header_limit_one_burst(void) {
      * header terminator has been seen, instead of reading up to 10 MiB. */
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-    int fl = fcntl(sv[0], F_GETFL, 0);
-    assert(fcntl(sv[0], F_SETFL, fl | O_NONBLOCK) == 0);
-    char *burst = make_header_block(98937);
-    size_t sent = 0;
-    while (sent < 98937) {
-        ssize_t n = write(sv[1], burst + sent, 98937 - sent);
-        assert(n > 0);
-        sent += (size_t)n;
+    for (int s = 0; s < 2; s++) {
+        int fl = fcntl(sv[s], F_GETFL, 0);
+        assert(fcntl(sv[s], F_SETFL, fl | O_NONBLOCK) == 0);
+        /* Small kernel buffers on every platform, so Linux runs the same
+         * interleaved path that macOS's default ~8 KiB buffers force. */
+        int sz = 8192;
+        (void)setsockopt(sv[s], SOL_SOCKET, SO_SNDBUF, &sz, sizeof(sz));
+        (void)setsockopt(sv[s], SOL_SOCKET, SO_RCVBUF, &sz, sizeof(sz));
     }
+    char *burst = make_header_block(98937);
     cwist_http_async_conn_t sc = {.fd = sv[0]};
-    for (int i = 0; i < 4; i++) assert(cwist_http_async_conn_fill(&sc) == 0);
+    /* Interleave writes with fills: an AF_UNIX socketpair buffers only ~8 KiB
+     * on macOS, so a blocking write of the whole burst would never return.
+     * Stop once the writer is blocked and the fill no longer reads. */
+    size_t sent = 0;
+    for (int round = 0; round < 4096; round++) {
+        ssize_t n = sent < 98937 ? write(sv[1], burst + sent, 98937 - sent) : 0;
+        if (n > 0) sent += (size_t)n;
+        else if (n < 0) assert(errno == EAGAIN || errno == EWOULDBLOCK);
+        size_t before = sc.len;
+        assert(cwist_http_async_conn_fill(&sc) == 0);
+        if (n <= 0 && sc.len == before) break;
+    }
+    assert(sc.len >= CWIST_HTTP_READ_BUFFER_SIZE - 1);
     assert(sc.len <= CWIST_HTTP_READ_BUFFER_SIZE);
     req = NULL;
     assert(cwist_http_receive_request_nb(&sc, &req, &err) == CWIST_RECV_FATAL);
