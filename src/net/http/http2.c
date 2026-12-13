@@ -2212,6 +2212,26 @@ size_t h2_encode_string(unsigned char *dst, size_t dst_cap, const char *str) {
 }
 
 /**
+ * @brief Encode a lowercased literal string without Huffman coding (RFC 7541
+ * section 5.2) directly into the output buffer without fixed-size truncation.
+ * @param dst Destination buffer.
+ * @param dst_cap Capacity of @p dst in bytes.
+ * @param str NUL-terminated string to lowercase and encode.
+ * @return Bytes written, or 0 when @p dst_cap is too small.
+ */
+static size_t h2_encode_string_lower(unsigned char *dst, size_t dst_cap, const char *str) {
+    size_t len = strlen(str);
+    if (dst_cap == 0 || len >= dst_cap) return 0;
+    dst[0] = 0x00;
+    size_t n = h2_encode_integer(dst, dst_cap, (uint32_t)len, 7);
+    if (n == 0 || len > dst_cap - n) return 0;
+    for (size_t i = 0; i < len; ++i) {
+        dst[n + i] = (unsigned char)tolower((unsigned char)str[i]);
+    }
+    return n + len;
+}
+
+/**
  * @brief Find a static table entry by header name (case-insensitive).
  * @param name Header name to look up.
  * @return Static table index of the first name match, or 0 when absent.
@@ -2224,6 +2244,33 @@ static int h2_static_table_find_name(const char *name) {
             return (int)i;
     }
     return 0;
+}
+
+/**
+ * @brief Encode one HPACK literal header field without indexing.
+ * @param dst Destination buffer.
+ * @param dst_cap Capacity of @p dst in bytes.
+ * @param name Header field name (lowercased when encoded literally).
+ * @param value Header field value.
+ * @return Bytes written, or 0 when @p dst_cap is too small.
+ */
+static size_t h2_encode_literal_header(unsigned char *dst, size_t dst_cap, const char *name,
+                                       const char *value) {
+    int name_idx = h2_static_table_find_name(name);
+    if (dst_cap == 0) return 0;
+    size_t pos = 0;
+    dst[pos] = 0x00;
+    size_t n = h2_encode_integer(dst + pos, dst_cap - pos, (uint32_t)name_idx, 4);
+    if (n == 0) return 0;
+    pos += n;
+    if (name_idx == 0) {
+        n = h2_encode_string_lower(dst + pos, dst_cap - pos, name);
+        if (n == 0) return 0;
+        pos += n;
+    }
+    n = h2_encode_string(dst + pos, dst_cap - pos, value);
+    if (n == 0) return 0;
+    return pos + n;
 }
 
 /**
@@ -2396,32 +2443,8 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             continue;
         }
 
-        char lower_name[256];
-        size_t name_len = strlen(curr->key->data);
-        if (name_len >= sizeof(lower_name)) name_len = sizeof(lower_name) - 1;
-        for (size_t i = 0; i < name_len; ++i) {
-            lower_name[i] = (char)tolower((unsigned char)curr->key->data[i]);
-        }
-        lower_name[name_len] = '\0';
-
-        int name_idx = h2_static_table_find_name(lower_name);
-        if (name_idx > 0) {
-            if (pos + 1 > dst_cap) return 0;
-            dst[pos] = 0x00;
-            size_t n = h2_encode_integer(dst + pos, dst_cap - pos, (uint32_t)name_idx, 4);
-            if (n == 0) return 0;
-            pos += n;
-        } else {
-            if (pos + 1 > dst_cap) return 0;
-            dst[pos] = 0x00;
-            size_t n = h2_encode_integer(dst + pos, dst_cap - pos, 0, 4);
-            if (n == 0) return 0;
-            pos += n;
-            n = h2_encode_string(dst + pos, dst_cap - pos, lower_name);
-            if (n == 0) return 0;
-            pos += n;
-        }
-        size_t n = h2_encode_string(dst + pos, dst_cap - pos, curr->value->data);
+        size_t n = h2_encode_literal_header(dst + pos, dst_cap - pos, curr->key->data,
+                                            curr->value->data);
         if (n == 0) return 0;
         pos += n;
 
@@ -2515,25 +2538,7 @@ static size_t h2_encode_header_pairs(unsigned char *dst, size_t dst_cap,
     size_t pos = 0;
     for (size_t i = 0; i < count; i++) {
         if (!pairs[i].name || !pairs[i].value) continue;
-        char lower_name[256];
-        size_t name_len = strlen(pairs[i].name);
-        if (name_len >= sizeof(lower_name)) name_len = sizeof(lower_name) - 1;
-        for (size_t j = 0; j < name_len; ++j)
-            lower_name[j] = (char)tolower((unsigned char)pairs[i].name[j]);
-        lower_name[name_len] = '\0';
-
-        int name_idx = h2_static_table_find_name(lower_name);
-        if (pos + 1 > dst_cap) return 0;
-        dst[pos] = 0x00;
-        size_t n = h2_encode_integer(dst + pos, dst_cap - pos, (uint32_t)name_idx, 4);
-        if (n == 0) return 0;
-        pos += n;
-        if (name_idx == 0) {
-            n = h2_encode_string(dst + pos, dst_cap - pos, lower_name);
-            if (n == 0) return 0;
-            pos += n;
-        }
-        n = h2_encode_string(dst + pos, dst_cap - pos, pairs[i].value);
+        size_t n = h2_encode_literal_header(dst + pos, dst_cap - pos, pairs[i].name, pairs[i].value);
         if (n == 0) return 0;
         pos += n;
     }
