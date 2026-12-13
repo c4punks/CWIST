@@ -2282,6 +2282,15 @@ static bool cwist_http_header_text_is_safe(const char *text) {
     return !text || !strpbrk(text, "\r\n");
 }
 
+/** @brief True when an Alt-Svc value contains no ASCII control bytes except HTAB. */
+static bool cwist_http_alt_svc_is_safe(const char *text) {
+    if (!text) return true;
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        if ((*p < 0x20 && *p != '\t') || *p == 0x7f) return false;
+    }
+    return true;
+}
+
 /**
  * @brief Prepend one header node to the linked-list header collection.
  * @param head Header-list head pointer to update.
@@ -2919,7 +2928,7 @@ void cwist_http_response_set_body_ptr_managed(cwist_http_response *res, const vo
  *        Pass NULL to clear any previously set value.
  */
 void cwist_http_response_set_alt_svc(cwist_http_response *res, const char *alt_svc) {
-    if (!res) return;
+    if (!res || !cwist_http_alt_svc_is_safe(alt_svc)) return;
     if (res->alt_svc) {
         cwist_free(res->alt_svc);
         res->alt_svc = NULL;
@@ -3182,6 +3191,7 @@ general_headers:
     }
 
     if (res->alt_svc) {
+        if (!cwist_http_alt_svc_is_safe(res->alt_svc)) return 0;
         if (offset >= buf_size) return 0;
         int n = snprintf(buf + offset, buf_size - offset, "Alt-Svc: %s\r\n", res->alt_svc);
         if (n < 0 || (size_t)n >= buf_size - offset) return 0;
