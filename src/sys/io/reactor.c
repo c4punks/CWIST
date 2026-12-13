@@ -1915,7 +1915,7 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     reactor_event_ctx_t *ev_ctx = (reactor_event_ctx_t *)user_data;
                     int standing = ev_ctx ? fd_arm_standing(ev_ctx) : ARM_CURRENT;
                     if (ev_ctx && standing == ARM_CURRENT && cqe->res == -ECANCELED &&
-                        __atomic_load_n(&g_arm_gen_used, __ATOMIC_ACQUIRE) &&
+                        atomic_load_explicit(&g_arm_gen_used, memory_order_acquire) &&
                         reactor_rearm_cancelled(reactor, ev_ctx)) {
                         ev_ctx = NULL; /* Taken by a late cancel; armed again. */
                     }
