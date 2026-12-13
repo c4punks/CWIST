@@ -148,13 +148,27 @@ run_ws() {
   "exclude-agent-cases": {}
 }
 EOF
+    # Host and container memory every 15 s: wstest has died with SIGKILL
+    # (status 137) mid-run on CI and nothing else said why.
+    (while :; do
+        echo "$(date +%T) $(LC_ALL=C free -m | awk '/^Mem:/ {print "used=" $3 "M avail=" $7 "M"}')" \
+            "$(docker stats --no-stream --format '{{.Name}}={{.MemUsage}}' 2>/dev/null | tr '\n' ' ')" \
+            "$(tail -n 1 "$WORKDIR/ab/run.log" 2>/dev/null | grep -o 'ID [0-9.]* for agent [a-z0-9-]*')"
+        sleep 15
+    done) >"$WORKDIR/ab/mem.log" 2>&1 &
+    local sampler=$!
     docker run --rm --network host -v "$WORKDIR/ab:/config" -v "$WORKDIR/ab/reports:/reports" \
         "$AUTOBAHN_IMAGE" wstest -m fuzzingclient -s /config/fuzzingclient.json \
         >"$WORKDIR/ab/run.log" 2>&1 || echo "wstest exited with status $?"
+    kill "$sampler" 2>/dev/null || true
     if [ ! -s "$WORKDIR/ab/reports/index.json" ]; then
         # Without a report the evaluator below has nothing to say: show why.
         echo "autobahn: no report; last wstest output:"
         tail -n 60 "$WORKDIR/ab/run.log"
+        echo "--- memory (every 15 s, last 40)"
+        tail -n 40 "$WORKDIR/ab/mem.log"
+        echo "--- kernel log (OOM / kills)"
+        (sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null) | grep -iE 'oom|killed process|out of memory' | tail -n 20 || true
         for log in "$WORKDIR"/server-*.log; do
             [ -f "$log" ] || continue
             echo "--- $(basename "$log") (tail)"
