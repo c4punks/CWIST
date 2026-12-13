@@ -51,6 +51,7 @@ var http_8c =
     [ "cwist_http_header_remove", "dd/d43/http_8c.html#a634dbffe29953aca5d6beab2d448f0f9", null ],
     [ "cwist_http_host_is_valid", "dd/d43/http_8c.html#adaf8dd80fe35cd08e4488082fd432d4c", null ],
     [ "cwist_http_inflight_count", "dd/d43/http_8c.html#a271b6ff4d4b20977c09a3a86429fb977", null ],
+    [ "cwist_http_inflight_release", "dd/d43/http_8c.html#a066f47f1f32f97daea91d5c616047051", null ],
     [ "cwist_http_live_idle_enter", "dd/d43/http_8c.html#aaeb49d8212674bd651617cd5e0e82710", null ],
     [ "cwist_http_live_idle_leave", "dd/d43/http_8c.html#a2c1a65f0ecee7a4a18bfe23ac8e80fe8", null ],
     [ "cwist_http_method_to_string", "dd/d43/http_8c.html#adde639ceb53c7811c918fc8ceb0a655b", null ],

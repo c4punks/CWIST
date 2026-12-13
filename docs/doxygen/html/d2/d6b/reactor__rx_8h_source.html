@@ -286,13 +286,21 @@ $(document).ready(function(){initNavTree('d2/d6b/reactor__rx_8h_source.html','..
 <div class="line"><a id="l00171" name="l00171"></a><span class="lineno">  171</span> </div>
 <div class="line"><a id="l00172" name="l00172"></a><span class="lineno">  172</span><span class="preprocessor">#endif </span><span class="comment">/* __linux__ */</span><span class="preprocessor"></span></div>
 <div class="line"><a id="l00173" name="l00173"></a><span class="lineno">  173</span> </div>
-<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span><span class="preprocessor">#ifdef __cplusplus</span></div>
-<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span>}</div>
-<div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span> </div>
-<div class="line"><a id="l00178" name="l00178"></a><span class="lineno">  178</span><span class="preprocessor">#endif </span><span class="comment">/* CWIST_SYS_IO_REACTOR_RX_H */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span><span class="comment">/* By default cwist_reactor_run() also returns once g_cwist_running is</span></div>
+<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span><span class="comment"> * cleared.  A reactor that must keep serving through the shutdown drain (the</span></div>
+<div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span><span class="comment"> * C1M HTTP workers, which finish in-flight responses and close idle</span></div>
+<div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span><span class="comment"> * keep-alive connections after SIGTERM) calls this before running; it then</span></div>
+<div class="line"><a id="l00178" name="l00178"></a><span class="lineno">  178</span><span class="comment"> * stops only on cwist_reactor_stop().  Call before cwist_reactor_run(). */</span></div>
+<div class="line"><a id="l00179" name="l00179"></a><span class="lineno">  179</span><span class="keywordtype">void</span> <a class="code hl_function" href="../../d2/d6b/reactor__rx_8h.html#a1d7681154b5c39167359d5f02addd279">cwist_reactor_ignore_global_shutdown</a>(<a class="code hl_typedef" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor);</div>
+<div class="line"><a id="l00180" name="l00180"></a><span class="lineno">  180</span> </div>
+<div class="line"><a id="l00181" name="l00181"></a><span class="lineno">  181</span><span class="preprocessor">#ifdef __cplusplus</span></div>
+<div class="line"><a id="l00182" name="l00182"></a><span class="lineno">  182</span>}</div>
+<div class="line"><a id="l00183" name="l00183"></a><span class="lineno">  183</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00184" name="l00184"></a><span class="lineno">  184</span> </div>
+<div class="line"><a id="l00185" name="l00185"></a><span class="lineno">  185</span><span class="preprocessor">#endif </span><span class="comment">/* CWIST_SYS_IO_REACTOR_RX_H */</span><span class="preprocessor"></span></div>
 <div class="ttc" id="areactor_8h_html"><div class="ttname"><a href="../../dc/d85/reactor_8h.html">reactor.h</a></div></div>
 <div class="ttc" id="areactor_8h_html_a255365d0eb6a437c8aa4cae182f3ee0d"><div class="ttname"><a href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a></div><div class="ttdeci">struct cwist_reactor cwist_reactor_t</div><div class="ttdef"><b>Definition</b> <a href="../../dc/d85/reactor_8h_source.html#l00014">reactor.h:14</a></div></div>
+<div class="ttc" id="areactor__rx_8h_html_a1d7681154b5c39167359d5f02addd279"><div class="ttname"><a href="../../d2/d6b/reactor__rx_8h.html#a1d7681154b5c39167359d5f02addd279">cwist_reactor_ignore_global_shutdown</a></div><div class="ttdeci">void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor)</div><div class="ttdef"><b>Definition</b> <a href="../../d3/d99/reactor_8c_source.html#l00970">reactor.c:970</a></div></div>
 <div class="ttc" id="areactor__rx_8h_html_aa0ff369796ed2d081cf5a74ec126549d"><div class="ttname"><a href="../../d2/d6b/reactor__rx_8h.html#aa0ff369796ed2d081cf5a74ec126549d">cwist_accept_cb_t</a></div><div class="ttdeci">void(* cwist_accept_cb_t)(void *ctx, int fd)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d6b/reactor__rx_8h_source.html#l00162">reactor_rx.h:162</a></div></div>
 <div class="ttc" id="areactor__rx_8h_html_af3ed9c839bed9b08ab1e23ea53ebf340"><div class="ttname"><a href="../../d2/d6b/reactor__rx_8h.html#af3ed9c839bed9b08ab1e23ea53ebf340">cwist_rx_cb_t</a></div><div class="ttdeci">void(* cwist_rx_cb_t)(void *conn, int res)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d6b/reactor__rx_8h_source.html#l00141">reactor_rx.h:141</a></div></div>
 </div><!-- fragment --></div><!-- contents -->
