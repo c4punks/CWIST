@@ -4,6 +4,7 @@ var app_8c =
     [ "_GNU_SOURCE", "df/d7f/app_8c.html#a369266c24eacffb87046522897a570d5", null ],
     [ "_POSIX_C_SOURCE", "df/d7f/app_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
     [ "CWIST_DEFAULT_FD_LIMIT_TARGET", "df/d7f/app_8c.html#a48f23b49826b01cac31d120109fab94a", null ],
+    [ "CWIST_H2C_MAX_THREADS", "df/d7f/app_8c.html#a6e6cfd9a8ff31f5f21fec4061635fbb6", null ],
     [ "CWIST_H2C_THREAD_STACK_SIZE", "df/d7f/app_8c.html#a9f0dfe5340f9ae9b0a398c82220c1df3", null ],
     [ "CWIST_HTTP_REQUESTS_PER_TURN_DEFAULT", "df/d7f/app_8c.html#a23275c8e7e8f9f4835bcb9ea3b8e3e72", null ],
     [ "CWIST_HTTP_REQUESTS_PER_TURN_MAX", "df/d7f/app_8c.html#a5aca8466aa74582b0becb893189a8d0e", null ],

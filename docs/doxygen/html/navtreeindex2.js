@@ -1,5 +1,6 @@
 var NAVTREEINDEX2 =
 {
+"d1/d43/builder_8c.html#af46b702ed4b1960498b36baf02cf7fd7":[67,0,2,0,2,0,6],
 "d1/d43/builder_8c_source.html":[67,0,2,0,2,0],
 "d1/d4d/flash_8c.html":[67,0,2,4,7,0],
 "d1/d4d/flash_8c.html#a2568fa2aa06f1c579d0993f2c6aefe1c":[67,0,2,4,7,0,3],
@@ -248,6 +249,5 @@ var NAVTREEINDEX2 =
 "d1/df5/cwist__io_8h.html#ae98b56f01551c8b2a116ede7c918aa99":[67,0,1,0,4,3,0,2],
 "d1/df5/cwist__io_8h.html#af8273eb32d71938b4faca82ed325b9aa":[67,0,1,0,4,3,0,6],
 "d1/df5/cwist__io_8h_source.html":[67,0,1,0,4,3,0],
-"d1/dfd/md_docs_2performance_2wrk-dual-histogram.html":[49],
-"d1/dfd/md_docs_2performance_2wrk-dual-histogram.html#autotoc_md511":[49,0]
+"d1/dfd/md_docs_2performance_2wrk-dual-histogram.html":[49]
 };

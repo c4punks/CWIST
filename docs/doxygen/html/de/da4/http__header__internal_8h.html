@@ -240,6 +240,9 @@ Functions</h2></td></tr>
 <tr class="memitem:af5d3e6041d2a007638a8c611a29433ec" id="r_af5d3e6041d2a007638a8c611a29433ec"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#af5d3e6041d2a007638a8c611a29433ec">cwist_http_read_chunked_body_with</a> (<a class="el" href="../../de/da4/http__header__internal_8h.html#a2549cc25df5c7a0e3c7c41be608409c3">cwist_http_chunk_read_fn</a> read_fn, void *ctx, char *buf, size_t *avail, size_t buf_cap, <a class="el" href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a> *out)</td></tr>
 <tr class="memdesc:af5d3e6041d2a007638a8c611a29433ec"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>.  <br /></td></tr>
 <tr class="separator:af5d3e6041d2a007638a8c611a29433ec"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae92344790b65554f126e53941a0dab56" id="r_ae92344790b65554f126e53941a0dab56"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/da4/http__header__internal_8h.html#ae92344790b65554f126e53941a0dab56">cwist_http_parse_request_block</a> (const char *buf, size_t header_len, const char *header_end, <a class="el" href="../../dd/d56/http_8h.html#a7b89ebd31ac20f8653defb495727bbe5">cwist_http_parse_error_t</a> *err_out)</td></tr>
+<tr class="memdesc:ae92344790b65554f126e53941a0dab56"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parse one request header block whose end the caller already found.  <br /></td></tr>
+<tr class="separator:ae92344790b65554f126e53941a0dab56"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Private header-list helpers shared between <a class="el" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server-loop helpers.">http.c</a> and the app layer. </p>
@@ -312,9 +315,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Raw header value string, or NULL when absent. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02221">2221</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02336">2336</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02181">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02245">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02272">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">head</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02296">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02360">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02387">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">head</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -346,7 +349,60 @@ Functions</h2></td></tr>
 
 <p>Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l04941">4941</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05074">5074</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+
+</div>
+</div>
+<a id="ae92344790b65554f126e53941a0dab56" name="ae92344790b65554f126e53941a0dab56"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae92344790b65554f126e53941a0dab56">&#9670;&#160;</a></span>cwist_http_parse_request_block()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> * cwist_http_parse_request_block </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>buf</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>header_len</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>header_end</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dd/d56/http_8h.html#a7b89ebd31ac20f8653defb495727bbe5">cwist_http_parse_error_t</a> *&#160;</td>
+          <td class="paramname"><em>err_out</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Parse one request header block whose end the caller already found. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">buf</td><td>Start of the buffer; empty lines before the request-line are skipped (RFC 9112 section 2.2). </td></tr>
+    <tr><td class="paramname">header_len</td><td>Bytes of <code>buf</code> through the terminating CRLFCRLF. Bytes after it (body or pipelined requests) are not passed in and never become part of req-&gt;body. </td></tr>
+    <tr><td class="paramname">header_end</td><td>Pointer to the terminating CRLFCRLF inside <code>buf</code>. </td></tr>
+    <tr><td class="paramname">err_out</td><td>Optional; set to the parse failure on NULL return. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05570">5570</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -402,11 +458,9 @@ Functions</h2></td></tr>
 
 <p>Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05729">5729</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05884">5884</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l02038">cwist_https_receive_request()</a>.</p>
 
 </div>
 </div>
@@ -454,7 +508,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error: success, -1 for invalid input, or an allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02194">2194</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02309">2309</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00244">cwist_http_response::arena</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 

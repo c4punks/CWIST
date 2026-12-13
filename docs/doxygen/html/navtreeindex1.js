@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"d0/d82/structcwist__test__client__cookie.html#a6ec84d0070acc5b8bf414f87d247d915":[66,0,102,2],
 "d0/d82/structcwist__test__client__cookie.html#acd0fa778aac9138cb4a17936a152bd37":[66,0,102,0],
 "d0/d82/structcwist__test__client__cookie.html#acd511353d83bc041c1c27ff60659be66":[66,0,102,1],
 "d0/d89/md_docs_2api_2sse.html":[12],
@@ -248,6 +249,5 @@ var NAVTREEINDEX1 =
 "d1/d43/builder_8c.html#a908de042c3e46902464fc534b5ebb55f":[67,0,2,0,2,0,4],
 "d1/d43/builder_8c.html#aa098b57a58454ec41fc66e70005f860b":[67,0,2,0,2,0,2],
 "d1/d43/builder_8c.html#aae1b3ac700c8fffdde8a9ca9126fe671":[67,0,2,0,2,0,7],
-"d1/d43/builder_8c.html#acee132723f8aade6d295eee108447825":[67,0,2,0,2,0,3],
-"d1/d43/builder_8c.html#af46b702ed4b1960498b36baf02cf7fd7":[67,0,2,0,2,0,6]
+"d1/d43/builder_8c.html#acee132723f8aade6d295eee108447825":[67,0,2,0,2,0,3]
 };

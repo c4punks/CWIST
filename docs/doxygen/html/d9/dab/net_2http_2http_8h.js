@@ -30,7 +30,8 @@ var net_2http_2http_8h =
       [ "CWIST_ASYNC_CLOSE", "d9/dab/net_2http_2http_8h.html#ad5aee0e1ef426ff7529ba228127415ada8a5847ab32098a7013a8056bcc98315e", null ],
       [ "CWIST_ASYNC_REARM", "d9/dab/net_2http_2http_8h.html#ad5aee0e1ef426ff7529ba228127415ada0c3f25ca1981489e369b54a8bad71391", null ],
       [ "CWIST_ASYNC_DETACH", "d9/dab/net_2http_2http_8h.html#ad5aee0e1ef426ff7529ba228127415adaf2367944be5e960b7f1b629d7633b0c0", null ],
-      [ "CWIST_ASYNC_DEFER", "d9/dab/net_2http_2http_8h.html#ad5aee0e1ef426ff7529ba228127415ada942fa2d69f86e437046ef730bd4b6d75", null ]
+      [ "CWIST_ASYNC_DEFER", "d9/dab/net_2http_2http_8h.html#ad5aee0e1ef426ff7529ba228127415ada942fa2d69f86e437046ef730bd4b6d75", null ],
+      [ "CWIST_ASYNC_DETACH_HELD", "d9/dab/net_2http_2http_8h.html#ad5aee0e1ef426ff7529ba228127415ada59c75dbcf7381ba156de4bf7d531754d", null ]
     ] ],
     [ "cwist_async_send_status_t", "d9/dab/net_2http_2http_8h.html#a2ed98f896d7edcca88f814d2cecb62c3", [
       [ "CWIST_ASYNC_SEND_KEEPALIVE", "d9/dab/net_2http_2http_8h.html#a2ed98f896d7edcca88f814d2cecb62c3aca37e4804e3455eef6bd856fa0dd7947", null ],
@@ -150,6 +151,7 @@ var net_2http_2http_8h =
     [ "cwist_http_header_get", "d9/dab/net_2http_2http_8h.html#a8b09daf7dd857271cac1bccc2666d2cb", null ],
     [ "cwist_http_header_remove", "d9/dab/net_2http_2http_8h.html#a634dbffe29953aca5d6beab2d448f0f9", null ],
     [ "cwist_http_inflight_count", "d9/dab/net_2http_2http_8h.html#a271b6ff4d4b20977c09a3a86429fb977", null ],
+    [ "cwist_http_inflight_release", "d9/dab/net_2http_2http_8h.html#a066f47f1f32f97daea91d5c616047051", null ],
     [ "cwist_http_method_to_string", "d9/dab/net_2http_2http_8h.html#adde639ceb53c7811c918fc8ceb0a655b", null ],
     [ "cwist_http_parse_date", "d9/dab/net_2http_2http_8h.html#a394c9751e319841e0f4f41c3c5c267db", null ],
     [ "cwist_http_parse_request", "d9/dab/net_2http_2http_8h.html#aa46e254982091a9abaae4a4030a84831", null ],
