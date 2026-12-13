@@ -150,7 +150,18 @@ run_ws() {
 EOF
     docker run --rm --network host -v "$WORKDIR/ab:/config" -v "$WORKDIR/ab/reports:/reports" \
         "$AUTOBAHN_IMAGE" wstest -m fuzzingclient -s /config/fuzzingclient.json \
-        >"$WORKDIR/ab/run.log" 2>&1
+        >"$WORKDIR/ab/run.log" 2>&1 || echo "wstest exited with status $?"
+    if [ ! -s "$WORKDIR/ab/reports/index.json" ]; then
+        # Without a report the evaluator below has nothing to say: show why.
+        echo "autobahn: no report; last wstest output:"
+        tail -n 60 "$WORKDIR/ab/run.log"
+        for log in "$WORKDIR"/server-*.log; do
+            [ -f "$log" ] || continue
+            echo "--- $(basename "$log") (tail)"
+            tail -n 20 "$log"
+        done
+        return 1
+    fi
     # 12.* and 13.* exercise permessage-deflate (RFC 7692), which CWIST now
     # negotiates on every WebSocket path, so they must fully conform too.
     python3 - "$WORKDIR/ab/reports/index.json" <<'EOF'
