@@ -211,6 +211,11 @@ typedef struct {
      * zero means "armed before the probe was enabled" (defensive, see the
      * dispatch loop). */
     uint64_t armed_ns;
+    /* io_uring: the fd's arm generation when this slot was armed (see
+     * fd_arm_gen) and the poll mask, so a slot a stale cancel took can be
+     * re-armed as it was. */
+    uint32_t arm_gen;
+    uint32_t poll_events;
 #endif
     /* Inline caller payload; ctx always points here. Zeroed on checkout so
      * reuse across events cannot leak stale fields (calloc semantics
@@ -484,6 +489,8 @@ typedef struct {
     bool armed;      /* A receive is armed: the next readable edge recv()s. */
     bool queued;     /* On the owning reactor's rx_ready list. */
     bool maybe_more; /* Bytes may be waiting that no new edge will report. */
+    _Atomic uint32_t arm_gen; /* io_uring mod/del generation, see fd_arm_gen(). */
+    _Atomic uint32_t mod_gen; /* arm_gen of the fd's last cwist_reactor_mod. */
     unsigned len;
     void *buf;
     void *conn;
@@ -525,6 +532,53 @@ static uint8_t epfd_get_state(int fd) {
     epoll_fd_slot_t *slot = epfd_slot(fd, false);
     return slot ? atomic_load_explicit(&slot->state, memory_order_relaxed) : EPFD_UNKNOWN;
 }
+
+#ifdef __linux__
+/* io_uring arm generations.  cwist_reactor_mod and cwist_reactor_del cancel
+ * by fd (IORING_ASYNC_CANCEL_FD | ALL), and the kernel does not run those
+ * cancels in submission order: a cancel from an earlier mod or del can run
+ * after a later mod or add armed its poll and take it, leaving the fd with
+ * no poll at all (a lost wakeup), or let an older mod's poll arm after the
+ * newer one.  So every mod/del bumps the fd's generation and every slot
+ * records the generation it was armed under.  At dispatch:
+ *  - a slot armed before the fd's last mod was replaced by it, as an epoll
+ *    MOD replaces the registration: it is dropped without its callback;
+ *  - a slot of the current generation that comes back -ECANCELED was taken
+ *    by such a late cancel, issued before it was armed: it is armed again;
+ *  - a slot that only a del made older keeps the old behaviour (a readiness
+ *    that beat the cancel is still delivered).
+ * The table is only consulted once some fd was modified or deleted, so a
+ * process that never calls either pays nothing. */
+static _Atomic bool g_arm_gen_used;
+
+static uint32_t fd_arm_gen(int fd) {
+    if (!atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) return 0;
+    epoll_fd_slot_t *slot = epfd_slot(fd, false);
+    return slot ? atomic_load_explicit(&slot->arm_gen, memory_order_acquire) : 0;
+}
+
+static uint32_t fd_arm_gen_bump(int fd, bool is_mod) {
+    epoll_fd_slot_t *slot = epfd_slot(fd, true);
+    if (!slot) return 0;
+    atomic_store_explicit(&g_arm_gen_used, true, memory_order_release);
+    uint32_t gen = atomic_fetch_add_explicit(&slot->arm_gen, 1, memory_order_acq_rel) + 1;
+    if (is_mod) atomic_store_explicit(&slot->mod_gen, gen, memory_order_release);
+    return gen;
+}
+
+enum { ARM_CURRENT, ARM_REPLACED, ARM_OLDER };
+
+/** Where a fired or cancelled slot stands against its fd's mod/del history. */
+static int fd_arm_standing(const reactor_event_ctx_t *ev_ctx) {
+    if (!atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) return ARM_CURRENT;
+    epoll_fd_slot_t *slot = epfd_slot(ev_ctx->fd, false);
+    if (!slot) return ARM_CURRENT;
+    uint32_t gen = atomic_load_explicit(&slot->arm_gen, memory_order_acquire);
+    if (ev_ctx->arm_gen == gen) return ARM_CURRENT;
+    uint32_t mod_gen = atomic_load_explicit(&slot->mod_gen, memory_order_acquire);
+    return (int32_t)(ev_ctx->arm_gen - mod_gen) < 0 ? ARM_REPLACED : ARM_OLDER;
+}
+#endif
 
 void cwist_reactor_fd_forget(int fd) {
     epfd_set_state(fd, EPFD_UNKNOWN);
@@ -1262,6 +1316,8 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
         sqe.fd = fd;
         sqe.poll_events = for_write ? POLLOUT : POLLIN;
         sqe.user_data = (uint64_t)ev_ctx;
+        ev_ctx->poll_events = sqe.poll_events;
+        ev_ctx->arm_gen = fd_arm_gen(fd);
         /* Run-thread re-arms defer to the batch flush; everything else
          * submits immediately so remote workers wake from their wait. */
         if (reactor_on_run_thread(reactor) && reactor->dispatching &&
@@ -1341,6 +1397,8 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
         sqes[1].fd = fd;
         sqes[1].poll_events = POLLIN;
         sqes[1].user_data = (uint64_t)ev_ctx;
+        ev_ctx->poll_events = POLLIN;
+        ev_ctx->arm_gen = fd_arm_gen_bump(fd, true);
         if (uring_submit_batch(reactor, sqes, 2)) {
             return true;
         }
@@ -1395,9 +1453,10 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
         struct io_uring_sqe sqe;
         memset(&sqe, 0, sizeof(sqe));
         sqe.opcode = IORING_OP_ASYNC_CANCEL;
-        sqe.addr = (unsigned long)fd;
+        sqe.fd = fd;
         sqe.cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
         sqe.user_data = 0;
+        fd_arm_gen_bump(fd, false);
         return uring_submit(reactor, &sqe);
     } else {
         struct epoll_event ev;
@@ -1565,6 +1624,27 @@ static void reactor_idle_note_wake(cwist_reactor_t *r) {
 #endif
 #endif
 
+#ifdef __linux__
+/** Arm @p ev_ctx's poll again after a late mod/del cancel took it (see
+ *  fd_arm_gen).  Run thread only, from dispatch: defer like any re-arm. */
+static bool reactor_rearm_cancelled(cwist_reactor_t *reactor, reactor_event_ctx_t *ev_ctx) {
+    struct io_uring_sqe sqe;
+    memset(&sqe, 0, sizeof(sqe));
+    sqe.opcode = IORING_OP_POLL_ADD;
+    sqe.fd = ev_ctx->fd;
+    sqe.poll_events = ev_ctx->poll_events;
+    sqe.user_data = (uint64_t)ev_ctx;
+    if (reactor->deferred_n <
+        (uint32_t)(sizeof(reactor->deferred_sqes) / sizeof(reactor->deferred_sqes[0]))) {
+        uint32_t slot = reactor->deferred_n++;
+        reactor->deferred_sqes[slot] = sqe;
+        reactor->deferred_ctxs[slot] = ev_ctx;
+        return true;
+    }
+    return uring_submit(reactor, &sqe);
+}
+#endif
+
 void cwist_reactor_run(cwist_reactor_t *reactor) {
     if (!reactor) return;
     __atomic_store_n(&reactor->running, true, __ATOMIC_RELEASE);
@@ -1710,8 +1790,14 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     }
                 } else {
                     reactor_event_ctx_t *ev_ctx = (reactor_event_ctx_t *)user_data;
+                    int standing = ev_ctx ? fd_arm_standing(ev_ctx) : ARM_CURRENT;
+                    if (ev_ctx && standing == ARM_CURRENT && cqe->res == -ECANCELED &&
+                        __atomic_load_n(&g_arm_gen_used, __ATOMIC_ACQUIRE) &&
+                        reactor_rearm_cancelled(reactor, ev_ctx)) {
+                        ev_ctx = NULL; /* Taken by a late cancel; armed again. */
+                    }
                     if (ev_ctx) {
-                        if (cqe->res >= 0) {
+                        if (cqe->res >= 0 && standing != ARM_REPLACED) {
                             if (latency_probe_enabled()) {
                                 struct timespec ts;
                                 clock_gettime(CLOCK_MONOTONIC, &ts);
