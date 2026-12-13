@@ -195,6 +195,59 @@ static void test_header_add_rejects_crlf(void) {
     printf("Passed header add CR/LF rejection.\n");
 }
 
+static void test_alt_svc_rejects_crlf_and_ctls(void) {
+    printf("Testing Alt-Svc CR/LF and control-character rejection...\n");
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res != NULL);
+
+    const char *bad_values[] = {
+        "h3=\":443\"\r\nSet-Cookie: sid=attacker; Path=/",
+        "h3=\":443\"\nSet-Cookie: sid=attacker",
+        "h3=\":443\"\rSet-Cookie: sid=attacker",
+        "h3=\":443\"; ma=\x01" "86400",
+        "h3=\":443\"; ma=\x7f" "86400",
+    };
+
+    for (size_t i = 0; i < sizeof(bad_values) / sizeof(bad_values[0]); i++) {
+        cwist_http_response_set_alt_svc(res, bad_values[i]);
+        assert(res->alt_svc == NULL);
+    }
+
+    cwist_http_response_set_alt_svc(res, "h3=\":443\"; ma=86400");
+    assert(res->alt_svc != NULL);
+    assert(strcmp(res->alt_svc, "h3=\":443\"; ma=86400") == 0);
+
+    for (size_t i = 0; i < sizeof(bad_values) / sizeof(bad_values[0]); i++) {
+        cwist_http_response_set_alt_svc(res, bad_values[i]);
+        assert(res->alt_svc != NULL);
+        assert(strcmp(res->alt_svc, "h3=\":443\"; ma=86400") == 0);
+    }
+
+    char *out = NULL;
+    size_t out_len = 0;
+    assert(cwist_http_response_serialize(res, &out, &out_len) == 0);
+    assert(out != NULL);
+    assert(strstr(out, "\r\nAlt-Svc: h3=\":443\"; ma=86400\r\n") != NULL);
+    assert(strstr(out, "Set-Cookie") == NULL);
+    free(out);
+
+    cwist_http_response_set_alt_svc(res, NULL);
+    assert(res->alt_svc == NULL);
+
+    /* Direct struct assignment of an unsafe Alt-Svc value must still fail serialization. */
+    res->alt_svc = (char *)bad_values[0];
+    char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
+    assert(cwist_http_serialize_headers(res, header_buf, sizeof(header_buf)) == 0);
+    out = NULL;
+    out_len = 0;
+    assert(cwist_http_response_serialize(res, &out, &out_len) == -1);
+    assert(out == NULL);
+    res->alt_svc = NULL;
+
+    cwist_http_response_destroy(res);
+    printf("Passed Alt-Svc CR/LF and control-character rejection.\n");
+}
+
 /* --- RFC 9110/9112 compliance tests -------------------------------------- */
 
 /* Feed a raw request through cwist_http_receive_request over a socketpair and
@@ -1017,6 +1070,7 @@ int main() {
     test_parse_request();
     test_send_response();
     test_header_add_rejects_crlf();
+    test_alt_svc_rejects_crlf_and_ctls();
     test_wasm_content_type_detection();
     test_host_header_rules();
     test_cl_te_smuggling_rules();
