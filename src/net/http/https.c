@@ -1187,6 +1187,14 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
         if (client_fd >= 0) close(client_fd);
         return;
     }
+    /* Nagle off, like async_server.c and the cleartext accept loops. The
+     * classic cwist_https_server_loop() reaches TLS only through here, and
+     * without it a handshake-sized write followed by a small record (e.g. a
+     * permessage-deflate echo) waits out the peer's ~40 ms delayed ACK --
+     * which turns the Autobahn section 12/13 message streams into a de
+     * facto timeout. */
+    int nodelay = 1;
+    (void)setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     if (https_hs_shepherd_start() != 0) {
         /* No shepherd, no dispatch: fall back to the blocking pool path. */
         https_pool_submit(client_fd, ctx, handler, user_ctx);
@@ -1272,6 +1280,8 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
         if (client_fd >= 0) close(client_fd);
         return;
     }
+    int nodelay = 1;
+    (void)setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     https_pool_submit(client_fd, ctx, handler, user_ctx);
 }
 
@@ -1891,6 +1901,14 @@ cwist_error_t cwist_https_accept(cwist_https_context *ctx, int client_fd,
         err.error.err_i16 = -1;
         return err;
     }
+
+    /* Nagle off, like every other accept path (async_server.c and the
+     * cleartext loops). Without it a handshake-sized write followed by a
+     * small record (e.g. a permessage-deflate echo) sits until the peer's
+     * delayed ACK fires: ~40 ms per back-to-back pair, which turns the
+     * Autobahn section 12/13 message streams into a de facto timeout. */
+    int nodelay = 1;
+    (void)setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
     SSL *ssl = cwist_https_ssl_new(ctx);
     if (!ssl) {
