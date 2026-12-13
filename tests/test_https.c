@@ -766,8 +766,303 @@ static void test_internal_buffer_growth(void) {
     assert(b.data == NULL && b.len == 0 && b.capacity == 0);
 }
 
+/* --- HTTP/1 over TLS receiver (cwist_https_receive_request) ------------- */
+
+#define RECV_MAX_REQS 4
+
+typedef struct https_recv_server_ctx {
+    int fd;
+    cwist_https_context *ctx;
+    int count;
+    char path[RECV_MAX_REQS][64];
+    size_t body_len[RECV_MAX_REQS];
+    char body[RECV_MAX_REQS][128];
+} https_recv_server_ctx;
+
+/* Serve requests with the blocking TLS receiver until it returns NULL. */
+static void *https_recv_server(void *arg) {
+    https_recv_server_ctx *server = arg;
+    cwist_https_connection *conn = NULL;
+    cwist_error_t err = cwist_https_accept(server->ctx, server->fd, &conn);
+    assert(cwist_error_is_ok(&err));
+    while (server->count < RECV_MAX_REQS) {
+        cwist_http_request *req = cwist_https_receive_request(conn);
+        if (!req) break;
+        int i = server->count++;
+        snprintf(server->path[i], sizeof(server->path[i]), "%s",
+                 req->path && req->path->data ? req->path->data : "");
+        server->body_len[i] = req->body ? req->body->size : 0;
+        if (server->body_len[i] > 0 && server->body_len[i] < sizeof(server->body[i]))
+            memcpy(server->body[i], req->body->data, server->body_len[i]);
+        cwist_http_request_destroy(req);
+    }
+    cwist_https_close_connection(conn);
+    return NULL;
+}
+
+/* Send @p wire over TLS, half-close, and collect everything the server
+ * writes back before it closes. */
+static void run_https_recv_case(const char *wire, size_t wire_len, https_recv_server_ctx *server,
+                                char *out, size_t out_cap) {
+    cwist_https_context *ctx = NULL;
+    cwist_error_t err = cwist_https_init_context(&ctx, TEST_CERT, TEST_KEY);
+    assert(cwist_error_is_ok(&err));
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    memset(server, 0, sizeof(*server));
+    server->fd = sv[0];
+    server->ctx = ctx;
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, https_recv_server, server) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL);
+    assert(SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_connect(client) == 1);
+    assert(SSL_write(client, wire, (int)wire_len) == (int)wire_len);
+    SSL_shutdown(client); /* close_notify: no more requests follow */
+
+    size_t used = 0;
+    int n;
+    while (used + 1 < out_cap && (n = SSL_read(client, out + used, (int)(out_cap - 1 - used))) > 0)
+        used += (size_t)n;
+    out[used] = '\0';
+
+    pthread_join(tid, NULL);
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    cwist_https_destroy_context(ctx);
+}
+
+static void test_https_receive_leading_crlf(void) {
+    printf("Testing HTTPS receiver with empty lines before the request-line...\n");
+    https_recv_server_ctx server;
+    char out[1024];
+
+    static const char get[] = "\r\n\r\nGET /a HTTP/1.1\r\nHost: x\r\n\r\n";
+    run_https_recv_case(get, sizeof(get) - 1, &server, out, sizeof(out));
+    assert(server.count == 1);
+    assert(strcmp(server.path[0], "/a") == 0);
+    assert(server.body_len[0] == 0);
+
+    /* Content-Length equals the header block length: the receiver must
+     * wait for the real body, not take the header bytes as the body and
+     * parse the trailing bytes as a second request. */
+    static const char smuggle[] = "\r\n\r\nPOST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 49\r\n\r\n"
+                                  "GET /admin HTTP/1.1\r\nHost: internal\r\n\r\n";
+    run_https_recv_case(smuggle, sizeof(smuggle) - 1, &server, out, sizeof(out));
+    assert(server.count == 0);
+
+    static const char post[] = "\r\n\r\nPOST /p HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello"
+                               "GET /b HTTP/1.1\r\nHost: x\r\n\r\n";
+    run_https_recv_case(post, sizeof(post) - 1, &server, out, sizeof(out));
+    assert(server.count == 2);
+    assert(strcmp(server.path[0], "/p") == 0);
+    assert(server.body_len[0] == 5 && memcmp(server.body[0], "hello", 5) == 0);
+    assert(strcmp(server.path[1], "/b") == 0);
+    assert(server.body_len[1] == 0);
+    printf("Passed HTTPS receiver with empty lines before the request-line.\n");
+}
+
+static void test_https_receive_pipelined_no_body(void) {
+    printf("Testing HTTPS receiver keeps pipelined requests out of req->body...\n");
+    https_recv_server_ctx server;
+    char out[1024];
+    static const char wire[] = "GET /a HTTP/1.1\r\nHost: x\r\n\r\n"
+                               "GET /second HTTP/1.1\r\nHost: x\r\nCookie: sid=secret\r\n\r\n";
+    run_https_recv_case(wire, sizeof(wire) - 1, &server, out, sizeof(out));
+    assert(server.count == 2);
+    assert(strcmp(server.path[0], "/a") == 0);
+    assert(server.body_len[0] == 0);
+    assert(strcmp(server.path[1], "/second") == 0);
+    assert(server.body_len[1] == 0);
+    printf("Passed HTTPS receiver keeps pipelined requests out of req->body.\n");
+}
+
+static void test_https_receive_parse_errors(void) {
+    printf("Testing HTTPS receiver answers request parse errors...\n");
+    static const struct {
+        const char *wire;
+        const char *status;
+    } cases[] = {
+        {"GET / HTTP/1.1\r\n\r\n", "HTTP/1.1 400 "},
+        {"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 999999999\r\n\r\n", "HTTP/1.1 413 "},
+        {"POST / HTTP/1.1\r\nHost: x\r\nExpect: foo\r\nContent-Length: 1\r\n\r\nx",
+         "HTTP/1.1 417 "},
+        {"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
+         "HTTP/1.1 501 "},
+        {"GET / HTTP/1.1\nHost: x\n\n", "HTTP/1.1 400 "},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        https_recv_server_ctx server;
+        char out[1024];
+        run_https_recv_case(cases[i].wire, strlen(cases[i].wire), &server, out, sizeof(out));
+        assert(server.count == 0);
+        assert(strncmp(out, cases[i].status, strlen(cases[i].status)) == 0);
+        assert(strstr(out, "Connection: close\r\n") != NULL);
+    }
+
+    /* A header block larger than the read buffer gets 431. */
+    size_t big_len = CWIST_HTTP_READ_BUFFER_SIZE + 64;
+    char *big = malloc(big_len + 1);
+    assert(big != NULL);
+    int pre = snprintf(big, big_len + 1, "GET / HTTP/1.1\r\nHost: x\r\nX-Fill: ");
+    memset(big + pre, 'a', big_len - (size_t)pre);
+    big[big_len] = '\0';
+    https_recv_server_ctx server;
+    char out[1024];
+    run_https_recv_case(big, big_len, &server, out, sizeof(out));
+    free(big);
+    assert(server.count == 0);
+    assert(strncmp(out, "HTTP/1.1 431 ", 13) == 0);
+    printf("Passed HTTPS receiver answers request parse errors.\n");
+}
+
+typedef struct https_expect_server_ctx {
+    int fd;
+    cwist_https_context *ctx;
+    char body[16];
+    size_t body_len;
+} https_expect_server_ctx;
+
+static void *https_expect_server(void *arg) {
+    https_expect_server_ctx *server = arg;
+    cwist_https_connection *conn = NULL;
+    cwist_error_t err = cwist_https_accept(server->ctx, server->fd, &conn);
+    assert(cwist_error_is_ok(&err));
+    cwist_http_request *req = cwist_https_receive_request(conn);
+    if (req) {
+        server->body_len = req->body ? req->body->size : 0;
+        if (server->body_len && server->body_len < sizeof(server->body))
+            memcpy(server->body, req->body->data, server->body_len);
+        cwist_http_request_destroy(req);
+    }
+    cwist_https_close_connection(conn);
+    return NULL;
+}
+
+static void test_https_receive_expect_100_continue(void) {
+    printf("Testing HTTPS receiver sends 100 Continue...\n");
+    cwist_https_context *ctx = NULL;
+    cwist_error_t err = cwist_https_init_context(&ctx, TEST_CERT, TEST_KEY);
+    assert(cwist_error_is_ok(&err));
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    https_expect_server_ctx server = {.fd = sv[0], .ctx = ctx};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, https_expect_server, &server) == 0);
+
+    SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+    assert(client_ctx != NULL);
+    SSL_CTX_set_verify(client_ctx, SSL_VERIFY_NONE, NULL);
+    SSL *client = SSL_new(client_ctx);
+    assert(client != NULL);
+    assert(SSL_set_fd(client, sv[1]) == 1);
+    assert(SSL_connect(client) == 1);
+    static const char head[] =
+        "POST /up HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n";
+    assert(SSL_write(client, head, (int)sizeof(head) - 1) == (int)sizeof(head) - 1);
+
+    /* The interim response must arrive before any body byte is sent. */
+    static const char cont[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    char buf[64] = {0};
+    size_t got = 0;
+    while (got < sizeof(cont) - 1) {
+        struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+        if (SSL_pending(client) == 0) assert(poll(&pfd, 1, 2000) == 1);
+        int n = SSL_read(client, buf + got, (int)(sizeof(cont) - 1 - got));
+        assert(n > 0);
+        got += (size_t)n;
+    }
+    assert(memcmp(buf, cont, sizeof(cont) - 1) == 0);
+
+    assert(SSL_write(client, "hello", 5) == 5);
+    SSL_shutdown(client);
+    pthread_join(tid, NULL);
+    assert(server.body_len == 5 && memcmp(server.body, "hello", 5) == 0);
+
+    SSL_free(client);
+    SSL_CTX_free(client_ctx);
+    close(sv[1]);
+    cwist_https_destroy_context(ctx);
+    printf("Passed HTTPS receiver sends 100 Continue.\n");
+}
+
+#ifdef __linux__
+static void https_hs_never_called(cwist_https_connection *conn, void *ctx) {
+    (void)ctx;
+    cwist_https_close_connection(conn);
+    assert(false && "trickled handshake must not complete");
+}
+
+/* A client that keeps the handshake alive with one byte at a time must be
+ * cut off by the total handshake budget, not kept alive forever. */
+static void run_https_handshake_trickle(void) {
+    setenv("CWIST_HTTPS_HANDSHAKE_MAX_MS", "1500", 1);
+    cwist_https_context *ctx = NULL;
+    cwist_error_t err = cwist_https_init_context(&ctx, TEST_CERT, TEST_KEY);
+    assert(cwist_error_is_ok(&err));
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_https_dispatch(sv[0], ctx, https_hs_never_called, NULL);
+
+    /* TLS record header announcing a 512-byte handshake record, then one
+     * body byte every 200 ms. */
+    static const unsigned char rec[] = {0x16, 0x03, 0x01, 0x02, 0x00, 0x01};
+    assert(write(sv[1], rec, sizeof(rec)) == (ssize_t)sizeof(rec));
+    uint64_t started = https_test_now_ms();
+    bool closed = false;
+    while (https_test_now_ms() - started < 6000) {
+        struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+        if (poll(&pfd, 1, 200) > 0) {
+            char c;
+            ssize_t n = recv(sv[1], &c, 1, MSG_DONTWAIT);
+            if (n <= 0) {
+                closed = true;
+                break;
+            }
+        }
+        unsigned char zero = 0;
+        if (send(sv[1], &zero, 1, MSG_NOSIGNAL) != 1) {
+            closed = true;
+            break;
+        }
+    }
+    uint64_t elapsed = https_test_now_ms() - started;
+    assert(closed);
+    assert(elapsed >= 1000 && elapsed < 4000);
+    close(sv[1]);
+}
+
+static void test_https_handshake_total_deadline(void) {
+    printf("Testing TLS handshake total deadline against a trickling client...\n");
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        run_https_handshake_trickle();
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    printf("Passed TLS handshake total deadline against a trickling client.\n");
+}
+#endif
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+#ifdef __linux__
+    /* Fork first, before any test has started pool or shepherd threads in
+     * this process: TSan kills a child that creates threads when the parent
+     * was multi-threaded at fork time. It also runs before any dispatch so
+     * the child's CWIST_HTTPS_HANDSHAKE_MAX_MS is the first reader of
+     * https_hs_total_budget_ms()'s process-wide cache. */
+    test_https_handshake_total_deadline();
+#endif
     test_internal_buffer_growth();
     test_https_defaults();
     test_https_alpn_negotiates_h2_and_http11_fallback();
@@ -783,6 +1078,15 @@ int main(void) {
     test_https_no_content_response();
     test_https_async_defer();
     test_https_async_defer_completes_before_ack();
+
+    /* The HTTP/1-over-TLS receiver cases write interim and error responses,
+     * which primes cwist_https_write_timeout_ms()'s process-wide env cache.
+     * They run after the forked write-deadline cases so each of those still
+     * sees the CWIST_HTTPS_WRITE_TIMEOUT_MS value it sets. */
+    test_https_receive_leading_crlf();
+    test_https_receive_pipelined_no_body();
+    test_https_receive_parse_errors();
+    test_https_receive_expect_100_continue();
     printf("All HTTPS tests passed!\n");
     return 0;
 }

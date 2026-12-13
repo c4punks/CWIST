@@ -5416,6 +5416,12 @@ cwist_http_request *cwist_http_parse_request_len(const char *buf, size_t len) {
     return cwist_http_parse_request_with_header_end(buf, len, header_end, NULL);
 }
 
+cwist_http_request *cwist_http_parse_request_block(const char *buf, size_t header_len,
+                                                   const char *header_end,
+                                                   cwist_http_parse_error_t *err_out) {
+    return cwist_http_parse_request_with_header_end(buf, header_len, header_end, err_out);
+}
+
 /**
  * @brief Serialize a full response (headers + body) into a heap buffer.
  *
