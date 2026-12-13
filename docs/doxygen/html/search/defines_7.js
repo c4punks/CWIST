@@ -54,9 +54,12 @@ var searchData=
   ['hmac_5finit_5fex_51',['HMAC_Init_ex',['../d0/dc6/hmac_8h.html#a37deb0218bf75e8cce48cc17be7c06be',1,'hmac.h']]],
   ['hmac_5fupdate_52',['HMAC_Update',['../d0/dc6/hmac_8h.html#a9e5540613cce16bd228e4854dd38f7a4',1,'hmac.h']]],
   ['http_5faccept_5fwait_5fms_53',['HTTP_ACCEPT_WAIT_MS',['../dd/d43/http_8c.html#ad68e4b02cf5ca3cff3400bf7006e9f09',1,'http.c']]],
-  ['http_5ftasks_5fper_5fthread_54',['HTTP_TASKS_PER_THREAD',['../dd/d43/http_8c.html#a44411035765c6ef5c13daea4390f95be',1,'http.c']]],
-  ['https_5fpool_5fthreads_5fcap_55',['HTTPS_POOL_THREADS_CAP',['../d2/db2/https_8c.html#a9caac7751682b206fd34fb1d74e5bded',1,'https.c']]],
-  ['https_5ftask_5fqueue_5finitial_56',['HTTPS_TASK_QUEUE_INITIAL',['../d2/db2/https_8c.html#af21d4d9c6fb18c83be5a973f6f7c8e71',1,'https.c']]],
-  ['https_5ftask_5fqueue_5fmax_57',['HTTPS_TASK_QUEUE_MAX',['../d2/db2/https_8c.html#a51ec3d5395575ffa0b801f0242115470',1,'https.c']]],
-  ['https_5fthread_5fpool_5fsize_58',['HTTPS_THREAD_POOL_SIZE',['../d7/d67/net_2http_2https_8h.html#aded948326f120c613ad017251ae2dd37',1,'https.h']]]
+  ['http_5fnb_5fbody_5fprogress_5fmin_54',['HTTP_NB_BODY_PROGRESS_MIN',['../dd/d43/http_8c.html#a578b9e719b2579eb3032d3fd6b6b79eb',1,'http.c']]],
+  ['http_5fnb_5fchunk_5fline_5fmax_55',['HTTP_NB_CHUNK_LINE_MAX',['../dd/d43/http_8c.html#a995bf1454359f6260b3f6a9278e0ff5c',1,'http.c']]],
+  ['http_5fnb_5fstate_5fbuckets_56',['HTTP_NB_STATE_BUCKETS',['../dd/d43/http_8c.html#ab446b9947e9f52f130339fb26db868a8',1,'http.c']]],
+  ['http_5ftasks_5fper_5fthread_57',['HTTP_TASKS_PER_THREAD',['../dd/d43/http_8c.html#a44411035765c6ef5c13daea4390f95be',1,'http.c']]],
+  ['https_5fpool_5fthreads_5fcap_58',['HTTPS_POOL_THREADS_CAP',['../d2/db2/https_8c.html#a9caac7751682b206fd34fb1d74e5bded',1,'https.c']]],
+  ['https_5ftask_5fqueue_5finitial_59',['HTTPS_TASK_QUEUE_INITIAL',['../d2/db2/https_8c.html#af21d4d9c6fb18c83be5a973f6f7c8e71',1,'https.c']]],
+  ['https_5ftask_5fqueue_5fmax_60',['HTTPS_TASK_QUEUE_MAX',['../d2/db2/https_8c.html#a51ec3d5395575ffa0b801f0242115470',1,'https.c']]],
+  ['https_5fthread_5fpool_5fsize_61',['HTTPS_THREAD_POOL_SIZE',['../d7/d67/net_2http_2https_8h.html#aded948326f120c613ad017251ae2dd37',1,'https.h']]]
 ];
