@@ -655,6 +655,13 @@ typedef struct h2_conn {
      * hook-taken stream handler threads that emit frames directly. */
     pthread_mutex_t out_mu;
     bool out_mu_init;
+    /* An SSL object may be used by one thread at a time (BoringSSL ssl.h).
+     * The dispatcher reads while hook-taken handler threads flush frames,
+     * so every SSL call on the connection, together with the SSL_get_error
+     * that classifies its result, runs under ssl_mu. TLS sockets are
+     * non-blocking here, so the lock is never held across a wait. */
+    pthread_mutex_t ssl_mu;
+    bool ssl_mu_init;
     /* Send-credit rendezvous for hook-taken handler threads: the dispatcher
      * owns socket reads, so a handler thread that runs out of send window
      * parks on fc_cond and is woken when the dispatcher applies WINDOW_UPDATE
@@ -705,6 +712,7 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     hc->sequenced_data = conn && conn->ssl && conn->http2_sequenced_data;
     hc->hpack_capacity = CWIST_HTTP2_HEADER_TABLE_SIZE;
     hc->out_mu_init = (pthread_mutex_init(&hc->out_mu, NULL) == 0);
+    hc->ssl_mu_init = (pthread_mutex_init(&hc->ssl_mu, NULL) == 0);
     hc->fc_mu_init = (pthread_mutex_init(&hc->fc_mu, NULL) == 0);
     if (hc->fc_mu_init && cwist_cond_init_clock(&hc->fc_cond) != 0) {
         pthread_mutex_destroy(&hc->fc_mu);
@@ -780,6 +788,7 @@ static void h2_conn_destroy(h2_conn *hc) {
     hc->hpack_count = 0;
     hc->hpack_size = 0;
     if (hc->out_mu_init) pthread_mutex_destroy(&hc->out_mu);
+    if (hc->ssl_mu_init) pthread_mutex_destroy(&hc->ssl_mu);
     if (hc->fc_mu_init) {
         pthread_cond_destroy(&hc->fc_cond);
         pthread_mutex_destroy(&hc->fc_mu);
@@ -1099,6 +1108,40 @@ static int h2_write(cwist_https_connection *conn, const void *buf, int len) {
     return write(conn->fd, buf, len);
 }
 
+static pthread_mutex_t *h2_ssl_mu(h2_conn *hc) {
+    return hc && hc->conn && hc->conn->ssl && hc->ssl_mu_init ? &hc->ssl_mu : NULL;
+}
+
+/* h2_read plus, for TLS, the SSL_get_error of a failed read, both under
+ * ssl_mu: a concurrent SSL_write resets the state SSL_get_error reads, and
+ * turned a plain WANT_READ into SSL_ERROR_SYSCALL, dropping the connection. */
+static int h2_read_locked(h2_conn *hc, void *buf, int len, int *ssl_err) {
+    pthread_mutex_t *mu = h2_ssl_mu(hc);
+    if (mu) pthread_mutex_lock(mu);
+    int n = h2_read(hc->conn, buf, len);
+    *ssl_err = (n < 0 && hc->conn->ssl) ? SSL_get_error(hc->conn->ssl, n) : 0;
+    if (mu) pthread_mutex_unlock(mu);
+    return n;
+}
+
+/* h2_write counterpart of h2_read_locked; @p mu may be NULL. */
+static int h2_write_locked(pthread_mutex_t *mu, cwist_https_connection *conn, const void *buf,
+                           int len, int *ssl_err) {
+    if (mu) pthread_mutex_lock(mu);
+    int n = h2_write(conn, buf, len);
+    *ssl_err = (n < 0 && conn->ssl) ? SSL_get_error(conn->ssl, n) : 0;
+    if (mu) pthread_mutex_unlock(mu);
+    return n;
+}
+
+static bool h2_has_buffered_input_locked(h2_conn *hc) {
+    pthread_mutex_t *mu = h2_ssl_mu(hc);
+    if (mu) pthread_mutex_lock(mu);
+    bool pending = h2_has_buffered_input(hc->conn);
+    if (mu) pthread_mutex_unlock(mu);
+    return pending;
+}
+
 /* Lightweight XOR checksum over a byte buffer. */
 static uint8_t h2_xor_bytes(const unsigned char *buf, size_t len) {
     uint8_t x = 0;
@@ -1140,7 +1183,7 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
     /* Never block with unflushed frames in the batch buffer. */
     if (h2_out_flush(hc) != 0) return -1;
     int afd = cwist_h2_async_queue_fd(hc->async_q);
-    while (!h2_has_buffered_input(hc->conn)) {
+    while (!h2_has_buffered_input_locked(hc)) {
         uint64_t idle_ms = (uint64_t)h2_idle_timeout_ms();
         uint64_t now = h2_now_ms();
         uint64_t idle_left = UINT64_MAX;
@@ -1218,7 +1261,8 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
      * last_activity: bytes of a PING are not idle-timer progress (#1527). */
     uint64_t last_read = h2_now_ms();
     while (got < len) {
-        int n = h2_read(hc->conn, p + got, (int)(len - got));
+        int ssl_err = 0;
+        int n = h2_read_locked(hc, p + got, (int)(len - got), &ssl_err);
         if (n > 0) {
             got += (size_t)n;
             last_read = h2_now_ms();
@@ -1226,9 +1270,7 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
         }
         if (n < 0) {
             int retryable = 0;
-            int ssl_err = 0;
             if (hc->conn->ssl) {
-                ssl_err = SSL_get_error(hc->conn->ssl, n);
                 retryable = (ssl_err == SSL_ERROR_WANT_READ || ssl_err == SSL_ERROR_WANT_WRITE);
             } else {
                 retryable = (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
@@ -1255,8 +1297,8 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
     return 0;
 }
 
-static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t len,
-                        size_t *written) {
+static int h2_write_all(cwist_https_connection *conn, pthread_mutex_t *ssl_mu, const void *buf,
+                        size_t len, size_t *written) {
     const unsigned char *p = (const unsigned char *)buf;
     if (written) *written = 0;
     int retries = 0;
@@ -1265,11 +1307,11 @@ static int h2_write_all(cwist_https_connection *conn, const void *buf, size_t le
     if (max_retries > 1000) max_retries = 1000;
     if (max_retries < 1) max_retries = 1;
     while (len > 0) {
-        int n = h2_write(conn, p, (int)len);
+        int err = 0;
+        int n = h2_write_locked(ssl_mu, conn, p, (int)len, &err);
         if (n <= 0) {
             if (n < 0) {
                 if (conn->ssl) {
-                    int err = SSL_get_error(conn->ssl, n);
                     if (err == SSL_ERROR_WANT_WRITE || err == SSL_ERROR_WANT_READ) {
                         if (++retries > max_retries) return -1; /* ~overall timeout guard */
                         if (h2_wait_socket(conn, err, 100) != 0) return -1;
@@ -1321,7 +1363,7 @@ static size_t h2_batch_threshold(void) {
 static int h2_out_flush_raw(h2_conn *hc) {
     if (hc->out_len == 0) return 0;
     size_t written = 0;
-    if (h2_write_all(hc->conn, hc->out_buf, hc->out_len, &written) != 0) {
+    if (h2_write_all(hc->conn, h2_ssl_mu(hc), hc->out_buf, hc->out_len, &written) != 0) {
         if (written > hc->out_len) written = hc->out_len;
         hc->out_len -= written;
         if (written > 0) memmove(hc->out_buf, hc->out_buf + written, hc->out_len);
@@ -1395,8 +1437,8 @@ static int h2_write_frame_now(cwist_https_connection *conn, uint8_t type, uint8_
                               uint32_t stream_id, const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
     h2_make_frame_header(frame, len, type, flags, stream_id);
-    if (h2_write_all(conn, frame, sizeof(frame), NULL) != 0) return -1;
-    if (len > 0 && payload) return h2_write_all(conn, payload, len, NULL);
+    if (h2_write_all(conn, NULL, frame, sizeof(frame), NULL) != 0) return -1;
+    if (len > 0 && payload) return h2_write_all(conn, NULL, payload, len, NULL);
     return 0;
 }
 
