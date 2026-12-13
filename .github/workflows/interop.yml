@@ -14,7 +14,9 @@ jobs:
   conformance:
     name: Protocol conformance (h1probe, REDbot, h2spec, Autobahn, h3spec)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Autobahn alone takes ~50 min since permessage-deflate (12.*, 13.*) runs
+    # against all six agents; 60 min left no room for the other suites.
+    timeout-minutes: 120
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
