@@ -227,6 +227,11 @@ typedef struct {
      * zero means "armed before the probe was enabled" (defensive, see the
      * dispatch loop). */
     uint64_t armed_ns;
+    /* io_uring: the fd's arm generation when this slot was armed (see
+     * fd_arm_gen) and the poll mask, so a slot a stale cancel took can be
+     * re-armed as it was. */
+    uint32_t arm_gen;
+    uint32_t poll_events;
 #endif
     /* Inline caller payload; ctx always points here. Zeroed on checkout so
      * reuse across events cannot leak stale fields (calloc semantics
@@ -264,6 +269,11 @@ typedef struct reactor_accept_slot {
 struct cwist_reactor {
     reactor_impl_t impl;
     bool running;
+    /* Set by cwist_reactor_ignore_global_shutdown(): only
+     * cwist_reactor_stop() ends the run loop, not g_cwist_running. */
+    bool ignore_global_shutdown;
+    /* Set by cwist_reactor_stop(); a run that starts after it exits at once. */
+    bool stop_pending;
     /* Foreign-thread completion stack (Treiber MPSC) plus the self-pipe that
      * wakes a parked run thread: producers push a node and write a byte to
      * wake_wr; the run thread drains the stack on the wake event (and once
@@ -513,6 +523,8 @@ typedef struct {
     bool armed;      /* A receive is armed: the next readable edge recv()s. */
     bool queued;     /* On the owning reactor's rx_ready list. */
     bool maybe_more; /* Bytes may be waiting that no new edge will report. */
+    _Atomic uint32_t arm_gen; /* io_uring mod/del generation, see fd_arm_gen(). */
+    _Atomic uint32_t mod_gen; /* arm_gen of the fd's last cwist_reactor_mod. */
     unsigned len;
     void *buf;
     void *conn;
@@ -554,6 +566,53 @@ static uint8_t epfd_get_state(int fd) {
     epoll_fd_slot_t *slot = epfd_slot(fd, false);
     return slot ? atomic_load_explicit(&slot->state, memory_order_relaxed) : EPFD_UNKNOWN;
 }
+
+#ifdef __linux__
+/* io_uring arm generations.  cwist_reactor_mod and cwist_reactor_del cancel
+ * by fd (IORING_ASYNC_CANCEL_FD | ALL), and the kernel does not run those
+ * cancels in submission order: a cancel from an earlier mod or del can run
+ * after a later mod or add armed its poll and take it, leaving the fd with
+ * no poll at all (a lost wakeup), or let an older mod's poll arm after the
+ * newer one.  So every mod/del bumps the fd's generation and every slot
+ * records the generation it was armed under.  At dispatch:
+ *  - a slot armed before the fd's last mod was replaced by it, as an epoll
+ *    MOD replaces the registration: it is dropped without its callback;
+ *  - a slot of the current generation that comes back -ECANCELED was taken
+ *    by such a late cancel, issued before it was armed: it is armed again;
+ *  - a slot that only a del made older keeps the old behaviour (a readiness
+ *    that beat the cancel is still delivered).
+ * The table is only consulted once some fd was modified or deleted, so a
+ * process that never calls either pays nothing. */
+static _Atomic bool g_arm_gen_used;
+
+static uint32_t fd_arm_gen(int fd) {
+    if (!atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) return 0;
+    epoll_fd_slot_t *slot = epfd_slot(fd, false);
+    return slot ? atomic_load_explicit(&slot->arm_gen, memory_order_acquire) : 0;
+}
+
+static uint32_t fd_arm_gen_bump(int fd, bool is_mod) {
+    epoll_fd_slot_t *slot = epfd_slot(fd, true);
+    if (!slot) return 0;
+    atomic_store_explicit(&g_arm_gen_used, true, memory_order_release);
+    uint32_t gen = atomic_fetch_add_explicit(&slot->arm_gen, 1, memory_order_acq_rel) + 1;
+    if (is_mod) atomic_store_explicit(&slot->mod_gen, gen, memory_order_release);
+    return gen;
+}
+
+enum { ARM_CURRENT, ARM_REPLACED, ARM_OLDER };
+
+/** Where a fired or cancelled slot stands against its fd's mod/del history. */
+static int fd_arm_standing(const reactor_event_ctx_t *ev_ctx) {
+    if (!atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) return ARM_CURRENT;
+    epoll_fd_slot_t *slot = epfd_slot(ev_ctx->fd, false);
+    if (!slot) return ARM_CURRENT;
+    uint32_t gen = atomic_load_explicit(&slot->arm_gen, memory_order_acquire);
+    if (ev_ctx->arm_gen == gen) return ARM_CURRENT;
+    uint32_t mod_gen = atomic_load_explicit(&slot->mod_gen, memory_order_acquire);
+    return (int32_t)(ev_ctx->arm_gen - mod_gen) < 0 ? ARM_REPLACED : ARM_OLDER;
+}
+#endif
 
 void cwist_reactor_fd_forget(int fd) {
     epfd_set_state(fd, EPFD_UNKNOWN);
@@ -904,7 +963,12 @@ static void reactor_drain_posts(cwist_reactor_t *r) {
 
 /* run flag: cleared by cwist_reactor_stop() from any thread. */
 static bool reactor_running(cwist_reactor_t *r) {
-    return __atomic_load_n(&r->running, __ATOMIC_ACQUIRE) && atomic_load(&g_cwist_running);
+    return __atomic_load_n(&r->running, __ATOMIC_ACQUIRE) &&
+           (r->ignore_global_shutdown || atomic_load(&g_cwist_running));
+}
+
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor) {
+    if (reactor) reactor->ignore_global_shutdown = true;
 }
 
 /* ---- one-shot timers (min-heap, run thread only) ---- */
@@ -1276,34 +1340,32 @@ static bool uring_submit_batch(cwist_reactor_t *reactor, struct io_uring_sqe *ba
     return ok;
 }
 
+/* Submit the deferred SQEs now.  Whatever the kernel does not take stays
+ * queued, in order, for the next loop round (the run loop retries before its
+ * next wait and shortens that wait while anything is pending).  Nothing is
+ * closed or completed here: the fd and the callback state belong to whoever
+ * armed the wait, and closing the fd behind their back left them holding a
+ * number the kernel could hand to another socket (issue #1524). */
 static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
-    reactor->deferred_n = 0;
     if (n == 0) return;
-    if (uring_submit_batch(reactor, reactor->deferred_sqes, n)) return;
-    for (uint32_t i = 0; i < n; i++) {
-        struct io_uring_sqe *sqe = &reactor->deferred_sqes[i];
-        reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
-        int attempt;
-        for (attempt = 0; attempt < 100; attempt++) {
-            if (uring_submit(reactor, sqe)) break;
-            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000 * 1000};
-            nanosleep(&ts, NULL); /* SQ drains without our help; wait it out */
-        }
-        if (attempt == 100) {
-            if (cwist_async_debug_enabled()) {
-                fprintf(stderr, "[reactor] deferred submit failed fd=%d; closing\n", (int)sqe->fd);
-            }
-            if (ev_ctx) {
-                close((int)sqe->fd);
-                free_reactor_ctx(reactor, ev_ctx);
-            } else if (reactor->rx_cb) {
-                /* Tagged RECV SQE: the connection owns the fd and shell, so
-                 * report the cancellation and let its handler clean up. */
-                reactor->rx_cb((void *)(sqe->user_data & ~(uint64_t)1u), -ECANCELED);
-            }
-        }
+    if (uring_submit_batch(reactor, reactor->deferred_sqes, n)) {
+        reactor->deferred_n = 0;
+        return;
     }
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (uring_submit(reactor, &reactor->deferred_sqes[i])) continue;
+        if (kept != i) {
+            reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
+            reactor->deferred_ctxs[kept] = reactor->deferred_ctxs[i];
+        }
+        kept++;
+    }
+    if (kept && cwist_async_debug_enabled()) {
+        fprintf(stderr, "[reactor] %u deferred submits failed; retrying next round\n", kept);
+    }
+    reactor->deferred_n = kept;
 }
 
 /* Copy the deferred SQEs into the SQ without an io_uring_enter: the run
@@ -1354,6 +1416,8 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
         sqe.fd = fd;
         sqe.poll_events = for_write ? POLLOUT : POLLIN;
         sqe.user_data = (uint64_t)ev_ctx;
+        ev_ctx->poll_events = sqe.poll_events;
+        ev_ctx->arm_gen = fd_arm_gen(fd);
         /* Run-thread re-arms defer to the batch flush; everything else
          * submits immediately so remote workers wake from their wait. */
         if (reactor_on_run_thread(reactor) && reactor->dispatching &&
@@ -1433,6 +1497,8 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
         sqes[1].fd = fd;
         sqes[1].poll_events = POLLIN;
         sqes[1].user_data = (uint64_t)ev_ctx;
+        ev_ctx->poll_events = POLLIN;
+        ev_ctx->arm_gen = fd_arm_gen_bump(fd, true);
         if (uring_submit_batch(reactor, sqes, 2)) {
             return true;
         }
@@ -1467,12 +1533,30 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
 
 #ifdef __linux__
     if (!reactor->impl.use_epoll) {
+        /* A POLL still waiting in the deferred queue is not in the kernel
+         * yet, so the cancel below cannot reach it; drop it here, or it
+         * would be submitted after the caller closed the fd. */
+        if (reactor_on_run_thread(reactor)) {
+            uint32_t kept = 0;
+            for (uint32_t i = 0; i < reactor->deferred_n; i++) {
+                reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
+                if (ev_ctx && reactor->deferred_sqes[i].fd == fd) {
+                    free_reactor_ctx(reactor, ev_ctx);
+                    continue;
+                }
+                reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
+                reactor->deferred_ctxs[kept] = ev_ctx;
+                kept++;
+            }
+            reactor->deferred_n = kept;
+        }
         struct io_uring_sqe sqe;
         memset(&sqe, 0, sizeof(sqe));
         sqe.opcode = IORING_OP_ASYNC_CANCEL;
         sqe.fd = fd;
         sqe.cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
         sqe.user_data = 0;
+        fd_arm_gen_bump(fd, false);
         return uring_submit(reactor, &sqe);
     } else {
         struct epoll_event ev;
@@ -1642,6 +1726,27 @@ static void reactor_idle_note_wake(cwist_reactor_t *r) {
 }
 #endif
 
+#ifdef __linux__
+/** Arm @p ev_ctx's poll again after a late mod/del cancel took it (see
+ *  fd_arm_gen).  Run thread only, from dispatch: defer like any re-arm. */
+static bool reactor_rearm_cancelled(cwist_reactor_t *reactor, reactor_event_ctx_t *ev_ctx) {
+    struct io_uring_sqe sqe;
+    memset(&sqe, 0, sizeof(sqe));
+    sqe.opcode = IORING_OP_POLL_ADD;
+    sqe.fd = ev_ctx->fd;
+    sqe.poll_events = ev_ctx->poll_events;
+    sqe.user_data = (uint64_t)ev_ctx;
+    if (reactor->deferred_n <
+        (uint32_t)(sizeof(reactor->deferred_sqes) / sizeof(reactor->deferred_sqes[0]))) {
+        uint32_t slot = reactor->deferred_n++;
+        reactor->deferred_sqes[slot] = sqe;
+        reactor->deferred_ctxs[slot] = ev_ctx;
+        return true;
+    }
+    return uring_submit(reactor, &sqe);
+}
+#endif
+
 static void reactor_ctx_invoke(reactor_event_ctx_t *ev_ctx) {
     cwist_reactor_cb_t cb;
     while (!(cb = __atomic_load_n(&ev_ctx->cb, __ATOMIC_ACQUIRE))) reactor_cpu_relax();
@@ -1651,6 +1756,10 @@ static void reactor_ctx_invoke(reactor_event_ctx_t *ev_ctx) {
 void cwist_reactor_run(cwist_reactor_t *reactor) {
     if (!reactor) return;
     __atomic_store_n(&reactor->running, true, __ATOMIC_RELEASE);
+    /* A stop() that landed before this run started still counts; without
+     * this a reactor that ignores g_cwist_running would run forever. */
+    if (__atomic_exchange_n(&reactor->stop_pending, false, __ATOMIC_ACQ_REL))
+        __atomic_store_n(&reactor->running, false, __ATOMIC_RELEASE);
     t_run_reactor = reactor;
 
 #ifdef __linux__
@@ -1659,6 +1768,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         while (reactor_running(reactor)) {
             reactor_drain_posts(reactor);
             reactor_run_timers(reactor);
+            /* SQEs a failed flush kept back go out with this round's submit
+             * enter. */
+            queue_deferred(reactor);
             /* Submit the re-arms queued by the previous dispatch batch under
              * the SQ lock, then wait in a separate call.  The submit enter
              * MUST hold the lock: uring_submit/uring_submit_batch roll the
@@ -1708,8 +1820,10 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                 }
             }
 
-            /* Bounded by the idle wait, shortened to the next timer. */
-            const uint64_t wait_ns = reactor_wait_ns(reactor);
+            /* Bounded by the idle wait, shortened to the next timer, and to
+             * 1 ms while kept-back SQEs still wait for room in the SQ. */
+            uint64_t wait_ns = reactor_wait_ns(reactor);
+            if (reactor->deferred_n && wait_ns > 1000000ull) wait_ns = 1000000ull;
             const struct __kernel_timespec idle_ts = {
                 .tv_sec = (long long)(wait_ns / 1000000000ull),
                 .tv_nsec = (long long)(wait_ns % 1000000000ull)};
@@ -1799,8 +1913,14 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                     }
                 } else {
                     reactor_event_ctx_t *ev_ctx = (reactor_event_ctx_t *)user_data;
+                    int standing = ev_ctx ? fd_arm_standing(ev_ctx) : ARM_CURRENT;
+                    if (ev_ctx && standing == ARM_CURRENT && cqe->res == -ECANCELED &&
+                        atomic_load_explicit(&g_arm_gen_used, memory_order_acquire) &&
+                        reactor_rearm_cancelled(reactor, ev_ctx)) {
+                        ev_ctx = NULL; /* Taken by a late cancel; armed again. */
+                    }
                     if (ev_ctx) {
-                        if (cqe->res >= 0) {
+                        if (cqe->res >= 0 && standing != ARM_REPLACED) {
                             if (latency_probe_enabled()) {
                                 struct timespec ts;
                                 clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -1967,12 +2087,14 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         }
     }
 #endif
+    __atomic_store_n(&reactor->stop_pending, false, __ATOMIC_RELEASE);
     t_run_reactor = NULL;
 }
 
 void cwist_reactor_stop(cwist_reactor_t *reactor) {
     if (!reactor) return;
     /* Called from foreign threads (shutdown paths, embedders). */
+    __atomic_store_n(&reactor->stop_pending, true, __ATOMIC_RELEASE);
     __atomic_store_n(&reactor->running, false, __ATOMIC_RELEASE);
     /* A run thread parked in io_uring_enter(GETEVENTS) on an idle SQPOLL
      * ring sleeps until a CQE arrives: the kernel ignores the enter

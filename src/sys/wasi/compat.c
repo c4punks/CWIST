@@ -128,6 +128,15 @@ bool cwist_reactor_post(cwist_reactor_t *reactor, cwist_reactor_post_t *node) {
 }
 
 /**
+ * @brief Keep a reactor running past g_cwist_running (WASI stub).
+ * @param reactor Ignored.
+ */
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor) {
+    (void)reactor;
+}
+
+/**
  * @brief Request the reactor loop to stop (WASI stub).
  * @param reactor Ignored.
  */
