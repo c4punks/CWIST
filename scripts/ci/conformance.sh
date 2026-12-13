@@ -157,8 +157,27 @@ EOF
         sleep 15
     done) >"$WORKDIR/ab/mem.log" 2>&1 &
     local sampler=$!
+    # wstest (PyPy) leaves most of each case's garbage - zlib streams and
+    # message buffers held outside the GC heap - uncollected, so one agent
+    # grew past 13 GiB on a 16 GiB runner and the kernel killed it (status
+    # 137) at case 12.2.15.  Collect after every case: one agent then peaks
+    # near 0.8 GiB instead of 3.5 GiB locally, with the same verdicts.
+    cat >"$WORKDIR/ab/wstest_gc.py" <<'EOF'
+import gc
+from autobahntestsuite import fuzzing
+from autobahntestsuite.wstest import run
+
+_log_case = fuzzing.FuzzingFactory.logCase
+
+def log_case(self, results):
+    _log_case(self, results)
+    gc.collect()
+
+fuzzing.FuzzingFactory.logCase = log_case
+run()
+EOF
     docker run --rm --network host -v "$WORKDIR/ab:/config" -v "$WORKDIR/ab/reports:/reports" \
-        "$AUTOBAHN_IMAGE" wstest -m fuzzingclient -s /config/fuzzingclient.json \
+        "$AUTOBAHN_IMAGE" pypy /config/wstest_gc.py -m fuzzingclient -s /config/fuzzingclient.json \
         >"$WORKDIR/ab/run.log" 2>&1 || echo "wstest exited with status $?"
     kill "$sampler" 2>/dev/null || true
     if [ ! -s "$WORKDIR/ab/reports/index.json" ]; then
