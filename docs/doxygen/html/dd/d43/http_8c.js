@@ -53,6 +53,7 @@ var http_8c =
     [ "cwist_http_method_to_string", "dd/d43/http_8c.html#adde639ceb53c7811c918fc8ceb0a655b", null ],
     [ "cwist_http_parse_date", "dd/d43/http_8c.html#a394c9751e319841e0f4f41c3c5c267db", null ],
     [ "cwist_http_parse_request", "dd/d43/http_8c.html#aa46e254982091a9abaae4a4030a84831", null ],
+    [ "cwist_http_parse_request_block", "dd/d43/http_8c.html#ae92344790b65554f126e53941a0dab56", null ],
     [ "cwist_http_parse_request_len", "dd/d43/http_8c.html#aa8e4ec3f6aea9054b300bb7d3250d78b", null ],
     [ "cwist_http_pool_destroy", "dd/d43/http_8c.html#ad821ac71fc79320dfed875613baa4593", null ],
     [ "cwist_http_pool_init", "dd/d43/http_8c.html#a604cd99e2b3ea6d55c13b1d1b50d9fb8", null ],
