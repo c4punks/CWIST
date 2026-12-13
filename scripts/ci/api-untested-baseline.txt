@@ -50,7 +50,6 @@ cwist_http3_set_idle_timeout
 cwist_http3_set_noprogress_timeout
 cwist_http3_set_ping_period
 cwist_http3_set_stream_priority
-cwist_http_async_conn_fill
 cwist_http_async_rearm
 cwist_http_async_send_response
 cwist_http_coalesce_append

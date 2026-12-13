@@ -547,7 +547,9 @@ typedef struct cwist_http_async_conn {
     struct cwist_http_async_conn *reap_next;
     struct cwist_http_async_conn *reap_in_next;
     uint8_t reap_state;
-    bool reap_waiting; /* A receive wait (POLL or RECV) is armed: no handler or defer in progress. */
+    bool reap_waiting; /* An armed wait (POLL, RECV, or a parked POLLOUT write):
+                        * no handler or defer in progress, so the idle sweep
+                        * may kick it past its deadline. */
     bool reap_kicked;  /* shutdown() already issued by the sweep. */
     bool reap_dead;    /* Initial arm failed; the owner sweep releases the shell. */
     void *https_conn; /* Established TLS transport; NULL for cleartext. */
