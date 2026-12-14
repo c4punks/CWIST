@@ -48,12 +48,14 @@ static void test_basic_two_fields(void) {
     assert(g != NULL);
     assert(g->filename == NULL);
     assert(g->data_len == 5 && memcmp(g->data, "hello", 5) == 0);
+    assert(g->data[g->data_len] == '\0');
 
     const cwist_multipart_field *f = find_field(r, "file");
     assert(f != NULL);
     assert(f->filename && strcmp(f->filename, "a.txt") == 0);
     assert(f->content_type && strcmp(f->content_type, "text/plain") == 0);
     assert(f->data_len == 9 && memcmp(f->data, "file body", 9) == 0);
+    assert(f->data[f->data_len] == '\0');
 
     cwist_multipart_result_destroy(r);
     printf("  Passed.\n");
