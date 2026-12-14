@@ -1,0 +1,6 @@
+var session__internal_8h =
+[
+    [ "cwist_session_app_destroy", "d5/da0/session__internal_8h.html#a8ccee4b9265a6b1c9d3fce21f9f81aa7", null ],
+    [ "cwist_session_revocation_count", "d5/da0/session__internal_8h.html#aca7a11c101ea2155dd39428dadf39388", null ],
+    [ "cwist_session_revocation_set_max", "d5/da0/session__internal_8h.html#a870f456cdcf9b5d205ed38f16e30d45f", null ]
+];

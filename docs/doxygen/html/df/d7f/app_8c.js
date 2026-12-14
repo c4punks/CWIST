@@ -88,7 +88,6 @@ var app_8c =
     [ "cwist_apply_profile", "df/d7f/app_8c.html#a31f835c6291af8b00b84c0da3b364301", null ],
     [ "cwist_endpoint_has_extern", "df/d7f/app_8c.html#a63bb21149c578f03971f34e8d19144e3", null ],
     [ "cwist_https_upgrade_handler", "df/d7f/app_8c.html#aefa9e69d0ca72d2b617fba68e3190adf", null ],
-    [ "cwist_session_app_destroy", "df/d7f/app_8c.html#a41c867e17652de7993819fd3cf16f20d", null ],
     [ "cwist_stream_req_begin", "df/d7f/app_8c.html#a1cd4c5a9f341d286cae45f69ebefd0f1", null ],
     [ "cwist_stream_req_dispatch", "df/d7f/app_8c.html#ad348de93ba1dd881adc086b129f19641", null ],
     [ "cwist_stream_req_end", "df/d7f/app_8c.html#a2a657304570c8c5fef98f8f3845afb53", null ],

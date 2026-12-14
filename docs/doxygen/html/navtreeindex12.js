@@ -1,5 +1,12 @@
 var NAVTREEINDEX12 =
 {
+"d8/d16/gc_8c.html#a45eb150717e87ba0b5eba6dc4738ddb1":[99,0,2,0,4,2,22],
+"d8/d16/gc_8c.html#a4eb61c3775d0863b9eedc5b79904725c":[99,0,2,0,4,2,33],
+"d8/d16/gc_8c.html#a508dbea3a902e11b26c082674079e011":[99,0,2,0,4,2,4],
+"d8/d16/gc_8c.html#a555a946c1e2bb6d5685d4f4dd153c8bc":[99,0,2,0,4,2,19],
+"d8/d16/gc_8c.html#a611a910d8f44de93236dec0d77fe470b":[99,0,2,0,4,2,29],
+"d8/d16/gc_8c.html#a6e9bae201702c4c1417e366ec3ab1919":[99,0,2,0,4,2,32],
+"d8/d16/gc_8c.html#a8dada7cf385c59eb67c2dfc296a07ba1":[99,0,2,0,4,2,23],
 "d8/d16/gc_8c.html#a9722c1690dcf7f4e07c62bd0d1dd8047":[99,0,2,0,4,2,25],
 "d8/d16/gc_8c.html#a9e4705e4cecb1de3290481eef3500c2e":[99,0,2,0,4,2,7],
 "d8/d16/gc_8c.html#aa040287ba20204989d60d04e984d0937":[99,0,2,0,4,2,20],
@@ -138,9 +145,9 @@ var NAVTREEINDEX12 =
 "d8/d99/sys__info_8c.html#a6e6850d97cd1c683dc5ddd4af5c11303":[99,0,2,4,10,2],
 "d8/d99/sys__info_8c.html#ad4c237dc6aa45fedcf25cdd3a69f45ce":[99,0,2,4,10,1],
 "d8/d99/sys__info_8c_source.html":[99,0,2,4,10],
-"d8/dad/sockopts_8h.html":[99,0,2,2,3,32],
-"d8/dad/sockopts_8h.html#a546e727db4f5d4420f59f7cc41c0e382":[99,0,2,2,3,32,0],
-"d8/dad/sockopts_8h_source.html":[99,0,2,2,3,32],
+"d8/dad/sockopts_8h.html":[99,0,2,2,3,33],
+"d8/dad/sockopts_8h.html#a546e727db4f5d4420f59f7cc41c0e382":[99,0,2,2,3,33,0],
+"d8/dad/sockopts_8h_source.html":[99,0,2,2,3,33],
 "d8/deb/md_docs_2api_2json.html":[7],
 "d8/deb/md_docs_2api_2json.html#autotoc_md140":[7,0],
 "d8/deb/md_docs_2api_2json.html#autotoc_md141":[7,0,0],
@@ -242,12 +249,5 @@ var NAVTREEINDEX12 =
 "d9/d68/dtls_8c.html":[99,0,2,2,8,0],
 "d9/d68/dtls_8c.html#a0d60a73cbeb8877b16726af6280da623":[99,0,2,2,8,0,3],
 "d9/d68/dtls_8c.html#a5ddd6e316dd400fcc22cd2d746f0cda2":[99,0,2,2,8,0,4],
-"d9/d68/dtls_8c.html#aa463341c32e1b6cc887637102739f91d":[99,0,2,2,8,0,2],
-"d9/d68/dtls_8c.html#aa4648b9729c4ff987995efaf07f58c5a":[99,0,2,2,8,0,6],
-"d9/d68/dtls_8c.html#ab0399f52ba8316a589f281167ab8082e":[99,0,2,2,8,0,5],
-"d9/d68/dtls_8c.html#ad6a38bc47800ac44c3116212e04aad51":[99,0,2,2,8,0,1],
-"d9/d68/dtls_8c.html#afbdfb87047bfeac78e82842004fa0609":[99,0,2,2,8,0,0],
-"d9/d68/dtls_8c_source.html":[99,0,2,2,8,0],
-"d9/d70/io__select_8c.html":[99,0,2,4,3,2],
-"d9/d70/io__select_8c.html#a3024ccd4a9af5109d24e6c57565d74a1":[99,0,2,4,3,2,0]
+"d9/d68/dtls_8c.html#aa463341c32e1b6cc887637102739f91d":[99,0,2,2,8,0,2]
 };
