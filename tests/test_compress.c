@@ -12,6 +12,7 @@
 #include <assert.h>
 #include <zlib.h>
 #include <brotli/decode.h>
+#include <brotli/encode.h>
 
 #ifdef CWIST_TEST_WRAP
 static int fail_assign_len;
@@ -43,6 +44,10 @@ static void eligibility_handler(cwist_http_request *req, cwist_http_response *re
         cwist_http_header_add(&res->headers, "Content-Range", "bytes 0-4094/4095");
     } else if (response_mode == 2) {
         cwist_http_header_add(&res->headers, "Content-Encoding", "gzip");
+    } else if (response_mode == 3) {
+        cwist_http_header_add(&res->headers, "Content-Type", "image/png");
+    } else if (response_mode == 4) {
+        cwist_http_header_add(&res->headers, "Content-Type", "image/svg+xml; charset=utf-8");
     }
     cwist_http_header_add(&res->headers, "ETag", "\"strong\"");
 }
@@ -147,6 +152,17 @@ static void test_brotli(void) {
         res->body->size, (const uint8_t *)res->body->data, &decompressed_len, decompressed);
     assert(result == BROTLI_DECODER_RESULT_SUCCESS);
     verify_original(decompressed, decompressed_len);
+
+    /* #1581: the response path encodes at quality 5, not the maximum 11
+     * (BROTLI_DEFAULT_QUALITY); brotli output is deterministic per quality. */
+    uint8_t q5[8192], q11[8192];
+    size_t q5_len = sizeof(q5), q11_len = sizeof(q11);
+    assert(BrotliEncoderCompress(5, BROTLI_DEFAULT_WINDOW, BROTLI_DEFAULT_MODE, decompressed_len,
+                                 decompressed, &q5_len, q5));
+    assert(BrotliEncoderCompress(11, BROTLI_DEFAULT_WINDOW, BROTLI_DEFAULT_MODE,
+                                 decompressed_len, decompressed, &q11_len, q11));
+    assert(q5_len != q11_len || memcmp(q5, q11, q5_len) != 0);
+    assert(res->body->size == q5_len && memcmp(res->body->data, q5, q5_len) == 0);
 
     cwist_http_request_destroy(req);
     cwist_http_response_destroy(res);
@@ -286,6 +302,15 @@ static void test_compression_eligibility(void) {
     }
     assert(encoding_count == 1);
     assert(res->body->size == 4095);
+    cwist_http_response_destroy(res);
+
+    /* #1581: already-compressed media types are passed through. */
+    res = dispatch_eligibility(3, false);
+    assert(cwist_http_header_get(res->headers, "Content-Encoding") == NULL);
+    assert(res->body->size == 4095);
+    cwist_http_response_destroy(res);
+    res = dispatch_eligibility(4, false);
+    assert(strcmp(cwist_http_header_get(res->headers, "Content-Encoding"), "gzip") == 0);
     cwist_http_response_destroy(res);
 
     res = dispatch_eligibility(0, false);
