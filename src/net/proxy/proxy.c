@@ -339,7 +339,9 @@ static bool proxy_host_key(const char *host, bool tls, char *out, size_t cap,
         const char *colon = strchr(host, ':');
         if (colon) end = colon;
     }
-    if (*end == ':' && !proxy_parse_port(end + 1, strlen(end + 1), port_out)) return false;
+    /* An empty port ("host:") means the default one (RFC 3986 section 6.2.3). */
+    if (*end == ':' && end[1] != '\0' && !proxy_parse_port(end + 1, strlen(end + 1), port_out))
+        return false;
     size_t hlen = (size_t)(end - host);
     if (hlen == 0) return true;
     if (hlen >= cap || !proxy_host_is_valid(host, hlen)) return false;
