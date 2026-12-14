@@ -63,7 +63,7 @@ typedef struct bdr_entry_t {
     void *revalidate_arg;               ///< Opaque argument for the hook
 
     _Atomic(struct bdr_entry_t *) next; ///< Immutable after publication
-    struct bdr_entry_t *retire_next;  ///< Janitor retired-entry list link
+    struct bdr_entry_t *retire_next;  ///< Unused (kept for layout); always NULL
 } bdr_entry_t;
 
 /**
@@ -74,9 +74,10 @@ typedef struct bdr_entry_t {
  * remembers the last served entry and its path, so the next lookup on the
  * same connection only memcmps the path (usually a handful of bytes) and
  * re-validates the entry state under the EBR epoch exactly like a full
- * lookup.  It holds no ownership: entries are tombstoned rather than freed,
- * and every use re-checks retirement/stability, so a stale cursor degrades
- * to a normal miss, never to a wrong serve.
+ * lookup.  It holds no ownership: an evicted entry may already be freed, so
+ * the remembered pointer is only dereferenced after it is found linked in
+ * its bucket, and every use re-checks retirement/stability.  A stale cursor
+ * degrades to a normal lookup, never to a wrong serve.
  *
  * Embed by value (zero-initialized) in per-connection state.
  */
@@ -102,14 +103,14 @@ typedef struct cwist_bdr_t {
     int hit_threshold;         ///< (Unused) Hits before caching
     int latency_threshold_ms;  ///< Latency threshold to trigger caching
 
-    _Atomic size_t current_bytes;    ///< Total bytes stored in-memory
-    size_t max_bytes;                ///< Soft limit for cached response bytes
+    _Atomic size_t current_bytes;    ///< Bytes held: blobs plus entry headers and keys
+    size_t max_bytes;                ///< Soft limit for current_bytes
     time_t max_entry_age_sec;        ///< TTL for cached replies (0 = no TTL)
     uint64_t revalidate_hits;        ///< Force refresh after this many hits
     size_t gc_cursor;                ///< Round-robin sweep cursor
 
     _Atomic uint64_t put_count;      ///< Learn-path calls; drives janitor cadence
-    bdr_entry_t *retired_entries;    ///< Tombstoned entries, freed at destroy
+    bdr_entry_t *retired_entries;    ///< Unused (kept for layout); always NULL
 
     /// Fallback disk database mode.
     struct sqlite3 *disk_db;   ///< Unused (kept for layout); always NULL
