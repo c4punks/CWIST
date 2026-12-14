@@ -1335,11 +1335,7 @@ static void h3_reject_expectation(lsquic_stream_t *stream, h3_stream_ctx_t *st) 
  * completeness rules, mandatory :method/:scheme/:path for normal requests,
  * and the OPTIONS-only asterisk-form exception for an empty :path.
  */
-static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
-    if (st->headers_done) return true;
-    void *hset = lsquic_stream_get_hset(stream);
-    if (!hset) return false;
-    cwist_h3_hset_t *hs = (cwist_h3_hset_t *)hset;
+static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3_hset_t *hs) {
     /* lsxpack exposes counted slices, not C strings, so each header needs a
      * NUL-terminated scratch copy to hand to strcmp()/h3_apply_header().
      * These used to be a malloc(name_len+1)/malloc(value_len+1) pair freed
@@ -1462,6 +1458,26 @@ static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     st->sequenced_data =
         seq_header && (strcmp(seq_header, "1") == 0 || strcasecmp(seq_header, "true") == 0);
     return true;
+}
+
+/**
+ * @brief Take the request header set from lsquic, apply it with
+ *        h3_apply_hset() and free it.
+ * @return h3_apply_hset()'s result; false (no change) while the header
+ *         block has not arrived yet.
+ */
+static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    if (st->headers_done) return true;
+    /* lsquic_stream_get_hset() hands the set over: lsquic clears its own
+     * pointer and never calls hsi_discard_header_set for it. Everything the
+     * request needs is copied into st->req below, so free the set here on
+     * every path; otherwise each request pins about 140 KB until the
+     * context is destroyed. */
+    void *hset = lsquic_stream_get_hset(stream);
+    if (!hset) return false;
+    bool ok = h3_apply_hset(stream, st, (cwist_h3_hset_t *)hset);
+    cwist_h3_hsi_discard(hset);
+    return ok;
 }
 
 /**
