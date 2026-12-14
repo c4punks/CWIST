@@ -1,6 +1,6 @@
 /* HTTP/2 connection lifecycle: idle GOAWAY grace window, peer GOAWAY,
- * per-stream progress deadlines, graceful shutdown and the per-connection
- * request body budget. The timeouts are
+ * per-stream progress deadlines, graceful shutdown, the per-connection
+ * request body budget and request field checks. The timeouts are
  * env knobs read once per process, so these run in their own binary with
  * short values set before the first connection. Connections are cleartext
  * (h2c) over a socketpair so frames can be read after the server closed. */
@@ -62,6 +62,10 @@ static void handler(void *ctx, cwist_http_request *req, cwist_http_response *res
         assert(pthread_create(&t, NULL, slow_respond, a) == 0);
         pthread_detach(t);
         return;
+    }
+    if (strcmp(req->path->data, "/push") == 0) {
+        assert(cwist_http2_push_resource(req, "/pushed", "text/plain",
+                                         (const unsigned char *)"pp", 2) == 0);
     }
     if (strcmp(req->path->data, "/big") == 0) {
         static char big[100000];
@@ -438,6 +442,140 @@ static void test_conn_body_budget(void) {
     printf("Passed per-connection request body budget.\n");
 }
 
+/* #1588: a trailer field that may not appear in trailers is dropped, not a
+ * reason to reset the stream (RFC 9110 section 6.5.1); a connection-specific
+ * field in trailers still makes the request malformed. */
+static void test_trailer_fields(void) {
+    static const unsigned char ctype[] = {0x00, 12, 'c', 'o', 'n', 't', 'e', 'n', 't', '-', 't',
+                                          'y',  'p', 'e', 4,   't', 'e', 'x', 't'};
+    static const unsigned char conn_field[] = {0x00, 10,  'c', 'o', 'n', 'n', 'e', 'c',
+                                               't',  'i', 'o', 'n', 5,   'c', 'l', 'o',
+                                               's',  'e'};
+    server_t srv;
+    int fd = start(&srv);
+    uint32_t err = 0;
+    send_frame(fd, 0x1, 0x4, 1, post_root, sizeof(post_root));
+    send_frame(fd, 0x0, 0, 1, "x", 1);
+    send_frame(fd, 0x1, 0x5, 1, ctype, sizeof(ctype));
+    assert(stream_outcome(fd, 1, &err) == 1);
+    send_frame(fd, 0x1, 0x4, 3, post_root, sizeof(post_root));
+    send_frame(fd, 0x0, 0, 3, "x", 1);
+    send_frame(fd, 0x1, 0x5, 3, conn_field, sizeof(conn_field));
+    assert(stream_outcome(fd, 3, &err) == 0 && err == 0x1); /* PROTOCOL_ERROR */
+    stop(&srv, fd);
+    printf("Passed prohibited trailer fields are dropped.\n");
+}
+
+/* #1588: Host is compared with :authority after normalization (RFC 9113
+ * section 8.3.1): host names case-insensitively, an omitted port equal to
+ * the scheme's default. A different host is still malformed. */
+static void test_host_matches_authority(void) {
+    static const struct {
+        const char *authority, *host;
+        int ok;
+    } cases[] = {
+        {"Example.com", "example.com", 1},
+        {"example.com", "EXAMPLE.COM:443", 1},
+        {"[::1]:443", "[::1]", 1},
+        {"example.com:8443", "example.com", 0},
+        {"example.com", "other.com", 0},
+    };
+    server_t srv;
+    int fd = start(&srv);
+    uint32_t sid = 1;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++, sid += 2) {
+        unsigned char block[128];
+        size_t n = 0, al = strlen(cases[i].authority), hl = strlen(cases[i].host);
+        block[n++] = 0x82; /* GET */
+        block[n++] = 0x87; /* https */
+        block[n++] = 0x84; /* / */
+        block[n++] = 0x01; /* :authority, literal value */
+        block[n++] = (unsigned char)al;
+        memcpy(block + n, cases[i].authority, al);
+        n += al;
+        block[n++] = 0x00;
+        block[n++] = 4;
+        memcpy(block + n, "host", 4);
+        n += 4;
+        block[n++] = (unsigned char)hl;
+        memcpy(block + n, cases[i].host, hl);
+        n += hl;
+        send_frame(fd, 0x1, 0x5, sid, block, n);
+        uint32_t err = 0;
+        int ok = stream_outcome(fd, sid, &err);
+        assert(ok == cases[i].ok);
+        if (!ok) assert(err == 0x1);
+    }
+    stop(&srv, fd);
+    printf("Passed Host compared with normalized :authority.\n");
+}
+
+/* #1588: a push on cleartext h2c promises an http request; :scheme https
+ * would claim authority the server does not have there (RFC 9113 section
+ * 8.4). */
+static void test_push_scheme_h2c(void) {
+    static const unsigned char get_push[] = {0x82, 0x87, 0x04, 0x05, '/', 'p', 'u',
+                                             's',  'h',  0x01, 0x01, 'h'};
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+    send_frame(fd, 0x1, 0x5, 1, get_push, sizeof(get_push));
+    assert(wait_for(fd, 0x5, 1, &f, 2000) == 1);
+    assert(f.len > 6);
+    assert(f.payload[4] == 0x82);
+    assert(f.payload[5] == 0x86); /* :scheme http (static index 6) */
+    stop(&srv, fd);
+    printf("Passed h2c push uses :scheme http.\n");
+}
+
+/* #1588: after a shutdown GOAWAY, a stream the GOAWAY announced is finished
+ * even when it is still sending once the grace window is over (here it
+ * waits for client credit). The connection closes once it is done. */
+static void test_goaway_finishes_streams(void) {
+    static const unsigned char get_big[] = {0x82, 0x87, 0x04, 0x04, '/', 'b',
+                                            'i',  'g',  0x01, 0x01, 'h'};
+    static const unsigned char one[4] = {0, 0, 0, 1};
+    static const unsigned char inc[4] = {0, 1, 0, 0};
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+    send_frame(fd, 0x1, 0x5, 1, get_big, sizeof(get_big));
+    assert(wait_for(fd, 0x0, 1, &f, 1000) == 1);
+    size_t got = f.len;
+    cwist_shutdown_request();
+    uint64_t t0 = now_ms();
+    bool goaway = false;
+    /* Hold credit back past the grace window, making progress meanwhile. */
+    while (now_ms() - t0 < GRACE_MS + 400) {
+        send_frame(fd, 0x8, 0, 0, one, 4);
+        int rc;
+        while ((rc = read_frame(fd, &f, 200)) == 1) {
+            if (f.type == 0x7) goaway = true;
+            if (f.type == 0x0 && f.sid == 1) got += f.len;
+        }
+        assert(rc == 0); /* still open */
+    }
+    assert(goaway && got < 100000);
+    send_frame(fd, 0x8, 0, 0, inc, 4);
+    send_frame(fd, 0x8, 0, 1, inc, 4);
+    bool end = false;
+    int rc;
+    while (!end && (rc = read_frame(fd, &f, 2000)) == 1) {
+        if (f.type == 0x0 && f.sid == 1) {
+            got += f.len;
+            end = (f.flags & 1) != 0;
+        }
+    }
+    assert(end && got == 100000);
+    /* Nothing left in flight: closed. */
+    do rc = read_frame(fd, &f, 2000);
+    while (rc == 1);
+    assert(rc == -1);
+    stop(&srv, fd);
+    cwist_shutdown_reset();
+    printf("Passed GOAWAY lets announced streams finish.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[32];
@@ -455,6 +593,10 @@ int main(void) {
     test_stream_progress_deadline();
     test_ping_is_not_activity();
     test_conn_body_budget();
+    test_trailer_fields();
+    test_host_matches_authority();
+    test_push_scheme_h2c();
+    test_goaway_finishes_streams();
     test_shutdown_sends_goaway();
     printf("All HTTP/2 lifecycle tests passed!\n");
     return 0;

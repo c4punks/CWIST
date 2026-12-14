@@ -1766,8 +1766,10 @@ static void test_http2_request_trailers(void) {
     test_http2_write_frame(client, 0x1, 0x4, 1, initial, sizeof(initial));
     test_http2_write_frame(client, 0x1, 0x5, 1, forbidden, sizeof(forbidden));
 
-    bool reset = false;
-    for (int i = 0; i < 20 && !reset; i++) {
+    /* host may not be a trailer: the field is dropped and the request is
+     * answered, not reset (RFC 9110 section 6.5.1, #1588). */
+    bool answered = false;
+    for (int i = 0; i < 20 && !answered; i++) {
         unsigned char hdr[9];
         assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
         uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
@@ -1776,12 +1778,10 @@ static void test_http2_request_trailers(void) {
         unsigned char payload[4096];
         assert(len <= sizeof(payload));
         if (len) assert(ssl_read_exact(client, payload, len) == 0);
-        if (hdr[3] == 0x3 && stream_id == 1) {
-            assert(len == 4 && payload[3] == 0x1);
-            reset = true;
-        }
+        assert(!(hdr[3] == 0x3 && stream_id == 1));
+        if (hdr[3] == 0x1 && stream_id == 1) answered = true;
     }
-    assert(reset);
+    assert(answered);
     test_http2_stop_client(client, sv[1], tid);
 }
 
@@ -3775,7 +3775,8 @@ static int test_http2_note_end(void *conn_ctx, void *stream_ctx, const unsigned 
 /* Request trailers (RFC 9113 section 8.1) on a stream a hook took (gRPC
  * client streaming) end the inbound flow instead of resetting the stream;
  * the trailer fields are still validated (#1535). Cases: valid trailers in
- * HEADERS, valid trailers split over CONTINUATION, a prohibited trailer. */
+ * HEADERS, valid trailers split over CONTINUATION, a connection-specific
+ * field (reset), a field not allowed in trailers (dropped, #1588). */
 static void test_http2_hook_stream_request_trailers(void) {
     static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
@@ -3784,10 +3785,13 @@ static void test_http2_hook_stream_request_trailers(void) {
     static const unsigned char trailer[] = {0x00, 0x10, 'x', '-', 'c', 'l', 'i', 'e', 'n',
                                             't',  '-',  't', 'r', 'a', 'i', 'l', 'e', 'r',
                                             0x01, '1'};
-    /* content-length: 1 is not allowed in a trailer section */
-    static const unsigned char bad_trailer[] = {0x0f, 0x0d, 0x01, '1'};
+    /* connection: x is connection-specific: malformed in any section */
+    static const unsigned char bad_trailer[] = {0x00, 0x0a, 'c', 'o', 'n', 'n', 'e',
+                                                'c',  't',  'i', 'o', 'n', 0x01, 'x'};
+    /* content-length: 1 may not be a trailer: dropped, not a reset (#1588) */
+    static const unsigned char dropped_trailer[] = {0x0f, 0x0d, 0x01, '1'};
     static const unsigned char ping[8] = {'t', 'r', 'a', 'i', 'l', 'e', 'r', 's'};
-    for (int c = 0; c < 3; c++) {
+    for (int c = 0; c < 4; c++) {
         cwist_http2_stream_hooks hooks = {0};
         hooks.on_headers = test_http2_take_stream;
         hooks.on_data = test_http2_note_end;
@@ -3810,8 +3814,10 @@ static void test_http2_hook_stream_request_trailers(void) {
         } else if (c == 1) {
             test_http2_write_frame(client, 0x1, 0x1, 1, trailer, 5);
             test_http2_write_frame(client, 0x9, 0x4, 1, trailer + 5, sizeof(trailer) - 5);
-        } else {
+        } else if (c == 2) {
             test_http2_write_frame(client, 0x1, 0x5, 1, bad_trailer, sizeof(bad_trailer));
+        } else {
+            test_http2_write_frame(client, 0x1, 0x5, 1, dropped_trailer, sizeof(dropped_trailer));
         }
         test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
 
@@ -3831,7 +3837,7 @@ static void test_http2_hook_stream_request_trailers(void) {
         }
         assert(acked);
         assert(reset == (c == 2));
-        if (c < 2) assert(atomic_load(&hook_trailer_end_seen));
+        if (c != 2) assert(atomic_load(&hook_trailer_end_seen));
         test_http2_stop_client(client, sv[1], tid);
     }
     printf("Passed HTTP/2 request trailers on hook-taken streams.\n");
