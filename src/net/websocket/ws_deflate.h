@@ -31,12 +31,17 @@ typedef struct {
 /** Decide permessage-deflate from the request's Sec-WebSocket-Extensions. */
 void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_negotiation *out);
 
-/** Remember the decision for @p fd so the connection-creation path can pick it up. */
-void ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg);
+/** Remember the decision for @p fd so the connection-creation path can pick
+ *  it up, replacing any earlier one for @p fd. Returns false when it could not
+ *  be stored (bad fd, table full); the caller must then not advertise the
+ *  extension. */
+bool ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg);
 /** Take (and clear) the decision for @p fd. Returns false when none was set. */
 bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out);
 /** Drop any pending decision for @p fd (handshake rejected). */
 void ws_deflate_pending_clear(int fd);
+/** Number of stored decisions (tests). */
+size_t ws_deflate_pending_count(void);
 
 /** Allocate the per-connection codec for an accepted negotiation, or NULL. */
 ws_deflate *ws_deflate_create(const ws_deflate_negotiation *neg);

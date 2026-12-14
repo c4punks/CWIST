@@ -16,6 +16,7 @@
 #include <cwist/net/http/http.h>
 #include <cwist/net/websocket/websocket.h>
 #include <cwist/net/websocket/websocket_async.h>
+#include "ws_deflate.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <sys/types.h>
@@ -54,9 +55,23 @@ void cwist_ws_internal_finish_fd(int fd);
 
 /**
  * @brief Allocate a WebSocket wrapper for an already-upgraded fd.
+ * @param neg permessage-deflate decision of the handshake, or NULL for none.
  * @return The wrapper, or NULL on allocation failure.
  */
-cwist_websocket *cwist_ws_internal_new(int fd);
+cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg);
+
+/**
+ * @brief cwist_websocket_upgrade_response_ex() that hands the deflate
+ * decision back in @p neg instead of parking it in the fd table, for
+ * callers that build the connection themselves (#1507).
+ */
+bool cwist_ws_internal_upgrade_response(cwist_http_request *req, cwist_http_response *res,
+                                        const char *const *allowed_origins, size_t origin_count,
+                                        ws_deflate_negotiation *neg);
+
+/** Drop any deflate decision cwist_websocket_upgrade_response() parked for
+ *  @p fd, on paths that end without creating the connection. */
+void cwist_ws_internal_forget_upgrade(int fd);
 
 /**
  * @brief Route the blocking I/O of @p ws through @p ops on @p tls.
