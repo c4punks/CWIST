@@ -293,6 +293,27 @@ static uint32_t h2_max_ctrl_rate(void) {
     return v;
 }
 
+/**
+ * @brief Request-body bytes one connection may hold buffered at once.
+ * DATA is credited back to the peer as it arrives, so flow control does not
+ * bound what the connection buffers for streams whose handler has not run
+ * yet: without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE
+ * each (#1575). A stream whose DATA would push its connection past the
+ * budget is reset with REFUSED_STREAM. Defaults to the HTTP/3 per-connection
+ * budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once).
+ */
+#define CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT ((long)32 * 1024 * 1024)
+static size_t h2_conn_body_budget(void) {
+    static _Atomic long budget = 0;
+    long v = atomic_load_explicit(&budget, memory_order_relaxed);
+    if (v == 0) {
+        v = h2_env_long(getenv("CWIST_HTTP2_CONN_BODY_BUDGET"),
+                        CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT, 1);
+        atomic_store_explicit(&budget, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
+
 /* --- Stream & Connection State --- */
 
 typedef struct h2_conn h2_conn;
@@ -334,6 +355,8 @@ typedef struct cwist_h2_stream {
     /* Monotonic ms by which a request stream still waiting on client input
      * must see body progress (h2_stream_timeout_ms); 0 for other streams. */
     uint64_t input_deadline_ms;
+    /* Request-body bytes this stream charged to hc->body_buffered. */
+    size_t body_charged;
     struct cwist_h2_stream *next;
 } h2_stream;
 
@@ -592,6 +615,9 @@ typedef struct h2_conn {
     /* Number of currently open streams; enforced against
      * CWIST_HTTP2_MAX_CONCURRENT_STREAMS on new-stream HEADERS (section 5.1.2). */
     uint32_t active_streams;
+    /* Request-body bytes buffered by this connection's streams, bounded by
+     * h2_conn_body_budget() (#1575). Released when a stream is removed. */
+    size_t body_buffered;
     /* Recently reset-by-us stream IDs. RFC 9113 section 5.1: frames that
      * arrive on a stream after we sent RST_STREAM are ignored, while frames
      * on a stream the peer closed are a STREAM_CLOSED error. */
@@ -963,6 +989,8 @@ static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
         if (s->stream_id == stream_id) {
             *pp = s->next;
             if (hc->active_streams > 0) hc->active_streams--;
+            hc->body_buffered -= s->body_charged;
+            s->body_charged = 0;
             h2_stream_drain_waiters(hc, s);
             if (s->hook_ctx && hc->hooks && hc->hooks->on_close)
                 hc->hooks->on_close(hc->hook_ctx, s->hook_ctx);
@@ -4873,6 +4901,20 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     break;
                 }
                 if (data && data_len > 0) {
+                    /* Per-connection buffered-body budget (#1575): the
+                     * credit for these bytes is already returned, so the
+                     * budget, not flow control, bounds what the connection
+                     * holds. Refused before anything is buffered. */
+                    if (data_len > h2_conn_body_budget() - hc->body_buffered) {
+                        CWIST_LOG_WARN("[h2] request body budget of %zu bytes exceeded on a "
+                                       "connection; refusing stream %u",
+                                       h2_conn_body_budget(), stream_id);
+                        h2_write_rst_raw(hc, stream_id, H2_ERR_REFUSED_STREAM);
+                        h2_stream_remove(hc, stream_id);
+                        break;
+                    }
+                    hc->body_buffered += data_len;
+                    s->body_charged += data_len;
                     if (hc->sequenced_data && data_len >= CWIST_SEQ_HEADER_SIZE) {
                         cwist_seq_chunk_t chunk;
                         if (cwist_seq_chunk_parse(data, data_len, &chunk)) {
