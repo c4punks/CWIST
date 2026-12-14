@@ -4082,6 +4082,26 @@ cwist_http_coalesce_flush(int client_fd, cwist_http_async_conn_t *conn, bool kee
 }
 
 /**
+ * @brief Write @p len bytes to a cleartext HTTP/1 socket, waiting through
+ *        short writes like the response writers do.
+ * @return 0 on success, -1 on send failure.
+ */
+int cwist_http_write_raw(int client_fd, const void *buf, size_t len) {
+    if (client_fd < 0) return -1;
+    if (len == 0) return 0;
+    if (!buf) return -1;
+    struct iovec iov = {.iov_base = (void *)buf, .iov_len = len};
+    int flags = 0;
+#if defined(MSG_NOSIGNAL)
+    flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+    flags |= MSG_DONTWAIT;
+#endif
+    return cwist_http_sendmsg_all(client_fd, &iov, 1, flags);
+}
+
+/**
  * @brief Flush the coalesced-output stash, blocking in poll() until drained.
  * @return 0 on success, -1 on send failure.
  */

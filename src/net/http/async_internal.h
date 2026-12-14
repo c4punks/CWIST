@@ -87,4 +87,11 @@ void cwist_async_forget_response(const cwist_http_response *res);
  */
 bool cwist_https_yield(struct cwist_https_connection *conn);
 
+/**
+ * @brief Write @p len bytes to a cleartext HTTP/1 socket (short writes are
+ *        retried). Used by the live producer-stream sink (#1590).
+ * @return 0 on success, -1 on send failure.
+ */
+int cwist_http_write_raw(int client_fd, const void *buf, size_t len);
+
 #endif

@@ -269,9 +269,13 @@ int cwist_http_response_serialize(cwist_http_response *res, char **out, size_t *
  * A handler switches the response to chunked mode, writes the body
  * incrementally, and ends the stream. Under cwist_app_dispatch_stream() each
  * write is pushed to the host sink immediately (head first, lazily on the
- * first write), so SSE-style handlers deliver chunks while still running;
- * under cwist_app_dispatch_memory() the framed bytes buffer and serialize
- * like any other body. A body assigned before begin is discarded; writes
+ * first write), so SSE-style handlers deliver chunks while still running.
+ * The cleartext HTTP/1 socket servers (classic and C1M) do the same with the
+ * connection: the head goes out on the first write and each chunk as it is
+ * written, so headers added after the first write are not sent. Over HTTPS
+ * the framed bytes buffer until the handler returns. Under
+ * cwist_app_dispatch_memory() the framed bytes buffer and serialize like
+ * any other body. A body assigned before begin is discarded; writes
  * after end fail. When the handler returns without end, dispatch finalizes
  * the stream implicitly. Statuses that forbid content discard all chunks.
  */
