@@ -124,8 +124,8 @@ static char *make_header_block(size_t total) {
     memcpy(buf, head, off);
     while (total - off > 2) {
         size_t room = total - off - 2;
-        size_t line = room > 48 ? 48 : room;
-        if (room > 48 && room - 48 < 8) line = room - 8; /* keep the last line >= 8 */
+        size_t line = room > 256 ? 256 : room;
+        if (room > 256 && room - 256 < 8) line = room - 8; /* keep the last line >= 8 */
         memcpy(buf + off, "X-F: ", 5);
         memset(buf + off + 5, 'v', line - 7);
         memcpy(buf + off + line - 2, "\r\n", 2);
