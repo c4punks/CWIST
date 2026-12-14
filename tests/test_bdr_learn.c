@@ -1,11 +1,19 @@
 /**
  * @file test_bdr_learn.c
- * @brief What the Big Dumb Reply cache may learn and replay (#1550).
+ * @brief What the Big Dumb Reply cache may learn and replay (#1550, #1551).
  *
  * Runs a real classic-mode server (the mode that learns) and checks over the
- * wire that a pointer body (set_body_ptr) is learned with its bytes, so a
- * replayed reply carries the body and a Content-Length that matches it, also
- * when another reply follows it on the same connection.
+ * wire that:
+ *  - a pointer body (set_body_ptr) is learned with its bytes, so a replayed
+ *    reply carries the body and a Content-Length that matches it (#1550);
+ *  - only 200 replies are learned: a slow 404, a 206 for a Range request
+ *    and a 304 for a conditional request never become the reply that a
+ *    plain GET receives (#1551);
+ *  - Range / If-* requests are neither served from nor learned into the
+ *    cache;
+ *  - the Host header is part of the cache key;
+ *  - a cache hit on the classic raw fast path honours the request's
+ *    "Connection: close" and closes the connection.
  *
  * Every handler sleeps past the default 10 ms learning threshold and counts
  * its invocations; GET /count?p=<path> (a query string, so never cached)
@@ -192,6 +200,20 @@ static bool fetch(const char *path, const char *extra_headers, reply_t *out) {
     return ok;
 }
 
+/* Keep-alive request with an explicit Host and no Connection header. */
+static bool fetch_host(const char *path, const char *host, reply_t *out) {
+    int fd = connect_server();
+    if (fd < 0) return false;
+    char req[512];
+    int len = snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", path, host);
+    bool ok = send(fd, req, (size_t)len, 0) == len;
+    char buf[4096];
+    size_t used = 0;
+    if (ok) ok = read_reply(fd, buf, sizeof(buf), &used, out);
+    close(fd);
+    return ok;
+}
+
 static int hits(const char *path) {
     char q[128];
     snprintf(q, sizeof(q), "/count?p=%s", path);
@@ -263,6 +285,82 @@ static void check_ptr_bodies(void) {
     close(fd);
 }
 
+/* #1551: 206 / 304 / 404 replies are never replayed to a plain GET. */
+static void check_status_poisoning(void) {
+    for (int i = 0; i < 3; i++) {
+        reply_t r;
+        bool ok = fetch("/range", "Range: bytes=0-0\r\n", &r);
+        CHECK(ok && r.status == 206 && strcmp(r.body, "0") == 0,
+              "Range request %d: ok=%d status=%d body='%s'", i + 1, ok, r.status, r.body);
+    }
+    reply_t r;
+    bool ok = fetch("/range", NULL, &r);
+    CHECK(ok && r.status == 200 && strcmp(r.body, "0123456789") == 0,
+          "plain GET after Range requests: ok=%d status=%d body='%s'", ok, r.status, r.body);
+    CHECK(hits("/range") == 4, "/range reached the handler %d/4 times", hits("/range"));
+
+    /* A learned 200 is not served to a Range request either. */
+    for (int i = 0; i < 3; i++) fetch("/range", NULL, &r);
+    ok = fetch("/range", "Range: bytes=0-0\r\n", &r);
+    CHECK(ok && r.status == 206, "Range request after a learned 200: ok=%d status=%d", ok,
+          r.status);
+
+    for (int i = 0; i < 3; i++) {
+        ok = fetch("/etag", "If-None-Match: \"v1\"\r\n", &r);
+        CHECK(ok && r.status == 304, "If-None-Match request %d: ok=%d status=%d", i + 1, ok,
+              r.status);
+    }
+    ok = fetch("/etag", NULL, &r);
+    CHECK(ok && r.status == 200 && strcmp(r.body, "tagged") == 0,
+          "plain GET after conditional requests: ok=%d status=%d body='%s'", ok, r.status, r.body);
+
+    for (int i = 0; i < 4; i++) {
+        ok = fetch("/notfound", NULL, &r);
+        CHECK(ok && r.status == 404, "/notfound request %d: ok=%d status=%d", i + 1, ok,
+              r.status);
+    }
+    CHECK(hits("/notfound") == 4, "/notfound reached the handler %d/4 times (404 was cached)",
+          hits("/notfound"));
+}
+
+/* #1551: the Host header is part of the key. */
+static void check_host_key(void) {
+    reply_t r;
+    for (int i = 0; i < 3; i++) {
+        bool ok = fetch_host("/host", "a.example", &r);
+        CHECK(ok && strcmp(r.body, "host=a.example") == 0, "a.example request %d got '%s'",
+              i + 1, r.body);
+    }
+    bool ok = fetch_host("/host", "b.example", &r);
+    CHECK(ok && strcmp(r.body, "host=b.example") == 0, "b.example got '%s' (shared entry)",
+          r.body);
+}
+
+/* #1551: a raw fast-path hit honours "Connection: close". */
+static void check_connection_close(void) {
+    reply_t r;
+    for (int i = 0; i < 4; i++) fetch("/public", NULL, &r);
+    int before = hits("/public");
+    int fd = connect_server();
+    CHECK(fd >= 0, "connect for Connection: close");
+    if (fd < 0) return;
+    static const char req[] = "GET /public HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    CHECK(send(fd, req, sizeof(req) - 1, 0) == (ssize_t)(sizeof(req) - 1), "send close");
+    char buf[4096];
+    size_t used = 0;
+    bool ok = read_reply(fd, buf, sizeof(buf), &used, &r);
+    CHECK(ok && r.status == 200 && strcmp(r.body, "public") == 0,
+          "Connection: close reply: ok=%d status=%d", ok, r.status);
+    CHECK(hits("/public") == before, "/public was not served from the cache");
+    struct timeval t = {2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
+    char c;
+    ssize_t n = recv(fd, &c, 1, 0);
+    CHECK(n == 0, "server kept the connection open after Connection: close (recv=%zd errno=%d)",
+          n, n < 0 ? errno : 0);
+    close(fd);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     pid_t pid = -1;
@@ -307,6 +405,9 @@ int main(void) {
     }
 
     check_ptr_bodies();
+    check_status_poisoning();
+    check_host_key();
+    check_connection_close();
 
     kill(pid, SIGTERM);
     waitpid(pid, NULL, 0);
