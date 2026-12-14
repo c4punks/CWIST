@@ -10,6 +10,10 @@
  * forked server: echo a text message, answer a PING, and complete the close
  * handshake. In C1M mode a client that sends a frame before the 101 (RFC 6455
  * section 4.1) gets 400.
+ *
+ * #1573: middleware runs on the upgrade request (a middleware that answers
+ * 401 stops the upgrade), and a route's Origin allow-list (or
+ * CWIST_WS_ALLOWED_ORIGINS) answers 403 to other origins.
  */
 
 #include <cwist/app.h>
@@ -70,16 +74,37 @@ static void async_echo(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     cwist_websocket_frame_destroy(frame);
 }
 
-static void run_server(int port, int c1m, int tls) {
+/* Stands in for an auth middleware: "X-Deny" gets 401 and no upgrade. */
+static void deny_middleware(cwist_http_request *req, cwist_http_response *res,
+                            cwist_handler_func next) {
+    if (cwist_http_header_get(req->headers, "X-Deny")) {
+        res->status_code = CWIST_HTTP_UNAUTHORIZED;
+        cwist_sstring_assign(res->body, "denied");
+        return;
+    }
+    next(req, res);
+}
+
+static void run_server(int port, int c1m, int tls, const char *env_origins) {
     /* The server forks its workers; a process group lets the test kill them
      * all (PR_SET_PDEATHSIG is not inherited across fork). */
     setpgid(0, 0);
     prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (env_origins) setenv("CWIST_WS_ALLOWED_ORIGINS", env_origins, 1);
     cwist_app *app = cwist_app_create();
     if (!app) _exit(2);
     if (tls && (cwist_app_use_https(app, TEST_CERT, TEST_KEY).error.err_i16 != 0)) _exit(3);
+    cwist_app_use(app, deny_middleware);
     cwist_app_ws(app, "/ws", echo_handler);
     cwist_app_ws_async(app, "/async", async_echo, NULL);
+    static const char *const origins[] = {"https://good.example", "same-origin"};
+    cwist_app_ws(app, "/ws-origin", echo_handler);
+    cwist_app_ws_async(app, "/async-origin", async_echo, NULL);
+    if (!cwist_app_ws_allow_origins(app, "/ws-origin", origins, 2) ||
+        !cwist_app_ws_allow_origins(app, "/async-origin", origins, 2))
+        _exit(4);
+    /* Not a WebSocket route: the policy setter refuses it. */
+    if (cwist_app_ws_allow_origins(app, "/nope", origins, 2)) _exit(6);
     cwist_app_listen_ex(app, port, 2, c1m);
     _exit(0);
 }
@@ -152,8 +177,8 @@ static const char upgrade_req_fmt[] = "GET %s HTTP/1.1\r\nHost: x\r\nUpgrade: we
                                       "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
                                       "Sec-WebSocket-Version: 13\r\n\r\n";
 
-/* Read the response head; returns the status code. */
-static int read_status(client_t *c) {
+/* Read the response head into @p head (if not NULL); returns the status code. */
+static int read_status_head(client_t *c, char *head, size_t head_cap) {
     char buf[1024];
     size_t got = 0;
     while (got < sizeof(buf) - 1) {
@@ -165,8 +190,39 @@ static int read_status(client_t *c) {
     }
     int status = -1;
     if (sscanf(buf, "HTTP/1.1 %d", &status) != 1) return -1;
+    if (head) snprintf(head, head_cap, "%s", buf);
     return status;
 }
+
+static int read_status(client_t *c) {
+    return read_status_head(c, NULL, 0);
+}
+
+/* Send an upgrade for @p path with @p extra header lines ("Name: v\r\n"),
+ * return the status, and keep the connection open in @p c. */
+static int upgrade_with(client_t *c, int port, int tls, const char *path, const char *extra,
+                        char *head, size_t head_cap) {
+    assert(client_connect(c, port, tls) == 0);
+    char req[1024];
+    int n = snprintf(req, sizeof(req),
+                     "GET %s HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+                     "Connection: Upgrade\r\n"
+                     "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                     "Sec-WebSocket-Version: 13\r\n%s\r\n",
+                     path, extra ? extra : "");
+    assert(n > 0 && (size_t)n < sizeof(req));
+    client_send(c, req, (size_t)n);
+    return read_status_head(c, head, head_cap);
+}
+
+/* Status of one upgrade attempt; the connection is closed afterwards. */
+static int upgrade_status(int port, int tls, const char *path, const char *extra) {
+    client_t c;
+    int status = upgrade_with(&c, port, tls, path, extra, NULL, 0);
+    client_close(&c);
+    return status;
+}
+
 
 static size_t masked_frame(uint8_t *out, uint8_t head0, const void *payload, size_t len) {
     static const uint8_t mask[4] = {0x37, 0xfa, 0x21, 0x3d};
@@ -202,6 +258,20 @@ static void read_frame(client_t *c, uint8_t *head0, uint8_t *payload, size_t *le
     recv_exact(c, payload, *len);
 }
 
+/* One echo round trip on an upgraded connection, then the close handshake. */
+static void echo_and_close(client_t *c) {
+    uint8_t head0, payload[128];
+    size_t len;
+    send_frame(c, 0x81, "hello", 5);
+    read_frame(c, &head0, payload, &len);
+    assert(head0 == 0x81 && len == 5 && memcmp(payload, "hello", 5) == 0);
+    const uint8_t code[2] = {0x03, 0xE8};
+    send_frame(c, 0x88, code, sizeof(code));
+    read_frame(c, &head0, payload, &len);
+    assert(head0 == 0x88);
+    client_close(c);
+}
+
 static void check_echo_session(int port, int tls, const char *path) {
     client_t c;
     assert(client_connect(&c, port, tls) == 0);
@@ -234,7 +304,7 @@ static void check_mode(int c1m, int tls) {
     assert(port > 0);
     pid_t child = fork();
     assert(child >= 0);
-    if (child == 0) run_server(port, c1m, tls);
+    if (child == 0) run_server(port, c1m, tls, NULL);
     setpgid(child, child);
 
     client_t probe;
@@ -271,11 +341,86 @@ static void check_mode(int c1m, int tls) {
            c1m ? " and cwist_app_ws_async" : "", c1m ? "C1M" : "classic", tls ? "TLS" : "TCP");
 }
 
+static pid_t start_server(int *port_out, int c1m, int tls, const char *env_origins) {
+    int port = free_tcp_port();
+    assert(port > 0);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) run_server(port, c1m, tls, env_origins);
+    setpgid(child, child);
+    client_t probe;
+    int up = -1;
+    for (int i = 0; i < 100 && up != 0; i++) {
+        up = client_connect(&probe, port, tls);
+        client_close(&probe);
+        if (up != 0) usleep(50 * 1000);
+    }
+    assert(up == 0);
+    *port_out = port;
+    return child;
+}
+
+static void stop_server(pid_t child) {
+    kill(-child, SIGKILL);
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+}
+
+/* #1573 on the app routes. */
+static void check_policy(int c1m, int tls) {
+    int port;
+    pid_t child = start_server(&port, c1m, tls, NULL);
+    const char *blocking[] = {"/ws", "/ws-origin"};
+    const char *async_[] = {"/async", "/async-origin"};
+    for (int k = 0; k < (c1m ? 2 : 1); k++) {
+        const char *const *paths = k ? async_ : blocking;
+        /* Middleware ran on the upgrade request and refused it. */
+        assert(upgrade_status(port, tls, paths[0], "X-Deny: 1\r\n") == 401);
+        assert(upgrade_status(port, tls, paths[1], "X-Deny: 1\r\nOrigin: http://x\r\n") ==
+               401);
+        /* Origin allow-list. */
+        assert(upgrade_status(port, tls, paths[1], "Origin: https://evil.example\r\n") == 403);
+        assert(upgrade_status(port, tls, paths[1], NULL) == 403);
+        assert(upgrade_status(port, tls, paths[1], "Origin: http://y\r\n") == 403);
+        client_t c;
+        assert(upgrade_with(&c, port, tls, paths[1], "Origin: https://good.example\r\n", NULL,
+                            0) == 101);
+        echo_and_close(&c);
+        /* same-origin: Origin host equals Host ("x"). */
+        assert(upgrade_with(&c, port, tls, paths[1], "Origin: http://x\r\n", NULL, 0) == 101);
+        echo_and_close(&c);
+        /* A route without a list still accepts any Origin. */
+        assert(upgrade_with(&c, port, tls, paths[0], "Origin: https://evil.example\r\n", NULL,
+                            0) == 101);
+        echo_and_close(&c);
+    }
+    stop_server(child);
+
+    /* CWIST_WS_ALLOWED_ORIGINS applies to routes without their own list. */
+    child = start_server(&port, c1m, tls, "https://env.example, same-origin");
+    for (int k = 0; k < (c1m ? 2 : 1); k++) {
+        const char *path = k ? "/async" : "/ws";
+        assert(upgrade_status(port, tls, path, "Origin: https://evil.example\r\n") == 403);
+        client_t c;
+        assert(upgrade_with(&c, port, tls, path, "Origin: https://env.example\r\n", NULL, 0) ==
+               101);
+        echo_and_close(&c);
+        /* The route's own list wins over the environment. */
+        assert(upgrade_status(port, tls, k ? "/async-origin" : "/ws-origin",
+                              "Origin: https://env.example\r\n") == 403);
+    }
+    stop_server(child);
+    printf("%s mode over %s: middleware and Origin allow-list: ok\n",
+           c1m ? "C1M" : "classic", tls ? "TLS" : "TCP");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     for (int tls = 0; tls <= 1; tls++) {
         check_mode(1, tls);
         check_mode(0, tls);
+        check_policy(1, tls);
+        check_policy(0, tls);
     }
     puts("test_websocket_app_modes passed");
     return 0;
