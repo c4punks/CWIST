@@ -4568,7 +4568,10 @@ static bool http_host_is_valid(const char *host, size_t len) {
         if (pos == 0) return false;
     }
     if (pos == len) return true;
-    if (host[pos++] != ':' || pos == len) return false;
+    if (host[pos++] != ':') return false;
+    /* RFC 3986 section 3.2.3: port = *DIGIT, so "host:" (an empty port) is
+     * valid; section 6.2.3 treats it like the scheme's default port. */
+    if (pos == len) return true;
     unsigned long port = 0;
     for (; pos < len; pos++) {
         unsigned char c = (unsigned char)host[pos];
@@ -4611,7 +4614,11 @@ static bool http_has_bare_lf(const char *buf, size_t len) {
  * @return 0 valid, 1 when the final coding is not chunked, 2 when an
  *         unsupported transfer coding is present.
  */
+/* Empty Transfer-Encoding list elements tolerated across all TE fields. */
+#define HTTP_TE_MAX_EMPTY_ELEMENTS 16
+
 static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
+    size_t empty_elements = 0;
     bool seen = false;
     bool final_is_chunked = false;
     bool bad_coding = false;
@@ -4628,19 +4635,21 @@ static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
             while (*p && *p != ',') p++;
             const char *end = p;
             while (end > tok && (end[-1] == ' ' || end[-1] == '\t')) end--;
-            if (end == tok) return 1;
-            any_token = true;
-            /* A token with parameters (e.g. "chunked;x=1") is not chunked. */
-            last_chunked = ((size_t)(end - tok) == 7 && strncasecmp(tok, "chunked", 7) == 0);
-            if (last_chunked)
-                chunked_count++;
-            else
-                bad_coding = true;
+            if (end == tok) {
+                /* RFC 9110 section 5.6.1.2: a recipient MUST parse and
+                 * ignore a reasonable number of empty list elements. */
+                if (++empty_elements > HTTP_TE_MAX_EMPTY_ELEMENTS) return 1;
+            } else {
+                any_token = true;
+                /* A token with parameters (e.g. "chunked;x=1") is not chunked. */
+                last_chunked = ((size_t)(end - tok) == 7 && strncasecmp(tok, "chunked", 7) == 0);
+                if (last_chunked)
+                    chunked_count++;
+                else
+                    bad_coding = true;
+            }
             if (!*p) break;
             p++;
-            const char *next = p;
-            while (*next == ' ' || *next == '\t') next++;
-            if (!*next || *next == ',') return 1;
         }
         if (!seen) {
             final_is_chunked = any_token && last_chunked;
@@ -4659,6 +4668,10 @@ static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
  * @return Pointer to the terminating CRLFCRLF, or NULL when it has not
  *         arrived yet.
  */
+/* Request header fields accepted in one HTTP/1 header block (the same
+ * default as Apache's LimitRequestFields). */
+#define HTTP_MAX_REQUEST_HEADER_FIELDS 100
+
 static const char *http_find_header_end(const char *buf, size_t len) {
     size_t start = 0;
     while (start + 1 < len && buf[start] == '\r' && buf[start + 1] == '\n') start += 2;
@@ -4772,7 +4785,10 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                     has_port = close && (size_t)(close - path_start) + 2 < authority_len &&
                                close[1] == ':';
                 } else {
-                    has_port = memchr(path_start, ':', authority_len) != NULL;
+                    /* RFC 9110 section 9.3.6: CONNECT names the port; an
+                     * empty one ("host:") is not enough here. */
+                    const char *colon = memchr(path_start, ':', authority_len);
+                    has_port = colon && colon + 1 < path_end;
                 }
             }
             if (!has_port) goto malformed_request;
@@ -4841,9 +4857,17 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                            memcmp(req->version->data, "HTTP/1.1", 8) == 0;
 
     line_start = line_end + 2;
+    size_t field_count = 0;
     while (line_start < header_end) {
         line_end = cwist_simd_find_crlf(line_start, (size_t)(header_end + 2 - line_start));
         if (!line_end || line_end == line_start) break;
+        /* Every field is a list node every lookup walks: bound the count
+         * and answer 431 (RFC 6585 section 5) past it (#1590). */
+        if (++field_count > HTTP_MAX_REQUEST_HEADER_FIELDS) {
+            cwist_http_request_destroy(req);
+            if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            return NULL;
+        }
 
         if (*line_start == ' ' || *line_start == '\t') goto malformed_request;
         const char *colon = cwist_simd_find_char(line_start, (size_t)(line_end - line_start), ':');
@@ -5423,6 +5447,10 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
         offset += line_len;
 
         if (chunk_size == 0) {
+            /* #1590: like the async reader (#1516), the trailer section is
+             * held to the request header limit; fill_buf compacts consumed
+             * lines away, so the buffer size alone never bounds it. */
+            size_t trailer_bytes = 0;
             for (;;) {
                 char *trailer_crlf = NULL;
                 if (*avail - offset >= 2) {
@@ -5440,6 +5468,8 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
                 }
                 size_t trailer_len = (size_t)(trailer_crlf - (buf + offset));
                 if (!http_trailer_line_is_valid(buf + offset, trailer_len)) return -1;
+                trailer_bytes += trailer_len + 2;
+                if (trailer_bytes > CWIST_HTTP_READ_BUFFER_SIZE) return -1;
                 offset = (size_t)(trailer_crlf - buf) + 2;
             }
             break;
