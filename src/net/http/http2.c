@@ -41,6 +41,7 @@
 #include <cwist/sys/err/cwist_err.h>
 #include <cwist/sys/app/shutdown.h>
 #include "../../sys/app/shutdown_internal.h"
+#include "../../sys/app/h2c_slots_internal.h"
 
 #ifdef __linux__
 #include <sys/eventfd.h>
@@ -4349,6 +4350,19 @@ static void h2_session_disown(h2_session *st) {
  * @return CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on argument,
  *         allocation, or preface failure.
  */
+/* h2c slot eviction (#1584): an idle connection looks for a request this
+ * often, and only gives its slot up after this long without progress, so a
+ * client between two requests is not cut off. */
+#define H2C_EVICT_POLL_MS 250
+#define H2C_EVICT_MIN_IDLE_MS 1000
+
+/* No bytes of a next frame are buffered or waiting on a cleartext socket. */
+static bool h2c_socket_quiet(cwist_https_connection *conn) {
+    if (conn->buf_len > 0) return false;
+    struct pollfd pfd = {.fd = conn->fd, .events = POLLIN};
+    return poll(&pfd, 1, 0) == 0;
+}
+
 /**
  * @brief How long a connection past its GOAWAY grace window keeps serving
  *        the streams it still has.
@@ -4586,11 +4600,31 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 turn_start_us = h2_now_us();
             }
         }
+        /* A cleartext h2c connection holds one of the limited h2c handoff
+         * threads. While it is idle it checks for an eviction request from
+         * a connection refused for want of a slot, and gives its slot up
+         * (#1584). */
+        uint64_t evict_check = 0;
+        if (!sent_goaway && !conn->ssl && !conn->pool_handler && h2_can_park(hc) &&
+            !hc->expecting_continuation) {
+            uint64_t now = h2_now_ms();
+            uint64_t last = atomic_load_explicit(&hc->last_activity, memory_order_relaxed);
+            if (now - last >= H2C_EVICT_MIN_IDLE_MS && h2c_socket_quiet(conn) &&
+                cwist_h2c_slots_claim_eviction()) {
+                CWIST_LOG_INFO("[h2] idle h2c connection gives its slot to a refused one");
+                h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_NO_ERROR);
+                connected = false;
+                break;
+            }
+            evict_check = now + H2C_EVICT_POLL_MS;
+        }
         /* Bound the wait for the next frame with the idle deadline so an
          * idle connection cannot monopolize a pool worker forever.  A
          * hook-provided deadline (gRPC timeout) tightens the wait. */
         uint64_t pacing_deadline = hc->pacing_waiting ? h2_now_ms() + 2 : 0;
         uint64_t wait_deadline = sent_goaway ? goaway_close_at : 0;
+        if (evict_check && (!wait_deadline || evict_check < wait_deadline))
+            wait_deadline = evict_check;
         if (pacing_deadline && (!wait_deadline || pacing_deadline < wait_deadline))
             wait_deadline = pacing_deadline;
         if (hooks && hooks->next_deadline_ms) {
@@ -4614,6 +4648,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             if (pacing_deadline && now >= pacing_deadline) continue;
             /* A stream progress deadline: the sweep at the loop top acts. */
             if (stream_deadline && now >= stream_deadline) continue;
+            /* Time to look for an h2c eviction request again. */
+            if (evict_check && now >= evict_check) continue;
             /* The grace window or a linger check is due: the loop top
              * decides whether announced streams keep the connection. */
             if (sent_goaway && goaway_close_at && now >= goaway_close_at) continue;
