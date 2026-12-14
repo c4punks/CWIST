@@ -1054,6 +1054,60 @@ int main(void) {
     }
     printf("[PASS] HTTP/3 :method must be a token and is matched as a whole.\n");
 
+    /* Issue #1545: a header section the server will not take is answered
+     * 431 on its own stream; the connection and its other requests live on.
+     * Each case is followed by a plain GET on the same connection. */
+    static char big_value[401];
+    memset(big_value, 'v', sizeof(big_value) - 1);
+    static char long_name[1501];
+    memset(long_name, 'n', sizeof(long_name) - 1);
+    static char names[300][16];
+    static const char *many[2 * 304];
+    static const struct {
+        size_t extra; /* extra fields */
+        const char *value;
+        int long_name;
+        int status;
+    } size_cases[] = {
+        {100, "v", 0, 200},      /* well within the limits */
+        {300, "v", 0, 431},      /* more fields than slots */
+        {200, NULL, 0, 431},     /* 200 x 400 bytes: more than 64 KiB decoded */
+        {0, "v", 1, 431},        /* 1500-byte field name */
+        {120, NULL, 0, 200},     /* 120 x 400 bytes: fits */
+    };
+    for (size_t c = 0; c < sizeof(size_cases) / sizeof(size_cases[0]); c++) {
+        size_t n = 0;
+        many[2 * n] = ":method", many[2 * n + 1] = "GET", n++;
+        many[2 * n] = ":scheme", many[2 * n + 1] = "https", n++;
+        many[2 * n] = ":path", many[2 * n + 1] = "/", n++;
+        many[2 * n] = ":authority", many[2 * n + 1] = "localhost", n++;
+        for (size_t i = 0; i < size_cases[c].extra; i++) {
+            /* Repeat one large field: QPACK sends it once and references
+             * it from the dynamic table, so the encoded block stays small
+             * (lsquic will not send one over 64 KiB) while the decoded
+             * section is not. */
+            snprintf(names[i], sizeof(names[i]), "x-f%zu", size_cases[c].value ? i : 0);
+            many[2 * n] = names[i];
+            many[2 * n + 1] = size_cases[c].value ? size_cases[c].value : big_value;
+            n++;
+        }
+        if (size_cases[c].long_name) {
+            many[2 * n] = long_name, many[2 * n + 1] = "v", n++;
+        }
+        raw_req_t rq = {.fields = many, .nfields = n, .fin = 1};
+        g_handler_called = 0;
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == size_cases[c].status);
+        assert(g_handler_called == (size_cases[c].status == 200));
+
+        const char *plain[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                               ":authority", "localhost"};
+        raw_req_t ok = {.fields = plain, .nfields = 4, .fin = 1};
+        raw_rq_send(&rqc, &ok);
+        assert(raw_rq_status(&ok) == 200);
+    }
+    printf("[PASS] HTTP/3 oversized request headers get 431, the connection survives.\n");
+
     raw_rq_close(&rqc);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
