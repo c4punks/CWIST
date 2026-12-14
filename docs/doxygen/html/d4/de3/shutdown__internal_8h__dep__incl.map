@@ -1,0 +1,7 @@
+<map id="src/sys/app/shutdown_internal.h" name="src/sys/app/shutdown_internal.h">
+<area shape="rect" id="Node000001" title="Internal shutdown hooks shared by the server loops (not public API)." alt="" coords="89,5,251,45"/>
+<area shape="rect" id="Node000002" href="$d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="5,93,151,119"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="139,56,94,95,90,91,136,52"/>
+<area shape="rect" id="Node000003" href="$d3/db2/shutdown_8c.html" title="Graceful shutdown implementation." alt="" coords="175,93,349,119"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="204,52,250,91,246,95,201,56"/>
+</map>

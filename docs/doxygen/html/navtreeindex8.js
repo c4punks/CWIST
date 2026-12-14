@@ -1,5 +1,13 @@
 var NAVTREEINDEX8 =
 {
+"d5/d7a/grpc__channel_8c.html#ae4c51dc3f0426cc6163911740512a340":[67,0,2,2,2,1,16],
+"d5/d7a/grpc__channel_8c.html#aee6407857a16719e966eeb6df7500b39":[67,0,2,2,2,1,2],
+"d5/d7a/grpc__channel_8c.html#afd315b1271d893051abaf72a06d7cfa0":[67,0,2,2,2,1,11],
+"d5/d7a/grpc__channel_8c_source.html":[67,0,2,2,2,1],
+"d5/d7f/json__builder_8c.html":[67,0,2,0,10,1],
+"d5/d7f/json__builder_8c.html#a0432f1c0583865e2374694c60e868eb5":[67,0,2,0,10,1,11],
+"d5/d7f/json__builder_8c.html#a2acb8de34cc2e48ea4b4fe45fd7b74b7":[67,0,2,0,10,1,3],
+"d5/d7f/json__builder_8c.html#a49cc54211811685e921b8f399044ca2f":[67,0,2,0,10,1,5],
 "d5/d7f/json__builder_8c.html#a5e8aaa71594a0a6f5f202c4a895012dd":[67,0,2,0,10,1,10],
 "d5/d7f/json__builder_8c.html#a88a116a0cf5bb638deb16291e02717ce":[67,0,2,0,10,1,1],
 "d5/d7f/json__builder_8c.html#aab53471747464d76028ea4641e26925c":[67,0,2,0,10,1,8],
@@ -241,13 +249,5 @@ var NAVTREEINDEX8 =
 "d6/d55/structprim____cwist__error__t.html":[66,0,118],
 "d6/d55/structprim____cwist__error__t.html#a08eea32bb57e01d1f50cf45d9daa0611":[66,0,118,4],
 "d6/d55/structprim____cwist__error__t.html#a104b4d2c605248b9178281e5651a0f65":[66,0,118,3],
-"d6/d55/structprim____cwist__error__t.html#a237f8b1b6eca8988053a7c5515d7ab5c":[66,0,118,6],
-"d6/d55/structprim____cwist__error__t.html#a3a8a10b242d8e25772bfdc1768e9e248":[66,0,118,9],
-"d6/d55/structprim____cwist__error__t.html#a56a781eb2d18bf77a7bddc12b06ef969":[66,0,118,5],
-"d6/d55/structprim____cwist__error__t.html#a5b54c592b848f3bc9f0ec8979524f2a9":[66,0,118,7],
-"d6/d55/structprim____cwist__error__t.html#a5ed935fd594acc0d234b5efb7c137e58":[66,0,118,0],
-"d6/d55/structprim____cwist__error__t.html#aa44cda0f8df7026dac0ddf3030bb3324":[66,0,118,1],
-"d6/d55/structprim____cwist__error__t.html#aad12165d2e1eafe727e602b1770da6e3":[66,0,118,2],
-"d6/d55/structprim____cwist__error__t.html#ab4c7c923ab358a2923c165615c7d2fd4":[66,0,118,8],
-"d6/d56/structcwist__bdr__cursor.html":[66,0,4]
+"d6/d55/structprim____cwist__error__t.html#a237f8b1b6eca8988053a7c5515d7ab5c":[66,0,118,6]
 };

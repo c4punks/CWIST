@@ -5,6 +5,7 @@ var shutdown_8c =
     [ "cwist_shutdown_request", "d3/db2/shutdown_8c.html#a187fec9efab22d0e0dbdaf44442b5b80", null ],
     [ "cwist_shutdown_reset", "d3/db2/shutdown_8c.html#af05218e1b1db6bfc291221dc7ba551b9", null ],
     [ "cwist_shutdown_restore_handlers", "d3/db2/shutdown_8c.html#ab4c262bb875f1568c4944e36bfa68a5d", null ],
+    [ "cwist_shutdown_wake_fd", "d3/db2/shutdown_8c.html#aababc505e6b18abe760962e3db9915db", null ],
     [ "g_cwist_drain_timeout_sec", "d3/db2/shutdown_8c.html#a097fcc1a5d003d8f7b287932fa0adb98", null ],
     [ "g_cwist_listen_fd", "d3/db2/shutdown_8c.html#a3e09cfe577c8855dafc10053c7c0d15e", null ],
     [ "g_cwist_running", "d3/db2/shutdown_8c.html#a46320ca3cf98c46468dd97ac4fe9dc18", null ],

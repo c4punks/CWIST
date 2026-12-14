@@ -1,5 +1,16 @@
 var NAVTREEINDEX20 =
 {
+"dd/d7f/query_8c.html#a131c400794b813dbab329e32457049c6":[67,0,2,2,3,29,5],
+"dd/d7f/query_8c.html#a2df19e2544e3de48d2340412b2e03f32":[67,0,2,2,3,29,8],
+"dd/d7f/query_8c.html#a3024ccd4a9af5109d24e6c57565d74a1":[67,0,2,2,3,29,0],
+"dd/d7f/query_8c.html#a3530ad32cfbd60444e2e4c060ddcbd74":[67,0,2,2,3,29,4],
+"dd/d7f/query_8c.html#a64bef0793560239ca4f284b40ff8a506":[67,0,2,2,3,29,1],
+"dd/d7f/query_8c.html#a85c42bf26fba0b85420412688e5781d5":[67,0,2,2,3,29,11],
+"dd/d7f/query_8c.html#a85cc4d59947227a4cf09f7eff2727246":[67,0,2,2,3,29,7],
+"dd/d7f/query_8c.html#a93292394e0096daa1a997758f0346a93":[67,0,2,2,3,29,2],
+"dd/d7f/query_8c.html#a93eddf49027cbbc8fc6a0a3270a0985a":[67,0,2,2,3,29,3],
+"dd/d7f/query_8c.html#ac8607e9171334f329fa4a248ddd3bfe1":[67,0,2,2,3,29,6],
+"dd/d7f/query_8c.html#af8294f26aaa4dee4a99a5b2004664821":[67,0,2,2,3,29,10],
 "dd/d7f/query_8c.html#afc1bffaa7da52b648d4306067c8d21b8":[67,0,2,2,3,29,9],
 "dd/d7f/query_8c_source.html":[67,0,2,2,3,29],
 "dd/d82/structcwist__buffer.html":[66,0,11],
@@ -238,16 +249,5 @@ var NAVTREEINDEX20 =
 "de/d67/session_8c.html#a41c867e17652de7993819fd3cf16f20d":[67,0,2,2,3,30,11],
 "de/d67/session_8c.html#a46e962fb0b670b3d5a8e7097031faa6c":[67,0,2,2,3,30,20],
 "de/d67/session_8c.html#a4fe0e13df977d97143b3db339bd9ab1f":[67,0,2,2,3,30,16],
-"de/d67/session_8c.html#a588b73b8dcb77c80e023153474e3a181":[67,0,2,2,3,30,13],
-"de/d67/session_8c.html#a58e82f1844ec683029415534a3f17270":[67,0,2,2,3,30,2],
-"de/d67/session_8c.html#a627ec985868d1cafaed7e530696d2060":[67,0,2,2,3,30,4],
-"de/d67/session_8c.html#a69f3f79ddb480ab91ff161bf6357fae2":[67,0,2,2,3,30,6],
-"de/d67/session_8c.html#a870f456cdcf9b5d205ed38f16e30d45f":[67,0,2,2,3,30,18],
-"de/d67/session_8c.html#a8cb9f009c3a94543ba2572f3a51018f3":[67,0,2,2,3,30,7],
-"de/d67/session_8c.html#a8da15086a4298b2ab8ea0ed7fb62d09c":[67,0,2,2,3,30,3],
-"de/d67/session_8c.html#a9f8fd9c6e980714514acd87f9cf82e0c":[67,0,2,2,3,30,8],
-"de/d67/session_8c.html#aa2370fb1ec237c20caa71fcc0b0c7dd0":[67,0,2,2,3,30,15],
-"de/d67/session_8c.html#ab08aea4f39df5d52d745973cf2aca6ab":[67,0,2,2,3,30,19],
-"de/d67/session_8c.html#ab4fd33e60fddf092c58740c9f8b7ff81":[67,0,2,2,3,30,10],
-"de/d67/session_8c.html#ac8f6a4d841ccaf1660eb0e49b9cdf21b":[67,0,2,2,3,30,1]
+"de/d67/session_8c.html#a588b73b8dcb77c80e023153474e3a181":[67,0,2,2,3,30,13]
 };
