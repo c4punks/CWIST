@@ -1033,6 +1033,39 @@ static bool response_advertises_deflate(int fd) {
     return adv;
 }
 
+/* #1591: RFC 7692 sections 7.1.2.1 and 7.1.2.2 define the window bits as a
+ * decimal integer without leading zeroes; section 7 says to decline an offer
+ * with an invalid value. */
+static void test_deflate_window_bits_leading_zero(void) {
+    printf("Testing permessage-deflate window bits with a leading zero...\n");
+    static const struct {
+        const char *offer;
+        bool accepted;
+    } cases[] = {
+        {"permessage-deflate; server_max_window_bits=9", true},
+        {"permessage-deflate; server_max_window_bits=15", true},
+        {"permessage-deflate; client_max_window_bits=8", true},
+        {"permessage-deflate; server_max_window_bits=\"10\"", true},
+        {"permessage-deflate; server_max_window_bits=09", false},
+        {"permessage-deflate; client_max_window_bits=08", false},
+        {"permessage-deflate; server_max_window_bits=\"09\"", false},
+        {"permessage-deflate; client_max_window_bits=\"08\"", false},
+        {"permessage-deflate; server_max_window_bits=010", false},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        assert(req);
+        cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", cases[i].offer);
+        ws_deflate_negotiation neg;
+        ws_deflate_negotiate_request(req, &neg);
+        if (neg.enabled != cases[i].accepted) {
+            fprintf(stderr, "%s: enabled=%d\n", cases[i].offer, neg.enabled);
+            assert(0);
+        }
+        cwist_http_request_destroy(req);
+    }
+}
+
 /* #1507: the handshake-to-connection deflate hand-off table. */
 static void test_deflate_pending_handoff(void) {
     printf("Testing permessage-deflate pending hand-off...\n");
@@ -1079,6 +1112,7 @@ int main() {
     test_permessage_deflate();
     test_protocol_errors_close();
     test_permessage_deflate_inflate_cap();
+    test_deflate_window_bits_leading_zero();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }
