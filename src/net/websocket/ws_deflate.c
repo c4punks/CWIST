@@ -49,13 +49,16 @@ static void ws_trim(const char **s, size_t *len) {
     while (*len > 0 && ((*s)[*len - 1] == ' ' || (*s)[*len - 1] == '\t')) (*len)--;
 }
 
-/* Parse a decimal 8..15 window-bits value from a (possibly quoted) param value. */
+/* Parse a decimal 8..15 window-bits value from a (possibly quoted) param
+ * value. RFC 7692 sections 7.1.2.1 and 7.1.2.2 define the value as a decimal
+ * integer without leading zeroes, so "09" or "08" is invalid and the offer is
+ * declined (section 7). */
 static bool ws_parse_bits(const char *v, size_t vlen, int *out) {
     if (vlen >= 2 && v[0] == '"' && v[vlen - 1] == '"') {
         v++;
         vlen -= 2;
     }
-    if (vlen == 0 || vlen > 2) return false;
+    if (vlen == 0 || vlen > 2 || v[0] == '0') return false;
     int n = 0;
     for (size_t i = 0; i < vlen; i++) {
         if (v[i] < '0' || v[i] > '9') return false;
