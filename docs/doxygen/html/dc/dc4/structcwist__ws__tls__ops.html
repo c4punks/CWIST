@@ -116,30 +116,30 @@ $(document).ready(function(){initNavTree('dc/dc4/structcwist__ws__tls__ops.html'
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
-<tr class="memitem:af92f8a1b39171e0adc92b38f5a1e6205" id="r_af92f8a1b39171e0adc92b38f5a1e6205"><td class="memItemLeft" align="right" valign="top">ssize_t(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/dc4/structcwist__ws__tls__ops.html#af92f8a1b39171e0adc92b38f5a1e6205">recv</a> )(void *tls, void *buf, size_t len)</td></tr>
-<tr class="separator:af92f8a1b39171e0adc92b38f5a1e6205"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af101aa011c2174e37d09add8b66c75dd" id="r_af101aa011c2174e37d09add8b66c75dd"><td class="memItemLeft" align="right" valign="top">ssize_t(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/dc4/structcwist__ws__tls__ops.html#af101aa011c2174e37d09add8b66c75dd">recv</a> )(void *tls, void *buf, size_t len, int wait_ms)</td></tr>
+<tr class="separator:af101aa011c2174e37d09add8b66c75dd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad196a6ac8197e57630f14e038253769b" id="r_ad196a6ac8197e57630f14e038253769b"><td class="memItemLeft" align="right" valign="top">int(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/dc4/structcwist__ws__tls__ops.html#ad196a6ac8197e57630f14e038253769b">send_all</a> )(void *tls, const void *buf, size_t len)</td></tr>
 <tr class="separator:ad196a6ac8197e57630f14e038253769b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Blocking I/O for a <a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> on a TLS transport. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00025">25</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00028">28</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
-<a id="af92f8a1b39171e0adc92b38f5a1e6205" name="af92f8a1b39171e0adc92b38f5a1e6205"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af92f8a1b39171e0adc92b38f5a1e6205">&#9670;&#160;</a></span>recv</h2>
+<a id="af101aa011c2174e37d09add8b66c75dd" name="af101aa011c2174e37d09add8b66c75dd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af101aa011c2174e37d09add8b66c75dd">&#9670;&#160;</a></span>recv</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">ssize_t(* cwist_ws_tls_ops::recv) (void *tls, void *buf, size_t len)</td>
+          <td class="memname">ssize_t(* cwist_ws_tls_ops::recv) (void *tls, void *buf, size_t len, int wait_ms)</td>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Read up to len bytes; 0 at end of stream, -1 on error. </p>
+<p>Read up to len bytes, waiting at most wait_ms (-1: no limit); 0 at end of stream, -1 on error, WS_RECV_TIMEOUT when nothing arrived. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00027">27</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00031">31</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
 
 </div>
 </div>
@@ -156,7 +156,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Write all len bytes; 0 on success, -1 on error. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00029">29</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00033">33</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
 
 </div>
 </div>

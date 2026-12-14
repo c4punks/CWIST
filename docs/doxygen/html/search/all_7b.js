@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['참고_20문헌_0',['라틴방진 참고 문헌',['../da/d05/md_docs_2ko_2references_2latin__square__references.html',1,'']]],
-  ['참조_20카운트_1',['공유 세션 (침습적 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md384',1,'']]]
+  ['차수_3a_20macneish_20곱_0',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md452',1,'']]]
 ];

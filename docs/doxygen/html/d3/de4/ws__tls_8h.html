@@ -107,6 +107,7 @@ $(document).ready(function(){initNavTree('d3/de4/ws__tls_8h.html','../../'); ini
 <div class="header">
   <div class="summary">
 <a href="#nested-classes">Classes</a> &#124;
+<a href="#define-members">Macros</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">ws_tls.h File Reference</div></div>
@@ -250,6 +251,15 @@ Classes</h2></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d8/d29/structcwist__ws__async__tls__ops.html">cwist_ws_async_tls_ops</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="define-members" name="define-members"></a>
+Macros</h2></td></tr>
+<tr class="memitem:a30e533225e943bb36f582b4d828e9ac0" id="r_a30e533225e943bb36f582b4d828e9ac0"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a30e533225e943bb36f582b4d828e9ac0">WS_RECV_TIMEOUT</a>&#160;&#160;&#160;(-2)</td></tr>
+<tr class="separator:a30e533225e943bb36f582b4d828e9ac0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2083448017e7aa1083671f6b2665cb5b" id="r_a2083448017e7aa1083671f6b2665cb5b"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a2083448017e7aa1083671f6b2665cb5b">CWIST_WS_ORIGIN_SAME</a>&#160;&#160;&#160;&quot;same-origin&quot;</td></tr>
+<tr class="separator:a2083448017e7aa1083671f6b2665cb5b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
@@ -257,6 +267,8 @@ Typedefs</h2></td></tr>
 <tr class="separator:ab887b98c1241731c2e24a5d7579cfe1c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4ccceced1891c929c9a27f0989fa7de6" id="r_a4ccceced1891c929c9a27f0989fa7de6"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="../../d8/d29/structcwist__ws__async__tls__ops.html">cwist_ws_async_tls_ops</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a4ccceced1891c929c9a27f0989fa7de6">cwist_ws_async_tls_ops</a></td></tr>
 <tr class="separator:a4ccceced1891c929c9a27f0989fa7de6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a20cc88d73522b862fe2fb288991e5200" id="r_a20cc88d73522b862fe2fb288991e5200"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a20cc88d73522b862fe2fb288991e5200">cwist_ws_upgrade_policy</a></td></tr>
+<tr class="separator:a20cc88d73522b862fe2fb288991e5200"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -268,17 +280,23 @@ Functions</h2></td></tr>
 <tr class="memitem:a8a80c743bf220ab1a6b40c2285b99765" id="r_a8a80c743bf220ab1a6b40c2285b99765"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a8a80c743bf220ab1a6b40c2285b99765">cwist_ws_internal_new</a> (int fd, const <a class="el" href="../../da/df7/structws__deflate__negotiation.html">ws_deflate_negotiation</a> *neg)</td></tr>
 <tr class="memdesc:a8a80c743bf220ab1a6b40c2285b99765"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allocate a WebSocket wrapper for an already-upgraded fd.  <br /></td></tr>
 <tr class="separator:a8a80c743bf220ab1a6b40c2285b99765"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a9bf097caeaf026bd69c04b9617ae7703" id="r_a9bf097caeaf026bd69c04b9617ae7703"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a9bf097caeaf026bd69c04b9617ae7703">cwist_ws_internal_upgrade_response</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const char *const *allowed_origins, size_t origin_count, <a class="el" href="../../da/df7/structws__deflate__negotiation.html">ws_deflate_negotiation</a> *neg)</td></tr>
-<tr class="memdesc:a9bf097caeaf026bd69c04b9617ae7703"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an exact Origin allowlist.">cwist_websocket_upgrade_response_ex()</a> that hands the deflate decision back in <code>neg</code> instead of parking it in the fd table, for callers that build the connection themselves (#1507).  <br /></td></tr>
-<tr class="separator:a9bf097caeaf026bd69c04b9617ae7703"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:abd038ce08ae0aed6f72bb9623ea20756" id="r_abd038ce08ae0aed6f72bb9623ea20756"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#abd038ce08ae0aed6f72bb9623ea20756">cwist_ws_internal_origin_matches_host</a> (const char *origin, const char *host)</td></tr>
+<tr class="separator:abd038ce08ae0aed6f72bb9623ea20756"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0d438d60ea0a689061c5c4f274081f43" id="r_a0d438d60ea0a689061c5c4f274081f43"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a0d438d60ea0a689061c5c4f274081f43">cwist_ws_internal_upgrade_response</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *policy, <a class="el" href="../../da/df7/structws__deflate__negotiation.html">ws_deflate_negotiation</a> *neg)</td></tr>
+<tr class="memdesc:a0d438d60ea0a689061c5c4f274081f43"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an exact Origin allowlist.">cwist_websocket_upgrade_response_ex()</a> that hands the deflate decision back in <code>neg</code> instead of parking it in the fd table, for callers that build the connection themselves (#1507).  <br /></td></tr>
+<tr class="separator:a0d438d60ea0a689061c5c4f274081f43"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a18256caac0eeb21e3a572f941e2c4857" id="r_a18256caac0eeb21e3a572f941e2c4857"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a18256caac0eeb21e3a572f941e2c4857">cwist_ws_internal_upgrade_response_parked</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *policy)</td></tr>
+<tr class="separator:a18256caac0eeb21e3a572f941e2c4857"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0dffec01d74e23f0f66a7f0919b825ab" id="r_a0dffec01d74e23f0f66a7f0919b825ab"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a0dffec01d74e23f0f66a7f0919b825ab">cwist_ws_internal_upgrade</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, int client_fd, const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *policy)</td></tr>
+<tr class="separator:a0dffec01d74e23f0f66a7f0919b825ab"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abe3eb6875fc097831715ba2dfb06b63d" id="r_abe3eb6875fc097831715ba2dfb06b63d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#abe3eb6875fc097831715ba2dfb06b63d">cwist_ws_internal_forget_upgrade</a> (int fd)</td></tr>
 <tr class="separator:abe3eb6875fc097831715ba2dfb06b63d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aaa2541ef1dc200a289e1e9347c559066" id="r_aaa2541ef1dc200a289e1e9347c559066"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#aaa2541ef1dc200a289e1e9347c559066">cwist_ws_internal_bind_tls</a> (const <a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *ws, void *tls, const <a class="el" href="../../dc/dc4/structcwist__ws__tls__ops.html">cwist_ws_tls_ops</a> *ops)</td></tr>
 <tr class="memdesc:aaa2541ef1dc200a289e1e9347c559066"><td class="mdescLeft">&#160;</td><td class="mdescRight">Route the blocking I/O of <code>ws</code> through <code>ops</code> on <code>tls</code>.  <br /></td></tr>
 <tr class="separator:aaa2541ef1dc200a289e1e9347c559066"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a4a877663b813c0eb907df979b6f808bf" id="r_a4a877663b813c0eb907df979b6f808bf"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a4a877663b813c0eb907df979b6f808bf">cwist_ws_internal_upgrade_tls</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, void *https_conn)</td></tr>
-<tr class="memdesc:a4a877663b813c0eb907df979b6f808bf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate the upgrade request on an HTTPS connection and send the 101 (or the 426/403 rejection) over TLS.  <br /></td></tr>
-<tr class="separator:a4a877663b813c0eb907df979b6f808bf"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac8b41efddf8121b456db149b2de4f07e" id="r_ac8b41efddf8121b456db149b2de4f07e"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#ac8b41efddf8121b456db149b2de4f07e">cwist_ws_internal_upgrade_tls</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, void *https_conn, const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *policy)</td></tr>
+<tr class="memdesc:ac8b41efddf8121b456db149b2de4f07e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate the upgrade request on an HTTPS connection and send the 101 (or the 426/403 rejection) over TLS.  <br /></td></tr>
+<tr class="separator:ac8b41efddf8121b456db149b2de4f07e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a13fa58514172e8d89fad57f41c173f8d" id="r_a13fa58514172e8d89fad57f41c173f8d"><td class="memItemLeft" align="right" valign="top">const <a class="el" href="../../d8/d29/structcwist__ws__async__tls__ops.html">cwist_ws_async_tls_ops</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/de4/ws__tls_8h.html#a13fa58514172e8d89fad57f41c173f8d">cwist_ws_internal_async_tls_ops</a> (void)</td></tr>
 <tr class="separator:a13fa58514172e8d89fad57f41c173f8d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -288,7 +306,42 @@ Functions</h2></td></tr>
 <p>Not part of the public API. </p>
 
 <p class="definition">Definition in file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
-</div><h2 class="groupheader">Typedef Documentation</h2>
+</div><h2 class="groupheader">Macro Definition Documentation</h2>
+<a id="a2083448017e7aa1083671f6b2665cb5b" name="a2083448017e7aa1083671f6b2665cb5b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2083448017e7aa1083671f6b2665cb5b">&#9670;&#160;</a></span>CWIST_WS_ORIGIN_SAME</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_WS_ORIGIN_SAME&#160;&#160;&#160;&quot;same-origin&quot;</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Allow-list entry that accepts an Origin whose host and port equal the request's Host header (the scheme's default port may be omitted). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00069">69</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+
+</div>
+</div>
+<a id="a30e533225e943bb36f582b4d828e9ac0" name="a30e533225e943bb36f582b4d828e9ac0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a30e533225e943bb36f582b4d828e9ac0">&#9670;&#160;</a></span>WS_RECV_TIMEOUT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WS_RECV_TIMEOUT&#160;&#160;&#160;(-2)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>recv result: nothing arrived within the wait. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00025">25</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+
+</div>
+</div>
+<h2 class="groupheader">Typedef Documentation</h2>
 <a id="a4ccceced1891c929c9a27f0989fa7de6" name="a4ccceced1891c929c9a27f0989fa7de6"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a4ccceced1891c929c9a27f0989fa7de6">&#9670;&#160;</a></span>cwist_ws_async_tls_ops</h2>
 
@@ -319,6 +372,21 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a20cc88d73522b862fe2fb288991e5200" name="a20cc88d73522b862fe2fb288991e5200"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a20cc88d73522b862fe2fb288991e5200">&#9670;&#160;</a></span>cwist_ws_upgrade_policy</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>How one upgrade is checked and negotiated. </p>
+
+</div>
+</div>
 <h2 class="groupheader">Function Documentation</h2>
 <a id="a13fa58514172e8d89fad57f41c173f8d" name="a13fa58514172e8d89fad57f41c173f8d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a13fa58514172e8d89fad57f41c173f8d">&#9670;&#160;</a></span>cwist_ws_internal_async_tls_ops()</h2>
@@ -337,7 +405,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>The non-blocking TLS I/O functions for <code>https_conn's</code> async path. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00139">139</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00146">146</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
 
 </div>
 </div>
@@ -377,11 +445,11 @@ Functions</h2></td></tr>
 <p>The binding is dropped by <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#adfa3c97f06abeb3ba1a0fe252b8e4eac" title="Destroy the WebSocket context.">cwist_websocket_destroy()</a>. A connection is used by one thread at a time, as for a plain socket.</p>
 <dl class="section return"><dt>Returns</dt><dd>false on allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00263">263</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00322">322</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">cwist_ws_internal_upgrade_tls()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">cwist_ws_internal_upgrade_tls()</a>.</p>
 
 </div>
 </div>
@@ -404,9 +472,9 @@ Functions</h2></td></tr>
 <p>Close a WebSocket's socket without turning the close into a reset. </p>
 <p>close() on a socket with unread received data makes the kernel answer with RST, and the peer can then lose data it was still receiving (such as the last echo before a protocol error). Send FIN, discard what is pending, then close. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00336">336</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00486">486</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00326">cwist_ws_internal_finish_fd()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00476">cwist_ws_internal_finish_fd()</a>.</p>
 
 </div>
 </div>
@@ -427,11 +495,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p><a class="el" href="../../d3/de4/ws__tls_8h.html#abf651812e871107e2c0b23b4f253a3b6" title="Close a WebSocket&#39;s socket without turning the close into a reset.">cwist_ws_internal_close_fd()</a> without the close(), for a socket whose owner (the HTTP layer) closes it afterwards. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00326">326</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00476">476</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../de/daf/http3_8c_source.html#l00091">MSG_DONTWAIT</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00336">cwist_ws_internal_close_fd()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00486">cwist_ws_internal_close_fd()</a>.</p>
 
 </div>
 </div>
@@ -452,9 +520,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Drop any deflate decision <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a972fc2f9a831e71fa91f87b96339fb1f" title="Validate the upgrade request and fill a 101 Switching Protocols response.">cwist_websocket_upgrade_response()</a> parked for <code>fd</code>, on paths that end without creating the connection. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00233">233</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00292">292</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00273">ws_deflate_pending_clear()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00318">ws_deflate_pending_clear()</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00956">cwist_graphql_ws_attach_ex()</a>, <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00092">cwist_graphql_ws_upgrade()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00069">cwist_graphql_ws_upgrade_response()</a>.</p>
 
@@ -495,16 +563,88 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The wrapper, or NULL on allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00342">342</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00492">492</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00022">ws_deflate_negotiation::enabled</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00023">cwist_websocket::fd</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00028">cwist_websocket::frag_buf</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00030">cwist_websocket::frag_cap</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00029">cwist_websocket::frag_len</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00031">cwist_websocket::frag_opcode</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00339">ws_deflate_bind()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00292">ws_deflate_create()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00314">ws_deflate_destroy()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00022">ws_deflate_negotiation::enabled</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00023">cwist_websocket::fd</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00028">cwist_websocket::frag_buf</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00030">cwist_websocket::frag_cap</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00029">cwist_websocket::frag_len</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00031">cwist_websocket::frag_opcode</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00478">ws_deflate_bind()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00337">ws_deflate_create()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00350">ws_deflate_destroy()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00363">cwist_websocket_upgrade_ex()</a>, and <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">cwist_ws_internal_upgrade_tls()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00521">cwist_ws_internal_upgrade()</a>, and <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">cwist_ws_internal_upgrade_tls()</a>.</p>
 
 </div>
 </div>
-<a id="a9bf097caeaf026bd69c04b9617ae7703" name="a9bf097caeaf026bd69c04b9617ae7703"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a9bf097caeaf026bd69c04b9617ae7703">&#9670;&#160;</a></span>cwist_ws_internal_upgrade_response()</h2>
+<a id="abd038ce08ae0aed6f72bb9623ea20756" name="abd038ce08ae0aed6f72bb9623ea20756"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abd038ce08ae0aed6f72bb9623ea20756">&#9670;&#160;</a></span>cwist_ws_internal_origin_matches_host()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_ws_internal_origin_matches_host </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>origin</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>host</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>True when <code>origin</code> (scheme://host[:port]) names the same host and port as the Host header value <code>host</code>. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00136">136</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+
+</div>
+</div>
+<a id="a0dffec01d74e23f0f66a7f0919b825ab" name="a0dffec01d74e23f0f66a7f0919b825ab"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0dffec01d74e23f0f66a7f0919b825ab">&#9670;&#160;</a></span>cwist_ws_internal_upgrade()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> * cwist_ws_internal_upgrade </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td>
+          <td class="paramname"><em>req</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>client_fd</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *&#160;</td>
+          <td class="paramname"><em>policy</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a10d5c571ed0b7e6ad6b9ad6527353ff6" title="Upgrade with an exact Origin allowlist and send 403/426 failures when applicable.">cwist_websocket_upgrade_ex()</a> with <code>policy</code>. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00521">521</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02846">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02870">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03581">cwist_http_send_response()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00492">cwist_ws_internal_new()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00280">cwist_ws_internal_upgrade_response()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00318">ws_deflate_pending_clear()</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00513">cwist_websocket_upgrade_ex()</a>.</p>
+
+</div>
+</div>
+<a id="a0d438d60ea0a689061c5c4f274081f43" name="a0d438d60ea0a689061c5c4f274081f43"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0d438d60ea0a689061c5c4f274081f43">&#9670;&#160;</a></span>cwist_ws_internal_upgrade_response()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -524,14 +664,8 @@ Functions</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">const char *const *&#160;</td>
-          <td class="paramname"><em>allowed_origins</em>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">size_t&#160;</td>
-          <td class="paramname"><em>origin_count</em>, </td>
+          <td class="paramtype">const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *&#160;</td>
+          <td class="paramname"><em>policy</em>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
@@ -548,17 +682,60 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an exact Origin allowlist.">cwist_websocket_upgrade_response_ex()</a> that hands the deflate decision back in <code>neg</code> instead of parking it in the fd table, for callers that build the connection themselves (#1507). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">policy</td><td>Origin and extension policy, or NULL for none. </td></tr>
+  </table>
+  </dd>
+</dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00221">221</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00280">280</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00273">ws_deflate_pending_clear()</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00318">ws_deflate_pending_clear()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00363">cwist_websocket_upgrade_ex()</a>, and <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">cwist_ws_internal_upgrade_tls()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00521">cwist_ws_internal_upgrade()</a>, and <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">cwist_ws_internal_upgrade_tls()</a>.</p>
 
 </div>
 </div>
-<a id="a4a877663b813c0eb907df979b6f808bf" name="a4a877663b813c0eb907df979b6f808bf"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4a877663b813c0eb907df979b6f808bf">&#9670;&#160;</a></span>cwist_ws_internal_upgrade_tls()</h2>
+<a id="a18256caac0eeb21e3a572f941e2c4857" name="a18256caac0eeb21e3a572f941e2c4857"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a18256caac0eeb21e3a572f941e2c4857">&#9670;&#160;</a></span>cwist_ws_internal_upgrade_response_parked()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_ws_internal_upgrade_response_parked </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td>
+          <td class="paramname"><em>req</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *&#160;</td>
+          <td class="paramname"><em>res</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *&#160;</td>
+          <td class="paramname"><em>policy</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a972fc2f9a831e71fa91f87b96339fb1f" title="Validate the upgrade request and fill a 101 Switching Protocols response.">cwist_websocket_upgrade_response()</a> with <code>policy:</code> the deflate decision is parked in the fd table for the reactor attach path. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00275">275</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+
+</div>
+</div>
+<a id="ac8b41efddf8121b456db149b2de4f07e" name="ac8b41efddf8121b456db149b2de4f07e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac8b41efddf8121b456db149b2de4f07e">&#9670;&#160;</a></span>cwist_ws_internal_upgrade_tls()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -573,7 +750,13 @@ Functions</h2></td></tr>
           <td class="paramkey"></td>
           <td></td>
           <td class="paramtype">void *&#160;</td>
-          <td class="paramname"><em>https_conn</em>&#160;</td>
+          <td class="paramname"><em>https_conn</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html">cwist_ws_upgrade_policy</a> *&#160;</td>
+          <td class="paramname"><em>policy</em>&#160;</td>
         </tr>
         <tr>
           <td></td>
@@ -587,9 +770,9 @@ Functions</h2></td></tr>
 <p>On success the returned wrapper reads and writes through the TLS connection, which stays owned by the caller.</p>
 <dl class="section return"><dt>Returns</dt><dd>The wrapper, or NULL when the upgrade failed. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00068">68</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">74</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02841">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02865">cwist_http_response_destroy()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02458">cwist_https_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00955">cwist_websocket_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00263">cwist_ws_internal_bind_tls()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00342">cwist_ws_internal_new()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00221">cwist_ws_internal_upgrade_response()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
+<p class="reference">References <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02846">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02870">cwist_http_response_destroy()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02458">cwist_https_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01142">cwist_websocket_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00322">cwist_ws_internal_bind_tls()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00492">cwist_ws_internal_new()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00280">cwist_ws_internal_upgrade_response()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
 
 </div>
 </div>

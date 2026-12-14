@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['처리_0',['처리',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md366',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md439',1,'7. 에러 처리']]]
+  ['참고_20문헌_0',['라틴방진 참고 문헌',['../da/d05/md_docs_2ko_2references_2latin__square__references.html',1,'']]],
+  ['참조_20카운트_1',['공유 세션 (침습적 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md386',1,'']]]
 ];

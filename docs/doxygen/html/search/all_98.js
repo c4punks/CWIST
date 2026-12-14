@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['홀수_20소수_20거듭제곱_20p_20e_20e_202_0',['2.2 홀수 소수 거듭제곱 p^e, e &gt;= 2',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md449',1,'']]]
+  ['헤더_20도우미_0',['헤더 도우미',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md381',1,'']]]
 ];

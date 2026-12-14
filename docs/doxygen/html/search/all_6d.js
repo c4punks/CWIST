@@ -1,6 +1,4 @@
 var searchData=
 [
-  ['응답_0',['연결과 응답',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md427',1,'']]],
-  ['응답_20수명_20주기_1',['응답 수명 주기',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md378',1,'']]],
-  ['응답_20푸시_20백프레셔_2',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md403',1,'']]]
+  ['유한체_20소수_20거듭제곱_0',['2.1 유한체 (소수 거듭제곱)',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md450',1,'']]]
 ];

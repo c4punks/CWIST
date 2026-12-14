@@ -271,9 +271,15 @@ Functions</h2></td></tr>
 <tr class="separator:a7d6b8dd3fa9984cf70a0e504c1c9cd6b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6598fc04252dc07d963a04c42063d9fe" id="r_a6598fc04252dc07d963a04c42063d9fe"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#a6598fc04252dc07d963a04c42063d9fe">ws_deflate_set_frag_compressed</a> (ws_deflate *d, bool v)</td></tr>
 <tr class="separator:a6598fc04252dc07d963a04c42063d9fe"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a0c56da7692ad10bccc43f864b1a8557b" id="r_a0c56da7692ad10bccc43f864b1a8557b"><td class="memItemLeft" align="right" valign="top">uint8_t *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#a0c56da7692ad10bccc43f864b1a8557b">ws_deflate_compress</a> (ws_deflate *d, const uint8_t *data, size_t len, size_t *out_len)</td></tr>
-<tr class="memdesc:a0c56da7692ad10bccc43f864b1a8557b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compress one whole data message (RFC 7692 section 7.2.1).  <br /></td></tr>
-<tr class="separator:a0c56da7692ad10bccc43f864b1a8557b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af5174422e3c0127f60f5fef9c2b0a630" id="r_af5174422e3c0127f60f5fef9c2b0a630"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#af5174422e3c0127f60f5fef9c2b0a630">ws_deflate_compress_message</a> (ws_deflate *d, const uint8_t *data, size_t len, uint8_t **out_buf, size_t *out_len)</td></tr>
+<tr class="memdesc:af5174422e3c0127f60f5fef9c2b0a630"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compress one whole data message (RFC 7692 section 7.2.1), or decide to send it uncompressed.  <br /></td></tr>
+<tr class="separator:af5174422e3c0127f60f5fef9c2b0a630"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a78dea1a9dc0944ad1929a3b0945f5d16" id="r_a78dea1a9dc0944ad1929a3b0945f5d16"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#a78dea1a9dc0944ad1929a3b0945f5d16">ws_deflate_globally_enabled</a> (void)</td></tr>
+<tr class="separator:a78dea1a9dc0944ad1929a3b0945f5d16"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5788f4feb74e44251757b032c9d6d945" id="r_a5788f4feb74e44251757b032c9d6d945"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#a5788f4feb74e44251757b032c9d6d945">ws_deflate_min_bytes</a> (void)</td></tr>
+<tr class="separator:a5788f4feb74e44251757b032c9d6d945"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1b9bd3c988c3b35bee6e347c83afd8e5" id="r_a1b9bd3c988c3b35bee6e347c83afd8e5"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#a1b9bd3c988c3b35bee6e347c83afd8e5">ws_deflate_pool_streams</a> (void)</td></tr>
+<tr class="separator:a1b9bd3c988c3b35bee6e347c83afd8e5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abd4f4e6c39ecf197821d245ecc502d45" id="r_abd4f4e6c39ecf197821d245ecc502d45"><td class="memItemLeft" align="right" valign="top">uint8_t *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/dd3/ws__deflate_8h.html#abd4f4e6c39ecf197821d245ecc502d45">ws_deflate_decompress</a> (ws_deflate *d, const uint8_t *data, size_t len, size_t max_out, size_t *out_len, bool *too_big)</td></tr>
 <tr class="memdesc:abd4f4e6c39ecf197821d245ecc502d45"><td class="mdescLeft">&#160;</td><td class="mdescRight">Decompress one whole data message (RFC 7692 section 7.2.2).  <br /></td></tr>
 <tr class="separator:abd4f4e6c39ecf197821d245ecc502d45"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -330,22 +336,22 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Bind/get/unbind the codec for a blocking <a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00339">339</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00478">478</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00342">cwist_ws_internal_new()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00492">cwist_ws_internal_new()</a>.</p>
 
 </div>
 </div>
-<a id="a0c56da7692ad10bccc43f864b1a8557b" name="a0c56da7692ad10bccc43f864b1a8557b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0c56da7692ad10bccc43f864b1a8557b">&#9670;&#160;</a></span>ws_deflate_compress()</h2>
+<a id="af5174422e3c0127f60f5fef9c2b0a630" name="af5174422e3c0127f60f5fef9c2b0a630"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af5174422e3c0127f60f5fef9c2b0a630">&#9670;&#160;</a></span>ws_deflate_compress_message()</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">uint8_t * ws_deflate_compress </td>
+          <td class="memname">int ws_deflate_compress_message </td>
           <td>(</td>
           <td class="paramtype">ws_deflate *&#160;</td>
           <td class="paramname"><em>d</em>, </td>
@@ -365,6 +371,12 @@ Functions</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">uint8_t **&#160;</td>
+          <td class="paramname"><em>out_buf</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
           <td class="paramtype">size_t *&#160;</td>
           <td class="paramname"><em>out_len</em>&#160;</td>
         </tr>
@@ -376,15 +388,15 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Compress one whole data message (RFC 7692 section 7.2.1). </p>
-<p>The trailing 0x00 0x00 0xff 0xff DEFLATE sync flush marker is removed, as the extension requires. The codec resets after the message (no context takeover).</p>
-<dl class="section return"><dt>Returns</dt><dd><a class="el" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096" title="Allocate zeroed memory tracked by libttak.">cwist_alloc()</a>'d buffer (at least one byte, even for an empty message), or NULL on allocation/codec failure. </dd></dl>
+<p>Compress one whole data message (RFC 7692 section 7.2.1), or decide to send it uncompressed. </p>
+<p>Messages shorter than <a class="el" href="../../d7/dd3/ws__deflate_8h.html#a5788f4feb74e44251757b032c9d6d945">ws_deflate_min_bytes()</a>, and messages DEFLATE does not make smaller, are sent as they are with RSV1 clear (RFC 7692 section 6 lets an endpoint choose per message). The trailing 0x00 0x00 0xff 0xff sync flush marker is removed, as the extension requires. The zlib stream is borrowed from a shared pool for this call only (no context takeover).</p>
+<dl class="section return"><dt>Returns</dt><dd>1 with a <a class="el" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096" title="Allocate zeroed memory tracked by libttak.">cwist_alloc()</a>'d buffer in <code>out_buf</code> (NUL-terminated past <code>out_len</code>) when the message is to be sent compressed; 0 to send the original bytes uncompressed; -1 on allocation or codec failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00398">398</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00537">537</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00061">ws_deflate_min_bytes()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00779">cwist_websocket_send()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00804">cwist_websocket_send_fragments()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00958">cwist_websocket_send()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00987">cwist_websocket_send_fragments()</a>.</p>
 
 </div>
 </div>
@@ -405,11 +417,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Allocate the per-connection codec for an accepted negotiation, or NULL. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00292">292</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00337">337</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00026">ws_deflate_negotiation::client_window_bits</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00022">ws_deflate_negotiation::enabled</a>, and <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00025">ws_deflate_negotiation::server_window_bits</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00026">ws_deflate_negotiation::client_window_bits</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00022">ws_deflate_negotiation::enabled</a>, and <a class="el" href="../../d7/dd3/ws__deflate_8h_source.html#l00025">ws_deflate_negotiation::server_window_bits</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00342">cwist_ws_internal_new()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00492">cwist_ws_internal_new()</a>.</p>
 
 </div>
 </div>
@@ -473,11 +485,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096" title="Allocate zeroed memory tracked by libttak.">cwist_alloc()</a>'d buffer, or NULL on invalid DEFLATE data, incomplete input, allocation failure, or when the message would exceed the cap. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00453">453</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00610">610</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00437">ws_deflate_max_inflated_bytes()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00591">ws_deflate_max_inflated_bytes()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00490">cwist_websocket_receive()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00647">cwist_websocket_receive()</a>.</p>
 
 </div>
 </div>
@@ -497,11 +509,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00314">314</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00350">350</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00342">cwist_ws_internal_new()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00369">ws_deflate_unbind()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00492">cwist_ws_internal_new()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00508">ws_deflate_unbind()</a>.</p>
 
 </div>
 </div>
@@ -522,9 +534,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Track whether the fragmented message being reassembled was compressed. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00389">389</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00528">528</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00490">cwist_websocket_receive()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00647">cwist_websocket_receive()</a>.</p>
 
 </div>
 </div>
@@ -544,9 +556,32 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00354">354</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00493">493</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00490">cwist_websocket_receive()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00779">cwist_websocket_send()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00804">cwist_websocket_send_fragments()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00647">cwist_websocket_receive()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00958">cwist_websocket_send()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00987">cwist_websocket_send_fragments()</a>.</p>
+
+</div>
+</div>
+<a id="a78dea1a9dc0944ad1929a3b0945f5d16" name="a78dea1a9dc0944ad1929a3b0945f5d16"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a78dea1a9dc0944ad1929a3b0945f5d16">&#9670;&#160;</a></span>ws_deflate_globally_enabled()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool ws_deflate_globally_enabled </td>
+          <td>(</td>
+          <td class="paramtype">void&#160;</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>False when CWIST_WS_DEFLATE turns permessage-deflate off process-wide. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00046">46</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00202">ws_deflate_negotiate_request()</a>.</p>
 
 </div>
 </div>
@@ -567,11 +602,36 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Cap on one inflated message: CWIST_WS_MAX_INFLATED_BYTES, default 4 MiB. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00437">437</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00591">591</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00435">WS_DEFLATE_MAX_INFLATED_DEFAULT</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00589">WS_DEFLATE_MAX_INFLATED_DEFAULT</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00453">ws_deflate_decompress()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00610">ws_deflate_decompress()</a>.</p>
+
+</div>
+</div>
+<a id="a5788f4feb74e44251757b032c9d6d945" name="a5788f4feb74e44251757b032c9d6d945"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5788f4feb74e44251757b032c9d6d945">&#9670;&#160;</a></span>ws_deflate_min_bytes()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">size_t ws_deflate_min_bytes </td>
+          <td>(</td>
+          <td class="paramtype">void&#160;</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Smallest message compressed: CWIST_WS_DEFLATE_MIN_BYTES, default 128. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00061">61</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00059">WS_DEFLATE_MIN_BYTES_DEFAULT</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00537">ws_deflate_compress_message()</a>.</p>
 
 </div>
 </div>
@@ -602,9 +662,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Decide permessage-deflate from the request's Sec-WebSocket-Extensions. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00157">157</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00202">202</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00046">ws_deflate_globally_enabled()</a>.</p>
 
 </div>
 </div>
@@ -625,11 +685,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Drop any pending decision for <code>fd</code> (handshake rejected). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00273">273</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00318">318</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00253">ws_deflate_pending_take()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00298">ws_deflate_pending_take()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00363">cwist_websocket_upgrade_ex()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00233">cwist_ws_internal_forget_upgrade()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00221">cwist_ws_internal_upgrade_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00292">cwist_ws_internal_forget_upgrade()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00521">cwist_ws_internal_upgrade()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00280">cwist_ws_internal_upgrade_response()</a>.</p>
 
 </div>
 </div>
@@ -650,9 +710,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Number of stored decisions (tests). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00277">277</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00322">322</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00196">WS_DEFLATE_PENDING_SLOTS</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00241">WS_DEFLATE_PENDING_SLOTS</a>.</p>
 
 </div>
 </div>
@@ -683,9 +743,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Remember the decision for <code>fd</code> so the connection-creation path can pick it up, replacing any earlier one for <code>fd</code>. Returns false when it could not be stored (bad fd, table full); the caller must then not advertise the extension. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00220">220</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00265">265</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00196">WS_DEFLATE_PENDING_SLOTS</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00197">WS_DEFLATE_PENDING_TTL_SEC</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00241">WS_DEFLATE_PENDING_SLOTS</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00242">WS_DEFLATE_PENDING_TTL_SEC</a>.</p>
 
 </div>
 </div>
@@ -716,11 +776,32 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Take (and clear) the decision for <code>fd</code>. Returns false when none was set. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00253">253</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00298">298</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00196">WS_DEFLATE_PENDING_SLOTS</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00241">WS_DEFLATE_PENDING_SLOTS</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00273">ws_deflate_pending_clear()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00318">ws_deflate_pending_clear()</a>.</p>
+
+</div>
+</div>
+<a id="a1b9bd3c988c3b35bee6e347c83afd8e5" name="a1b9bd3c988c3b35bee6e347c83afd8e5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1b9bd3c988c3b35bee6e347c83afd8e5">&#9670;&#160;</a></span>ws_deflate_pool_streams()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">size_t ws_deflate_pool_streams </td>
+          <td>(</td>
+          <td class="paramtype">void&#160;</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Number of pooled zlib streams currently allocated (tests). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00456">456</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
 </div>
 </div>
@@ -750,9 +831,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00390">390</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00529">529</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00490">cwist_websocket_receive()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00647">cwist_websocket_receive()</a>.</p>
 
 </div>
 </div>
@@ -772,11 +853,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00369">369</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00508">508</a> of file <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html">ws_deflate.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00314">ws_deflate_destroy()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00350">ws_deflate_destroy()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00955">cwist_websocket_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01142">cwist_websocket_destroy()</a>.</p>
 
 </div>
 </div>

@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['외부_20시그널링과_20임베딩_0',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md404',1,'']]]
+  ['예제_0',['예제',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md400',1,'']]],
+  ['예제_3a_20othello_20web_1',['예제: Othello Web',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md444',1,'']]]
 ];

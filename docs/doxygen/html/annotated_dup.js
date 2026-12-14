@@ -114,6 +114,7 @@ var annotated_dup =
     [ "cwist_ws_fragment", "d0/d0d/structcwist__ws__fragment.html", "d0/d0d/structcwist__ws__fragment" ],
     [ "cwist_ws_frame", "db/d40/structcwist__ws__frame.html", "db/d40/structcwist__ws__frame" ],
     [ "cwist_ws_tls_ops", "dc/dc4/structcwist__ws__tls__ops.html", "dc/dc4/structcwist__ws__tls__ops" ],
+    [ "cwist_ws_upgrade_policy", "dc/d2d/structcwist__ws__upgrade__policy.html", "dc/d2d/structcwist__ws__upgrade__policy" ],
     [ "cwist_ws_utf8_stream", "df/dbc/structcwist__ws__utf8__stream.html", "df/dbc/structcwist__ws__utf8__stream" ],
     [ "cwist_zod_error", "dc/d5f/structcwist__zod__error.html", "dc/d5f/structcwist__zod__error" ],
     [ "cwist_zod_result", "dd/d71/structcwist__zod__result.html", "dd/d71/structcwist__zod__result" ],

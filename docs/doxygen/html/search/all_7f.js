@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['침습적_20참조_20카운트_0',['공유 세션 (침습적 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md384',1,'']]]
+  ['최소_20서버_0',['최소 서버',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md402',1,'']]]
 ];

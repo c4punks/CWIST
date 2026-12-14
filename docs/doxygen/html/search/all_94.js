@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['합성기_20wasm_20및_20ssr_0',['10. 동적 CSS 합성기 (WASM 및 SSR)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md605',1,'']]],
-  ['합성수_20차수_3a_20macneish_20곱_1',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md450',1,'']]],
-  ['합성_2',['방법 B: React + WebAssembly (WASM) 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md607',1,'']]]
+  ['함께_20쓰기_0',['WebTransport와 raw 데이터그램 함께 쓰기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md473',1,'']]],
+  ['함수_1',['함수',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md409',1,'']]]
 ];

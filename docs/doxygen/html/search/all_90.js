@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['풀_0',['Classic 스레드 풀',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md457',1,'']]]
+  ['푸시_20백프레셔_0',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md405',1,'']]]
 ];
