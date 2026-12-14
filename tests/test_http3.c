@@ -1288,7 +1288,7 @@ int main(void) {
     memset(big_value, 'v', sizeof(big_value) - 1);
     static char long_name[1501];
     memset(long_name, 'n', sizeof(long_name) - 1);
-    static char names[300][16];
+    static char names[300][24];
     static const char *many[2 * 304];
     static const struct {
         size_t extra; /* extra fields */
