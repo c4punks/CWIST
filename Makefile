@@ -961,6 +961,7 @@ TEST_TARGETS = test_worker_affinity \
                test_https_metrics \
                test_http2 \
                test_http2_prebuffer \
+               test_http2_lifecycle \
                test_http3 \
                test_webtransport \
                test_shutdown \
@@ -1364,6 +1365,10 @@ test_http2: $(LIB_NAME) tests/test_http2.c
 test_http2_prebuffer: $(LIB_NAME) tests/test_http2_prebuffer.c
 	$(CC) $(CFLAGS) -o test_http2_prebuffer tests/test_http2_prebuffer.c $(LIB_NAME) $(LIBS)
 	./test_http2_prebuffer
+
+test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
+	$(CC) $(CFLAGS) -o test_http2_lifecycle tests/test_http2_lifecycle.c $(LIB_NAME) $(LIBS)
+	./test_http2_lifecycle
 
 # Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
 # HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.
