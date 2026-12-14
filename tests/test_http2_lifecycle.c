@@ -1,5 +1,6 @@
 /* HTTP/2 connection lifecycle: idle GOAWAY grace window, peer GOAWAY,
- * per-stream progress deadlines and graceful shutdown. The timeouts are
+ * per-stream progress deadlines, graceful shutdown and the per-connection
+ * request body budget. The timeouts are
  * env knobs read once per process, so these run in their own binary with
  * short values set before the first connection. Connections are cleartext
  * (h2c) over a socketpair so frames can be read after the server closed. */
@@ -26,6 +27,7 @@
 #define IDLE_MS 1000
 #define GRACE_MS 1500
 #define STREAM_MS 700
+#define BODY_BUDGET 100000
 
 static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 /* GET / (https, authority h) */
@@ -384,6 +386,58 @@ static void test_shutdown_sends_goaway(void) {
     printf("Passed shutdown sends GOAWAY at once.\n");
 }
 
+/* Read frames until stream @p sid ends with DATA "ok" (1) or is reset (0);
+ * the RST_STREAM error code goes to @p err. */
+static int stream_outcome(int fd, uint32_t sid, uint32_t *err) {
+    frame_t f;
+    for (;;) {
+        int rc = read_frame(fd, &f, 2000);
+        assert(rc == 1);
+        assert(f.type != 0x7);
+        if (f.sid != sid) continue;
+        if (f.type == 0x3) {
+            *err = u32(f.payload);
+            return 0;
+        }
+        if (f.type == 0x0) {
+            assert(f.len == 2 && memcmp(f.payload, "ok", 2) == 0);
+            return 1;
+        }
+    }
+}
+
+static void send_body(int fd, uint32_t sid, size_t len, bool end) {
+    static unsigned char chunk[16384];
+    while (len > 0) {
+        size_t n = len < sizeof(chunk) ? len : sizeof(chunk);
+        len -= n;
+        send_frame(fd, 0x0, (end && len == 0) ? 0x1 : 0, sid, chunk, n);
+    }
+}
+
+/* #1575: request bodies buffered on a connection are bounded by
+ * CWIST_HTTP2_CONN_BODY_BUDGET (BODY_BUDGET here), not only per stream. The
+ * stream whose DATA would go past it is refused; a finished stream returns
+ * its share, so a later stream fits again. */
+static void test_conn_body_budget(void) {
+    server_t srv;
+    int fd = start(&srv);
+    uint32_t err = 0;
+    send_frame(fd, 0x1, 0x4, 1, post_root, sizeof(post_root));
+    send_frame(fd, 0x1, 0x4, 3, post_root, sizeof(post_root));
+    send_body(fd, 1, BODY_BUDGET / 2 + 1000, false);
+    send_body(fd, 3, BODY_BUDGET / 2 + 1000, false);
+    assert(stream_outcome(fd, 3, &err) == 0 && err == 0x7); /* REFUSED_STREAM */
+    send_frame(fd, 0x0, 0x1, 1, NULL, 0);
+    assert(stream_outcome(fd, 1, &err) == 1);
+    /* Stream 1 is done: its bytes no longer count. */
+    send_frame(fd, 0x1, 0x4, 5, post_root, sizeof(post_root));
+    send_body(fd, 5, BODY_BUDGET / 2 + 1000, true);
+    assert(stream_outcome(fd, 5, &err) == 1);
+    stop(&srv, fd);
+    printf("Passed per-connection request body budget.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[32];
@@ -393,11 +447,14 @@ int main(void) {
     setenv("CWIST_HTTP2_GOAWAY_GRACE_MS", buf, 1);
     snprintf(buf, sizeof(buf), "%d", STREAM_MS);
     setenv("CWIST_HTTP2_STREAM_TIMEOUT_MS", buf, 1);
+    snprintf(buf, sizeof(buf), "%d", BODY_BUDGET);
+    setenv("CWIST_HTTP2_CONN_BODY_BUDGET", buf, 1);
 
     test_idle_goaway_grace();
     test_peer_goaway_keeps_streams();
     test_stream_progress_deadline();
     test_ping_is_not_activity();
+    test_conn_body_budget();
     test_shutdown_sends_goaway();
     printf("All HTTP/2 lifecycle tests passed!\n");
     return 0;
