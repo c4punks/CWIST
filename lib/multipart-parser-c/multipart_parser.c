@@ -222,6 +222,17 @@ size_t multipart_parser_execute(multipart_parser* p, const char *buf, size_t len
       /* fallthrough */
       case s_part_data:
         multipart_log("s_part_data");
+        if (c != CR) {
+          /* Only CR can start a delimiter, so skip straight to the next one
+           * instead of stepping through the part body byte by byte. */
+          const char *cr = memchr(buf + i + 1, CR, len - i - 1);
+          if (cr == NULL) {
+            EMIT_DATA_CB(part_data, buf + mark, len - mark);
+            return len;
+          }
+          i = (size_t)(cr - buf);
+          c = CR;
+        }
         if (c == CR) {
             EMIT_DATA_CB(part_data, buf + mark, i - mark);
             mark = i;
