@@ -240,6 +240,7 @@ typedef struct {
     int headers_sent;
     int done;
     int reset; /* the stream failed (reset) before a full header block */
+    int timed_out; /* no answer and no reset before raw_rq_send_many gave up */
     lsquic_stream_t *stream;
     char resp[96 * 1024];
     size_t resp_len;
@@ -507,7 +508,7 @@ static void raw_rq_send_many(raw_rq_client_t *cl, raw_req_t **rqs, size_t n, int
     }
     for (size_t i = 0; i < n; i++) {
         raw_req_t *rq = rqs[i];
-        if (!rq->done) rq->reset = rq->done = 1;
+        if (!rq->done) rq->reset = rq->done = rq->timed_out = 1;
         if (rq->stream) {
             lsquic_stream_set_ctx(rq->stream, NULL);
             lsquic_stream_close(rq->stream);
@@ -1280,6 +1281,45 @@ int main(void) {
         }
     }
     printf("[PASS] HTTP/3 :method must be a token and is matched as a whole.\n");
+
+    /* Issue #1589: a field name must be a token (RFC 9110 section 5.1);
+     * anything else makes the request malformed (RFC 9114 section 4.1.2). */
+    static const char *const bad_names[] = {"a=b", "x(y", "a,b", "x\"y", "a\\b", "x{y", "a/b"};
+    for (size_t i = 0; i < sizeof(bad_names) / sizeof(bad_names[0]); i++) {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", bad_names[i], "v"};
+        raw_req_t rq = {.fields = fields, .nfields = 5, .fin = 1};
+        g_handler_called = 0;
+        raw_rq_send(&rqc, &rq);
+        assert(rq.reset && !rq.timed_out);
+        assert(g_handler_called == 0);
+    }
+    {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", "x-ok_name.1~", "v"};
+        raw_req_t rq = {.fields = fields, .nfields = 5, .fin = 1};
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+    }
+    printf("[PASS] HTTP/3 request field names must be tokens.\n");
+
+    /* Issue #1589: a declared content-length over the cap gets 413 as soon
+     * as the header block is in, without buffering the body first (no FIN
+     * is sent here, so the old FIN-time check never answered). */
+    {
+        static char body[1024];
+        memset(body, 'o', sizeof(body));
+        g_handler_called = 0;
+        char cl_value[32];
+        snprintf(cl_value, sizeof(cl_value), "%zu", (size_t)CWIST_HTTP_MAX_BODY_SIZE + 1);
+        const char *big_fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost", "content-length", cl_value};
+        raw_req_t big = {.fields = big_fields, .nfields = 5, .body = body, .body_len = sizeof(body)};
+        raw_rq_send(&rqc, &big);
+        assert(raw_rq_status(&big) == 413);
+        assert(g_handler_called == 0);
+    }
+    printf("[PASS] HTTP/3 an over-cap content-length gets 413 before the body.\n");
 
     /* Issue #1545: a header section the server will not take is answered
      * 431 on its own stream; the connection and its other requests live on.

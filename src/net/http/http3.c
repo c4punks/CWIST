@@ -1515,11 +1515,14 @@ static void h3_json_error(cwist_http_response *res, int status, const char *body
     cwist_http_header_add(&res->headers, "Content-Type", "application/json");
 }
 
+/* A request field name is a token (RFC 9110 section 5.1) in lowercase (RFC
+ * 9114 section 4.2); a pseudo-header is ':' followed by one. Anything else
+ * makes the request malformed (RFC 9114 section 4.1.2). */
 static bool h3_field_name_is_valid(const char *name, size_t len) {
     if (len == 0) return false;
-    for (size_t i = 0; i < len; i++) {
+    for (size_t i = (name[0] == ':') ? 1 : 0; i < len; i++) {
         unsigned char c = (unsigned char)name[i];
-        if (c <= 0x20 || c >= 0x7f || (c >= 'A' && c <= 'Z') || (c == ':' && i != 0)) return false;
+        if ((c >= 'A' && c <= 'Z') || !h3_header_name_char_is_valid(c)) return false;
     }
     return name[0] != ':' || len > 1;
 }
@@ -1682,6 +1685,26 @@ static void h3_reject_malformed_request(lsquic_stream_t *stream, h3_stream_ctx_t
     st->malformed = 1;
     st->headers_done = 1;
     lsquic_stream_reset(stream, H3_MESSAGE_ERROR);
+}
+
+/**
+ * @brief Answer 413 for a request body over CWIST_HTTP_MAX_BODY_SIZE (RFC
+ *        9110 section 15.5.14) and stop reading it; the request never
+ *        reaches the handler.
+ */
+static void h3_reject_too_large(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    h3_body_release(st);
+    if (!st->res) st->res = cwist_http_response_create();
+    if (!st->res) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    h3_json_error(st->res, 413 /* Payload Too Large */, "{\"error\":\"payload too large\"}");
+    st->malformed = 1;
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
 }
 
 /**
@@ -2430,6 +2453,14 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
     }
 #endif
 
+    if (st->headers_done && st->has_content_length &&
+        st->req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
+        /* The declared length alone is over the cap: answer 413 now
+         * instead of buffering up to the cap first. */
+        h3_reject_too_large(stream, st);
+        return;
+    }
+
     while ((nread = lsquic_stream_read(stream, buf, sizeof(buf))) > 0) {
         if (st->sequenced_data) {
             if (h3_seq_append_and_feed(st, buf, (size_t)nread) != 0) {
@@ -2443,18 +2474,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             /* Body too large: answer 413 with a small JSON body instead of a
              * bare stream close, so the client sees an explicit status
              * (RFC 9110 Section 15.5.14). */
-            h3_body_release(st);
-            if (!st->res) st->res = cwist_http_response_create();
-            if (st->res) {
-                h3_json_error(st->res, 413 /* Payload Too Large */,
-                              "{\"error\":\"payload too large\"}");
-                st->response_ready = 1;
-                lsquic_stream_wantread(stream, 0);
-                lsquic_stream_shutdown(stream, 0);
-                lsquic_stream_wantwrite(stream, 1);
-            } else {
-                lsquic_stream_close(stream);
-            }
+            h3_reject_too_large(stream, st);
             return;
         }
         if (need > st->body_cap) {
