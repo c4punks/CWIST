@@ -3362,7 +3362,21 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
  */
 static int h2_decode_stream_headers(h2_conn *hc, h2_stream *s, const unsigned char *block,
                                     size_t block_len, bool is_request) {
+    /* A stream hook that took the stream also took its request, so trailers
+     * (RFC 9113 section 8.1) on it are decoded into a scratch request: the
+     * fields are validated and the HPACK table stays in sync, then they are
+     * dropped, as the hook API has no trailer callback (#1535). */
+    cwist_http_request *scratch = NULL;
+    if (!is_request && !s->req && s->hook_ctx) {
+        scratch = cwist_http_request_create();
+        if (!scratch) return -1;
+        s->req = scratch;
+    }
     int rc = h2_decode_header_block(hc, s, block, block_len, is_request);
+    if (scratch) {
+        s->req = NULL;
+        cwist_http_request_destroy(scratch);
+    }
     if (rc == H2_DECODE_COMPRESSION_ERROR) return H2_RC_COMPRESSION_ERROR;
     if (rc == H2_DECODE_TOO_LARGE) {
         CWIST_LOG_WARN("[h2] header block expands past %u decoded bytes",
@@ -3370,6 +3384,8 @@ static int h2_decode_stream_headers(h2_conn *hc, h2_stream *s, const unsigned ch
         return -2;
     }
     if (rc == H2_DECODE_STREAM_ERROR) {
+        if (s->hook_ctx && hc->hooks && hc->hooks->on_cancel)
+            hc->hooks->on_cancel(hc->hook_ctx, s->hook_ctx);
         int rst_rc = h2_send_rst_stream(hc, s->stream_id, H2_ERR_PROTOCOL_ERROR);
         h2_stream_remove(hc, s->stream_id);
         /* rst_rc == -2: outbound budget exhausted, GOAWAY already sent. */
@@ -4344,6 +4360,11 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     if (s && s->hook_ctx) {
                         /* Client trailers on a hook-taken stream: END_STREAM
                          * terminates the inbound message flow. */
+                        if ((flags & CWIST_HTTP2_FLAG_END_STREAM) && !hc->sequenced_data &&
+                            !h2_content_length_matches(s)) {
+                            h2_reject_content_length(hc, s);
+                            break;
+                        }
                         if (hooks && hooks->on_data && (flags & CWIST_HTTP2_FLAG_END_STREAM))
                             hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
                         break;
@@ -4418,7 +4439,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 if ((flags & CWIST_HTTP2_FLAG_END_HEADERS) && hc->cont_end_stream) {
                     h2_stream *s = h2_stream_find(hc, stream_id);
                     if (s) s->remote_closed = true;
-                    if (s && s->req && !h2_content_length_matches(s)) {
+                    if (s && (s->req || (s->hook_ctx && !hc->sequenced_data)) &&
+                        !h2_content_length_matches(s)) {
                         h2_reject_content_length(hc, s);
                         break;
                     }
