@@ -137,6 +137,7 @@ $(document).ready(function(){initNavTree('df/d7f/app_8c.html','../../'); initRes
 <code>#include &quot;<a class="el" href="../../de/da4/http__header__internal_8h_source.html">../../net/http/http_header_internal.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="../../d3/d37/http__live_8h_source.html">../../net/http/http_live.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="../../d4/da9/path__decode_8h_source.html">../../net/http/path_decode.h</a>&quot;</code><br />
+<code>#include &quot;<a class="el" href="../../d5/da0/session__internal_8h_source.html">../../net/http/session_internal.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="../../d8/dad/sockopts_8h_source.html">../../net/http/sockopts.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="../../d9/d9b/simd__parser_8h_source.html">../../net/http/simd_parser.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="../../db/dec/ws__async__internal_8h_source.html">../../net/websocket/ws_async_internal.h</a>&quot;</code><br />
@@ -240,11 +241,8 @@ Functions</h2></td></tr>
 <tr class="memitem:a460cb44867a7b924634fca514bdd360c" id="r_a460cb44867a7b924634fca514bdd360c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d7f/app_8c.html#a460cb44867a7b924634fca514bdd360c">cwist_app_configure_bdr</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app, size_t max_bytes, time_t max_entry_age_sec, uint64_t revalidate_hits)</td></tr>
 <tr class="memdesc:a460cb44867a7b924634fca514bdd360c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Configure the Big Dumb Reply cache thresholds for the application.  <br /></td></tr>
 <tr class="separator:a460cb44867a7b924634fca514bdd360c"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a41c867e17652de7993819fd3cf16f20d" id="r_a41c867e17652de7993819fd3cf16f20d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d7f/app_8c.html#a41c867e17652de7993819fd3cf16f20d">cwist_session_app_destroy</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app)</td></tr>
-<tr class="memdesc:a41c867e17652de7993819fd3cf16f20d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Release every resource owned by the application object.  <br /></td></tr>
-<tr class="separator:a41c867e17652de7993819fd3cf16f20d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8d6f015a001b2d189ebea808de9da254" id="r_a8d6f015a001b2d189ebea808de9da254"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d7f/app_8c.html#a8d6f015a001b2d189ebea808de9da254">cwist_app_destroy</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app)</td></tr>
-<tr class="memdesc:a8d6f015a001b2d189ebea808de9da254"><td class="mdescLeft">&#160;</td><td class="mdescRight">Destroys the application and frees all resources.  <br /></td></tr>
+<tr class="memdesc:a8d6f015a001b2d189ebea808de9da254"><td class="mdescLeft">&#160;</td><td class="mdescRight">Release every resource owned by the application object.  <br /></td></tr>
 <tr class="separator:a8d6f015a001b2d189ebea808de9da254"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af780881525511196767c3e61e69c652c" id="r_af780881525511196767c3e61e69c652c"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d7f/app_8c.html#af780881525511196767c3e61e69c652c">cwist_app_use_https</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app, const char *cert_path, const char *key_path)</td></tr>
 <tr class="memdesc:af780881525511196767c3e61e69c652c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Enable TLS for the application using the supplied certificate pair.  <br /></td></tr>
@@ -481,7 +479,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03703">3703</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03728">3728</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -497,7 +495,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l00110">110</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l00111">111</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -513,7 +511,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04158">4158</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04183">4183</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -529,7 +527,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04154">4154</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04179">4179</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -547,7 +545,7 @@ Functions</h2></td></tr>
 
 <p>Event-driven HTTP/1.1 handler for the C1M reactor path. Drains the socket without blocking and serves a bounded request batch. Remaining buffered work is posted so other ready connections can run. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04112">4112</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04137">4137</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -563,7 +561,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04113">4113</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04138">4138</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -579,7 +577,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l00101">101</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l00102">102</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -595,7 +593,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l00102">102</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l00103">103</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -651,7 +649,7 @@ Functions</h2></td></tr>
 <tr><td class="fieldname"><a id="a10a9f44f6730a845f5caa2443a7b53e2a7d5be34cd149c328513b5b864a70865d" name="a10a9f44f6730a845f5caa2443a7b53e2a7d5be34cd149c328513b5b864a70865d"></a>APP_SERVE_DETACH&#160;</td><td class="fielddoc"></td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03857">3857</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03882">3882</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -672,7 +670,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01575">1575</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01576">1576</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00175">cwist_app::middlewares</a>.</p>
 
@@ -728,7 +726,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01668">1668</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01669">1669</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00198">cwist_app::bdr_ctx</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01109">cwist_bdr_set_limits()</a>.</p>
 
@@ -753,7 +751,7 @@ Functions</h2></td></tr>
 <p>Creates a new CWIST application instance. </p>
 <p>&mdash; API &mdash; </p><dl class="section return"><dt>Returns</dt><dd>Pointer to the allocated app, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01474">1474</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01475">1475</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00198">cwist_app::bdr_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00171">cwist_app::cert_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00183">cwist_app::config</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00653">cwist_bdr_create()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00035">cwist_config_create()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d1/d22/logger_8c_source.html#l00032">cwist_logger_create()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00188">cwist_app::db</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00189">cwist_app::db_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00219">cwist_app::db_pool</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00180">cwist_app::error_handler</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00181">cwist_app::error_handlers</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00228">cwist_app::grpc_routes</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00187">cwist_app::h3_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00173">cwist_app::https_request_handler</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00172">cwist_app::key_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00184">cwist_app::logger</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00193">cwist_app::max_mem_space</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00195">cwist_app::mem_manager</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00175">cwist_app::middlewares</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00190">cwist_app::nuke_enabled</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00165">cwist_app::port</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00204">cwist_app::pqc_layer_enabled</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00222">cwist_app::redis_pool</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00177">cwist_app::router</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00225">cwist_app::scheduler</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00216">cwist_app::session_max_age</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00214">cwist_app::session_name</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00212">cwist_app::session_secret</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00186">cwist_app::ssl_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00178">cwist_app::static_dirs</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00206">cwist_app::tls_groups</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00167">cwist_app::use_http2</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00168">cwist_app::use_http3</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00169">cwist_app::use_https2</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00170">cwist_app::use_https3</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00166">cwist_app::use_ssl</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00209">cwist_app::wt_handler</a>.</p>
 
@@ -955,17 +953,18 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Destroys the application and frees all resources. </p>
+<p>Release every resource owned by the application object. </p>
+<p>Destroys the application and frees all resources.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">app</td><td>Pointer to the app to destroy. </td></tr>
+    <tr><td class="paramname">app</td><td>Application instance to destroy. </td></tr>
   </table>
   </dd>
 </dl>
 
 <p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01680">1680</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00231">cwist_app::assets</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00198">cwist_app::bdr_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00171">cwist_app::cert_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00183">cwist_app::config</a>, <a class="el" href="../../d3/d05/assets_8c_source.html#l00641">cwist_assets_destroy()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00699">cwist_bdr_destroy()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00052">cwist_config_destroy()</a>, <a class="el" href="../../d2/db5/db_8c_source.html#l00200">cwist_db_close()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00276">cwist_db_pool_destroy()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01680">cwist_grpc_routes_destroy()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l03791">cwist_http3_destroy_context()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01727">cwist_https_destroy_context()</a>, <a class="el" href="../../d1/d22/logger_8c_source.html#l00053">cwist_logger_destroy()</a>, <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00313">cwist_nuke_close()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01256">cwist_redis_pool_destroy()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00376">cwist_scheduler_destroy()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00475">cwist_session_app_destroy()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00188">cwist_app::db</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00189">cwist_app::db_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00219">cwist_app::db_pool</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00148">cwist_middleware_node::destroy</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00181">cwist_app::error_handlers</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00261">cwist_fix_server_mem::file_count</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00265">cwist_fix_server_mem::file_tree</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00260">cwist_fix_server_mem::files</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00241">cwist_file_t::fs_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00187">cwist_app::h3_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00101">cwist_rdbms_runtime::host</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00172">cwist_app::key_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00267">cwist_fix_server_mem::lock</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00184">cwist_app::logger</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00195">cwist_app::mem_manager</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00175">cwist_app::middlewares</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00077">cwist_error_handler_entry::next</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00150">cwist_middleware_node::next</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00247">cwist_file_t::node</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00190">cwist_app::nuke_enabled</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00240">cwist_file_t::path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00201">cwist_app::rdbms</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00222">cwist_app::redis_pool</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00177">cwist_app::router</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00225">cwist_app::scheduler</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00214">cwist_app::session_name</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00212">cwist_app::session_secret</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00186">cwist_app::ssl_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00178">cwist_app::static_dirs</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00206">cwist_app::tls_groups</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00147">cwist_middleware_node::user_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00269">cwist_fix_server_mem::watcher_running</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00268">cwist_fix_server_mem::watcher_thread</a>.</p>
+<p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00231">cwist_app::assets</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00198">cwist_app::bdr_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00171">cwist_app::cert_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00183">cwist_app::config</a>, <a class="el" href="../../d3/d05/assets_8c_source.html#l00641">cwist_assets_destroy()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00699">cwist_bdr_destroy()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00052">cwist_config_destroy()</a>, <a class="el" href="../../d2/db5/db_8c_source.html#l00200">cwist_db_close()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00276">cwist_db_pool_destroy()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01680">cwist_grpc_routes_destroy()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l03791">cwist_http3_destroy_context()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01727">cwist_https_destroy_context()</a>, <a class="el" href="../../d1/d22/logger_8c_source.html#l00053">cwist_logger_destroy()</a>, <a class="el" href="../../d0/d14/nuke__db_8c_source.html#l00313">cwist_nuke_close()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01256">cwist_redis_pool_destroy()</a>, <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00376">cwist_scheduler_destroy()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00702">cwist_session_app_destroy()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00188">cwist_app::db</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00189">cwist_app::db_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00219">cwist_app::db_pool</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00148">cwist_middleware_node::destroy</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00181">cwist_app::error_handlers</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00261">cwist_fix_server_mem::file_count</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00265">cwist_fix_server_mem::file_tree</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00260">cwist_fix_server_mem::files</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00241">cwist_file_t::fs_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00187">cwist_app::h3_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00101">cwist_rdbms_runtime::host</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00172">cwist_app::key_path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00267">cwist_fix_server_mem::lock</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00184">cwist_app::logger</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00195">cwist_app::mem_manager</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00175">cwist_app::middlewares</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00077">cwist_error_handler_entry::next</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00150">cwist_middleware_node::next</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00247">cwist_file_t::node</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00190">cwist_app::nuke_enabled</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00240">cwist_file_t::path</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00201">cwist_app::rdbms</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00222">cwist_app::redis_pool</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00177">cwist_app::router</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00225">cwist_app::scheduler</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00214">cwist_app::session_name</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00212">cwist_app::session_secret</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00186">cwist_app::ssl_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00178">cwist_app::static_dirs</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00206">cwist_app::tls_groups</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00147">cwist_middleware_node::user_ctx</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00269">cwist_fix_server_mem::watcher_running</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00268">cwist_fix_server_mem::watcher_thread</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00417">cwist_livemsg_destroy()</a>, and <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
 
@@ -1063,7 +1062,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l02916">2916</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/d7f/app_8c_source.html#l02909">cwist_app_dispatch()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05561">cwist_http_parse_request_len()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02724">cwist_http_request_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02836">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02860">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05582">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05709">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
+<p class="reference">References <a class="el" href="../../df/d7f/app_8c_source.html#l02909">cwist_app_dispatch()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05546">cwist_http_parse_request_len()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02729">cwist_http_request_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02841">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02865">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05567">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05732">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
 
 </div>
 </div>
@@ -1126,7 +1125,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03088">3088</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l02909">cwist_app_dispatch()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05561">cwist_http_parse_request_len()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02724">cwist_http_request_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02836">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02860">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05709">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03208">cwist_http_serialize_headers()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00729">CWIST_STREAM_CHUNK</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00214">cwist_http_response::is_ptr_body</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00215">cwist_http_response::ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00216">cwist_http_response::ptr_body_len</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_failed</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00235">cwist_http_response::stream_sink</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00236">cwist_http_response::stream_sink_ctx</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00221">cwist_http_response::use_file_stream</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l02909">cwist_app_dispatch()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05546">cwist_http_parse_request_len()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02729">cwist_http_request_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02841">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02865">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05732">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03213">cwist_http_serialize_headers()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00729">CWIST_STREAM_CHUNK</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00214">cwist_http_response::is_ptr_body</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00215">cwist_http_response::ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00216">cwist_http_response::ptr_body_len</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_failed</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00235">cwist_http_response::stream_sink</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00236">cwist_http_response::stream_sink_ctx</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00221">cwist_http_response::use_file_stream</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l03073">cwist_stream_req_dispatch()</a>.</p>
 
@@ -1227,7 +1226,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l06144">6144</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l06169">6169</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d7f/app_8c_source.html#l02450">cwist_app_get()</a>.</p>
 
@@ -1280,7 +1279,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../de/d66/endpoint__opts_8h_source.html#l00037">CWIST_ENDPOINT_DEFAULT</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00017">CWIST_HTTP_GET</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02498">cwist_app_enable_healthz()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l02461">cwist_app_enable_metrics()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l06144">cwist_app_enable_swagger()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02498">cwist_app_enable_healthz()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l02461">cwist_app_enable_metrics()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l06169">cwist_app_enable_swagger()</a>.</p>
 
 </div>
 </div>
@@ -1583,7 +1582,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04397">4397</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04422">4422</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -1613,9 +1612,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04227">4227</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04252">4252</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00180">cwist_http_request::app</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03858">APP_SERVE_CLOSE</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03860">APP_SERVE_DEFERRED</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03861">APP_SERVE_DETACH</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00192">cwist_http_request::async_conn</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00484">CWIST_ASYNC_CLOSE</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00487">CWIST_ASYNC_DEFER</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00486">CWIST_ASYNC_DETACH</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00491">CWIST_ASYNC_DETACH_HELD</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00485">CWIST_ASYNC_REARM</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00613">CWIST_COALESCE_FLUSH_ERROR</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00612">CWIST_COALESCE_FLUSH_PARKED</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l04158">CWIST_H2C_MAX_THREADS</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l04154">CWIST_H2C_THREAD_STACK_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06231">cwist_http_async_conn_fill()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l01759">cwist_http_async_rearm()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04506">cwist_http_coalesce_flush()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00047">CWIST_HTTP_PARSE_OK</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06319">cwist_http_receive_request_nb()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00629">CWIST_RECV_FATAL</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00628">CWIST_RECV_NEED_MORE</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00181">cwist_http_request::db</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00188">cwist_app::db</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00194">cwist_http_request::https_conn</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00559">cwist_http_async_conn::https_conn</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00501">cwist_http_async_conn::len</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00091">MSG_DONTWAIT</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00030">MSG_NOSIGNAL</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00511">cwist_http_async_conn::peer_eof</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00499">cwist_http_async_conn::rbuf</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00509">cwist_http_async_conn::reactor</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00167">cwist_app::use_http2</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00498">cwist_http_async_conn::user_ctx</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00180">cwist_http_request::app</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03883">APP_SERVE_CLOSE</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03885">APP_SERVE_DEFERRED</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03886">APP_SERVE_DETACH</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00192">cwist_http_request::async_conn</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00484">CWIST_ASYNC_CLOSE</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00487">CWIST_ASYNC_DEFER</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00486">CWIST_ASYNC_DETACH</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00491">CWIST_ASYNC_DETACH_HELD</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00485">CWIST_ASYNC_REARM</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00613">CWIST_COALESCE_FLUSH_ERROR</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00612">CWIST_COALESCE_FLUSH_PARKED</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l04183">CWIST_H2C_MAX_THREADS</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l04179">CWIST_H2C_THREAD_STACK_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06254">cwist_http_async_conn_fill()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l01764">cwist_http_async_rearm()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04496">cwist_http_coalesce_flush()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00047">CWIST_HTTP_PARSE_OK</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06342">cwist_http_receive_request_nb()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00629">CWIST_RECV_FATAL</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00628">CWIST_RECV_NEED_MORE</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00181">cwist_http_request::db</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00188">cwist_app::db</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00194">cwist_http_request::https_conn</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00559">cwist_http_async_conn::https_conn</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00501">cwist_http_async_conn::len</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00091">MSG_DONTWAIT</a>, <a class="el" href="../../d8/d03/orm_8c_source.html#l00030">MSG_NOSIGNAL</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00511">cwist_http_async_conn::peer_eof</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00499">cwist_http_async_conn::rbuf</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00509">cwist_http_async_conn::reactor</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00167">cwist_app::use_http2</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00498">cwist_http_async_conn::user_ctx</a>.</p>
 
 </div>
 </div>
@@ -1646,7 +1645,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Classic pool handler that first serves a <a class="el" href="../../d1/d6f/structcwist__http__carry.html">cwist_http_carry</a> (<a class="el" href="../../df/d7f/app_8c.html">app.c</a>); takes ownership of <code>ctx</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04401">4401</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l04426">4426</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00088">cwist_http_carry::app</a>, <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00090">cwist_http_carry::bytes</a>, and <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00089">cwist_http_carry::len</a>.</p>
 
@@ -1678,7 +1677,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03189">3189</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l03191">3191</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
 
@@ -1786,9 +1785,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, or -1 when initialization, bind, or worker shutdown fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05671">5671</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05696">5696</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/d7f/app_8c_source.html#l05679">cwist_app_listen_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../df/d7f/app_8c_source.html#l05704">cwist_app_listen_ex()</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l01776">cwist_proxy_listen()</a>.</p>
 
@@ -1842,11 +1841,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 after a graceful shutdown, -1 if the server could not start. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05679">5679</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05704">5704</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00113">cwist_shutdown_install_handlers()</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00137">cwist_shutdown_restore_handlers()</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00165">cwist_app::port</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05671">cwist_app_listen()</a>, and <a class="el" href="../../da/df2/livemsg_8c_source.html#l00412">cwist_livemsg_run()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05696">cwist_app_listen()</a>, and <a class="el" href="../../da/df2/livemsg_8c_source.html#l00412">cwist_livemsg_run()</a>.</p>
 
 </div>
 </div>
@@ -2477,7 +2476,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01629">1629</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01630">1630</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00181">cwist_app::error_handlers</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00076">cwist_error_handler_entry::handler</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00077">cwist_error_handler_entry::next</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00075">cwist_error_handler_entry::status_code</a>.</p>
 
@@ -2559,7 +2558,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01625">1625</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01626">1626</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00180">cwist_app::error_handler</a>.</p>
 
@@ -2601,7 +2600,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01616">1616</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01617">1617</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00193">cwist_app::max_mem_space</a>.</p>
 
@@ -2784,7 +2783,7 @@ Functions</h2></td></tr>
 <p>Append <code>mw</code> to the middleware chain. </p>
 <p>A NULL <code>mw</code> (for example a middleware factory that failed) is treated as a fatal configuration error: it is logged, every request through <code>app</code> is answered with 500, and <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a>/cwist_app_listen_ex()/ <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#af417e8a4adedf99834351f8a4fcaacad" title="Start one app facade across a public port and counted backend port list.">cwist_app_multiport()</a> refuse to start. Without this a failed <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#a49bd9e920c1ec6ff450b7225b544ff40" title="JWT authentication middleware factory.">cwist_mw_jwt_auth()</a> would silently leave routes unauthenticated. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01583">1583</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01584">1584</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -2938,7 +2937,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>INT16 0 on success, -1 on failure (the context is already released). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01603">1603</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l01604">1604</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -3554,7 +3553,7 @@ Functions</h2></td></tr>
 <p>Apply CWIST_PROFILE preset env-var defaults.</p>
 <p>Profiles: performance - maximize request throughput: C1M enabled, glibc arena cap, tighter reactor drain chunk (8 events between post drains), larger per-turn HTTP batch so a hot connection yields less. lowmem - minimize resident memory: C1M enabled, glibc arena capped, worker count capped at 2 so total RSS scales with fewer processes (throughput trades off against memory). lowlat - minimize per-request latency: classic thread-pool mode, sub-millisecond median at moderate concurrency. default - C1M enabled with reactor drain chunk 8; also applied when CWIST_PROFILE is unset, so the built-in app baseline uses the tighter drain chunk instead of the reactor's 64-event fallback. Explicit env vars still win (overwrite=0). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05636">5636</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05661">5661</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -3622,38 +3621,6 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-
-</div>
-</div>
-<a id="a41c867e17652de7993819fd3cf16f20d" name="a41c867e17652de7993819fd3cf16f20d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a41c867e17652de7993819fd3cf16f20d">&#9670;&#160;</a></span>cwist_session_app_destroy()</h2>
-
-<div class="memitem">
-<div class="memproto">
-      <table class="memname">
-        <tr>
-          <td class="memname">void cwist_session_app_destroy </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *&#160;</td>
-          <td class="paramname"><em>app</em></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-</div><div class="memdoc">
-
-<p>Release every resource owned by the application object. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">app</td><td>Application instance to destroy. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00475">475</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
-
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l01680">cwist_app_destroy()</a>.</p>
 
 </div>
 </div>

@@ -1,5 +1,6 @@
 var NAVTREEINDEX8 =
 {
+"d5/d7f/json__builder_8c.html#a5e8aaa71594a0a6f5f202c4a895012dd":[67,0,2,0,10,1,10],
 "d5/d7f/json__builder_8c.html#a88a116a0cf5bb638deb16291e02717ce":[67,0,2,0,10,1,1],
 "d5/d7f/json__builder_8c.html#aab53471747464d76028ea4641e26925c":[67,0,2,0,10,1,8],
 "d5/d7f/json__builder_8c.html#ab3302e0dcb0d2385c380cd9b41fc3e40":[67,0,2,0,10,1,0],
@@ -13,6 +14,11 @@ var NAVTREEINDEX8 =
 "d5/d83/structcwist__schema.html#a51e6244d71e8efb56193620716f45605":[66,0,88,0],
 "d5/d83/structcwist__schema.html#aacc60dc7b7af094622eaa342c8216740":[66,0,88,1],
 "d5/d9e/md_docs_2build-options.html":[19],
+"d5/da0/session__internal_8h.html":[67,0,2,2,3,31],
+"d5/da0/session__internal_8h.html#a870f456cdcf9b5d205ed38f16e30d45f":[67,0,2,2,3,31,2],
+"d5/da0/session__internal_8h.html#a8ccee4b9265a6b1c9d3fce21f9f81aa7":[67,0,2,2,3,31,0],
+"d5/da0/session__internal_8h.html#aca7a11c101ea2155dd39428dadf39388":[67,0,2,2,3,31,1],
+"d5/da0/session__internal_8h_source.html":[67,0,2,2,3,31],
 "d5/da8/protobuf_8c.html":[67,0,2,2,2,4],
 "d5/da8/protobuf_8c.html#a036f2b867402aeb21f012c4993982dfd":[67,0,2,2,2,4,8],
 "d5/da8/protobuf_8c.html#a09186af2d3672e8b29c6b7a3110d812b":[67,0,2,2,2,4,21],
@@ -243,11 +249,5 @@ var NAVTREEINDEX8 =
 "d6/d55/structprim____cwist__error__t.html#aa44cda0f8df7026dac0ddf3030bb3324":[66,0,118,1],
 "d6/d55/structprim____cwist__error__t.html#aad12165d2e1eafe727e602b1770da6e3":[66,0,118,2],
 "d6/d55/structprim____cwist__error__t.html#ab4c7c923ab358a2923c165615c7d2fd4":[66,0,118,8],
-"d6/d56/structcwist__bdr__cursor.html":[66,0,4],
-"d6/d56/structcwist__bdr__cursor.html#a365ee28fd2bf574b37164cb3c93db84b":[66,0,4,1],
-"d6/d56/structcwist__bdr__cursor.html#a6bcfb4fdc84abca8ade28d18b252e129":[66,0,4,0],
-"d6/d56/structcwist__bdr__cursor.html#aa54554f8e3540e430bbd6fb87a240895":[66,0,4,3],
-"d6/d56/structcwist__bdr__cursor.html#acc714062ce228cc9e362c4f008c67799":[66,0,4,2],
-"d6/d59/graphql__ws_8h.html":[67,0,1,0,8],
-"d6/d59/graphql__ws_8h_source.html":[67,0,1,0,8]
+"d6/d56/structcwist__bdr__cursor.html":[66,0,4]
 };
