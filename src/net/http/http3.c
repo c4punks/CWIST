@@ -237,6 +237,7 @@ typedef struct h3_conn_ctx {
     int tls_early;      /* TLS handshake still open: requests are 0-RTT early data
                            (see h3_early_*); engine thread only */
     int tls_done;       /* SSL_CB_HANDSHAKE_DONE seen; engine thread only */
+    unsigned early_requests; /* requests served from early data; engine thread only */
     size_t body_bytes;  /* request-body buffer bytes held by this connection's streams;
                            engine thread only */
 } h3_conn_ctx_t;
@@ -2112,9 +2113,35 @@ static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     return ok;
 }
 
+/* Early-data requests one connection may have served before its handshake
+ * completes; later early requests get 425. A replayed 0-RTT flight can carry
+ * no more than this many requests to the application. */
+#define H3_EARLY_MAX_REQUESTS 4
+
 /**
- * @brief Whether a method is idempotent (RFC 9110) and thus acceptable for
- *        0-RTT replay.
+ * @brief Whether a request that arrived as 0-RTT early data may be served
+ *        now (and count it), or must be answered 425.
+ *
+ * Only safe methods without a body: GET, HEAD and OPTIONS (RFC 9110 section
+ * 9.2.1). PUT and DELETE are idempotent but not safe, and a replay of an
+ * earlier idempotent request can still undo a later one (RFC 8446 Appendix
+ * E.5); RFC 8470 section 4 has clients send no unsafe methods in early data
+ * anyway. At most H3_EARLY_MAX_REQUESTS per connection.
+ */
+static bool h3_early_request_allowed(h3_conn_ctx_t *cc, const cwist_http_request *req,
+                                     size_t body_len) {
+    if (!cc || !req || body_len != 0) return false;
+    if (req->method != CWIST_HTTP_GET && req->method != CWIST_HTTP_HEAD &&
+        req->method != CWIST_HTTP_OPTIONS)
+        return false;
+    if (cc->early_requests >= H3_EARLY_MAX_REQUESTS) return false;
+    cc->early_requests++;
+    return true;
+}
+
+/**
+ * @brief Whether a method is idempotent (RFC 9110 section 9.2.2); backs the
+ *        public cwist_http3_method_is_idempotent().
  */
 static bool h3_method_is_idempotent(cwist_http_method_t method) {
     switch (method) {
@@ -2775,9 +2802,10 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                     (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
                 bool is_early_data = h3_ctx->early_data_enabled && h3_ctx->early_data_guard &&
                                      (!ecc || ecc->tls_early);
-                if (is_early_data && st->req && !h3_method_is_idempotent(st->req->method)) {
-                    /* RFC 8470: refuse replayable non-idempotent early data
-                     * so the client retries after the handshake.  Attach a
+                if (is_early_data && !h3_early_request_allowed(ecc, st->req, body_len)) {
+                    /* RFC 8470 section 5.2: refuse replayable early data the
+                     * policy does not allow, so the client retries after
+                     * the handshake.  Attach a
                      * body: without one the response goes out as HEADERS+FIN
                      * with no content-length, which some clients surface as
                      * an empty (0-byte) reply instead of status 425. */
@@ -4699,8 +4727,8 @@ void cwist_http3_set_push_enabled(cwist_http3_context *ctx, int enabled) {
 /**
  * @brief Enable or disable TLS 1.3 early data (0-RTT) on the context.
  *
- * Enabling also arms the replay guard (only idempotent methods are accepted
- * as early data) unless the application overrides it with
+ * Enabling also arms the replay guard (only bodiless GET, HEAD and OPTIONS
+ * are served from early data) unless the application overrides it with
  * cwist_http3_set_early_data_guard().
  */
 void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
@@ -4712,8 +4740,8 @@ void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
     if (!ssl_ctx) return;
     ctx->early_data_enabled = enabled ? 1 : 0;
     if (enabled) {
-        /* Replay protection is opt-out: restrict 0-RTT requests to
-         * idempotent methods unless the application overrides the guard. */
+        /* Replay protection is opt-out: restrict 0-RTT requests to safe
+         * methods unless the application overrides the guard. */
         ctx->early_data_guard = 1;
     }
 }
@@ -4721,9 +4749,9 @@ void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
 /**
  * @brief Enable or disable the 0-RTT replay guard.
  *
- * While armed, requests received while the QUIC handshake is still in
- * progress are refused with 425 unless their method is idempotent (RFC
- * 8470).
+ * While armed, requests received before the TLS handshake completes are
+ * refused with 425 (RFC 8470 section 5.2) unless they are GET, HEAD or
+ * OPTIONS without a body, and at most H3_EARLY_MAX_REQUESTS per connection.
  */
 void cwist_http3_set_early_data_guard(cwist_http3_context *ctx, int enabled) {
     if (ctx) ctx->early_data_guard = enabled ? 1 : 0;

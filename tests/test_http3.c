@@ -1592,6 +1592,47 @@ int main(void) {
         raw_rq_close(&zc);
     }
     printf("[PASS] HTTP/3 0-RTT POST gets 425; after the handshake it is served.\n");
+
+    /* Issue #1572: from early data only bodiless GET/HEAD/OPTIONS are
+     * served, at most four per connection; PUT, DELETE and a GET with a
+     * body get 425. */
+    {
+        static raw_rq_client_t zc;
+        assert(g_resume_len > 0);
+        static unsigned char resume[sizeof(g_resume)];
+        size_t resume_len = g_resume_len;
+        memcpy(resume, g_resume, resume_len);
+        raw_rq_open_ex(&zc, ntohs(addr.sin_port), 0, resume, resume_len, 1);
+        const char *put_fields[] = {":method", "PUT", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        const char *del_fields[] = {":method", "DELETE", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        const char *get_fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        static raw_req_t rqs[8];
+        raw_req_t *ptrs[8];
+        memset(rqs, 0, sizeof(rqs));
+        rqs[0].fields = put_fields;
+        rqs[1].fields = del_fields;
+        rqs[2].fields = get_fields, rqs[2].body = "x", rqs[2].body_len = 1;
+        for (int i = 3; i < 8; i++) rqs[i].fields = get_fields;
+        for (int i = 0; i < 8; i++) {
+            rqs[i].nfields = 4, rqs[i].fin = 1;
+            ptrs[i] = &rqs[i];
+        }
+        raw_rq_send_many(&zc, ptrs, 8, 0);
+        assert(raw_rq_status(&rqs[0]) == 425);
+        assert(raw_rq_status(&rqs[1]) == 425);
+        assert(raw_rq_status(&rqs[2]) == 425);
+        int served = 0, refused = 0;
+        for (int i = 3; i < 8; i++) {
+            served += raw_rq_status(&rqs[i]) == 200;
+            refused += raw_rq_status(&rqs[i]) == 425;
+        }
+        assert(served == 4 && refused == 1);
+        raw_rq_close(&zc);
+    }
+    printf("[PASS] HTTP/3 0-RTT serves only bodiless safe methods, four per connection.\n");
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
     cwist_http3_destroy_context(ctx);
