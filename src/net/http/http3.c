@@ -45,6 +45,7 @@
 #include <pthread.h>
 #ifdef __linux__
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 #endif
 #include <ctype.h>
 #include <strings.h>
@@ -190,7 +191,11 @@ typedef struct h3_dgram_node {
     struct h3_dgram_node *next;
     char *data;
     size_t len;
+    int unchecked; /* queued off the engine thread: size not yet checked
+                      against the peer's limit (see h3_dgram_kick()) */
 } h3_dgram_node_t;
+
+struct h3_loop_wake;
 
 /* lsquic_conn_set_ctx()'s payload for every connection this stream_if
  * services. Previously every connection shared the single, unlocked
@@ -215,7 +220,252 @@ typedef struct h3_conn_ctx {
     unsigned early_requests; /* requests served from early data; engine thread only */
     size_t body_bytes;  /* request-body buffer bytes held by this connection's streams;
                            engine thread only */
+    /* Datagram send bookkeeping (see cwist_http3_send_datagram()). */
+    lsquic_conn_t *conn;           /* registry key */
+    struct h3_conn_ctx *reg_next;  /* registry bucket chain */
+    pthread_t owner;               /* engine thread that serves the connection */
+    struct h3_loop_wake *loop;     /* owner's server loop wake-up, NULL if none */
+    struct h3_conn_ctx *kick_next; /* loop->kicks chain; loop->lock */
+    int kick_queued;               /* on loop->kicks; loop->lock */
+    unsigned dgram_count;          /* queued datagrams; dgram_lock */
+    size_t dgram_bytes;            /* their payload bytes; dgram_lock */
 } h3_conn_ctx_t;
+
+/* ------------------------------------------------------------------ */
+/* Live-connection registry and outgoing datagram queue                */
+/* ------------------------------------------------------------------ */
+
+/* cwist_http3_send_datagram() takes a bare connection pointer from any
+ * thread. lsquic connection and engine state may only be touched on the
+ * engine thread, and the connection may already be gone. Live connections
+ * are therefore registered here (on_new_conn .. on_conn_closed): a send
+ * looks its connection up under the bucket's stripe lock, which keeps the
+ * context alive while it queues. A send on the engine thread arms lsquic
+ * directly. A send from another thread only queues the datagram, puts the
+ * connection on its server loop's kick list and wakes the loop through an
+ * eventfd (a pipe off Linux); the loop thread then arms lsquic
+ * (h3_dgram_kick()). A freed connection whose address is reused by a new
+ * one is indistinguishable from it; such a late send goes to the new
+ * connection instead of touching freed state. */
+#define H3_REG_BUCKETS 1024u
+#define H3_REG_STRIPES 64u
+static h3_conn_ctx_t *g_h3_reg[H3_REG_BUCKETS];
+static pthread_mutex_t g_h3_reg_lock[H3_REG_STRIPES];
+static pthread_once_t g_h3_reg_once = PTHREAD_ONCE_INIT;
+
+/* Per-connection cap on queued outgoing datagrams: a peer that stalls
+ * while the application keeps sending gets -1 from
+ * cwist_http3_send_datagram() instead of unbounded memory. */
+#define H3_DGRAM_QUEUE_MAX 1024u
+#define H3_DGRAM_QUEUE_BYTES ((size_t)1024 * 1024)
+
+/* One running cwist_http3_server_loop(): connections whose datagrams were
+ * queued off the engine thread, and the fd that wakes the loop for them.
+ * Lives from just before the loop starts until after its engine (and so
+ * every connection that points here) is destroyed. */
+typedef struct h3_loop_wake {
+    pthread_mutex_t lock;
+    h3_conn_ctx_t *kicks; /* connections to arm; lock */
+    int rfd;              /* polled by the loop */
+    int wfd;              /* written by senders (== rfd for an eventfd) */
+} h3_loop_wake_t;
+
+/* The loop running on this thread; on_new_conn records it on the
+ * connection (lsquic calls it on the engine thread). */
+static _Thread_local h3_loop_wake_t *t_h3_loop;
+
+static void h3_reg_init(void) {
+    for (unsigned i = 0; i < H3_REG_STRIPES; i++) pthread_mutex_init(&g_h3_reg_lock[i], NULL);
+}
+
+static size_t h3_reg_bucket(const lsquic_conn_t *conn) {
+    uint64_t h = (uint64_t)((uintptr_t)conn >> 4) * UINT64_C(0x9E3779B97F4A7C15);
+    return (size_t)(h >> 54) & (H3_REG_BUCKETS - 1);
+}
+
+static pthread_mutex_t *h3_reg_lock_for(size_t bucket) {
+    pthread_once(&g_h3_reg_once, h3_reg_init);
+    return &g_h3_reg_lock[bucket & (H3_REG_STRIPES - 1)];
+}
+
+static void h3_reg_add(h3_conn_ctx_t *cc) {
+    size_t b = h3_reg_bucket(cc->conn);
+    pthread_mutex_t *lk = h3_reg_lock_for(b);
+    pthread_mutex_lock(lk);
+    cc->reg_next = g_h3_reg[b];
+    g_h3_reg[b] = cc;
+    pthread_mutex_unlock(lk);
+}
+
+static void h3_reg_remove(h3_conn_ctx_t *cc) {
+    size_t b = h3_reg_bucket(cc->conn);
+    pthread_mutex_t *lk = h3_reg_lock_for(b);
+    pthread_mutex_lock(lk);
+    for (h3_conn_ctx_t **pp = &g_h3_reg[b]; *pp; pp = &(*pp)->reg_next) {
+        if (*pp == cc) {
+            *pp = cc->reg_next;
+            break;
+        }
+    }
+    pthread_mutex_unlock(lk);
+}
+
+/* Find @p conn's context; the caller holds the stripe lock of its bucket. */
+static h3_conn_ctx_t *h3_reg_find_locked(const lsquic_conn_t *conn, size_t bucket) {
+    for (h3_conn_ctx_t *cc = g_h3_reg[bucket]; cc; cc = cc->reg_next) {
+        if (cc->conn == conn) return cc;
+    }
+    return NULL;
+}
+
+/* Copy @p data into a new queue node (raw malloc: nodes are queued by any
+ * thread and freed on the engine thread, so no cwist_alloc scope owns
+ * them). */
+static h3_dgram_node_t *h3_dgram_node_new(const void *data, size_t len) {
+    h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node));
+    if (!node) return NULL;
+    node->data = malloc(len);
+    if (!node->data) {
+        free(node);
+        return NULL;
+    }
+    memcpy(node->data, data, len);
+    node->len = len;
+    node->next = NULL;
+    node->unchecked = 0;
+    return node;
+}
+
+/* Free a chain of queue nodes. */
+static void h3_dgram_free_list(h3_dgram_node_t *n) {
+    while (n) {
+        h3_dgram_node_t *next = n->next;
+        free(n->data);
+        free(n);
+        n = next;
+    }
+}
+
+/* Take @p n off the queue accounting; dgram_lock held. */
+static void h3_dgram_unaccount_locked(h3_conn_ctx_t *cc, const h3_dgram_node_t *n) {
+    cc->dgram_count--;
+    cc->dgram_bytes -= n->len;
+}
+
+static bool h3_dgram_room_locked(const h3_conn_ctx_t *cc, size_t len) {
+    return cc->dgram_count < H3_DGRAM_QUEUE_MAX && len <= H3_DGRAM_QUEUE_BYTES - cc->dgram_bytes;
+}
+
+static void h3_dgram_append_locked(h3_conn_ctx_t *cc, h3_dgram_node_t *node) {
+    if (cc->dgram_tail)
+        cc->dgram_tail->next = node;
+    else
+        cc->dgram_head = node;
+    cc->dgram_tail = node;
+    cc->dgram_count++;
+    cc->dgram_bytes += node->len;
+}
+
+/* Engine thread: datagrams were queued from another thread. Raise the
+ * minimum datagram size for them (dropping one the peer cannot take) and
+ * ask lsquic to drain the queue. */
+static void h3_dgram_kick(h3_conn_ctx_t *cc) {
+    lsquic_conn_t *c = cc->conn;
+    h3_dgram_node_t *drop = NULL;
+    pthread_mutex_lock(&cc->dgram_lock);
+    h3_dgram_node_t **pp = &cc->dgram_head, *prev = NULL;
+    while (*pp) {
+        h3_dgram_node_t *n = *pp;
+        if (n->unchecked) {
+            n->unchecked = 0;
+            if (n->len > lsquic_conn_get_min_datagram_size(c) &&
+                lsquic_conn_set_min_datagram_size(c, n->len) != 0) {
+                /* Over the peer's limit: unreliable, dropped whole. */
+                *pp = n->next;
+                if (cc->dgram_tail == n) cc->dgram_tail = prev;
+                h3_dgram_unaccount_locked(cc, n);
+                n->next = drop;
+                drop = n;
+                continue;
+            }
+        }
+        prev = n;
+        pp = &n->next;
+    }
+    if (cc->dgram_head) lsquic_conn_want_datagram_write(c, 1);
+    pthread_mutex_unlock(&cc->dgram_lock);
+    h3_dgram_free_list(drop);
+}
+
+/* Create the wake-up for a server loop; NULL if no fd is available, in
+ * which case only the engine thread can send datagrams. */
+static h3_loop_wake_t *h3_loop_wake_new(void) {
+    h3_loop_wake_t *w = (h3_loop_wake_t *)cwist_alloc(sizeof(*w));
+    if (!w) return NULL;
+#ifdef __linux__
+    w->rfd = w->wfd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (w->rfd < 0) {
+        cwist_free(w);
+        return NULL;
+    }
+#else
+    int fds[2];
+    if (pipe(fds) != 0) {
+        cwist_free(w);
+        return NULL;
+    }
+    for (int i = 0; i < 2; i++) {
+        int fl = fcntl(fds[i], F_GETFL, 0);
+        if (fl >= 0) fcntl(fds[i], F_SETFL, fl | O_NONBLOCK);
+        fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+    }
+    w->rfd = fds[0];
+    w->wfd = fds[1];
+#endif
+    pthread_mutex_init(&w->lock, NULL);
+    return w;
+}
+
+/* Free a loop's wake-up; its engine is gone, so nothing points here. */
+static void h3_loop_wake_free(h3_loop_wake_t *w) {
+    if (!w) return;
+    close(w->rfd);
+    if (w->wfd != w->rfd) close(w->wfd);
+    pthread_mutex_destroy(&w->lock);
+    cwist_free(w);
+}
+
+/* Wake the loop: a full eventfd counter or pipe already wakes it. */
+static void h3_loop_wake_signal(h3_loop_wake_t *w) {
+#ifdef __linux__
+    uint64_t one = 1;
+    ssize_t r = write(w->wfd, &one, sizeof(one));
+#else
+    char one = 1;
+    ssize_t r = write(w->wfd, &one, 1);
+#endif
+    (void)r;
+}
+
+/* Loop thread: consume the wake-up, then arm lsquic for every connection
+ * on the kick list. Only this thread frees a connection's context, and
+ * on_conn_closed takes it off the list first. */
+static void h3_loop_drain_kicks(h3_loop_wake_t *w, bool woken) {
+    if (woken) {
+        char buf[64];
+        while (read(w->rfd, buf, sizeof(buf)) > 0) {
+        }
+    }
+    pthread_mutex_lock(&w->lock);
+    while (w->kicks) {
+        h3_conn_ctx_t *cc = w->kicks;
+        w->kicks = cc->kick_next;
+        cc->kick_next = NULL;
+        cc->kick_queued = 0;
+        h3_dgram_kick(cc);
+    }
+    pthread_mutex_unlock(&w->lock);
+}
 
 /* ------------------------------------------------------------------ */
 /* 0-RTT tracking                                                     */
@@ -1177,7 +1427,11 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
     cc->h3_ctx = h3_ctx;
     cc->tls_early = h3_early_claim(conn) ? 1 : 0;
     pthread_mutex_init(&cc->dgram_lock, NULL);
+    cc->conn = conn;
+    cc->owner = pthread_self();
+    cc->loop = t_h3_loop;
     lsquic_conn_set_ctx(conn, (lsquic_conn_ctx_t *)cc);
+    h3_reg_add(cc);
     return (lsquic_conn_ctx_t *)cc;
 }
 
@@ -1202,16 +1456,30 @@ static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
 
     h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
     if (cc) {
+        /* After this no sender can reach cc: one that found it before
+         * held the stripe lock until it was done with it, kick list
+         * included. */
+        h3_reg_remove(cc);
+        if (cc->loop) {
+            pthread_mutex_lock(&cc->loop->lock);
+            if (cc->kick_queued) {
+                for (h3_conn_ctx_t **pp = &cc->loop->kicks; *pp; pp = &(*pp)->kick_next) {
+                    if (*pp == cc) {
+                        *pp = cc->kick_next;
+                        break;
+                    }
+                }
+                cc->kick_queued = 0;
+            }
+            pthread_mutex_unlock(&cc->loop->lock);
+        }
         pthread_mutex_lock(&cc->dgram_lock);
         h3_dgram_node_t *n = cc->dgram_head;
         cc->dgram_head = cc->dgram_tail = NULL;
+        cc->dgram_count = 0;
+        cc->dgram_bytes = 0;
         pthread_mutex_unlock(&cc->dgram_lock);
-        while (n) {
-            h3_dgram_node_t *next = n->next;
-            free(n->data);
-            free(n);
-            n = next;
-        }
+        h3_dgram_free_list(n);
         pthread_mutex_destroy(&cc->dgram_lock);
         free(cc);
     }
@@ -2765,6 +3033,7 @@ static ssize_t cwist_h3_on_dg_write(lsquic_conn_t *conn, void *buf, size_t len) 
         written = (ssize_t)n->len;
     }
     cc->dgram_head = n->next;
+    h3_dgram_unaccount_locked(cc, n);
     if (!cc->dgram_head) {
         cc->dgram_tail = NULL;
         lsquic_conn_set_min_datagram_size(conn, 0);
@@ -3602,6 +3871,24 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     }
 #endif
 
+    /* Wake-up for datagrams sent off this thread (issue #1579). Without one
+     * the loop still runs; such sends are then refused. */
+    h3_loop_wake_t *wake = h3_loop_wake_new();
+    if (!wake) CWIST_LOG_ERROR("[HTTP/3] no wake fd: off-thread datagram sends disabled");
+#ifdef __linux__
+    if (wake) {
+        struct epoll_event wev;
+        wev.events = EPOLLIN;
+        wev.data.fd = wake->rfd;
+        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, wake->rfd, &wev) < 0) {
+            CWIST_LOG_ERROR("[HTTP/3] cannot poll wake fd: off-thread datagram sends disabled");
+            h3_loop_wake_free(wake);
+            wake = NULL;
+        }
+    }
+#endif
+    t_h3_loop = wake;
+
 #if defined(__linux__) && defined(_GNU_SOURCE)
 #define H3_RECV_BATCH 32
     /* recvmmsg() batch scratch space: was 5 fixed-size arrays declared on
@@ -3631,6 +3918,8 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
         free(batch_msgs);
         free(pkt_buf);
         close(epoll_fd);
+        t_h3_loop = NULL;
+        h3_loop_wake_free(wake);
         err.error.err_i16 = -1;
         lsquic_engine_destroy(engine);
         ctx->engine = NULL;
@@ -3660,20 +3949,33 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
         }
 
 #ifdef __linux__
-        struct epoll_event events[1];
-        int pret = epoll_wait(epoll_fd, events, 1, timeout_ms);
+        struct epoll_event events[2];
+        int pret = epoll_wait(epoll_fd, events, 2, timeout_ms);
         if (pret < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (pret > 0 && (events[0].events & (EPOLLERR | EPOLLHUP))) {
+        bool can_read = false, woken = false, sock_err = false;
+        for (int e = 0; e < pret; e++) {
+            if (wake && events[e].data.fd == wake->rfd) {
+                woken = true;
+            } else if (events[e].events & (EPOLLERR | EPOLLHUP)) {
+                sock_err = true;
+            } else if (events[e].events & EPOLLIN) {
+                can_read = true;
+            }
+        }
+        if (sock_err) {
             fprintf(stderr, "[HTTP/3] UDP socket error, exiting loop.\n");
             break;
         }
-        bool can_read = (pret > 0 && (events[0].events & EPOLLIN));
 #else
-        struct pollfd pfd = {.fd = udp_fd, .events = POLLIN};
-        int pret = poll(&pfd, 1, timeout_ms);
+        struct pollfd pfds[2] = {{.fd = udp_fd, .events = POLLIN},
+                                 {.fd = wake ? wake->rfd : -1, .events = POLLIN}};
+        struct pollfd pfd;
+        int pret = poll(pfds, wake ? 2 : 1, timeout_ms);
+        pfd = pfds[0];
+        bool woken = wake && (pfds[1].revents & POLLIN);
 
         if (pret < 0) {
             if (errno == EINTR) continue;
@@ -3874,6 +4176,7 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
         }
 #endif
 
+        if (wake) h3_loop_drain_kicks(wake, woken);
         lsquic_engine_process_conns(engine);
         if (lsquic_engine_has_unsent_packets(engine)) {
             lsquic_engine_send_unsent_packets(engine);
@@ -3899,6 +4202,10 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
         ctx->engine = NULL;
         cwist_h3_hset_sweep(ctx);
     }
+    /* Every connection is gone with the engine, so nothing points at the
+     * wake-up any more. */
+    t_h3_loop = NULL;
+    h3_loop_wake_free(wake);
     err.error.err_i16 = 0;
     return err;
 }
@@ -4311,6 +4618,70 @@ void cwist_http3_set_datagram_callback(cwist_http3_context *ctx,
 }
 
 /**
+ * @brief Queue an outgoing H3 datagram on a connection, on its engine thread
+ *        (the caller holds no lock; only this thread frees @p cc).
+ */
+static int h3_dgram_send_local(h3_conn_ctx_t *cc, const void *data, size_t len) {
+    lsquic_conn_t *c = cc->conn;
+    pthread_mutex_lock(&cc->dgram_lock);
+    if (!h3_dgram_room_locked(cc, len)) {
+        pthread_mutex_unlock(&cc->dgram_lock);
+        return -1;
+    }
+    size_t previous_min = lsquic_conn_get_min_datagram_size(c);
+    bool raise_min = len > previous_min;
+    if (raise_min && lsquic_conn_set_min_datagram_size(c, len) != 0) {
+        pthread_mutex_unlock(&cc->dgram_lock);
+        return -1;
+    }
+    h3_dgram_node_t *node = h3_dgram_node_new(data, len);
+    if (!node) {
+        if (raise_min) lsquic_conn_set_min_datagram_size(c, previous_min);
+        pthread_mutex_unlock(&cc->dgram_lock);
+        return -1;
+    }
+    h3_dgram_append_locked(cc, node);
+    pthread_mutex_unlock(&cc->dgram_lock);
+    lsquic_conn_want_datagram_write(c, 1);
+    return 0;
+}
+
+/**
+ * @brief Queue an outgoing H3 datagram from a thread other than the
+ *        connection's engine thread. The caller holds the registry stripe
+ *        lock, which keeps @p cc alive. No lsquic call is made here: the
+ *        connection goes on its loop's kick list, the loop is woken, and
+ *        the loop thread arms lsquic in h3_dgram_kick().
+ */
+static int h3_dgram_send_remote(h3_conn_ctx_t *cc, const void *data, size_t len) {
+    h3_loop_wake_t *w = cc->loop;
+    if (!w) return -1; /* no way to wake the engine thread */
+    pthread_mutex_lock(&cc->dgram_lock);
+    int rc = -1;
+    if (h3_dgram_room_locked(cc, len)) {
+        h3_dgram_node_t *node = h3_dgram_node_new(data, len);
+        if (node) {
+            node->unchecked = 1;
+            h3_dgram_append_locked(cc, node);
+            rc = 0;
+        }
+    }
+    pthread_mutex_unlock(&cc->dgram_lock);
+    if (rc != 0) return rc;
+    bool wake = false;
+    pthread_mutex_lock(&w->lock);
+    if (!cc->kick_queued) {
+        cc->kick_queued = 1;
+        cc->kick_next = w->kicks;
+        w->kicks = cc;
+        wake = true;
+    }
+    pthread_mutex_unlock(&w->lock);
+    if (wake) h3_loop_wake_signal(w);
+    return 0;
+}
+
+/**
  * @brief Queue an outgoing H3 datagram on a connection.
  * @param conn lsquic connection (as seen in cwist_http_request::private_data
  *             chains); used to find the per-connection queue.
@@ -4318,56 +4689,37 @@ void cwist_http3_set_datagram_callback(cwist_http3_context *ctx,
  * @param len Payload length.
  * @retval 0 Datagram queued; lsquic is signaled to drain it via the
  *         on_dg_write callback.
- * @retval -1 Bad arguments, no per-connection ctx, a payload above the peer's
- *         advertised limit, or OOM (nothing queued).
+ * @retval -1 Bad arguments, a connection that is not (or no longer) open,
+ *         a full queue (H3_DGRAM_QUEUE_MAX datagrams or H3_DGRAM_QUEUE_BYTES
+ *         bytes), a payload above the peer's advertised limit, or OOM
+ *         (nothing queued).
  *
- * Thread-safe: the payload is copied and appended to the connection's own
- * mutex-guarded queue, so concurrent sends on different connections never
- * share state and concurrent sends on one connection queue instead of
- * clobbering each other.
+ * Thread-safe. On the connection's engine thread the payload is checked
+ * against the peer's limit and lsquic is armed directly. From any other
+ * thread the payload is queued and the server loop is woken to arm lsquic;
+ * a payload over the peer's limit is then dropped there instead of being
+ * refused here. A connection that has closed is refused, not touched.
  */
 int cwist_http3_send_datagram(void *conn, const void *data, size_t len) {
     lsquic_conn_t *c = (lsquic_conn_t *)conn;
     if (!c || !data || len == 0) return -1;
 
-    h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(c);
-    if (!cc) return -1;
-
-    pthread_mutex_lock(&cc->dgram_lock);
-    size_t previous_min = lsquic_conn_get_min_datagram_size(c);
-    bool raise_min = len > previous_min;
-    if (raise_min && lsquic_conn_set_min_datagram_size(c, len) != 0) {
-        pthread_mutex_unlock(&cc->dgram_lock);
+    size_t b = h3_reg_bucket(c);
+    pthread_mutex_t *lk = h3_reg_lock_for(b);
+    pthread_mutex_lock(lk);
+    h3_conn_ctx_t *cc = h3_reg_find_locked(c, b);
+    if (!cc) {
+        pthread_mutex_unlock(lk);
         return -1;
     }
-
-    h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node));
-    if (!node) {
-        if (raise_min) lsquic_conn_set_min_datagram_size(c, previous_min);
-        pthread_mutex_unlock(&cc->dgram_lock);
-        return -1;
+    if (pthread_equal(cc->owner, pthread_self())) {
+        /* Only this thread frees cc, so it outlives the lock. */
+        pthread_mutex_unlock(lk);
+        return h3_dgram_send_local(cc, data, len);
     }
-    node->data = malloc(len);
-    if (!node->data) {
-        free(node);
-        if (raise_min) lsquic_conn_set_min_datagram_size(c, previous_min);
-        pthread_mutex_unlock(&cc->dgram_lock);
-        return -1;
-    }
-    memcpy(node->data, data, len);
-    node->len = len;
-    node->next = NULL;
-
-    if (cc->dgram_tail) {
-        cc->dgram_tail->next = node;
-    } else {
-        cc->dgram_head = node;
-    }
-    cc->dgram_tail = node;
-    pthread_mutex_unlock(&cc->dgram_lock);
-
-    lsquic_conn_want_datagram_write(c, 1);
-    return 0;
+    int rc = h3_dgram_send_remote(cc, data, len);
+    pthread_mutex_unlock(lk);
+    return rc;
 }
 
 #ifdef CWIST_WEBTRANSPORT_SERVER

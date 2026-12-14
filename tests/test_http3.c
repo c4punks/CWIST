@@ -25,13 +25,42 @@ int cwist_http3_method_is_idempotent(const char *method_str);
 
 static _Atomic int g_handler_called = 0; /* set on the server thread */
 static _Atomic int g_last_method = -1;
+static _Atomic(void *) g_saved_conn;
+static _Atomic int g_flood_ok = -1;
 
 static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
     (void)user_ctx;
     (void)res;
     g_handler_called = 1;
     atomic_store(&g_last_method, (int)req->method);
+    if (req->path && req->private_data && strcmp(req->path->data, "/save-conn") == 0) {
+        atomic_store(&g_saved_conn, (void *)lsquic_stream_conn((lsquic_stream_t *)req->private_data));
+    }
+    if (req->path && req->private_data && strcmp(req->path->data, "/datagram-flood") == 0) {
+        /* Issue #1579: nothing drains the queue while the handler runs. */
+        lsquic_conn_t *conn = lsquic_stream_conn((lsquic_stream_t *)req->private_data);
+        int ok = 0;
+        for (int i = 0; i < 2000; i++) ok += cwist_http3_send_datagram(conn, "f", 1) == 0;
+        atomic_store(&g_flood_ok, ok);
+    }
 }
+
+/* Issue #1579: senders that are not the engine thread. */
+#define DGRAM_SENDERS 4
+#define DGRAM_PER_SENDER 200
+static _Atomic int g_sender_fail = 0;
+
+static void *dgram_sender_thread(void *arg) {
+    (void)arg;
+    void *conn = atomic_load(&g_saved_conn);
+    for (int i = 0; i < DGRAM_PER_SENDER; i++) {
+        if (cwist_http3_send_datagram(conn, "thr", 3) != 0) atomic_fetch_add(&g_sender_fail, 1);
+        if (i % 16 == 0) usleep(500);
+    }
+    return NULL;
+}
+
+
 
 typedef struct {
     int udp_fd;
@@ -202,7 +231,14 @@ typedef struct {
     raw_h3_client_t base;
     raw_req_t **queue; /* requests waiting for their stream */
     size_t nqueue, next;
+    unsigned dgrams_thr;  /* "thr" datagrams received */
+    unsigned dgrams_off;  /* "off" datagrams received */
+    unsigned dgrams_other; /* anything else received */
 } raw_rq_client_t;
+
+/* Negotiate QUIC datagrams on the next raw_rq_open*() (issue #1579 test;
+ * the cwist client on LTS fixes its datagram setting at create time). */
+static int g_raw_datagrams;
 
 static lsquic_conn_ctx_t *rq_on_new_conn(void *stream_if_ctx, lsquic_conn_t *conn) {
     (void)conn;
@@ -303,8 +339,28 @@ static void rq_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     }
 }
 
+/* Count server datagrams by payload. */
+static void rq_on_datagram(lsquic_conn_t *conn, const void *buf, size_t len) {
+    raw_rq_client_t *cl = (raw_rq_client_t *)lsquic_conn_get_ctx(conn);
+    if (!cl) return;
+    if (len == 3 && memcmp(buf, "thr", 3) == 0)
+        cl->dgrams_thr++;
+    else if (len == 3 && memcmp(buf, "off", 3) == 0)
+        cl->dgrams_off++;
+    else
+        cl->dgrams_other++;
+}
+
+static ssize_t rq_on_dg_write(lsquic_conn_t *conn, void *buf, size_t len) {
+    (void)buf, (void)len;
+    lsquic_conn_want_datagram_write(conn, 0);
+    return 0;
+}
+
 static const struct lsquic_stream_if rq_stream_if = {
     .on_new_conn = rq_on_new_conn,
+    .on_datagram = rq_on_datagram,
+    .on_dg_write = rq_on_dg_write,
     .on_conn_closed = rq_on_conn_closed,
     .on_new_stream = rq_on_new_stream,
     .on_read = rq_on_read,
@@ -365,6 +421,7 @@ static void raw_rq_open_ex(raw_rq_client_t *cl, uint16_t port, const unsigned ch
     static struct lsquic_engine_settings settings;
     lsquic_engine_init_settings(&settings, LSENG_HTTP);
     settings.es_versions = (1 << LSQVER_I001) | (1 << LSQVER_I002);
+    settings.es_datagrams = g_raw_datagrams;
     static struct lsquic_engine_api api;
     memset(&api, 0, sizeof(api));
     api.ea_stream_if = zero_rtt ? &zr_stream_if : &rq_stream_if;
@@ -656,6 +713,29 @@ int main(void) {
     }
     printf("[PASS] HTTP/3 an over-cap content-length gets 413 before the body.\n");
 
+    /* Issue #1579: once the server has closed a connection, sending on its
+     * old pointer is refused without touching freed state (the old code
+     * read the freed connection and its context). */
+    {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", "/save-conn",
+                                ":authority", "localhost"};
+        atomic_store(&g_saved_conn, NULL);
+        raw_req_t rq = {.fields = fields, .nfields = 4, .fin = 1};
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        void *gone = atomic_load(&g_saved_conn);
+        assert(gone != NULL);
+        lsquic_conn_abort(rqc.base.conn);
+        for (int i = 0; i < 10; i++) raw_process_io(&rqc.base, 10);
+        int refused = 0;
+        for (int i = 0; i < 300 && !refused; i++) {
+            refused = cwist_http3_send_datagram(gone, "x", 1) == -1;
+            if (!refused) usleep(10000);
+        }
+        assert(refused);
+    }
+    printf("[PASS] HTTP/3 datagram send on a closed connection is refused.\n");
+
     raw_rq_close(&rqc);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
@@ -767,6 +847,88 @@ int main(void) {
         raw_rq_close(&zc);
     }
     printf("[PASS] HTTP/3 0-RTT serves only bodiless safe methods, four per connection.\n");
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+
+    /* --- Test 12 (issue #1579): datagrams sent off the engine thread. The
+     * old cwist_http3_send_datagram() called into lsquic (minimum datagram
+     * size, want-write, the engine's tickable queue) from the caller's
+     * thread, racing the engine thread, and queued without bound. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    cwist_http3_set_datagram_enabled(ctx, 1);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args12 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args12) == 0);
+    usleep(50000);
+    {
+        static raw_rq_client_t dc;
+        g_raw_datagrams = 1;
+        raw_rq_open(&dc, ntohs(addr.sin_port));
+        g_raw_datagrams = 0;
+        const char *save_fields[] = {":method", "GET", ":scheme", "https", ":path", "/save-conn",
+                                     ":authority", "localhost"};
+        raw_req_t save = {.fields = save_fields, .nfields = 4, .fin = 1};
+        atomic_store(&g_saved_conn, NULL);
+        raw_rq_send(&dc, &save);
+        assert(raw_rq_status(&save) == 200);
+        void *conn = atomic_load(&g_saved_conn);
+        assert(conn != NULL);
+
+        /* One datagram from this (non-engine) thread is delivered; one over
+         * the peer's limit is dropped on the engine thread without taking
+         * the rest of the queue with it. */
+        static unsigned char oversized[65536];
+        assert(cwist_http3_send_datagram(conn, oversized, sizeof(oversized)) == 0);
+        assert(cwist_http3_send_datagram(conn, "off", 3) == 0);
+        for (int i = 0; i < 200 && dc.dgrams_off == 0; i++) raw_process_io(&dc.base, 10);
+        assert(dc.dgrams_off == 1 && dc.dgrams_other == 0);
+        printf("[PASS] HTTP/3 datagrams sent off the engine thread are delivered.\n");
+
+        /* Several threads send at once while the engine thread serves
+         * requests on the same connection (run under TSan/ASan). */
+        pthread_t senders[DGRAM_SENDERS];
+        atomic_store(&g_sender_fail, 0);
+        for (int i = 0; i < DGRAM_SENDERS; i++)
+            assert(pthread_create(&senders[i], NULL, dgram_sender_thread, NULL) == 0);
+        const char *get_fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        for (int i = 0; i < 10; i++) {
+            raw_req_t rq = {.fields = get_fields, .nfields = 4, .fin = 1};
+            raw_rq_send(&dc, &rq);
+            assert(raw_rq_status(&rq) == 200);
+        }
+        for (int i = 0; i < DGRAM_SENDERS; i++) assert(pthread_join(senders[i], NULL) == 0);
+        assert(atomic_load(&g_sender_fail) == 0);
+        for (int i = 0; i < 100; i++) raw_process_io(&dc.base, 10);
+        /* Datagrams are unreliable, but on loopback most arrive. */
+        assert(dc.dgrams_thr > 0 && dc.dgrams_thr <= DGRAM_SENDERS * DGRAM_PER_SENDER);
+        printf("[PASS] HTTP/3 concurrent off-thread datagram sends are safe (%u/%d arrived).\n",
+               dc.dgrams_thr, DGRAM_SENDERS * DGRAM_PER_SENDER);
+
+        /* The queue is bounded per connection (1024 datagrams); further
+         * sends fail instead of growing it. */
+        const char *flood_fields[] = {":method", "GET", ":scheme", "https", ":path",
+                                      "/datagram-flood", ":authority", "localhost"};
+        raw_req_t flood = {.fields = flood_fields, .nfields = 4, .fin = 1};
+        atomic_store(&g_flood_ok, -1);
+        raw_rq_send(&dc, &flood);
+        assert(raw_rq_status(&flood) == 200);
+        assert(atomic_load(&g_flood_ok) == 1024);
+        printf("[PASS] HTTP/3 outgoing datagram queue is bounded.\n");
+
+        raw_rq_close(&dc);
+    }
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
     cwist_http3_destroy_context(ctx);
