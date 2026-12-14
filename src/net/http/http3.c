@@ -470,7 +470,7 @@ static void h3_early_ex_init(void) {
 /* Drop @p ssl's entry, if it has one; with @p done, also mark the SSL so
  * that h3_early_note() never parks it again. */
 static void h3_early_forget(SSL *ssl, bool done) {
-    if (done) pthread_once(&g_h3_early_once, h3_early_ex_init);
+    pthread_once(&g_h3_early_once, h3_early_ex_init);
     if (g_h3_early_ex_idx < 0) return;
     void *v = SSL_get_ex_data(ssl, g_h3_early_ex_idx);
     if (v == H3_EARLY_DONE) return;
