@@ -3825,6 +3825,45 @@ static void test_http2_hpack_errors_are_compression_errors(void) {
     printf("Passed HTTP/2 HPACK COMPRESSION_ERROR mapping.\n");
 }
 
+/* A block of one-byte references to a ~4 KiB dynamic entry expands by
+ * ~4000x. Past CWIST_HTTP2_MAX_DECODED_HEADER_BYTES the connection is closed
+ * with ENHANCE_YOUR_CALM instead of decoding (and resetting) frame after
+ * frame, also when the block belongs to a refused stream (#1526). */
+static void test_http2_hpack_expansion_limit(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    for (int refused = 0; refused < 2; refused++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_test_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+
+        /* Stream 1 inserts x: a*4020 with incremental indexing. Its block
+         * lacks :path and :authority, so the stream is reset, but the
+         * insertion stands. */
+        size_t insert_len = 7 + 4020;
+        unsigned char *insert = malloc(insert_len);
+        assert(insert != NULL);
+        memcpy(insert, "\x82\x40\x01x\x7f\xb5\x1e", 7);
+        memset(insert + 7, 'a', 4020);
+        test_http2_write_frame(client, 0x1, 0x5, 1, insert, insert_len);
+        free(insert);
+
+        unsigned char amplified[16000];
+        memset(amplified, 0xbe, sizeof(amplified));
+        /* refused: stream 1 again (reset by us) takes the decode-only path. */
+        test_http2_write_frame(client, 0x1, 0x5, refused ? 1 : 3, amplified, sizeof(amplified));
+        uint32_t err = test_http2_read_goaway(client);
+        if (err != 0xb) fprintf(stderr, "refused=%d: GOAWAY error %u\n", refused, err);
+        assert(err == 0xb);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 HPACK expansion limit.\n");
+}
+
 static void test_hpack_integer_boundaries(void) {
     static const unsigned char maximum[] = {0x7f, 0x80, 0xff, 0xff, 0xff, 0x0f};
     size_t pos = 0;
@@ -3877,6 +3916,7 @@ int main(void) {
     test_http2_head_content_length();
     test_http2_hpack_errors_are_compression_errors();
     test_http2_decoded_header_list_limit();
+    test_http2_hpack_expansion_limit();
     test_http2_hook_error_sends_reset();
     test_http2_hook_stream_content_length();
     test_http2_refused_stream_first_fragment();
