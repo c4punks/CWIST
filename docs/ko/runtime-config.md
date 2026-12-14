@@ -93,6 +93,9 @@
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | async(reactor) WebSocket을 닫기 전 유휴 시간. `0`이면 유휴 소켓을 닫지 않습니다. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | 0보다 큰 정수 | `16777226` | async WebSocket 연결별 미전송 대기 바이트 상한. 새 프레임은 이 상한을 넘는 대신 backpressure를 반환합니다. |
 | `CWIST_WS_MAX_INFLATED_BYTES` | tuning | 0보다 큰 정수 | `4194304` | permessage-deflate(RFC 7692) 메시지 하나의 압축 해제 후 최대 크기(blocking과 async 모두). 이보다 큰 메시지는 1009로 연결을 닫습니다. 압축되지 않은 메시지 상한도 함께 적용됩니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | blocking WebSocket(`cwist_websocket_receive()`, `cwist_app_ws()`): 상대에게서 1바이트도 받지 못한 채 읽기가 기다리는 시간. 지나면 Close 1001을 보내고 NULL을 반환합니다. `0`이면 무기한 기다립니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | blocking WebSocket: 읽기가 기다리는 동안 이 시간 동안 트래픽이 없으면 Ping을 보내므로, 살아 있는 상대의 Pong이 연결을 유휴 제한 안에 유지합니다. 이 Pong은 소비되어 핸들러에 전달되지 않습니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_SEND_TIMEOUT_SEC` | supported | 초, 0 이상 | `30` | blocking WebSocket(ws, wss): 이 시간 동안 진행이 없는 전송은 실패하고 연결을 닫힌 것으로 표시합니다. `0`이면 무기한 기다립니다. 프로세스당 한 번 읽습니다. |
 
 ## Reactor
 

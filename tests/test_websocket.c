@@ -14,6 +14,9 @@
 #include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#include <poll.h>
+#include <time.h>
 #include <zlib.h>
 
 void print_hex(const uint8_t *data, size_t len) {
@@ -1097,8 +1100,157 @@ static void test_deflate_pending_handoff(void) {
     printf("Passed permessage-deflate pending hand-off.\n");
 }
 
+/* Run @p fn in a forked child (env knobs are cached once per process, so
+ * these run before any other test touches them). */
+static void run_forked(void (*fn)(void)) {
+    fflush(stdout);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        fn();
+        fflush(stdout);
+        _exit(0);
+    }
+    int status;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+static int64_t mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Read one unmasked server frame with a deadline; returns its first byte and
+ * copies up to 125 payload bytes. */
+static uint8_t read_server_frame_timed(int fd, uint8_t *payload, size_t *len) {
+    struct pollfd p = {.fd = fd, .events = POLLIN};
+    assert(poll(&p, 1, 10000) == 1);
+    uint8_t h[2];
+    read_exact_fd(fd, h, 2);
+    assert((h[1] & 0x80) == 0 && (h[1] & 0x7f) < 126);
+    *len = h[1] & 0x7f;
+    read_exact_fd(fd, payload, *len);
+    return h[0];
+}
+
+typedef struct {
+    int fd;
+    int64_t until_ms;
+    int pongs;
+} pong_client_t;
+
+/* Client that answers every keepalive Ping until until_ms, then sends a
+ * text frame "done". */
+static void *pong_client(void *arg) {
+    pong_client_t *c = (pong_client_t *)arg;
+    while (mono_ms() < c->until_ms) {
+        struct pollfd p = {.fd = c->fd, .events = POLLIN};
+        int wait = (int)(c->until_ms - mono_ms());
+        if (wait <= 0) break;
+        if (poll(&p, 1, wait) != 1) continue;
+        uint8_t payload[128];
+        size_t len;
+        uint8_t h0 = read_server_frame_timed(c->fd, payload, &len);
+        assert(h0 == 0x89);
+        send_masked_frame(c->fd, 0x8A, payload, len);
+        c->pongs++;
+    }
+    send_masked_frame(c->fd, 0x81, (const uint8_t *)"done", 4);
+    return NULL;
+}
+
+/* #1577: blocking reads end after the idle timeout, the keepalive Ping keeps
+ * a live peer open past it, and a send to a peer that stopped reading gives
+ * up after the send timeout. */
+static void blocking_timeouts_child(void) {
+    setenv("CWIST_WS_IDLE_TIMEOUT_SEC", "2", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "1", 1);
+    setenv("CWIST_WS_SEND_TIMEOUT_SEC", "1", 1);
+    signal(SIGPIPE, SIG_IGN);
+
+    {
+        /* Silent peer: Pings go out, then Close 1001, then receive ends. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        int64_t t0 = mono_ms();
+        assert(cwist_websocket_receive(ws) == NULL);
+        int64_t took = mono_ms() - t0;
+        assert(ws->is_closed);
+        assert(took >= 1800 && took < 6000);
+        int pings = 0;
+        uint8_t payload[128];
+        size_t len;
+        uint8_t h0;
+        while ((h0 = read_server_frame_timed(sv[1], payload, &len)) == 0x89) {
+            assert(len == 15 && memcmp(payload, "cwist-keepalive", 15) == 0);
+            pings++;
+        }
+        assert(pings >= 1);
+        assert(h0 == 0x88 && len == 2 && payload[0] == 0x03 && payload[1] == 0xE9);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("silent peer: %d Ping(s), Close 1001 after %lld ms: ok\n", pings,
+               (long long)took);
+    }
+    {
+        /* A peer that answers Pings stays open past the idle timeout, and
+         * the handler never sees the keepalive Pongs. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        pong_client_t c = {.fd = sv[1], .until_ms = mono_ms() + 4500, .pongs = 0};
+        pthread_t t;
+        assert(pthread_create(&t, NULL, pong_client, &c) == 0);
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        assert(pthread_join(t, NULL) == 0);
+        assert(frame && frame->opcode == CWIST_WS_FRAME_TEXT && frame->payload_len == 4 &&
+               memcmp(frame->payload, "done", 4) == 0);
+        assert(c.pongs >= 3);
+        assert(!ws->is_closed);
+        cwist_websocket_frame_destroy(frame);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("live peer answering %d Pings kept open past the idle timeout: ok\n", c.pongs);
+    }
+    {
+        /* Peer stops reading: the send gives up and the connection is closed. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        int small = 4096;
+        assert(setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        size_t big_len = 4u * 1024u * 1024u;
+        uint8_t *big = (uint8_t *)cwist_alloc(big_len);
+        assert(big);
+        memset(big, 'q', big_len);
+        int64_t t0 = mono_ms();
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_BINARY, big, big_len) == -1);
+        int64_t took = mono_ms() - t0;
+        assert(took >= 800 && took < 6000);
+        assert(ws->is_closed);
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"x", 1) == -1);
+        cwist_free(big);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("send to a stalled peer gave up after %lld ms: ok\n", (long long)took);
+    }
+}
+
 int main() {
     test_deflate_pending_handoff();
+    run_forked(blocking_timeouts_child);
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
     test_handshake_validation();
