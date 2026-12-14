@@ -115,6 +115,14 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_REACTOR_ROUND_BUDGET_US` | tuning | microseconds ≥ 0 | `2000` | Once a reactor round runs longer than this, parked re-arms are flushed to the kernel every 64 callbacks instead of at the end of the round. The round still runs to completion. `0` disables the bound. |
 | `CWIST_REACTOR_CQ_GRACE_NS` | tuning | nanoseconds ≥ 0 | `20000` | How long the reactor spins on the completion ring before it sleeps in the kernel. `0` disables the spin. |
 
+## Application
+
+| Variable | Status | Values | Default | Effect |
+|----------|--------|--------|---------|--------|
+| `CWIST_COMPRESS_BROTLI_QUALITY` | tuning | `0`-`11` | `5` | Brotli quality the compression middleware uses for response bodies. Higher values cost much more CPU per response on the request thread (11 is the library maximum). Read once per process. |
+| `CWIST_STATIC_CACHE_MAX_FILE` | tuning | bytes >= 0 | `8388608` | Largest static file copied into the in-memory static cache. Larger files are streamed from disk on each request instead of being read at startup. Read once per process. |
+| `CWIST_PROXY_CONNECT_MAX_TUNNELS` | tuning | `1`-`65536` | `256` | Raw relay tunnels (CONNECT and WebSocket passthrough) one reverse-proxy process keeps open. Past it a new request is refused with 503 before the upstream is dialed. Read once per process. |
+
 ## Redis
 
 | Variable | Status | Values | Default | Effect |

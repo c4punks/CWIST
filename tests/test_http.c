@@ -1,4 +1,5 @@
 #include <cwist/net/http/http.h>
+#include <cwist/net/http/query.h>
 #include <cwist/core/mem/alloc.h>
 #include <stdio.h>
 #include <errno.h>
@@ -454,6 +455,14 @@ void test_host_header_rules() {
                            CWIST_HTTP_PARSE_MALFORMED, 400);
     /* Empty Host value -> 400 */
     expect_parse_rejection("GET / HTTP/1.1\r\nHost:\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED, 400);
+    /* #1590: an empty port is valid (RFC 3986 section 3.2.3, port = *DIGIT). */
+    cwist_http_request *empty_port = expect_parse_success("GET / HTTP/1.1\r\nHost: example.com:\r\n\r\n");
+    cwist_http_request_destroy(empty_port);
+    empty_port = expect_parse_success("GET / HTTP/1.1\r\nHost: [::1]:\r\n\r\n");
+    cwist_http_request_destroy(empty_port);
+    /* CONNECT still needs an explicit port (RFC 9110 section 9.3.6). */
+    expect_parse_rejection("CONNECT example.com: HTTP/1.1\r\nHost: example.com:\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
     /* HTTP/1.0 without Host -> accepted */
     cwist_http_request *req = expect_parse_success("GET / HTTP/1.0\r\n\r\n");
     assert(strcmp(req->version->data, "HTTP/1.0") == 0);
@@ -485,10 +494,25 @@ void test_cl_te_smuggling_rules() {
     expect_parse_rejection(
         "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked, gzip\r\n\r\n",
         CWIST_HTTP_PARSE_MALFORMED, 400);
-    /* Empty transfer-coding list elements are malformed. */
-    expect_parse_rejection("POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked,\r\n\r\n",
+    /* #1590: RFC 9110 section 5.6.1.2 - a recipient MUST parse and ignore a
+     * reasonable number of empty list elements, so these are plain chunked. */
+    {
+        static const char *const empty_ok[] = {
+            "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked,\r\n\r\n0\r\n\r\n",
+            "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: ,chunked\r\n\r\n0\r\n\r\n",
+            "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: , ,chunked , \r\n\r\n0\r\n\r\n",
+        };
+        for (size_t i = 0; i < sizeof(empty_ok) / sizeof(empty_ok[0]); i++) {
+            cwist_http_request *te_req = expect_parse_success(empty_ok[i]);
+            assert(te_req->te_chunked_seen);
+            cwist_http_request_destroy(te_req);
+        }
+    }
+    /* ...but not an unbounded run of them, and not a list with no coding. */
+    expect_parse_rejection("POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: "
+                           ",,,,,,,,,,,,,,,,,,,,chunked\r\n\r\n",
                            CWIST_HTTP_PARSE_MALFORMED, 400);
-    expect_parse_rejection("POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: ,chunked\r\n\r\n",
+    expect_parse_rejection("POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: ,\r\n\r\n",
                            CWIST_HTTP_PARSE_MALFORMED, 400);
     expect_parse_rejection(
         "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked,,chunked\r\n\r\n",
@@ -754,10 +778,17 @@ static void assert_no_content_serialization(int status, int mode) {
     assert(strstr(out, "forbidden-body") == NULL);
     char *body = strstr(out, "\r\n\r\n");
     assert(body != NULL && body[4] == '\0');
-    if (status == 304)
+    if (status == 304) {
         assert(strstr(out, "Content-Length: 15\r\n") != NULL);
-    else
+    } else if (status == 205) {
+        /* #1590: 205 is not exempt from framing (RFC 9112 section 6.3), so
+         * it says Content-Length: 0 instead of leaving the client to read
+         * until the close; the handler's Content-Length: 15 is dropped. */
+        assert(strstr(out, "Content-Length: 0\r\n") != NULL);
+        assert(strstr(out, "Content-Length: 15") == NULL);
+    } else {
         assert(strstr(out, "Content-Length") == NULL);
+    }
     assert(strstr(out, "Transfer-Encoding") == NULL);
     cwist_free(out);
     cwist_http_response_destroy(res);
@@ -824,14 +855,47 @@ static void test_response_header_overflow(void) {
     cwist_sstring_assign(res->body, "hello");
     assert(cwist_http_serialize_headers(res, header_buf, sizeof(header_buf)) == 0);
 
+    /* #1585: the send paths no longer drop such a response silently; the
+     * block is built on the heap and the client gets all of it. */
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-    assert(cwist_http_send_response(sv[0], res).error.err_i16 == -1);
-    char byte;
-    assert(recv(sv[1], &byte, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
-    close(sv[0]);
-    close(sv[1]);
+    assert(cwist_http_send_response(sv[0], res).error.err_i16 == 0);
     cwist_http_response_destroy(res);
+    close(sv[0]);
+    static char wire[32768];
+    size_t used = 0;
+    ssize_t rn;
+    while ((rn = read(sv[1], wire + used, sizeof(wire) - 1 - used)) > 0) used += (size_t)rn;
+    wire[used] = '\0';
+    close(sv[1]);
+    assert(strncmp(wire, "HTTP/1.1 200 ", 13) == 0);
+    size_t fills = 0;
+    for (const char *p = wire; (p = strstr(p, "X-Fill: ")) != NULL; p++) fills++;
+    assert(fills == 300);
+    assert(strstr(wire, "Content-Length: 5\r\n") != NULL);
+    assert(used > 5 && memcmp(wire + used - 9, "\r\n\r\nhello", 9) == 0);
+
+    /* The C1M coalesced path, the default, used to answer such a block with
+     * a silent close (CWIST_ASYNC_SEND_CLOSE and no bytes). */
+    res = cwist_http_response_create();
+    for (int i = 0; i < 300; i++) cwist_http_header_add(&res->headers, "X-Fill", value);
+    cwist_sstring_assign(res->body, "hello");
+    res->keep_alive = true;
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_http_async_conn_t conn = {0};
+    conn.fd = sv[0];
+    cwist_async_send_status_t st = cwist_http_send_response_coalesced(sv[0], res, &conn, true, false);
+    assert(st == CWIST_ASYNC_SEND_KEEPALIVE);
+    assert(cwist_http_coalesce_flush_blocking(sv[0], &conn) == 0);
+    cwist_free(conn.obuf);
+    cwist_http_response_destroy(res);
+    close(sv[0]);
+    used = 0;
+    while ((rn = read(sv[1], wire + used, sizeof(wire) - 1 - used)) > 0) used += (size_t)rn;
+    wire[used] = '\0';
+    close(sv[1]);
+    assert(strncmp(wire, "HTTP/1.1 200 ", 13) == 0);
+    assert(used > 5 && memcmp(wire + used - 9, "\r\n\r\nhello", 9) == 0);
 
     res = cwist_http_response_create();
     cwist_http_response_set_alt_svc(res, huge);
@@ -870,6 +934,19 @@ static void test_error_response_long_message(void) {
     assert(strlen(body) == strlen(msg));
     assert(strcmp(body, msg) == 0);
     printf("Passed error response with a long message.\n");
+}
+
+/* #1590: the request header field count is bounded (431 past it). */
+static void test_header_field_count_limit(void) {
+    char raw[4096];
+    size_t off = (size_t)snprintf(raw, sizeof(raw), "GET / HTTP/1.1\r\nHost: h\r\n");
+    for (int i = 0; i < 99; i++) off += (size_t)snprintf(raw + off, sizeof(raw) - off, "a:\r\n");
+    snprintf(raw + off, sizeof(raw) - off, "\r\n");
+    cwist_http_request *req = expect_parse_success(raw); /* 100 fields */
+    cwist_http_request_destroy(req);
+    snprintf(raw + off, sizeof(raw) - off, "a:\r\n\r\n");
+    expect_parse_rejection(raw, CWIST_HTTP_PARSE_HEADER_OVERFLOW, 431);
+    printf("Passed header field count limit.\n");
 }
 
 static void test_request_target_and_header_hardening(void) {
@@ -1088,6 +1165,58 @@ static void test_chunked_16kib_and_nb_incremental(void) {
     printf("Passed 16 KiB single chunk and incremental nb chunked decode.\n");
 }
 
+/* #1590: an unfinished async header block is searched once; the next turn
+ * resumes where the last one stopped instead of rescanning from byte 0. */
+static void test_nb_header_scan_resumes(void) {
+    cwist_http_async_conn_t conn = {0};
+    conn.fd = -1;
+    conn.cap = CWIST_HTTP_READ_BUFFER_SIZE;
+    conn.rbuf = cwist_alloc(conn.cap);
+    assert(conn.rbuf != NULL);
+    cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+    cwist_http_request *req = NULL;
+
+    /* 1. A head delivered one byte per turn still parses. */
+    const char *head = "\r\nGET /trickle HTTP/1.1\r\nHost: h\r\nX-A: 1\r\n\r\n";
+    size_t head_len = strlen(head);
+    cwist_recv_status_t st = CWIST_RECV_NEED_MORE;
+    for (size_t i = 0; i < head_len; i++) {
+        conn.rbuf[conn.len++] = head[i];
+        conn.rbuf[conn.len] = '\0';
+        st = cwist_http_receive_request_nb(&conn, &req, &perr);
+        if (i + 1 < head_len) assert(st == CWIST_RECV_NEED_MORE && req == NULL);
+    }
+    assert(st == CWIST_RECV_OK && req != NULL);
+    assert(strcmp(req->path->data, "/trickle") == 0);
+    cwist_http_request_destroy(req);
+    req = NULL;
+    assert(conn.len == 0);
+
+    /* 2. Probe: bytes an earlier turn already searched are not searched
+     * again. Overwriting them with a terminator behind the parser's back is
+     * not noticed; the old code rescanned from byte 0 and found it. */
+    const char *part = "GET /probe HTTP/1.1\r\nHost: h\r\nX-Pad: abcdefgh";
+    memcpy(conn.rbuf, part, strlen(part));
+    conn.len = strlen(part);
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_NEED_MORE);
+    char *pad = strstr(conn.rbuf, "abcdefgh");
+    memcpy(pad, "\r\n\r\n", 4);
+    conn.rbuf[conn.len++] = 'x';
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_NEED_MORE);
+    assert(req == NULL);
+    /* Bytes that arrive later are searched, so the real terminator ends it. */
+    memcpy(conn.rbuf + conn.len, "\r\n\r\n", 4);
+    conn.len += 4;
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_OK);
+    assert(req != NULL);
+    cwist_http_request_destroy(req);
+    cwist_free(conn.rbuf);
+    printf("Passed async header scan resume.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1106,6 +1235,7 @@ int main() {
     test_request_version_rules();
     test_expect_100_continue_flow();
     test_request_target_and_header_hardening();
+    test_header_field_count_limit();
     test_http10_streaming_and_date();
     test_head_response_headers_only();
     test_no_content_statuses();
@@ -1113,6 +1243,7 @@ int main() {
     test_error_response_long_message();
     test_null_pointer_body();
     test_chunked_16kib_and_nb_incremental();
+    test_nb_header_scan_resumes();
     printf("All HTTP tests passed!\n");
     return 0;
 }

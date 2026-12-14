@@ -6,7 +6,6 @@ cwist_app_get_db
 cwist_app_get_redis_pool
 cwist_app_http_handler
 cwist_app_register_error_handler
-cwist_app_set_max_memspace
 cwist_app_static_with_cache
 cwist_app_use_db
 cwist_app_use_ech
@@ -50,11 +49,9 @@ cwist_http_async_send_response
 cwist_http_coalesce_append
 cwist_http_coalesce_error_response
 cwist_http_coalesce_flush
-cwist_http_coalesce_flush_blocking
 cwist_http_pool_rearm_current
 cwist_http_response_create_in_arena
 cwist_http_send_response_async
-cwist_http_send_response_coalesced
 cwist_http_sendmsg_speculative
 cwist_http_server_loop
 cwist_https_conn_idle
