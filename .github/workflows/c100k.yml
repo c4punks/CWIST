@@ -44,7 +44,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev libssl-dev
 
     - name: Build library, gate server and load client

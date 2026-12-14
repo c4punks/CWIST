@@ -31,7 +31,7 @@ jobs:
 
     - name: Install build and load dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev wrk apache2-utils nghttp2-client
 
     - name: Build library and gate server

@@ -23,7 +23,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         # Pinned Redis 8.0.3 (matches local evidence runs); Ubuntu's
         # redis-server package floats, so build the pinned release.
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev tcl8.6 build-essential
