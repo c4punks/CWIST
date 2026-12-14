@@ -4699,7 +4699,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
  * body.  The :authority pseudo-header is copied from the request's Host
  * header.
  * @param req Request of the stream that triggered the push; its
- *        private_data must be the cwist_https_connection.
+ *        https_conn must be the cwist_https_connection the HTTP/2 layer
+ *        serves it on.
  * @param path :path for the promised request.
  * @param content_type Optional content-type header value.
  * @param data Body bytes (may be NULL when @p data_len is 0).
@@ -4709,11 +4710,16 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
  */
 int cwist_http2_push_resource(cwist_http_request *req, const char *path, const char *content_type,
                               const unsigned char *data, size_t data_len) {
-    if (!req || !req->private_data || !path || (data_len > 0 && !data)) return -1;
+    if (!req || !req->https_conn || !path || (data_len > 0 && !data)) return -1;
 
-    cwist_https_connection *conn = (cwist_https_connection *)req->private_data;
-    h2_conn *hc = (h2_conn *)conn->proto_state;
-    if (!hc || !hc->peer_enable_push) return -1;
+    /* req->https_conn is the connection the HTTP/2 layer set when it created
+     * the request. private_data is not: the app router points it at its
+     * middleware executor while a route handler runs (#1528). Only a
+     * connection that an HTTP/2 session owns has an h2_session there. */
+    cwist_https_connection *conn = (cwist_https_connection *)req->https_conn;
+    if (!conn->proto_state || conn->proto_state_free != h2_session_free) return -1;
+    h2_conn *hc = &((h2_session *)conn->proto_state)->hc;
+    if (!hc->peer_enable_push) return -1;
 
     const char *authority = NULL;
     for (cwist_http_header_node *h = req->headers; h; h = h->next) {
