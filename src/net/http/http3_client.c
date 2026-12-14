@@ -824,8 +824,14 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         st->write_done = 1;
         /* lsquic ignores the eos argument of lsquic_stream_send_headers()
          * for IETF QUIC; shut down the write side explicitly so the server
-         * sees FIN on a bodyless request. */
-        lsquic_stream_shutdown(stream, 1);
+         * sees FIN on a bodyless request.  A WebTransport CONNECT
+         * stays open: closing the request would end the session. */
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+        if (st->is_webtransport_connect)
+            lsquic_stream_flush(stream); /* no FIN to push the HEADERS out */
+        else
+#endif
+            lsquic_stream_shutdown(stream, 1);
         lsquic_stream_wantwrite(stream, 0);
         lsquic_stream_wantread(stream, 1);
     }

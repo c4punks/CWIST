@@ -239,6 +239,10 @@ typedef struct {
 /* Negotiate QUIC datagrams on the next raw_rq_open*() (issue #1579 test;
  * the cwist client on LTS fixes its datagram setting at create time). */
 static int g_raw_datagrams;
+#ifdef CWIST_HAVE_LSQUIC_WT
+/* Negotiate WebTransport on the next raw_rq_open*() (issue #1544 test). */
+static int g_raw_webtransport;
+#endif
 
 static lsquic_conn_ctx_t *rq_on_new_conn(void *stream_if_ctx, lsquic_conn_t *conn) {
     (void)conn;
@@ -422,6 +426,15 @@ static void raw_rq_open_ex(raw_rq_client_t *cl, uint16_t port, const unsigned ch
     lsquic_engine_init_settings(&settings, LSENG_HTTP);
     settings.es_versions = (1 << LSQVER_I001) | (1 << LSQVER_I002);
     settings.es_datagrams = g_raw_datagrams;
+#ifdef CWIST_HAVE_LSQUIC_WT
+    if (g_raw_webtransport) {
+        settings.es_webtransport = 1;
+        settings.es_max_webtransport_sessions = 1;
+        settings.es_http_datagrams = 1;
+        settings.es_datagrams = 1;
+        settings.es_reset_stream_at = 1;
+    }
+#endif
     static struct lsquic_engine_api api;
     memset(&api, 0, sizeof(api));
     api.ea_stream_if = zero_rtt ? &zr_stream_if : &rq_stream_if;
@@ -498,6 +511,17 @@ static int raw_rq_status(const raw_req_t *rq) {
     return atoi(rq->resp + 9);
 }
 
+
+#if defined(CWIST_WEBTRANSPORT_SERVER) && defined(CWIST_HAVE_LSQUIC_WT)
+static _Atomic int g_wt_sessions = 0;
+static void http3_test_wt_handler(cwist_http_request *req, cwist_http_response *res,
+                                  void *session) {
+    (void)req;
+    (void)session;
+    atomic_fetch_add(&g_wt_sessions, 1);
+    res->status_code = CWIST_HTTP_OK;
+}
+#endif
 
 static void *http3_server_thread(void *arg) {
     server_thread_args_t *args = (server_thread_args_t *)arg;
@@ -933,6 +957,50 @@ int main(void) {
     assert(pthread_join(tid, NULL) == 0);
     cwist_http3_destroy_context(ctx);
     close(udp_fd);
+
+#if defined(CWIST_WEBTRANSPORT_SERVER) && defined(CWIST_HAVE_LSQUIC_WT)
+    /* --- Test 13 (issue #1544): the session-API WebTransport backend
+     * accepts an extended CONNECT on its header block. A WebTransport
+     * client never sends FIN on the CONNECT stream while the session lives;
+     * the server used to wait for one and never answered. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    cwist_http3_set_webtransport_handler(ctx, http3_test_wt_handler);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args13 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args13) == 0);
+    usleep(50000);
+    {
+        static raw_rq_client_t wc;
+        g_raw_webtransport = 1;
+        raw_rq_open(&wc, ntohs(addr.sin_port));
+        g_raw_webtransport = 0;
+        const char *fields[] = {":method", "CONNECT", ":protocol", "webtransport",
+                                ":scheme", "https", ":path", "/wt",
+                                ":authority", "localhost"};
+        static raw_req_t rq;
+        memset(&rq, 0, sizeof(rq));
+        rq.fields = fields, rq.nfields = 5, rq.fin = 0;
+        atomic_store(&g_wt_sessions, 0);
+        raw_rq_send(&wc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        assert(atomic_load(&g_wt_sessions) == 1);
+        printf("[PASS] HTTP/3 WebTransport session accepted without FIN on CONNECT.\n");
+        raw_rq_close(&wc);
+    }
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+#endif
 
     printf("All HTTP/3 infrastructure tests passed!\n");
     lsquic_global_cleanup();
