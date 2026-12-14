@@ -90,7 +90,9 @@ cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin);
  * @param secret HMAC-SHA256 signing secret (null-terminated, must outlive the
  *               middleware invocations - typically a static/global string).
  * @return Middleware function pointer, or NULL when @p secret is NULL or
- *         eight distinct secrets are already registered in this process.
+ *         empty, or eight distinct secrets are already registered in this
+ *         process. Secrets shorter than 32 bytes are accepted with a warning
+ *         (RFC 7518 section 3.2 asks for at least 256 bits).
  */
 cwist_middleware_func cwist_mw_jwt_auth(const char *secret);
 
