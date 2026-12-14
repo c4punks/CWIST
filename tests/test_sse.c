@@ -1,4 +1,5 @@
 #include <cwist/net/http/sse.h>
+#include <cwist/sys/app/app.h>
 #include <cwist/core/sstring/sstring.h>
 #include <assert.h>
 #include <pthread.h>
@@ -8,6 +9,12 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <time.h>
 
 typedef struct {
     cwist_sse_stream_t *stream;
@@ -25,6 +32,128 @@ static void *blocked_sender(void *arg) {
     free(payload);
     atomic_store(&sender->done, 1);
     return NULL;
+}
+
+
+/* --- Live streams through the real server (#1574, #1585) ---------------- */
+
+#define SSE_TEST_PORT 19433
+
+static void *late_sender(void *arg) {
+    cwist_sse_stream_t *stream = arg;
+    struct timespec delay = {.tv_nsec = 300 * 1000000L};
+    nanosleep(&delay, NULL);
+    (void)cwist_sse_stream_send(stream, "late", NULL, -1, "after-handler");
+    cwist_sse_stream_close(stream);
+    return NULL;
+}
+
+/* Keeps the stream past the handler, as a broadcaster would. HEAD gets a
+ * stream that is already closed: its send fails and nothing is written. */
+static void events_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    cwist_sse_stream_t *stream = cwist_sse_stream_open(req);
+    if (!stream) return;
+    if (req->method == CWIST_HTTP_HEAD) {
+        if (cwist_sse_stream_send(stream, "head", NULL, -1, "must-not-appear").error.err_i16 == 0)
+            fprintf(stderr, "HEAD stream accepted a send\n");
+        cwist_sse_stream_close(stream);
+        return;
+    }
+    pthread_t t;
+    if (pthread_create(&t, NULL, late_sender, stream) != 0) {
+        cwist_sse_stream_close(stream);
+        return;
+    }
+    pthread_detach(t);
+}
+
+static void plain_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "A-BODY");
+}
+
+static int sse_connect(void) {
+    for (int attempt = 0; attempt < 50; attempt++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fd >= 0);
+        struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(SSE_TEST_PORT)};
+        inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+            struct timeval tv = {.tv_sec = 5};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            return fd;
+        }
+        close(fd);
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    return -1;
+}
+
+/* Read until EOF (or the 5 s receive timeout) into buf. */
+static size_t sse_read_all(int fd, char *buf, size_t cap) {
+    size_t used = 0;
+    while (used < cap - 1) {
+        ssize_t n = recv(fd, buf + used, cap - 1 - used, 0);
+        if (n <= 0) break;
+        used += (size_t)n;
+    }
+    buf[used] = '\0';
+    return used;
+}
+
+static void test_live_stream_server(void) {
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        setenv("CWIST_WORKERS", "1", 1);
+        cwist_app *app = cwist_app_create();
+        if (!app) _exit(1);
+        cwist_app_get(app, "/a", plain_handler);
+        cwist_app_get(app, "/events", events_handler);
+        int rc = cwist_app_listen(app, SSE_TEST_PORT);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+
+    /* 1. A pipelined response ahead of the stream goes out first, and the
+     * stream keeps working after its handler returned: the server must not
+     * close (and so free for reuse) the socket the stream holds. */
+    int fd = sse_connect();
+    assert(fd >= 0);
+    const char *reqs = "GET /a HTTP/1.1\r\nHost: h\r\n\r\nGET /events HTTP/1.1\r\nHost: h\r\n\r\n";
+    assert(send(fd, reqs, strlen(reqs), 0) == (ssize_t)strlen(reqs));
+    char buf[8192];
+    sse_read_all(fd, buf, sizeof(buf));
+    close(fd);
+    char *first = strstr(buf, "A-BODY");
+    char *head = strstr(buf, "text/event-stream");
+    assert(first != NULL && head != NULL && first < head);
+    assert(strstr(buf, "event: late\ndata: after-handler\n\n") != NULL);
+
+    /* 2. HEAD: the head only, no event bytes, then the connection closes. */
+    fd = sse_connect();
+    assert(fd >= 0);
+    const char *head_req = "HEAD /events HTTP/1.1\r\nHost: h\r\n\r\n";
+    assert(send(fd, head_req, strlen(head_req), 0) == (ssize_t)strlen(head_req));
+    size_t got = sse_read_all(fd, buf, sizeof(buf));
+    close(fd);
+    char *end = strstr(buf, "\r\n\r\n");
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+    assert(strstr(buf, "text/event-stream") != NULL);
+    assert(end != NULL && (size_t)(end + 4 - buf) == got);
+    assert(strstr(buf, "must-not-appear") == NULL);
+
+    kill(pid, SIGTERM);
+    int status = 0;
+    for (int i = 0; i < 50; i++) {
+        if (waitpid(pid, &status, WNOHANG) == pid) return;
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    kill(pid, SIGKILL);
+    waitpid(pid, &status, 0);
 }
 
 int main(void) {
@@ -62,9 +191,9 @@ int main(void) {
     cwist_sse_event_t live_event = CWIST_SSE_EVENT("typed payload");
     assert(cwist_sse_stream_write(stream, &live_event).error.err_i16 == 0);
     assert(cwist_sse_stream_comment(stream, "keepalive").error.err_i16 == 0);
+    /* The stream owns its socket (#1574): close() releases pair[0]. */
     cwist_sse_stream_close(stream);
     cwist_http_request_destroy(req);
-    close(pair[0]);
     close(pair[1]);
 
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
@@ -82,7 +211,6 @@ int main(void) {
     assert(pthread_join(thread, NULL) == 0);
     assert(atomic_load(&sender.done));
     cwist_http_request_destroy(req);
-    close(pair[0]);
     close(pair[1]);
     /* #956: live streams refuse TLS, HTTP/2 and HTTP/3 requests and write
      * nothing to their socket. */
@@ -106,6 +234,7 @@ int main(void) {
         close(pair[0]);
         close(pair[1]);
     }
+    test_live_stream_server();
     puts("All SSE tests passed.");
     return 0;
 }

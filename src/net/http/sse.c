@@ -4,14 +4,16 @@
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/sstring/sstring.h>
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 struct cwist_sse_stream {
-    int fd;
+    int fd; /* Owned by the stream (closed in cwist_sse_stream_close); -1 for HEAD. */
     atomic_int closed;
     pthread_mutex_t mutex;
 };
@@ -177,8 +179,11 @@ cwist_error_t cwist_sse_response_write(cwist_http_response *res, const cwist_sse
 
 /** @brief Send all bytes on a socket, retrying on EINTR.
  *
- * Suppresses SIGPIPE via MSG_NOSIGNAL. Not thread-safe by itself; callers
- * must serialize access to @p fd.
+ * Suppresses SIGPIPE via MSG_NOSIGNAL. The C1M server hands over its
+ * sockets non-blocking, so EAGAIN waits for POLLOUT instead of failing the
+ * stream (#1574); cwist_sse_stream_close() shuts the socket down, which
+ * ends that wait. Not thread-safe by itself; callers must serialize access
+ * to @p fd.
  *
  * @param fd Socket file descriptor.
  * @param data Bytes to send.
@@ -189,6 +194,13 @@ static int sse_send_all(int fd, const char *data, size_t len) {
     while (len) {
         ssize_t n = send(fd, data, len, MSG_NOSIGNAL);
         if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+            int pr = poll(&pfd, 1, -1);
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
+            continue;
+        }
         if (n <= 0) return -1;
         data += n;
         len -= (size_t)n;
@@ -212,9 +224,19 @@ static bool sse_req_is_plain_h1(const cwist_http_request *req) {
 
 /** @brief Upgrade a request connection to a live SSE stream.
  *
- * Sends the SSE HTTP response headers and marks the request as upgraded,
- * transferring ownership of the connection to the returned stream (release
- * with cwist_sse_stream_close()).
+ * Sends the SSE HTTP response headers and marks the request as upgraded.
+ * The stream takes ownership of the connection (#1574): the server neither
+ * closes nor reuses the socket when the handler returns, so the stream can
+ * be kept and written from another thread. Release it with
+ * cwist_sse_stream_close(), which closes the socket.
+ *
+ * Responses the server buffered for earlier pipelined requests on the same
+ * connection are written out before the SSE head.
+ *
+ * A HEAD request gets the same head with Connection: close and no body
+ * (RFC 9110 section 9.3.2, RFC 9112 section 6.3): the returned stream is
+ * already closed, so every send on it fails, and the server closes the
+ * connection when the handler returns.
  *
  * Live streams write to the socket directly, so they are available only on
  * cleartext HTTP/1.x connections. On HTTPS, HTTP/2 and HTTP/3 requests this
@@ -231,19 +253,40 @@ static bool sse_req_is_plain_h1(const cwist_http_request *req) {
 cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
     static const char headers[] =
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: keep-alive\r\n\r\n";
+    static const char head_headers[] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
     if (!req || req->client_fd < 0 || req->upgraded || !sse_req_is_plain_h1(req)) return NULL;
+    const bool head_only = req->method == CWIST_HTTP_HEAD;
     /* Allocate first: once the head is on the wire the request must be
      * marked upgraded, or the app would write a second response after it. */
     cwist_sse_stream_t *stream = cwist_alloc(sizeof(*stream));
     if (!stream) return NULL;
-    if (sse_send_all(req->client_fd, headers, sizeof(headers) - 1)) {
+    /* The C1M server coalesces responses: earlier pipelined ones may still
+     * sit in the connection buffer and must reach the wire first. */
+    cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+    if (aconn && aconn->olen > 0 && cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
         cwist_free(stream);
         return NULL;
     }
-    stream->fd = req->client_fd;
-    atomic_init(&stream->closed, 0);
+    if (head_only ? sse_send_all(req->client_fd, head_headers, sizeof(head_headers) - 1)
+                  : sse_send_all(req->client_fd, headers, sizeof(headers) - 1)) {
+        cwist_free(stream);
+        return NULL;
+    }
+    atomic_init(&stream->closed, head_only ? 1 : 0);
     pthread_mutex_init(&stream->mutex, NULL);
     req->upgraded = true;
+    if (head_only) {
+        /* The server still owns the socket and closes it after the handler. */
+        stream->fd = -1;
+        req->keep_alive = false;
+        return stream;
+    }
+    /* Ownership moves to the stream: the serve loops treat this like the
+     * WebSocket and proxy-tunnel handoffs and release the connection without
+     * closing the fd. */
+    stream->fd = req->client_fd;
+    req->ws_async_handoff = true;
     return stream;
 }
 
@@ -307,17 +350,20 @@ cwist_error_t cwist_sse_stream_write(cwist_sse_stream_t *stream, const cwist_sse
 
 /** @brief Close a live SSE stream and release its resources.
  *
- * Destroys the stream mutex and frees the stream; the underlying socket
- * remains owned by the upgraded request.
+ * Shuts the socket down (which also ends a send blocked on a slow client in
+ * another thread), then closes it and frees the stream. The stream owns the
+ * socket from cwist_sse_stream_open() on, so this must be called exactly
+ * once, after every other call on the stream has returned or started.
  *
  * @param stream Stream to close; NULL is silently ignored.
  */
 void cwist_sse_stream_close(cwist_sse_stream_t *stream) {
     if (!stream) return;
     atomic_store(&stream->closed, 1);
-    (void)shutdown(stream->fd, SHUT_RDWR);
+    if (stream->fd >= 0) (void)shutdown(stream->fd, SHUT_RDWR);
     pthread_mutex_lock(&stream->mutex);
     pthread_mutex_unlock(&stream->mutex);
     pthread_mutex_destroy(&stream->mutex);
+    if (stream->fd >= 0) close(stream->fd);
     cwist_free(stream);
 }
