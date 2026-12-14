@@ -143,6 +143,23 @@ void cwist_app_ws(cwist_app *app, const char *path, cwist_ws_handler_func handle
 
 Routes without parameters are stored in a hash table for O(1) lookups while parameterized patterns fall back to sequential matching.
 
+Middleware registered with `cwist_app_use()` runs on the upgrade request of a WebSocket route (`cwist_app_ws`, `cwist_app_ws_opt`, `cwist_app_ws_async`) before the upgrade, so an auth or rate-limit middleware that answers without calling `next` stops the upgrade with its own response.
+
+### `cwist_app_ws_allow_origins`
+Restricts the `Origin` header values a WebSocket route accepts.
+```c
+bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
+                                size_t count);
+```
+
+A browser sends the page's origin with every WebSocket handshake and attaches the site's cookies, so a route that trusts cookies should accept only its own pages (RFC 6455 section 10.2). Entries are exact origins (`"https://app.example.com"`) or `"same-origin"`, which accepts an `Origin` whose host and port equal the request's `Host`. With a list set, a handshake without `Origin` or with another origin gets 403. Routes without a list use `CWIST_WS_ALLOWED_ORIGINS` (same entries, comma-separated) when it is set, and otherwise accept any origin. Call it after registering the route; `NULL, 0` drops the list.
+
+```c
+static const char *const origins[] = {"https://app.example.com", "same-origin"};
+cwist_app_ws(app, "/chat", chat_handler);
+cwist_app_ws_allow_origins(app, "/chat", origins, 2);
+```
+
 ### `cwist_endpoint_opt_t`
 Each route can be annotated with a bitmask of behavioral flags:
 

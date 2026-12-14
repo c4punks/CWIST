@@ -63,6 +63,30 @@ void cwist_ws_internal_finish_fd(int fd);
  */
 cwist_websocket *cwist_ws_internal_new(int fd);
 
+/** Allow-list entry that accepts an Origin whose host and port equal the
+ *  request's Host header (the scheme's default port may be omitted). */
+#define CWIST_WS_ORIGIN_SAME "same-origin"
+
+/** How one upgrade is checked and negotiated. */
+typedef struct cwist_ws_upgrade_policy {
+    /** Accepted Origin values (exact match, or CWIST_WS_ORIGIN_SAME); NULL
+     *  accepts any Origin. A non-NULL list rejects a request without Origin. */
+    const char *const *allowed_origins;
+    size_t origin_count;
+} cwist_ws_upgrade_policy;
+
+/** True when @p origin (scheme://host[:port]) names the same host and port
+ *  as the Host header value @p host. */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host);
+
+/** cwist_websocket_upgrade_response() with @p policy (NULL: any Origin). */
+bool cwist_ws_internal_upgrade_response_parked(cwist_http_request *req, cwist_http_response *res,
+                                               const cwist_ws_upgrade_policy *policy);
+
+/** cwist_websocket_upgrade() with @p policy (NULL: any Origin). */
+cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_fd,
+                                           const cwist_ws_upgrade_policy *policy);
+
 /**
  * @brief Route the blocking I/O of @p ws through @p ops on @p tls.
  *
@@ -83,7 +107,8 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
  *
  * @return The wrapper, or NULL when the upgrade failed.
  */
-cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn);
+cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
+                                               const cwist_ws_upgrade_policy *policy);
 
 /** The non-blocking TLS I/O functions for @p https_conn's async path. */
 const cwist_ws_async_tls_ops *cwist_ws_internal_async_tls_ops(void);

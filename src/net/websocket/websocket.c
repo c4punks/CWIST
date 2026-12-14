@@ -111,19 +111,69 @@ static bool ws_valid_handshake_key(const char *key) {
     return used == sizeof(decoded) && (ws_b64_value((unsigned char)key[21]) & 0x0f) == 0;
 }
 
-/**
- * @brief Validate the upgrade request and fill a 101 Switching Protocols response.
- *
- * Computes the Sec-WebSocket-Accept key (sha1 + base64), sets status 101 and
- * the Upgrade/Connection/Sec-WebSocket-Accept headers on @p res, but does NOT
- * send anything.  Shared by the blocking cwist_websocket_upgrade() and the
- * C1M reactor path, which sends the 101 through the coalesced HTTP writer.
- *
- * @param req Parsed upgrade request to validate.
- * @param res Response object to fill (must be empty).
- * @return true when the handshake is valid and @p res carries the 101 reply.
- */
-bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_response *res) {
+/* Length of @p authority without a port that is the default for the
+ * scheme (":80" for http, ":443" for https). */
+static size_t ws_authority_len(const char *authority, size_t len, bool https) {
+    const char *dflt = https ? ":443" : ":80";
+    size_t dlen = strlen(dflt);
+    if (len > dlen && memcmp(authority + len - dlen, dflt, dlen) == 0) return len - dlen;
+    return len;
+}
+
+/* "same-origin" allow-list entry: the Origin's host and port equal the
+ * request's Host (RFC 6454 section 4, with the scheme's default port
+ * omitted on either side). */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host) {
+    if (!origin || !host) return false;
+    bool https;
+    const char *auth;
+    if (strncasecmp(origin, "http://", 7) == 0) {
+        https = false;
+        auth = origin + 7;
+    } else if (strncasecmp(origin, "https://", 8) == 0) {
+        https = true;
+        auth = origin + 8;
+    } else {
+        return false; /* "null" and non-HTTP origins never match */
+    }
+    size_t alen = strlen(auth);
+    if (alen == 0 || memchr(auth, '/', alen) || memchr(auth, '@', alen)) return false;
+    size_t hlen = strlen(host);
+    while (hlen > 0 && (host[hlen - 1] == ' ' || host[hlen - 1] == '\t')) hlen--;
+    while (hlen > 0 && (*host == ' ' || *host == '\t')) {
+        host++;
+        hlen--;
+    }
+    if (hlen == 0) return false;
+    alen = ws_authority_len(auth, alen, https);
+    hlen = ws_authority_len(host, hlen, https);
+    return alen == hlen && strncasecmp(auth, host, alen) == 0;
+}
+
+static bool ws_origin_allowed(const cwist_http_request *req, const char *const *allowed_origins,
+                              size_t origin_count) {
+    if (!allowed_origins) return true;
+    const char *origin = cwist_http_header_get(req->headers, "Origin");
+    if (!origin) return false;
+    for (size_t i = 0; i < origin_count; i++) {
+        if (!allowed_origins[i]) continue;
+        if (strcmp(allowed_origins[i], CWIST_WS_ORIGIN_SAME) == 0) {
+            if (cwist_ws_internal_origin_matches_host(
+                    origin, cwist_http_header_get(req->headers, "Host")))
+                return true;
+        } else if (strcmp(origin, allowed_origins[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Shared body of cwist_websocket_upgrade_response() and the app's
+ * policy-aware upgrade: a non-NULL @p policy restricts the Origin (#1573). */
+static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_response *res,
+                                       const cwist_ws_upgrade_policy *policy) {
+    const char *const *allowed_origins = policy ? policy->allowed_origins : NULL;
+    size_t origin_count = policy ? policy->origin_count : 0;
     if (!req || !res || req->method != CWIST_HTTP_GET || !req->version || !req->version->data ||
         strncmp(req->version->data, "HTTP/", 5) != 0)
         return false;
@@ -151,6 +201,12 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
         cwist_http_header_add(&res->headers, "Sec-WebSocket-Version", "13");
         cwist_http_header_add(&res->headers, "Upgrade", "websocket");
         cwist_http_header_add(&res->headers, "Connection", "Upgrade");
+        return false;
+    }
+    if (!ws_origin_allowed(req, allowed_origins, origin_count)) {
+        res->status_code = CWIST_HTTP_FORBIDDEN;
+        cwist_sstring_assign(res->status_text, "Forbidden");
+        cwist_sstring_assign(res->body, "WebSocket Origin Forbidden");
         return false;
     }
 
@@ -197,6 +253,28 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
         cwist_error_dispose(&herr);
     }
     return true;
+}
+
+/**
+ * @brief Validate the upgrade request and fill a 101 Switching Protocols response.
+ *
+ * Computes the Sec-WebSocket-Accept key (sha1 + base64), sets status 101 and
+ * the Upgrade/Connection/Sec-WebSocket-Accept headers on @p res, but does NOT
+ * send anything.  Shared by the blocking cwist_websocket_upgrade() and the
+ * C1M reactor path, which sends the 101 through the coalesced HTTP writer.
+ * Any Origin is accepted.
+ *
+ * @param req Parsed upgrade request to validate.
+ * @param res Response object to fill (must be empty).
+ * @return true when the handshake is valid and @p res carries the 101 reply.
+ */
+bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_response *res) {
+    return ws_upgrade_response_common(req, res, NULL);
+}
+
+bool cwist_ws_internal_upgrade_response_parked(cwist_http_request *req, cwist_http_response *res,
+                                               const cwist_ws_upgrade_policy *policy) {
+    return ws_upgrade_response_common(req, res, policy);
 }
 
 /* --- TLS bindings (wss) ---------------------------------------------------
@@ -425,12 +503,17 @@ cwist_websocket *cwist_ws_internal_new(int fd) {
  * @return WebSocket wrapper on success, or NULL when the handshake fails.
  */
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd) {
+    return cwist_ws_internal_upgrade(req, client_fd, NULL);
+}
+
+cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_fd,
+                                           const cwist_ws_upgrade_policy *policy) {
     if (!req || client_fd < 0) return NULL;
 
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
 
-    if (!cwist_websocket_upgrade_response(req, res)) {
+    if (!ws_upgrade_response_common(req, res, policy)) {
         cwist_http_response_destroy(res);
         return NULL;
     }

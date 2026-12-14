@@ -90,12 +90,13 @@ static const cwist_ws_tls_ops g_ws_tls_blocking_ops = {
     .send_all = ws_tls_send_all_blocking,
 };
 
-cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn) {
+cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
+                                               const cwist_ws_upgrade_policy *policy) {
     cwist_https_connection *conn = (cwist_https_connection *)https_conn;
     if (!req || !conn || !conn->ssl) return NULL;
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
-    bool ok = cwist_websocket_upgrade_response(req, res);
+    bool ok = cwist_ws_internal_upgrade_response_parked(req, res, policy);
     if (!ok && res->status_code != CWIST_HTTP_UPGRADE_REQUIRED &&
         res->status_code != CWIST_HTTP_FORBIDDEN) {
         cwist_http_response_destroy(res);

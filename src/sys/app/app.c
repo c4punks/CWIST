@@ -448,9 +448,18 @@ typedef struct cwist_route_entry {
     cwist_ws_handler_func ws_handler;
     cwist_ws_on_message_t ws_async_on_message;
     void *ws_async_user_data;
+    /** Origin list of a WebSocket route, or NULL for the default (#1573). */
+    struct cwist_ws_route_policy *ws_policy;
+    bool ws_policy_owned; ///< False in multiport clones, which share it.
     cwist_endpoint_opt_t opts;
     struct cwist_route_entry *next;
 } cwist_route_entry;
+
+typedef struct cwist_ws_route_policy {
+    char **origins; ///< Copied allow-list; NULL when has_origins is false.
+    size_t origin_count;
+    bool has_origins;
+} cwist_ws_route_policy;
 
 /** Handler half of a route registration: exactly one of handler, handler_ex
  *  or ws_handler is set (or none, for cwist_app_ws_async()). */
@@ -460,6 +469,8 @@ typedef struct {
     void *user_ctx;
     cwist_handler_ctx_destroy_func ctx_destroy;
     cwist_ws_handler_func ws_handler;
+    /** Shared (not owned) WebSocket policy, for multiport clones. */
+    cwist_ws_route_policy *ws_policy;
 } cwist_route_target;
 
 struct cwist_route_table {
@@ -576,6 +587,8 @@ static cwist_route_entry *cwist_route_entry_create(const char *path, const char 
     entry->path_len = strlen(entry->path);
     entry->method = method;
     cwist_route_entry_set_target(entry, target);
+    entry->ws_policy = target->ws_policy;
+    entry->ws_policy_owned = false;
     entry->opts = opts;
     entry->has_params = route_has_params(entry->path);
     entry->next = NULL;
@@ -586,8 +599,20 @@ static cwist_route_entry *cwist_route_entry_create(const char *path, const char 
  * @brief Destroy one route entry, its owned strings, and its owned context.
  * @param entry Route entry to release.
  */
+static void cwist_ws_route_policy_clear_origins(cwist_ws_route_policy *p) {
+    for (size_t i = 0; i < p->origin_count; i++) cwist_free(p->origins[i]);
+    cwist_free(p->origins);
+    p->origins = NULL;
+    p->origin_count = 0;
+    p->has_origins = false;
+}
+
 static void cwist_route_entry_free(cwist_route_entry *entry) {
     if (!entry) return;
+    if (entry->ws_policy_owned && entry->ws_policy) {
+        cwist_ws_route_policy_clear_origins(entry->ws_policy);
+        cwist_free(entry->ws_policy);
+    }
     cwist_route_entry_release_ctx(entry);
     cwist_free(entry->path);
     cwist_free(entry->name);
@@ -2538,6 +2563,90 @@ void cwist_app_ws_opt(cwist_app *app, const char *path, cwist_ws_handler_func ha
     cwist_route_table_insert(app->router, path, NULL, CWIST_HTTP_GET, &target, opts);
 }
 
+/* The WebSocket route registered for exactly @p path, exact or `:param`. */
+static cwist_route_entry *app_find_ws_route(cwist_app *app, const char *path) {
+    if (!app || !app->router || !path) return NULL;
+    cwist_route_entry *e = cwist_route_table_lookup(app->router, CWIST_HTTP_GET, path);
+    if (e && strcmp(e->path, path) != 0) e = NULL;
+    if (!e) {
+        for (cwist_route_entry *p = app->router->param_routes; p; p = p->next) {
+            if (p->method == CWIST_HTTP_GET && strcmp(p->path, path) == 0) {
+                e = p;
+                break;
+            }
+        }
+    }
+    if (!e || (!e->ws_handler && !e->ws_async_on_message)) return NULL;
+    return e;
+}
+
+/* The route's own policy, created on first use. */
+static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
+    if (e->ws_policy && e->ws_policy_owned) return e->ws_policy;
+    cwist_ws_route_policy *p = (cwist_ws_route_policy *)cwist_alloc(sizeof(*p));
+    if (!p) return NULL;
+    memset(p, 0, sizeof(*p));
+    const cwist_ws_route_policy *shared = e->ws_policy;
+    if (shared) {
+        if (shared->has_origins) {
+            p->origins = (char **)cwist_alloc_array(
+                shared->origin_count ? shared->origin_count : 1, sizeof(char *));
+            if (!p->origins) {
+                cwist_free(p);
+                return NULL;
+            }
+            p->has_origins = true;
+            for (size_t i = 0; i < shared->origin_count; i++) {
+                p->origins[i] = cwist_strdup(shared->origins[i]);
+                if (!p->origins[i]) {
+                    cwist_ws_route_policy_clear_origins(p);
+                    cwist_free(p);
+                    return NULL;
+                }
+                p->origin_count = i + 1;
+            }
+        }
+    }
+    e->ws_policy = p;
+    e->ws_policy_owned = true;
+    return p;
+}
+
+bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
+                                size_t count) {
+    if (count > 0 && !origins) return false;
+    for (size_t i = 0; i < count; i++)
+        if (!origins[i]) return false;
+    cwist_route_entry *e = app_find_ws_route(app, path);
+    if (!e) return false;
+    char **copy = NULL;
+    if (origins) {
+        copy = (char **)cwist_alloc_array(count ? count : 1, sizeof(char *));
+        if (!copy) return false;
+        for (size_t i = 0; i < count; i++) {
+            copy[i] = cwist_strdup(origins[i]);
+            if (!copy[i]) {
+                for (size_t j = 0; j < i; j++) cwist_free(copy[j]);
+                cwist_free(copy);
+                return false;
+            }
+        }
+    }
+    cwist_ws_route_policy *p = app_ws_route_policy(e);
+    if (!p) {
+        for (size_t i = 0; i < count; i++) cwist_free(copy[i]);
+        cwist_free(copy);
+        return false;
+    }
+    cwist_ws_route_policy_clear_origins(p);
+    if (origins) {
+        p->origins = copy;
+        p->origin_count = count;
+        p->has_origins = true;
+    }
+    return true;
+}
+
 static bool match_path(const char *pattern, const char *actual, cwist_query_map *params) {
     if (params) {
         cwist_query_map_clear(params);
@@ -2699,7 +2808,8 @@ static void *app_ws_blocking_main(void *arg) {
  * section 4.1); such a request gets 400 and no upgrade.
  */
 static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response *res,
-                                    cwist_ws_handler_func handler) {
+                                    cwist_ws_handler_func handler,
+                                    const cwist_ws_upgrade_policy *policy) {
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn->len > 0) {
         res->status_code = CWIST_HTTP_BAD_REQUEST;
@@ -2719,7 +2829,7 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     /* C1M connections are plaintext on this line (HTTPS runs on the classic
      * pool), so the thread never takes a TLS connection here. */
     cwist_https_connection *tls = NULL;
-    cwist_websocket *ws = cwist_websocket_upgrade(req, fd);
+    cwist_websocket *ws = cwist_ws_internal_upgrade(req, fd, policy);
     /* From here the HTTP layer must not touch the fd: either the 101 went
      * out and the thread owns it, or the upgrade failed and it is closed. */
     req->async_conn = NULL;
@@ -2756,13 +2866,16 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
  *
  * On failure @p res carries the rejection: 426 with Sec-WebSocket-Version,
  * Upgrade and Connection for an unsupported version (RFC 6455 section 4.4,
- * RFC 9110 sections 15.5.22 and 7.8), 400 for anything else.
+ * RFC 9110 sections 15.5.22 and 7.8), 403 for an Origin that @p policy does
+ * not allow (#1573), 400 for anything else.
  */
-static bool app_ws_handshake_ok(cwist_http_request *req, cwist_http_response *res) {
+static bool app_ws_handshake_ok(cwist_http_request *req, cwist_http_response *res,
+                                const cwist_ws_upgrade_policy *policy) {
     cwist_http_response *check = cwist_http_response_create();
-    bool valid = check && cwist_websocket_upgrade_response(req, check);
+    bool valid = check && cwist_ws_internal_upgrade_response_parked(req, check, policy);
     if (!valid) {
-        if (check && check->status_code == CWIST_HTTP_UPGRADE_REQUIRED) {
+        if (check && (check->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
+                      check->status_code == CWIST_HTTP_FORBIDDEN)) {
             res->status_code = check->status_code;
             cwist_sstring_assign_len(res->body, check->body->data, check->body->size);
             static const char *const copied[] = {"Sec-WebSocket-Version", "Upgrade", "Connection"};
@@ -3078,6 +3191,165 @@ static bool app_path_served_as_file(cwist_app *app, cwist_http_request *req) {
 /** @brief Methods every CWIST server dispatches, advertised for OPTIONS *. */
 static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS";
 
+/* Upgrade policy for @p route: its own Origin list, else
+ * CWIST_WS_ALLOWED_ORIGINS, else any Origin. */
+static char **g_app_ws_env_origins;
+static size_t g_app_ws_env_origin_count;
+static pthread_once_t g_app_ws_env_once = PTHREAD_ONCE_INIT;
+
+static void app_ws_env_origins_load(void) {
+    const char *env = getenv("CWIST_WS_ALLOWED_ORIGINS");
+    if (!env || !*env) return;
+    size_t cap = 1;
+    for (const char *c = env; *c; c++)
+        if (*c == ',') cap++;
+    char **list = (char **)cwist_alloc_array(cap, sizeof(char *));
+    if (!list) return;
+    size_t n = 0;
+    const char *p = env;
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        const char *e = comma ? comma : p + strlen(p);
+        const char *b = p;
+        while (b < e && (*b == ' ' || *b == '\t')) b++;
+        const char *t = e;
+        while (t > b && (t[-1] == ' ' || t[-1] == '\t')) t--;
+        if (t > b) {
+            char *item = (char *)cwist_alloc((size_t)(t - b) + 1);
+            if (item) {
+                memcpy(item, b, (size_t)(t - b));
+                item[t - b] = '\0';
+                list[n++] = item;
+            }
+        }
+        p = comma ? comma + 1 : e;
+    }
+    /* A set but empty list still restricts: it accepts no Origin. */
+    g_app_ws_env_origins = list;
+    g_app_ws_env_origin_count = n;
+}
+
+static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_policy *out) {
+    memset(out, 0, sizeof(*out));
+    const cwist_ws_route_policy *p = route->ws_policy;
+    if (p && p->has_origins) {
+        out->allowed_origins = (const char *const *)p->origins;
+        out->origin_count = p->origin_count;
+    } else {
+        pthread_once(&g_app_ws_env_once, app_ws_env_origins_load);
+        if (g_app_ws_env_origins) {
+            out->allowed_origins = (const char *const *)g_app_ws_env_origins;
+            out->origin_count = g_app_ws_env_origin_count;
+        }
+    }
+}
+
+/* Upgrade one request on a WebSocket route. Runs as the final handler of
+ * the middleware chain, so middleware sees (and can reject) the upgrade
+ * request like any other request on the route (#1573). */
+static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
+                            cwist_route_entry *route) {
+    cwist_ws_upgrade_policy policy;
+    app_ws_policy_for(route, &policy);
+    if (route->ws_async_on_message && req->async_conn) {
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+        /* C1M path (issue #181): the route handler runs on the reactor
+         * thread, so invoking a blocking ws_handler here would park the
+         * whole worker in recv().  Complete the upgrade, send the 101
+         * through the coalesced writer, then hand the fd to the
+         * reactor-driven callback-shaped WebSocket path. */
+        if (app_ws_handshake_ok(req, res, &policy) &&
+            cwist_ws_internal_upgrade_response_parked(req, res, &policy)) {
+            cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+            req->upgraded = true;
+            res->keep_alive = true;
+            cwist_http_send_response_coalesced(req->client_fd, res, aconn, false, false);
+            cwist_http_coalesce_flush_blocking(req->client_fd, aconn);
+            if (cwist_websocket_async_attach(req->client_fd, aconn->reactor,
+                                             route->ws_async_on_message,
+                                             route->ws_async_user_data,
+                                             (const uint8_t *)aconn->rbuf, aconn->len)) {
+                /* Bytes already read past the upgrade request were
+                 * copied into the WS stash by attach.  The HTTP layer
+                 * releases the connection shell (without closing the fd)
+                 * when the C1M loop reports CWIST_ASYNC_DETACH on
+                 * req->ws_async_handoff; the WS async state owns the fd
+                 * from here on. */
+                req->async_conn = NULL;
+                req->ws_async_handoff = true;
+            } else {
+                /* 101 already sent and attach closed the fd; detach so
+                 * the HTTP layer only releases the connection shell. */
+                req->async_conn = NULL;
+                req->ws_async_handoff = true;
+            }
+        } else if (res->status_code != CWIST_HTTP_UPGRADE_REQUIRED &&
+                   res->status_code != CWIST_HTTP_FORBIDDEN) {
+            res->status_code = CWIST_HTTP_BAD_REQUEST;
+            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+        }
+#endif
+    } else if (route->ws_handler) {
+#if defined(__EMSCRIPTEN__) || defined(__wasi__)
+        /* WebSocket upgrades need a live socket; in-memory dispatch has none. */
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+#else
+        if (req->client_fd >= 0) {
+            /* A rejected upgrade is answered here, once (400, 403 for an
+             * Origin off the route's list, or 426 for an unsupported
+             * version). */
+            if (!app_ws_handshake_ok(req, res, &policy)) return;
+            /* C1M: the route handler runs on the reactor thread with a
+             * non-blocking fd, so the blocking handler would see EAGAIN
+             * at once and end the connection. Run it on its own thread
+             * instead. */
+            if (req->async_conn) {
+                app_ws_blocking_handoff(req, res, route->ws_handler, &policy);
+                return;
+            }
+            if (req->https_conn) {
+                /* Classic HTTPS (wss): upgrade and run the handler over
+                 * TLS on this pool thread. The connection ends with the
+                 * handler; ws_async_handoff stops the HTTPS loop from
+                 * sending a response after it. */
+                cwist_websocket *tws =
+                    cwist_ws_internal_upgrade_tls(req, req->https_conn, &policy);
+                if (tws) {
+                    route->ws_handler(tws);
+                    cwist_websocket_destroy(tws);
+                }
+                req->ws_async_handoff = true;
+                return;
+            }
+            cwist_websocket *ws = cwist_ws_internal_upgrade(req, req->client_fd, &policy);
+            if (ws) {
+                route->ws_handler(ws);
+                cwist_websocket_destroy(ws);
+                /* The HTTP layer closes the fd: send FIN and drain first
+                 * so that close does not reset the connection. */
+                cwist_ws_internal_finish_fd(req->client_fd);
+            } else if (!req->upgraded) {
+                res->status_code = CWIST_HTTP_BAD_REQUEST;
+                cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+            }
+        }
+#endif
+    } else if (route->ws_async_on_message) {
+        /* Callback-shaped WS routes are C1M-only; classic mode keeps the
+         * blocking cwist_websocket_receive() API via cwist_app_ws(). */
+        res->status_code = CWIST_HTTP_NOT_IMPLEMENTED;
+        cwist_sstring_assign(res->status_text, "Not Implemented");
+        cwist_sstring_assign(res->body, "WebSocket async handler requires C1M mode");
+    }
+}
+
+static void app_ws_route_final(cwist_http_request *req, cwist_http_response *res) {
+    mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
+    cwist_route_entry *route = ctx ? (cwist_route_entry *)ctx->handler_data : NULL;
+    if (route && res) app_ws_dispatch(req, res, route);
+}
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
     if (!req || !app || !app->router) return;
@@ -3133,92 +3405,9 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
     if (found_route) {
         req->endpoint_opts = found_route->opts ? found_route->opts : CWIST_ENDPOINT_DEFAULT;
         if (res) res->endpoint_opts = req->endpoint_opts;
-        if (found_route->ws_async_on_message && req->async_conn) {
-#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
-            /* C1M path (issue #181): the route handler runs on the reactor
-             * thread, so invoking a blocking ws_handler here would park the
-             * whole worker in recv().  Complete the upgrade, send the 101
-             * through the coalesced writer, then hand the fd to the
-             * reactor-driven callback-shaped WebSocket path. */
-            if (app_ws_handshake_ok(req, res) && cwist_websocket_upgrade_response(req, res)) {
-                cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
-                req->upgraded = true;
-                res->keep_alive = true;
-                cwist_http_send_response_coalesced(req->client_fd, res, aconn, false, false);
-                cwist_http_coalesce_flush_blocking(req->client_fd, aconn);
-                if (cwist_websocket_async_attach(req->client_fd, aconn->reactor,
-                                                 found_route->ws_async_on_message,
-                                                 found_route->ws_async_user_data,
-                                                 (const uint8_t *)aconn->rbuf, aconn->len)) {
-                    /* Bytes already read past the upgrade request were
-                     * copied into the WS stash by attach.  The HTTP layer
-                     * releases the connection shell (without closing the fd)
-                     * when the C1M loop reports CWIST_ASYNC_DETACH on
-                     * req->ws_async_handoff; the WS async state owns the fd
-                     * from here on. */
-                    req->async_conn = NULL;
-                    req->ws_async_handoff = true;
-                } else {
-                    /* 101 already sent and attach closed the fd; detach so
-                     * the HTTP layer only releases the connection shell. */
-                    req->async_conn = NULL;
-                    req->ws_async_handoff = true;
-                }
-            } else if (res->status_code != CWIST_HTTP_UPGRADE_REQUIRED) {
-                res->status_code = CWIST_HTTP_BAD_REQUEST;
-                cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
-            }
-#endif
-        } else if (found_route->ws_handler) {
-#if defined(__EMSCRIPTEN__) || defined(__wasi__)
-            /* WebSocket upgrades need a live socket; in-memory dispatch has none. */
-            res->status_code = CWIST_HTTP_BAD_REQUEST;
-            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
-#else
-            if (req->client_fd >= 0) {
-                /* A rejected upgrade is answered here, once (400, or 426
-                 * for an unsupported version). */
-                if (!app_ws_handshake_ok(req, res)) return;
-                /* C1M: the route handler runs on the reactor thread with a
-                 * non-blocking fd, so the blocking handler would see EAGAIN
-                 * at once and end the connection. Run it on its own thread
-                 * instead. */
-                if (req->async_conn) {
-                    app_ws_blocking_handoff(req, res, found_route->ws_handler);
-                    return;
-                }
-                if (req->https_conn) {
-                    /* Classic HTTPS (wss): upgrade and run the handler over
-                     * TLS on this pool thread. The connection ends with the
-                     * handler; ws_async_handoff stops the HTTPS loop from
-                     * sending a response after it. */
-                    cwist_websocket *tws = cwist_ws_internal_upgrade_tls(req, req->https_conn);
-                    if (tws) {
-                        found_route->ws_handler(tws);
-                        cwist_websocket_destroy(tws);
-                    }
-                    req->ws_async_handoff = true;
-                    return;
-                }
-                cwist_websocket *ws = cwist_websocket_upgrade(req, req->client_fd);
-                if (ws) {
-                    found_route->ws_handler(ws);
-                    cwist_websocket_destroy(ws);
-                    /* The HTTP layer closes the fd: send FIN and drain first
-                     * so that close does not reset the connection. */
-                    cwist_ws_internal_finish_fd(req->client_fd);
-                } else if (!req->upgraded) {
-                    res->status_code = CWIST_HTTP_BAD_REQUEST;
-                    cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
-                }
-            }
-#endif
-        } else if (found_route->ws_async_on_message) {
-            /* Callback-shaped WS routes are C1M-only; classic mode keeps the
-             * blocking cwist_websocket_receive() API via cwist_app_ws(). */
-            res->status_code = CWIST_HTTP_NOT_IMPLEMENTED;
-            cwist_sstring_assign(res->status_text, "Not Implemented");
-            cwist_sstring_assign(res->body, "WebSocket async handler requires C1M mode");
+        if (found_route->ws_handler || found_route->ws_async_on_message) {
+            /* Middleware runs on the upgrade request too (#1573). */
+            execute_chain(app, req, res, app_ws_route_final, found_route);
         } else {
             execute_route(app, req, res, found_route);
         }
@@ -4584,7 +4773,8 @@ static cwist_route_target cwist_route_clone_target(const cwist_route_entry *entr
                                  .handler_ex = entry->handler_ex,
                                  .user_ctx = entry->user_ctx,
                                  .ctx_destroy = NULL,
-                                 .ws_handler = entry->ws_handler};
+                                 .ws_handler = entry->ws_handler,
+                                 .ws_policy = entry->ws_policy};
     return target;
 }
 
