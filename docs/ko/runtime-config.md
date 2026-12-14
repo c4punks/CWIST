@@ -75,6 +75,7 @@
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | 0보다 큰 정수 | `100` | 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 스트림 리셋 수(rapid reset 방어, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 그 리셋 예산이 다시 차는 속도. |
 | `CWIST_H2_BATCH_BYTES` | tuning | 바이트, 4096 이상 | `65536` | 보낼 프레임을 모았다가 이만큼 쌓이면(또는 블로킹 대기 전에) 한 번에 씁니다. |
+| `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | 바이트, 0보다 큼 | `16777216` | 스트리밍 gRPC 호출이 읽지 않은 채로 보관할 수 있는 디코딩된(gzip 해제 후) 요청 바이트 수. 대기열이 비어 있으면 메시지 하나는 항상 받습니다. 이 상한이나 대기 메시지 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다. |
 
 ## HTTP/3
 

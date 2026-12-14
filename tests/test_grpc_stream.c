@@ -697,6 +697,119 @@ static void test_health_watch_missing_request(cwist_app *app) {
     stop_server(cfd, &ctx, tid);
 }
 
+/* --- #1503: bounded inbound queue for streaming calls --- */
+static atomic_int g_stall_entered;
+static atomic_int g_stall_release;
+
+/* Never reads: every client message stays queued. */
+static void wire_stall(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    atomic_store(&g_stall_entered, 1);
+    while (!atomic_load(&g_stall_release) && !cwist_grpc_stream_cancelled(stream)) {
+        struct timespec ts = {0, 5000000};
+        nanosleep(&ts, NULL);
+    }
+    cwist_grpc_stream_close(stream, stream->status, stream->status_message);
+}
+
+/* gzip a run of @p n zero bytes into a fresh gRPC frame (compressed flag set). */
+static uint8_t *gzip_zero_frame(size_t n, size_t *frame_len) {
+    uint8_t *plain = calloc(1, n);
+    uint8_t *zipped = malloc(65536);
+    assert(plain && zipped);
+    z_stream zs;
+    memset(&zs, 0, sizeof(zs));
+    assert(deflateInit2(&zs, Z_BEST_COMPRESSION, Z_DEFLATED, 16 + MAX_WBITS, 8,
+                        Z_DEFAULT_STRATEGY) == Z_OK);
+    zs.next_in = plain;
+    zs.avail_in = (uInt)n;
+    zs.next_out = zipped;
+    zs.avail_out = 65536;
+    assert(deflate(&zs, Z_FINISH) == Z_STREAM_END);
+    size_t zlen = 65536 - zs.avail_out;
+    deflateEnd(&zs);
+    free(plain);
+    uint8_t *frame = malloc(zlen + 5);
+    assert(frame);
+    make_pb_frame(frame, frame_len, NULL, 1, zipped, zlen);
+    free(zipped);
+    return frame;
+}
+
+static void test_stream_queue_bound(cwist_app *app) {
+    printf("  streaming queue bound (gzip)...\n");
+    atomic_store(&g_stall_entered, 0);
+    atomic_store(&g_stall_release, 0);
+    assert(cwist_app_grpc_stream(app, "cwist.test.Wire", "Stall", wire_stall, NULL) == 0);
+    server_ctx ctx;
+    pthread_t tid;
+    int cfd = start_server(app, &ctx, &tid);
+
+    const char *extra[][2] = {{"grpc-encoding", "gzip"}};
+    uint8_t block[4096];
+    size_t blen = build_request_block(block, "/cwist.test.Wire/Stall", extra, 1);
+    fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+    for (int i = 0; i < 500 && !atomic_load(&g_stall_entered); i++) {
+        struct timespec ts = {0, 10000000};
+        nanosleep(&ts, NULL);
+    }
+    assert(atomic_load(&g_stall_entered));
+
+    /* Each ~6 KB message inflates to 6 MiB. Two fit the 16 MiB default
+     * queue, the third does not: the call must fail with
+     * RESOURCE_EXHAUSTED instead of queueing without limit. */
+    size_t frame_len = 0;
+    uint8_t *frame = gzip_zero_frame((size_t)6 * 1024 * 1024, &frame_len);
+    assert(frame_len < 16384);
+    for (int i = 0; i < 3; i++) fd_send_frame(cfd, 0x00, 0, 1, frame, (uint32_t)frame_len);
+    free(frame);
+
+    test_frame f;
+    assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+    assert(f.flags & 0x01);
+    assert(frame_payload_contains(&f, "grpc-status"));
+    assert(frame_payload_contains(&f, "8")); /* RESOURCE_EXHAUSTED */
+    assert(frame_payload_contains(&f, "too large") || frame_payload_contains(&f, "unread"));
+
+    atomic_store(&g_stall_release, 1);
+    stop_server(cfd, &ctx, tid);
+}
+
+/* Health Watch takes exactly one request; a second one fails the call
+ * instead of sitting queued for the life of the watch. */
+static void test_health_watch_extra_message(cwist_app *app) {
+    printf("  health Watch extra request message...\n");
+    server_ctx ctx;
+    pthread_t tid;
+    int cfd = start_server(app, &ctx, &tid);
+    uint8_t block[4096];
+    size_t blen = build_request_block(block, "/grpc.health.v1.Health/Watch", NULL, 0);
+    fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+    cwist_pb_writer pb;
+    cwist_pb_writer_init(&pb);
+    assert(cwist_pb_write_string_field(&pb, 1, "cwist.test.Wire") == 0);
+    uint8_t frame[256];
+    size_t frame_len;
+    make_pb_frame(frame, &frame_len, NULL, 0, pb.data, pb.len);
+    cwist_pb_writer_free(&pb);
+    fd_send_frame(cfd, 0x00, 0, 1, frame, (uint32_t)frame_len); /* no half-close */
+
+    test_frame f;
+    assert(fd_read_stream_frame(cfd, &f, 0x00, 1, 5000) == 0); /* first status */
+    fd_send_frame(cfd, 0x00, 0, 1, frame, (uint32_t)frame_len);  /* second request */
+    assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+    assert(f.flags & 0x01);
+    assert(frame_payload_contains(&f, "grpc-status"));
+    assert(frame_payload_contains(&f, "3")); /* INVALID_ARGUMENT */
+    assert(frame_payload_contains(&f, "unexpected extra"));
+    for (int i = 0; i < 500 && cwist_app_grpc_health_watchers(app) != 0; i++) {
+        struct timespec ts = {0, 10000000};
+        nanosleep(&ts, NULL);
+    }
+    assert(cwist_app_grpc_health_watchers(app) == 0);
+    stop_server(cfd, &ctx, tid);
+}
+
 /* --- 8. unregistering methods with calls still in flight (#602) --- */
 typedef struct {
     atomic_int entered;
@@ -833,6 +946,8 @@ int main(void) {
     atomic_store(&gzip_st.messages_seen, 0);
     test_response_gzip(app, &gzip_st);
     test_unsupported_encoding(app);
+    test_stream_queue_bound(app);
+    test_health_watch_extra_message(app);
     test_unregister_in_flight(app);
 
     cwist_app_destroy(app);
