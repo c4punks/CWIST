@@ -72,6 +72,12 @@ struct cwist_grpc_session {
     int resp_encoding;     /* 0 identity, 1 gzip */
     grpc_qnode *qhead;
     grpc_qnode *qtail;
+    size_t queued_bytes;      /* decoded bytes waiting in the queue (#1503) */
+    size_t queued_count;      /* messages waiting in the queue */
+    size_t received_count;    /* messages ever queued on this call */
+    size_t max_messages;      /* 0 = unlimited; 1 for health Watch */
+    cwist_grpc_status_t push_status; /* why the last push was refused, or OK */
+    const char *push_message;
     int eof;
     int cancelled;
     int trailers_sent;
@@ -282,14 +288,16 @@ static int grpc_gzip_deflate(const uint8_t *in, size_t in_len, uint8_t **out, si
  * @retval 0 Decompression succeeded.
  * @retval -1 zlib failure, corrupt input, or allocation failure.
  * @retval -2 Decompressed output exceeds CWIST_HTTP_MAX_BODY_SIZE. */
-static int grpc_gzip_inflate(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len) {
+static int grpc_gzip_inflate_max(const uint8_t *in, size_t in_len, size_t max_out,
+                                 uint8_t **out, size_t *out_len) {
     if (in_len > UINT_MAX) return -1;
+    if (max_out > (size_t)CWIST_HTTP_MAX_BODY_SIZE) max_out = (size_t)CWIST_HTTP_MAX_BODY_SIZE;
     z_stream zs;
     memset(&zs, 0, sizeof(zs));
     if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) return -1;
-    const size_t max_cap = (size_t)CWIST_HTTP_MAX_BODY_SIZE + 1;
+    const size_t max_cap = max_out + 1;
     size_t cap = 8192;
-    if (in_len <= (size_t)CWIST_HTTP_MAX_BODY_SIZE) {
+    if (in_len <= max_out) {
         size_t suggested = in_len * 3 + 1024;
         if (suggested > cap) cap = suggested;
     }
@@ -320,7 +328,7 @@ static int grpc_gzip_inflate(const uint8_t *in, size_t in_len, uint8_t **out, si
         zs.avail_out = (uInt)(cap - used);
         zrc = inflate(&zs, Z_NO_FLUSH);
         used = cap - zs.avail_out;
-        if (used > (size_t)CWIST_HTTP_MAX_BODY_SIZE) {
+        if (used > max_out) {
             cwist_free(buf);
             inflateEnd(&zs);
             return -2;
@@ -334,6 +342,10 @@ static int grpc_gzip_inflate(const uint8_t *in, size_t in_len, uint8_t **out, si
     *out = buf;
     *out_len = used;
     return 0;
+}
+
+static int grpc_gzip_inflate(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len) {
+    return grpc_gzip_inflate_max(in, in_len, (size_t)CWIST_HTTP_MAX_BODY_SIZE, out, out_len);
 }
 
 /** @brief Decompress a compressed-flag message according to grpc-encoding.
@@ -1625,24 +1637,70 @@ static void grpc_session_release(cwist_grpc_session *session) {
     cwist_free(session);
 }
 
+/* Inbound queue bounds for a streaming call (#1503). HTTP/2 flow control
+ * gives no back-pressure here (the window is refunded as DATA arrives), so
+ * a client could otherwise queue messages, gzip-inflated ones included,
+ * faster than the handler reads them until the server runs out of memory.
+ * One message is always accepted into an empty queue (its size is bounded
+ * by the decoder and inflate limits); past that the decoded bytes waiting
+ * are capped by CWIST_GRPC_STREAM_QUEUE_BYTES (default 16 MiB) and the
+ * message count by GRPC_SESSION_QUEUE_MAX_MSGS, and the call fails with
+ * RESOURCE_EXHAUSTED. */
+#define GRPC_SESSION_QUEUE_BYTES_DEFAULT ((size_t)16u * 1024u * 1024u)
+#define GRPC_SESSION_QUEUE_MAX_MSGS 4096u
+
+static size_t grpc_session_queue_limit(void) {
+    static _Atomic long long cached = -1;
+    long long v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        v = (long long)GRPC_SESSION_QUEUE_BYTES_DEFAULT;
+        const char *env = getenv("CWIST_GRPC_STREAM_QUEUE_BYTES");
+        if (env && *env) {
+            char *end = NULL;
+            long long parsed = strtoll(env, &end, 10);
+            if (end != env && *end == '\0' && parsed > 0) v = parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
+
 /** @brief Queue a decoded inbound message for the handler thread.
  *
- * Takes session->mu.  When the session is already cancelled or at EOF the
- * data is freed instead of queued.
+ * Takes session->mu.  When the session is already cancelled or at EOF, the
+ * queue is over its bounds, or the call takes no more messages, the data is
+ * freed instead of queued (the last two record push_status for on_data).
  *
  * @param session Session whose inbound queue receives the message.
  * @param data Owned message buffer (freed here on failure).
  * @param len Message length in bytes.
  * @retval 0 Queued; the session now owns @p data.
- * @retval -1 Session ended; @p data and the queue node were freed. */
+ * @retval -1 Refused; @p data was freed. */
 static int grpc_session_push(cwist_grpc_session *session, uint8_t *data, size_t len) {
     grpc_qnode *node = (grpc_qnode *)cwist_alloc(sizeof(*node));
-    if (!node) return -1;
+    if (!node) {
+        cwist_free(data);
+        return -1;
+    }
     node->data = data;
     node->len = len;
     node->next = NULL;
+    size_t limit = grpc_session_queue_limit();
     pthread_mutex_lock(&session->mu);
-    if (session->cancelled || session->eof) {
+    int refused = session->cancelled || session->eof;
+    if (!refused && session->max_messages && session->received_count >= session->max_messages) {
+        session->push_status = CWIST_GRPC_INVALID_ARGUMENT;
+        session->push_message = "unexpected extra request message";
+        refused = 1;
+    }
+    if (!refused && session->queued_count > 0 &&
+        (session->queued_count >= GRPC_SESSION_QUEUE_MAX_MSGS ||
+         len > limit - (session->queued_bytes < limit ? session->queued_bytes : limit))) {
+        session->push_status = CWIST_GRPC_RESOURCE_EXHAUSTED;
+        session->push_message = "too many unread request messages";
+        refused = 1;
+    }
+    if (refused) {
         pthread_mutex_unlock(&session->mu);
         cwist_free(data);
         cwist_free(node);
@@ -1653,6 +1711,9 @@ static int grpc_session_push(cwist_grpc_session *session, uint8_t *data, size_t 
     else
         session->qhead = node;
     session->qtail = node;
+    session->queued_bytes += len;
+    session->queued_count++;
+    session->received_count++;
     pthread_cond_signal(&session->cond);
     pthread_mutex_unlock(&session->mu);
     return 0;
@@ -1660,21 +1721,37 @@ static int grpc_session_push(cwist_grpc_session *session, uint8_t *data, size_t 
 
 /** @brief Decoder callback: take ownership of a decoded message and queue it.
  *
- * Inflates compressed messages when the session negotiated gzip.  The queued
- * buffer is always freshly allocated and owned by the session queue.
+ * Inflates compressed messages when the session negotiated gzip, bounded by
+ * what the queue can still take so a gzip bomb is not expanded just to be
+ * refused.  The queued buffer is always freshly allocated and owned by the
+ * session queue.
  *
  * @param ctx cwist_grpc_session.
  * @param message Decoded message (payload borrowed from the decoder).
  * @retval 0 Message queued.
- * @retval -1 Unsupported encoding, corrupt payload, allocation failure, or
- *         the session ended; the caller (decoder feed) then fails the call. */
+ * @retval -1 Unsupported encoding, corrupt payload, allocation failure, a
+ *         full queue, or the session ended; the caller (decoder feed) then
+ *         fails the call. */
 static int grpc_session_decoded(void *ctx, const cwist_grpc_message *message) {
     cwist_grpc_session *session = ctx;
     uint8_t *copy;
     size_t len;
     if (message->compressed) {
         if (session->encoding != 1) return -1; /* rejected by on_data */
-        if (grpc_gzip_inflate(message->data, message->len, &copy, &len) != 0) return -1;
+        size_t max_out = (size_t)CWIST_HTTP_MAX_BODY_SIZE;
+        size_t limit = grpc_session_queue_limit();
+        pthread_mutex_lock(&session->mu);
+        if (session->queued_count > 0)
+            max_out = session->queued_bytes < limit ? limit - session->queued_bytes : 0;
+        pthread_mutex_unlock(&session->mu);
+        int rc = grpc_gzip_inflate_max(message->data, message->len, max_out, &copy, &len);
+        if (rc == -2) {
+            pthread_mutex_lock(&session->mu);
+            session->push_status = CWIST_GRPC_RESOURCE_EXHAUSTED;
+            session->push_message = "decompressed request message too large";
+            pthread_mutex_unlock(&session->mu);
+        }
+        if (rc != 0) return -1;
     } else {
         copy = (uint8_t *)cwist_alloc(message->len ? message->len : 1);
         if (!copy) return -1;
@@ -1869,6 +1946,8 @@ int cwist_grpc_stream_recv(cwist_grpc_stream *stream, cwist_grpc_message *out) {
             grpc_qnode *node = session->qhead;
             session->qhead = node->next;
             if (!session->qhead) session->qtail = NULL;
+            session->queued_bytes -= node->len;
+            session->queued_count--;
             pthread_mutex_unlock(&session->mu);
             cwist_free(session->recv_buf);
             session->recv_buf = node->data;
@@ -2010,6 +2089,11 @@ static void *grpc_h2_on_headers(void *conn_ctx, cwist_http_request *req, cwist_h
     session->h2s = stream;
     session->conn_ctx = ctx;
     session->encoding = encoding;
+    session->push_status = CWIST_GRPC_OK;
+    /* grpc.health.v1 Watch is server-streaming: one request, then the
+     * handler only writes. Further client messages would sit in the queue
+     * for the life of the watch, so they fail the call instead (#1503). */
+    session->max_messages = route->builtin == 2 ? 1 : 0;
     cwist_grpc_decoder_init(&session->decoder, 0);
     atomic_store(&session->refs, 2); /* transport + handler thread */
 
@@ -2088,7 +2172,14 @@ static int grpc_h2_on_data(void *conn_ctx, void *stream_ctx, const unsigned char
     if (data && len > 0) {
         if (cwist_grpc_decoder_feed(&session->decoder, data, len, grpc_session_decoded, session) !=
             0) {
-            if (session->encoding != 1) {
+            pthread_mutex_lock(&session->mu);
+            cwist_grpc_status_t push_status = session->push_status;
+            const char *push_message = session->push_message;
+            pthread_mutex_unlock(&session->mu);
+            if (push_status != CWIST_GRPC_OK) {
+                /* Queue bound or message-count violation (#1503). */
+                grpc_session_fail(session, push_status, push_message);
+            } else if (session->encoding != 1) {
                 /* Compressed flag set without grpc-encoding: gzip. */
                 grpc_session_fail(session, CWIST_GRPC_UNIMPLEMENTED,
                                   "compressed gRPC message without grpc-encoding: gzip");
