@@ -560,10 +560,17 @@ static void assert_no_content_serialization(int status, int mode) {
     assert(strstr(out, "forbidden-body") == NULL);
     char *body = strstr(out, "\r\n\r\n");
     assert(body != NULL && body[4] == '\0');
-    if (status == 304)
+    if (status == 304) {
         assert(strstr(out, "Content-Length: 15\r\n") != NULL);
-    else
+    } else if (status == 205) {
+        /* #1590: 205 is not exempt from framing (RFC 9112 section 6.3), so
+         * it says Content-Length: 0 instead of leaving the client to read
+         * until the close; the handler's Content-Length: 15 is dropped. */
+        assert(strstr(out, "Content-Length: 0\r\n") != NULL);
+        assert(strstr(out, "Content-Length: 15") == NULL);
+    } else {
         assert(strstr(out, "Content-Length") == NULL);
+    }
     assert(strstr(out, "Transfer-Encoding") == NULL);
     cwist_free(out);
     cwist_http_response_destroy(res);
