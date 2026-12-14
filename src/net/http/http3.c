@@ -338,6 +338,16 @@ static h3_dgram_node_t *h3_dgram_node_new(const void *data, size_t len) {
     return node;
 }
 
+/* Free a chain of queue nodes. */
+static void h3_dgram_free_list(h3_dgram_node_t *n) {
+    while (n) {
+        h3_dgram_node_t *next = n->next;
+        free(n->data);
+        free(n);
+        n = next;
+    }
+}
+
 /* Take @p n off the queue accounting; dgram_lock held. */
 static void h3_dgram_unaccount_locked(h3_conn_ctx_t *cc, const h3_dgram_node_t *n) {
     cc->dgram_count--;
@@ -391,12 +401,7 @@ static void h3_dgram_kick(h3_conn_ctx_t *cc) {
     if (cc->dgc_stream && cc->dgc_head) lsquic_stream_want_http_dg_write(cc->dgc_stream, 1);
 #endif
     pthread_mutex_unlock(&cc->dgram_lock);
-    while (drop) {
-        h3_dgram_node_t *next = drop->next;
-        free(drop->data);
-        free(drop);
-        drop = next;
-    }
+    h3_dgram_free_list(drop);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1639,12 +1644,7 @@ static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
         cc->dgc_stream = NULL;
 #endif
         pthread_mutex_unlock(&cc->dgram_lock);
-        while (n) {
-            h3_dgram_node_t *next = n->next;
-            free(n->data);
-            free(n);
-            n = next;
-        }
+        h3_dgram_free_list(n);
         pthread_mutex_destroy(&cc->dgram_lock);
         free(cc);
     }
@@ -2565,12 +2565,7 @@ static bool h3_wt_datagram_payload(lsquic_conn_t *conn, const void *buf, size_t 
  * bound to their own session stream, so the two never mix. */
 
 static void h3_dgc_free_queue(h3_dgram_node_t *n) {
-    while (n) {
-        h3_dgram_node_t *next = n->next;
-        free(n->data);
-        free(n);
-        n = next;
-    }
+    h3_dgram_free_list(n);
 }
 
 /** @brief HTTP Datagram on the channel: hand the payload to datagram_cb. */
