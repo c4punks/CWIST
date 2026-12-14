@@ -431,7 +431,7 @@ static const struct lsquic_stream_if rq_stream_if = {
 };
 
 /* Connect a raw client to 127.0.0.1:@p port and finish the handshake. */
-static void raw_rq_open(raw_rq_client_t *cl, uint16_t port) {
+static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
     memset(cl, 0, sizeof(*cl));
     raw_h3_client_t *b = &cl->base;
     b->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -449,6 +449,17 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port) {
     static struct lsquic_engine_settings settings;
     lsquic_engine_init_settings(&settings, LSENG_HTTP);
     settings.es_versions = (1 << LSQVER_I001) | (1 << LSQVER_I002);
+#ifdef CWIST_HAVE_LSQUIC_WT
+    if (webtransport) {
+        settings.es_webtransport = 1;
+        settings.es_max_webtransport_sessions = 1;
+        settings.es_http_datagrams = 1;
+        settings.es_datagrams = 1;
+        settings.es_reset_stream_at = 1;
+    }
+#else
+    (void)webtransport;
+#endif
     static struct lsquic_engine_api api;
     memset(&api, 0, sizeof(api));
     api.ea_stream_if = &rq_stream_if;
@@ -523,6 +534,17 @@ static int raw_rq_status(const raw_req_t *rq) {
     if (rq->reset || strncmp(rq->resp, "HTTP/1.1 ", 9) != 0) return -1;
     return atoi(rq->resp + 9);
 }
+
+#if defined(CWIST_WEBTRANSPORT_SERVER) && defined(CWIST_HAVE_LSQUIC_WT)
+static _Atomic int g_wt_sessions = 0;
+static void http3_test_wt_handler(cwist_http_request *req, cwist_http_response *res,
+                                  void *session) {
+    (void)req;
+    (void)session;
+    atomic_fetch_add(&g_wt_sessions, 1);
+    res->status_code = CWIST_HTTP_OK;
+}
+#endif
 
 static void *http3_server_thread(void *arg) {
     server_thread_args_t *args = (server_thread_args_t *)arg;
@@ -1223,7 +1245,7 @@ int main(void) {
     usleep(50000);
 
     static raw_rq_client_t rqc;
-    raw_rq_open(&rqc, ntohs(addr.sin_port));
+    raw_rq_open(&rqc, ntohs(addr.sin_port), 0);
 
     /* Issue #1543: :method must be a token (RFC 9110 section 9.1); anything
      * else is malformed (RFC 9114 section 4.1.2) and never dispatched. */
@@ -1380,6 +1402,48 @@ int main(void) {
     assert(pthread_join(tid, NULL) == 0);
     cwist_http3_destroy_context(ctx);
     close(udp_fd);
+
+#if defined(CWIST_WEBTRANSPORT_SERVER) && defined(CWIST_HAVE_LSQUIC_WT)
+    /* --- Test 16 (issue #1544): the session-API WebTransport backend
+     * accepts an extended CONNECT on its header block. A WebTransport
+     * client never sends FIN on the CONNECT stream while the session lives;
+     * the server used to wait for one and never answered. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    cwist_http3_set_webtransport_handler(ctx, http3_test_wt_handler);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args16 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args16) == 0);
+    usleep(50000);
+
+    raw_rq_open(&rqc, ntohs(addr.sin_port), 1);
+    {
+        const char *fields[] = {":method", "CONNECT", ":protocol", "webtransport",
+                                ":scheme", "https", ":path", "/wt",
+                                ":authority", "localhost"};
+        static raw_req_t rq;
+        memset(&rq, 0, sizeof(rq));
+        rq.fields = fields, rq.nfields = 5, rq.fin = 0;
+        atomic_store(&g_wt_sessions, 0);
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        assert(atomic_load(&g_wt_sessions) == 1);
+    }
+    printf("[PASS] HTTP/3 WebTransport session accepted without FIN on CONNECT.\n");
+    raw_rq_close(&rqc);
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+#endif
 
     printf("All HTTP/3 infrastructure tests passed!\n");
     lsquic_global_cleanup();

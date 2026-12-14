@@ -931,10 +931,11 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         st->write_done = 1;
         /* lsquic ignores the eos argument of lsquic_stream_send_headers()
          * for IETF QUIC; shut down the write side explicitly so the server
-         * sees FIN on a bodyless request.  A datagram channel stays open:
-         * closing its request would end the channel (RFC 9297 Section 3). */
+         * sees FIN on a bodyless request.  A datagram channel and a
+         * WebTransport CONNECT stay open: closing the request would end the
+         * channel (RFC 9297 Section 3) or the session. */
 #ifdef CWIST_WEBTRANSPORT_CLIENT
-        if (st->is_dgram_channel)
+        if (st->is_dgram_channel || st->is_webtransport_connect)
             lsquic_stream_flush(stream); /* no FIN to push the HEADERS out */
         else
 #endif
