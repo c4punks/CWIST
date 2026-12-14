@@ -4004,6 +4004,79 @@ static void test_http2_server_push_large_body(void) {
     printf("Passed HTTP/2 server push past the initial window.\n");
 }
 
+/* SETTINGS, empty DATA, WINDOW_UPDATE and PRIORITY floods exhaust the
+ * control-frame budget and close the connection with ENHANCE_YOUR_CALM
+ * (CVE-2019-9515 / CVE-2019-9518, #1536). */
+static void test_http2_control_frame_flood(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* POST / without END_STREAM keeps stream 1 open for the empty DATA. */
+    static const unsigned char post[] = {0x83, 0x87, 0x84, 0x01, 0x01, 'h'};
+    static const unsigned char settings[9] = {0, 0, 0, 0x4, 0, 0, 0, 0, 0};
+    static const unsigned char empty_data[9] = {0, 0, 0, 0x0, 0, 0, 0, 0, 1};
+    static const unsigned char window[13] = {0, 0, 4, 0x8, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    static const unsigned char priority[14] = {0, 0, 5, 0x2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 15};
+    const struct {
+        const unsigned char *frame;
+        size_t len;
+    } cases[] = {{settings, sizeof(settings)},
+                 {empty_data, sizeof(empty_data)},
+                 {window, sizeof(window)},
+                 {priority, sizeof(priority)}};
+    enum { FLOOD = 5000, CHUNK = 100 };
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_test_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        test_http2_write_frame(client, 0x1, 0x4, 1, post, sizeof(post));
+        unsigned char *burst = malloc(cases[c].len * CHUNK);
+        assert(burst != NULL);
+        for (size_t i = 0; i < CHUNK; i++)
+            memcpy(burst + i * cases[c].len, cases[c].frame, cases[c].len);
+        /* Send in chunks, each followed by a PING, and read up to its ACK
+         * (or the GOAWAY) before writing more: the server handles frames in
+         * order, so it never closes while a write is still in flight, which
+         * would leave the TLS session unusable before the GOAWAY is read. */
+        static const unsigned char sync_ping[8] = {'f', 'l', 'o', 'o', 'd', 's', 'y', 'n'};
+        uint32_t err = UINT32_MAX;
+        bool open = true;
+        for (size_t sent = 0; sent < FLOOD && open && err == UINT32_MAX; sent += CHUNK) {
+            if (ssl_write_all(client, burst, cases[c].len * CHUNK) != 0) break;
+            test_http2_write_frame(client, 0x6, 0, 0, sync_ping, sizeof(sync_ping));
+            for (;;) {
+                unsigned char hdr[9], body[64];
+                if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) {
+                    open = false;
+                    break;
+                }
+                uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+                assert(len <= sizeof(body));
+                if (len && ssl_read_exact(client, body, len) != 0) {
+                    open = false;
+                    break;
+                }
+                if (hdr[3] == 0x07 && len >= 8) {
+                    err = ((uint32_t)body[4] << 24) | ((uint32_t)body[5] << 16) |
+                          ((uint32_t)body[6] << 8) | body[7];
+                    break;
+                }
+                if (hdr[3] == 0x06 && (hdr[4] & 0x1) && len == 8 &&
+                    memcmp(body, sync_ping, 8) == 0)
+                    break;
+            }
+        }
+        free(burst);
+        if (err != 0xb) fprintf(stderr, "flood case %zu: GOAWAY error %u\n", c, err);
+        assert(err == 0xb);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 control frame flood limits.\n");
+}
+
 static void test_hpack_integer_boundaries(void) {
     static const unsigned char maximum[] = {0x7f, 0x80, 0xff, 0xff, 0xff, 0x0f};
     size_t pos = 0;
@@ -4072,6 +4145,7 @@ int main(void) {
     test_http2_max_concurrent_streams();
     test_http2_refused_stream_keeps_hpack_state();
     test_http2_rapid_reset();
+    test_http2_control_frame_flood();
     test_http2_idle_stream_rst();
     test_http2_continuation_flood();
     test_http2_closed_stream_reuse(false);
