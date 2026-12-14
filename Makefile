@@ -1774,8 +1774,8 @@ test_static_and_range: $(LIB_NAME) tests/test_static_and_range.c
 	$(CC) $(CFLAGS) -o test_static_and_range tests/test_static_and_range.c $(LIB_NAME) $(LIBS)
 	./test_static_and_range
 
-# The static startup scan does not follow directory symlinks (#1580).
-# Both server modes.
+# Static files the RAM cache refuses stream from disk (#1576); the startup
+# scan does not follow directory symlinks (#1580). Both server modes.
 test_static_disk: $(LIB_NAME) tests/test_static_disk.c
 	$(CC) $(CFLAGS) -o test_static_disk tests/test_static_disk.c $(LIB_NAME) $(LIBS)
 	./test_static_disk

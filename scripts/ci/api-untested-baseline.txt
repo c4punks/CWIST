@@ -13,7 +13,6 @@ cwist_app_post_opt
 cwist_app_put_named
 cwist_app_put_opt
 cwist_app_register_error_handler
-cwist_app_set_max_memspace
 cwist_app_set_tls_groups
 cwist_app_static_with_cache
 cwist_app_use_db

@@ -195,7 +195,9 @@ Flags may be OR-ed together to combine behaviors (e.g., `fixed + file`).
 ```c
 cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *dir);
 ```
-Mounts a directory (path normalization + traversal guards) at a URL prefix. Static responses still pass through the middleware chain and use `cwist_http_response_send_file` for MIME detection, traversal protection, and HEAD-aware `Content-Length`.
+Mounts a directory (path normalization + traversal guards) at a URL prefix. Static responses still pass through the middleware chain and carry `Content-Length`, `ETag`, `Last-Modified` and `Accept-Ranges`; HEAD gets the headers without the body.
+
+Files are served from an in-memory cache when it holds them and streamed from disk otherwise. At startup the cache is filled with files up to `CWIST_STATIC_CACHE_MAX_FILE` bytes (8 MiB by default) while its budget lasts: `cwist_app_set_max_memspace()`, or twice the size of the static trees capped at 256 MiB. A file that is larger, that does not fit the budget, or that is added later and does not fit, is streamed from disk on each request. The startup scan does not follow symbolic links to directories; files under such a link inside the root are still served on request.
 
 ## Error Handling
 

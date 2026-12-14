@@ -61,6 +61,7 @@
 #include <ctype.h>
 #include <strings.h>
 #include <limits.h>
+#include <stdatomic.h>
 #ifndef PATH_MAX
 #define PATH_MAX 4096
 #endif
@@ -908,6 +909,29 @@ static bool cwist_prepare_static(cwist_app *app, cwist_http_request *req,
 }
 
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+/* Files larger than this are not copied into the static RAM cache; they are
+ * streamed from disk instead (#1576). CWIST_STATIC_CACHE_MAX_FILE overrides. */
+#define CWIST_STATIC_CACHE_FILE_MAX_DEFAULT CWIST_MIB(8)
+
+/* Static RAM cache budget when the app sets none (#1576). */
+#define CWIST_STATIC_CACHE_DEFAULT_MAX CWIST_MIB(256)
+
+static size_t cwist_static_cache_file_max(void) {
+    static _Atomic size_t cached = SIZE_MAX;
+    size_t v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v == SIZE_MAX) {
+        v = CWIST_STATIC_CACHE_FILE_MAX_DEFAULT;
+        const char *env = getenv("CWIST_STATIC_CACHE_MAX_FILE");
+        if (env && *env) {
+            char *end = NULL;
+            unsigned long long parsed = strtoull(env, &end, 10);
+            if (end && *end == '\0' && env[0] != '-' && parsed < SIZE_MAX) v = (size_t)parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v;
+}
+
 /* Directory depth the startup scan descends to below a static root. */
 #define CWIST_STATIC_SCAN_MAX_DEPTH 32
 
@@ -953,6 +977,11 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
             if (dry_run) {
                 if (total_size) *total_size += st.st_size;
             } else if (mem) {
+                /* Files the cache would refuse stay on disk and are streamed
+                 * on request (#1576): do not read them at startup. */
+                if ((size_t)st.st_size > cwist_static_cache_file_max() ||
+                    !cwist_mem_has_capacity(mem, (size_t)st.st_size, 0))
+                    continue;
                 char canonical[PATH_MAX];
                 if (!realpath(full_path, canonical)) continue;
                 int fd = cwist_file_open_confined(fs_root, canonical);
@@ -1001,7 +1030,12 @@ static void cwist_mem_init(cwist_app *app) {
         app->mem_manager->total_capacity = app->max_mem_space;
     } else {
         if (total_size == 0) total_size = CWIST_MIB(1);
-        app->mem_manager->total_capacity = total_size * 2;
+        /* Bounded by default (#1576): the cache is filled at startup, so an
+         * unbounded budget read the whole tree into RAM. Files beyond it are
+         * streamed from disk; cwist_app_set_max_memspace() sets the budget. */
+        app->mem_manager->total_capacity = total_size > CWIST_STATIC_CACHE_DEFAULT_MAX / 2
+                                               ? CWIST_STATIC_CACHE_DEFAULT_MAX
+                                               : total_size * 2;
     }
 
     app->mem_manager->current_used = 0;
@@ -1153,6 +1187,82 @@ static const char *static_range_digits(const char *p, uint64_t *out) {
  * for a static directory served behind authentication. */
 #define CWIST_STATIC_DEFAULT_CACHE "max-age=3600"
 
+/* One static file as the handler serves it: a pinned cache entry, or an
+ * open, confined descriptor when the cache does not hold the file. */
+typedef struct {
+    size_t size;
+    time_t last_mod;
+    char etag[sizeof(((cwist_file_t *)0)->etag)];
+    char last_mod_hdr[sizeof(((cwist_file_t *)0)->last_mod_hdr)];
+    const char *data;      /* cache payload, or NULL */
+    ttak_mem_node_t *node; /* reference held on the payload, or NULL */
+    int fd;                /* disk file, or -1 */
+} cwist_static_src_t;
+
+/* Copy a cache entry and pin its payload. Called under mem->lock. */
+static void cwist_static_src_from_entry(cwist_static_src_t *src, const cwist_file_t *file) {
+    src->size = file->size;
+    src->last_mod = file->last_mod;
+    memcpy(src->etag, file->etag, sizeof(src->etag));
+    memcpy(src->last_mod_hdr, file->last_mod_hdr, sizeof(src->last_mod_hdr));
+    src->data = (const char *)file->data;
+    src->node = file->node;
+    if (src->node) ttak_mem_node_acquire(src->node);
+    src->fd = -1;
+}
+
+/* Release whatever @p src still holds (the response did not take it). */
+static void cwist_static_src_release(cwist_static_src_t *src) {
+    if (src->node) ttak_mem_node_release(src->node);
+    src->node = NULL;
+    if (src->fd >= 0) close(src->fd);
+    src->fd = -1;
+}
+
+/* Look @p canonical up in the cache, admitting it when it is small enough
+ * and fits; otherwise leave @p src describing the open disk file. Takes
+ * ownership of @p fd. Returns false only when nothing can be served. */
+static bool cwist_static_src_open(cwist_fix_server_mem *mem, const char *canonical, int fd,
+                                  cwist_static_src_t *src) {
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return false;
+    }
+    if (mem) {
+        pthread_mutex_lock(&mem->lock);
+        cwist_file_t *file = cwist_mem_get_file(mem, canonical);
+        if (!file && (size_t)st.st_size <= cwist_static_cache_file_max() &&
+            cwist_mem_has_capacity(mem, (size_t)st.st_size, 0)) {
+            /* Admission reads the file under the lock; the size limit above
+             * bounds how long that holds every other static request. */
+            int dup_fd = dup(fd);
+            FILE *opened = dup_fd >= 0 ? fdopen(dup_fd, "rb") : NULL;
+            if (!opened && dup_fd >= 0) close(dup_fd);
+            if (opened && cwist_mem_register_file(mem, canonical, &st, opened))
+                file = cwist_mem_get_file(mem, canonical);
+        }
+        if (file) {
+            cwist_static_src_from_entry(src, file);
+            pthread_mutex_unlock(&mem->lock);
+            close(fd);
+            return true;
+        }
+        pthread_mutex_unlock(&mem->lock);
+    }
+    /* Not cached (too large, over the cache budget, or no cache): stream the
+     * confined descriptor from disk (#1576). */
+    src->size = (size_t)st.st_size;
+    src->last_mod = st.st_mtime;
+    snprintf(src->etag, sizeof(src->etag), "\"%lx-%lx\"", (unsigned long)st.st_mtime,
+             (unsigned long)st.st_size);
+    cwist_http_format_date(st.st_mtime, src->last_mod_hdr, sizeof(src->last_mod_hdr));
+    src->data = NULL;
+    src->node = NULL;
+    src->fd = fd;
+    return true;
+}
+
 static void cwist_static_handler(cwist_http_request *req, cwist_http_response *res) {
     mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
     cwist_static_request_info *info = ctx ? (cwist_static_request_info *)ctx->handler_data : NULL;
@@ -1193,20 +1303,29 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
     }
 
     cwist_app *app = req->app;
-    if (!app || !app->mem_manager) {
+    if (!app) {
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         cwist_sstring_assign(res->body, "Server memory not initialized");
         return;
     }
 
+    /* The cache is optional (#1576): without it (allocation failure at
+     * startup) or for a file it does not hold, the file streams from disk. */
     cwist_fix_server_mem *mem = app->mem_manager;
     char canonical[PATH_MAX];
-    pthread_mutex_lock(&mem->lock);
-    cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
-    if (file) {
-        snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
-    } else {
+    cwist_static_src_t src = {.fd = -1};
+    bool found = false;
+    if (mem) {
+        pthread_mutex_lock(&mem->lock);
+        cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
+        if (file) {
+            snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
+            cwist_static_src_from_entry(&src, file);
+            found = true;
+        }
         pthread_mutex_unlock(&mem->lock);
+    }
+    if (!found) {
         if (!realpath(fs_path, canonical)) {
             res->status_code = CWIST_HTTP_NOT_FOUND;
             cwist_sstring_assign(res->body, "Not Found");
@@ -1221,31 +1340,28 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             return;
         }
 
-        pthread_mutex_lock(&mem->lock);
-        file = cwist_mem_get_file(mem, canonical);
-        if (!file) {
-            /* Load files added after startup through a confined descriptor. */
-            struct stat st;
-            int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
-            FILE *opened = NULL;
-            if (fd >= 0) {
-                if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) opened = fdopen(fd, "rb");
-                if (!opened) close(fd);
-            }
-            if (opened && cwist_mem_register_file(mem, canonical, &st, opened)) {
-                file = cwist_mem_get_file(mem, canonical);
-            }
-        }
+        /* Files added after startup, or not cached, open through a confined
+         * descriptor; the cache may admit them from it. */
+        int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
+        found = fd >= 0 && cwist_static_src_open(mem, canonical, fd, &src);
     }
+#if !(defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__))
+    /* The response file-stream path needs sendfile(); elsewhere only cached
+     * files are served, as before. */
+    if (found && src.fd >= 0) {
+        cwist_static_src_release(&src);
+        found = false;
+    }
+#endif
 
-    if (file) {
+    if (found) {
         /* Same extension table as in-memory assets (.mjs, .wasm, .webp,
          * fonts, ...); the old local list sent those as octet-stream. */
         const char *mime = cwist_assets_content_type(canonical);
 
         // Cache headers are formatted once at load/reload time.
-        const char *etag = file->etag;
-        const char *last_mod_buf = file->last_mod_hdr;
+        const char *etag = src.etag;
+        const char *last_mod_buf = src.last_mod_hdr;
 
         /* Preconditions in RFC 9110 section 13.2.2 order: If-Match, then
          * If-Unmodified-Since (ignored when If-Match is present or the date
@@ -1259,13 +1375,13 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                 cwist_http_header_get(req->headers, "If-Unmodified-Since");
             if (if_unmodified_since) {
                 time_t ius = cwist_http_parse_date(if_unmodified_since);
-                if (ius != (time_t)-1 && file->last_mod > ius) precondition_failed = true;
+                if (ius != (time_t)-1 && src.last_mod > ius) precondition_failed = true;
             }
         }
         if (precondition_failed) {
             res->status_code = CWIST_HTTP_PRECONDITION_FAILED;
             cwist_sstring_assign(res->body, "");
-            pthread_mutex_unlock(&mem->lock);
+            cwist_static_src_release(&src);
             return;
         }
 
@@ -1279,7 +1395,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                 cwist_http_header_get(req->headers, "If-Modified-Since");
             if (if_modified_since) {
                 time_t ims = cwist_http_parse_date(if_modified_since);
-                if (ims != (time_t)-1 && file->last_mod <= ims) {
+                if (ims != (time_t)-1 && src.last_mod <= ims) {
                     not_modified = true;
                 }
             }
@@ -1299,7 +1415,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             /* HEAD falls through here: app_serve_parsed_request suppresses the
              * body at send time for every route, so only the headers matter. */
             size_t send_offset = 0;
-            size_t send_len = file->size;
+            size_t send_len = src.size;
 
             /* --- Range Request Handling --- */
             const char *range_hdr = cwist_http_header_get(req->headers, "Range");
@@ -1307,12 +1423,12 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             bool range_allowed = !if_range || strcmp(if_range, etag) == 0;
             if (if_range && !range_allowed) {
                 time_t validator_time = cwist_http_parse_date(if_range);
-                range_allowed = validator_time != (time_t)-1 && validator_time == file->last_mod;
+                range_allowed = validator_time != (time_t)-1 && validator_time == src.last_mod;
             }
             if (range_hdr && range_allowed && !strchr(range_hdr, ',') &&
                 strncmp(range_hdr, "bytes=", 6) == 0) {
                 const char *p = range_hdr + 6;
-                size_t range_start = 0, range_end = file->size - 1;
+                size_t range_start = 0, range_end = src.size - 1;
                 bool range_valid = true;
 
                 /* RFC 9110 section 14.1.2: only DIGIT runs, so strtoull()'s
@@ -1325,8 +1441,8 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                     if (!q || *q != '\0') {
                         range_valid = false;
                     } else {
-                        range_start = (file->size > last) ? file->size - (size_t)last : 0;
-                        range_end = file->size - 1;
+                        range_start = (src.size > last) ? src.size - (size_t)last : 0;
+                        range_end = src.size - 1;
                     }
                 } else {
                     q = static_range_digits(q, &first);
@@ -1336,7 +1452,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                         range_start = first > SIZE_MAX ? SIZE_MAX : (size_t)first;
                         q++;
                         if (*q == '\0') {
-                            range_end = file->size - 1;
+                            range_end = src.size - 1;
                         } else {
                             q = static_range_digits(q, &last);
                             if (!q || *q != '\0')
@@ -1347,30 +1463,41 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                     }
                 }
 
-                if (!range_valid || range_start > range_end || range_start >= file->size) {
+                if (!range_valid || range_start > range_end || range_start >= src.size) {
                     res->status_code = CWIST_HTTP_RANGE_NOT_SATISFIABLE;
                     char cr[128];
-                    snprintf(cr, sizeof(cr), "bytes */%zu", file->size);
+                    snprintf(cr, sizeof(cr), "bytes */%zu", src.size);
                     cwist_http_header_add(&res->headers, "Content-Range", cr);
                     cwist_sstring_assign(res->body, "");
                 } else {
-                    if (range_end >= file->size) range_end = file->size - 1;
+                    if (range_end >= src.size) range_end = src.size - 1;
                     send_offset = range_start;
                     send_len = range_end - range_start + 1;
                     res->status_code = CWIST_HTTP_PARTIAL_CONTENT;
                     char cr[128];
                     snprintf(cr, sizeof(cr), "bytes %zu-%zu/%zu", range_start, range_end,
-                             file->size);
+                             src.size);
                     cwist_http_header_add(&res->headers, "Content-Range", cr);
                 }
             }
 
             if (res->status_code != CWIST_HTTP_RANGE_NOT_SATISFIABLE) {
-                if (file->data && file->node) {
-                    ttak_mem_node_acquire(file->node);
-                    cwist_http_response_set_body_ptr_managed(res, (char *)file->data + send_offset,
+                if (src.data && src.node) {
+                    /* The response takes over the pinned payload reference. */
+                    cwist_http_response_set_body_ptr_managed(res, (char *)src.data + send_offset,
                                                              send_len, cwist_static_release_body,
-                                                             file->node);
+                                                             src.node);
+                    src.node = NULL;
+                } else if (src.fd >= 0 && send_len > 0) {
+                    /* The response closes the descriptor once it is sent. */
+                    res->use_file_stream = true;
+                    res->file_stream_fd = src.fd;
+                    res->file_stream_len = send_len;
+                    res->file_stream_offset = (off_t)send_offset;
+                    res->file_stream_auto_close = true;
+                    src.fd = -1;
+                } else if (src.fd >= 0) {
+                    cwist_sstring_assign(res->body, ""); /* empty file */
                 } else {
                     res->status_code = CWIST_HTTP_INTERNAL_ERROR;
                     cwist_sstring_assign(res->body, "Static buffer missing");
@@ -1396,11 +1523,11 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                 }
             }
         }
+        cwist_static_src_release(&src);
     } else {
         res->status_code = CWIST_HTTP_NOT_FOUND;
         cwist_sstring_assign(res->body, "Not Found");
     }
-    pthread_mutex_unlock(&mem->lock);
 }
 #endif /* __EMSCRIPTEN__ */
 #include <limits.h>
