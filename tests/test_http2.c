@@ -3647,6 +3647,73 @@ static void test_http2_head_content_length(void) {
     printf("Passed HTTP/2 HEAD/304 Content-Length passthrough.\n");
 }
 
+/* Read frames until GOAWAY; return its error code, or UINT32_MAX when the
+ * connection ended without one. */
+static uint32_t test_http2_read_goaway(SSL *client) {
+    for (int i = 0; i < 64; i++) {
+        unsigned char hdr[9], body[16384];
+        if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) return UINT32_MAX;
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        assert(len <= sizeof(body));
+        if (len && ssl_read_exact(client, body, len) != 0) return UINT32_MAX;
+        if (hdr[3] == 0x07 && len >= 8)
+            return ((uint32_t)body[4] << 24) | ((uint32_t)body[5] << 16) |
+                   ((uint32_t)body[6] << 8) | body[7];
+    }
+    return UINT32_MAX;
+}
+
+/* RFC 9113 section 4.3: a header block that fails HPACK decoding is a
+ * connection error of type COMPRESSION_ERROR, on every path (#1533). */
+static void test_http2_hpack_errors_are_compression_errors(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char idx_empty_table[] = {0x82, 0x87, 0x84, 0xc6};
+    static const unsigned char idx_zero[] = {0x82, 0x87, 0x84, 0x80};
+    static const unsigned char truncated[] = {0x82, 0x00, 0x05, 'a', 'b'};
+    static const unsigned char huff_eos[] = {0x82, 0x00, 0x81, 0xff, 0x01, 'x'};
+    static const unsigned char int_overflow[] = {0x82, 0xff, 0x80, 0xff, 0xff, 0xff, 0xff, 0x0f};
+    const struct {
+        const unsigned char *block;
+        size_t len;
+        int mode; /* 0 HEADERS, 1 via CONTINUATION, 2 on a refused stream */
+    } cases[] = {
+        {idx_empty_table, sizeof(idx_empty_table), 0},
+        {idx_zero, sizeof(idx_zero), 0},
+        {truncated, sizeof(truncated), 0},
+        {huff_eos, sizeof(huff_eos), 0},
+        {int_overflow, sizeof(int_overflow), 0},
+        {idx_empty_table, sizeof(idx_empty_table), 1},
+        {idx_empty_table, sizeof(idx_empty_table), 2},
+    };
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_test_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        if (cases[c].mode == 1) {
+            test_http2_write_frame(client, 0x1, 0x1, 1, cases[c].block, 1);
+            test_http2_write_frame(client, 0x9, 0x4, 1, cases[c].block + 1, cases[c].len - 1);
+        } else if (cases[c].mode == 2) {
+            /* Stream 1 reset by us (bad pseudo-headers), then a block for
+             * stream 1 again lands on the refused/decode-only path. */
+            static const unsigned char no_path[] = {0x82, 0x87, 0x01, 0x01, 'h'};
+            test_http2_write_frame(client, 0x1, 0x5, 1, no_path, sizeof(no_path));
+            test_http2_write_frame(client, 0x1, 0x5, 1, cases[c].block, cases[c].len);
+        } else {
+            test_http2_write_frame(client, 0x1, 0x5, 1, cases[c].block, cases[c].len);
+        }
+        uint32_t err = test_http2_read_goaway(client);
+        if (err != 0x9) fprintf(stderr, "case %zu: GOAWAY error %u\n", c, err);
+        assert(err == 0x9);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 HPACK COMPRESSION_ERROR mapping.\n");
+}
+
 static void test_hpack_integer_boundaries(void) {
     static const unsigned char maximum[] = {0x7f, 0x80, 0xff, 0xff, 0xff, 0x0f};
     size_t pos = 0;
@@ -3696,6 +3763,7 @@ int main(void) {
     test_http2_server_push();
     test_http2_server_push_long_authority();
     test_http2_head_content_length();
+    test_http2_hpack_errors_are_compression_errors();
     test_http2_decoded_header_list_limit();
     test_http2_hook_error_sends_reset();
     test_http2_hook_stream_content_length();

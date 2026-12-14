@@ -2028,6 +2028,10 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
 #define H2_DECODE_STREAM_ERROR 1
 #define H2_DECODE_COMPRESSION_ERROR 2
 
+/* Header-path return code for an HPACK decoding failure: a connection error
+ * of type COMPRESSION_ERROR (RFC 9113 section 4.3), not PROTOCOL_ERROR. */
+#define H2_RC_COMPRESSION_ERROR (-3)
+
 static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char *payload,
                                   size_t len, bool is_request) {
     size_t pos = 0;
@@ -3296,13 +3300,14 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
  * @param is_request Whether this is a new request (pseudo-header validation).
  * @retval 0 Success.
  * @retval 1 Stream-level error answered with RST_STREAM (stream removed).
- * @retval -1 Connection error (compression failure or outbound RST budget
- *         exhausted, GOAWAY already sent).
+ * @retval -1 Connection error (outbound RST budget exhausted, GOAWAY
+ *         already sent).
+ * @retval H2_RC_COMPRESSION_ERROR HPACK decoding failed.
  */
 static int h2_decode_stream_headers(h2_conn *hc, h2_stream *s, const unsigned char *block,
                                     size_t block_len, bool is_request) {
     int rc = h2_decode_header_block(hc, s, block, block_len, is_request);
-    if (rc == H2_DECODE_COMPRESSION_ERROR) return -1;
+    if (rc == H2_DECODE_COMPRESSION_ERROR) return H2_RC_COMPRESSION_ERROR;
     if (rc == H2_DECODE_STREAM_ERROR) {
         int rst_rc = h2_send_rst_stream(hc, s->stream_id, H2_ERR_PROTOCOL_ERROR);
         h2_stream_remove(hc, s->stream_id);
@@ -3354,7 +3359,7 @@ static int h2_decode_refused_headers(h2_conn *hc, const unsigned char *block, si
     if (!s.req) return -1;
     int rc = h2_decode_header_block(hc, &s, block, block_len, true);
     cwist_http_request_destroy(s.req);
-    return rc == H2_DECODE_COMPRESSION_ERROR ? -1 : 0;
+    return rc == H2_DECODE_COMPRESSION_ERROR ? H2_RC_COMPRESSION_ERROR : 0;
 }
 
 /* Start buffering a header block that continues in CONTINUATION frames and
@@ -3391,6 +3396,8 @@ static int h2_cont_begin(h2_conn *hc, const unsigned char *fragment, size_t len)
  * @retval -1 Protocol/alloc error; caller must send GOAWAY.
  * @retval -2 Unrecoverable limit hit or outbound RST budget exhausted;
  *         GOAWAY already sent.
+ * @retval H2_RC_COMPRESSION_ERROR HPACK decoding failed; caller sends
+ *         GOAWAY(COMPRESSION_ERROR).
  */
 static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char *payload,
                             size_t len, bool end_headers, bool end_stream) {
@@ -3405,10 +3412,9 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
     if (is_new && stream_id <= hc->last_processed_stream_id) {
         if (!h2_was_locally_reset(hc, stream_id)) return -1;
         if (end_headers) {
-            return h2_decode_refused_headers(hc, block_len ? payload + block_offset : NULL,
-                                             block_len) < 0
-                       ? -1
-                       : 1;
+            int rc = h2_decode_refused_headers(hc, block_len ? payload + block_offset : NULL,
+                                               block_len);
+            return rc < 0 ? rc : 1;
         }
         if (block_len > CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE) return -2;
         if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0) return -1;
@@ -3427,11 +3433,11 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
             s = h2_request_stream_create(hc, stream_id, &refused, &goaway_sent);
             if (!s) {
                 if (goaway_sent) return -2;
-                if (refused)
-                    return h2_decode_refused_headers(hc, block_len ? payload + block_offset : NULL,
-                                                     block_len) < 0
-                               ? -1
-                               : 1;
+                if (refused) {
+                    int rc = h2_decode_refused_headers(
+                        hc, block_len ? payload + block_offset : NULL, block_len);
+                    return rc < 0 ? rc : 1;
+                }
                 return -1;
             }
         }
@@ -3507,6 +3513,7 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
  * @retval -1 Protocol error or allocation failure; caller sends GOAWAY.
  * @retval -2 Continuation/block limit exceeded; caller tears down the
  *         connection.
+ * @retval H2_RC_COMPRESSION_ERROR HPACK decoding failed.
  */
 static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigned char *payload,
                                   size_t len, bool end_headers) {
@@ -3548,7 +3555,7 @@ static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigne
             hc->cont_stream_id = 0;
             hc->cont_frame_count = 0;
             hc->cont_len = 0;
-            return rc < 0 ? -1 : 1;
+            return rc < 0 ? rc : 1;
         }
         h2_stream *s = h2_stream_find(hc, hc->cont_stream_id);
         bool is_new = (s == NULL);
@@ -4256,8 +4263,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                                               flags & CWIST_HTTP2_FLAG_END_HEADERS,
                                               flags & CWIST_HTTP2_FLAG_END_STREAM);
                 if (hdr_rc < 0) {
-                    uint32_t err =
-                        (hdr_rc == -2) ? H2_ERR_ENHANCE_YOUR_CALM : H2_ERR_PROTOCOL_ERROR;
+                    uint32_t err = (hdr_rc == -2)                        ? H2_ERR_ENHANCE_YOUR_CALM
+                                   : (hdr_rc == H2_RC_COMPRESSION_ERROR) ? H2_ERR_COMPRESSION_ERROR
+                                                                         : H2_ERR_PROTOCOL_ERROR;
                     h2_send_goaway(hc, hc->last_processed_stream_id, err);
                     connected = false;
                     break;
@@ -4336,8 +4344,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 int cont_rc = h2_handle_continuation(hc, stream_id, payload, len,
                                                      flags & CWIST_HTTP2_FLAG_END_HEADERS);
                 if (cont_rc < 0) {
-                    uint32_t err =
-                        (cont_rc == -2) ? H2_ERR_ENHANCE_YOUR_CALM : H2_ERR_PROTOCOL_ERROR;
+                    uint32_t err = (cont_rc == -2)                        ? H2_ERR_ENHANCE_YOUR_CALM
+                                   : (cont_rc == H2_RC_COMPRESSION_ERROR) ? H2_ERR_COMPRESSION_ERROR
+                                                                          : H2_ERR_PROTOCOL_ERROR;
                     h2_send_goaway(hc, hc->last_processed_stream_id, err);
                     connected = false;
                     break;
