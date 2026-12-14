@@ -475,25 +475,31 @@ static void ws_async_sweep_watchdog_free(ws_async_sweep_t *sweep) {
  *
  * @param ctx The sweep context (@p sweep pointer).
  */
+/* A connection whose own Close is fully on the wire, closed outside a read
+ * turn (a timer, a posted task): no read turn will tear it down unless the
+ * peer sends something, so the sweep does (#1586). */
+static bool ws_async_close_drained(const cwist_websocket_async *ws) {
+    return ws->closed && !ws->closing && ws->park_head == NULL && !ws->write_armed;
+}
+
 static void ws_async_sweep_post_cb(void *ctx) {
     ws_async_sweep_t *sweep = (ws_async_sweep_t *)ctx;
 
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
-    if (timeout_sec > 0) {
-        uint32_t now = cwist_fast_monotonic_sec();
-        for (;;) {
-            pthread_mutex_lock(&sweep->lock);
-            cwist_websocket_async *victim = NULL;
-            for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
-                if (ws_async_idle_expired(ws, now, timeout_sec)) {
-                    victim = ws;
-                    break;
-                }
+    uint32_t now = cwist_fast_monotonic_sec();
+    for (;;) {
+        pthread_mutex_lock(&sweep->lock);
+        cwist_websocket_async *victim = NULL;
+        for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
+            if ((timeout_sec > 0 && ws_async_idle_expired(ws, now, timeout_sec)) ||
+                ws_async_close_drained(ws)) {
+                victim = ws;
+                break;
             }
-            pthread_mutex_unlock(&sweep->lock);
-            if (!victim) break;
-            ws_async_terminate(victim);
         }
+        pthread_mutex_unlock(&sweep->lock);
+        if (!victim) break;
+        ws_async_terminate(victim);
     }
 
     pthread_mutex_lock(&sweep->lock);
@@ -794,7 +800,9 @@ static void ws_async_write_ready(int fd, void *ctx) {
         return;
     }
 
-    if (ws->terminate_pending) {
+    /* The queue drained: a Close we sent is now on the wire, so the
+     * connection ends here instead of waiting for the peer (#1586). */
+    if (ws->terminate_pending || ws->closed) {
         ws_async_terminate(ws);
         return;
     }
@@ -837,6 +845,25 @@ int cwist_websocket_async_send(cwist_websocket_async *ws, cwist_ws_opcode_t opco
  *
  * @param ws Async connection to close. Safe to call with NULL.
  */
+/* Queue a sweep pass on the reactor now, so a Close sent outside a read turn
+ * tears the connection down promptly instead of at the next idle sweep
+ * (#1586). The posted pass runs after the current callback returns; inside
+ * a read turn the turn itself has already torn the connection down by then
+ * and the pass finds nothing. */
+static void ws_async_sweep_kick(cwist_websocket_async *ws) {
+    ws_async_sweep_t *sweep = ws->sweep;
+    if (!sweep) return;
+    pthread_mutex_lock(&sweep->lock);
+    bool post = !sweep->dead && sweep->posts == 0;
+    if (post) sweep->posts++;
+    pthread_mutex_unlock(&sweep->lock);
+    if (post && !cwist_reactor_post(sweep->reactor, &sweep->node)) {
+        pthread_mutex_lock(&sweep->lock);
+        sweep->posts--;
+        pthread_mutex_unlock(&sweep->lock);
+    }
+}
+
 void cwist_websocket_async_close(cwist_websocket_async *ws) {
     if (!ws || ws->closed) return;
     ws->closed = true;
@@ -848,8 +875,10 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
     if (ws->parked_bytes == 0) {
         /* Nothing parked: the CLOSE frame is on the wire; tear down now.  The
          * enclosing read turn (we run on the reactor thread) performs the
-         * actual free via terminate_pending. */
+         * actual free via terminate_pending; outside a read turn the posted
+         * sweep pass does. */
         ws->terminate_pending = true;
+        ws_async_sweep_kick(ws);
     }
     /* Otherwise the parked-write completion terminates after draining. */
 }
@@ -878,6 +907,7 @@ void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) 
         /* CLOSE frame drained: the enclosing reactor turn performs the free
          * via terminate_pending, mirroring cwist_websocket_async_close(). */
         ws->terminate_pending = true;
+        ws_async_sweep_kick(ws);
     }
 }
 
@@ -1064,16 +1094,20 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
             cwist_free(payload);
             return -1;
         }
-        /* Echo the status code (first 2 bytes) back before closing. */
-        ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, payload, (payload_len >= 2) ? 2 : 0);
+        /* Echo the status code (first 2 bytes) back before closing, unless
+         * this Close answers one we sent: RFC 6455 section 5.5.1 asks for a
+         * Close in response only when none was sent before (#1586). */
+        if (!ws->closed)
+            ws_async_queue_frame(ws, CWIST_WS_FRAME_CLOSE, payload, (payload_len >= 2) ? 2 : 0);
         cwist_free(payload);
         ws->closed = true;
         ws->terminate_pending = true;
         return 0;
     }
-    if (opcode == CWIST_WS_FRAME_PING) {
+    if (opcode == CWIST_WS_FRAME_PING && !ws->closed) {
         /* RFC 6455 section 5.5.3: respond to every PING with a PONG carrying
-         * the same payload (up to 125 bytes per section 5.5). */
+         * the same payload (up to 125 bytes per section 5.5). After our Close
+         * nothing else is sent (section 5.5.1). */
         ws_async_queue_frame(ws, CWIST_WS_FRAME_PONG, payload, payload_len);
     }
 
