@@ -3864,6 +3864,83 @@ static void test_http2_hpack_expansion_limit(void) {
     printf("Passed HTTP/2 HPACK expansion limit.\n");
 }
 
+static _Atomic int hook_trailer_end_seen;
+
+static int test_http2_note_end(void *conn_ctx, void *stream_ctx, const unsigned char *data,
+                               size_t len, int end_stream) {
+    (void)conn_ctx;
+    (void)stream_ctx;
+    (void)data;
+    (void)len;
+    if (end_stream) atomic_store(&hook_trailer_end_seen, 1);
+    return 0;
+}
+
+/* Request trailers (RFC 9113 section 8.1) on a stream a hook took (gRPC
+ * client streaming) end the inbound flow instead of resetting the stream;
+ * the trailer fields are still validated (#1535). Cases: valid trailers in
+ * HEADERS, valid trailers split over CONTINUATION, a prohibited trailer. */
+static void test_http2_hook_stream_request_trailers(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    static const unsigned char data[] = {'x'};
+    /* x-client-trailer: 1 (literal, new name) */
+    static const unsigned char trailer[] = {0x00, 0x10, 'x', '-', 'c', 'l', 'i', 'e', 'n',
+                                            't',  '-',  't', 'r', 'a', 'i', 'l', 'e', 'r',
+                                            0x01, '1'};
+    /* content-length: 1 is not allowed in a trailer section */
+    static const unsigned char bad_trailer[] = {0x0f, 0x0d, 0x01, '1'};
+    static const unsigned char ping[8] = {'t', 'r', 'a', 'i', 'l', 'e', 'r', 's'};
+    for (int c = 0; c < 3; c++) {
+        cwist_http2_stream_hooks hooks = {0};
+        hooks.on_headers = test_http2_take_stream;
+        hooks.on_data = test_http2_note_end;
+        hooks.on_close = test_http2_close_stream;
+        atomic_store(&hook_trailer_end_seen, 0);
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {.fd = sv[0],
+                                        .handler = http2_test_handler,
+                                        .hooks = &hooks,
+                                        .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        test_http2_write_frame(client, 0x1, 0x4, 1, headers, sizeof(headers));
+        test_http2_write_frame(client, 0x0, 0, 1, data, sizeof(data));
+        if (c == 0) {
+            test_http2_write_frame(client, 0x1, 0x5, 1, trailer, sizeof(trailer));
+        } else if (c == 1) {
+            test_http2_write_frame(client, 0x1, 0x1, 1, trailer, 5);
+            test_http2_write_frame(client, 0x9, 0x4, 1, trailer + 5, sizeof(trailer) - 5);
+        } else {
+            test_http2_write_frame(client, 0x1, 0x5, 1, bad_trailer, sizeof(bad_trailer));
+        }
+        test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
+
+        bool acked = false, reset = false;
+        for (int i = 0; i < 16 && !acked; i++) {
+            unsigned char hdr[9], payload[4096];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            assert(len <= sizeof(payload));
+            if (len) assert(ssl_read_exact(client, payload, len) == 0);
+            assert(hdr[3] != 0x7);
+            if (hdr[3] == 0x3) {
+                assert(len == 4 && payload[3] == 0x1);
+                reset = true;
+            }
+            if (hdr[3] == 0x6 && (hdr[4] & 0x1)) acked = true;
+        }
+        assert(acked);
+        assert(reset == (c == 2));
+        if (c < 2) assert(atomic_load(&hook_trailer_end_seen));
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 request trailers on hook-taken streams.\n");
+}
+
 static void test_hpack_integer_boundaries(void) {
     static const unsigned char maximum[] = {0x7f, 0x80, 0xff, 0xff, 0xff, 0x0f};
     size_t pos = 0;
@@ -3919,6 +3996,7 @@ int main(void) {
     test_http2_hpack_expansion_limit();
     test_http2_hook_error_sends_reset();
     test_http2_hook_stream_content_length();
+    test_http2_hook_stream_request_trailers();
     test_http2_refused_stream_first_fragment();
     test_http2_request_trailers();
     test_http2_hpack_incremental_indexing();
