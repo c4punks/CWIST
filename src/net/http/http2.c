@@ -2295,10 +2295,11 @@ static bool h2_status_forbids_body(int status_code) {
  * @param dst Destination buffer.
  * @param dst_cap Capacity of @p dst in bytes.
  * @param grpc_mode Skip content-length (gRPC framing supplies it).
+ * @param head The response answers a HEAD request.
  * @return Bytes written, or 0 when @p dst_cap is too small.
  */
 static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char *dst,
-                                         size_t dst_cap, bool grpc_mode) {
+                                         size_t dst_cap, bool grpc_mode, bool head) {
     size_t pos = 0;
     const bool bodyless = h2_status_forbids_body(res->status_code);
 
@@ -2357,9 +2358,29 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
     else if (res->body)
         body_len = res->body->size;
 
-    if (!grpc_mode && !bodyless) {
+    /* A HEAD response (and a 304) carries no content but describes the
+     * representation a GET would return (RFC 9110 sections 9.3.2 and
+     * 15.4.5): when the body is empty, the length the application or an
+     * upstream set is the one to send, as HTTP/1.1 does, not 0. */
+    const char *app_length = NULL;
+    if (!grpc_mode && body_len == 0 && (head || res->status_code == 304)) {
+        for (cwist_http_header_node *n = res->headers; n; n = n->next) {
+            if (!n->key || !n->key->data || !n->value || !n->value->data ||
+                strcasecmp(n->key->data, "content-length") != 0)
+                continue;
+            size_t ignored;
+            if (h2_parse_content_length(n->value->data, n->value->size, &ignored) == 0)
+                app_length = n->value->data;
+            break;
+        }
+    }
+
+    if (!grpc_mode && (!bodyless || (res->status_code == 304 && app_length))) {
         char cl_str[32];
-        snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
+        if (app_length)
+            snprintf(cl_str, sizeof(cl_str), "%s", app_length);
+        else
+            snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
         int name_idx = 28; /* RFC 7541 static table: content-length */
         if (name_idx > 0) {
             if (pos + 1 > dst_cap) return 0;
@@ -2510,7 +2531,7 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
  * with a large header set (big cookies, JWTs) abort the whole connection,
  * which browsers surface as ERR_INVALID_RESPONSE. */
 static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t *out_len,
-                                               bool grpc_mode) {
+                                               bool grpc_mode, bool head) {
     size_t cap = 16384;
     unsigned char *buf = NULL;
     while (cap <= (1u << 20)) {
@@ -2520,7 +2541,7 @@ static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t 
             return NULL;
         }
         buf = nb;
-        size_t n = h2_encode_response_headers(res, buf, cap, grpc_mode);
+        size_t n = h2_encode_response_headers(res, buf, cap, grpc_mode, head);
         if (n > 0) {
             *out_len = n;
             return buf;
@@ -2995,7 +3016,7 @@ static int h2_send_grpc_trailers(h2_conn *hc, uint32_t stream_id, cwist_http_res
 static int h2_send_grpc_trailers_only(h2_conn *hc, uint32_t stream_id, cwist_http_response *res,
                                       uint32_t max_frame) {
     size_t base_len = 0;
-    unsigned char *block = h2_encode_response_block(res, &base_len, true);
+    unsigned char *block = h2_encode_response_block(res, &base_len, true, false);
     if (!block) return -1;
     const char *status = h2_grpc_header_value(res, "grpc-status");
     const char *message = h2_grpc_header_value(res, "grpc-message");
@@ -3082,8 +3103,8 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
         body_data = (const unsigned char *)res->body->data;
     }
 
-    bool no_content = h2_status_forbids_body(res->status_code) || s->is_head_request ||
-                      (s->req && s->req->method == CWIST_HTTP_HEAD);
+    bool head = s->is_head_request || (s->req && s->req->method == CWIST_HTTP_HEAD);
+    bool no_content = h2_status_forbids_body(res->status_code) || head;
     uint32_t max_frame = hc->peer_max_frame_size;
     if (max_frame == 0) max_frame = CWIST_HTTP2_MAX_FRAME_SIZE;
 
@@ -3100,7 +3121,7 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
             if (!grpc_mode) header_flags |= CWIST_HTTP2_FLAG_END_STREAM;
         }
         size_t block_len = 0;
-        unsigned char *block = h2_encode_response_block(res, &block_len, grpc_mode);
+        unsigned char *block = h2_encode_response_block(res, &block_len, grpc_mode, head);
         if (!block) return -1;
         int rc = h2_send_header_block(hc, hc->conn, stream_id, block, block_len, max_frame,
                                       header_flags);
