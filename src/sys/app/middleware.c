@@ -858,6 +858,17 @@ static cwist_middleware_func s_jwt_wrappers[CWIST_JWT_MAX_SECRETS] = {
 cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
 #ifdef CWIST_JWT
     if (!secret) return NULL;
+    /* An empty secret would make every token signed with a zero-length
+     * HMAC key valid (#1508). Fail closed. */
+    if (secret[0] == '\0') {
+        fprintf(stderr, "[CWIST] cwist_mw_jwt_auth: empty secret rejected\n");
+        return NULL;
+    }
+    if (strlen(secret) < 32) {
+        fprintf(stderr,
+                "[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes "
+                "(RFC 7518 section 3.2 requires at least 256 bits)\n");
+    }
 
     pthread_mutex_lock(&s_jwt_cfg_mutex);
 

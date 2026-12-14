@@ -1556,7 +1556,39 @@ static bool add_middleware(cwist_app *app, cwist_middleware_func mw, cwist_middl
  * @param app Application being configured.
  * @param mw Middleware callback to append.
  */
+/* Stand-in for a middleware that could not be created (#1504). Factories
+ * such as cwist_mw_jwt_auth() and cwist_mw_rate_limit_ip() return NULL on bad
+ * input or exhausted slots, and cwist_app_use() returns void, so
+ * `cwist_app_use(app, cwist_mw_jwt_auth(getenv("JWT_SECRET")))` used to start
+ * a server without the protection. The stand-in fails every request closed
+ * with 500, and app_config_has_null_middleware() makes the listeners refuse to
+ * start. It lives in the chain itself so no public struct changes. */
+static void app_null_middleware_guard(cwist_http_request *req, cwist_http_response *res,
+                                      cwist_handler_func next) {
+    (void)req;
+    (void)next;
+    if (!res) return;
+    res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    if (res->body) cwist_sstring_assign(res->body, "Internal Server Error");
+}
+
+/* True when cwist_app_use() was handed a NULL middleware on @p app. */
+__attribute__((unused)) static bool app_config_has_null_middleware(const cwist_app *app) {
+    if (!app) return false;
+    for (const cwist_middleware_node *n = app->middlewares; n; n = n->next) {
+        if (!n->is_ex && n->func == app_null_middleware_guard) return true;
+    }
+    return false;
+}
+
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw) {
+    if (app && !mw) {
+        fprintf(stderr,
+                "[CWIST] FATAL CONFIG: cwist_app_use() got a NULL middleware (a middleware "
+                "factory failed, e.g. missing JWT secret or exhausted slots). Every request "
+                "will be answered with 500 and cwist_app_listen() will refuse to start.\n");
+        mw = app_null_middleware_guard;
+    }
     add_middleware(app, mw, NULL, NULL, NULL);
 }
 
@@ -2818,6 +2850,8 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
                                     cwist_ws_handler_func handler) {
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn->len > 0) {
+        /* The validation call parked a deflate decision for this fd (#1507). */
+        cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
         res->keep_alive = false;
@@ -2825,6 +2859,7 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     }
     app_ws_blocking_t *h = cwist_alloc(sizeof(*h));
     if (!h) {
+        cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         res->keep_alive = false;
         return;
@@ -3676,6 +3711,56 @@ static bool app_bdr_request_is_private(const cwist_http_request *req) {
 }
 
 /**
+ * @brief True when the request asks for part of a representation or makes
+ * it conditional, so its reply (206, 304, 412, ...) depends on headers the
+ * cache key does not hold (#1551).
+ */
+static bool app_bdr_request_is_conditional(const cwist_http_request *req) {
+    static const char *const names[] = {"Range",    "If-Range",          "If-None-Match",
+                                        "If-Match", "If-Modified-Since", "If-Unmodified-Since"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (app_bdr_has_header(req->headers, names[i])) return true;
+    }
+    return false;
+}
+
+/* Longest host + path cache key; longer requests are not cached. */
+#define APP_BDR_KEY_MAX 1024
+
+/**
+ * @brief Build the cache key for a request: the lower-cased Host followed by
+ * the origin-form path ("example.com:8080/index.html"), so virtual hosts
+ * served by one app do not share replies (#1551).
+ *
+ * The host may only hold authority characters (no '/', so the first '/'
+ * always starts the path).
+ *
+ * @return Key length, or 0 when the request must not use the cache (no or
+ *         unusual Host, a path that is not origin-form, or a key that does
+ *         not fit @p cap).
+ */
+static size_t app_bdr_build_key(char *out, size_t cap, const char *host, size_t host_len,
+                                const char *path, size_t path_len) {
+    if (!host || host_len == 0 || !path || path_len == 0 || path[0] != '/') return 0;
+    if (host_len >= cap || path_len >= cap - host_len) return 0;
+    for (size_t i = 0; i < host_len; i++) {
+        unsigned char c = (unsigned char)host[i];
+        if (!isalnum(c) && !strchr("-._~:[]", c)) return 0;
+        out[i] = (char)tolower(c);
+    }
+    memcpy(out + host_len, path, path_len);
+    out[host_len + path_len] = '\0';
+    return host_len + path_len;
+}
+
+/** @brief cwist_bdr key for a parsed request (see app_bdr_build_key()). */
+static size_t app_bdr_request_key(const cwist_http_request *req, char *out, size_t cap) {
+    const char *host = cwist_http_header_get(req->headers, "Host");
+    if (!host || !req->path || !req->path->data) return 0;
+    return app_bdr_build_key(out, cap, host, strlen(host), req->path->data, req->path->size);
+}
+
+/**
  * @brief True when one Cache-Control value names private, no-store or no-cache.
  *
  * Directives are comma separated and matched case-insensitively; a directive
@@ -3717,33 +3802,76 @@ static bool app_bdr_response_is_private(const cwist_http_response *res) {
     return false;
 }
 
+/** @brief What the classic ingress fast path needs from a raw header block. */
+typedef struct {
+    const char *host; ///< Host value (OWS trimmed), NULL when absent
+    size_t host_len;
+    bool close;       ///< Connection carries the "close" option
+} app_bdr_raw_info_t;
+
+/** @brief True when a Connection value [p, end) lists the "close" option. */
+static bool app_bdr_connection_has_close(const char *p, const char *end) {
+    while (p < end) {
+        while (p < end && (*p == ' ' || *p == '\t' || *p == ',')) p++;
+        const char *tok = p;
+        while (p < end && *p != ',' && *p != ' ' && *p != '\t' && *p != '\r') p++;
+        if (p - tok == 5 && strncasecmp(tok, "close", 5) == 0) return true;
+        while (p < end && *p != ',') p++;
+    }
+    return false;
+}
+
 /**
  * @brief Whether a raw request must go through the full parser instead of
  * the classic ingress fast path, which looks up the cache before the request
- * is parsed.
+ * is parsed; otherwise collect its Host and Connection: close.
  *
  * True for a caller-specific request (the raw-buffer form of
- * app_bdr_request_is_private()) and for a request that announces a body.
- * The fast path consumes the header block only, so a request with
- * Content-Length or Transfer-Encoding has to be framed by the parser:
- * otherwise its body bytes would be read as the next request.
+ * app_bdr_request_is_private()), for a ranged or conditional one (the form
+ * of app_bdr_request_is_conditional(): every If-* field), for a request
+ * line that is not HTTP/1.1, and for a missing or repeated Host.  Also
+ * true for a request that announces a body: the fast path consumes the
+ * header block only, so a request with Content-Length or Transfer-Encoding
+ * has to be framed by the parser, otherwise its body bytes would be read
+ * as the next request.
  * @param buf Start of the request (request line first).
  * @param hdr_end Position of the CRLFCRLF that ends the header block.
+ * @param info Receives Host and the close option when false is returned.
  */
-static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_end) {
+static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_end,
+                                             app_bdr_raw_info_t *info) {
+    info->host = NULL;
+    info->host_len = 0;
+    info->close = false;
     const char *line = memchr(buf, '\n', (size_t)(hdr_end - buf));
+    if (!line || line - buf < 10 || memcmp(line - 10, " HTTP/1.1\r", 10) != 0) return true;
     while (line && line < hdr_end) {
         line++; /* first byte of the next header line */
         size_t rest = (size_t)(hdr_end - line);
+        const char *eol = memchr(line, '\n', rest);
+        const char *vend = eol ? eol : hdr_end;
         if ((rest >= 7 && strncasecmp(line, "Cookie:", 7) == 0) ||
             (rest >= 14 && strncasecmp(line, "Authorization:", 14) == 0) ||
             (rest >= 15 && strncasecmp(line, "Content-Length:", 15) == 0) ||
-            (rest >= 18 && strncasecmp(line, "Transfer-Encoding:", 18) == 0)) {
+            (rest >= 18 && strncasecmp(line, "Transfer-Encoding:", 18) == 0) ||
+            (rest >= 6 && strncasecmp(line, "Range:", 6) == 0) ||
+            (rest >= 3 && strncasecmp(line, "If-", 3) == 0)) {
             return true;
         }
-        line = memchr(line, '\n', rest);
+        if (rest >= 5 && strncasecmp(line, "Host:", 5) == 0) {
+            if (info->host) return true; /* repeated Host: let the parser reject it */
+            const char *v = line + 5;
+            const char *e = vend;
+            while (v < e && (*v == ' ' || *v == '\t')) v++;
+            while (e > v && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) e--;
+            info->host = v;
+            info->host_len = (size_t)(e - v);
+        } else if (rest >= 11 && strncasecmp(line, "Connection:", 11) == 0) {
+            if (app_bdr_connection_has_close(line + 11, vend)) info->close = true;
+        }
+        line = eol;
     }
-    return false;
+    return !info->host;
 }
 #endif
 
@@ -3766,12 +3894,17 @@ typedef enum {
 static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd,
                                                    cwist_http_request *req, const char *carry,
                                                    size_t carry_len) {
-    /* Credentialed requests neither read nor teach the shared cache (#706). */
-    bool bdr_private = app->bdr_ctx && app_bdr_request_is_private(req);
+    /* Credentialed requests neither read nor teach the shared cache (#706),
+     * nor do ranged or conditional ones (#1551).  The key is Host + path. */
+    char bdr_key[APP_BDR_KEY_MAX];
+    size_t bdr_key_len = 0;
+    if (app->bdr_ctx && req->method == CWIST_HTTP_GET && (!req->query || req->query->size == 0) &&
+        !app_bdr_request_is_private(req) && !app_bdr_request_is_conditional(req)) {
+        bdr_key_len = app_bdr_request_key(req, bdr_key, sizeof(bdr_key));
+    }
 
     // --- Big Dumb Reply (Read) ---
-    if (app->bdr_ctx && !bdr_private && req->method == CWIST_HTTP_GET &&
-        (!req->query || req->query->size == 0)) {
+    if (bdr_key_len > 0) {
         size_t cached_len = 0;
         bdr_blob_t *bdr_pin = NULL;
         const void *cached_blob;
@@ -3780,12 +3913,10 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
              * cursor turns the lookup into a content-compare + epoch-validated
              * entry reuse instead of a SipHash + bucket walk per request. */
             cwist_http_async_conn_t *aconn = req->async_conn;
-            cached_blob =
-                cwist_bdr_get_pinned_cursor(app->bdr_ctx, "GET", req->path->data, req->path->size,
-                                            &cached_len, &bdr_pin, &aconn->bdr_cursor);
+            cached_blob = cwist_bdr_get_pinned_cursor(app->bdr_ctx, "GET", bdr_key, bdr_key_len,
+                                                      &cached_len, &bdr_pin, &aconn->bdr_cursor);
         } else {
-            cached_blob =
-                cwist_bdr_get_pinned(app->bdr_ctx, "GET", req->path->data, &cached_len, &bdr_pin);
+            cached_blob = cwist_bdr_get_pinned(app->bdr_ctx, "GET", bdr_key, &cached_len, &bdr_pin);
         }
         if (cached_blob && cached_len > 0) {
             bool keep_alive = req->keep_alive;
@@ -3937,19 +4068,13 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
             return APP_SERVE_CLOSE;
         }
 
-        /* RFC 9110 section 9.3.2: HEAD replies carry the GET headers (Content-Length
-         * included) but no body bytes, for every route. */
-        cwist_error_t send_err = (req->method == CWIST_HTTP_HEAD)
-                                     ? cwist_http_send_response_head(client_fd, res)
-                                     : cwist_http_send_response(client_fd, res);
-        if (send_err.error.err_i16 < 0) {
-            cwist_http_response_destroy(res);
-            cwist_http_request_destroy(req);
-            return APP_SERVE_CLOSE;
-        }
-
         // --- Big Dumb Reply (Learn) ---
-        if (app->bdr_ctx) {
+        /* Serialize before sending: the send releases a pointer body (and
+         * a file stream), so a reply stringified afterwards has lost its
+         * body bytes while an explicit Content-Length still announces them
+         * (#1550). */
+        cwist_sstring *bdr_learned = NULL;
+        if (bdr_key_len > 0) {
             bool endpoint_file = cwist_endpoint_has(req->endpoint_opts, CWIST_ENDPOINT_FILE);
 
             uint64_t threshold = (uint64_t)app->bdr_ctx->latency_threshold_ms;
@@ -3958,26 +4083,41 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
              * path-keyed cache cannot see (e.g. fragment vs full page), so
              * replaying it for another request would be wrong.  The same
              * holds for credentialed requests and for responses that set a
-             * cookie or forbid shared caching (#706). */
+             * cookie or forbid shared caching (#706).  A file stream or a
+             * streamed (chunked) body is not held in memory, so it cannot
+             * be captured into a blob.  Only a 200 to an HTTP/1.1 request
+             * is replayed to every caller of the key: a 206, 304 or error
+             * (even a transient 5xx) must not stand in for it (#1551). */
             bool varies = cwist_http_header_get(res->headers, "Vary") != NULL;
-            if (req->method == CWIST_HTTP_GET && !endpoint_file && !varies && !bdr_private &&
-                !app_bdr_response_is_private(res) && (!req->query || req->query->size == 0)) {
-                if (endpoint_fixed) {
-                    cwist_sstring *serialized = cwist_http_stringify_response(res);
-                    if (serialized) {
-                        cwist_bdr_put_fixed(app->bdr_ctx, "GET", req->path->data, serialized->data,
-                                            serialized->size);
-                        cwist_sstring_destroy(serialized);
-                    }
-                } else if (duration_ms > threshold) {
-                    cwist_sstring *serialized = cwist_http_stringify_response(res);
-                    if (serialized) {
-                        cwist_bdr_put(app->bdr_ctx, "GET", req->path->data, serialized->data,
-                                      serialized->size);
-                        cwist_sstring_destroy(serialized);
-                    }
-                }
+            bool http11 = req->version && req->version->size == 8 &&
+                          memcmp(req->version->data, "HTTP/1.1", 8) == 0;
+            if (res->status_code == CWIST_HTTP_OK && http11 && !endpoint_file && !varies &&
+                !res->use_file_stream && !res->stream_mode &&
+                (endpoint_fixed || duration_ms > threshold) && !app_bdr_response_is_private(res)) {
+                bdr_learned = cwist_http_stringify_response(res);
             }
+        }
+
+        /* RFC 9110 section 9.3.2: HEAD replies carry the GET headers (Content-Length
+         * included) but no body bytes, for every route. */
+        cwist_error_t send_err = (req->method == CWIST_HTTP_HEAD)
+                                     ? cwist_http_send_response_head(client_fd, res)
+                                     : cwist_http_send_response(client_fd, res);
+        if (send_err.error.err_i16 < 0) {
+            if (bdr_learned) cwist_sstring_destroy(bdr_learned);
+            cwist_http_response_destroy(res);
+            cwist_http_request_destroy(req);
+            return APP_SERVE_CLOSE;
+        }
+
+        if (bdr_learned) {
+            if (endpoint_fixed) {
+                cwist_bdr_put_fixed(app->bdr_ctx, "GET", bdr_key, bdr_learned->data,
+                                    bdr_learned->size);
+            } else {
+                cwist_bdr_put(app->bdr_ctx, "GET", bdr_key, bdr_learned->data, bdr_learned->size);
+            }
+            cwist_sstring_destroy(bdr_learned);
         }
         // ------------------------------
     }
@@ -4350,19 +4490,24 @@ static void app_http_handler_run(int client_fd, cwist_app *app, const char *init
                 }
 
                 char *hdr_end = (char *)cwist_simd_find_crlfcrlf(read_buf, buf_len);
+                app_bdr_raw_info_t raw_info;
                 if (hdr_end &&
                     (read_buf[0] == 'G' && read_buf[1] == 'E' && read_buf[2] == 'T' &&
                      read_buf[3] == ' ') &&
-                    !app_bdr_raw_request_needs_parser(read_buf, hdr_end)) {
+                    !app_bdr_raw_request_needs_parser(read_buf, hdr_end, &raw_info)) {
                     const char *path_start = read_buf + 4;
                     const char *path_end =
                         (const char *)memchr(path_start, ' ', (size_t)(hdr_end - path_start));
                     if (path_end) {
-                        char path_tmp[256];
+                        /* Same Host + path key as the parsed path. */
+                        char path_tmp[512];
                         size_t plen = (size_t)(path_end - path_start);
-                        if (plen < sizeof(path_tmp) && !memchr(path_start, '?', plen)) {
-                            memcpy(path_tmp, path_start, plen);
-                            path_tmp[plen] = '\0';
+                        size_t key_len =
+                            memchr(path_start, '?', plen)
+                                ? 0
+                                : app_bdr_build_key(path_tmp, sizeof(path_tmp), raw_info.host,
+                                                    raw_info.host_len, path_start, plen);
+                        if (key_len > 0) {
                             size_t cached_len = 0;
                             /* Pinned for the whole write: an unpinned blob
                              * can be retired while send() still reads it. */
@@ -4380,8 +4525,10 @@ static void app_http_handler_run(int client_fd, cwist_app *app, const char *init
                                 }
                                 cwist_bdr_unpin(bdr_pin);
                                 /* A reply cut short cannot be followed by
-                                 * another one on this connection. */
-                                if (sent < cached_len) {
+                                 * another one on this connection, and a
+                                 * request that sent "Connection: close"
+                                 * ends it (#1551). */
+                                if (sent < cached_len || raw_info.close) {
                                     close(client_fd);
                                     return;
                                 }
@@ -5238,6 +5385,11 @@ static int cwist_multiport_h3_start_all(cwist_multiport_group *group, cwist_app 
  */
 static int cwist_multiport_validate_port_app(cwist_app *app, unsigned short port) {
     if (!app) return -1;
+    if (app_config_has_null_middleware(app)) {
+        fprintf(stderr, "Port %hu invalid: cwist_app_use() was given a NULL middleware.\n",
+                port);
+        return -1;
+    }
     if (app->use_ssl && app->use_http2) {
         fprintf(stderr, "Port %hu invalid: cleartext HTTP/2 cannot share a TLS listener.\n", port);
         return -1;
@@ -5579,6 +5731,13 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
     cwist_apply_profile();
     if (!app) return -1;
     app->port = port;
+
+    if (app_config_has_null_middleware(app)) {
+        fprintf(stderr, "[CWIST] refusing to listen: cwist_app_use() was given a NULL "
+                        "middleware, so a configured protection (auth, rate limit, ...) "
+                        "is missing.\n");
+        return -1;
+    }
 
     // Validate protocol combinations for the same port
     if (app->use_ssl) {

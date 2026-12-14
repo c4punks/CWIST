@@ -37,6 +37,7 @@
 #include <unistd.h>
 
 #include "../websocket/ws_async_internal.h"
+#include "../websocket/ws_tls.h"
 #include "../../core/utils/json_internal.h"
 
 /* graphql-ws close codes (https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md). */
@@ -79,6 +80,7 @@ bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_respo
         cwist_http_header_add(&res->headers, "Sec-WebSocket-Protocol", "graphql-transport-ws");
     if (!cwist_error_is_ok(&err)) {
         cwist_error_dispose(&err);
+        cwist_ws_internal_forget_upgrade(req->client_fd); /* #1507 */
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         cwist_sstring_assign(res->status_text, "Internal Server Error");
         return false;
@@ -99,6 +101,7 @@ bool cwist_graphql_ws_upgrade(cwist_http_request *req, int client_fd) {
     }
     if (cwist_http_send_response(client_fd, res).error.err_i16 != 0) {
         cwist_http_response_destroy(res);
+        cwist_ws_internal_forget_upgrade(req->client_fd); /* #1507 */
         return false;
     }
     cwist_http_response_destroy(res);
@@ -953,10 +956,14 @@ static void gql_ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, 
 bool cwist_graphql_ws_attach_ex(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t *reactor,
                                 const uint8_t *initial, size_t initial_len,
                                 uint64_t init_timeout_ms) {
-    if (!gws || fd < 0 || !reactor) return false;
+    if (!gws || fd < 0 || !reactor) {
+        if (fd >= 0) cwist_ws_internal_forget_upgrade(fd);
+        return false;
+    }
 
     gql_ws_conn_t *conn = gql_ws_conn_create(gws, reactor);
     if (!conn) {
+        cwist_ws_internal_forget_upgrade(fd); /* #1507 */
         close(fd);
         return false;
     }

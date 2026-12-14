@@ -1446,6 +1446,7 @@ TEST_TARGETS = test_worker_affinity \
                test_html_component \
                test_html_response \
                test_bdr_privacy \
+               test_bdr_learn \
                test_latin_square \
                test_assets \
                test_html_parity \
@@ -1488,6 +1489,7 @@ TEST_TARGETS = test_worker_affinity \
                test_https_metrics \
                test_http2 \
                test_http2_prebuffer \
+               test_http2_lifecycle \
                test_http3 \
                test_http3_defer \
                test_http3_client_datagram \
@@ -2099,6 +2101,10 @@ test_http2: $(LIB_NAME) tests/test_http2.c
 test_http2_prebuffer: $(LIB_NAME) tests/test_http2_prebuffer.c
 	$(CC) $(CFLAGS) -o test_http2_prebuffer tests/test_http2_prebuffer.c $(LIB_NAME) $(LIBS)
 	./test_http2_prebuffer
+
+test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
+	$(CC) $(CFLAGS) -o test_http2_lifecycle tests/test_http2_lifecycle.c $(LIB_NAME) $(LIBS)
+	./test_http2_lifecycle
 
 # Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
 # HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.
@@ -2980,6 +2986,10 @@ test_latin_square: $(LIB_NAME) tests/test_latin_square.c src/core/design/latin_s
 
 test_bdr_privacy: $(LIB_NAME) tests/test_bdr_privacy.c src/core/design/latin_square.h
 	$(CC) $(CFLAGS) -o $@ tests/test_bdr_privacy.c $(LIB_NAME) $(LIBS)
+	./$@
+
+test_bdr_learn: $(LIB_NAME) tests/test_bdr_learn.c
+	$(CC) $(CFLAGS) -o $@ tests/test_bdr_learn.c $(LIB_NAME) $(LIBS)
 	./$@
 
 test_assets: $(LIB_NAME) tests/test_assets.c

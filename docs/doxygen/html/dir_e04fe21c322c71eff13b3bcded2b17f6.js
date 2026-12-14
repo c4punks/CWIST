@@ -17,6 +17,7 @@ var dir_e04fe21c322c71eff13b3bcded2b17f6 =
     [ "rate_limit_redis.c", "dc/d97/rate__limit__redis_8c.html", "dc/d97/rate__limit__redis_8c" ],
     [ "routes_internal.h", "d4/d50/routes__internal_8h.html", "d4/d50/routes__internal_8h" ],
     [ "shutdown.c", "d3/db2/shutdown_8c.html", "d3/db2/shutdown_8c" ],
+    [ "shutdown_internal.h", "da/d13/shutdown__internal_8h.html", "da/d13/shutdown__internal_8h" ],
     [ "test_client.c", "dc/df0/test__client_8c.html", "dc/df0/test__client_8c" ],
     [ "waf.c", "db/d6e/waf_8c.html", "db/d6e/waf_8c" ],
     [ "worker_affinity.h", "da/d0d/worker__affinity_8h.html", "da/d0d/worker__affinity_8h" ]

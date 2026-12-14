@@ -1,21 +1,27 @@
 <map id="src/sys/app/shutdown.c" name="src/sys/app/shutdown.c">
-<area shape="rect" id="Node000001" title="Graceful shutdown implementation." alt="" coords="431,5,604,31"/>
+<area shape="rect" id="Node000001" title="Graceful shutdown implementation." alt="" coords="579,5,752,31"/>
 <area shape="rect" id="Node000002" href="$da/d39/shutdown_8h.html" title="Unified Graceful Shutdown support for CWIST." alt="" coords="73,79,263,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="462,33,238,79,237,73,461,28"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="586,33,262,79,261,74,585,28"/>
 <area shape="rect" id="Node000004" href="$de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="227,152,381,177"/>
-<area shape="poly" id="edge11_Node000001_Node000004" title=" " alt="" coords="431,30,376,48,351,62,329,80,319,93,313,108,307,139,302,138,308,107,315,91,325,77,348,58,374,43,429,25"/>
+<area shape="poly" id="edge11_Node000001_Node000004" title=" " alt="" coords="579,27,507,33,434,44,370,60,345,70,328,81,319,93,312,108,307,138,301,137,307,106,314,90,325,77,343,65,368,55,433,39,507,28,578,21"/>
 <area shape="rect" id="Node000007" title=" " alt="" coords="339,79,413,104"/>
-<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="496,33,412,75,410,70,493,28"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="619,33,427,80,426,75,618,28"/>
 <area shape="rect" id="Node000008" title=" " alt="" coords="437,79,504,104"/>
-<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="512,32,488,69,484,66,507,30"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="635,33,516,76,514,71,633,28"/>
 <area shape="rect" id="Node000009" title=" " alt="" coords="529,79,599,104"/>
-<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="527,30,551,66,547,69,523,32"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="651,33,593,73,590,68,648,28"/>
 <area shape="rect" id="Node000010" title=" " alt="" coords="624,79,707,104"/>
-<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="542,28,630,70,628,75,540,33"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="668,31,668,65,663,65,663,31"/>
 <area shape="rect" id="Node000011" title=" " alt="" coords="731,79,815,104"/>
-<area shape="poly" id="edge10_Node000001_Node000011" title=" " alt="" coords="559,28,720,72,718,78,558,33"/>
-<area shape="rect" id="Node000012" title=" " alt="" coords="839,79,942,104"/>
-<area shape="poly" id="edge12_Node000001_Node000012" title=" " alt="" coords="578,28,826,75,825,80,577,33"/>
+<area shape="poly" id="edge10_Node000001_Node000011" title=" " alt="" coords="684,28,746,69,743,73,681,33"/>
+<area shape="rect" id="Node000012" href="$da/d13/shutdown__internal_8h.html" title="Internal shutdown hooks shared by the server loops (not public API)." alt="" coords="840,79,995,104"/>
+<area shape="poly" id="edge12_Node000001_Node000012" title=" " alt="" coords="707,28,864,72,862,77,705,33"/>
+<area shape="rect" id="Node000013" title=" " alt="" coords="1019,79,1122,104"/>
+<area shape="poly" id="edge13_Node000001_Node000013" title=" " alt="" coords="732,28,1006,76,1006,81,731,33"/>
+<area shape="rect" id="Node000014" title=" " alt="" coords="1146,79,1209,104"/>
+<area shape="poly" id="edge14_Node000001_Node000014" title=" " alt="" coords="753,24,925,43,1133,76,1132,81,924,49,752,29"/>
+<area shape="rect" id="Node000015" title=" " alt="" coords="1233,79,1303,104"/>
+<area shape="poly" id="edge15_Node000001_Node000015" title=" " alt="" coords="752,22,961,41,1089,56,1219,76,1219,81,1088,62,961,46,752,28"/>
 <area shape="rect" id="Node000003" title=" " alt="" coords="5,152,104,177"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="151,106,86,147,83,142,148,102"/>
 <area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="191,102,271,143,269,148,189,106"/>

@@ -69,12 +69,16 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `300000` | Idle time before an HTTP/2 connection is closed. |
+| `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `300000` | Idle time before an HTTP/2 connection is closed. Only frames that make progress reset it: PING, SETTINGS, PRIORITY, empty DATA and unknown frames do not, nor does WINDOW_UPDATE while no stream is open. |
+| `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | milliseconds > 0 | `60000` | How long a request stream may wait for more of its body (or a header block for its next CONTINUATION frame) before it is reset with CANCEL (a stalled header block closes the connection). The HTTP/2 counterpart of the HTTP/1 body idle timeout. |
 | `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | milliseconds ≥ 0 | `2000` | Time between GOAWAY and closing the connection, so a client can finish streams it already started. |
 | `CWIST_HTTP2_YIELD_US` | tuning | microseconds >= 0 | `250` | How long a busy HTTP/2 connection keeps its thread before stepping aside between streams: over TLS it is re-queued behind connections waiting for an HTTPS pool thread; cleartext h2c yields the CPU. `0` disables this. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | integer > 0 | `100` | Stream resets a client may send in a burst before the connection is closed (rapid reset defence, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | resets per second > 0 | `100` | Refill rate of that reset budget. |
+| `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | integer > 0 | `1000` | SETTINGS, WINDOW_UPDATE, PRIORITY and empty DATA frames a client may send in a burst before the connection is closed with ENHANCE_YOUR_CALM (control frame flood defence, CVE-2019-9515 / CVE-2019-9518). Each DATA frame the server sends adds one credit. |
+| `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | frames per second > 0 | `1000` | Refill rate of that control frame budget. |
 | `CWIST_H2_BATCH_BYTES` | tuning | bytes ≥ 4096 | `65536` | Outgoing frames are coalesced and written once this many bytes are pending (or before any blocking wait). |
+| `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | bytes > 0 | `16777216` | Decoded (and gzip-inflated) request bytes a streaming gRPC call may hold unread. One message is always accepted when nothing is queued; past this limit, or 4096 queued messages, the call fails with RESOURCE_EXHAUSTED. Read once per process. |
 
 ## HTTP/3
 
@@ -90,6 +94,7 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Idle time before an async (reactor) WebSocket is closed. `0` never closes idle sockets. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | integer > 0 | `16777226` | Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit. |
+| `CWIST_WS_MAX_INFLATED_BYTES` | tuning | integer > 0 | `4194304` | Maximum size of one permessage-deflate (RFC 7692) message after decompression, blocking and async. A larger message closes the connection with 1009. Also capped by the uncompressed message limit. Read once per process. |
 
 ## Reactor
 

@@ -44,7 +44,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
     - name: Build the fat archive and embedded bundle
@@ -159,7 +159,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
     - name: Flip thin -> fat -> thin -> CWIST_APP_FAT
@@ -203,7 +203,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
     - name: Build every example with CWIST_APP_FAT=1
@@ -244,7 +244,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
     - name: Build the fat archive and embedded bundle (CWIST_TLS=mbedtls)
@@ -318,7 +318,7 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
 
     - name: Build the trimmed fat archive and embedded bundle

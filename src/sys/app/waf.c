@@ -27,16 +27,29 @@ typedef struct {
     size_t length;
 } waf_signature;
 
+/* Matching runs on a normalized view of the input (see cwist_waf_is_safe()):
+ * runs of whitespace and SQL block comments read as one space, so these
+ * single-space signatures also cover "union  select", "UNION\tSELECT" and
+ * "union/x x/select" variants (#1509). */
 static const waf_signature waf_signatures[] = {{"<script", 7},
                                                {"</script", 8},
                                                {"javascript:", 11},
                                                {"vbscript:", 9},
                                                {"union select", 12},
+                                               {"union all select", 16},
                                                {"drop table", 10},
                                                {"insert into", 11},
                                                {"delete from", 11},
                                                {" or 1=1", 7},
-                                               {" and 1=1", 8}};
+                                               {" and 1=1", 8},
+                                               /* Quote-led tautologies: 'or 1=1, x' OR '1'='1 */
+                                               {"'or 1=1", 7},
+                                               {"'and 1=1", 8},
+                                               {"\"or 1=1", 7},
+                                               {"' or '1'='1", 11},
+                                               {"'or '1'='1", 10},
+                                               {"' or 'a'='a", 11},
+                                               {"\" or \"1\"=\"1", 11}};
 
 #define WAF_MAX_PATTERNS 64
 #define WAF_MAX_TEXT 4096
@@ -105,6 +118,11 @@ static void waf_build(void) {
  * bytes at or above 0x80 reset the automaton state, and control bytes other
  * than tab, newline, and carriage return are rejected outright.
  *
+ * The automaton sees a normalized stream (#1509): every run of whitespace
+ * (space, tab, CR, LF) and every SQL block comment counts as a single space,
+ * and the MySQL executable-comment opener (slash star bang, optional version
+ * digits) counts as a space while its contents are still scanned.
+ *
  * @param input Byte string to scan; may be NULL.
  * @param length Number of bytes to scan.
  * @return true if the input is safe, false if a signature or disallowed
@@ -113,9 +131,37 @@ bool cwist_waf_is_safe(const char *input, size_t length) {
     if (!input) return true;
     pthread_once(&waf_once, waf_build);
     uint16_t s = 0;
+    bool in_comment = false;
+    bool last_space = false;
     for (size_t i = 0; i < length; ++i) {
         unsigned char c = (unsigned char)input[i];
         if (c == 0 || (c < 0x20U && c != '\t' && c != '\n' && c != '\r')) return false;
+        if (in_comment) {
+            if (c == '*' && i + 1 < length && input[i + 1] == '/') {
+                in_comment = false;
+                ++i;
+            }
+            continue;
+        }
+        if (c == '/' && i + 1 < length && input[i + 1] == '*') {
+            ++i;
+            if (i + 1 < length && input[i + 1] == '!') {
+                /* MySQL runs the body of a version comment: scan it. */
+                ++i;
+                while (i + 1 < length && input[i + 1] >= '0' && input[i + 1] <= '9') ++i;
+            } else {
+                in_comment = true;
+            }
+            c = ' ';
+        } else if (c == '\t' || c == '\n' || c == '\r') {
+            c = ' ';
+        }
+        if (c == ' ') {
+            if (last_space) continue;
+            last_space = true;
+        } else {
+            last_space = false;
+        }
         /* Bytes outside ASCII cannot be part of any signature; resetting
          * keeps matching identical to the old per-position compare. */
         if (c >= WAF_ALPHABET) {
@@ -232,13 +278,14 @@ static bool waf_media_is(const char *ct, const char *type) {
     return c == '\0' || c == ';' || c == ' ' || c == '\t';
 }
 
-/** @brief Decide whether a body of this Content-Type is text the WAF scans.
+/** @brief Decide whether a body of this Content-Type is scanned by the WAF.
  *
- * Text media (text/x, JSON, XML, GraphQL, JavaScript, and +json / +xml
- * suffixes) and bodies without a Content-Type are scanned. Other media types
- * are opaque bytes (images, archives, protobuf, octet-stream) that the
- * framework does not interpret, so they are handed to the handler unchanged,
- * like Drogon does; their size is bounded by the body limit, not by the WAF.
+ * Every body is scanned unless its media type is positively known to be
+ * opaque binary (images, audio, video, fonts, archives, protobuf/gRPC,
+ * octet-stream, ...). Those are handed to the handler unchanged, like Drogon
+ * does; their size is bounded by the body limit, not by the WAF. Unknown
+ * types such as application/x-json or application/yaml are scanned, since
+ * handlers commonly parse the body without checking Content-Type (#1509).
  *
  * @param ct Content-Type header value, or NULL.
  * @return true when the body should be scanned as text. */
@@ -246,17 +293,87 @@ static bool waf_body_is_text(const char *ct) {
     if (!ct) return true;
     while (*ct == ' ' || *ct == '\t') ct++;
     if (*ct == '\0') return true;
-    if (strncasecmp(ct, "text/", 5) == 0) return true;
-    static const char *const text_types[] = {"application/json", "application/xml",
-                                             "application/graphql", "application/javascript",
-                                             "application/ecmascript"};
-    for (size_t i = 0; i < sizeof(text_types) / sizeof(text_types[0]); ++i)
-        if (waf_media_is(ct, text_types[i])) return true;
     const char *end = strchr(ct, ';');
     size_t len = end ? (size_t)(end - ct) : strlen(ct);
     while (len > 0 && (ct[len - 1] == ' ' || ct[len - 1] == '\t')) len--;
-    return (len > 5 && strncasecmp(ct + len - 5, "+json", 5) == 0) ||
-           (len > 4 && strncasecmp(ct + len - 4, "+xml", 4) == 0);
+    /* Structured-syntax suffixes that are text win over a binary prefix. */
+    if ((len > 5 && strncasecmp(ct + len - 5, "+json", 5) == 0) ||
+        (len > 4 && strncasecmp(ct + len - 4, "+xml", 4) == 0))
+        return true;
+    static const char *const binary_prefixes[] = {
+        "image/", "audio/", "video/", "font/", "model/", "application/grpc",
+        "application/vnd.ms-", "application/vnd.openxmlformats-",
+        "application/vnd.oasis.opendocument."};
+    for (size_t i = 0; i < sizeof(binary_prefixes) / sizeof(binary_prefixes[0]); ++i) {
+        size_t n = strlen(binary_prefixes[i]);
+        if (len >= n && strncasecmp(ct, binary_prefixes[i], n) == 0) return false;
+    }
+    static const char *const binary_types[] = {
+        "application/octet-stream", "application/pdf", "application/zip",
+        "application/gzip", "application/x-gzip", "application/x-tar",
+        "application/x-bzip2", "application/x-xz", "application/x-7z-compressed",
+        "application/zstd", "application/x-rar-compressed", "application/vnd.rar",
+        "application/java-archive", "application/wasm", "application/protobuf",
+        "application/x-protobuf", "application/x-protobuffer", "application/vnd.google.protobuf",
+        "application/msgpack", "application/x-msgpack", "application/cbor",
+        "application/x-sqlite3", "application/ogg", "application/x-shockwave-flash"};
+    for (size_t i = 0; i < sizeof(binary_types) / sizeof(binary_types[0]); ++i)
+        if (waf_media_is(ct, binary_types[i])) return false;
+    return true;
+}
+
+/** @brief Scan @p data again with JSON string escapes decoded (#1509).
+ *
+ * cJSON hands handlers decoded strings, so "\u003cscript>" must be screened
+ * as "<script>". Decoded control characters read as a space (the raw text is
+ * scanned separately); code points at or above 0x80 read as a non-ASCII byte,
+ * which cannot be part of a signature.
+ *
+ * @param data Text body bytes.
+ * @param len Number of bytes in @p data.
+ * @return true when the decoded view is safe (or there is nothing to decode). */
+static bool waf_json_unescaped_safe(const char *data, size_t len) {
+    if (!data || !memchr(data, '\\', len)) return true;
+    char *decoded = (char *)cwist_alloc(len + 1);
+    if (!decoded) return false;
+    size_t out = 0;
+    for (size_t i = 0; i < len; ++i) {
+        char c = data[i];
+        if (c != '\\' || i + 1 >= len) {
+            decoded[out++] = c;
+            continue;
+        }
+        char e = data[i + 1];
+        if (e == 'u' && i + 5 < len) {
+            int h0 = waf_hex((unsigned char)data[i + 2]), h1 = waf_hex((unsigned char)data[i + 3]);
+            int h2 = waf_hex((unsigned char)data[i + 4]), h3 = waf_hex((unsigned char)data[i + 5]);
+            if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
+                unsigned cp = (unsigned)((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
+                decoded[out++] = cp >= 0x80 ? (char)0x80 : cp < 0x20 ? ' ' : (char)cp;
+                i += 5;
+                continue;
+            }
+        }
+        switch (e) {
+            case '"':
+            case '\\':
+            case '/': decoded[out++] = e; i++; continue;
+            case 'b':
+            case 'f':
+            case 'n':
+            case 'r':
+            case 't': decoded[out++] = ' '; i++; continue;
+            default: decoded[out++] = c; continue;
+        }
+    }
+    bool safe = cwist_waf_is_safe(decoded, out);
+    cwist_free(decoded);
+    return safe;
+}
+
+/** @brief Scan a text body raw and with JSON escapes decoded. */
+static bool waf_text_safe(const char *data, size_t len) {
+    return cwist_waf_is_safe(data, len) && waf_json_unescaped_safe(data, len);
 }
 
 /** @brief Screen a multipart/form-data body part by part.
@@ -281,7 +398,7 @@ static bool waf_multipart_safe(const cwist_sstring *body, const char *ct) {
         if (safe && f->filename && !cwist_waf_is_safe(f->filename, strlen(f->filename)))
             safe = false;
         if (safe && !f->filename && waf_body_is_text(f->content_type) &&
-            !cwist_waf_is_safe(f->data, f->data_len))
+            !waf_text_safe(f->data, f->data_len))
             safe = false;
     }
     cwist_multipart_result_destroy(mp);
@@ -297,7 +414,7 @@ static bool waf_body_safe(const cwist_http_request *req) {
     if (ct && waf_media_is(ct, "application/x-www-form-urlencoded"))
         return waf_url_safe(req->body, true);
     if (ct && waf_media_is(ct, "multipart/form-data")) return waf_multipart_safe(req->body, ct);
-    if (waf_body_is_text(ct)) return cwist_waf_is_safe(req->body->data, req->body->size);
+    if (waf_body_is_text(ct)) return waf_text_safe(req->body->data, req->body->size);
     return true;
 }
 

@@ -129,8 +129,14 @@ static bool ws_origin_allowed(const cwist_http_request *req, const char *const *
     return false;
 }
 
-bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
-                                         const char *const *allowed_origins, size_t origin_count) {
+/* Shared body of the upgrade-response builders. With @p carry the deflate
+ * decision is returned to the caller, which builds the connection itself;
+ * without it the decision goes to the fd-keyed pending table for the
+ * reactor/graphql attach paths (#1507). */
+static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_response *res,
+                                       const char *const *allowed_origins, size_t origin_count,
+                                       ws_deflate_negotiation *carry) {
+    if (carry) memset(carry, 0, sizeof(*carry));
     if (!req || !res || req->method != CWIST_HTTP_GET || !req->version || !req->version->data ||
         strncmp(req->version->data, "HTTP/", 5) != 0)
         return false;
@@ -179,21 +185,53 @@ bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_res
     cwist_free(accept_key);
 
     /* RFC 7692: negotiate permessage-deflate from the client's offer and echo
-     * the outcome in the handshake response.  The decision is stashed for this
-     * fd so the blocking or reactor connection-creation path that immediately
-     * follows can build the matching zlib codec. */
+     * the outcome in the handshake response. The extension is advertised only
+     * once the decision is safely handed to the connection-creation path:
+     * a 101 that offers deflate to a connection without a codec makes the
+     * client's first compressed frame fail with 1002 (#1507). */
     ws_deflate_negotiation neg;
     ws_deflate_negotiate_request(req, &neg);
+    if (ok && neg.enabled && !carry && !ws_deflate_pending_set(req->client_fd, &neg))
+        neg.enabled = false;
     if (ok && neg.enabled &&
         !ws_output_ok(cwist_http_header_add(&res->headers, "Sec-WebSocket-Extensions", neg.response)))
         ok = false;
 
-    if (!ok) return ws_reject(res, CWIST_HTTP_INTERNAL_ERROR, "WebSocket Upgrade Failed");
+    if (!ok) {
+        if (!carry) ws_deflate_pending_clear(req->client_fd);
+        return ws_reject(res, CWIST_HTTP_INTERNAL_ERROR, "WebSocket Upgrade Failed");
+    }
 
-    /* Always store the decision (even "not negotiated") so a reused fd can
-     * never inherit a stale offer from an earlier failed handshake. */
-    ws_deflate_pending_set(req->client_fd, &neg);
+    if (carry) {
+        *carry = neg;
+    } else if (!neg.enabled) {
+        /* Record "not negotiated" too, so a reused fd never inherits a
+         * stale offer from an earlier handshake. If this store fails the fd
+         * has no entry at all, which reads the same. */
+        ws_deflate_pending_set(req->client_fd, &neg);
+    }
     return true;
+}
+
+bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
+                                         const char *const *allowed_origins, size_t origin_count) {
+    return ws_upgrade_response_common(req, res, allowed_origins, origin_count, NULL);
+}
+
+bool cwist_ws_internal_upgrade_response(cwist_http_request *req, cwist_http_response *res,
+                                        const char *const *allowed_origins, size_t origin_count,
+                                        ws_deflate_negotiation *neg) {
+    if (!neg) return false;
+    if (req) {
+        /* An earlier validation-only call (the app checks the request before
+         * upgrading) may have parked a decision for this fd. */
+        ws_deflate_pending_clear(req->client_fd);
+    }
+    return ws_upgrade_response_common(req, res, allowed_origins, origin_count, neg);
+}
+
+void cwist_ws_internal_forget_upgrade(int fd) {
+    ws_deflate_pending_clear(fd);
 }
 
 bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_response *res) {
@@ -301,7 +339,7 @@ void cwist_ws_internal_close_fd(int fd) {
     close(fd);
 }
 
-cwist_websocket *cwist_ws_internal_new(int fd) {
+cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg) {
     cwist_websocket *ws = (cwist_websocket *)cwist_alloc(sizeof(cwist_websocket));
     if (!ws) return NULL;
     ws->fd = fd;
@@ -311,9 +349,8 @@ cwist_websocket *cwist_ws_internal_new(int fd) {
     ws->frag_cap = 0;
     ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
 
-    ws_deflate_negotiation neg;
-    if (ws_deflate_pending_take(fd, &neg) && neg.enabled) {
-        ws_deflate *d = ws_deflate_create(&neg);
+    if (neg && neg->enabled) {
+        ws_deflate *d = ws_deflate_create(neg);
         if (!d || !ws_deflate_bind(ws, d)) {
             if (d) ws_deflate_destroy(d);
             cwist_free(ws);
@@ -331,7 +368,11 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
 
-    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count)) {
+    /* The deflate decision travels with this call, not through the fd
+     * table, so no send failure can leave an entry behind (#1507). */
+    ws_deflate_negotiation neg;
+    ws_deflate_pending_clear(client_fd);
+    if (!cwist_ws_internal_upgrade_response(req, res, allowed_origins, origin_count, &neg)) {
         if (res->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
             res->status_code == CWIST_HTTP_FORBIDDEN)
             cwist_http_send_response(client_fd, res);
@@ -346,7 +387,7 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
     if (err.error.err_i16 != 0) return NULL;
 
     req->upgraded = true;
-    return cwist_ws_internal_new(client_fd);
+    return cwist_ws_internal_new(client_fd, &neg);
 }
 
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd) {
@@ -422,11 +463,28 @@ static bool ws_frag_append(cwist_websocket *ws, const uint8_t *src, size_t len) 
  * @param ws WebSocket connection wrapper returned by cwist_websocket_upgrade().
  * @return Newly allocated frame, or NULL when the connection is closed or invalid.
  */
-static cwist_ws_frame *ws_fail_protocol(cwist_websocket *ws) {
-    uint8_t body[2] = {0x03, 0xEA};
-    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+/* Fail the connection (RFC 6455 section 7.1.7): send a Close with @p code,
+ * mark the connection closed so later send/receive calls refuse it, and
+ * drop any half-reassembled message. Every protocol-error path ends here so
+ * none of them leaves the stream mid-frame with is_closed still false
+ * (#1510). */
+static cwist_ws_frame *ws_fail_code(cwist_websocket *ws, uint16_t code) {
+    if (!ws->is_closed) {
+        uint8_t body[2] = {(uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
+        cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+    }
     ws->is_closed = true;
+    cwist_free(ws->frag_buf);
+    ws->frag_buf = NULL;
+    ws->frag_len = ws->frag_cap = 0;
+    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+    ws_deflate_set_frag_compressed(ws_deflate_get(ws), false);
     return NULL;
+}
+
+/* 1002 protocol error. */
+static cwist_ws_frame *ws_fail_protocol(cwist_websocket *ws) {
+    return ws_fail_code(ws, 1002);
 }
 
 cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
@@ -463,12 +521,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             uint16_t len16;
             if (read_exact(ws, &len16, 2) < 0) return NULL;
             payload_len = ntohs(len16);
-            if (payload_len < 126) {
-                uint8_t body[2] = {0x03, 0xEA};
-                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                ws->is_closed = true;
-                return NULL;
-            }
+            if (payload_len < 126) return ws_fail_protocol(ws);
         } else if (payload_len == 127) {
             uint64_t len64;
             if (read_exact(ws, &len64, 8) < 0) return NULL;
@@ -476,22 +529,17 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             payload_len = ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) |
                           ((uint64_t)p[3] << 32) | ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
                           ((uint64_t)p[6] << 8) | ((uint64_t)p[7]);
-            if (payload_len < 65536) {
-                uint8_t body[2] = {0x03, 0xEA};
-                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                ws->is_closed = true;
-                return NULL;
-            }
+            if (payload_len < 65536) return ws_fail_protocol(ws);
         }
 
         /* Reject frames that would force a huge allocation before any payload
          * is read.  A single malicious frame with length=4 GiB costs only
          * ~14 bytes on the wire but would OOM-kill the server otherwise. */
-        if (payload_len > CWIST_WS_MAX_PAYLOAD_BYTES) return NULL;
+        if (payload_len > CWIST_WS_MAX_PAYLOAD_BYTES) return ws_fail_code(ws, 1009);
 
         /* RFC 6455 section 5.5: control frames MUST NOT carry more than 125 bytes. */
         bool is_control_early = (opcode >= 0x8);
-        if (is_control_early && payload_len > 125) return NULL;
+        if (is_control_early && payload_len > 125) return ws_fail_protocol(ws);
 
         uint8_t masking_key[4];
         if (read_exact(ws, masking_key, 4) < 0) return NULL;
@@ -499,7 +547,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         uint8_t *payload = NULL;
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc(payload_len + 1);
-            if (!payload) return NULL;
+            if (!payload) return ws_fail_code(ws, 1011);
             /* Text payload is checked as it arrives, so invalid UTF-8 fails
              * the connection without waiting for the rest of the frame
              * (RFC 6455 section 8.1). A continuation of a text message
@@ -522,15 +570,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                 for (uint64_t i = got; i < got + (uint64_t)n; i++) payload[i] ^= masking_key[i % 4];
                 if (text_stream &&
                     !cwist_ws_internal_utf8_stream_feed(&utf8, payload + got, (size_t)n)) {
-                    uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
-                    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                    ws->is_closed = true;
                     cwist_free(payload);
-                    cwist_free(ws->frag_buf);
-                    ws->frag_buf = NULL;
-                    ws->frag_len = ws->frag_cap = 0;
-                    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-                    return NULL;
+                    return ws_fail_code(ws, 1007);
                 }
                 got += (uint64_t)n;
             }
@@ -542,19 +583,19 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         bool is_control = (opcode >= 0x8);
         if (is_control && !fin) {
             cwist_free(payload);
-            return NULL;
+            return ws_fail_protocol(ws);
         }
 
         if (!is_control && !fin) {
             if (opcode == CWIST_WS_FRAME_CONTINUATION) {
                 if (ws->frag_opcode == CWIST_WS_FRAME_CONTINUATION) {
                     cwist_free(payload);
-                    return NULL;
+                    return ws_fail_protocol(ws);
                 }
             } else {
                 if (ws->frag_opcode != CWIST_WS_FRAME_CONTINUATION) {
                     cwist_free(payload);
-                    return NULL;
+                    return ws_fail_protocol(ws);
                 }
                 ws->frag_opcode = opcode;
                 ws_deflate_set_frag_compressed(wsd, rsv1);
@@ -562,49 +603,32 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             size_t old_len = ws->frag_len;
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
-                cwist_free(ws->frag_buf);
-                ws->frag_buf = NULL;
-                ws->frag_len = 0;
-                ws->frag_cap = 0;
-                ws->frag_opcode = 0;
-                return NULL;
+                return ws_fail_code(ws, 1009);
             }
             cwist_free(payload);
             /* Fail fast on invalid UTF-8 in a text message instead of
              * waiting for the final fragment (RFC 6455 section 8.1). */
             if (ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
                 !ws_deflate_frag_compressed(wsd) &&
-                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
-                uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
-                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                ws->is_closed = true;
-                cwist_free(ws->frag_buf);
-                ws->frag_buf = NULL;
-                ws->frag_len = ws->frag_cap = 0;
-                ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-                return NULL;
-            }
+                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len))
+                return ws_fail_code(ws, 1007);
             continue;
         }
 
         if (!is_control && opcode == CWIST_WS_FRAME_CONTINUATION &&
             ws->frag_opcode == CWIST_WS_FRAME_CONTINUATION) {
             cwist_free(payload);
-            return NULL;
+            return ws_fail_protocol(ws);
         }
 
         if (!is_control && ws->frag_opcode != CWIST_WS_FRAME_CONTINUATION) {
             if (opcode != CWIST_WS_FRAME_CONTINUATION) {
                 cwist_free(payload);
-                return NULL;
+                return ws_fail_protocol(ws);
             }
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
-                cwist_free(ws->frag_buf);
-                ws->frag_buf = NULL;
-                ws->frag_len = ws->frag_cap = 0;
-                ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-                return NULL;
+                return ws_fail_code(ws, 1009);
             }
             cwist_free(payload);
 
@@ -615,7 +639,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             ws_deflate_set_frag_compressed(wsd, false);
             if (!payload) {
                 payload = cwist_alloc(1);
-                if (!payload) return NULL;
+                if (!payload) return ws_fail_code(ws, 1011);
             }
             payload[payload_len] = '\0';
 
@@ -628,12 +652,15 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
         if (final_compressed) {
             size_t decompressed_len = 0;
+            bool too_big = false;
+            /* Inflated output is bounded by CWIST_WS_MAX_INFLATED_BYTES
+             * (default 4 MiB), well below the 64 MiB wire cap (#1506). */
             uint8_t *decompressed =
                 ws_deflate_decompress(wsd, payload, (size_t)payload_len,
-                                      CWIST_WS_MAX_MESSAGE_BYTES, &decompressed_len);
+                                      CWIST_WS_MAX_MESSAGE_BYTES, &decompressed_len, &too_big);
             if (!decompressed) {
                 cwist_free(payload);
-                return ws_fail_protocol(ws);
+                return too_big ? ws_fail_code(ws, 1009) : ws_fail_protocol(ws);
             }
             cwist_free(payload);
             payload = decompressed;
@@ -642,11 +669,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
         if (opcode == CWIST_WS_FRAME_TEXT &&
             !cwist_ws_internal_utf8_valid(payload, (size_t)payload_len)) {
-            uint8_t body[2] = {0x03, 0xEF};
-            cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-            ws->is_closed = true;
             cwist_free(payload);
-            return NULL;
+            return ws_fail_code(ws, 1007);
         }
         if (opcode == CWIST_WS_FRAME_CLOSE) {
             int close_error = cwist_ws_internal_close_error(payload, (size_t)payload_len);

@@ -11,9 +11,13 @@
  *   - a body assigned before begin is discarded
  *   - zero-length writes are no-ops (an empty chunk is the terminator)
  *   - sink abort surfaces as -2
+ *   - the return value is read before the response is destroyed, even when
+ *     the destroy really frees the response arena (#1548; run under
+ *     SANITIZE=address to catch a regression)
  */
 #include <cwist/sys/app/app.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/arena.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +71,21 @@ static void producer_handler(cwist_http_request *req, cwist_http_response *res) 
     int we = cwist_http_response_stream_end(res);
     if (!g_sink_may_fail) {
         assert(w1 == 0 && w2 == 0 && w3 == 0 && we == 0);
+    }
+}
+
+/* Streams, then fills this thread's arena buffer cache, so the destroy of
+ * the response at the end of cwist_app_dispatch_stream() frees its arena
+ * instead of recycling it (#1548). */
+static void stream_then_fill_arena_cache(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    assert(cwist_http_response_stream_begin(res) == 0);
+    assert(cwist_http_response_stream_write(res, "hello", 5) == 0);
+    assert(cwist_http_response_stream_end(res) == 0);
+    cwist_arena_t *arenas[16];
+    for (size_t i = 0; i < 16; i++) arenas[i] = cwist_arena_create(0);
+    for (size_t i = 0; i < 16; i++) {
+        if (arenas[i]) cwist_arena_destroy(arenas[i]);
     }
 }
 
@@ -265,16 +284,26 @@ int main(void) {
     rec_free(&rec4);
     cwist_app_destroy(app);
 
-    /* 10. sink-flushed bytes are compacted out of stream_buf (#1552). */
+    /* 10. Result after a destroy that frees the response arena (#1548). */
+    app = make_app();
+    cwist_app_get(app, "/fill", stream_then_fill_arena_cache);
+    rec_t rec5 = {0};
+    n = snprintf(wire, sizeof(wire), "GET /fill HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert(cwist_app_dispatch_stream(app, wire, (size_t)n, rec_write, &rec5) == 0);
+    assert(strstr(rec5.buf, "5\r\nhello\r\n0\r\n\r\n") != NULL);
+    rec_free(&rec5);
+    cwist_app_destroy(app);
+
+    /* 11. sink-flushed bytes are compacted out of stream_buf (#1552). */
     app = make_app();
     cwist_app_get(app, "/long", long_stream_handler);
-    rec_t rec5 = {0};
+    rec_t rec6 = {0};
     n = snprintf(wire, sizeof(wire), "GET /long HTTP/1.1\r\nHost: x\r\n\r\n");
-    assert(cwist_app_dispatch_stream(app, wire, (size_t)n, rec_write, &rec5) == 0);
+    assert(cwist_app_dispatch_stream(app, wire, (size_t)n, rec_write, &rec6) == 0);
     assert(g_max_stream_buf == 0);
-    assert(rec5.len > 256 * 1024);
-    assert(memcmp(rec5.buf + rec5.len - 5, "0\r\n\r\n", 5) == 0);
-    rec_free(&rec5);
+    assert(rec6.len > 256 * 1024);
+    assert(memcmp(rec6.buf + rec6.len - 5, "0\r\n\r\n", 5) == 0);
+    rec_free(&rec6);
     cwist_app_destroy(app);
 
     printf("stream producer tests passed\n");

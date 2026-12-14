@@ -29,6 +29,9 @@
 #include <cwist/net/websocket/websocket_async.h>
 #include <cwist/sys/io/reactor.h>
 #include "../src/net/websocket/ws_async_internal.h"
+#include <cwist/net/http/http.h>
+#include <cwist/core/mem/alloc.h>
+#include <zlib.h>
 
 #define TIMEOUT_MS 5000
 
@@ -482,6 +485,159 @@ static void expect_close_1007(int fd) {
     assert(payload[0] == 0x03 && payload[1] == 0xEF);
 }
 
+/* Read one server frame and require it to be a Close carrying @p code. */
+static void expect_close_code(int fd, uint16_t code) {
+    uint8_t opcode, payload[8];
+    size_t len;
+    read_server_frame(fd, &opcode, payload, &len);
+    if (opcode != CWIST_WS_FRAME_CLOSE || len != 2 ||
+        ((uint16_t)(payload[0] << 8) | payload[1]) != code) {
+        fprintf(stderr, "expected Close %u, got opcode %u len %zu\n", code, opcode, len);
+        abort();
+    }
+}
+
+/* #1510: every protocol-error path sends a Close with the matching code
+ * before the transport goes away, instead of a bare TCP close. */
+static void test_protocol_errors_send_close(void) {
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    struct {
+        const char *name;
+        uint8_t raw[16];
+        size_t raw_len;
+        uint16_t code;
+    } cases[] = {
+        /* 16 MiB + 1 data frame: only the header is needed. */
+        {"oversize data frame", {0x82, 0xFF, 0, 0, 0, 0, 0x01, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1009},
+        /* PING announcing 126 bytes (16-bit length form). */
+        {"control frame 126B", {0x89, 0xFE, 0x00, 0x7E, 1, 2, 3, 4}, 8, 1002},
+        {"fragmented PING", {0x09, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"continuation without start", {0x80, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"unmasked frame", {0x81, 0x00}, 2, 1002},
+        {"RSV2 set", {0xA1, 0x80, 1, 2, 3, 4}, 6, 1002},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        assert(cwist_websocket_async_attach(sv[0], reactor, on_message, NULL, NULL, 0));
+        assert(send(sv[1], cases[i].raw, cases[i].raw_len, MSG_NOSIGNAL) ==
+               (ssize_t)cases[i].raw_len);
+        expect_close_code(sv[1], cases[i].code);
+        uint8_t tail[64];
+        struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        assert(read(sv[1], tail, sizeof(tail)) == 0);
+        close(sv[1]);
+        printf("async %s -> Close %u: ok\n", cases[i].name, cases[i].code);
+    }
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
+/* Raw DEFLATE of @p len bytes of 'A' with the RFC 7692 tail stripped. */
+static size_t deflate_as(size_t len, uint8_t *out, size_t cap) {
+    uint8_t *plain = (uint8_t *)malloc(len);
+    assert(plain);
+    memset(plain, 'A', len);
+    z_stream z;
+    memset(&z, 0, sizeof(z));
+    assert(deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) == Z_OK);
+    z.next_in = plain;
+    z.avail_in = (uInt)len;
+    z.next_out = out;
+    z.avail_out = (uInt)cap;
+    assert(deflate(&z, Z_SYNC_FLUSH) == Z_OK && z.avail_in == 0);
+    size_t n = cap - z.avail_out;
+    deflateEnd(&z);
+    free(plain);
+    assert(n >= 4);
+    return n - 4;
+}
+
+/* Negotiate permessage-deflate for @p fd the way the app's reactor path does:
+ * the upgrade response records the decision, attach picks it up. */
+static void negotiate_deflate_for(int fd) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    assert(req && res);
+    cwist_http_header_add(&req->headers, "Connection", "Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "websocket");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", "permessage-deflate");
+    req->client_fd = fd;
+    assert(cwist_websocket_upgrade_response(req, res));
+    assert(cwist_http_header_get(res->headers, "Sec-WebSocket-Extensions") != NULL);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+}
+
+static atomic_size_t g_big_len;
+static atomic_int g_big_count;
+
+static void big_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    if (frame->opcode == CWIST_WS_FRAME_BINARY) {
+        bool all_a = frame->payload_len > 0 && frame->payload[0] == 'A' &&
+                     frame->payload[frame->payload_len - 1] == 'A';
+        atomic_store(&g_big_len, all_a ? frame->payload_len : 0);
+        atomic_fetch_add(&g_big_count, 1);
+    }
+    cwist_websocket_frame_destroy(frame);
+}
+
+/* #1506: a compressed message that inflates past CWIST_WS_MAX_INFLATED_BYTES
+ * (default 4 MiB) closes with 1009 on the async path too, even though the
+ * route's uncompressed limit is the 64 MiB default. */
+static void test_inflate_cap(void) {
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+    static uint8_t cbuf[65536];
+    const size_t cap = 4u * 1024u * 1024u;
+
+    for (int over = 0; over <= 1; over++) {
+        size_t clen = deflate_as(cap + (size_t)over, cbuf, sizeof(cbuf));
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        negotiate_deflate_for(sv[0]);
+        assert(cwist_websocket_async_attach(sv[0], reactor, big_on_message, NULL, NULL, 0));
+        int before = atomic_load(&g_big_count);
+        write_masked_extended(sv[1], 0xC2, cbuf, clen, 126); /* FIN|RSV1|BINARY */
+        if (!over) {
+            for (int i = 0; i < 500 && atomic_load(&g_big_count) == before; i++) usleep(10000);
+            assert(atomic_load(&g_big_count) == before + 1);
+            assert(atomic_load(&g_big_len) == cap);
+            uint8_t code[2] = {0x03, 0xE8};
+            write_masked(sv[1], 0x88, code, 2);
+            expect_close_code(sv[1], 1000);
+        } else {
+            expect_close_code(sv[1], 1009);
+            assert(atomic_load(&g_big_count) == before);
+        }
+        uint8_t tail[64];
+        struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        assert(read(sv[1], tail, sizeof(tail)) == 0);
+        close(sv[1]);
+        printf("async inflate %s cap: ok\n", over ? "over" : "at");
+    }
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
 static void test_utf8_fail_fast(void) {
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
@@ -559,6 +715,8 @@ int main(void) {
      * once per process, before any WebSocket state exists. */
     test_idle_timeout();
     test_utf8_fail_fast();
+    test_protocol_errors_send_close();
+    test_inflate_cap();
 
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
@@ -664,15 +822,18 @@ int main(void) {
     printf("control frame between fragments: ok\n");
 
     /* A second data opcode is invalid until the fragmented message finishes. */
+    /* Protocol errors queue a 1002 Close before teardown (#1510). */
     int before_invalid = messages_seen();
     write_masked(conn_c[1], 0x01, (const uint8_t *)"x", 1);
     write_masked(conn_c[1], 0x82, (const uint8_t *)"y", 1);
+    expect_close_code(conn_c[1], 1002);
     struct pollfd invalid_pfd = {.fd = conn_c[1], .events = POLLIN};
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_c[1], fragment_payload, sizeof(fragment_payload)) == 0);
 
     write_masked(conn_d[1], 0x02, (const uint8_t *)"x", 1);
     write_masked(conn_d[1], 0x81, (const uint8_t *)"y", 1);
+    expect_close_code(conn_d[1], 1002);
     invalid_pfd.fd = conn_d[1];
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_d[1], fragment_payload, sizeof(fragment_payload)) == 0);
@@ -680,6 +841,7 @@ int main(void) {
     printf("interleaved data opcodes rejected: ok\n");
 
     write_masked(conn_e[1], 0x83, NULL, 0);
+    expect_close_code(conn_e[1], 1002);
     invalid_pfd.fd = conn_e[1];
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_e[1], fragment_payload, sizeof(fragment_payload)) == 0);

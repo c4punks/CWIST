@@ -4,6 +4,8 @@
 #include <cwist/core/seq/seq.h>
 #include <cwist/core/mem/alloc.h>
 #include "../src/net/websocket/ws_utils.h"
+#include "../src/net/websocket/ws_deflate.h"
+#include <signal.h>
 #include <stdio.h>
 #include <assert.h>
 #include <pthread.h>
@@ -1063,6 +1065,193 @@ static void test_permessage_deflate(void) {
     printf("RFC 7692 permessage-deflate test passed.\n");
 }
 
+/* #1510: each protocol-error path in the blocking receive sends a Close with
+ * the matching code, marks the connection closed (so send fails afterwards)
+ * and drops the half-built message. */
+static void test_protocol_errors_close(void) {
+    printf("Testing blocking protocol-error paths send Close...\n");
+    struct {
+        const char *name;
+        uint8_t raw[32];
+        size_t raw_len;
+        uint16_t code;
+    } cases[] = {
+        {"oversize data frame", {0x82, 0xFF, 0, 0, 0, 0, 0x01, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1009},
+        {"control frame 126B", {0x89, 0xFE, 0x00, 0x7E, 1, 2, 3, 4}, 8, 1002},
+        {"fragmented PING", {0x09, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"continuation without start (FIN=1)", {0x80, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"continuation without start (FIN=0)", {0x00, 0x80, 1, 2, 3, 4}, 6, 1002},
+        /* FIN=0 TEXT, then a new FIN=0 BINARY while it is open. */
+        {"data frame during fragmented message (FIN=0)",
+         {0x01, 0x80, 1, 2, 3, 4, 0x02, 0x80, 1, 2, 3, 4}, 12, 1002},
+        /* FIN=0 TEXT, then a new FIN=1 BINARY while it is open. */
+        {"data frame during fragmented message (FIN=1)",
+         {0x01, 0x80, 1, 2, 3, 4, 0x82, 0x80, 1, 2, 3, 4}, 12, 1002},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        assert(write(sv[1], cases[i].raw, cases[i].raw_len) == (ssize_t)cases[i].raw_len);
+        assert(cwist_websocket_receive(ws) == NULL);
+        assert(ws->is_closed);
+        assert(ws->frag_buf == NULL && ws->frag_len == 0);
+        uint8_t head[4];
+        read_exact_fd(sv[1], head, 4);
+        if (head[0] != 0x88 || head[1] != 2 ||
+            ((uint16_t)(head[2] << 8) | head[3]) != cases[i].code) {
+            fprintf(stderr, "%s: got %02x %02x %02x %02x\n", cases[i].name, head[0], head[1],
+                    head[2], head[3]);
+            assert(0);
+        }
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"x", 1) == -1);
+        assert(cwist_websocket_receive(ws) == NULL);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("  %s -> Close %u\n", cases[i].name, cases[i].code);
+    }
+}
+
+/* #1506: inflated messages are capped at CWIST_WS_MAX_INFLATED_BYTES
+ * (default 4 MiB), far below the 64 MiB wire cap: a few KB of DEFLATE that
+ * expands past it closes with 1009 instead of allocating the whole thing. */
+static void test_permessage_deflate_inflate_cap(void) {
+    printf("Testing permessage-deflate inflated-size cap...\n");
+    const size_t cap = 4u * 1024u * 1024u;
+    uint8_t *plain = (uint8_t *)cwist_alloc(cap + 1);
+    assert(plain);
+    memset(plain, 'A', cap + 1);
+    uint8_t *cbuf = (uint8_t *)cwist_alloc(65536);
+    assert(cbuf);
+
+    for (int over = 0; over <= 1; over++) {
+        size_t n = cap + (size_t)over;
+        size_t clen = 65536;
+        zlib_compress_msg(plain, n, cbuf, &clen);
+        assert(clen < 65536);
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_deflate(sv, &req);
+        send_masked_extended_frame(sv[1], 0xC2, cbuf, clen, 126); /* FIN|RSV1|BINARY */
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        if (!over) {
+            assert(frame && frame->payload_len == cap);
+            assert(frame->payload[0] == 'A' && frame->payload[cap - 1] == 'A');
+            assert(frame->payload[cap] == '\0');
+            cwist_websocket_frame_destroy(frame);
+            assert(!ws->is_closed);
+        } else {
+            assert(frame == NULL && ws->is_closed);
+            uint8_t head[4];
+            read_exact_fd(sv[1], head, 4);
+            assert(head[0] == 0x88 && head[1] == 2 && head[2] == 0x03 && head[3] == 0xF1);
+        }
+        printf("  %zu-byte message from %zu wire bytes -> %s\n", n, clen,
+               over ? "Close 1009" : "delivered");
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+    }
+    cwist_free(cbuf);
+    cwist_free(plain);
+}
+
+static cwist_http_request *deflate_request(int fd) {
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req);
+    cwist_http_header_add(&req->headers, "Connection", "Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "websocket");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", "permessage-deflate");
+    req->client_fd = fd;
+    return req;
+}
+
+/* Run cwist_websocket_upgrade_response() for @p fd; true when the 101
+ * advertises permessage-deflate. */
+static bool response_advertises_deflate(int fd) {
+    cwist_http_request *req = deflate_request(fd);
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res);
+    assert(cwist_websocket_upgrade_response(req, res));
+    bool adv = cwist_http_header_get(res->headers, "Sec-WebSocket-Extensions") != NULL;
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+    return adv;
+}
+
+/* #1507: the handshake-to-connection deflate hand-off. */
+static void test_deflate_pending_handoff(void) {
+    printf("Testing permessage-deflate pending hand-off...\n");
+    signal(SIGPIPE, SIG_IGN);
+    size_t base = ws_deflate_pending_count();
+
+    /* No duplicates: fd A and fd A+1024 share a home slot. After A's entry
+     * is taken, storing B again must overwrite B's entry, not add one. */
+    const int a = 70001, b = 70001 + 1024;
+    assert(response_advertises_deflate(a));
+    assert(response_advertises_deflate(b));
+    assert(ws_deflate_pending_count() == base + 2);
+    assert(ws_deflate_pending_take(a, NULL));
+    assert(response_advertises_deflate(b));
+    assert(ws_deflate_pending_count() == base + 1);
+    ws_deflate_pending_clear(b);
+    assert(ws_deflate_pending_count() == base);
+
+    /* A failed 101 send on the blocking upgrade leaves nothing behind. */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        close(sv[1]);
+        cwist_http_request *req = deflate_request(sv[0]);
+        assert(cwist_websocket_upgrade(req, sv[0]) == NULL);
+        assert(ws_deflate_pending_count() == base);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+    }
+
+    /* Fill the table with entries that are never taken. */
+    int filled = 0;
+    for (int fd = 100000; ws_deflate_pending_count() < 1024; fd++, filled++)
+        assert(response_advertises_deflate(fd));
+
+    /* Full table: the 101 must not advertise an extension it cannot set up. */
+    assert(!response_advertises_deflate(200000));
+    assert(!ws_deflate_pending_take(200000, NULL));
+
+    /* The blocking upgrade carries the decision itself, so it still works
+     * end to end with a full table. */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_deflate(sv, &req);
+        const char *msg = "deflate with a full table";
+        uint8_t cbuf[256];
+        size_t clen = sizeof(cbuf);
+        zlib_compress_msg((const uint8_t *)msg, strlen(msg), cbuf, &clen);
+        send_masked_frame(sv[1], 0xC1, cbuf, clen);
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        assert(frame && frame->payload_len == strlen(msg) &&
+               memcmp(frame->payload, msg, strlen(msg)) == 0);
+        cwist_websocket_frame_destroy(frame);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+    }
+
+    for (int i = 0; i < filled; i++) ws_deflate_pending_clear(100000 + i);
+    assert(ws_deflate_pending_count() == base);
+    printf("permessage-deflate pending hand-off test passed.\n");
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -1076,6 +1265,9 @@ int main() {
     test_frame_validation();
     test_utf8_fail_fast();
     test_permessage_deflate();
+    test_protocol_errors_close();
+    test_permessage_deflate_inflate_cap();
+    test_deflate_pending_handoff();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }
