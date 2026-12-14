@@ -121,13 +121,59 @@ static bool ws_output_ok(cwist_error_t err) {
     return ok;
 }
 
+/* Length of @p authority without a port that is the default for the
+ * scheme (":80" for http, ":443" for https). */
+static size_t ws_authority_len(const char *authority, size_t len, bool https) {
+    const char *dflt = https ? ":443" : ":80";
+    size_t dlen = strlen(dflt);
+    if (len > dlen && memcmp(authority + len - dlen, dflt, dlen) == 0) return len - dlen;
+    return len;
+}
+
+/* "same-origin" allow-list entry: the Origin's host and port equal the
+ * request's Host (RFC 6454 section 4, with the scheme's default port
+ * omitted on either side). */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host) {
+    if (!origin || !host) return false;
+    bool https;
+    const char *auth;
+    if (strncasecmp(origin, "http://", 7) == 0) {
+        https = false;
+        auth = origin + 7;
+    } else if (strncasecmp(origin, "https://", 8) == 0) {
+        https = true;
+        auth = origin + 8;
+    } else {
+        return false; /* "null" and non-HTTP origins never match */
+    }
+    size_t alen = strlen(auth);
+    if (alen == 0 || memchr(auth, '/', alen) || memchr(auth, '@', alen)) return false;
+    size_t hlen = strlen(host);
+    while (hlen > 0 && (host[hlen - 1] == ' ' || host[hlen - 1] == '\t')) hlen--;
+    while (hlen > 0 && (*host == ' ' || *host == '\t')) {
+        host++;
+        hlen--;
+    }
+    if (hlen == 0) return false;
+    alen = ws_authority_len(auth, alen, https);
+    hlen = ws_authority_len(host, hlen, https);
+    return alen == hlen && strncasecmp(auth, host, alen) == 0;
+}
+
 static bool ws_origin_allowed(const cwist_http_request *req, const char *const *allowed_origins,
                               size_t origin_count) {
     if (!allowed_origins) return true;
     const char *origin = cwist_http_header_get(req->headers, "Origin");
     if (!origin) return false;
     for (size_t i = 0; i < origin_count; i++) {
-        if (allowed_origins[i] && strcmp(origin, allowed_origins[i]) == 0) return true;
+        if (!allowed_origins[i]) continue;
+        if (strcmp(allowed_origins[i], CWIST_WS_ORIGIN_SAME) == 0) {
+            if (cwist_ws_internal_origin_matches_host(
+                    origin, cwist_http_header_get(req->headers, "Host")))
+                return true;
+        } else if (strcmp(origin, allowed_origins[i]) == 0) {
+            return true;
+        }
     }
     return false;
 }
@@ -137,8 +183,10 @@ static bool ws_origin_allowed(const cwist_http_request *req, const char *const *
  * without it the decision goes to the fd-keyed pending table for the
  * reactor/graphql attach paths (#1507). */
 static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_response *res,
-                                       const char *const *allowed_origins, size_t origin_count,
+                                       const cwist_ws_upgrade_policy *policy,
                                        ws_deflate_negotiation *carry) {
+    const char *const *allowed_origins = policy ? policy->allowed_origins : NULL;
+    size_t origin_count = policy ? policy->origin_count : 0;
     if (carry) memset(carry, 0, sizeof(*carry));
     if (!req || !res || req->method != CWIST_HTTP_GET || !req->version || !req->version->data ||
         strncmp(req->version->data, "HTTP/", 5) != 0)
@@ -218,11 +266,18 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
 
 bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
                                          const char *const *allowed_origins, size_t origin_count) {
-    return ws_upgrade_response_common(req, res, allowed_origins, origin_count, NULL);
+    const cwist_ws_upgrade_policy policy = {.allowed_origins = allowed_origins,
+                                            .origin_count = origin_count};
+    return ws_upgrade_response_common(req, res, &policy, NULL);
+}
+
+bool cwist_ws_internal_upgrade_response_parked(cwist_http_request *req, cwist_http_response *res,
+                                               const cwist_ws_upgrade_policy *policy) {
+    return ws_upgrade_response_common(req, res, policy, NULL);
 }
 
 bool cwist_ws_internal_upgrade_response(cwist_http_request *req, cwist_http_response *res,
-                                        const char *const *allowed_origins, size_t origin_count,
+                                        const cwist_ws_upgrade_policy *policy,
                                         ws_deflate_negotiation *neg) {
     if (!neg) return false;
     if (req) {
@@ -230,7 +285,7 @@ bool cwist_ws_internal_upgrade_response(cwist_http_request *req, cwist_http_resp
          * upgrading) may have parked a decision for this fd. */
         ws_deflate_pending_clear(req->client_fd);
     }
-    return ws_upgrade_response_common(req, res, allowed_origins, origin_count, neg);
+    return ws_upgrade_response_common(req, res, policy, neg);
 }
 
 void cwist_ws_internal_forget_upgrade(int fd) {
@@ -457,6 +512,13 @@ cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg
 cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_fd,
                                             const char *const *allowed_origins,
                                             size_t origin_count) {
+    const cwist_ws_upgrade_policy policy = {.allowed_origins = allowed_origins,
+                                            .origin_count = origin_count};
+    return cwist_ws_internal_upgrade(req, client_fd, &policy);
+}
+
+cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_fd,
+                                           const cwist_ws_upgrade_policy *policy) {
     if (!req || client_fd < 0) return NULL;
 
     cwist_http_response *res = cwist_http_response_create();
@@ -466,7 +528,7 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
      * table, so no send failure can leave an entry behind (#1507). */
     ws_deflate_negotiation neg;
     ws_deflate_pending_clear(client_fd);
-    if (!cwist_ws_internal_upgrade_response(req, res, allowed_origins, origin_count, &neg)) {
+    if (!cwist_ws_internal_upgrade_response(req, res, policy, &neg)) {
         if (res->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
             res->status_code == CWIST_HTTP_FORBIDDEN)
             cwist_http_send_response(client_fd, res);
