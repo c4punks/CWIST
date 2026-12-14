@@ -945,6 +945,15 @@ static bool ws_async_frag_append(cwist_websocket_async *ws, const uint8_t *src, 
     return true;
 }
 
+/* Fail the connection with @p code (RFC 6455 section 7.1.7): queue the Close
+ * before the caller tears the transport down, so the peer learns why
+ * (#1510). cwist_websocket_async_close_code() is a no-op once a Close went
+ * out, so the first reason wins. */
+static int ws_async_fail(cwist_websocket_async *ws, uint16_t code) {
+    cwist_websocket_async_close_code(ws, code);
+    return -1;
+}
+
 /**
  * @brief Handle one complete, unmasked frame.
  *
@@ -976,12 +985,12 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
         if (opcode == CWIST_WS_FRAME_CONTINUATION) {
             if (!ws->frag_active) {
                 cwist_free(payload);
-                return -1;
+                return ws_async_fail(ws, 1002);
             }
         } else {
             if (ws->frag_active) {
                 cwist_free(payload);
-                return -1;
+                return ws_async_fail(ws, 1002);
             }
             if (!fin) {
                 ws->frag_active = true;
@@ -998,7 +1007,7 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
                 ws->frag_buf = NULL;
                 ws->frag_len = ws->frag_cap = 0;
                 ws->frag_active = false;
-                return -1;
+                return ws_async_fail(ws, 1009);
             }
             cwist_free(payload);
             /* Fail fast on invalid UTF-8 in a text message instead of
@@ -1030,12 +1039,16 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
     /* --- Decompress a complete RFC 7692 message ----------------------- */
     if (!is_control && was_compressed) {
         size_t decompressed_len = 0;
+        bool too_big = false;
+        /* Bounded by the smaller of the route limit and
+         * CWIST_WS_MAX_INFLATED_BYTES (default 4 MiB), which also bounds the
+         * time this inflate holds the reactor thread (#1506). */
         uint8_t *decompressed =
             ws_deflate_decompress(ws->deflate, payload, payload_len, ws->max_message_bytes,
-                                  &decompressed_len);
+                                  &decompressed_len, &too_big);
         if (!decompressed) {
             cwist_free(payload);
-            return -1;
+            return ws_async_fail(ws, too_big ? 1009 : 1002);
         }
         cwist_free(payload);
         payload = decompressed;
@@ -1135,29 +1148,26 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         if (opcode != CWIST_WS_FRAME_CONTINUATION && opcode != CWIST_WS_FRAME_TEXT &&
             opcode != CWIST_WS_FRAME_BINARY && opcode != CWIST_WS_FRAME_CLOSE &&
             opcode != CWIST_WS_FRAME_PING && opcode != CWIST_WS_FRAME_PONG)
-            return -1;
+            return ws_async_fail(ws, 1002);
 
         /* RFC 6455 section 5.2: RSV1..RSV3 are 0 unless an extension defines
          * them.  permessage-deflate (RFC 7692) uses RSV1 on the first frame of
          * a compressed data message; RSV2/RSV3 stay reserved. */
         bool rsv1 = (base[0] & 0x40) != 0;
-        if (base[0] & 0x30) return -1;
+        if (base[0] & 0x30) return ws_async_fail(ws, 1002);
         if (rsv1 && (!ws->deflate ||
                      (opcode != CWIST_WS_FRAME_TEXT && opcode != CWIST_WS_FRAME_BINARY)))
-            return -1;
+            return ws_async_fail(ws, 1002);
 
         /* Client-to-server frames must be masked per RFC 6455 section 5.3. */
-        if (!(base[1] & 0x80)) return -1;
+        if (!(base[1] & 0x80)) return ws_async_fail(ws, 1002);
 
         uint64_t payload_len = base[1] & 0x7F;
         size_t hdr = 2;
         if (payload_len == 126) {
             if (ws->stash_len - off < 4) break;
             payload_len = ((uint64_t)base[2] << 8) | (uint64_t)base[3];
-            if (payload_len < 126) {
-                cwist_websocket_async_close_code(ws, 1002);
-                return -1;
-            }
+            if (payload_len < 126) return ws_async_fail(ws, 1002);
             hdr = 4;
         } else if (payload_len == 127) {
             if (ws->stash_len - off < 10) break;
@@ -1165,24 +1175,20 @@ static int ws_async_feed(cwist_websocket_async *ws) {
             payload_len = ((uint64_t)e[0] << 56) | ((uint64_t)e[1] << 48) | ((uint64_t)e[2] << 40) |
                           ((uint64_t)e[3] << 32) | ((uint64_t)e[4] << 24) | ((uint64_t)e[5] << 16) |
                           ((uint64_t)e[6] << 8) | (uint64_t)e[7];
-            if (payload_len < 65536) {
-                cwist_websocket_async_close_code(ws, 1002);
-                return -1;
-            }
+            if (payload_len < 65536) return ws_async_fail(ws, 1002);
             hdr = 10;
         }
 
         /* Reject frames that would force a huge allocation before any
          * payload is read (OOM DoS vector). */
-        if (payload_len > WS_ASYNC_MAX_PAYLOAD_BYTES || payload_len > ws->max_message_bytes) {
-            if (payload_len > 125) cwist_websocket_async_close_code(ws, 1009);
-            return -1;
-        }
+        bool is_control_early = (opcode >= 0x8);
+        if (!is_control_early &&
+            (payload_len > WS_ASYNC_MAX_PAYLOAD_BYTES || payload_len > ws->max_message_bytes))
+            return ws_async_fail(ws, 1009);
 
         /* RFC 6455 section 5.5: control frames MUST NOT carry more than 125
          * bytes and MUST NOT be fragmented. */
-        bool is_control_early = (opcode >= 0x8);
-        if (is_control_early && (payload_len > 125 || !fin)) return -1;
+        if (is_control_early && (payload_len > 125 || !fin)) return ws_async_fail(ws, 1002);
 
         size_t total = hdr + 4 + (size_t)payload_len;
         if (ws->stash_len - off < total) {
@@ -1199,7 +1205,7 @@ static int ws_async_feed(cwist_websocket_async *ws) {
         uint8_t *payload = NULL;
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc((size_t)payload_len + 1);
-            if (!payload) return -1;
+            if (!payload) return ws_async_fail(ws, 1011);
             for (uint64_t i = 0; i < payload_len; i++) payload[i] = src[i] ^ mask[i % 4];
             payload[payload_len] = '\0';
         }
@@ -1327,6 +1333,10 @@ static cwist_websocket_async *ws_async_attach_common(
     int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
     void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    /* Take the permessage-deflate decision the upgrade response parked for
+     * this fd first, so no failure path below can leave it behind (#1507). */
+    ws_deflate_negotiation neg;
+    bool have_neg = ws_deflate_pending_take(fd, &neg);
     if (fd < 0 || !reactor || !on_message) {
         ws_async_close_transport(fd, tls, tls_ops);
         return NULL;
@@ -1370,10 +1380,9 @@ static cwist_websocket_async *ws_async_attach_common(
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
-    /* The upgrade response stashed the permessage-deflate decision for this
-     * fd; build the matching codec before any frame can be delivered. */
-    ws_deflate_negotiation neg;
-    if (ws_deflate_pending_take(fd, &neg) && neg.enabled) {
+    /* Build the codec for the decision taken above before any frame can be
+     * delivered. */
+    if (have_neg && neg.enabled) {
         ws->deflate = ws_deflate_create(&neg);
         if (!ws->deflate) {
             ws_async_close_transport(fd, tls, tls_ops);

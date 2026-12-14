@@ -68,6 +68,56 @@ static void test_middleware_rejects_and_allows(void) {
     check_request(req, true);
 }
 
+static void check_body(const char *content_type, const char *body, bool expected_safe) {
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req != NULL);
+    cwist_sstring_assign(req->body, body);
+    if (content_type) cwist_http_header_add(&req->headers, "Content-Type", content_type);
+    check_request(req, expected_safe);
+}
+
+/* #1509: JSON escapes, unlisted content types and whitespace/comment variants
+ * used to slip past the signatures. */
+static void test_bypass_variants(void) {
+    const char *bad[] = {"1 union  select password", "1 union/**/select password",
+                         "1 UNION\tSELECT password", "1 union\r\n select x",
+                         "1 union/* c */ /**/select x", "1 union/*!50000select*/ x",
+                         "'or 1=1--", "x' OR '1'='1", "x'   or   '1'='1",
+                         "1 UNION ALL SELECT x"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        if (cwist_waf_is_safe(bad[i], strlen(bad[i]))) {
+            fprintf(stderr, "not rejected: %s\n", bad[i]);
+            assert(0);
+        }
+    }
+    const char *good[] = {"plain   text with   spaces", "a/b/c", "price: 3 / 4",
+                          "color 1 = 1", "/* just a comment */", "Bob's order"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); ++i) {
+        if (!cwist_waf_is_safe(good[i], strlen(good[i]))) {
+            fprintf(stderr, "false positive: %s\n", good[i]);
+            assert(0);
+        }
+    }
+
+    check_body("application/json", "{\"q\":\"<script>alert(1)</script>\"}", false);
+    check_body("application/json", "{\"q\":\"\\u003cscript>alert(1)\\u003c/script>\"}", false);
+    check_body("application/json", "{\"q\":\"\\u003CSCRIPT>\"}", false);
+    check_body("application/json", "{\"q\":\"1 union\\u0020select 2\"}", false);
+    check_body("application/json", "{\"q\":\"a\\nb \\u00e9 \\\"quoted\\\"\"}", true);
+    /* An escaped backslash followed by "u003c" decodes to text, not '<'. */
+    check_body("application/json", "{\"q\":\"\\\\u003cscript\"}", true);
+    check_body("application/x-json", "{\"q\":\"<script>alert(1)</script>\"}", false);
+    check_body("application/yaml", "q: <script>alert(1)</script>", false);
+    check_body("application/csp-report", "{\"x\":\"\\u003cscript\"}", false);
+    check_body("text/plain", "1 union  select password", false);
+    check_body("text/plain", "1 union/**/select password", false);
+    check_body("text/plain", "x' OR '1'='1", false);
+    /* Opaque binary types are still passed unscanned. */
+    check_body("application/octet-stream", "<script>", true);
+    check_body("image/png", "<script>", true);
+    check_body("application/vnd.api+json", "{\"q\":\"<script>\"}", false);
+}
+
 static void test_html_escape(void) {
     char *escaped = cwist_sanitize_html("<a href='x'>&\"");
     assert(escaped && strcmp(escaped, "&lt;a href=&#39;x&#39;&gt;&amp;&quot;") == 0);
@@ -77,6 +127,7 @@ static void test_html_escape(void) {
 int main(void) {
     test_signatures_are_rejected();
     test_middleware_rejects_and_allows();
+    test_bypass_variants();
     test_html_escape();
     puts("All WAF tests passed.");
 }

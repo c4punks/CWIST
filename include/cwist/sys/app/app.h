@@ -302,6 +302,15 @@ void cwist_app_set_max_memspace(cwist_app *app, size_t size);
 
 /** @name Middleware */
 /** @{ */
+/**
+ * @brief Append @p mw to the middleware chain.
+ *
+ * A NULL @p mw (for example a middleware factory that failed) is treated as a
+ * fatal configuration error: it is logged, every request through @p app is
+ * answered with 500, and cwist_app_listen()/cwist_app_listen_ex()/
+ * cwist_app_multiport() refuse to start. Without this a failed
+ * cwist_mw_jwt_auth() would silently leave routes unauthenticated.
+ */
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw);
 
 /**

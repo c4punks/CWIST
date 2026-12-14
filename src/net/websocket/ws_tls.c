@@ -70,7 +70,8 @@ cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *ht
     if (!req || !conn || !conn->ssl) return NULL;
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
-    bool ok = cwist_websocket_upgrade_response(req, res);
+    ws_deflate_negotiation neg;
+    bool ok = cwist_ws_internal_upgrade_response(req, res, NULL, 0, &neg);
     if (!ok && res->status_code != CWIST_HTTP_UPGRADE_REQUIRED &&
         res->status_code != CWIST_HTTP_FORBIDDEN) {
         cwist_http_response_destroy(res);
@@ -84,7 +85,7 @@ cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *ht
     }
     cwist_error_dispose(&err);
     req->upgraded = true;
-    cwist_websocket *ws = cwist_ws_internal_new(conn->fd);
+    cwist_websocket *ws = cwist_ws_internal_new(conn->fd, &neg);
     if (!ws) return NULL;
     if (!cwist_ws_internal_bind_tls(ws, conn, &g_ws_tls_blocking_ops)) {
         cwist_websocket_destroy(ws);

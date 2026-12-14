@@ -1555,7 +1555,39 @@ static bool add_middleware(cwist_app *app, cwist_middleware_func mw, cwist_middl
  * @param app Application being configured.
  * @param mw Middleware callback to append.
  */
+/* Stand-in for a middleware that could not be created (#1504). Factories
+ * such as cwist_mw_jwt_auth() and cwist_mw_rate_limit_ip() return NULL on bad
+ * input or exhausted slots, and cwist_app_use() returns void, so
+ * `cwist_app_use(app, cwist_mw_jwt_auth(getenv("JWT_SECRET")))` used to start
+ * a server without the protection. The stand-in fails every request closed
+ * with 500, and app_config_has_null_middleware() makes the listeners refuse to
+ * start. It lives in the chain itself so no public struct changes. */
+static void app_null_middleware_guard(cwist_http_request *req, cwist_http_response *res,
+                                      cwist_handler_func next) {
+    (void)req;
+    (void)next;
+    if (!res) return;
+    res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    if (res->body) cwist_sstring_assign(res->body, "Internal Server Error");
+}
+
+/* True when cwist_app_use() was handed a NULL middleware on @p app. */
+__attribute__((unused)) static bool app_config_has_null_middleware(const cwist_app *app) {
+    if (!app) return false;
+    for (const cwist_middleware_node *n = app->middlewares; n; n = n->next) {
+        if (!n->is_ex && n->func == app_null_middleware_guard) return true;
+    }
+    return false;
+}
+
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw) {
+    if (app && !mw) {
+        fprintf(stderr,
+                "[CWIST] FATAL CONFIG: cwist_app_use() got a NULL middleware (a middleware "
+                "factory failed, e.g. missing JWT secret or exhausted slots). Every request "
+                "will be answered with 500 and cwist_app_listen() will refuse to start.\n");
+        mw = app_null_middleware_guard;
+    }
     add_middleware(app, mw, NULL, NULL, NULL);
 }
 
@@ -2818,6 +2850,8 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
                                     cwist_ws_handler_func handler) {
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn->len > 0) {
+        /* The validation call parked a deflate decision for this fd (#1507). */
+        cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
         res->keep_alive = false;
@@ -2825,6 +2859,7 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     }
     app_ws_blocking_t *h = cwist_alloc(sizeof(*h));
     if (!h) {
+        cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         res->keep_alive = false;
         return;
@@ -5215,6 +5250,11 @@ static int cwist_multiport_h3_start_all(cwist_multiport_group *group, cwist_app 
  */
 static int cwist_multiport_validate_port_app(cwist_app *app, unsigned short port) {
     if (!app) return -1;
+    if (app_config_has_null_middleware(app)) {
+        fprintf(stderr, "Port %hu invalid: cwist_app_use() was given a NULL middleware.\n",
+                port);
+        return -1;
+    }
     if (app->use_ssl && app->use_http2) {
         fprintf(stderr, "Port %hu invalid: cleartext HTTP/2 cannot share a TLS listener.\n", port);
         return -1;
@@ -5556,6 +5596,13 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
     cwist_apply_profile();
     if (!app) return -1;
     app->port = port;
+
+    if (app_config_has_null_middleware(app)) {
+        fprintf(stderr, "[CWIST] refusing to listen: cwist_app_use() was given a NULL "
+                        "middleware, so a configured protection (auth, rate limit, ...) "
+                        "is missing.\n");
+        return -1;
+    }
 
     // Validate protocol combinations for the same port
     if (app->use_ssl) {

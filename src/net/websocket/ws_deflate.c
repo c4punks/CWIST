@@ -13,12 +13,14 @@
 #include <cwist/net/http/http.h>
 
 #include <ctype.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include <zlib.h>
 
@@ -180,9 +182,22 @@ void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_nego
 /* Pending decision registry (keyed by fd)                            */
 /* ------------------------------------------------------------------ */
 
+/* cwist_websocket_upgrade_response() is public and returns before the
+ * connection object exists: the reactor attach and graphql-ws paths only
+ * get the fd later. The decision is handed over in this table. Paths that
+ * hold the request when they build the connection (cwist_websocket_upgrade*
+ * and the wss upgrade) carry it directly instead and never use the table.
+ *
+ * #1507: one entry per fd (a store overwrites the fd's existing entry
+ * wherever it sits), a failed store is reported so the caller does not
+ * advertise the extension, and entries older than WS_DEFLATE_PENDING_TTL_SEC
+ * (the handshake-to-attach gap is microseconds) are reclaimed when the table
+ * is full, so leaked entries cannot block new handshakes for good. */
 #define WS_DEFLATE_PENDING_SLOTS 1024
+#define WS_DEFLATE_PENDING_TTL_SEC 30
 typedef struct {
     int fd; /* -1 when free */
+    time_t stamp;
     ws_deflate_negotiation neg;
 } ws_deflate_pending_entry;
 
@@ -196,24 +211,43 @@ static void ws_pending_init_locked(void) {
     atomic_store(&g_pending_init, true);
 }
 
-void ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg) {
-    if (fd < 0 || !neg) return;
+static time_t ws_pending_now(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return ts.tv_sec;
+}
+
+bool ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg) {
+    if (fd < 0 || !neg) return false;
+    time_t now = ws_pending_now();
     pthread_mutex_lock(&g_pending_lock);
     ws_pending_init_locked();
     size_t start = (size_t)((unsigned)fd % WS_DEFLATE_PENDING_SLOTS);
-    size_t slot = WS_DEFLATE_PENDING_SLOTS;
+    size_t slot = WS_DEFLATE_PENDING_SLOTS, free_slot = WS_DEFLATE_PENDING_SLOTS;
+    size_t stale = WS_DEFLATE_PENDING_SLOTS;
     for (size_t i = 0; i < WS_DEFLATE_PENDING_SLOTS; i++) {
         size_t idx = (start + i) % WS_DEFLATE_PENDING_SLOTS;
-        if (g_pending[idx].fd == fd || g_pending[idx].fd == -1) {
-            slot = idx;
+        if (g_pending[idx].fd == fd) {
+            slot = idx; /* the fd's own entry, wherever it is */
             break;
         }
+        if (g_pending[idx].fd == -1) {
+            if (free_slot == WS_DEFLATE_PENDING_SLOTS) free_slot = idx;
+        } else if (stale == WS_DEFLATE_PENDING_SLOTS &&
+                   now - g_pending[idx].stamp > WS_DEFLATE_PENDING_TTL_SEC) {
+            stale = idx;
+        }
     }
-    if (slot < WS_DEFLATE_PENDING_SLOTS) {
+    if (slot == WS_DEFLATE_PENDING_SLOTS) slot = free_slot;
+    if (slot == WS_DEFLATE_PENDING_SLOTS) slot = stale;
+    bool stored = slot < WS_DEFLATE_PENDING_SLOTS;
+    if (stored) {
         g_pending[slot].fd = fd;
+        g_pending[slot].stamp = now;
         g_pending[slot].neg = *neg;
     }
     pthread_mutex_unlock(&g_pending_lock);
+    return stored;
 }
 
 bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out) {
@@ -238,6 +272,17 @@ bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out) {
 
 void ws_deflate_pending_clear(int fd) {
     ws_deflate_pending_take(fd, NULL);
+}
+
+size_t ws_deflate_pending_count(void) {
+    size_t n = 0;
+    pthread_mutex_lock(&g_pending_lock);
+    if (atomic_load(&g_pending_init)) {
+        for (size_t i = 0; i < WS_DEFLATE_PENDING_SLOTS; i++)
+            if (g_pending[i].fd != -1) n++;
+    }
+    pthread_mutex_unlock(&g_pending_lock);
+    return n;
 }
 
 /* ------------------------------------------------------------------ */
@@ -383,80 +428,106 @@ uint8_t *ws_deflate_compress(ws_deflate *d, const uint8_t *data, size_t len, siz
     return out;
 }
 
+/* Default cap on one inflated message (#1506). The uncompressed-message caps
+ * (64 MiB) are sized for bytes the peer actually sends; with deflate a 64 KiB
+ * frame can inflate to 64 MiB, so inflated output gets its own, much smaller
+ * default. CWIST_WS_MAX_INFLATED_BYTES raises or lowers it. */
+#define WS_DEFLATE_MAX_INFLATED_DEFAULT ((size_t)4u * 1024u * 1024u)
+
+size_t ws_deflate_max_inflated_bytes(void) {
+    static _Atomic long long cached = -1;
+    long long v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        v = (long long)WS_DEFLATE_MAX_INFLATED_DEFAULT;
+        const char *env = getenv("CWIST_WS_MAX_INFLATED_BYTES");
+        if (env && *env) {
+            char *end = NULL;
+            long long parsed = strtoll(env, &end, 10);
+            if (end != env && *end == '\0' && parsed > 0) v = parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
+
 uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out,
-                               size_t *out_len) {
+                               size_t *out_len, bool *too_big) {
+    if (too_big) *too_big = false;
     if (!d || !d->inflate_ready || !out_len || (len > 0 && !data)) return NULL;
     *out_len = 0;
-    if (len > SIZE_MAX - 4) return NULL;
-    size_t in_len = len + 4;
-    uint8_t *inbuf = (uint8_t *)cwist_alloc(in_len);
-    if (!inbuf) return NULL;
-    if (len) memcpy(inbuf, data, len);
-    inbuf[len] = 0x00;
-    inbuf[len + 1] = 0x00;
-    inbuf[len + 2] = 0xff;
-    inbuf[len + 3] = 0xff;
+    size_t limit = ws_deflate_max_inflated_bytes();
+    if (max_out == 0 || max_out > limit) max_out = limit;
 
-    if (inflateReset(&d->inflate) != Z_OK) {
-        cwist_free(inbuf);
-        return NULL;
-    }
+    if (inflateReset(&d->inflate) != Z_OK) return NULL;
 
-    size_t cap = len * 2 + 64;
+    /* RFC 7692 section 7.2.2: append 0x00 0x00 0xff 0xff to the payload.
+     * The input is fed in place and the tail afterwards, so the compressed
+     * message is not copied (#1506). */
+    static const uint8_t tail[4] = {0x00, 0x00, 0xff, 0xff};
+    const uint8_t *in = data;
+    size_t in_left = len;
+    bool tail_fed = false;
+
+    size_t cap = len > (SIZE_MAX - 64) / 2 ? max_out : len * 2 + 64;
     if (cap < 256) cap = 256;
-    if (cap > max_out) cap = max_out ? max_out : 1;
-    uint8_t *out = (uint8_t *)cwist_alloc(cap + 1); /* +1 keeps a NUL terminator */
-    if (!out) {
-        cwist_free(inbuf);
-        return NULL;
-    }
+    if (cap > max_out) cap = max_out;
+    /* Room for cap + 1 inflated bytes (one past the cap tells "exactly at
+     * the cap" from "over it") plus the NUL terminator. */
+    uint8_t *out = (uint8_t *)cwist_alloc(cap + 2);
+    if (!out) return NULL;
 
-    d->inflate.next_in = inbuf;
-    d->inflate.avail_in = (uInt)in_len;
     size_t used = 0;
-    int rc = Z_OK;
     for (;;) {
-        if (used == cap) {
-            if (d->inflate.avail_in == 0) break; /* complete, exactly at the cap */
+        if (in_left == 0 && !tail_fed) {
+            in = tail;
+            in_left = sizeof(tail);
+            tail_fed = true;
+        }
+        size_t room = cap + 1 - used;
+        uInt chunk_in = in_left > (size_t)UINT_MAX ? UINT_MAX : (uInt)in_left;
+        uInt chunk_out = room > (size_t)UINT_MAX ? UINT_MAX : (uInt)room;
+        d->inflate.next_in = (Bytef *)in;
+        d->inflate.avail_in = chunk_in;
+        d->inflate.next_out = out + used;
+        d->inflate.avail_out = chunk_out;
+        int rc = inflate(&d->inflate, Z_SYNC_FLUSH);
+        size_t consumed = chunk_in - d->inflate.avail_in;
+        in += consumed;
+        in_left -= consumed;
+        used += chunk_out - d->inflate.avail_out;
+        if (rc != Z_OK && rc != Z_BUF_ERROR && rc != Z_STREAM_END) {
+            cwist_free(out);
+            return NULL; /* invalid DEFLATE data */
+        }
+        if (used > cap) {
             if (cap >= max_out) {
                 cwist_free(out);
-                cwist_free(inbuf);
-                return NULL; /* zip-bomb / over the message cap */
+                if (too_big) *too_big = true;
+                return NULL; /* zip bomb / over the inflated-message cap */
             }
-            size_t ncap = cap * 2;
-            if (ncap > max_out) ncap = max_out;
-            uint8_t *nb = (uint8_t *)cwist_alloc(ncap + 1);
+            size_t ncap = cap > max_out / 2 ? max_out : cap * 2;
+            uint8_t *nb = (uint8_t *)cwist_alloc(ncap + 2);
             if (!nb) {
                 cwist_free(out);
-                cwist_free(inbuf);
                 return NULL;
             }
             memcpy(nb, out, used);
             cwist_free(out);
             out = nb;
             cap = ncap;
-        }
-        d->inflate.next_out = out + used;
-        d->inflate.avail_out = (uInt)(cap - used);
-        rc = inflate(&d->inflate, Z_SYNC_FLUSH);
-        used = cap - d->inflate.avail_out;
-        if (rc == Z_OK) {
-            if (d->inflate.avail_in == 0 && d->inflate.avail_out != 0) break;
             continue;
         }
-        if (rc == Z_BUF_ERROR) {
-            if (d->inflate.avail_in == 0) break;
-            cwist_free(out);
-            cwist_free(inbuf);
-            return NULL;
-        }
         if (rc == Z_STREAM_END) break;
-        cwist_free(out);
-        cwist_free(inbuf);
-        return NULL;
+        if (d->inflate.avail_out != 0) {
+            /* Stopped for lack of input. */
+            if (tail_fed && in_left == 0) break;
+            if (rc == Z_BUF_ERROR && in_left != 0) {
+                cwist_free(out);
+                return NULL;
+            }
+        }
     }
 
-    cwist_free(inbuf);
     out[used] = 0x00;
     *out_len = used;
     return out;
