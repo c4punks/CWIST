@@ -92,6 +92,7 @@
 #define H2_ERR_STREAM_CLOSED 0x5
 #define H2_ERR_FRAME_SIZE_ERROR 0x6
 #define H2_ERR_REFUSED_STREAM 0x7
+#define H2_ERR_CANCEL 0x8
 #define H2_ERR_COMPRESSION_ERROR 0x9
 #define H2_ERR_CONNECT_ERROR 0xa
 #define H2_ERR_ENHANCE_YOUR_CALM 0xb
@@ -188,6 +189,24 @@ static int h2_idle_timeout_ms(void) {
         atomic_store_explicit(&timeout_ms, v, memory_order_relaxed);
     }
     return v;
+}
+
+/**
+ * @brief Progress deadline for a request stream waiting on client input.
+ * A stream whose request body (or a header block in CONTINUATION frames)
+ * makes no progress for this long is reset; the HTTP/2 counterpart of the
+ * HTTP/1 body idle timeout. CWIST_HTTP2_STREAM_TIMEOUT_MS overrides the
+ * default CWIST_HTTP_BODY_IDLE_TIMEOUT_MS.
+ */
+static uint64_t h2_stream_timeout_ms(void) {
+    static _Atomic long timeout_ms = 0;
+    long v = atomic_load_explicit(&timeout_ms, memory_order_relaxed);
+    if (v == 0) {
+        v = h2_env_long(getenv("CWIST_HTTP2_STREAM_TIMEOUT_MS"), CWIST_HTTP_BODY_IDLE_TIMEOUT_MS,
+                        1);
+        atomic_store_explicit(&timeout_ms, v, memory_order_relaxed);
+    }
+    return (uint64_t)v;
 }
 
 /**
@@ -312,6 +331,9 @@ typedef struct cwist_h2_stream {
      * connection (server push). */
     bool standard_data;
     bool remote_closed; /* END_STREAM received: half-closed (remote) */
+    /* Monotonic ms by which a request stream still waiting on client input
+     * must see body progress (h2_stream_timeout_ms); 0 for other streams. */
+    uint64_t input_deadline_ms;
     struct cwist_h2_stream *next;
 } h2_stream;
 
@@ -553,7 +575,12 @@ typedef struct h2_conn {
      * expects answers on the ones it opened (RFC 9113 section 6.8). The
      * connection closes once those are done. */
     bool peer_goaway;
-    _Atomic uint64_t last_activity; /* monotonic ms of the last complete frame read */
+    /* Monotonic ms of the last frame that made progress. PING, SETTINGS,
+     * PRIORITY, unknown frames, empty DATA, and WINDOW_UPDATE with no stream
+     * open do not count, so they cannot hold an idle connection open. */
+    _Atomic uint64_t last_activity;
+    /* Deadline for a header block that continues in CONTINUATION frames. */
+    uint64_t cont_deadline_ms;
     /* HPACK decoder dynamic table state (RFC 7541 section 4): a ring of
      * hpack_count entries, hpack_ring[hpack_newest] the most recent
      * (dynamic index 62), so any index resolves in O(1). */
@@ -1143,11 +1170,14 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
 static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
     unsigned char *p = (unsigned char *)buf;
     size_t got = 0;
+    /* Stall bound for the bytes of this one read. It is kept apart from
+     * last_activity: bytes of a PING are not idle-timer progress (#1527). */
+    uint64_t last_read = h2_now_ms();
     while (got < len) {
         int n = h2_read(hc->conn, p + got, (int)(len - got));
         if (n > 0) {
             got += (size_t)n;
-            atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
+            last_read = h2_now_ms();
             continue;
         }
         if (n < 0) {
@@ -1162,8 +1192,8 @@ static int h2_read_full(h2_conn *hc, void *buf, size_t len) {
             if (retryable) {
                 uint64_t idle_ms = (uint64_t)h2_idle_timeout_ms();
                 uint64_t now = h2_now_ms();
-                if (now - hc->last_activity >= idle_ms) return -1;
-                uint64_t left = idle_ms - (now - hc->last_activity);
+                if (now - last_read >= idle_ms) return -1;
+                uint64_t left = idle_ms - (now - last_read);
                 int wait_ms = CWIST_HTTP_TIMEOUT_MS;
                 if (left < (uint64_t)wait_ms) wait_ms = (int)left;
                 if (hc->conn->ssl) {
@@ -3413,6 +3443,7 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
     s->req->https_conn = hc->conn;
     s->req->client_fd = hc->conn ? hc->conn->fd : -1;
     s->req->h2_queue = hc->async_q; /* async defer completions route here */
+    s->input_deadline_ms = h2_now_ms() + h2_stream_timeout_ms();
     return s;
 }
 
@@ -3979,6 +4010,64 @@ static int h2_async_drain(h2_conn *hc) {
     return 0;
 }
 
+/* Whether a frame counts as progress for the connection idle timer. Frames
+ * that only keep the connection alive must not: a peer sending one PING a
+ * minute could otherwise hold a pool thread forever (#1527). WINDOW_UPDATE
+ * counts while a stream is open, since it is how a client paces a download
+ * (and the control-frame budget bounds its rate). */
+static bool h2_frame_is_progress(const h2_conn *hc, uint8_t type, uint8_t flags, uint32_t len) {
+    switch (type) {
+        case CWIST_HTTP2_FRAME_HEADERS:
+        case CWIST_HTTP2_FRAME_CONTINUATION:
+        case CWIST_HTTP2_FRAME_RST_STREAM:
+        case CWIST_HTTP2_FRAME_GOAWAY:
+            return true;
+        case CWIST_HTTP2_FRAME_DATA:
+            return len > 0 || (flags & CWIST_HTTP2_FLAG_END_STREAM);
+        case CWIST_HTTP2_FRAME_WINDOW_UPDATE:
+            return hc->streams != NULL;
+        default:
+            return false;
+    }
+}
+
+/* A request stream still waiting on client input (header block complete,
+ * no END_STREAM yet). Hook-taken streams are excluded: the hook owns their
+ * lifetime and deadline (gRPC streaming calls may legitimately idle). */
+static bool h2_stream_awaits_input(const h2_stream *s) {
+    return s->input_deadline_ms && !s->remote_closed && !s->hook_ctx && s->req && !s->response &&
+           !s->async_response;
+}
+
+/* Earliest per-stream progress deadline (0 when none). */
+static uint64_t h2_next_stream_deadline(const h2_conn *hc) {
+    uint64_t next = hc->expecting_continuation ? hc->cont_deadline_ms : 0;
+    for (const h2_stream *s = hc->streams; s; s = s->next) {
+        if (!h2_stream_awaits_input(s)) continue;
+        if (!next || s->input_deadline_ms < next) next = s->input_deadline_ms;
+    }
+    return next;
+}
+
+/* Reset request streams whose body made no progress within
+ * h2_stream_timeout_ms (RST_STREAM CANCEL). Returns -1 on a write error. */
+static int h2_expire_stalled_streams(h2_conn *hc, uint64_t now) {
+    h2_stream *s = hc->streams;
+    while (s) {
+        h2_stream *next = s->next;
+        if (h2_stream_awaits_input(s) && now >= s->input_deadline_ms) {
+            uint32_t id = s->stream_id;
+            CWIST_LOG_WARN("[h2] stream %u made no request progress in %llu ms; resetting", id,
+                           (unsigned long long)h2_stream_timeout_ms());
+            int rc = h2_write_rst_raw(hc, id, H2_ERR_CANCEL);
+            h2_stream_remove(hc, id);
+            if (rc != 0) return -1;
+        }
+        s = next;
+    }
+    return 0;
+}
+
 static int h2_resume_responses(h2_conn *hc) {
     h2_stream *s = hc->streams;
     while (s) {
@@ -4212,6 +4301,27 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 ps = next;
             }
         }
+        /* Per-stream progress deadlines (#1527): stalled request bodies are
+         * reset; a header block stuck mid-CONTINUATION blocks every other
+         * frame, so it costs the connection. */
+        {
+            uint64_t now = h2_now_ms();
+            if (h2_expire_stalled_streams(hc, now) != 0) {
+                connected = false;
+                break;
+            }
+            if (!hc->expecting_continuation) {
+                hc->cont_deadline_ms = 0;
+            } else if (!hc->cont_deadline_ms) {
+                hc->cont_deadline_ms = now + h2_stream_timeout_ms();
+            } else if (now >= hc->cont_deadline_ms) {
+                CWIST_LOG_WARN("[h2] header block not completed in %llu ms",
+                               (unsigned long long)h2_stream_timeout_ms());
+                h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_PROTOCOL_ERROR);
+                connected = false;
+                break;
+            }
+        }
         /* The peer sent GOAWAY and every stream it opened is answered:
          * close (the final flush below runs before the socket is shut). */
         if (hc->peer_goaway && !hc->streams && !hc->expecting_continuation) {
@@ -4272,6 +4382,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             uint64_t gd = hooks->next_deadline_ms(hc->hook_ctx);
             if (gd && (!wait_deadline || gd < wait_deadline)) wait_deadline = gd;
         }
+        uint64_t stream_deadline = h2_next_stream_deadline(hc);
+        if (stream_deadline && (!wait_deadline || stream_deadline < wait_deadline))
+            wait_deadline = stream_deadline;
         int wait_rc = h2_wait_readable(hc, wait_deadline);
         if (wait_rc > 0) {
             /* Async defer completions: send them before reading more. */
@@ -4284,6 +4397,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         if (wait_rc != 0) {
             uint64_t now = h2_now_ms();
             if (pacing_deadline && now >= pacing_deadline) continue;
+            /* A stream progress deadline: the sweep at the loop top acts. */
+            if (stream_deadline && now >= stream_deadline) continue;
             /* A hook deadline expiring is not a connection error: the
              * poll sweep at the loop top expires the stream. */
             if (hooks && hooks->next_deadline_ms) {
@@ -4352,7 +4467,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             if (!connected) break;
         }
 
-        atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
+        if (h2_frame_is_progress(hc, type, flags, len))
+            atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
 
         switch (type) {
             case CWIST_HTTP2_FRAME_SETTINGS: {
@@ -4623,6 +4739,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     cwist_http2_flow_control_consume(&hc->fc, len);
                     cwist_http2_stream_flow_control_consume(&s->fc, len);
                 }
+                if (data_len > 0) s->input_deadline_ms = h2_now_ms() + h2_stream_timeout_ms();
                 if (!hc->sequenced_data) {
                     s->received_content += data_len;
                     if (s->has_content_length && s->received_content > s->content_length) {
