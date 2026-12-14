@@ -1039,12 +1039,16 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
     /* --- Decompress a complete RFC 7692 message ----------------------- */
     if (!is_control && was_compressed) {
         size_t decompressed_len = 0;
+        bool too_big = false;
+        /* Bounded by the smaller of the route limit and
+         * CWIST_WS_MAX_INFLATED_BYTES (default 4 MiB), which also bounds the
+         * time this inflate holds the reactor thread (#1506). */
         uint8_t *decompressed =
             ws_deflate_decompress(ws->deflate, payload, payload_len, ws->max_message_bytes,
-                                  &decompressed_len);
+                                  &decompressed_len, &too_big);
         if (!decompressed) {
             cwist_free(payload);
-            return ws_async_fail(ws, 1002);
+            return ws_async_fail(ws, too_big ? 1009 : 1002);
         }
         cwist_free(payload);
         payload = decompressed;
