@@ -47,7 +47,7 @@ jobs:
           ref: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && 'main' || github.ref_name }}
 
       - name: Install Doxygen
-        run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
+        run: (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update && sudo apt-get install -y doxygen graphviz
 
       - name: Generate Documentation
         run: doxygen Doxyfile
@@ -99,7 +99,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install Doxygen
-        run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
+        run: (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update && sudo apt-get install -y doxygen graphviz
 
       - name: Generate Documentation for ${{ matrix.tag }}
         run: |

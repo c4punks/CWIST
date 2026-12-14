@@ -36,7 +36,7 @@ jobs:
 
     - name: Install arm-none-eabi toolchain and qemu-user
       run: |
-        sudo apt-get update
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
         sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-user
         arm-none-eabi-gcc --version | head -1
         qemu-arm --version | head -1
