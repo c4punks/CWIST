@@ -166,7 +166,9 @@ cwist_app_get_opt(app,
 ```c
 cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *dir);
 ```
-디렉터리를 URL 접두사에 마운트합니다 (경로 정규화 + 경로 순회 방지). 정적 응답도 미들웨어 체인을 거치며, MIME 감지, 경로 순회 방지, HEAD를 고려한 `Content-Length`를 위해 `cwist_http_response_send_file`을 사용합니다.
+디렉터리를 URL 접두사에 마운트합니다 (경로 정규화 + 경로 순회 방지). 정적 응답도 미들웨어 체인을 거치며 `Content-Length`, `ETag`, `Last-Modified`, `Accept-Ranges`를 담습니다. HEAD에는 본문 없이 헤더만 보냅니다.
+
+파일은 메모리 캐시에 있으면 캐시에서, 없으면 디스크에서 스트리밍으로 보냅니다. 시작할 때 캐시는 예산이 허락하는 만큼 `CWIST_STATIC_CACHE_MAX_FILE` 바이트(기본 8 MiB) 이하의 파일로 채워집니다. 예산은 `cwist_app_set_max_memspace()` 값, 없으면 정적 트리 크기의 두 배이며 256 MiB를 넘지 않습니다. 이보다 크거나 예산에 들어가지 않는 파일, 나중에 추가되어 들어가지 않는 파일은 요청마다 디스크에서 스트리밍합니다. 시작 시 스캔은 디렉터리를 가리키는 심볼릭 링크를 따라가지 않으며, 루트 안을 가리키는 그런 링크 아래의 파일도 요청 시에는 그대로 제공됩니다.
 
 ## 에러 처리
 
