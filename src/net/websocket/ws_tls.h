@@ -21,10 +21,14 @@
 #include <stddef.h>
 #include <sys/types.h>
 
+/** recv result: nothing arrived within the wait. */
+#define WS_RECV_TIMEOUT (-2)
+
 /** Blocking I/O for a cwist_websocket on a TLS transport. */
 typedef struct cwist_ws_tls_ops {
-    /** Read up to len bytes; 0 at end of stream, -1 on error. */
-    ssize_t (*recv)(void *tls, void *buf, size_t len);
+    /** Read up to len bytes, waiting at most wait_ms (-1: no limit); 0 at end
+     *  of stream, -1 on error, WS_RECV_TIMEOUT when nothing arrived. */
+    ssize_t (*recv)(void *tls, void *buf, size_t len, int wait_ms);
     /** Write all len bytes; 0 on success, -1 on error. */
     int (*send_all)(void *tls, const void *buf, size_t len);
 } cwist_ws_tls_ops;
@@ -60,14 +64,42 @@ void cwist_ws_internal_finish_fd(int fd);
  */
 cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg);
 
+/** Allow-list entry that accepts an Origin whose host and port equal the
+ *  request's Host header (the scheme's default port may be omitted). */
+#define CWIST_WS_ORIGIN_SAME "same-origin"
+
+/** How one upgrade is checked and negotiated. */
+typedef struct cwist_ws_upgrade_policy {
+    /** Accepted Origin values (exact match, or CWIST_WS_ORIGIN_SAME); NULL
+     *  accepts any Origin. A non-NULL list rejects a request without Origin. */
+    const char *const *allowed_origins;
+    size_t origin_count;
+    /** Never negotiate permessage-deflate. */
+    bool no_deflate;
+} cwist_ws_upgrade_policy;
+
+/** True when @p origin (scheme://host[:port]) names the same host and port
+ *  as the Host header value @p host. */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host);
+
 /**
  * @brief cwist_websocket_upgrade_response_ex() that hands the deflate
  * decision back in @p neg instead of parking it in the fd table, for
  * callers that build the connection themselves (#1507).
+ * @param policy Origin and extension policy, or NULL for none.
  */
 bool cwist_ws_internal_upgrade_response(cwist_http_request *req, cwist_http_response *res,
-                                        const char *const *allowed_origins, size_t origin_count,
+                                        const cwist_ws_upgrade_policy *policy,
                                         ws_deflate_negotiation *neg);
+
+/** cwist_websocket_upgrade_response() with @p policy: the deflate decision
+ *  is parked in the fd table for the reactor attach path. */
+bool cwist_ws_internal_upgrade_response_parked(cwist_http_request *req, cwist_http_response *res,
+                                               const cwist_ws_upgrade_policy *policy);
+
+/** cwist_websocket_upgrade_ex() with @p policy. */
+cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_fd,
+                                           const cwist_ws_upgrade_policy *policy);
 
 /** Drop any deflate decision cwist_websocket_upgrade_response() parked for
  *  @p fd, on paths that end without creating the connection. */
@@ -93,7 +125,8 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
  *
  * @return The wrapper, or NULL when the upgrade failed.
  */
-cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn);
+cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
+                                               const cwist_ws_upgrade_policy *policy);
 
 /** The non-blocking TLS I/O functions for @p https_conn's async path. */
 const cwist_ws_async_tls_ops *cwist_ws_internal_async_tls_ops(void);

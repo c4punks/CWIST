@@ -709,7 +709,159 @@ static void test_utf8_fail_fast(void) {
     printf("UTF-8 fail-fast: ok\n");
 }
 
+/* #1586: a server-initiated close sent outside a read turn (a timer or a
+ * posted task, like the graphql-ws init timeout). */
+typedef struct {
+    cwist_websocket_async *ws;
+    size_t big_len; /* queue this many bytes first, 0 for none */
+} close_task_t;
+
+static void close_task_cb(void *ctx) {
+    close_task_t *t = (close_task_t *)ctx;
+    if (t->big_len) {
+        uint8_t *big = (uint8_t *)cwist_alloc(t->big_len);
+        assert(big);
+        memset(big, 'B', t->big_len);
+        assert(cwist_websocket_async_send(t->ws, CWIST_WS_FRAME_BINARY, big, t->big_len) == 0);
+        cwist_free(big);
+    }
+    cwist_websocket_async_close_code(t->ws, 4408);
+}
+
+/* Post the close and read the server's Close 4408 on @p fd. */
+static void server_close_first(cwist_reactor_t *reactor, int fd, cwist_websocket_async *ws,
+                               size_t big_len) {
+    static close_task_t task;
+    static cwist_reactor_post_t node;
+    task.ws = ws;
+    task.big_len = big_len;
+    node.cb = close_task_cb;
+    node.ctx = &task;
+    assert(cwist_reactor_post(reactor, &node));
+    if (big_len) {
+        /* Drain the queued message so the parked Close can follow it. */
+        uint8_t head[10];
+        struct pollfd pfd = {.fd = fd, .events = POLLIN};
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        assert(read(fd, head, 2) == 2);
+        assert((head[0] & 0x0F) == CWIST_WS_FRAME_BINARY && (head[1] & 0x7F) == 127);
+        size_t got = 0;
+        while (got < 8) {
+            ssize_t n = read(fd, head + 2 + got, 8 - got);
+            assert(n > 0);
+            got += (size_t)n;
+        }
+        uint8_t *buf = (uint8_t *)cwist_alloc(65536);
+        assert(buf);
+        got = 0;
+        while (got < big_len) {
+            assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+            size_t want = big_len - got < 65536 ? big_len - got : 65536;
+            ssize_t n = read(fd, buf, want);
+            assert(n > 0);
+            got += (size_t)n;
+        }
+        cwist_free(buf);
+    }
+    expect_close_code(fd, 4408);
+}
+
+/* Expect EOF next, with no frame before it, within the poll budget. */
+static void expect_eof_only(int fd) {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    uint8_t b[16];
+    ssize_t n = read(fd, b, sizeof(b));
+    if (n != 0) {
+        fprintf(stderr, "expected EOF, got %zd bytes (first opcode %u)\n", n,
+                n > 0 ? (unsigned)(b[0] & 0x0F) : 0u);
+        abort();
+    }
+}
+
+/* Sweep disabled: the peer's frames after our Close still arrive on a live
+ * connection. RFC 6455 section 5.5.1: no Close in answer to the peer's Close
+ * once we sent one, and nothing else (no Pong) after our Close. */
+static void run_close_reply_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int a[2], b[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, a) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, b) == 0);
+    cwist_websocket_async *wa =
+        cwist_websocket_async_attach_ex(a[0], reactor, on_message, NULL, NULL, NULL, 0);
+    cwist_websocket_async *wb =
+        cwist_websocket_async_attach_ex(b[0], reactor, on_message, NULL, NULL, NULL, 0);
+    assert(wa && wb);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    server_close_first(reactor, a[1], wa, 0);
+    uint8_t code[2] = {0x03, 0xE8};
+    write_masked(a[1], 0x88, code, 2);
+    expect_eof_only(a[1]);
+    close(a[1]);
+    printf("peer Close after ours: no second Close: ok\n");
+
+    server_close_first(reactor, b[1], wb, 0);
+    write_masked(b[1], 0x89, (const uint8_t *)"p", 1);
+    expect_eof_only(b[1]);
+    close(b[1]);
+    printf("Ping after our Close: no Pong: ok\n");
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
+/* Default sweep (300 s timeout): the connection ends once our Close is on
+ * the wire, without waiting for the idle sweep or a peer reply. */
+static void run_close_teardown_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "300", 1);
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int a[2], b[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, a) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, b) == 0);
+    int small = 4096;
+    assert(setsockopt(b[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    cwist_websocket_async *wa =
+        cwist_websocket_async_attach_ex(a[0], reactor, on_message, NULL, NULL, NULL, 0);
+    cwist_websocket_async *wb =
+        cwist_websocket_async_attach_ex(b[0], reactor, on_message, NULL, NULL, NULL, 0);
+    assert(wa && wb);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    server_close_first(reactor, a[1], wa, 0);
+    expect_eof_only(a[1]);
+    close(a[1]);
+    printf("Close from a posted task tears down at once: ok\n");
+
+    /* The Close waits behind a parked message; draining it ends the
+     * connection too. */
+    server_close_first(reactor, b[1], wb, 1024 * 1024);
+    expect_eof_only(b[1]);
+    close(b[1]);
+    printf("parked Close tears down once drained: ok\n");
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
+static void test_server_close_first(void) {
+    run_in_child(run_close_reply_child);
+    run_in_child(run_close_teardown_child);
+    printf("server-initiated close (#1586) test passed\n");
+}
+
 int main(void) {
+    /* Forked before anything in this process caches the idle timeout. */
+    test_server_close_first();
     test_backpressure();
     /* Forked first: the child sets the 2s idle timeout, which is cached
      * once per process, before any WebSocket state exists. */

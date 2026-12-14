@@ -15,6 +15,9 @@
 #include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#include <poll.h>
+#include <time.h>
 #include <zlib.h>
 
 #ifdef CWIST_TEST_WRAP
@@ -1000,7 +1003,11 @@ static void read_exact_fd(int fd, uint8_t *buf, size_t len) {
 static void test_permessage_deflate(void) {
     printf("Testing RFC 7692 permessage-deflate...\n");
 
-    const char *msg = "Hello, permessage-deflate!";
+    /* At least ws_deflate_min_bytes() (128) and compressible, so the server
+     * sends it compressed (#1587). */
+    const char *msg =
+        "Hello, permessage-deflate! Hello, permessage-deflate! Hello, permessage-deflate! "
+        "Hello, permessage-deflate! Hello, permessage-deflate! Hello, permessage-deflate!";
     size_t msg_len = strlen(msg);
 
     {
@@ -1186,6 +1193,39 @@ static bool response_advertises_deflate(int fd) {
     return adv;
 }
 
+/* #1591: RFC 7692 sections 7.1.2.1 and 7.1.2.2 define the window bits as a
+ * decimal integer without leading zeroes; section 7 says to decline an offer
+ * with an invalid value. */
+static void test_deflate_window_bits_leading_zero(void) {
+    printf("Testing permessage-deflate window bits with a leading zero...\n");
+    static const struct {
+        const char *offer;
+        bool accepted;
+    } cases[] = {
+        {"permessage-deflate; server_max_window_bits=9", true},
+        {"permessage-deflate; server_max_window_bits=15", true},
+        {"permessage-deflate; client_max_window_bits=8", true},
+        {"permessage-deflate; server_max_window_bits=\"10\"", true},
+        {"permessage-deflate; server_max_window_bits=09", false},
+        {"permessage-deflate; client_max_window_bits=08", false},
+        {"permessage-deflate; server_max_window_bits=\"09\"", false},
+        {"permessage-deflate; client_max_window_bits=\"08\"", false},
+        {"permessage-deflate; server_max_window_bits=010", false},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        assert(req);
+        cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", cases[i].offer);
+        ws_deflate_negotiation neg;
+        ws_deflate_negotiate_request(req, &neg);
+        if (neg.enabled != cases[i].accepted) {
+            fprintf(stderr, "%s: enabled=%d\n", cases[i].offer, neg.enabled);
+            assert(0);
+        }
+        cwist_http_request_destroy(req);
+    }
+}
+
 /* #1507: the handshake-to-connection deflate hand-off. */
 static void test_deflate_pending_handoff(void) {
     printf("Testing permessage-deflate pending hand-off...\n");
@@ -1252,7 +1292,252 @@ static void test_deflate_pending_handoff(void) {
     printf("permessage-deflate pending hand-off test passed.\n");
 }
 
+/* #1587: short and incompressible messages go out uncompressed (RFC 7692
+ * section 6 lets the sender choose per message), and a connection holds no
+ * zlib stream between messages. */
+static void test_deflate_per_message_choice(void) {
+    printf("Testing permessage-deflate per-message choice and stream pool...\n");
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_http_request *req;
+    cwist_websocket *ws = upgrade_deflate(sv, &req);
+
+    /* Short: RSV1 clear, payload as is. */
+    assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"hi", 2) == 0);
+    uint8_t head[4];
+    read_exact_fd(sv[1], head, 2);
+    assert(head[0] == 0x81 && head[1] == 2);
+    read_exact_fd(sv[1], head, 2);
+    assert(memcmp(head, "hi", 2) == 0);
+
+    /* Incompressible (pseudo-random) and above the threshold: RSV1 clear. */
+    uint8_t noise[200];
+    uint32_t x = 0x12345678u;
+    for (size_t i = 0; i < sizeof(noise); i++) {
+        x = x * 1103515245u + 12345u;
+        noise[i] = (uint8_t)(x >> 16);
+    }
+    assert(cwist_websocket_send(ws, CWIST_WS_FRAME_BINARY, noise, sizeof(noise)) == 0);
+    read_exact_fd(sv[1], head, 4);
+    assert(head[0] == 0x82 && head[1] == 126);
+    assert(((size_t)head[2] << 8 | head[3]) == sizeof(noise));
+    uint8_t back[sizeof(noise)];
+    read_exact_fd(sv[1], back, sizeof(back));
+    assert(memcmp(back, noise, sizeof(noise)) == 0);
+
+    /* Short fragmented message: the caller's fragments, uncompressed. */
+    cwist_ws_fragment frags[2] = {{(const uint8_t *)"ab", 2}, {(const uint8_t *)"cd", 2}};
+    assert(cwist_websocket_send_fragments(ws, CWIST_WS_FRAME_TEXT, frags, 2) == 0);
+    uint8_t f[4];
+    read_exact_fd(sv[1], f, 4);
+    assert(f[0] == 0x01 && f[1] == 2 && f[2] == 'a' && f[3] == 'b');
+    read_exact_fd(sv[1], f, 4);
+    assert(f[0] == 0x80 && f[1] == 2 && f[2] == 'c' && f[3] == 'd');
+
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* Idle connections with deflate negotiated hold no zlib streams. */
+    size_t before = ws_deflate_pool_streams();
+    enum { N = 32 };
+    int pairs[N][2];
+    cwist_http_request *reqs[N];
+    cwist_websocket *conns[N];
+    for (int i = 0; i < N; i++) {
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pairs[i]) == 0);
+        conns[i] = upgrade_deflate(pairs[i], &reqs[i]);
+    }
+    assert(ws_deflate_pool_streams() == before);
+    /* Each sends one compressed message; the streams come from the pool. */
+    char big[300];
+    memset(big, 'z', sizeof(big));
+    for (int i = 0; i < N; i++) {
+        assert(cwist_websocket_send(conns[i], CWIST_WS_FRAME_TEXT, (const uint8_t *)big,
+                                    sizeof(big)) == 0);
+        uint8_t h[2];
+        read_exact_fd(pairs[i][1], h, 2);
+        assert(h[0] == 0xC1 && h[1] < 126);
+        uint8_t body[128];
+        read_exact_fd(pairs[i][1], body, h[1]);
+    }
+    /* One thread compressing at a time needs one stream per window size. */
+    assert(ws_deflate_pool_streams() <= before + 1);
+    for (int i = 0; i < N; i++) {
+        cwist_websocket_destroy(conns[i]);
+        cwist_http_request_destroy(reqs[i]);
+        close(pairs[i][0]);
+        close(pairs[i][1]);
+    }
+    printf("  short/incompressible sent raw; %d idle connections hold %zu streams\n", N,
+           ws_deflate_pool_streams() - before);
+}
+
+/* Run @p fn in a forked child (env knobs are cached once per process, so
+ * these run before any other test touches them). */
+static void run_forked(void (*fn)(void)) {
+    fflush(stdout);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        fn();
+        fflush(stdout);
+        _exit(0);
+    }
+    int status;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+/* #1587: CWIST_WS_DEFLATE=0 turns the extension off process-wide. */
+static void deflate_env_off_child(void) {
+    setenv("CWIST_WS_DEFLATE", "0", 1);
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req);
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", "permessage-deflate");
+    ws_deflate_negotiation neg;
+    ws_deflate_negotiate_request(req, &neg);
+    assert(!neg.enabled);
+    cwist_http_request_destroy(req);
+    printf("CWIST_WS_DEFLATE=0 declines permessage-deflate: ok\n");
+}
+
+static int64_t mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Read one unmasked server frame with a deadline; returns its first byte and
+ * copies up to 125 payload bytes. */
+static uint8_t read_server_frame_timed(int fd, uint8_t *payload, size_t *len) {
+    struct pollfd p = {.fd = fd, .events = POLLIN};
+    assert(poll(&p, 1, 10000) == 1);
+    uint8_t h[2];
+    read_exact_fd(fd, h, 2);
+    assert((h[1] & 0x80) == 0 && (h[1] & 0x7f) < 126);
+    *len = h[1] & 0x7f;
+    read_exact_fd(fd, payload, *len);
+    return h[0];
+}
+
+typedef struct {
+    int fd;
+    int64_t until_ms;
+    int pongs;
+} pong_client_t;
+
+/* Client that answers every keepalive Ping until until_ms, then sends a
+ * text frame "done". */
+static void *pong_client(void *arg) {
+    pong_client_t *c = (pong_client_t *)arg;
+    while (mono_ms() < c->until_ms) {
+        struct pollfd p = {.fd = c->fd, .events = POLLIN};
+        int wait = (int)(c->until_ms - mono_ms());
+        if (wait <= 0) break;
+        if (poll(&p, 1, wait) != 1) continue;
+        uint8_t payload[128];
+        size_t len;
+        uint8_t h0 = read_server_frame_timed(c->fd, payload, &len);
+        assert(h0 == 0x89);
+        send_masked_frame(c->fd, 0x8A, payload, len);
+        c->pongs++;
+    }
+    send_masked_frame(c->fd, 0x81, (const uint8_t *)"done", 4);
+    return NULL;
+}
+
+/* #1577: blocking reads end after the idle timeout, the keepalive Ping keeps
+ * a live peer open past it, and a send to a peer that stopped reading gives
+ * up after the send timeout. */
+static void blocking_timeouts_child(void) {
+    setenv("CWIST_WS_IDLE_TIMEOUT_SEC", "2", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "1", 1);
+    setenv("CWIST_WS_SEND_TIMEOUT_SEC", "1", 1);
+    signal(SIGPIPE, SIG_IGN);
+
+    {
+        /* Silent peer: Pings go out, then Close 1001, then receive ends. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        int64_t t0 = mono_ms();
+        assert(cwist_websocket_receive(ws) == NULL);
+        int64_t took = mono_ms() - t0;
+        assert(ws->is_closed);
+        assert(took >= 1800 && took < 6000);
+        int pings = 0;
+        uint8_t payload[128];
+        size_t len;
+        uint8_t h0;
+        while ((h0 = read_server_frame_timed(sv[1], payload, &len)) == 0x89) {
+            assert(len == 15 && memcmp(payload, "cwist-keepalive", 15) == 0);
+            pings++;
+        }
+        assert(pings >= 1);
+        assert(h0 == 0x88 && len == 2 && payload[0] == 0x03 && payload[1] == 0xE9);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("silent peer: %d Ping(s), Close 1001 after %lld ms: ok\n", pings,
+               (long long)took);
+    }
+    {
+        /* A peer that answers Pings stays open past the idle timeout, and
+         * the handler never sees the keepalive Pongs. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        pong_client_t c = {.fd = sv[1], .until_ms = mono_ms() + 4500, .pongs = 0};
+        pthread_t t;
+        assert(pthread_create(&t, NULL, pong_client, &c) == 0);
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        assert(pthread_join(t, NULL) == 0);
+        assert(frame && frame->opcode == CWIST_WS_FRAME_TEXT && frame->payload_len == 4 &&
+               memcmp(frame->payload, "done", 4) == 0);
+        assert(c.pongs >= 3);
+        assert(!ws->is_closed);
+        cwist_websocket_frame_destroy(frame);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("live peer answering %d Pings kept open past the idle timeout: ok\n", c.pongs);
+    }
+    {
+        /* Peer stops reading: the send gives up and the connection is closed. */
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        int small = 4096;
+        assert(setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        size_t big_len = 4u * 1024u * 1024u;
+        uint8_t *big = (uint8_t *)cwist_alloc(big_len);
+        assert(big);
+        memset(big, 'q', big_len);
+        int64_t t0 = mono_ms();
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_BINARY, big, big_len) == -1);
+        int64_t took = mono_ms() - t0;
+        assert(took >= 800 && took < 6000);
+        assert(ws->is_closed);
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"x", 1) == -1);
+        cwist_free(big);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("send to a stalled peer gave up after %lld ms: ok\n", (long long)took);
+    }
+}
+
 int main() {
+    run_forked(deflate_env_off_child);
+    run_forked(blocking_timeouts_child);
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
     test_handshake_validation();
@@ -1268,6 +1553,8 @@ int main() {
     test_protocol_errors_close();
     test_permessage_deflate_inflate_cap();
     test_deflate_pending_handoff();
+    test_deflate_window_bits_leading_zero();
+    test_deflate_per_message_choice();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }

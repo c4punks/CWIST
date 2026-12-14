@@ -28,17 +28,19 @@ static int ws_tls_clamp(size_t len) {
     return len > (size_t)INT_MAX ? INT_MAX : (int)len;
 }
 
-/* Wait until the fd is ready for what SSL asked for; false on error. */
-static bool ws_tls_wait(int fd, int ssl_err) {
+/* Wait until the fd is ready for what SSL asked for, at most @p wait_ms
+ * (-1: no limit): 1 ready, 0 timed out, -1 on error. */
+static int ws_tls_wait(int fd, int ssl_err, int wait_ms) {
     struct pollfd p = {.fd = fd, .events = ssl_err == SSL_ERROR_WANT_WRITE ? POLLOUT : POLLIN};
     for (;;) {
-        int rc = poll(&p, 1, -1);
-        if (rc > 0) return true;
-        if (rc < 0 && errno != EINTR) return false;
+        int rc = poll(&p, 1, wait_ms);
+        if (rc > 0) return 1;
+        if (rc == 0) return 0;
+        if (errno != EINTR) return -1;
     }
 }
 
-static ssize_t ws_tls_recv_blocking(void *tls, void *buf, size_t len) {
+static ssize_t ws_tls_recv_blocking(void *tls, void *buf, size_t len, int wait_ms) {
     cwist_https_connection *conn = (cwist_https_connection *)tls;
     for (;;) {
         ERR_clear_error();
@@ -47,7 +49,11 @@ static ssize_t ws_tls_recv_blocking(void *tls, void *buf, size_t len) {
         int err = SSL_get_error(conn->ssl, n);
         if (err == SSL_ERROR_ZERO_RETURN) return 0;
         if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
-            if (!ws_tls_wait(conn->fd, err)) return -1;
+            /* The wait bounds the time without any record; a record that
+             * arrives in pieces may take up to one wait per piece (#1577). */
+            int w = ws_tls_wait(conn->fd, err, wait_ms);
+            if (w < 0) return -1;
+            if (w == 0) return WS_RECV_TIMEOUT;
             continue;
         }
         if (err == SSL_ERROR_SYSCALL && n == 0) return 0; /* EOF without close_notify */
@@ -65,13 +71,14 @@ static const cwist_ws_tls_ops g_ws_tls_blocking_ops = {
     .send_all = ws_tls_send_all_blocking,
 };
 
-cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn) {
+cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
+                                               const cwist_ws_upgrade_policy *policy) {
     cwist_https_connection *conn = (cwist_https_connection *)https_conn;
     if (!req || !conn || !conn->ssl) return NULL;
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
     ws_deflate_negotiation neg;
-    bool ok = cwist_ws_internal_upgrade_response(req, res, NULL, 0, &neg);
+    bool ok = cwist_ws_internal_upgrade_response(req, res, policy, &neg);
     if (!ok && res->status_code != CWIST_HTTP_UPGRADE_REQUIRED &&
         res->status_code != CWIST_HTTP_FORBIDDEN) {
         cwist_http_response_destroy(res);

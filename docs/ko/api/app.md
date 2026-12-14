@@ -139,6 +139,31 @@ void cwist_app_ws(cwist_app *app, const char *path, cwist_ws_handler_func handle
 
 파라미터가 없는 라우트는 해시 테이블에 저장되어 O(1)로 조회되고, 파라미터가 있는 패턴은 순차 매칭으로 처리됩니다.
 
+`cwist_app_use()`로 등록한 미들웨어는 WebSocket 라우트(`cwist_app_ws`, `cwist_app_ws_opt`, `cwist_app_ws_async`)의 업그레이드 요청에서도 업그레이드 전에 실행됩니다. 인증이나 rate limit 미들웨어가 `next`를 부르지 않고 응답하면 그 응답으로 업그레이드가 멈춥니다.
+
+### `cwist_app_ws_allow_origins`
+WebSocket 라우트가 받아들이는 `Origin` 헤더 값을 제한합니다.
+```c
+bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
+                                size_t count);
+```
+
+브라우저는 모든 WebSocket 핸드셰이크에 페이지의 origin을 보내고 사이트의 쿠키를 붙이므로, 쿠키를 신뢰하는 라우트는 자기 페이지만 받아야 합니다(RFC 6455 section 10.2). 항목은 정확한 origin(`"https://app.example.com"`)이거나 `"same-origin"`이며, 후자는 호스트와 포트가 요청의 `Host`와 같은 `Origin`을 받습니다. 목록이 있으면 `Origin`이 없거나 다른 origin인 핸드셰이크는 403을 받습니다. 목록이 없는 라우트는 `CWIST_WS_ALLOWED_ORIGINS`(같은 항목을 쉼표로 구분)가 설정되어 있으면 그것을 쓰고, 아니면 모든 origin을 받습니다. 라우트를 등록한 뒤에 호출하세요. `NULL, 0`은 목록을 지웁니다.
+
+```c
+static const char *const origins[] = {"https://app.example.com", "same-origin"};
+cwist_app_ws(app, "/chat", chat_handler);
+cwist_app_ws_allow_origins(app, "/chat", origins, 2);
+```
+
+### `cwist_app_ws_set_deflate`
+WebSocket 라우트 하나의 RFC 7692 permessage-deflate를 켜거나 끕니다(기본은 켬, `CWIST_WS_DEFLATE`로 전체를 끈 경우 제외).
+```c
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled);
+```
+
+공격자가 고른 텍스트와 비밀을 함께 보내는 라우트는 길이 부채널을 피하려고 압축을 끌 수 있습니다. `CWIST_WS_DEFLATE_MIN_BYTES`(128)보다 짧은 메시지와 DEFLATE로 줄지 않는 메시지는 항상 압축 없이 보냅니다. zlib 스트림은 메시지 하나를 처리하는 동안만 공유 풀에서 빌려 쓰므로 유휴 연결은 압축기 메모리를 갖지 않습니다.
+
 ### `cwist_endpoint_opt_t`
 각 라우트에는 동작 플래그 비트마스크를 붙일 수 있습니다.
 
