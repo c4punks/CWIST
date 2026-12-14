@@ -2,6 +2,7 @@ var http2_8c =
 [
     [ "_POSIX_C_SOURCE", "d2/db0/http2_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
     [ "CWIST_H2_BATCH_DEFAULT_BYTES", "d2/db0/http2_8c.html#a33c8e55140909a185acefe57b51a198b", null ],
+    [ "CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT", "d2/db0/http2_8c.html#aac1370bbc8ca21dff5248c9760504f58", null ],
     [ "CWIST_HTTP2_CONNECTION_PREFACE", "d2/db0/http2_8c.html#a357d4d566b447aea7bb65d59ac944113", null ],
     [ "CWIST_HTTP2_CONNECTION_PREFACE_LEN", "d2/db0/http2_8c.html#a3e2b38fbb1ecf17c263f0b56108c1bb4", null ],
     [ "CWIST_HTTP2_DEFAULT_CTRL_BURST", "d2/db0/http2_8c.html#a440ac20a617a09853c3d6d6cb74be499", null ],
@@ -55,6 +56,8 @@ var http2_8c =
     [ "H2_ERR_STREAM_CLOSED", "d2/db0/http2_8c.html#a97b931c7f8809b55174e588b6b52efbc", null ],
     [ "H2_HPACK_MAX_ENTRIES", "d2/db0/http2_8c.html#a63025bbdd42132deff3357afdc456707", null ],
     [ "H2_RC_COMPRESSION_ERROR", "d2/db0/http2_8c.html#a84e42d8a2ffe7e9588a91115f58d24d8", null ],
+    [ "H2C_EVICT_MIN_IDLE_MS", "d2/db0/http2_8c.html#a2d26e120507aec1e53fb55f793bc065b", null ],
+    [ "H2C_EVICT_POLL_MS", "d2/db0/http2_8c.html#a7e0b95ff3b0544b10a325a380d3f62fe", null ],
     [ "h2_async_node", "d2/db0/http2_8c.html#aab4845b636c5ff9c90a4e91f2cd3b31d", null ],
     [ "h2_conn", "d2/db0/http2_8c.html#a66e0f65b16e6149690c5f15ffbcc9bb4", null ],
     [ "h2_header_state", "d2/db0/http2_8c.html#a48dac02d7110d53882e1490d83ec7fd1", null ],

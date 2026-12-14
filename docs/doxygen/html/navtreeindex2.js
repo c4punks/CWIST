@@ -192,6 +192,10 @@ var NAVTREEINDEX2 =
 "d1/db9/structcwist__color__rgb.html#a45a512f9af8bfc5f27e826fdcbe61720":[98,0,13,1],
 "d1/db9/structcwist__color__rgb.html#a49e063a64e6e1b1d7262b5cde3ece0ae":[98,0,13,0],
 "d1/db9/structcwist__color__rgb.html#a77e55875cb2c66f77e2169b83416711f":[98,0,13,2],
+"d1/dbe/h2c__slots__internal_8h.html":[99,0,2,4,0,8],
+"d1/dbe/h2c__slots__internal_8h.html#a3bd25ba7bafbab1eff49a26709a789c7":[99,0,2,4,0,8,1],
+"d1/dbe/h2c__slots__internal_8h.html#a8a8c60d076c1bcc15a2b662c6965d363":[99,0,2,4,0,8,0],
+"d1/dbe/h2c__slots__internal_8h_source.html":[99,0,2,4,0,8],
 "d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html":[59],
 "d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md633":[59,0],
 "d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md634":[59,1],
@@ -245,9 +249,5 @@ var NAVTREEINDEX2 =
 "d1/de1/structcwist__lwip__server__stats.html#a0c4712dba7015db953c7ce96c09081a8":[98,0,60,3],
 "d1/de1/structcwist__lwip__server__stats.html#a0fba5de4639751dc468d1c28e768403d":[98,0,60,2],
 "d1/de1/structcwist__lwip__server__stats.html#ae31839ed09f487aa80774227d1618faf":[98,0,60,1],
-"d1/de1/structcwist__lwip__server__stats.html#aebb9ef3fe7fe8962bf914b7ebb1fd394":[98,0,60,0],
-"d1/de2/transport__internal_8h.html":[99,0,2,2,6,3],
-"d1/de2/transport__internal_8h.html#a19472074a962df77cf7a884774a4897a":[99,0,2,2,6,3,4],
-"d1/de2/transport__internal_8h.html#a758a8fba1ee46dc76dc6d099aced937d":[99,0,2,2,6,3,1],
-"d1/de2/transport__internal_8h.html#a78d59cbd3c28391643a99be7521801f0":[99,0,2,2,6,3,0]
+"d1/de1/structcwist__lwip__server__stats.html#aebb9ef3fe7fe8962bf914b7ebb1fd394":[98,0,60,0]
 };

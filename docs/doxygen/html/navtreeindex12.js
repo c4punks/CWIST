@@ -1,5 +1,12 @@
 var NAVTREEINDEX12 =
 {
+"d8/d16/gc_8c.html#a1bb3e29d15dcaab029c19c82f0707035":[99,0,2,0,4,2,10],
+"d8/d16/gc_8c.html#a2406b97d2e5c876a65e828c15e656347":[99,0,2,0,4,2,12],
+"d8/d16/gc_8c.html#a286ebab4f79e4a725d64dbf402ed53fb":[99,0,2,0,4,2,1],
+"d8/d16/gc_8c.html#a28b862cd5828d70bdb18dfad374d97ef":[99,0,2,0,4,2,24],
+"d8/d16/gc_8c.html#a349ae8f8d434ff73172bffbb90ab72de":[99,0,2,0,4,2,30],
+"d8/d16/gc_8c.html#a35e613a89ca213039b7b8b80464c223c":[99,0,2,0,4,2,14],
+"d8/d16/gc_8c.html#a449a3b9fe458900c0bd52268ae793800":[99,0,2,0,4,2,2],
 "d8/d16/gc_8c.html#a45eb150717e87ba0b5eba6dc4738ddb1":[99,0,2,0,4,2,22],
 "d8/d16/gc_8c.html#a4eb61c3775d0863b9eedc5b79904725c":[99,0,2,0,4,2,33],
 "d8/d16/gc_8c.html#a508dbea3a902e11b26c082674079e011":[99,0,2,0,4,2,4],
@@ -242,12 +249,5 @@ var NAVTREEINDEX12 =
 "d9/d56/md_docs_2classic-pool-starvation.html":[21],
 "d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md271":[21,0],
 "d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md272":[21,1],
-"d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md273":[21,2],
-"d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md274":[21,3],
-"d9/d60/wasm__entry_8h.html":[99,0,1,0,5,2],
-"d9/d60/wasm__entry_8h_source.html":[99,0,1,0,5,2],
-"d9/d68/dtls_8c.html":[99,0,2,2,8,0],
-"d9/d68/dtls_8c.html#a0d60a73cbeb8877b16726af6280da623":[99,0,2,2,8,0,3],
-"d9/d68/dtls_8c.html#a5ddd6e316dd400fcc22cd2d746f0cda2":[99,0,2,2,8,0,4],
-"d9/d68/dtls_8c.html#aa463341c32e1b6cc887637102739f91d":[99,0,2,2,8,0,2]
+"d9/d56/md_docs_2classic-pool-starvation.html#autotoc_md273":[21,2]
 };
