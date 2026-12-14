@@ -1460,17 +1460,17 @@ int cwist_http3_normalize_response_header_name(const char *name, char *out, size
 
 /**
  * @brief Whether a response header value is safe to put on the wire.
- * @retval 1 Every byte satisfies the RFC 9113/9114 field-value grammar
- *           (no CTLs including CR/LF, no DEL).
+ * @retval 1 Every byte satisfies the RFC 9110 section 5.5 field-value
+ *           grammar (no CTLs other than HTAB, so no CR/LF/NUL, and no DEL).
  * @retval 0 @p value is NULL or contains a forbidden byte; clients would
  *           reject the response as malformed.
  */
 int cwist_http3_response_header_value_is_safe(const char *value) {
     if (!value) return 0;
     for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
-        /* RFC 9113/9114 field-value grammar: no CTLs (incl. CR/LF) or DEL;
-         * clients reject such responses as malformed. */
-        if (*p < 0x20 || *p == 0x7f) return 0;
+        /* RFC 9110 section 5.5 allows HTAB inside a field value; any other
+         * CTL (CR/LF in particular) or DEL makes the response malformed. */
+        if ((*p < 0x20 && *p != '\t') || *p == 0x7f) return 0;
     }
     return 1;
 }
@@ -2585,6 +2585,273 @@ static bool h3_status_forbids_body(int status_code) {
 }
 
 /**
+ * @brief Upper bound of the response header block for @p res: field count
+ *        and bytes, as h3_hdr_out lays them out (name, 2 spare bytes, value).
+ */
+static void h3_response_header_need(const cwist_http_response *res, size_t *count,
+                                    size_t *bytes) {
+    /* :status, content-length and content-type: the values sent for the
+     * latter two are at most as long as the handler's own fields counted
+     * below, or a computed length that fits in 64 bytes. */
+    size_t n = 3, sz = 3 * 64;
+    for (const cwist_http_header_node *node = res->headers; node; node = node->next) {
+        n++;
+        sz += (node->key ? node->key->size + 1 : 0) + 2 + (node->value ? node->value->size : 0);
+    }
+    *count = n;
+    *bytes = sz;
+}
+
+/**
+ * @brief Append one handler response field to @p hdrs, normalized.
+ * @param scratch Buffer of at least @p nlen + 1 bytes for the lowercase name.
+ * @retval 1 Added, or skipped on purpose (invalid name or value,
+ *           content-length/content-type sent separately, a connection field).
+ * @retval 0 No room left in @p hdrs.
+ * @retval -1 The field is too long for lsxpack to encode.
+ */
+static int h3_add_user_header(h3_hdr_out *hdrs, const cwist_http_header_node *node,
+                              char *h3_name, size_t nlen) {
+    if (cwist_http3_normalize_response_header_name(node->key->data, h3_name, nlen + 1) != 0 ||
+        strlen(node->value->data) != node->value->size ||
+        !cwist_http3_response_header_value_is_safe(node->value->data))
+        return 1;
+    if (strcmp(h3_name, "content-length") == 0 || strcmp(h3_name, "content-type") == 0) return 1;
+    /* RFC 9114 section 4.2: connection-specific fields are malformed in
+     * HTTP/3; te is only allowed with the value "trailers". */
+    if (strcmp(h3_name, "connection") == 0 || strcmp(h3_name, "keep-alive") == 0 ||
+        strcmp(h3_name, "proxy-connection") == 0 || strcmp(h3_name, "transfer-encoding") == 0 ||
+        strcmp(h3_name, "upgrade") == 0 ||
+        (strcmp(h3_name, "te") == 0 && strcasecmp(node->value->data, "trailers") != 0))
+        return 1;
+    /* Leading and trailing whitespace is not part of a field value
+     * (RFC 9110 section 5.5) and HTTP/3 peers reject it. */
+    const char *v = node->value->data;
+    size_t vlen = node->value->size;
+    while (vlen > 0 && (v[0] == ' ' || v[0] == '\t')) v++, vlen--;
+    while (vlen > 0 && (v[vlen - 1] == ' ' || v[vlen - 1] == '\t')) vlen--;
+    nlen = strlen(h3_name); /* a key with an embedded NUL ends there */
+    if (nlen > LSXPACK_MAX_STRLEN || vlen > LSXPACK_MAX_STRLEN) {
+        CWIST_LOG_ERROR("[HTTP/3] response header '%s' is too long to encode", h3_name);
+        return -1;
+    }
+    return h3_hdr_out_add(hdrs, h3_name, nlen, v, vlen) ? 1 : 0;
+}
+
+/**
+ * @brief Build and send the response HEADERS frame (write state 0).
+ *
+ * Coerces an invalid status to 500, computes content-length from the body
+ * actually sent, drops RFC 9114-forbidden connection fields, and finishes
+ * empty-body responses with an explicit shutdown(1) because the sendmsg eos
+ * flag is ignored for IETF QUIC. Every remaining handler field is sent; the
+ * block is sized to fit them rather than silently truncated. On failure the
+ * stream is reset.
+ */
+static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    /* Small responses build their header block on the stack; anything
+     * bigger (many Set-Cookie fields, a large CSP) gets a heap block sized
+     * to fit, instead of dropping the fields that do not fit. */
+    struct lsxpack_header stack_arr[H3_MAX_RESPONSE_HEADERS];
+    char stack_buf[H3_RESPONSE_HEADER_BUF_SIZE];
+    size_t need_count = 0, need_bytes = 0;
+    h3_response_header_need(st->res, &need_count, &need_bytes);
+    h3_hdr_out hdrs = {
+        .arr = stack_arr, .max = H3_MAX_RESPONSE_HEADERS, .buf = stack_buf, .cap = sizeof(stack_buf)};
+    struct lsxpack_header *heap_arr = NULL;
+    char *heap_buf = NULL;
+    if (need_count > hdrs.max) {
+        heap_arr = calloc(need_count, sizeof(*heap_arr));
+        hdrs.arr = heap_arr;
+        hdrs.max = need_count;
+    }
+    if (need_bytes > hdrs.cap) {
+        heap_buf = malloc(need_bytes);
+        hdrs.buf = heap_buf;
+        hdrs.cap = need_bytes;
+    }
+    if (!hdrs.arr || !hdrs.buf) {
+        CWIST_LOG_ERROR("[HTTP/3] out of memory for %zu response header bytes", need_bytes);
+        goto fail;
+    }
+
+    bool bodyless = h3_status_forbids_body(st->res->status_code);
+    bool is_head = st->req && st->req->method == CWIST_HTTP_HEAD;
+
+    /* Handler attached a body source that cannot produce bytes
+     * (NULL pointer body / invalid file fd with a non-zero length).
+     * Sending HEADERS would announce (or imply) a body we cannot
+     * deliver; close the stream so the client sees an explicit error
+     * instead of a silent empty 200. */
+    if (!bodyless && !is_head &&
+        ((st->res->is_ptr_body && !st->res->ptr_body && st->res->ptr_body_len > 0) ||
+         (st->res->use_file_stream && st->res->file_stream_fd < 0 &&
+          st->res->file_stream_len > 0))) {
+        CWIST_LOG_WARN("[HTTP/3] unusable response body source; resetting stream");
+        goto fail;
+    }
+
+    /* :status */
+    if (st->res->status_code < 200 || st->res->status_code > 999) {
+        /* RFC 9110 Section 15: a final response needs a status in
+         * 200-999 (RFC 9114 Section 4.1.2 requires three digits).
+         * A handler that leaves the status unset, picks 1xx (an
+         * interim response, illegal as the complete answer), or an
+         * out-of-range value gets coerced to 500 instead of putting
+         * a malformed :status on the wire. */
+        CWIST_LOG_WARN("[HTTP/3] invalid status %d; coercing to 500", st->res->status_code);
+        st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        bodyless = false;
+        if (!is_head && st->res->body && st->res->body->size == 0 && !st->res->is_ptr_body &&
+            !st->res->use_file_stream) {
+            cwist_sstring_assign(st->res->body, "{\"error\":\"internal server error\"}");
+        }
+    }
+    int status_code = st->res->status_code;
+    char status_str[16];
+    snprintf(status_str, sizeof(status_str), "%d", status_code);
+    if (!h3_hdr_out_add_str(&hdrs, ":status", status_str)) goto overflow;
+
+    /* content-length */
+    size_t body_len = 0;
+    if (st->res->use_file_stream) {
+        if (st->res->file_stream_fd >= 0) body_len = st->res->file_stream_len;
+    } else if (st->res->is_ptr_body)
+        body_len = st->res->ptr_body ? st->res->ptr_body_len : 0;
+    else if (st->res->body)
+        body_len = st->res->body->size;
+
+    const char *user_cl =
+        st->res->headers ? cwist_http_header_get(st->res->headers, "content-length") : NULL;
+
+    if (!bodyless && (body_len > 0 || is_head)) {
+        /* For HEAD, content-length describes the would-be GET body: keep
+         * the handler-provided value when present (e.g. static file size
+         * with an empty body), otherwise compute it like a GET.  For all
+         * other methods the computed body length is authoritative: it is
+         * exactly what the write path below will send, so trusting a
+         * divergent handler value would announce bytes never delivered. */
+        char cl_str[32];
+        const char *cl_val = NULL;
+        if (is_head && user_cl) {
+            if (h3_content_length_is_valid(user_cl)) {
+                cl_val = user_cl;
+            } else {
+                /* Malformed handler content-length must not reach the
+                 * wire; fall back to the computed body length. */
+                CWIST_LOG_WARN("[HTTP/3] dropping invalid HEAD content-length '%s'", user_cl);
+            }
+        }
+        if (!cl_val) {
+            snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
+            cl_val = cl_str;
+        }
+        if (cl_val[0] != '\0' && !h3_hdr_out_add_str(&hdrs, "content-length", cl_val))
+            goto overflow;
+    }
+
+    /* content-type (if body is present or HEAD request) */
+    if (st->res->headers && (body_len > 0 || is_head)) {
+        char *ct = cwist_http_header_get(st->res->headers, "content-type");
+        if (ct && ct[0] != '\0' && !h3_hdr_out_add_str(&hdrs, "content-type", ct)) goto overflow;
+    }
+
+    /* user headers (skip content-length/content-type already handled) */
+    for (cwist_http_header_node *node = st->res->headers; node; node = node->next) {
+        if (!node->key || !node->key->data || node->key->size == 0 || !node->value ||
+            !node->value->data)
+            continue;
+        /* Long names get a heap scratch buffer instead of being dropped. */
+        size_t nlen = node->key->size;
+        char name_buf[256];
+        char *h3_name = nlen < sizeof(name_buf) ? name_buf : malloc(nlen + 1);
+        if (!h3_name) {
+            CWIST_LOG_ERROR("[HTTP/3] out of memory for a response header name");
+            goto fail;
+        }
+        int added = h3_add_user_header(&hdrs, node, h3_name, nlen);
+        if (h3_name != name_buf) free(h3_name);
+        if (added < 0) goto fail;
+        if (added == 0) goto overflow;
+    }
+
+    bool empty_ok = false;
+#ifdef CWIST_WT_STOCK_LSQUIC
+    empty_ok = st->wt_session != NULL;
+#endif
+    if (status_code == CWIST_HTTP_OK && !bodyless && !is_head && body_len == 0 && !empty_ok) {
+        /* Legal per RFC 9110, but a 200 with no body and no
+         * content-length usually means a handler forgot to assign one;
+         * make it diagnosable in the logs. */
+        CWIST_LOG_WARN("[HTTP/3] handler produced 200 with empty body");
+    }
+
+    size_t initial_body_len = 0;
+    if (st->res->use_file_stream && st->res->file_stream_fd >= 0) {
+        initial_body_len = st->res->file_stream_len;
+    } else if (st->res->is_ptr_body && st->res->ptr_body) {
+        initial_body_len = st->res->ptr_body_len;
+    } else if (st->res->body) {
+        initial_body_len = st->res->body->size;
+    }
+    int eos = (bodyless || is_head || initial_body_len == 0) ? 1 : 0;
+#ifdef CWIST_WT_STOCK_LSQUIC
+    if (st->wt_session) eos = 0;
+#endif
+
+    lsquic_http_headers_t headers = {
+        .count = (unsigned)hdrs.count,
+        .headers = hdrs.arr,
+    };
+    int sent = lsquic_stream_send_headers(stream, &headers, eos);
+    int send_errno = errno;
+    free(heap_arr);
+    free(heap_buf);
+    if (sent != 0) {
+        if (send_errno == EAGAIN || send_errno == EWOULDBLOCK) {
+            lsquic_stream_wantwrite(stream, 1);
+            return;
+        }
+        lsquic_stream_close(stream);
+        return;
+    }
+#ifdef CWIST_WT_STOCK_LSQUIC
+    if (st->wt_session) {
+        /* Session accepted: the stream stays open until either side
+         * closes it (write_state 3). */
+        st->write_state = 3;
+        lsquic_stream_wantwrite(stream, 0);
+        lsquic_stream_flush(stream);
+        return;
+    }
+#endif
+    if (eos) {
+        /* NB: the eos argument of lsquic_stream_send_headers is ignored
+         * for IETF QUIC, so an empty body must be finished with an
+         * explicit shutdown(1) here.  Relying on eos leaves every
+         * empty-body response (204s, 304s, HEAD, error statuses) without
+         * FIN, which browsers surface as a protocol error — timing- and
+         * RTT-dependent because of header-block stashing under low cwnd. */
+        lsquic_stream_shutdown(stream, 1);
+        st->write_state = 2;
+        lsquic_stream_wantread(stream, 1);
+        return;
+    }
+    st->write_state = 1;
+    lsquic_stream_wantwrite(stream, 1);
+    return;
+
+overflow:
+    /* h3_response_header_need() sized the block for every field, so this
+     * means a bug in that estimate; never send a truncated header set. */
+    CWIST_LOG_ERROR("[HTTP/3] response header block overflow; resetting stream");
+fail:
+    free(heap_arr);
+    free(heap_buf);
+    lsquic_stream_close(stream);
+}
+
+/**
  * @brief on_write callback: serialize the response (HEADERS, then body).
  *
  * Three write states: 0 builds and sends the HEADERS block (status coercion
@@ -2608,188 +2875,7 @@ static void cwist_h3_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
     }
 
     if (st->write_state == 0) {
-        struct lsxpack_header headers_arr[H3_MAX_RESPONSE_HEADERS];
-        char hbuf[H3_RESPONSE_HEADER_BUF_SIZE];
-        h3_hdr_out hdrs = {
-            .arr = headers_arr, .max = H3_MAX_RESPONSE_HEADERS, .buf = hbuf, .cap = sizeof(hbuf)};
-
-        bool bodyless = h3_status_forbids_body(st->res->status_code);
-        bool is_head = st->req && st->req->method == CWIST_HTTP_HEAD;
-
-        /* Handler attached a body source that cannot produce bytes
-         * (NULL pointer body / invalid file fd with a non-zero length).
-         * Sending HEADERS would announce (or imply) a body we cannot
-         * deliver; close the stream so the client sees an explicit error
-         * instead of a silent empty 200. */
-        if (!bodyless && !is_head &&
-            ((st->res->is_ptr_body && !st->res->ptr_body && st->res->ptr_body_len > 0) ||
-             (st->res->use_file_stream && st->res->file_stream_fd < 0 &&
-              st->res->file_stream_len > 0))) {
-            CWIST_LOG_WARN("[HTTP/3] unusable response body source; resetting stream");
-            lsquic_stream_close(stream);
-            return;
-        }
-
-        /* :status */
-        if (st->res->status_code < 200 || st->res->status_code > 999) {
-            /* RFC 9110 Section 15: a final response needs a status in
-             * 200-999 (RFC 9114 Section 4.1.2 requires three digits).
-             * A handler that leaves the status unset, picks 1xx (an
-             * interim response, illegal as the complete answer), or an
-             * out-of-range value gets coerced to 500 instead of putting
-             * a malformed :status on the wire. */
-            CWIST_LOG_WARN("[HTTP/3] invalid status %d; coercing to 500", st->res->status_code);
-            st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
-            bodyless = false;
-            if (!is_head && st->res->body && st->res->body->size == 0 && !st->res->is_ptr_body &&
-                !st->res->use_file_stream) {
-                cwist_sstring_assign(st->res->body, "{\"error\":\"internal server error\"}");
-            }
-        }
-        int status_code = st->res->status_code;
-        char status_str[16];
-        snprintf(status_str, sizeof(status_str), "%d", status_code);
-        if (status_str[0] != '\0') h3_hdr_out_add_str(&hdrs, ":status", status_str);
-
-        /* content-length */
-        size_t body_len = 0;
-        if (st->res->use_file_stream) {
-            if (st->res->file_stream_fd >= 0) body_len = st->res->file_stream_len;
-        } else if (st->res->is_ptr_body)
-            body_len = st->res->ptr_body ? st->res->ptr_body_len : 0;
-        else if (st->res->body)
-            body_len = st->res->body->size;
-
-        const char *user_cl =
-            st->res->headers ? cwist_http_header_get(st->res->headers, "content-length") : NULL;
-
-        if (!bodyless && (body_len > 0 || is_head) && hdrs.count < hdrs.max) {
-            /* For HEAD, content-length describes the would-be GET body: keep
-             * the handler-provided value when present (e.g. static file size
-             * with an empty body), otherwise compute it like a GET.  For all
-             * other methods the computed body length is authoritative: it is
-             * exactly what the write path below will send, so trusting a
-             * divergent handler value would announce bytes never delivered. */
-            char cl_str[32];
-            const char *cl_val = NULL;
-            if (is_head && user_cl) {
-                if (h3_content_length_is_valid(user_cl)) {
-                    cl_val = user_cl;
-                } else {
-                    /* Malformed handler content-length must not reach the
-                     * wire; fall back to the computed body length. */
-                    CWIST_LOG_WARN("[HTTP/3] dropping invalid HEAD content-length '%s'", user_cl);
-                }
-            }
-            if (!cl_val) {
-                snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
-                cl_val = cl_str;
-            }
-            if (cl_val && cl_val[0] != '\0') h3_hdr_out_add_str(&hdrs, "content-length", cl_val);
-        }
-
-        /* content-type (if body is present or HEAD request) */
-        if (st->res->headers && (body_len > 0 || is_head)) {
-            char *ct = cwist_http_header_get(st->res->headers, "content-type");
-            if (ct && ct[0] != '\0') h3_hdr_out_add_str(&hdrs, "content-type", ct);
-        }
-
-        /* user headers (skip content-length/content-type already handled) */
-        cwist_http_header_node *node = st->res->headers;
-        while (node && hdrs.count < hdrs.max) {
-            if (node->key && node->key->data && node->key->size > 0 && node->value &&
-                node->value->data) {
-                char h3_name[256];
-                if (cwist_http3_normalize_response_header_name(node->key->data, h3_name,
-                                                               sizeof(h3_name)) != 0 ||
-                    h3_name[0] == '\0' || strlen(node->value->data) != node->value->size ||
-                    !cwist_http3_response_header_value_is_safe(node->value->data)) {
-                    node = node->next;
-                    continue;
-                }
-
-                if (strcmp(h3_name, "content-length") == 0 ||
-                    strcmp(h3_name, "content-type") == 0) {
-                    node = node->next;
-                    continue;
-                }
-                /* RFC 9114 section 4.2: connection-specific fields are malformed in
-                 * HTTP/3; te is only allowed with the value "trailers". */
-                if (strcmp(h3_name, "connection") == 0 || strcmp(h3_name, "keep-alive") == 0 ||
-                    strcmp(h3_name, "proxy-connection") == 0 ||
-                    strcmp(h3_name, "transfer-encoding") == 0 || strcmp(h3_name, "upgrade") == 0 ||
-                    (strcmp(h3_name, "te") == 0 &&
-                     strcasecmp(node->value->data, "trailers") != 0)) {
-                    node = node->next;
-                    continue;
-                }
-
-                h3_hdr_out_add(&hdrs, h3_name, strlen(h3_name), node->value->data,
-                               node->value->size);
-            }
-            node = node->next;
-        }
-
-        bool empty_ok = false;
-#ifdef CWIST_WT_STOCK_LSQUIC
-        empty_ok = st->wt_session != NULL;
-#endif
-        if (status_code == CWIST_HTTP_OK && !bodyless && !is_head && body_len == 0 && !empty_ok) {
-            /* Legal per RFC 9110, but a 200 with no body and no
-             * content-length usually means a handler forgot to assign one;
-             * make it diagnosable in the logs. */
-            CWIST_LOG_WARN("[HTTP/3] handler produced 200 with empty body");
-        }
-
-        size_t initial_body_len = 0;
-        if (st->res->use_file_stream && st->res->file_stream_fd >= 0) {
-            initial_body_len = st->res->file_stream_len;
-        } else if (st->res->is_ptr_body && st->res->ptr_body) {
-            initial_body_len = st->res->ptr_body_len;
-        } else if (st->res->body) {
-            initial_body_len = st->res->body->size;
-        }
-        int eos = (bodyless || is_head || initial_body_len == 0) ? 1 : 0;
-#ifdef CWIST_WT_STOCK_LSQUIC
-        if (st->wt_session) eos = 0;
-#endif
-
-        lsquic_http_headers_t headers = {
-            .count = (unsigned)hdrs.count,
-            .headers = headers_arr,
-        };
-        if (lsquic_stream_send_headers(stream, &headers, eos) != 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                lsquic_stream_wantwrite(stream, 1);
-                return;
-            }
-            lsquic_stream_close(stream);
-            return;
-        }
-#ifdef CWIST_WT_STOCK_LSQUIC
-        if (st->wt_session) {
-            /* Session accepted: the stream stays open until either side
-             * closes it (write_state 3). */
-            st->write_state = 3;
-            lsquic_stream_wantwrite(stream, 0);
-            lsquic_stream_flush(stream);
-            return;
-        }
-#endif
-        if (eos) {
-            /* NB: the eos argument of lsquic_stream_send_headers is ignored
-             * for IETF QUIC, so an empty body must be finished with an
-             * explicit shutdown(1) here.  Relying on eos leaves every
-             * empty-body response (204s, 304s, HEAD, error statuses) without
-             * FIN, which browsers surface as a protocol error — timing- and
-             * RTT-dependent because of header-block stashing under low cwnd. */
-            lsquic_stream_shutdown(stream, 1);
-            st->write_state = 2;
-            lsquic_stream_wantread(stream, 1);
-            return;
-        }
-        st->write_state = 1;
-        lsquic_stream_wantwrite(stream, 1);
+        h3_write_response_headers(stream, st);
         return;
     }
 
