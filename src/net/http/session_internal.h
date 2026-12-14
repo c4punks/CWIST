@@ -1,0 +1,22 @@
+#ifndef CWIST_NET_HTTP_SESSION_INTERNAL_H
+#define CWIST_NET_HTTP_SESSION_INTERNAL_H
+
+/* Library-internal session hooks; not part of the public API. */
+
+#include <stddef.h>
+
+struct cwist_app;
+
+/** Drop every revocation recorded for @p app (called by cwist_app_destroy). */
+void cwist_session_app_destroy(struct cwist_app *app);
+
+/** Number of revocations currently held, expired ones included until pruned. */
+size_t cwist_session_revocation_count(void);
+
+/**
+ * Set the revocation-set cap; 0 restores the built-in default
+ * (CWIST_SESSION_REVOCATION_MAX). Returns the previous cap. Used by tests.
+ */
+size_t cwist_session_revocation_set_max(size_t max_entries);
+
+#endif

@@ -41,6 +41,7 @@
 #include "../../net/http/http_header_internal.h"
 #include "../../net/http/http_live.h"
 #include "../../net/http/path_decode.h"
+#include "../../net/http/session_internal.h"
 #include "../../net/http/sockopts.h"
 #include "../../net/http/simd_parser.h"
 #include "../../net/websocket/ws_async_internal.h"
@@ -1643,7 +1644,6 @@ void cwist_app_configure_bdr(cwist_app *app, size_t max_bytes, time_t max_entry_
  * @brief Release every resource owned by the application object.
  * @param app Application instance to destroy.
  */
-void cwist_session_app_destroy(cwist_app *app);
 
 void cwist_app_destroy(cwist_app *app) {
     if (!app) return;
