@@ -466,7 +466,8 @@ typedef struct cwist_route_entry {
     cwist_ws_on_close_t ws_async_on_close;
     void *ws_async_user_data;
     size_t ws_async_max_message_bytes;
-    /** Origin list of a WebSocket route, or NULL for the default (#1573). */
+    /** Origin list and deflate switch of a WebSocket route, or NULL for the
+     *  defaults (#1573, #1587). */
     struct cwist_ws_route_policy *ws_policy;
     bool ws_policy_owned; ///< False in multiport clones, which share it.
     cwist_endpoint_opt_t opts;
@@ -477,6 +478,7 @@ typedef struct cwist_ws_route_policy {
     char **origins; ///< Copied allow-list; NULL when has_origins is false.
     size_t origin_count;
     bool has_origins;
+    bool no_deflate;
 } cwist_ws_route_policy;
 
 /** Handler half of a route registration: exactly one of handler, handler_ex
@@ -2737,6 +2739,7 @@ static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
     memset(p, 0, sizeof(*p));
     const cwist_ws_route_policy *shared = e->ws_policy;
     if (shared) {
+        p->no_deflate = shared->no_deflate;
         if (shared->has_origins) {
             p->origins = (char **)cwist_alloc_array(
                 shared->origin_count ? shared->origin_count : 1, sizeof(char *));
@@ -2800,6 +2803,22 @@ bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *co
     (void)path;
     (void)origins;
     (void)count;
+    return false;
+#endif
+}
+
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled) {
+#ifdef CWIST_WS
+    cwist_route_entry *e = app_find_ws_route(app, path);
+    if (!e) return false;
+    cwist_ws_route_policy *p = app_ws_route_policy(e);
+    if (!p) return false;
+    p->no_deflate = !enabled;
+    return true;
+#else
+    (void)app;
+    (void)path;
+    (void)enabled;
     return false;
 #endif
 }
@@ -3339,7 +3358,7 @@ static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPT
 
 #ifdef CWIST_WS
 /* Upgrade policy for @p route: its own Origin list, else
- * CWIST_WS_ALLOWED_ORIGINS, else any Origin. */
+ * CWIST_WS_ALLOWED_ORIGINS, else any Origin; and its deflate switch. */
 static char **g_app_ws_env_origins;
 static size_t g_app_ws_env_origin_count;
 static pthread_once_t g_app_ws_env_once = PTHREAD_ONCE_INIT;
@@ -3389,6 +3408,7 @@ static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_p
             out->origin_count = g_app_ws_env_origin_count;
         }
     }
+    out->no_deflate = p && p->no_deflate;
 }
 
 /* Upgrade one request on a WebSocket route. Runs as the final handler of

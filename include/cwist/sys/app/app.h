@@ -571,6 +571,17 @@ void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t 
  */
 bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
                                 size_t count);
+
+/**
+ * @brief Turn RFC 7692 permessage-deflate on or off for one WebSocket route.
+ *
+ * Default on (unless CWIST_WS_DEFLATE turns it off process-wide). A route
+ * that carries secrets next to attacker-chosen text can turn compression off
+ * to avoid length side channels. Call after the route was registered.
+ *
+ * @return true when the route exists.
+ */
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled);
 void cwist_app_get_opt(cwist_app *app, const char *path, cwist_handler_func handler,
                        cwist_endpoint_opt_t opts);
 void cwist_app_post_opt(cwist_app *app, const char *path, cwist_handler_func handler,

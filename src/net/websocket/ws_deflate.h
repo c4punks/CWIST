@@ -57,15 +57,30 @@ bool ws_deflate_frag_compressed(const ws_deflate *d);
 void ws_deflate_set_frag_compressed(ws_deflate *d, bool v);
 
 /**
- * @brief Compress one whole data message (RFC 7692 section 7.2.1).
+ * @brief Compress one whole data message (RFC 7692 section 7.2.1), or decide
+ * to send it uncompressed.
  *
- * The trailing 0x00 0x00 0xff 0xff DEFLATE sync flush marker is removed, as the
- * extension requires. The codec resets after the message (no context takeover).
+ * Messages shorter than ws_deflate_min_bytes(), and messages DEFLATE does not
+ * make smaller, are sent as they are with RSV1 clear (RFC 7692 section 6
+ * lets an endpoint choose per message). The trailing 0x00 0x00 0xff 0xff sync
+ * flush marker is removed, as the extension requires. The zlib stream is
+ * borrowed from a shared pool for this call only (no context takeover).
  *
- * @return cwist_alloc()'d buffer (at least one byte, even for an empty message),
- *         or NULL on allocation/codec failure.
+ * @return 1 with a cwist_alloc()'d buffer in @p out_buf (NUL-terminated past
+ *         @p out_len) when the message is to be sent compressed; 0 to send the
+ *         original bytes uncompressed; -1 on allocation or codec failure.
  */
-uint8_t *ws_deflate_compress(ws_deflate *d, const uint8_t *data, size_t len, size_t *out_len);
+int ws_deflate_compress_message(ws_deflate *d, const uint8_t *data, size_t len, uint8_t **out_buf,
+                                size_t *out_len);
+
+/** False when CWIST_WS_DEFLATE turns permessage-deflate off process-wide. */
+bool ws_deflate_globally_enabled(void);
+
+/** Smallest message compressed: CWIST_WS_DEFLATE_MIN_BYTES, default 128. */
+size_t ws_deflate_min_bytes(void);
+
+/** Number of pooled zlib streams currently allocated (tests). */
+size_t ws_deflate_pool_streams(void);
 
 /**
  * @brief Decompress one whole data message (RFC 7692 section 7.2.2).

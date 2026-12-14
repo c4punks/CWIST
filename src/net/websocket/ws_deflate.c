@@ -24,13 +24,55 @@
 
 #include <zlib.h>
 
+/* Every negotiation forces no_context_takeover both ways, so no zlib state
+ * survives a message: the streams live in a process-wide pool and a
+ * connection only borrows one for the length of one message (#1587). An idle
+ * connection holds no zlib memory. */
 struct ws_deflate {
-    z_stream deflate;
-    z_stream inflate;
-    bool deflate_ready;
-    bool inflate_ready;
+    int server_window_bits; /* our compressor window */
+    int client_window_bits; /* our decompressor window */
     bool frag_compressed;
 };
+
+/* ------------------------------------------------------------------ */
+/* Knobs                                                              */
+/* ------------------------------------------------------------------ */
+
+static bool ws_env_false(const char *v) {
+    return strcmp(v, "0") == 0 || strcasecmp(v, "false") == 0 || strcasecmp(v, "off") == 0 ||
+           strcasecmp(v, "no") == 0;
+}
+
+bool ws_deflate_globally_enabled(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        const char *env = getenv("CWIST_WS_DEFLATE");
+        v = (env && *env && ws_env_false(env)) ? 0 : 1;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v == 1;
+}
+
+/* Messages shorter than this go out uncompressed (RSV1 clear), which RFC
+ * 7692 section 6 allows per message: DEFLATE rarely shrinks them. */
+#define WS_DEFLATE_MIN_BYTES_DEFAULT 128
+
+size_t ws_deflate_min_bytes(void) {
+    static _Atomic long long cached = -1;
+    long long v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        v = WS_DEFLATE_MIN_BYTES_DEFAULT;
+        const char *env = getenv("CWIST_WS_DEFLATE_MIN_BYTES");
+        if (env && *env) {
+            char *end = NULL;
+            long long parsed = strtoll(env, &end, 10);
+            if (end != env && *end == '\0' && parsed >= 0) v = parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
 
 /* ------------------------------------------------------------------ */
 /* Negotiation                                                        */
@@ -160,7 +202,7 @@ static bool ws_deflate_try_offer(const char *offer, size_t olen, ws_deflate_nego
 void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_negotiation *out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
-    if (!req) return;
+    if (!req || !ws_deflate_globally_enabled()) return;
 
     for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
         if (!h->key || !h->key->data || !h->value || !h->value->data) continue;
@@ -294,31 +336,125 @@ size_t ws_deflate_pending_count(void) {
 
 ws_deflate *ws_deflate_create(const ws_deflate_negotiation *neg) {
     if (!neg || !neg->enabled) return NULL;
+    if (neg->server_window_bits < 9 || neg->server_window_bits > 15 ||
+        neg->client_window_bits < 8 || neg->client_window_bits > 15)
+        return NULL;
     ws_deflate *d = (ws_deflate *)cwist_alloc(sizeof(*d));
     if (!d) return NULL;
     memset(d, 0, sizeof(*d));
-
-    if (deflateInit2(&d->deflate, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -neg->server_window_bits, 8,
-                     Z_DEFAULT_STRATEGY) != Z_OK) {
-        cwist_free(d);
-        return NULL;
-    }
-    d->deflate_ready = true;
-
-    if (inflateInit2(&d->inflate, -neg->client_window_bits) != Z_OK) {
-        deflateEnd(&d->deflate);
-        cwist_free(d);
-        return NULL;
-    }
-    d->inflate_ready = true;
+    d->server_window_bits = neg->server_window_bits;
+    d->client_window_bits = neg->client_window_bits;
     return d;
 }
 
 void ws_deflate_destroy(ws_deflate *d) {
     if (!d) return;
-    if (d->deflate_ready) deflateEnd(&d->deflate);
-    if (d->inflate_ready) inflateEnd(&d->inflate);
     cwist_free(d);
+}
+
+/* -- shared zlib stream pool ------------------------------------------- */
+
+/* Idle streams kept per kind and window size; more than this are freed on
+ * release. In-use streams are bounded by the threads compressing at once. */
+#define WS_ZPOOL_IDLE_MAX 16
+
+typedef struct ws_zpool_node {
+    z_stream z;
+    struct ws_zpool_node *next;
+} ws_zpool_node;
+
+typedef struct {
+    ws_zpool_node *head;
+    unsigned count;
+} ws_zpool_list;
+
+static ws_zpool_list g_zpool_deflate[16]; /* indexed by window bits */
+static ws_zpool_list g_zpool_inflate[16];
+static pthread_mutex_t g_zpool_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_size_t g_zpool_live;
+
+static ws_zpool_node *ws_zpool_pop(ws_zpool_list *l) {
+    pthread_mutex_lock(&g_zpool_lock);
+    ws_zpool_node *n = l->head;
+    if (n) {
+        l->head = n->next;
+        l->count--;
+    }
+    pthread_mutex_unlock(&g_zpool_lock);
+    return n;
+}
+
+/* Return @p n to @p l; false when the list is full (caller frees it). */
+static bool ws_zpool_push(ws_zpool_list *l, ws_zpool_node *n) {
+    bool kept = false;
+    pthread_mutex_lock(&g_zpool_lock);
+    if (l->count < WS_ZPOOL_IDLE_MAX) {
+        n->next = l->head;
+        l->head = n;
+        l->count++;
+        kept = true;
+    }
+    pthread_mutex_unlock(&g_zpool_lock);
+    return kept;
+}
+
+static ws_zpool_node *ws_zpool_get_deflate(int bits) {
+    ws_zpool_node *n = ws_zpool_pop(&g_zpool_deflate[bits]);
+    if (n) {
+        if (deflateReset(&n->z) == Z_OK) return n;
+        deflateEnd(&n->z);
+        cwist_free(n);
+        atomic_fetch_sub(&g_zpool_live, 1);
+    }
+    n = (ws_zpool_node *)cwist_alloc(sizeof(*n));
+    if (!n) return NULL;
+    memset(n, 0, sizeof(*n));
+    if (deflateInit2(&n->z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -bits, 8, Z_DEFAULT_STRATEGY) !=
+        Z_OK) {
+        cwist_free(n);
+        return NULL;
+    }
+    atomic_fetch_add(&g_zpool_live, 1);
+    return n;
+}
+
+static void ws_zpool_put_deflate(int bits, ws_zpool_node *n) {
+    if (!n) return;
+    if (ws_zpool_push(&g_zpool_deflate[bits], n)) return;
+    deflateEnd(&n->z);
+    cwist_free(n);
+    atomic_fetch_sub(&g_zpool_live, 1);
+}
+
+static ws_zpool_node *ws_zpool_get_inflate(int bits) {
+    ws_zpool_node *n = ws_zpool_pop(&g_zpool_inflate[bits]);
+    if (n) {
+        if (inflateReset(&n->z) == Z_OK) return n;
+        inflateEnd(&n->z);
+        cwist_free(n);
+        atomic_fetch_sub(&g_zpool_live, 1);
+    }
+    n = (ws_zpool_node *)cwist_alloc(sizeof(*n));
+    if (!n) return NULL;
+    memset(n, 0, sizeof(*n));
+    if (inflateInit2(&n->z, -bits) != Z_OK) {
+        cwist_free(n);
+        return NULL;
+    }
+    atomic_fetch_add(&g_zpool_live, 1);
+    return n;
+}
+
+static void ws_zpool_put_inflate(int bits, ws_zpool_node *n) {
+    if (!n) return;
+    if (ws_zpool_push(&g_zpool_inflate[bits], n)) return;
+    inflateEnd(&n->z);
+    cwist_free(n);
+    atomic_fetch_sub(&g_zpool_live, 1);
+}
+
+size_t ws_deflate_pool_streams(void) {
+    return atomic_load(&g_zpool_live);
 }
 
 /* -- blocking binding table (cwist_websocket* -> ws_deflate*) ---------- */
@@ -398,37 +534,52 @@ void ws_deflate_set_frag_compressed(ws_deflate *d, bool v) {
 /* Codec                                                              */
 /* ------------------------------------------------------------------ */
 
-uint8_t *ws_deflate_compress(ws_deflate *d, const uint8_t *data, size_t len, size_t *out_len) {
-    if (!d || !d->deflate_ready || !out_len) return NULL;
+int ws_deflate_compress_message(ws_deflate *d, const uint8_t *data, size_t len, uint8_t **out_buf,
+                                size_t *out_len) {
+    if (!d || !out_buf || !out_len || (len > 0 && !data)) return -1;
+    *out_buf = NULL;
     *out_len = 0;
-    if (deflateReset(&d->deflate) != Z_OK) return NULL;
+    /* RFC 7692 section 6: a message may be sent uncompressed (RSV1 clear).
+     * Short messages are, since DEFLATE overhead usually grows them. */
+    if (len < ws_deflate_min_bytes()) return 0;
+    if (len > (size_t)UINT_MAX) return 0;
 
-    uLong bound = deflateBound(&d->deflate, (uLong)len);
-    if (bound > SIZE_MAX - 16) return NULL;
-    size_t cap = (size_t)bound + 16;
-    uint8_t *out = (uint8_t *)cwist_alloc(cap + 1); /* +1 keeps a NUL terminator */
-    if (!out) return NULL;
+    ws_zpool_node *n = ws_zpool_get_deflate(d->server_window_bits);
+    if (!n) return -1;
+    z_stream *z = &n->z;
 
-    d->deflate.next_in = (Bytef *)data;
-    d->deflate.avail_in = (uInt)len;
-    d->deflate.next_out = out;
-    d->deflate.avail_out = (uInt)cap;
-
-    int rc = deflate(&d->deflate, Z_SYNC_FLUSH);
-    if (rc != Z_OK) {
-        cwist_free(out);
-        return NULL;
+    uLong bound = deflateBound(z, (uLong)len);
+    int rc = -1;
+    uint8_t *out = NULL;
+    if (bound <= SIZE_MAX - 16) {
+        size_t cap = (size_t)bound + 16;
+        out = (uint8_t *)cwist_alloc(cap + 1); /* +1 keeps a NUL terminator */
+        if (out) {
+            z->next_in = (Bytef *)data;
+            z->avail_in = (uInt)len;
+            z->next_out = out;
+            z->avail_out = (uInt)cap;
+            if (deflate(z, Z_SYNC_FLUSH) == Z_OK) {
+                size_t produced = cap - z->avail_out;
+                if (produced >= 4 && out[produced - 4] == 0x00 && out[produced - 3] == 0x00 &&
+                    out[produced - 2] == 0xff && out[produced - 1] == 0xff) {
+                    produced -= 4;
+                    if (produced >= len) {
+                        rc = 0; /* no gain: send it as it is */
+                    } else {
+                        out[produced] = 0x00;
+                        *out_buf = out;
+                        *out_len = produced;
+                        out = NULL;
+                        rc = 1;
+                    }
+                }
+            }
+        }
     }
-    size_t produced = cap - d->deflate.avail_out;
-    if (produced < 4 || out[produced - 4] != 0x00 || out[produced - 3] != 0x00 ||
-        out[produced - 2] != 0xff || out[produced - 1] != 0xff) {
-        cwist_free(out);
-        return NULL;
-    }
-    produced -= 4;
-    out[produced] = 0x00;
-    *out_len = produced;
-    return out;
+    cwist_free(out);
+    ws_zpool_put_deflate(d->server_window_bits, n);
+    return rc;
 }
 
 /* Default cap on one inflated message (#1506). The uncompressed-message caps
@@ -453,16 +604,26 @@ size_t ws_deflate_max_inflated_bytes(void) {
     return (size_t)v;
 }
 
+static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_t len,
+                                        size_t max_out, size_t *out_len, bool *too_big);
+
 uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out,
                                size_t *out_len, bool *too_big) {
     if (too_big) *too_big = false;
-    if (!d || !d->inflate_ready || !out_len || (len > 0 && !data)) return NULL;
+    if (!d || !out_len || (len > 0 && !data)) return NULL;
     *out_len = 0;
     size_t limit = ws_deflate_max_inflated_bytes();
     if (max_out == 0 || max_out > limit) max_out = limit;
 
-    if (inflateReset(&d->inflate) != Z_OK) return NULL;
+    ws_zpool_node *zn = ws_zpool_get_inflate(d->client_window_bits);
+    if (!zn) return NULL;
+    uint8_t *res = ws_deflate_inflate_with(&zn->z, data, len, max_out, out_len, too_big);
+    ws_zpool_put_inflate(d->client_window_bits, zn);
+    return res;
+}
 
+static uint8_t *ws_deflate_inflate_with(z_stream *zs, const uint8_t *data, size_t len,
+                                        size_t max_out, size_t *out_len, bool *too_big) {
     /* RFC 7692 section 7.2.2: append 0x00 0x00 0xff 0xff to the payload.
      * The input is fed in place and the tail afterwards, so the compressed
      * message is not copied (#1506). */
@@ -489,15 +650,15 @@ uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, s
         size_t room = cap + 1 - used;
         uInt chunk_in = in_left > (size_t)UINT_MAX ? UINT_MAX : (uInt)in_left;
         uInt chunk_out = room > (size_t)UINT_MAX ? UINT_MAX : (uInt)room;
-        d->inflate.next_in = (Bytef *)in;
-        d->inflate.avail_in = chunk_in;
-        d->inflate.next_out = out + used;
-        d->inflate.avail_out = chunk_out;
-        int rc = inflate(&d->inflate, Z_SYNC_FLUSH);
-        size_t consumed = chunk_in - d->inflate.avail_in;
+        zs->next_in = (Bytef *)in;
+        zs->avail_in = chunk_in;
+        zs->next_out = out + used;
+        zs->avail_out = chunk_out;
+        int rc = inflate(zs, Z_SYNC_FLUSH);
+        size_t consumed = chunk_in - zs->avail_in;
         in += consumed;
         in_left -= consumed;
-        used += chunk_out - d->inflate.avail_out;
+        used += chunk_out - zs->avail_out;
         if (rc != Z_OK && rc != Z_BUF_ERROR && rc != Z_STREAM_END) {
             cwist_free(out);
             return NULL; /* invalid DEFLATE data */
@@ -521,7 +682,7 @@ uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, s
             continue;
         }
         if (rc == Z_STREAM_END) break;
-        if (d->inflate.avail_out != 0) {
+        if (zs->avail_out != 0) {
             /* Stopped for lack of input. */
             if (tail_fed && in_left == 0) break;
             if (rc == Z_BUF_ERROR && in_left != 0) {
