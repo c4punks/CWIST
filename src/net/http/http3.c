@@ -1184,7 +1184,16 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
         return -1;
     cwist_http_request *req = st->req;
     if (strcmp(name, ":method") == 0) {
-        req->method = cwist_http_string_to_method(value);
+        /* RFC 9110 section 9.1: method = token. An empty or non-token value
+         * (for example "GET x") makes the request malformed (RFC 9114
+         * section 4.1.2); it must not be routed under a method it only
+         * starts with. A well-formed but unknown token stays
+         * CWIST_HTTP_UNKNOWN, which the app router answers with 501. */
+        if (value_len == 0) return -1;
+        for (size_t i = 0; i < value_len; i++) {
+            if (!h3_header_name_char_is_valid((unsigned char)value[i])) return -1;
+        }
+        req->method = cwist_http_string_to_method_len(value, value_len);
         return 0;
     }
     if (strcmp(name, ":path") == 0) {
