@@ -924,6 +924,7 @@ TEST_TARGETS = test_worker_affinity \
                test_html_component \
                test_html_response \
                test_bdr_privacy \
+               test_bdr_learn \
                test_latin_square \
                test_assets \
                test_html_parity \
@@ -2067,6 +2068,10 @@ test_latin_square: $(LIB_NAME) tests/test_latin_square.c src/core/design/latin_s
 
 test_bdr_privacy: $(LIB_NAME) tests/test_bdr_privacy.c src/core/design/latin_square.h
 	$(CC) $(CFLAGS) -o $@ tests/test_bdr_privacy.c $(LIB_NAME) $(LIBS)
+	./$@
+
+test_bdr_learn: $(LIB_NAME) tests/test_bdr_learn.c
+	$(CC) $(CFLAGS) -o $@ tests/test_bdr_learn.c $(LIB_NAME) $(LIBS)
 	./$@
 
 test_assets: $(LIB_NAME) tests/test_assets.c
