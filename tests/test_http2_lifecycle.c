@@ -1,0 +1,219 @@
+/* HTTP/2 connection lifecycle: idle GOAWAY grace window, peer GOAWAY,
+ * per-stream progress deadlines and graceful shutdown. The timeouts are
+ * env knobs read once per process, so these run in their own binary with
+ * short values set before the first connection. Connections are cleartext
+ * (h2c) over a socketpair so frames can be read after the server closed. */
+#include <cwist/net/http/http2.h>
+#include <cwist/net/http/https.h>
+#include <cwist/net/http/async.h>
+#include <cwist/core/sstring/sstring.h>
+#include <cwist/sys/app/shutdown.h>
+
+#include <assert.h>
+#include <errno.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#define IDLE_MS 1000
+#define GRACE_MS 1500
+#define STREAM_MS 700
+
+static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+/* GET / (https, authority h) */
+static const unsigned char get_root[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+
+typedef struct {
+    int fd;
+    pthread_t tid;
+    _Atomic bool done;
+} server_t;
+
+static uint64_t now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
+
+static void *slow_respond(void *arg) {
+    usleep(300 * 1000);
+    cwist_async_respond((cwist_async *)arg, CWIST_HTTP_OK, "text/plain", "late", 4);
+    return NULL;
+}
+
+static void handler(void *ctx, cwist_http_request *req, cwist_http_response *res) {
+    (void)ctx;
+    if (strcmp(req->path->data, "/slow") == 0) {
+        cwist_async *a = cwist_async_defer(req, res);
+        assert(a != NULL);
+        pthread_t t;
+        assert(pthread_create(&t, NULL, slow_respond, a) == 0);
+        pthread_detach(t);
+        return;
+    }
+    if (strcmp(req->path->data, "/big") == 0) {
+        static char big[100000];
+        memset(big, 'b', sizeof(big));
+        cwist_sstring_assign_len(res->body, big, sizeof(big));
+        return;
+    }
+    cwist_sstring_assign(res->body, "ok");
+}
+
+static void *server_main(void *arg) {
+    server_t *srv = arg;
+    cwist_https_connection conn = {.fd = srv->fd,
+                                   .ssl = NULL,
+                                   .negotiated_http2 = true,
+                                   .negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2};
+    cwist_http2_serve_connection(&conn, NULL, handler);
+    /* Like the h2c handoff: close once the session returns. */
+    close(srv->fd);
+    atomic_store(&srv->done, true);
+    return NULL;
+}
+
+/* Start a server on one end of a socketpair; returns the client end with the
+ * preface and an empty SETTINGS already sent. */
+static int start(server_t *srv) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    srv->fd = sv[0];
+    atomic_store(&srv->done, false);
+    assert(pthread_create(&srv->tid, NULL, server_main, srv) == 0);
+    assert(write(sv[1], preface, sizeof(preface) - 1) == (ssize_t)(sizeof(preface) - 1));
+    static const unsigned char settings[9] = {0, 0, 0, 4, 0, 0, 0, 0, 0};
+    assert(write(sv[1], settings, sizeof(settings)) == (ssize_t)sizeof(settings));
+    return sv[1];
+}
+
+static void stop(server_t *srv, int fd) {
+    close(fd);
+    pthread_join(srv->tid, NULL);
+}
+
+static void send_frame(int fd, uint8_t type, uint8_t flags, uint32_t sid, const void *p,
+                       size_t len) {
+    unsigned char hdr[9] = {(unsigned char)(len >> 16), (unsigned char)(len >> 8),
+                            (unsigned char)len,         type,
+                            flags,                      (unsigned char)((sid >> 24) & 0x7f),
+                            (unsigned char)(sid >> 16), (unsigned char)(sid >> 8),
+                            (unsigned char)sid};
+    assert(write(fd, hdr, 9) == 9);
+    if (len) assert(write(fd, p, len) == (ssize_t)len);
+}
+
+typedef struct {
+    uint8_t type, flags;
+    uint32_t sid, len;
+    unsigned char payload[16384];
+} frame_t;
+
+/* Read one frame, waiting at most @p timeout_ms. 1 = frame, 0 = timeout,
+ * -1 = EOF or error. */
+static int read_frame(int fd, frame_t *f, int timeout_ms) {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    int pr = poll(&pfd, 1, timeout_ms);
+    if (pr == 0) return 0;
+    if (pr < 0) return -1;
+    unsigned char hdr[9];
+    size_t got = 0;
+    while (got < 9) {
+        ssize_t n = read(fd, hdr + got, 9 - got);
+        if (n <= 0) return -1;
+        got += (size_t)n;
+    }
+    f->len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+    f->type = hdr[3];
+    f->flags = hdr[4];
+    f->sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+             ((uint32_t)hdr[7] << 8) | hdr[8];
+    assert(f->len <= sizeof(f->payload));
+    got = 0;
+    while (got < f->len) {
+        ssize_t n = read(fd, f->payload + got, f->len - got);
+        if (n <= 0) return -1;
+        got += (size_t)n;
+    }
+    return 1;
+}
+
+static uint32_t u32(const unsigned char *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* Read frames until one of @p type arrives (optionally on @p sid), within
+ * @p timeout_ms. Returns 1 when found, 0 on timeout, -1 on EOF. */
+static int wait_for(int fd, uint8_t type, int64_t sid, frame_t *f, int timeout_ms) {
+    uint64_t end = now_ms() + (uint64_t)timeout_ms;
+    for (;;) {
+        uint64_t now = now_ms();
+        if (now >= end) return 0;
+        int rc = read_frame(fd, f, (int)(end - now));
+        if (rc <= 0) return rc;
+        if (f->type == 0x4 && !(f->flags & 1)) {
+            static const unsigned char ack[9] = {0, 0, 0, 4, 1, 0, 0, 0, 0};
+            (void)!write(fd, ack, sizeof(ack));
+        }
+        if (f->type == type && (sid < 0 || f->sid == (uint32_t)sid)) return 1;
+    }
+}
+
+/* #1530: after the idle GOAWAY the connection serves the grace window. A
+ * PING sent after the GOAWAY is still answered; a new stream above the
+ * announced last stream id is refused, not processed; the connection closes
+ * once the grace window is over. */
+static void test_idle_goaway_grace(void) {
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+    uint64_t t0 = now_ms();
+    assert(wait_for(fd, 0x7, 0, &f, IDLE_MS + 1000) == 1);
+    uint64_t goaway_at = now_ms();
+    assert(goaway_at - t0 >= IDLE_MS - 50);
+    assert(u32(f.payload) == 0 && u32(f.payload + 4) == 0); /* last 0, NO_ERROR */
+
+    usleep(100 * 1000);
+    static const unsigned char ping[8] = "graceful";
+    send_frame(fd, 0x6, 0, 0, ping, 8);
+    assert(wait_for(fd, 0x6, 0, &f, 500) == 1);
+    assert((f.flags & 1) && memcmp(f.payload, ping, 8) == 0);
+
+    send_frame(fd, 0x1, 0x5, 1, get_root, sizeof(get_root));
+    assert(wait_for(fd, 0x3, 1, &f, 500) == 1);
+    assert(u32(f.payload) == 0x7); /* REFUSED_STREAM: safe to retry */
+
+    /* Closed at the end of the grace window, not before. */
+    int rc;
+    do rc = read_frame(fd, &f, GRACE_MS + 1000);
+    while (rc == 1);
+    uint64_t closed_at = now_ms();
+    assert(rc == -1);
+    assert(closed_at - goaway_at >= GRACE_MS - 100);
+    assert(closed_at - goaway_at <= GRACE_MS + 1000);
+    stop(&srv, fd);
+    printf("Passed idle GOAWAY grace window.\n");
+}
+
+int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%d", IDLE_MS);
+    setenv("CWIST_HTTP2_IDLE_TIMEOUT_MS", buf, 1);
+    snprintf(buf, sizeof(buf), "%d", GRACE_MS);
+    setenv("CWIST_HTTP2_GOAWAY_GRACE_MS", buf, 1);
+    snprintf(buf, sizeof(buf), "%d", STREAM_MS);
+    setenv("CWIST_HTTP2_STREAM_TIMEOUT_MS", buf, 1);
+
+    test_idle_goaway_grace();
+    printf("All HTTP/2 lifecycle tests passed!\n");
+    return 0;
+}

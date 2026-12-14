@@ -542,6 +542,12 @@ typedef struct h2_conn {
     bool cont_end_stream;
     bool sequenced_data;   /* CWIST extension: DATA frames carry seq chunks */
     uint32_t last_processed_stream_id;
+    /* We sent GOAWAY; goaway_last_id is the last stream id it announced.
+     * Streams the peer opens above it are refused (RFC 9113 section 6.8),
+     * and the idle deadline no longer applies: the GOAWAY grace window
+     * decides when the connection closes. */
+    bool goaway_sent;
+    uint32_t goaway_last_id;
     _Atomic uint64_t last_activity; /* monotonic ms of the last complete frame read */
     /* HPACK decoder dynamic table state (RFC 7541 section 4): a ring of
      * hpack_count entries, hpack_ring[hpack_newest] the most recent
@@ -1118,8 +1124,15 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
     while (!h2_has_buffered_input_locked(hc)) {
         uint64_t idle_ms = (uint64_t)h2_idle_timeout_ms();
         uint64_t now = h2_now_ms();
-        if (now - hc->last_activity >= idle_ms) return -1;
-        uint64_t idle_left = idle_ms - (now - hc->last_activity);
+        uint64_t idle_left = UINT64_MAX;
+        /* After our GOAWAY only the grace deadline counts: the idle budget
+         * that triggered an idle GOAWAY is spent by definition, and checking
+         * it here closed the connection at once instead of serving the
+         * grace window (#1530). */
+        if (!hc->goaway_sent) {
+            if (now - hc->last_activity >= idle_ms) return -1;
+            idle_left = idle_ms - (now - hc->last_activity);
+        }
         if (deadline_ms) {
             if (now >= deadline_ms) return -1;
             uint64_t deadline_left = deadline_ms - now;
@@ -1353,6 +1366,10 @@ static int h2_write_frame_now(cwist_https_connection *conn, uint8_t type, uint8_
 /* --- GOAWAY & WINDOW_UPDATE Helpers --- */
 
 static int h2_send_goaway(h2_conn *hc, uint32_t last_stream_id, uint32_t error_code) {
+    if (!hc->goaway_sent) {
+        hc->goaway_sent = true;
+        hc->goaway_last_id = last_stream_id;
+    }
     unsigned char payload[8];
     h2_put_u31(payload, last_stream_id);
     h2_put_u32(payload + 4, error_code);
@@ -3390,6 +3407,20 @@ static int h2_reject_expectation(h2_conn *hc, h2_stream *s) {
 
 /* --- CONTINUATION & Header Assembly --- */
 
+/* Whether a new peer stream must be refused with REFUSED_STREAM (its header
+ * block is still decoded for HPACK): the concurrent stream limit is reached
+ * (RFC 9113 section 5.1.2), or we already sent GOAWAY announcing a lower
+ * last stream id (section 6.8; the peer retries it elsewhere). */
+static bool h2_refuse_new_stream(h2_conn *hc, uint32_t stream_id) {
+    if (hc->goaway_sent && stream_id > hc->goaway_last_id) return true;
+    if (hc->active_streams >= CWIST_HTTP2_MAX_CONCURRENT_STREAMS) {
+        CWIST_LOG_WARN("[h2] refusing stream %u: concurrent stream limit %u reached", stream_id,
+                       (unsigned)CWIST_HTTP2_MAX_CONCURRENT_STREAMS);
+        return true;
+    }
+    return false;
+}
+
 /* Create a stream for an incoming request header block, enforcing
  * CWIST_HTTP2_MAX_CONCURRENT_STREAMS (RFC 7540 section 5.1.2).
  * Returns the stream, or NULL with *refused set when the peer exceeded the
@@ -3400,9 +3431,7 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
                                            bool *goaway_sent) {
     *refused = false;
     *goaway_sent = false;
-    if (hc->active_streams >= CWIST_HTTP2_MAX_CONCURRENT_STREAMS) {
-        CWIST_LOG_WARN("[h2] refusing stream %u: concurrent stream limit %u reached", stream_id,
-                       (unsigned)CWIST_HTTP2_MAX_CONCURRENT_STREAMS);
+    if (h2_refuse_new_stream(hc, stream_id)) {
         int rst_rc = h2_send_rst_stream(hc, stream_id, H2_ERR_REFUSED_STREAM);
         if (rst_rc == -2) {
             *goaway_sent = true;
@@ -3628,9 +3657,7 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
 
     /* Refused streams must still have their CONTINUATION sequence consumed
      * and decoded so HPACK dynamic state stays in sync. */
-    if (is_new && hc->active_streams >= CWIST_HTTP2_MAX_CONCURRENT_STREAMS) {
-        CWIST_LOG_WARN("[h2] refusing stream %u: concurrent stream limit %u reached", stream_id,
-                       (unsigned)CWIST_HTTP2_MAX_CONCURRENT_STREAMS);
+    if (is_new && h2_refuse_new_stream(hc, stream_id)) {
         int rst_rc = h2_send_rst_stream(hc, stream_id, H2_ERR_REFUSED_STREAM);
         if (rst_rc == -2) return -2; /* outbound budget gone, GOAWAY already sent */
         /* The block is decoded as a whole at END_HEADERS, so this fragment
