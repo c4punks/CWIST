@@ -3583,6 +3583,70 @@ static void test_http2_control_frame_validation(void) {
     printf("Passed HTTP/2 control-frame size and idle-stream validation.\n");
 }
 
+/* Read frames until a HEADERS frame for @p stream_id arrives; copy its
+ * payload into @p out and return the length (0 when none arrived). */
+static size_t test_http2_read_headers(SSL *client, uint32_t stream_id, unsigned char *out,
+                                      size_t cap) {
+    for (int i = 0; i < 32; i++) {
+        unsigned char hdr[9], payload[16384];
+        if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) return 0;
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                       ((uint32_t)hdr[7] << 8) | hdr[8];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x1 && sid == stream_id) {
+            assert(len <= cap);
+            memcpy(out, payload, len);
+            return len;
+        }
+    }
+    return 0;
+}
+
+static void http2_head_length_handler(void *user_ctx, cwist_http_request *req,
+                                      cwist_http_response *res) {
+    (void)user_ctx;
+    if (strcmp(req->path->data, "/304") == 0) res->status_code = 304;
+    cwist_http_header_add(&res->headers, "Content-Length", "12345");
+}
+
+/* RFC 9110 section 9.3.2: a HEAD response keeps the Content-Length the
+ * application set for the representation; the empty body must not turn it
+ * into content-length: 0 (#1532). A 304 keeps it too. */
+static void test_http2_head_content_length(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* :method HEAD, :scheme https, :path /x, :authority h */
+    static const unsigned char head_req[] = {0x02, 0x04, 'H', 'E',  'A',  'D', 0x87,
+                                             0x04, 0x02, '/', 'x',  0x01, 0x01, 'h'};
+    /* GET /304 */
+    static const unsigned char get_304[] = {0x82, 0x87, 0x04, 0x04, '/', '3',
+                                            '0',  '4',  0x01, 0x01, 'h'};
+    /* literal content-length (static index 28) "12345" */
+    static const unsigned char want[] = {0x0f, 0x0d, 0x05, '1', '2', '3', '4', '5'};
+    const struct {
+        const unsigned char *req;
+        size_t len;
+    } cases[] = {{head_req, sizeof(head_req)}, {get_304, sizeof(get_304)}};
+    for (size_t c = 0; c < 2; c++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_head_length_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        test_http2_write_frame(client, 0x1, 0x5, 1, cases[c].req, cases[c].len);
+        unsigned char block[16384];
+        size_t n = test_http2_read_headers(client, 1, block, sizeof(block));
+        assert(n > 0);
+        assert(memmem(block, n, want, sizeof(want)) != NULL);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 HEAD/304 Content-Length passthrough.\n");
+}
+
 static void test_hpack_integer_boundaries(void) {
     static const unsigned char maximum[] = {0x7f, 0x80, 0xff, 0xff, 0xff, 0x0f};
     size_t pos = 0;
@@ -3631,6 +3695,7 @@ int main(void) {
     test_http2_invalid_final_status();
     test_http2_server_push();
     test_http2_server_push_long_authority();
+    test_http2_head_content_length();
     test_http2_decoded_header_list_limit();
     test_http2_hook_error_sends_reset();
     test_http2_hook_stream_content_length();
