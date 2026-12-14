@@ -1347,9 +1347,64 @@ static bool proxy_tunnel_dial(cwist_http_request *req, char *url, CURL **curl_ou
     return true;
 }
 
-/* Hand @p req->client_fd and @p curl over to a detached relay thread. */
+/* Reserve one of the PROXY_CONNECT_MAX_TUNNELS relay slots. Done before the
+ * upstream dial (#1582), so a full proxy answers 503 at once instead of
+ * blocking a worker on a dial whose tunnel it would refuse anyway. The slot
+ * is released by proxy_tunnel_free() once a relay owns it, otherwise by
+ * proxy_tunnel_unreserve(). */
+static size_t proxy_tunnel_max(void) {
+    static _Atomic size_t cached;
+    size_t v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v == 0) {
+        v = PROXY_CONNECT_MAX_TUNNELS;
+        const char *env = getenv("CWIST_PROXY_CONNECT_MAX_TUNNELS");
+        if (env && *env) {
+            char *end = NULL;
+            unsigned long parsed = strtoul(env, &end, 10);
+            if (end && *end == '\0' && env[0] != '-' && parsed > 0 && parsed <= 65536)
+                v = (size_t)parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v;
+}
+
+static bool proxy_tunnel_reserve(void) {
+    size_t active = atomic_fetch_add(&g_connect_tunnel_count, 1) + 1;
+    if (active > proxy_tunnel_max()) {
+        atomic_fetch_sub(&g_connect_tunnel_count, 1);
+        return false;
+    }
+    return true;
+}
+
+static void proxy_tunnel_unreserve(void) {
+    atomic_fetch_sub(&g_connect_tunnel_count, 1);
+}
+
+/* Fail a tunnel attempt whose reserved slot is not used. Before any byte
+ * went to the client this is an ordinary error response. After a CONNECT
+ * 2xx every following byte is tunnel data (RFC 9110 section 9.3.6), so a
+ * second response would be read as tunnel bytes: the connection is closed
+ * without one instead (#1582). */
+static void proxy_tunnel_fail(cwist_http_request *req, cwist_http_response *res,
+                              bool committed, int status, const char *text) {
+    proxy_tunnel_unreserve();
+    if (committed) {
+        /* An upgraded request gets no response; the serve loop closes it. */
+        req->upgraded = true;
+        req->keep_alive = false;
+        res->keep_alive = false;
+        return;
+    }
+    proxy_set_text(res, status, text);
+}
+
+/* Hand @p req->client_fd and @p curl over to a detached relay thread. The
+ * caller holds a slot from proxy_tunnel_reserve(); @p committed says a 2xx
+ * already went to the client. */
 static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res, CURL *curl,
-                               curl_socket_t up_fd) {
+                               curl_socket_t up_fd, bool committed) {
     /* Flush any bytes the C1M recv stash already read past the request head. */
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn && aconn->rbuf && aconn->len > 0) {
@@ -1359,26 +1414,17 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
         if (!sent) {
             curl_easy_cleanup(curl);
             cwist_curl_global_release();
-            proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+            proxy_tunnel_fail(req, res, committed, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
             return;
         }
     }
 
-    size_t active = atomic_fetch_add(&g_connect_tunnel_count, 1) + 1;
-    if (active > PROXY_CONNECT_MAX_TUNNELS) {
-        atomic_fetch_sub(&g_connect_tunnel_count, 1);
-        curl_easy_cleanup(curl);
-        cwist_curl_global_release();
-        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
-        return;
-    }
-
     proxy_tunnel *t = (proxy_tunnel *)cwist_alloc(sizeof(*t));
     if (!t) {
-        atomic_fetch_sub(&g_connect_tunnel_count, 1);
         curl_easy_cleanup(curl);
         cwist_curl_global_release();
-        proxy_set_text(res, CWIST_HTTP_INTERNAL_ERROR, "500 Internal Server Error");
+        proxy_tunnel_fail(req, res, committed, CWIST_HTTP_INTERNAL_ERROR,
+                          "500 Internal Server Error");
         return;
     }
     cwist_gc_scope_disown(t);
@@ -1391,8 +1437,15 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
     pthread_t tid;
     if (pthread_create(&tid, NULL, proxy_tunnel_run, t) != 0) {
         t->client_fd = -1; /* fd still owned by the HTTP layer on failure */
+        /* proxy_tunnel_free() gives the slot back itself. */
         proxy_tunnel_free(t);
-        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        if (committed) {
+            req->upgraded = true;
+            req->keep_alive = false;
+            res->keep_alive = false;
+        } else {
+            proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        }
         return;
     }
     pthread_detach(tid);
@@ -1524,19 +1577,26 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
         return;
     }
 
+    if (!proxy_tunnel_reserve()) {
+        cwist_free(url);
+        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        return;
+    }
     CURL *curl = NULL;
     curl_socket_t up_fd = CURL_SOCKET_BAD;
     if (!proxy_tunnel_dial(req, url, &curl, &up_fd)) {
-        proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+        proxy_tunnel_fail(req, res, false, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
         return;
     }
     if (!proxy_tunnel_up_send(curl, up_fd, reqbuf, reqlen)) {
         curl_easy_cleanup(curl);
         cwist_curl_global_release();
-        proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+        proxy_tunnel_fail(req, res, false, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
         return;
     }
-    proxy_tunnel_start(req, res, curl, up_fd);
+    /* The upstream's 101 arrives through the relay: nothing went to the
+     * client yet. */
+    proxy_tunnel_start(req, res, curl, up_fd, false);
 }
 
 /* Attempt a CONNECT tunnel passthrough for @p req. The upstream is resolved
@@ -1604,22 +1664,39 @@ static void proxy_connect_passthrough(cwist_http_request *req, cwist_http_respon
         return;
     }
 
+    /* #1582: take the tunnel slot before dialing and before the 200. */
+    if (!proxy_tunnel_reserve()) {
+        cwist_free(url);
+        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        return;
+    }
     CURL *curl = NULL;
     curl_socket_t up_fd = CURL_SOCKET_BAD;
     if (!proxy_tunnel_dial(req, url, &curl, &up_fd)) {
-        proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+        proxy_tunnel_fail(req, res, false, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+        return;
+    }
+
+    /* Responses to earlier pipelined requests still sit in the C1M
+     * coalesce buffer; they go out before the 200 written directly below. */
+    cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+    if (aconn && aconn->olen > 0 && cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
+        curl_easy_cleanup(curl);
+        cwist_curl_global_release();
+        proxy_tunnel_fail(req, res, true, 0, NULL);
         return;
     }
 
     static const char k_established[] = "HTTP/1.1 200 Connection Established\r\n\r\n";
     if (!proxy_fd_write_all(req->client_fd, k_established, sizeof(k_established) - 1)) {
+        /* Part of the 200 may be on the wire: close, do not answer again. */
         curl_easy_cleanup(curl);
         cwist_curl_global_release();
-        proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+        proxy_tunnel_fail(req, res, true, 0, NULL);
         return;
     }
 
-    proxy_tunnel_start(req, res, curl, up_fd);
+    proxy_tunnel_start(req, res, curl, up_fd, true);
 }
 
 static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_http_response *res) {
