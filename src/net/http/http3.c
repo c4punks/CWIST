@@ -1195,15 +1195,10 @@ static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
     enum LSQUIC_CONN_STATUS status = lsquic_conn_status(conn, errbuf, sizeof(errbuf));
     fprintf(stderr, "[HTTP/3] Conn close status=%d msg=%s\n", (int)status,
             errbuf[0] ? errbuf : "(none)");
-    struct lsquic_conn_info info;
-    if (lsquic_conn_get_info(conn, &info) == 0) {
-        fprintf(stderr,
-                "[HTTP/3] Conn closed rtt=%u rttvar=%u "
-                "pkts_sent=%" PRIu64 " pkts_lost=%" PRIu64 " "
-                "pkts_retx=%" PRIu64 " cwnd=%u\n",
-                info.lci_rtt, info.lci_rttvar, info.lci_pkts_sent, info.lci_pkts_lost,
-                info.lci_pkts_retx, info.lci_cwnd);
-    }
+    /* No lsquic_conn_get_info() here: it lazily allocates the bandwidth
+     * sampler (lsquic_send_ctl_get_bw) even while the connection is being
+     * destroyed, leaking it under LSAN.  Stats would have to be collected
+     * while the connection is alive. */
 
     h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
     if (cc) {
