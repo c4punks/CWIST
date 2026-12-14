@@ -10,6 +10,7 @@
 #include "assets_internal.h"
 #include "../file_confine.h"
 #include "app_route_internal.h"
+#include "h2c_slots_internal.h"
 /* Application headers (external) */
 #include <cwist/sys/app/app.h>
 #include <cwist/net/http/session.h>
@@ -3937,6 +3938,55 @@ static unsigned int app_http_yield_batch(void) {
  * a reactor loop.  Owns the fd, the sniffed-byte replay, and the app. */
 #define CWIST_H2C_THREAD_STACK_SIZE (256 * 1024)
 
+/* Cap on concurrently serving handoff threads (#1523): each parks in the
+ * blocking HTTP/2 loop for up to the idle budget, so an unauthenticated peer
+ * must not be able to mint them without limit. */
+#define CWIST_H2C_MAX_THREADS 64
+static atomic_uint g_h2c_active;
+
+/* Eviction requests from refused h2c connections (#1584): at most
+ * CWIST_H2C_EVICT_MAX_PENDING outstanding, and each batch expires
+ * CWIST_H2C_EVICT_TTL_MS after the latest refusal. */
+#define CWIST_H2C_EVICT_MAX_PENDING 8
+#define CWIST_H2C_EVICT_TTL_MS 2000
+static atomic_uint g_h2c_evict_pending;
+static _Atomic uint64_t g_h2c_evict_at_ms;
+
+static uint64_t app_h2c_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+void cwist_h2c_slots_note_refused(void) {
+    uint64_t now = app_h2c_now_ms();
+    uint64_t prev = atomic_exchange_explicit(&g_h2c_evict_at_ms, now, memory_order_relaxed);
+    /* Requests left over from an expired batch are not renewed. */
+    if (now - prev > CWIST_H2C_EVICT_TTL_MS)
+        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
+    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
+    while (cur < CWIST_H2C_EVICT_MAX_PENDING &&
+           !atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur + 1,
+                                                  memory_order_relaxed, memory_order_relaxed)) {
+    }
+}
+
+bool cwist_h2c_slots_claim_eviction(void) {
+    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
+    if (cur == 0) return false;
+    uint64_t at = atomic_load_explicit(&g_h2c_evict_at_ms, memory_order_relaxed);
+    if (app_h2c_now_ms() - at > CWIST_H2C_EVICT_TTL_MS) {
+        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
+        return false;
+    }
+    while (cur > 0) {
+        if (atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur - 1,
+                                                  memory_order_relaxed, memory_order_relaxed))
+            return true;
+    }
+    return false;
+}
+
 /* Route to the h2c path a connection that starts with the HTTP/2 preface, or
  * with anything that is not an HTTP/1-style request-line: an invalid preface
  * then gets GOAWAY(PROTOCOL_ERROR) from the HTTP/2 code (RFC 9113 section
@@ -3998,6 +4048,7 @@ static void *h2c_handoff_main(void *arg) {
     close(h->fd);
     cwist_free(h->replay);
     cwist_free(h);
+    atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
     return NULL;
 }
 
@@ -4032,8 +4083,28 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
      * running it inline here would pin this reactor for that long, and every
      * other connection on the loop would stall behind it (surfaced as h2spec
      * error-response timeouts cascading once a loop was pinned).  The thread
-     * owns fd and replay; the reactor never touches either again (DETACH). */
+     * owns fd and replay; the reactor never touches either again (DETACH).
+     * At most CWIST_H2C_MAX_THREADS threads may run at once (#1523). */
     if (app->use_http2 && app_h2c_preface_candidate(conn->rbuf, conn->len)) {
+        unsigned prev_active =
+            atomic_fetch_add_explicit(&g_h2c_active, 1, memory_order_relaxed);
+        if (prev_active >= CWIST_H2C_MAX_THREADS) {
+            atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
+            /* Ask an idle h2c connection to give its slot up, so idle
+             * sockets cannot lock every other h2c client out (#1584). */
+            cwist_h2c_slots_note_refused();
+            /* Goaway (NO_ERROR): the peer reached the handoff-thread cap. */
+            static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00,
+                                                   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                   0x00};
+#ifdef MSG_NOSIGNAL
+            (void)send(client_fd, goaway, sizeof(goaway), MSG_NOSIGNAL | MSG_DONTWAIT);
+#else
+            (void)send(client_fd, goaway, sizeof(goaway), MSG_DONTWAIT);
+#endif
+            close(client_fd);
+            return CWIST_ASYNC_DETACH;
+        }
         char *replay = cwist_alloc(conn->len);
         h2c_handoff_t *handoff = replay ? cwist_alloc(sizeof(*handoff)) : NULL;
         if (handoff) {
@@ -4059,6 +4130,7 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
         }
         /* Thread creation failed: preserve the old inline behavior rather
          * than dropping the connection. */
+        atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
         if (replay) {
             memcpy(replay, conn->rbuf, conn->len);
             cwist_https_connection h2c = {.fd = client_fd,
