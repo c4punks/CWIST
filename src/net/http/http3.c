@@ -2316,6 +2316,66 @@ static int h3_dgc_send(h3_conn_ctx_t *cc, const void *data, size_t len) {
 }
 #endif /* CWIST_WT_SESSION_API */
 
+#ifdef CWIST_WT_SESSION_API
+/**
+ * @brief Accept a WebTransport extended CONNECT as soon as its header block
+ *        is in (session API backend).
+ *
+ * The client keeps the CONNECT stream open for the whole session, and FIN
+ * on it ends the session, so waiting for end of stream (as this backend
+ * used to) meant browsers never got a response. On success lsquic's
+ * WebTransport layer owns the stream: its read side stays open for
+ * capsules such as CLOSE_WEBTRANSPORT_SESSION. On failure the handler's
+ * non-2xx status, or 500, is sent as an ordinary response.
+ */
+static void h3_wt_session_accept(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    if (!st->res) st->res = cwist_http_response_create();
+    if (!st->res) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    char *host = cwist_http_header_get(st->req->headers, "host");
+    char *origin = cwist_http_header_get(st->req->headers, "origin");
+    struct lsquic_wt_connect_info info = {
+        .wtci_authority = host,
+        .wtci_path = st->req->path ? st->req->path->data : NULL,
+        .wtci_origin = origin,
+        .wtci_protocol = NULL,
+        .wtci_draft = lsquic_wt_peer_draft(lsquic_stream_conn(stream)),
+    };
+    struct lsquic_wt_accept_params params = {
+        .wtap_status = LSQUIC_WTAP_STATUS_DEFAULT,
+        .wtap_wt_if = &cwist_h3_wt_if,
+        .wtap_wt_if_ctx = st,
+        .wtap_connect_info = &info,
+        .wtap_datagram_send_mode = LSQUIC_HTTP_DG_SEND_DEFAULT,
+    };
+    st->wt_taken = 1;
+    if (lsquic_wt_accept(stream, &params) == 0) {
+        lsquic_stream_flush(stream);
+        return;
+    }
+    st->wt_taken = 0;
+    /* Accept failed or app rejected: preserve a non-2xx status set by
+     * wt_handler; otherwise answer 500. */
+    if (st->res->status_code >= 200 && st->res->status_code < 300) {
+        CWIST_LOG_WARN("[HTTP/3] WebTransport accept failed; answering 500");
+        st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        if (st->res->body && st->res->body->size == 0) {
+            cwist_sstring_assign(st->res->body, "{\"error\":\"webtransport accept failed\"}");
+        }
+        if (st->res->headers) {
+            cwist_http_header_add(&st->res->headers, "Content-Type", "application/json");
+        }
+    }
+    st->malformed = 1; /* never dispatched to the request handler */
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
+}
+#endif
+
 static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     h3_stream_ctx_t *st = (h3_stream_ctx_t *)st_h;
     if (!st) return;
@@ -2346,6 +2406,16 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
     if (st->headers_done && st->is_dgram_channel) {
         h3_dgc_accept(stream, st);
         return;
+    }
+    /* Likewise a WebTransport session: accept on the header block, never
+     * wait for FIN (lsquic's reference server does the same). */
+    if (st->headers_done && st->is_webtransport) {
+        if (st->wt_taken) return;
+        cwist_http3_context *h3_ctx = h3_shared_ctx(lsquic_stream_conn(stream));
+        if (h3_ctx && h3_ctx->wt_handler) {
+            h3_wt_session_accept(stream, st);
+            return;
+        }
     }
 #endif
 #ifdef CWIST_WT_STOCK_LSQUIC
@@ -2521,48 +2591,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         st->res = cwist_http_response_create();
         if (st->res && st->req) {
             cwist_http3_context *h3_ctx = h3_shared_ctx(lsquic_stream_conn(stream));
-#ifdef CWIST_WT_SESSION_API
-            if (st->is_webtransport && h3_ctx && h3_ctx->wt_handler) {
-                char *host = cwist_http_header_get(st->req->headers, "host");
-                char *origin = cwist_http_header_get(st->req->headers, "origin");
-                struct lsquic_wt_connect_info info = {
-                    .wtci_authority = host,
-                    .wtci_path = st->req->path ? st->req->path->data : NULL,
-                    .wtci_origin = origin,
-                    .wtci_protocol = NULL,
-                    .wtci_draft = lsquic_wt_peer_draft(lsquic_stream_conn(stream)),
-                };
-                struct lsquic_wt_accept_params params = {
-                    .wtap_status = LSQUIC_WTAP_STATUS_DEFAULT,
-                    .wtap_wt_if = &cwist_h3_wt_if,
-                    .wtap_wt_if_ctx = st,
-                    .wtap_connect_info = &info,
-                    .wtap_datagram_send_mode = LSQUIC_HTTP_DG_SEND_DEFAULT,
-                };
-                if (lsquic_wt_accept(stream, &params) == 0) {
-                    st->wt_taken = 1;
-                    lsquic_stream_wantread(stream, 0);
-                    lsquic_stream_shutdown(stream, 0);
-                    lsquic_stream_wantwrite(stream, 0);
-                    return;
-                }
-                /* Accept failed or app rejected: preserve a non-2xx status
-                 * set by wt_handler; otherwise answer 500. */
-                if (st->res->status_code >= 200 && st->res->status_code < 300) {
-                    CWIST_LOG_WARN("[HTTP/3] WebTransport accept failed; answering 500");
-                    st->res->status_code = CWIST_HTTP_INTERNAL_ERROR;
-                    if (st->res->body && st->res->body->size == 0) {
-                        cwist_sstring_assign(st->res->body,
-                                             "{\"error\":\"webtransport accept failed\"}");
-                    }
-                    if (st->res->headers) {
-                        cwist_http_header_add(&st->res->headers, "Content-Type",
-                                              "application/json");
-                    }
-                }
-            } else
-#endif
-                if (h3_ctx && h3_ctx->handler) {
+            if (h3_ctx && h3_ctx->handler) {
                 /* 0-RTT replay guard: requests delivered while the QUIC
                  * handshake is still in progress arrived as early data.
                  * lsquic (this baseline) exposes no
