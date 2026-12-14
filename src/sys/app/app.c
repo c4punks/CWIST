@@ -929,15 +929,29 @@ static bool cwist_prepare_static(cwist_app *app, cwist_http_request *req,
 }
 
 #if defined(CWIST_PLATFORM_HOSTED)
+/* Directory depth the startup scan descends to below a static root. */
+#define CWIST_STATIC_SCAN_MAX_DEPTH 32
+
 /**
  * @brief Recursively scan a static root directory to size or populate the fixed-memory cache.
+ *
+ * Symbolic links to directories are not followed (#1580): two links back to
+ * an ancestor made the walk grow like 2^40, and a link to / walked the whole
+ * filesystem, all before the server accepted a connection. Files reached
+ * that way are still served on request, through the confined lookup in
+ * cwist_static_handler(). A symlinked regular file is still scanned; loading
+ * it goes through cwist_file_open_confined(), which refuses a target
+ * outside the root.
+ *
  * @param fs_root Filesystem directory to scan.
  * @param total_size Running byte total accumulated during the scan.
  * @param mem Static-file memory manager to populate when not in dry-run mode.
  * @param dry_run When true, only compute the required capacity.
+ * @param depth Directory depth below the static root.
  */
 static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_fix_server_mem *mem,
-                                 bool dry_run) {
+                                 bool dry_run, int depth) {
+    if (depth > CWIST_STATIC_SCAN_MAX_DEPTH) return;
     DIR *d = opendir(fs_root);
     if (!d) return;
 
@@ -950,10 +964,12 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
 
         int pn = snprintf(full_path, sizeof(full_path), "%s/%s", fs_root, dir->d_name);
         if (pn < 0 || (size_t)pn >= sizeof(full_path)) continue;
-        if (stat(full_path, &st) == -1) continue;
+        if (lstat(full_path, &st) == -1) continue;
+        bool via_link = S_ISLNK(st.st_mode);
+        if (via_link && stat(full_path, &st) == -1) continue;
 
         if (S_ISDIR(st.st_mode)) {
-            cwist_scan_recursive(full_path, total_size, mem, dry_run);
+            if (!via_link) cwist_scan_recursive(full_path, total_size, mem, dry_run, depth + 1);
         } else if (S_ISREG(st.st_mode)) {
             if (dry_run) {
                 if (total_size) *total_size += st.st_size;
@@ -998,7 +1014,7 @@ static void cwist_mem_init(cwist_app *app) {
     size_t total_size = 0;
     cwist_static_dir *curr = app->static_dirs;
     while (curr) {
-        cwist_scan_recursive(curr->fs_root, &total_size, NULL, true);
+        cwist_scan_recursive(curr->fs_root, &total_size, NULL, true, 0);
         curr = curr->next;
     }
 
@@ -1014,7 +1030,7 @@ static void cwist_mem_init(cwist_app *app) {
     // Load files
     curr = app->static_dirs;
     while (curr) {
-        cwist_scan_recursive(curr->fs_root, NULL, app->mem_manager, false);
+        cwist_scan_recursive(curr->fs_root, NULL, app->mem_manager, false, 0);
         curr = curr->next;
     }
 
