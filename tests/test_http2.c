@@ -4033,20 +4033,26 @@ static void test_http2_control_frame_flood(void) {
         assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
         test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
         test_http2_write_frame(client, 0x1, 0x4, 1, post, sizeof(post));
-        unsigned char *burst = malloc(cases[c].len * CHUNK);
+        /* Send in chunks, each ending in a PING, and read up to its ACK (or
+         * the GOAWAY) before writing more. The PING goes out in the same
+         * write as the chunk: the budget can run out partway through a
+         * chunk, and a separate PING write could then race the server's
+         * close (EPIPE). The server handles frames in order and only acts
+         * on bytes it has read, so it never closes while a write is still
+         * in flight, which would leave the TLS session unusable before the
+         * GOAWAY is read. */
+        static const unsigned char sync_ping[17] = {0,   0,   8,   0x6, 0,   0,   0,   0,  0,
+                                                    'f', 'l', 'o', 'o', 'd', 's', 'y', 'n'};
+        size_t burst_len = cases[c].len * CHUNK + sizeof(sync_ping);
+        unsigned char *burst = malloc(burst_len);
         assert(burst != NULL);
         for (size_t i = 0; i < CHUNK; i++)
             memcpy(burst + i * cases[c].len, cases[c].frame, cases[c].len);
-        /* Send in chunks, each followed by a PING, and read up to its ACK
-         * (or the GOAWAY) before writing more: the server handles frames in
-         * order, so it never closes while a write is still in flight, which
-         * would leave the TLS session unusable before the GOAWAY is read. */
-        static const unsigned char sync_ping[8] = {'f', 'l', 'o', 'o', 'd', 's', 'y', 'n'};
+        memcpy(burst + cases[c].len * CHUNK, sync_ping, sizeof(sync_ping));
         uint32_t err = UINT32_MAX;
         bool open = true;
         for (size_t sent = 0; sent < FLOOD && open && err == UINT32_MAX; sent += CHUNK) {
-            if (ssl_write_all(client, burst, cases[c].len * CHUNK) != 0) break;
-            test_http2_write_frame(client, 0x6, 0, 0, sync_ping, sizeof(sync_ping));
+            if (ssl_write_all(client, burst, burst_len) != 0) break;
             for (;;) {
                 unsigned char hdr[9], body[64];
                 if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) {
@@ -4065,7 +4071,7 @@ static void test_http2_control_frame_flood(void) {
                     break;
                 }
                 if (hdr[3] == 0x06 && (hdr[4] & 0x1) && len == 8 &&
-                    memcmp(body, sync_ping, 8) == 0)
+                    memcmp(body, sync_ping + 9, 8) == 0)
                     break;
             }
         }
