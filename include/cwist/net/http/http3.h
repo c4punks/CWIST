@@ -287,10 +287,17 @@ void cwist_http3_set_datagram_conn_callback(cwist_http3_context *ctx,
  * @brief Send an unreliable datagram over the given QUIC connection.
  *
  * This is non-blocking; the datagram is queued and flushed by the engine.
- * Payloads above the peer's advertised datagram limit are rejected before
- * queueing. When the peer has opened a datagram channel
+ * When the peer has opened a datagram channel
  * (CWIST_HTTP3_DATAGRAM_PROTOCOL), the payload is sent as an HTTP Datagram
  * on that channel instead of a raw DATAGRAM frame.
+ *
+ * Thread-safe. Called on the server loop's thread (for example from a
+ * handler or datagram callback), a payload above the peer's advertised
+ * datagram limit is rejected before queueing. Called from any other
+ * thread, the payload is queued and the loop thread is woken to send it;
+ * one above the peer's limit is then dropped there. A connection that has
+ * already closed is refused. Each connection queues at most 1024 datagrams
+ * or 1 MiB; a send beyond that fails.
  *
  * @param conn  Target QUIC connection.
  * @param data  Datagram payload.
