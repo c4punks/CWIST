@@ -1333,6 +1333,10 @@ static cwist_websocket_async *ws_async_attach_common(
     int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
     void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    /* Take the permessage-deflate decision the upgrade response parked for
+     * this fd first, so no failure path below can leave it behind (#1507). */
+    ws_deflate_negotiation neg;
+    bool have_neg = ws_deflate_pending_take(fd, &neg);
     if (fd < 0 || !reactor || !on_message) {
         ws_async_close_transport(fd, tls, tls_ops);
         return NULL;
@@ -1376,10 +1380,9 @@ static cwist_websocket_async *ws_async_attach_common(
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
-    /* The upgrade response stashed the permessage-deflate decision for this
-     * fd; build the matching codec before any frame can be delivered. */
-    ws_deflate_negotiation neg;
-    if (ws_deflate_pending_take(fd, &neg) && neg.enabled) {
+    /* Build the codec for the decision taken above before any frame can be
+     * delivered. */
+    if (have_neg && neg.enabled) {
         ws->deflate = ws_deflate_create(&neg);
         if (!ws->deflate) {
             ws_async_close_transport(fd, tls, tls_ops);

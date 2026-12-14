@@ -129,8 +129,14 @@ static bool ws_origin_allowed(const cwist_http_request *req, const char *const *
     return false;
 }
 
-bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
-                                         const char *const *allowed_origins, size_t origin_count) {
+/* Shared body of the upgrade-response builders. With @p carry the deflate
+ * decision is returned to the caller, which builds the connection itself;
+ * without it the decision goes to the fd-keyed pending table for the
+ * reactor/graphql attach paths (#1507). */
+static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_response *res,
+                                       const char *const *allowed_origins, size_t origin_count,
+                                       ws_deflate_negotiation *carry) {
+    if (carry) memset(carry, 0, sizeof(*carry));
     if (!req || !res || req->method != CWIST_HTTP_GET || !req->version || !req->version->data ||
         strncmp(req->version->data, "HTTP/", 5) != 0)
         return false;
@@ -179,21 +185,53 @@ bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_res
     cwist_free(accept_key);
 
     /* RFC 7692: negotiate permessage-deflate from the client's offer and echo
-     * the outcome in the handshake response.  The decision is stashed for this
-     * fd so the blocking or reactor connection-creation path that immediately
-     * follows can build the matching zlib codec. */
+     * the outcome in the handshake response. The extension is advertised only
+     * once the decision is safely handed to the connection-creation path:
+     * a 101 that offers deflate to a connection without a codec makes the
+     * client's first compressed frame fail with 1002 (#1507). */
     ws_deflate_negotiation neg;
     ws_deflate_negotiate_request(req, &neg);
+    if (ok && neg.enabled && !carry && !ws_deflate_pending_set(req->client_fd, &neg))
+        neg.enabled = false;
     if (ok && neg.enabled &&
         !ws_output_ok(cwist_http_header_add(&res->headers, "Sec-WebSocket-Extensions", neg.response)))
         ok = false;
 
-    if (!ok) return ws_reject(res, CWIST_HTTP_INTERNAL_ERROR, "WebSocket Upgrade Failed");
+    if (!ok) {
+        if (!carry) ws_deflate_pending_clear(req->client_fd);
+        return ws_reject(res, CWIST_HTTP_INTERNAL_ERROR, "WebSocket Upgrade Failed");
+    }
 
-    /* Always store the decision (even "not negotiated") so a reused fd can
-     * never inherit a stale offer from an earlier failed handshake. */
-    ws_deflate_pending_set(req->client_fd, &neg);
+    if (carry) {
+        *carry = neg;
+    } else if (!neg.enabled) {
+        /* Record "not negotiated" too, so a reused fd never inherits a
+         * stale offer from an earlier handshake. If this store fails the fd
+         * has no entry at all, which reads the same. */
+        ws_deflate_pending_set(req->client_fd, &neg);
+    }
     return true;
+}
+
+bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
+                                         const char *const *allowed_origins, size_t origin_count) {
+    return ws_upgrade_response_common(req, res, allowed_origins, origin_count, NULL);
+}
+
+bool cwist_ws_internal_upgrade_response(cwist_http_request *req, cwist_http_response *res,
+                                        const char *const *allowed_origins, size_t origin_count,
+                                        ws_deflate_negotiation *neg) {
+    if (!neg) return false;
+    if (req) {
+        /* An earlier validation-only call (the app checks the request before
+         * upgrading) may have parked a decision for this fd. */
+        ws_deflate_pending_clear(req->client_fd);
+    }
+    return ws_upgrade_response_common(req, res, allowed_origins, origin_count, neg);
+}
+
+void cwist_ws_internal_forget_upgrade(int fd) {
+    ws_deflate_pending_clear(fd);
 }
 
 bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_response *res) {
@@ -301,7 +339,7 @@ void cwist_ws_internal_close_fd(int fd) {
     close(fd);
 }
 
-cwist_websocket *cwist_ws_internal_new(int fd) {
+cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg) {
     cwist_websocket *ws = (cwist_websocket *)cwist_alloc(sizeof(cwist_websocket));
     if (!ws) return NULL;
     ws->fd = fd;
@@ -311,9 +349,8 @@ cwist_websocket *cwist_ws_internal_new(int fd) {
     ws->frag_cap = 0;
     ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
 
-    ws_deflate_negotiation neg;
-    if (ws_deflate_pending_take(fd, &neg) && neg.enabled) {
-        ws_deflate *d = ws_deflate_create(&neg);
+    if (neg && neg->enabled) {
+        ws_deflate *d = ws_deflate_create(neg);
         if (!d || !ws_deflate_bind(ws, d)) {
             if (d) ws_deflate_destroy(d);
             cwist_free(ws);
@@ -331,7 +368,11 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
 
-    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count)) {
+    /* The deflate decision travels with this call, not through the fd
+     * table, so no send failure can leave an entry behind (#1507). */
+    ws_deflate_negotiation neg;
+    ws_deflate_pending_clear(client_fd);
+    if (!cwist_ws_internal_upgrade_response(req, res, allowed_origins, origin_count, &neg)) {
         if (res->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
             res->status_code == CWIST_HTTP_FORBIDDEN)
             cwist_http_send_response(client_fd, res);
@@ -346,7 +387,7 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
     if (err.error.err_i16 != 0) return NULL;
 
     req->upgraded = true;
-    return cwist_ws_internal_new(client_fd);
+    return cwist_ws_internal_new(client_fd, &neg);
 }
 
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd) {

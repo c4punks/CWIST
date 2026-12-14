@@ -4,6 +4,8 @@
 #include <cwist/core/seq/seq.h>
 #include <cwist/core/mem/alloc.h>
 #include "../src/net/websocket/ws_utils.h"
+#include "../src/net/websocket/ws_deflate.h"
+#include <signal.h>
 #include <stdio.h>
 #include <assert.h>
 #include <pthread.h>
@@ -1159,6 +1161,97 @@ static void test_permessage_deflate_inflate_cap(void) {
     cwist_free(plain);
 }
 
+static cwist_http_request *deflate_request(int fd) {
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req);
+    cwist_http_header_add(&req->headers, "Connection", "Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "websocket");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", "permessage-deflate");
+    req->client_fd = fd;
+    return req;
+}
+
+/* Run cwist_websocket_upgrade_response() for @p fd; true when the 101
+ * advertises permessage-deflate. */
+static bool response_advertises_deflate(int fd) {
+    cwist_http_request *req = deflate_request(fd);
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res);
+    assert(cwist_websocket_upgrade_response(req, res));
+    bool adv = cwist_http_header_get(res->headers, "Sec-WebSocket-Extensions") != NULL;
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+    return adv;
+}
+
+/* #1507: the handshake-to-connection deflate hand-off. */
+static void test_deflate_pending_handoff(void) {
+    printf("Testing permessage-deflate pending hand-off...\n");
+    signal(SIGPIPE, SIG_IGN);
+    size_t base = ws_deflate_pending_count();
+
+    /* No duplicates: fd A and fd A+1024 share a home slot. After A's entry
+     * is taken, storing B again must overwrite B's entry, not add one. */
+    const int a = 70001, b = 70001 + 1024;
+    assert(response_advertises_deflate(a));
+    assert(response_advertises_deflate(b));
+    assert(ws_deflate_pending_count() == base + 2);
+    assert(ws_deflate_pending_take(a, NULL));
+    assert(response_advertises_deflate(b));
+    assert(ws_deflate_pending_count() == base + 1);
+    ws_deflate_pending_clear(b);
+    assert(ws_deflate_pending_count() == base);
+
+    /* A failed 101 send on the blocking upgrade leaves nothing behind. */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        close(sv[1]);
+        cwist_http_request *req = deflate_request(sv[0]);
+        assert(cwist_websocket_upgrade(req, sv[0]) == NULL);
+        assert(ws_deflate_pending_count() == base);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+    }
+
+    /* Fill the table with entries that are never taken. */
+    int filled = 0;
+    for (int fd = 100000; ws_deflate_pending_count() < 1024; fd++, filled++)
+        assert(response_advertises_deflate(fd));
+
+    /* Full table: the 101 must not advertise an extension it cannot set up. */
+    assert(!response_advertises_deflate(200000));
+    assert(!ws_deflate_pending_take(200000, NULL));
+
+    /* The blocking upgrade carries the decision itself, so it still works
+     * end to end with a full table. */
+    {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_deflate(sv, &req);
+        const char *msg = "deflate with a full table";
+        uint8_t cbuf[256];
+        size_t clen = sizeof(cbuf);
+        zlib_compress_msg((const uint8_t *)msg, strlen(msg), cbuf, &clen);
+        send_masked_frame(sv[1], 0xC1, cbuf, clen);
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        assert(frame && frame->payload_len == strlen(msg) &&
+               memcmp(frame->payload, msg, strlen(msg)) == 0);
+        cwist_websocket_frame_destroy(frame);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+    }
+
+    for (int i = 0; i < filled; i++) ws_deflate_pending_clear(100000 + i);
+    assert(ws_deflate_pending_count() == base);
+    printf("permessage-deflate pending hand-off test passed.\n");
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -1174,6 +1267,7 @@ int main() {
     test_permessage_deflate();
     test_protocol_errors_close();
     test_permessage_deflate_inflate_cap();
+    test_deflate_pending_handoff();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }

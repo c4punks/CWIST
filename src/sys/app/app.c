@@ -2850,6 +2850,8 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
                                     cwist_ws_handler_func handler) {
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn->len > 0) {
+        /* The validation call parked a deflate decision for this fd (#1507). */
+        cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
         res->keep_alive = false;
@@ -2857,6 +2859,7 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     }
     app_ws_blocking_t *h = cwist_alloc(sizeof(*h));
     if (!h) {
+        cwist_ws_internal_forget_upgrade(req->client_fd);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         res->keep_alive = false;
         return;
