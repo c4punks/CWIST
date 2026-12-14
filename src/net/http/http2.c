@@ -40,6 +40,7 @@
 #include <cwist/core/seq/seq.h>
 #include <cwist/sys/err/cwist_err.h>
 #include <cwist/sys/app/shutdown.h>
+#include "../../sys/app/shutdown_internal.h"
 
 #ifdef __linux__
 #include <sys/eventfd.h>
@@ -1191,7 +1192,7 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
         }
         int wait_ms = CWIST_HTTP_TIMEOUT_MS;
         if (idle_left < (uint64_t)wait_ms) wait_ms = (int)idle_left;
-        struct pollfd pfd[2];
+        struct pollfd pfd[3];
         nfds_t nfd = 1;
         pfd[0].fd = hc->conn->fd;
         pfd[0].events = POLLIN;
@@ -1202,13 +1203,27 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
             pfd[1].revents = 0;
             nfd = 2;
         }
+        /* Until this session announced GOAWAY, a shutdown request wakes the
+         * wait so the loop sends GOAWAY at once instead of at the next
+         * timeout (#1531). The descriptor stays readable, so it is dropped
+         * from the set once the GOAWAY is out. */
+        int sfd = hc->goaway_sent ? -1 : cwist_shutdown_wake_fd();
+        nfds_t sidx = 0;
+        if (sfd >= 0) {
+            sidx = nfd;
+            pfd[nfd].fd = sfd;
+            pfd[nfd].events = POLLIN;
+            pfd[nfd].revents = 0;
+            nfd++;
+        }
         int pret = poll(pfd, nfd, wait_ms);
         if (pret < 0) {
             if (errno == EINTR) continue;
             return -1;
         }
         if (pret > 0) {
-            if (nfd == 2 && (pfd[1].revents & POLLIN)) return 1;
+            if (sidx && (pfd[sidx].revents & POLLIN)) return 1;
+            if (afd >= 0 && (pfd[1].revents & POLLIN)) return 1;
             if (pfd[0].revents & POLLIN) {
                 if (afd >= 0 && hc->async_q) {
                     /* If async queue has pending completions, drain them first */
@@ -4187,6 +4202,37 @@ static void h2_session_free(void *p) {
 }
 
 /**
+ * @brief proto_state_free callback: the connection is torn down while no
+ * thread serves the session (parked, or queued when the pool stops).
+ * During a graceful shutdown the peer first gets GOAWAY(last processed
+ * stream, NO_ERROR), so it knows which requests are safe to retry instead
+ * of seeing the socket simply close (#1531). One non-blocking write: a
+ * parked session has nothing else queued, and teardown must not wait.
+ * @param p h2_session to tear down.
+ */
+static void h2_session_release(void *p) {
+    h2_session *st = (h2_session *)p;
+    h2_conn *hc = &st->hc;
+    if (!atomic_load(&g_cwist_running) && !hc->goaway_sent && hc->conn && hc->conn->fd >= 0) {
+        unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE + 8];
+        h2_make_frame_header(frame, 8, CWIST_HTTP2_FRAME_GOAWAY, 0, 0);
+        h2_put_u31(frame + CWIST_HTTP2_FRAME_HEADER_SIZE, hc->last_processed_stream_id);
+        h2_put_u32(frame + CWIST_HTTP2_FRAME_HEADER_SIZE + 4, H2_ERR_NO_ERROR);
+        if (hc->conn->ssl) {
+            int err = 0;
+            (void)h2_write_locked(h2_ssl_mu(hc), hc->conn, frame, (int)sizeof(frame), &err);
+        } else {
+#ifdef MSG_NOSIGNAL
+            (void)send(hc->conn->fd, frame, sizeof(frame), MSG_DONTWAIT | MSG_NOSIGNAL);
+#else
+            (void)send(hc->conn->fd, frame, sizeof(frame), MSG_DONTWAIT);
+#endif
+        }
+    }
+    h2_session_free(st);
+}
+
+/**
  * @brief Whether the session may be parked off its thread.
  * Only a session with no stream in flight, no half-assembled header block,
  * and no hook deadline (gRPC) may leave its thread.
@@ -4321,7 +4367,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
          * uncalibrated. */
         h2_send_ping(hc);
         conn->proto_state = st;
-        conn->proto_state_free = h2_session_free;
+        conn->proto_state_free = h2_session_release;
     }
 
     bool connected = true;
@@ -5173,7 +5219,7 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
      * middleware executor while a route handler runs (#1528). Only a
      * connection that an HTTP/2 session owns has an h2_session there. */
     cwist_https_connection *conn = (cwist_https_connection *)req->https_conn;
-    if (!conn->proto_state || conn->proto_state_free != h2_session_free) return -1;
+    if (!conn->proto_state || conn->proto_state_free != h2_session_release) return -1;
     h2_conn *hc = &((h2_session *)conn->proto_state)->hc;
     if (!hc->peer_enable_push) return -1;
 

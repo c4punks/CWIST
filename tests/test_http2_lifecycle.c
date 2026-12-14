@@ -347,6 +347,43 @@ static void test_ping_is_not_activity(void) {
     printf("Passed PING does not hold an idle connection.\n");
 }
 
+/* #1531: a shutdown request wakes a session blocked waiting for frames: it
+ * sends GOAWAY(last processed stream, NO_ERROR) at once, still finishes a
+ * deferred response in flight during the grace window, then closes. */
+static void test_shutdown_sends_goaway(void) {
+    static const unsigned char get_slow[] = {0x82, 0x87, 0x04, 0x05, '/', 's', 'l',
+                                             'o',  'w',  0x01, 0x01, 'h'};
+    frame_t f;
+    for (int inflight = 0; inflight < 2; inflight++) {
+        server_t srv;
+        int fd = start(&srv);
+        if (inflight) {
+            send_frame(fd, 0x1, 0x5, 1, get_slow, sizeof(get_slow));
+            usleep(50 * 1000); /* the handler has deferred */
+        } else {
+            send_frame(fd, 0x1, 0x5, 1, get_root, sizeof(get_root));
+            assert(wait_for(fd, 0x0, 1, &f, 1000) == 1);
+            usleep(100 * 1000); /* back in the frame wait */
+        }
+        uint64_t t0 = now_ms();
+        cwist_shutdown_request();
+        assert(wait_for(fd, 0x7, 0, &f, 1000) == 1);
+        assert(now_ms() - t0 < 300);
+        assert(u32(f.payload) == 1 && u32(f.payload + 4) == 0);
+        if (inflight) {
+            assert(wait_for(fd, 0x0, 1, &f, 1000) == 1);
+            assert(f.len == 4 && memcmp(f.payload, "late", 4) == 0);
+        }
+        int rc;
+        do rc = read_frame(fd, &f, GRACE_MS + 1000);
+        while (rc == 1);
+        assert(rc == -1);
+        stop(&srv, fd);
+        cwist_shutdown_reset();
+    }
+    printf("Passed shutdown sends GOAWAY at once.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[32];
@@ -361,6 +398,7 @@ int main(void) {
     test_peer_goaway_keeps_streams();
     test_stream_progress_deadline();
     test_ping_is_not_activity();
+    test_shutdown_sends_goaway();
     printf("All HTTP/2 lifecycle tests passed!\n");
     return 0;
 }

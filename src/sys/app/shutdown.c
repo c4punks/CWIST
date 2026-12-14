@@ -11,8 +11,14 @@
 #include <stdbool.h>
 #include <pthread.h>
 #include <cwist/sys/platform.h>
+#include "shutdown_internal.h"
 #ifndef CWIST_PLATFORM_NO_PROC
 #include <sys/socket.h>
+#include <fcntl.h>
+#include <stdint.h>
+#ifdef __linux__
+#include <sys/eventfd.h>
+#endif
 #endif
 
 atomic_int g_cwist_running = 1;
@@ -45,6 +51,63 @@ static void __attribute__((constructor)) cwist_drain_timeout_init(void) {
     }
 }
 
+#ifndef CWIST_PLATFORM_NO_PROC
+/* Shutdown wake descriptor (see shutdown_internal.h): an eventfd on Linux,
+ * else a pipe. Written from cwist_shutdown_request(), which may run in a
+ * signal handler: write(2) is async-signal-safe and the descriptor is read
+ * with one atomic load. */
+static _Atomic int g_wake_rd = -1;
+static _Atomic int g_wake_wr = -1;
+static pthread_once_t g_wake_once = PTHREAD_ONCE_INIT;
+
+static void cwist_shutdown_wake_signal(void) {
+    int fd = atomic_load(&g_wake_wr);
+    if (fd < 0) return;
+    uint64_t one = 1;
+    ssize_t w = write(fd, &one, sizeof(one)); /* EAGAIN: already readable */
+    (void)w;
+}
+
+static void cwist_shutdown_wake_create(void) {
+#ifdef __linux__
+    int fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (fd < 0) return;
+    atomic_store(&g_wake_wr, fd);
+    atomic_store(&g_wake_rd, fd);
+#else
+    int p[2];
+    if (pipe(p) != 0) return;
+    for (int i = 0; i < 2; i++) {
+        int fl = fcntl(p[i], F_GETFL, 0);
+        if (fl >= 0) fcntl(p[i], F_SETFL, fl | O_NONBLOCK);
+        fcntl(p[i], F_SETFD, FD_CLOEXEC);
+    }
+    atomic_store(&g_wake_wr, p[1]);
+    atomic_store(&g_wake_rd, p[0]);
+#endif
+    /* A shutdown requested before the descriptor existed is reported too. */
+    if (!atomic_load(&g_cwist_running)) cwist_shutdown_wake_signal();
+}
+
+int cwist_shutdown_wake_fd(void) {
+    pthread_once(&g_wake_once, cwist_shutdown_wake_create);
+    return atomic_load(&g_wake_rd);
+}
+
+/* Make the descriptor unreadable again (cwist_shutdown_reset). */
+static void cwist_shutdown_wake_clear(void) {
+    int fd = atomic_load(&g_wake_rd);
+    if (fd < 0) return;
+    uint64_t junk;
+    while (read(fd, &junk, sizeof(junk)) > 0) {
+    }
+}
+#else
+int cwist_shutdown_wake_fd(void) {
+    return -1;
+}
+#endif
+
 /**
  * @brief Request a graceful shutdown of the server.
  *
@@ -63,6 +126,11 @@ static void __attribute__((constructor)) cwist_drain_timeout_init(void) {
  */
 void cwist_shutdown_request(void) {
     atomic_store(&g_cwist_running, 0);
+#ifndef CWIST_PLATFORM_NO_PROC
+    /* Wake loops blocked in poll() (HTTP/2 sessions) so they send GOAWAY
+     * now instead of at their next timeout (#1531). */
+    cwist_shutdown_wake_signal();
+#endif
     /* Take each descriptor atomically so a second request (another thread,
      * a signal, a repeated call) cannot close a number that has meanwhile
      * been reused for an unrelated file. */
@@ -179,6 +247,9 @@ void cwist_shutdown_restore_handlers(void) {}
  */
 void cwist_shutdown_reset(void) {
     atomic_store(&g_cwist_running, 1);
+#ifndef CWIST_PLATFORM_NO_PROC
+    cwist_shutdown_wake_clear();
+#endif
     __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_cwist_udp_fd, -1, __ATOMIC_SEQ_CST);
 }

@@ -13,6 +13,7 @@
 #include <cwist/net/http/https.h>
 #include <cwist/net/http/async.h>
 #include <cwist/core/mem/gc.h>
+#include <cwist/sys/app/shutdown.h>
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
@@ -546,6 +547,31 @@ static void test_pool_destroy_closes_parked_connections(void) {
     printf("Passed pool shutdown with parked connections.\n");
 }
 
+/* A graceful shutdown tells a parked HTTP/2 session's client which streams
+ * were processed: GOAWAY(last stream, NO_ERROR) before the close, instead
+ * of a bare close when the pool tears the park set down (#1531). */
+static void test_http2_parked_session_shutdown_goaway(void) {
+    printf("Testing HTTP/2 parked session shutdown GOAWAY...\n");
+    cwist_app *app = make_app(true);
+    h2_resp_t r;
+
+    client_t a = client_open(app, true);
+    h2_start(&a);
+    h2_get(&a, 1, "/hello", false);
+    assert(h2_read_response(&a, 1, &r) == 0 && !r.goaway);
+    usleep(100 * 1000); /* parked by now */
+
+    cwist_shutdown_request();
+    https_pool_destroy();
+    assert(h2_read_response(&a, 99, &r) == 0 && r.goaway);
+    assert(wait_closed(&a, 1000));
+    cwist_shutdown_reset();
+
+    client_close(&a);
+    cwist_app_destroy(app);
+    printf("Passed HTTP/2 parked session shutdown GOAWAY.\n");
+}
+
 #ifdef TEST_HTTPS_PARK_FULL_GC
 /* Pool shutdown under full GC: the parked conn is untracked from the
  * connection registry before teardown, so the pool thread's exit sweep does
@@ -591,6 +617,8 @@ int main(void) {
     assert(https_pool_init() == 0);
 #endif
     test_pool_destroy_closes_parked_connections();
+    assert(https_pool_init() == 0);
+    test_http2_parked_session_shutdown_goaway();
     printf("All HTTPS parking tests passed!\n");
     return 0;
 }
