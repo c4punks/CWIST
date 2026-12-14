@@ -201,8 +201,35 @@ static void test_claims_scope(void) {
     printf("Passed JWT claims are scoped to the request and the chain\n");
 }
 
+/* #1504: a failed middleware factory (here jwt_auth(NULL)) handed to
+ * cwist_app_use() must fail closed instead of being dropped silently. */
+static void test_null_middleware_fails_closed(void) {
+    g_after_calls = g_handler_calls = 0;
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+    cwist_middleware_func mw = cwist_mw_jwt_auth(NULL);
+    REQUIRE(mw == NULL);
+    cwist_app_use(app, mw);
+    cwist_app_get(app, "/plain", whoami);
+    cwist_test_client *client = cwist_test_client_create(app);
+    REQUIRE(client);
+
+    cwist_http_response *res = cwist_test_client_get(client, "/plain");
+    REQUIRE(res && (int)res->status_code == 500);
+    cwist_http_response_destroy(res);
+    REQUIRE(g_handler_calls == 0);
+
+    /* The listener refuses to start before binding anything. */
+    REQUIRE(cwist_app_listen(app, 1) == -1);
+
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+    printf("Passed NULL middleware fails closed\n");
+}
+
 int main(void) {
     printf("Testing built-in middleware inside the app chain...\n");
+    test_null_middleware_fails_closed();
     test_rate_limit_continues_the_chain();
     test_jwt_continues_the_chain();
     test_jwt_behind_rate_limit();
