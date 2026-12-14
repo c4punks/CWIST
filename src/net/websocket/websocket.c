@@ -611,12 +611,15 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
         if (final_compressed) {
             size_t decompressed_len = 0;
+            bool too_big = false;
+            /* Inflated output is bounded by CWIST_WS_MAX_INFLATED_BYTES
+             * (default 4 MiB), well below the 64 MiB wire cap (#1506). */
             uint8_t *decompressed =
                 ws_deflate_decompress(wsd, payload, (size_t)payload_len,
-                                      CWIST_WS_MAX_MESSAGE_BYTES, &decompressed_len);
+                                      CWIST_WS_MAX_MESSAGE_BYTES, &decompressed_len, &too_big);
             if (!decompressed) {
                 cwist_free(payload);
-                return ws_fail_protocol(ws);
+                return too_big ? ws_fail_code(ws, 1009) : ws_fail_protocol(ws);
             }
             cwist_free(payload);
             payload = decompressed;
