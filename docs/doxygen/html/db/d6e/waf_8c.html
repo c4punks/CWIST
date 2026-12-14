@@ -340,7 +340,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00043">43</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00056">56</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -356,7 +356,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00041">41</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00054">54</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -372,7 +372,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00042">42</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00055">55</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -397,7 +397,7 @@ Functions</h2></td></tr>
 <p>Signature-based request screening middleware.</p>
 <dl class="section return"><dt>Returns</dt><dd>A middleware function that screens each request with the signature-based WAF checks before invoking the next handler. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00331">331</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00448">448</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -427,7 +427,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated, NUL-terminated escaped string that the caller owns and must free with cwist_free, or NULL if <code>input</code> is NULL, on allocation failure, or on size overflow. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00140">140</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00186">186</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
@@ -461,6 +461,7 @@ Functions</h2></td></tr>
 
 <p>Check whether a byte string is free of hostile signatures. </p>
 <p>Scans <code>input</code> once (O(length)) through the case-insensitive Aho-Corasick automaton, which is built lazily on first call. Matching is ASCII-only: bytes at or above 0x80 reset the automaton state, and control bytes other than tab, newline, and carriage return are rejected outright.</p>
+<p>The automaton sees a normalized stream (#1509): every run of whitespace (space, tab, CR, LF) and every SQL block comment counts as a single space, and the MySQL executable-comment opener (slash star bang, optional version digits) counts as a space while its contents are still scanned.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">input</td><td>Byte string to scan; may be NULL. </td></tr>
@@ -470,9 +471,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true if the input is safe, false if a signature or disallowed control byte is found. NULL input is considered safe. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00112">112</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00130">130</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d6e/waf_8c_source.html#l00043">WAF_ALPHABET</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d6e/waf_8c_source.html#l00056">WAF_ALPHABET</a>.</p>
 
 </div>
 </div>
