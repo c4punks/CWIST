@@ -2243,6 +2243,8 @@ cwist_error_t cwist_https_send_response(cwist_https_connection *conn, cwist_http
     }
     cwist_ssl_write_budget write_budget;
     cwist_ssl_write_budget_init(&write_budget);
+    /* A producer stream is sent as one buffered chunked body (#1552). */
+    cwist_http_response_stream_finalize(res);
 
     // Inject Alt-Svc when HTTP/3 is enabled so clients discover the QUIC endpoint,
     // unless the application already set or cleared the Alt-Svc header.
@@ -2269,17 +2271,9 @@ cwist_error_t cwist_https_send_response(cwist_https_connection *conn, cwist_http
     if (header_len == 0) return make_ssl_error("HTTP response headers too large");
 
     const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
-    const char *body_ptr = NULL;
+    const void *body_ptr = NULL;
     size_t body_len = 0;
-    if (!bodyless) {
-        if (res->is_ptr_body) {
-            body_ptr = (const char *)res->ptr_body;
-            body_len = res->ptr_body_len;
-        } else if (res->body && res->body->data) {
-            body_ptr = res->body->data;
-            body_len = res->body->size;
-        }
-    }
+    if (!bodyless) cwist_http_response_body_view(res, &body_ptr, &body_len);
 
     cwist_buffer output;
     cwist_buffer_init(&output);

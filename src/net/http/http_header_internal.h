@@ -60,4 +60,19 @@ typedef ssize_t (*cwist_http_chunk_read_fn)(void *ctx, char *dst, size_t cap, in
 int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ctx, char *buf,
                                       size_t *avail, size_t buf_cap, cwist_sstring *out);
 
+/**
+ * @brief Body bytes to write after the head: the unsent part of a producer
+ *        stream's framed stream_buf, else the pointer body, else body.
+ */
+void cwist_http_response_body_view(const cwist_http_response *res, const void **ptr,
+                                   size_t *len);
+
+/**
+ * @brief Append the terminating chunk to a producer stream the handler did
+ *        not end, so a socket or TLS send path can write it as one buffered
+ *        chunked body (#1552). Turns keep-alive off when that fails.
+ * @return false when the terminator could not be appended.
+ */
+bool cwist_http_response_stream_finalize(cwist_http_response *res);
+
 #endif
