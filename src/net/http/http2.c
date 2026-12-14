@@ -269,6 +269,9 @@ typedef struct cwist_h2_stream {
     uint16_t response_chunk_payload;
     bool response_headers_sent;
     bool is_head_request;
+    /* Pending response goes out as plain DATA even on a sequenced-data
+     * connection (server push). */
+    bool standard_data;
     bool remote_closed; /* END_STREAM received: half-closed (remote) */
     struct cwist_h2_stream *next;
 } h2_stream;
@@ -3915,7 +3918,7 @@ static int h2_resume_responses(h2_conn *hc) {
         h2_stream *next = s->next;
         if (s->response) {
             uint32_t stream_id = s->stream_id;
-            int rc = h2_send_response_hc(hc, stream_id, s->response, false);
+            int rc = h2_send_response_hc(hc, stream_id, s->response, s->standard_data);
             if (rc == 1) {
                 s = next;
                 continue;
@@ -4904,6 +4907,11 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
 
     unsigned char header_block[4096];
     size_t pos = 0;
+    /* A PUSH_PROMISE block is a header block like HEADERS: once the peer
+     * lowered SETTINGS_HEADER_TABLE_SIZE it opens with the size update too
+     * (RFC 7541 section 4.2). h2_write_frame only adds it to HEADERS. */
+    if (atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed))
+        header_block[pos++] = h2_hpack_size_update_zero;
     header_block[pos++] = 0x82;
     header_block[pos++] = 0x87;
 
@@ -4939,7 +4947,9 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
                        (uint32_t)(pos + 4)) != 0)
         return -1;
 
-    cwist_http_response *res = cwist_http_response_create_in_arena(req->arena);
+    /* Not in the request arena: a body larger than the peer's window stays
+     * queued on the promised stream after this request is gone. */
+    cwist_http_response *res = cwist_http_response_create();
     if (!res) {
         h2_send_rst_stream(hc, promised_stream_id, 0x08);
         return -1;
@@ -4972,7 +4982,16 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
         h2_send_rst_stream(hc, promised_stream_id, 0x08);
         return -1;
     }
+    s->standard_data = true;
+    s->remote_closed = true; /* a promised stream is reserved (local) */
     int ret = h2_send_response_hc(hc, promised_stream_id, res, true);
+    if (ret == 1) {
+        /* Out of flow-control credit: the rest goes out like any other
+         * pending response as WINDOW_UPDATE arrives (#1534). The stream
+         * owns the response from here. */
+        s->response = res;
+        return 0;
+    }
     if (ret != 0) h2_send_rst_stream(hc, promised_stream_id, 0x08);
     h2_stream_remove(hc, promised_stream_id);
     cwist_http_response_destroy(res);
