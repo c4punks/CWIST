@@ -1850,6 +1850,7 @@ test_redis_close: $(LIB_NAME) tests/test_redis_close.c
 test_sse: $(LIB_NAME) tests/test_sse.c
 	$(CC) $(CFLAGS) -o test_sse tests/test_sse.c $(LIB_NAME) $(LIBS)
 	./test_sse
+	CWIST_C1M_MODE=0 ./test_sse
 
 test_graphql: $(LIB_NAME) tests/test_graphql.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cJSON_AddItemToObject) $(call wrap_flag,cJSON_ReplaceItemViaPointer) $(call wrap_flag,cwist_sstring_assign) $(call wrap_flag,cwist_sstring_assign_len) -o test_graphql tests/test_graphql.c $(LIB_NAME) $(LIBS)
