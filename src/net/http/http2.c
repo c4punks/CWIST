@@ -103,6 +103,12 @@
 #define CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE 65536
 #define CWIST_HTTP2_MAX_CONTINUATIONS 32
 #define CWIST_HTTP2_MAX_HEADERS_PER_REQUEST 256
+/* Decoded bytes (name + value + 32 per field, RFC 7541 section 4.1) one
+ * header block may expand to before the connection is closed. Dynamic
+ * table references make a block expand far past its wire size; four times
+ * the SETTINGS_MAX_HEADER_LIST_SIZE we advertise leaves room for a peer that
+ * ignores the advisory limit while bounding the work per block (#1526). */
+#define CWIST_HTTP2_MAX_DECODED_HEADER_BYTES (4u * CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE)
 
 /**
  * @brief Monotonic clock in milliseconds, for the connection idle deadline.
@@ -267,14 +273,21 @@ typedef struct cwist_h2_stream {
     struct cwist_h2_stream *next;
 } h2_stream;
 
-/* HPACK dynamic table entry (RFC 7541 section 4).  Entries are chained newest-first;
- * dynamic index 62 addresses the head (most recently inserted). */
+/* HPACK dynamic table entry (RFC 7541 section 4), one allocation holding
+ * both NUL-terminated strings. Lengths are stored so a reference costs O(1)
+ * instead of a strlen() over a value of up to 4 KiB (#1526). */
 typedef struct h2_hpack_entry {
-    char *name;
-    char *value;
+    const char *name;
+    const char *value;
+    size_t name_len;
+    size_t value_len;
     size_t size; /* name_len + value_len + 32 (RFC 7541 section 4.1) */
-    struct h2_hpack_entry *next;
+    char data[];
 } h2_hpack_entry;
+
+/* Every entry costs at least 32 bytes and the table never exceeds the
+ * CWIST_HTTP2_HEADER_TABLE_SIZE we advertise, so a fixed ring holds it. */
+#define H2_HPACK_MAX_ENTRIES (CWIST_HTTP2_HEADER_TABLE_SIZE / 32)
 
 /* --- Async defer completion queue ---
  *
@@ -489,8 +502,12 @@ typedef struct h2_conn {
     bool sequenced_data;   /* CWIST extension: DATA frames carry seq chunks */
     uint32_t last_processed_stream_id;
     _Atomic uint64_t last_activity; /* monotonic ms of the last complete frame read */
-    /* HPACK decoder dynamic table state (RFC 7541 section 4). */
-    h2_hpack_entry *hpack_head;
+    /* HPACK decoder dynamic table state (RFC 7541 section 4): a ring of
+     * hpack_count entries, hpack_ring[hpack_newest] the most recent
+     * (dynamic index 62), so any index resolves in O(1). */
+    h2_hpack_entry *hpack_ring[H2_HPACK_MAX_ENTRIES];
+    uint32_t hpack_newest;
+    uint32_t hpack_count;
     uint32_t hpack_size;
     uint32_t hpack_capacity;
     /* Number of currently open streams; enforced against
@@ -649,15 +666,10 @@ static void h2_conn_destroy(h2_conn *hc) {
     if (hc->hooks && hc->hooks->on_conn_close) hc->hooks->on_conn_close(hc->hook_ctx);
     cwist_free(hc->cont_buf);
     cwist_free(hc->out_buf);
-    h2_hpack_entry *he = hc->hpack_head;
-    while (he) {
-        h2_hpack_entry *next = he->next;
-        cwist_free(he->name);
-        cwist_free(he->value);
-        cwist_free(he);
-        he = next;
-    }
-    hc->hpack_head = NULL;
+    for (uint32_t i = 0; i < hc->hpack_count; i++)
+        cwist_free(hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) %
+                                  H2_HPACK_MAX_ENTRIES]);
+    hc->hpack_count = 0;
     hc->hpack_size = 0;
     if (hc->out_mu_init) pthread_mutex_destroy(&hc->out_mu);
     if (hc->ssl_mu_init) pthread_mutex_destroy(&hc->ssl_mu);
@@ -1778,16 +1790,15 @@ const cwist_http2_static_header *h2_static_header(uint32_t index) {
 
 /* --- HPACK Dynamic Table (RFC 7541 section 4) --- */
 
-/* Evict the oldest entries (list tail) until the table fits within limit. */
+/* Evict the oldest entries until the table fits within limit. */
 static void h2_hpack_evict_to(h2_conn *hc, uint32_t limit) {
-    while (hc->hpack_size > limit && hc->hpack_head) {
-        h2_hpack_entry **pp = &hc->hpack_head;
-        while ((*pp)->next) pp = &(*pp)->next;
-        h2_hpack_entry *old = *pp;
-        *pp = NULL;
+    while (hc->hpack_size > limit && hc->hpack_count > 0) {
+        uint32_t oldest = (hc->hpack_newest + H2_HPACK_MAX_ENTRIES - (hc->hpack_count - 1)) %
+                          H2_HPACK_MAX_ENTRIES;
+        h2_hpack_entry *old = hc->hpack_ring[oldest];
+        hc->hpack_ring[oldest] = NULL;
+        hc->hpack_count--;
         hc->hpack_size -= (uint32_t)old->size;
-        cwist_free(old->name);
-        cwist_free(old->value);
         cwist_free(old);
     }
 }
@@ -1796,35 +1807,38 @@ static void h2_hpack_evict_to(h2_conn *hc, uint32_t limit) {
 static const h2_hpack_entry *h2_hpack_dynamic_get(const h2_conn *hc, uint32_t index) {
     size_t static_count = sizeof(cwist_http2_static_table) / sizeof(cwist_http2_static_table[0]);
     if (index < static_count) return NULL;
-    uint32_t pos = index - (uint32_t)static_count + 1; /* 1-based into dynamic table */
-    const h2_hpack_entry *e = hc->hpack_head;
-    while (e && --pos) e = e->next;
-    return e;
+    uint32_t pos = index - (uint32_t)static_count; /* 0 = newest */
+    if (pos >= hc->hpack_count) return NULL;
+    return hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - pos) % H2_HPACK_MAX_ENTRIES];
 }
 
 /* Insert a name/value pair at the head of the dynamic table, evicting as
  * needed.  An entry larger than the capacity empties the table and is not
  * added (RFC 7541 section 4.4). */
-static int h2_hpack_insert(h2_conn *hc, const char *name, const char *value) {
-    size_t entry_size = strlen(name) + strlen(value) + 32;
+static int h2_hpack_insert(h2_conn *hc, const char *name, size_t name_len, const char *value,
+                           size_t value_len) {
+    size_t entry_size = name_len + value_len + 32;
     if (entry_size > hc->hpack_capacity) {
         h2_hpack_evict_to(hc, 0);
         return 0;
     }
-    h2_hpack_entry *e = (h2_hpack_entry *)cwist_alloc(sizeof(*e));
+    h2_hpack_entry *e = (h2_hpack_entry *)cwist_alloc(sizeof(*e) + name_len + value_len + 2);
     if (!e) return -1;
-    e->name = cwist_strdup(name);
-    e->value = cwist_strdup(value);
-    if (!e->name || !e->value) {
-        cwist_free(e->name);
-        cwist_free(e->value);
-        cwist_free(e);
-        return -1;
-    }
+    memcpy(e->data, name, name_len);
+    e->data[name_len] = '\0';
+    memcpy(e->data + name_len + 1, value, value_len);
+    e->data[name_len + 1 + value_len] = '\0';
+    e->name = e->data;
+    e->value = e->data + name_len + 1;
+    e->name_len = name_len;
+    e->value_len = value_len;
     e->size = entry_size;
     h2_hpack_evict_to(hc, hc->hpack_capacity - (uint32_t)entry_size);
-    e->next = hc->hpack_head;
-    hc->hpack_head = e;
+    /* capacity <= 4096 and entries >= 32 bytes: after the eviction above
+     * there is always a free slot. */
+    hc->hpack_newest = (hc->hpack_newest + 1) % H2_HPACK_MAX_ENTRIES;
+    hc->hpack_ring[hc->hpack_newest] = e;
+    hc->hpack_count++;
     hc->hpack_size += (uint32_t)entry_size;
     return 0;
 }
@@ -1925,9 +1939,9 @@ static bool h2_trailer_is_prohibited(const char *name) {
 
 static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, const char *value,
                            size_t value_len, h2_header_state *st) {
-    if (!s || !s->req || !name || !value || !st || !h2_field_name_is_valid(name, name_len) ||
-        !h2_field_value_is_valid(value, value_len))
-        return -1;
+    if (!s || !s->req || !name || !value || !st) return -1;
+    /* The cheap list-size and count limits come before the per-byte field
+     * validation, so an oversized field is rejected without a scan. */
     uint64_t field_size = (uint64_t)name_len + (uint64_t)value_len + 32;
     if (field_size > CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE ||
         st->header_list_size > CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE - field_size)
@@ -1940,6 +1954,8 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
                        (unsigned)CWIST_HTTP2_MAX_HEADERS_PER_REQUEST);
         return -1;
     }
+    if (!h2_field_name_is_valid(name, name_len) || !h2_field_value_is_valid(value, value_len))
+        return -1;
 
     if (name[0] == ':') {
         if (st->seen_regular) return -1;
@@ -2027,11 +2043,29 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
 #define H2_DECODE_OK 0
 #define H2_DECODE_STREAM_ERROR 1
 #define H2_DECODE_COMPRESSION_ERROR 2
+/* The block expanded past CWIST_HTTP2_MAX_DECODED_HEADER_BYTES: connection
+ * error ENHANCE_YOUR_CALM. */
+#define H2_DECODE_TOO_LARGE 3
 
 /* Header-path return code for an HPACK decoding failure: a connection error
  * of type COMPRESSION_ERROR (RFC 9113 section 4.3), not PROTOCOL_ERROR. */
 #define H2_RC_COMPRESSION_ERROR (-3)
 
+/* Account one decoded field against the per-block expansion budget. */
+static bool h2_decoded_budget_ok(size_t *decoded, size_t name_len, size_t value_len) {
+    size_t field = name_len + value_len + 32;
+    if (field > CWIST_HTTP2_MAX_DECODED_HEADER_BYTES ||
+        *decoded > CWIST_HTTP2_MAX_DECODED_HEADER_BYTES - field)
+        return false;
+    *decoded += field;
+    return true;
+}
+
+/* Decode a header block. @p s may be NULL: the block of a refused or reset
+ * stream is then decoded only to keep the HPACK table in sync. Once a field
+ * fails (or with no stream) later fields only update the table: they are
+ * not validated or copied, so a stream already lost costs no more than the
+ * bytes on the wire (#1526). */
 static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char *payload,
                                   size_t len, bool is_request) {
     size_t pos = 0;
@@ -2041,6 +2075,7 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
     st.is_request = is_request;
     bool stream_error = false;
     bool field_seen = false; /* RFC 7541 section 4.2: size updates come first */
+    size_t decoded = 0;
 
     while (pos < len) {
         uint8_t b = payload[pos];
@@ -2050,24 +2085,30 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
         char *value = NULL;
         size_t name_len = 0;
         size_t value_len = 0;
+        bool apply = s && !stream_error;
 
         if (b & 0x80) {
             uint32_t index = 0;
             if (h2_decode_integer(payload, len, &pos, 7, &index) != 0)
                 return H2_DECODE_COMPRESSION_ERROR;
             const cwist_http2_static_header *entry = h2_static_header(index);
+            const char *iname, *ivalue;
             if (entry && entry->name) {
-                name_len = strlen(entry->name);
-                value_len = strlen(entry->value);
-                if (h2_apply_header(s, entry->name, name_len, entry->value, value_len, &st) != 0)
-                    stream_error = true;
-                continue;
+                iname = entry->name;
+                ivalue = entry->value;
+                name_len = strlen(iname);
+                value_len = strlen(ivalue);
+            } else {
+                const h2_hpack_entry *dyn = h2_hpack_dynamic_get(hc, index);
+                if (!dyn) return H2_DECODE_COMPRESSION_ERROR;
+                iname = dyn->name;
+                ivalue = dyn->value;
+                name_len = dyn->name_len;
+                value_len = dyn->value_len;
             }
-            const h2_hpack_entry *dyn = h2_hpack_dynamic_get(hc, index);
-            if (!dyn) return H2_DECODE_COMPRESSION_ERROR;
-            name_len = strlen(dyn->name);
-            value_len = strlen(dyn->value);
-            if (h2_apply_header(s, dyn->name, name_len, dyn->value, value_len, &st) != 0)
+            if (!h2_decoded_budget_ok(&decoded, name_len, value_len))
+                return H2_DECODE_TOO_LARGE;
+            if (apply && h2_apply_header(s, iname, name_len, ivalue, value_len, &st) != 0)
                 stream_error = true;
             continue;
         }
@@ -2098,14 +2139,21 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
 
         if (name_index > 0) {
             const cwist_http2_static_header *entry = h2_static_header(name_index);
+            const char *src = NULL;
             if (entry && entry->name) {
-                name = cwist_strdup(entry->name);
+                src = entry->name;
+                name_len = strlen(src);
             } else {
                 const h2_hpack_entry *dyn = h2_hpack_dynamic_get(hc, name_index);
-                if (dyn) name = cwist_strdup(dyn->name);
+                if (dyn) {
+                    src = dyn->name;
+                    name_len = dyn->name_len;
+                }
             }
+            if (!src) return H2_DECODE_COMPRESSION_ERROR;
+            name = (char *)cwist_alloc(name_len + 1);
             if (!name) return H2_DECODE_COMPRESSION_ERROR;
-            name_len = strlen(name);
+            memcpy(name, src, name_len + 1);
         } else {
             name = h2_decode_string_counted(payload, len, &pos, &name_len);
         }
@@ -2115,14 +2163,19 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
             cwist_free(value);
             return H2_DECODE_COMPRESSION_ERROR;
         }
-        int rc = h2_apply_header(s, name, name_len, value, value_len, &st);
+        if (!h2_decoded_budget_ok(&decoded, name_len, value_len)) {
+            cwist_free(name);
+            cwist_free(value);
+            return H2_DECODE_TOO_LARGE;
+        }
+        int rc = apply ? h2_apply_header(s, name, name_len, value, value_len, &st) : 0;
         if (incremental_indexing) {
             if (strlen(name) != name_len || strlen(value) != value_len) {
                 cwist_free(name);
                 cwist_free(value);
                 return H2_DECODE_COMPRESSION_ERROR;
             }
-            if (h2_hpack_insert(hc, name, value) != 0) rc = -2;
+            if (h2_hpack_insert(hc, name, name_len, value, value_len) != 0) rc = -2;
         }
         cwist_free(name);
         cwist_free(value);
@@ -2130,6 +2183,7 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
         if (rc != 0) stream_error = true;
     }
 
+    if (!s) return H2_DECODE_OK;
     if (stream_error) return H2_DECODE_STREAM_ERROR;
     if (is_request) {
         bool control_valid;
@@ -3302,12 +3356,19 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
  * @retval 1 Stream-level error answered with RST_STREAM (stream removed).
  * @retval -1 Connection error (outbound RST budget exhausted, GOAWAY
  *         already sent).
+ * @retval -2 The block expanded past CWIST_HTTP2_MAX_DECODED_HEADER_BYTES;
+ *         caller sends GOAWAY(ENHANCE_YOUR_CALM).
  * @retval H2_RC_COMPRESSION_ERROR HPACK decoding failed.
  */
 static int h2_decode_stream_headers(h2_conn *hc, h2_stream *s, const unsigned char *block,
                                     size_t block_len, bool is_request) {
     int rc = h2_decode_header_block(hc, s, block, block_len, is_request);
     if (rc == H2_DECODE_COMPRESSION_ERROR) return H2_RC_COMPRESSION_ERROR;
+    if (rc == H2_DECODE_TOO_LARGE) {
+        CWIST_LOG_WARN("[h2] header block expands past %u decoded bytes",
+                       (unsigned)CWIST_HTTP2_MAX_DECODED_HEADER_BYTES);
+        return -2;
+    }
     if (rc == H2_DECODE_STREAM_ERROR) {
         int rst_rc = h2_send_rst_stream(hc, s->stream_id, H2_ERR_PROTOCOL_ERROR);
         h2_stream_remove(hc, s->stream_id);
@@ -3352,14 +3413,15 @@ static int h2_check_followup_headers(h2_conn *hc, h2_stream *s, bool end_stream)
     return rst_rc == -2 ? -2 : 1;
 }
 
+/* Decode the block of a refused or reset stream only to keep the HPACK table
+ * in sync; its fields are not validated or kept. Returns 0, -2 when the
+ * block expanded past the decode budget, or H2_RC_COMPRESSION_ERROR. */
 static int h2_decode_refused_headers(h2_conn *hc, const unsigned char *block, size_t block_len) {
     if (!block || block_len == 0) return 0;
-    h2_stream s = {0};
-    s.req = cwist_http_request_create();
-    if (!s.req) return -1;
-    int rc = h2_decode_header_block(hc, &s, block, block_len, true);
-    cwist_http_request_destroy(s.req);
-    return rc == H2_DECODE_COMPRESSION_ERROR ? H2_RC_COMPRESSION_ERROR : 0;
+    int rc = h2_decode_header_block(hc, NULL, block, block_len, true);
+    if (rc == H2_DECODE_COMPRESSION_ERROR) return H2_RC_COMPRESSION_ERROR;
+    if (rc == H2_DECODE_TOO_LARGE) return -2;
+    return 0;
 }
 
 /* Start buffering a header block that continues in CONTINUATION frames and
@@ -3917,11 +3979,9 @@ static void h2_session_disown(h2_session *st) {
     h2_conn *hc = &st->hc;
     cwist_gc_scope_disown(hc->out_buf);
     cwist_gc_scope_disown(hc->cont_buf);
-    for (h2_hpack_entry *he = hc->hpack_head; he; he = he->next) {
-        cwist_gc_scope_disown(he->name);
-        cwist_gc_scope_disown(he->value);
-        cwist_gc_scope_disown(he);
-    }
+    for (uint32_t i = 0; i < hc->hpack_count; i++)
+        cwist_gc_scope_disown(
+            hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) % H2_HPACK_MAX_ENTRIES]);
     cwist_gc_scope_disown(hc->hook_ctx);
     cwist_gc_scope_disown(st);
 }
