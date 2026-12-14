@@ -74,6 +74,8 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_HTTP2_YIELD_US` | tuning | microseconds >= 0 | `250` | How long a busy HTTP/2 connection keeps its thread before stepping aside between streams: over TLS it is re-queued behind connections waiting for an HTTPS pool thread; cleartext h2c yields the CPU. `0` disables this. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | integer > 0 | `100` | Stream resets a client may send in a burst before the connection is closed (rapid reset defence, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | resets per second > 0 | `100` | Refill rate of that reset budget. |
+| `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | integer > 0 | `1000` | SETTINGS, WINDOW_UPDATE, PRIORITY and empty DATA frames a client may send in a burst before the connection is closed with ENHANCE_YOUR_CALM (control frame flood defence, CVE-2019-9515 / CVE-2019-9518). Each DATA frame the server sends adds one credit. |
+| `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | frames per second > 0 | `1000` | Refill rate of that control frame budget. |
 | `CWIST_H2_BATCH_BYTES` | tuning | bytes ≥ 4096 | `65536` | Outgoing frames are coalesced and written once this many bytes are pending (or before any blocking wait). |
 | `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | bytes > 0 | `16777216` | Decoded (and gzip-inflated) request bytes a streaming gRPC call may hold unread. One message is always accepted when nothing is queued; past this limit, or 4096 queued messages, the call fails with RESOURCE_EXHAUSTED. Read once per process. |
 
