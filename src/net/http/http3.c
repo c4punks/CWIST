@@ -2170,12 +2170,13 @@ static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     struct lsxpack_header *heap_arr = NULL;
     char *heap_buf = NULL;
     if (need_count > hdrs.max) {
-        heap_arr = calloc(need_count, sizeof(*heap_arr));
+        if (need_count <= SIZE_MAX / sizeof(*heap_arr))
+            heap_arr = (struct lsxpack_header *)cwist_alloc(need_count * sizeof(*heap_arr));
         hdrs.arr = heap_arr;
         hdrs.max = need_count;
     }
     if (need_bytes > hdrs.cap) {
-        heap_buf = malloc(need_bytes);
+        heap_buf = (char *)cwist_alloc(need_bytes);
         hdrs.buf = heap_buf;
         hdrs.cap = need_bytes;
     }
@@ -2273,13 +2274,13 @@ static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
         /* Long names get a heap scratch buffer instead of being dropped. */
         size_t nlen = node->key->size;
         char name_buf[256];
-        char *h3_name = nlen < sizeof(name_buf) ? name_buf : malloc(nlen + 1);
+        char *h3_name = nlen < sizeof(name_buf) ? name_buf : (char *)cwist_alloc(nlen + 1);
         if (!h3_name) {
             CWIST_LOG_ERROR("[HTTP/3] out of memory for a response header name");
             goto fail;
         }
         int added = h3_add_user_header(&hdrs, node, h3_name, nlen);
-        if (h3_name != name_buf) free(h3_name);
+        if (h3_name != name_buf) cwist_free(h3_name);
         if (added < 0) goto fail;
         if (added == 0) goto overflow;
     }
@@ -2314,8 +2315,8 @@ static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     };
     int sent = lsquic_stream_send_headers(stream, &headers, eos);
     int send_errno = errno;
-    free(heap_arr);
-    free(heap_buf);
+    cwist_free(heap_arr);
+    cwist_free(heap_buf);
     if (sent != 0) {
         if (send_errno == EAGAIN || send_errno == EWOULDBLOCK) {
             lsquic_stream_wantwrite(stream, 1);
@@ -2355,8 +2356,8 @@ overflow:
      * means a bug in that estimate; never send a truncated header set. */
     CWIST_LOG_ERROR("[HTTP/3] response header block overflow; resetting stream");
 fail:
-    free(heap_arr);
-    free(heap_buf);
+    cwist_free(heap_arr);
+    cwist_free(heap_buf);
     lsquic_stream_close(stream);
 }
 
