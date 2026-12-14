@@ -992,6 +992,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http_chunked_alloc_failure \
                test_http_client \
                test_static_and_range \
+               test_static_disk \
                test_session \
                test_csrf \
                test_cookie \
@@ -1772,6 +1773,13 @@ test_http_client: $(LIB_NAME) tests/test_http_client.c
 test_static_and_range: $(LIB_NAME) tests/test_static_and_range.c
 	$(CC) $(CFLAGS) -o test_static_and_range tests/test_static_and_range.c $(LIB_NAME) $(LIBS)
 	./test_static_and_range
+
+# The static startup scan does not follow directory symlinks (#1580).
+# Both server modes.
+test_static_disk: $(LIB_NAME) tests/test_static_disk.c
+	$(CC) $(CFLAGS) -o test_static_disk tests/test_static_disk.c $(LIB_NAME) $(LIBS)
+	./test_static_disk
+	CWIST_C1M_MODE=0 ./test_static_disk
 
 test_session: $(LIB_NAME) tests/test_session.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto -Wl,--wrap=read -Wl,--wrap=cwist_alloc -Wl,--wrap=cJSON_AddStringToObject -o test_session tests/test_session.c $(LIB_NAME) $(LIBS)
