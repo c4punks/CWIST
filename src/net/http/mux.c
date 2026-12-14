@@ -363,6 +363,16 @@ static void run_middleware_chain(cwist_mux_middleware_node *mw, cwist_http_reque
 cwist_mux_route *cwist_mux_find_route(cwist_mux_router *router, cwist_http_method_t method,
                                       const char *path) {
     if (!router || !path) return NULL;
+    /* Look up the canonical spelling, as cwist_mux_serve() routes it. */
+    char *canonical CWIST_DEFER_FREE = NULL;
+    size_t path_len = strlen(path);
+    if (cwist_http_path_needs_normalize(path, path_len)) {
+        canonical = (char *)cwist_alloc(path_len + 1);
+        size_t canonical_len = 0;
+        if (!canonical || cwist_http_path_normalize(path, path_len, canonical, &canonical_len) != 0)
+            return NULL;
+        path = canonical;
+    }
     cwist_mux_signature signature = cwist_mux_signature_from_path(method, path);
     size_t idx = cwist_mux_bucket_index(router, &signature);
     cwist_mux_route *curr = router->buckets[idx];
@@ -589,6 +599,18 @@ static bool mux_method_not_allowed(cwist_mux_router *router, const char *path,
 
 bool cwist_mux_serve(cwist_mux_router *router, cwist_http_request *req, cwist_http_response *res) {
     if (!router || !req || !res) return false;
+    /* Match on the canonical path (#1553); see cwist_http_path_normalize(). */
+    int norm = cwist_http_request_path_normalize(req->path);
+    if (norm != 0) {
+        res->status_code = norm == -1 ? CWIST_HTTP_BAD_REQUEST : CWIST_HTTP_INTERNAL_ERROR;
+        res->keep_alive = false;
+        if (norm == -1)
+            cwist_http_response_set_body_ptr(res, "400 Bad Request", sizeof("400 Bad Request") - 1);
+        else
+            cwist_http_response_set_body_ptr(res, "500 Internal Server Error",
+                                             sizeof("500 Internal Server Error") - 1);
+        return true;
+    }
     if (mux_serve_method(router, req, res, req->method)) return true;
     if (req->method == CWIST_HTTP_HEAD &&
         mux_serve_method(router, req, res, CWIST_HTTP_GET)) {
