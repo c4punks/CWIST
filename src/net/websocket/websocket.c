@@ -242,6 +242,7 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
      * client's first compressed frame fail with 1002 (#1507). */
     ws_deflate_negotiation neg;
     ws_deflate_negotiate_request(req, &neg);
+    if (policy && policy->no_deflate) neg.enabled = false; /* route opted out (#1587) */
     if (ok && neg.enabled && !carry && !ws_deflate_pending_set(req->client_fd, &neg))
         neg.enabled = false;
     if (ok && neg.enabled &&
@@ -965,12 +966,16 @@ int cwist_websocket_send(cwist_websocket *ws, cwist_ws_opcode_t opcode, const ui
                         : NULL;
     if (d) {
         size_t compressed_len = 0;
-        uint8_t *compressed = ws_deflate_compress(d, data, len, &compressed_len);
-        if (!compressed) return -1;
-        int rc =
-            ws_send_frame(ws, (uint8_t)(0x80 | 0x40 | (opcode & 0x0F)), compressed, compressed_len);
-        cwist_free(compressed);
-        return rc;
+        uint8_t *compressed = NULL;
+        int c = ws_deflate_compress_message(d, data, len, &compressed, &compressed_len);
+        if (c < 0) return -1;
+        if (c > 0) {
+            int rc = ws_send_frame(ws, (uint8_t)(0x80 | 0x40 | (opcode & 0x0F)), compressed,
+                                   compressed_len);
+            cwist_free(compressed);
+            return rc;
+        }
+        /* Short or incompressible: sent as is, RSV1 clear (#1587). */
     }
 
     return ws_send_frame(ws, (uint8_t)(0x80 | (opcode & 0x0F)), data, len); // FIN=1
@@ -993,6 +998,8 @@ int cwist_websocket_send_fragments(cwist_websocket *ws, cwist_ws_opcode_t opcode
      * 7692 stream; RSV1 rides on the first frame and the compressed bytes are
      * spread over the caller's chosen frame count. */
     ws_deflate *d = ws_deflate_get(ws);
+    uint8_t *compressed = NULL;
+    size_t compressed_len = 0;
     if (d) {
         size_t total = 0;
         for (size_t i = 0; i < count; i++) total += fragments[i].len;
@@ -1005,11 +1012,13 @@ int cwist_websocket_send_fragments(cwist_websocket *ws, cwist_ws_opcode_t opcode
                 off += fragments[i].len;
             }
         }
-        size_t compressed_len = 0;
-        uint8_t *compressed = ws_deflate_compress(d, joined, total, &compressed_len);
+        int c = ws_deflate_compress_message(d, joined, total, &compressed, &compressed_len);
         cwist_free(joined);
-        if (!compressed) return -1;
-
+        if (c < 0) return -1;
+        /* c == 0: short or incompressible, so the caller's fragments go out
+         * uncompressed below (#1587). */
+    }
+    if (compressed) {
         size_t frames = count ? count : 1;
         size_t pos = 0;
         int rc = 0;

@@ -74,6 +74,8 @@ typedef struct cwist_ws_upgrade_policy {
      *  accepts any Origin. A non-NULL list rejects a request without Origin. */
     const char *const *allowed_origins;
     size_t origin_count;
+    /** Never negotiate permessage-deflate. */
+    bool no_deflate;
 } cwist_ws_upgrade_policy;
 
 /** True when @p origin (scheme://host[:port]) names the same host and port

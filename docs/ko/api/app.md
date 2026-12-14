@@ -156,6 +156,14 @@ cwist_app_ws(app, "/chat", chat_handler);
 cwist_app_ws_allow_origins(app, "/chat", origins, 2);
 ```
 
+### `cwist_app_ws_set_deflate`
+WebSocket 라우트 하나의 RFC 7692 permessage-deflate를 켜거나 끕니다(기본은 켬, `CWIST_WS_DEFLATE`로 전체를 끈 경우 제외).
+```c
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled);
+```
+
+공격자가 고른 텍스트와 비밀을 함께 보내는 라우트는 길이 부채널을 피하려고 압축을 끌 수 있습니다. `CWIST_WS_DEFLATE_MIN_BYTES`(128)보다 짧은 메시지와 DEFLATE로 줄지 않는 메시지는 항상 압축 없이 보냅니다. zlib 스트림은 메시지 하나를 처리하는 동안만 공유 풀에서 빌려 쓰므로 유휴 연결은 압축기 메모리를 갖지 않습니다.
+
 ### `cwist_endpoint_opt_t`
 각 라우트에는 동작 플래그 비트마스크를 붙일 수 있습니다.
 
