@@ -35,6 +35,7 @@ static unsigned char g_server_datagram[8];
 static cwist_http3_context *g_server_ctx = NULL;
 static _Atomic int g_hsets_live = -1;
 static _Atomic int g_last_method = -1;
+static _Atomic size_t g_last_body_len = 0;
 
 static void http3_test_datagram(const void *data, size_t len, void *user_ctx) {
     (void)user_ctx;
@@ -47,6 +48,7 @@ static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_ht
     if (user_ctx) atomic_fetch_add((_Atomic int *)user_ctx, 1);
     g_handler_called = 1;
     atomic_store(&g_last_method, (int)req->method);
+    atomic_store(&g_last_body_len, req->body ? req->body->size : 0);
     cwist_sstring *peer_ip = cwist_http_request_client_ip(req);
     assert(peer_ip && (strcmp(peer_ip->data, "127.0.0.1") == 0 ||
                        strcmp(peer_ip->data, "::1") == 0));
@@ -231,7 +233,10 @@ static void raw_process_io(raw_h3_client_t *cl, int timeout_ms) {
 typedef struct {
     const char *const *fields; /* name, value, name, value, ... */
     size_t nfields;            /* number of name/value pairs */
-    int fin;                   /* end the request after its header block */
+    int fin;                   /* end the request after its header block (and body) */
+    const char *body;          /* optional request body, sent after the headers */
+    size_t body_len, body_sent;
+    int headers_sent;
     int done;
     int reset; /* the stream failed (reset) before a full header block */
     lsquic_stream_t *stream;
@@ -312,7 +317,8 @@ static const struct lsquic_hset_if rq_hset_if = {
 
 typedef struct {
     raw_h3_client_t base;
-    raw_req_t *cur;
+    raw_req_t **queue; /* requests waiting for their stream */
+    size_t nqueue, next;
 } raw_rq_client_t;
 
 static lsquic_conn_ctx_t *rq_on_new_conn(void *stream_if_ctx, lsquic_conn_t *conn) {
@@ -328,10 +334,11 @@ static void rq_on_conn_closed(lsquic_conn_t *conn) {
 
 static lsquic_stream_ctx_t *rq_on_new_stream(void *stream_if_ctx, lsquic_stream_t *stream) {
     raw_rq_client_t *cl = stream_if_ctx;
-    if (!stream || !cl->cur || cl->cur->stream) return NULL;
-    cl->cur->stream = stream;
+    if (!stream || cl->next >= cl->nqueue) return NULL;
+    raw_req_t *rq = cl->queue[cl->next++];
+    rq->stream = stream;
     lsquic_stream_wantwrite(stream, 1);
-    return (lsquic_stream_ctx_t *)cl->cur;
+    return (lsquic_stream_ctx_t *)rq;
 }
 
 /* The answer is in: detach @p rq and close the stream. */
@@ -348,23 +355,38 @@ static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         lsquic_stream_wantwrite(stream, 0);
         return;
     }
-    static struct lsxpack_header arr[512];
-    static char buf[256 * 1024];
-    h3_hdr_out hdrs = {.arr = arr, .max = 512, .buf = buf, .cap = sizeof(buf)};
-    for (size_t i = 0; i < rq->nfields; i++)
-        assert(h3_hdr_out_add_str(&hdrs, rq->fields[2 * i], rq->fields[2 * i + 1]));
-    lsquic_http_headers_t headers = {.count = (int)hdrs.count, .headers = arr};
-    if (lsquic_stream_send_headers(stream, &headers, rq->fin) != 0) {
-        rq->reset = 1;
-        rq_finish(stream, rq);
-        return;
+    if (!rq->headers_sent) {
+        static struct lsxpack_header arr[512];
+        static char buf[256 * 1024];
+        h3_hdr_out hdrs = {.arr = arr, .max = 512, .buf = buf, .cap = sizeof(buf)};
+        for (size_t i = 0; i < rq->nfields; i++)
+            assert(h3_hdr_out_add_str(&hdrs, rq->fields[2 * i], rq->fields[2 * i + 1]));
+        lsquic_http_headers_t headers = {.count = (int)hdrs.count, .headers = arr};
+        if (lsquic_stream_send_headers(stream, &headers, rq->fin && !rq->body_len) != 0) {
+            rq->reset = 1;
+            rq_finish(stream, rq);
+            return;
+        }
+        rq->headers_sent = 1;
+        lsquic_stream_wantread(stream, 1);
+    }
+    while (rq->body_sent < rq->body_len) {
+        ssize_t n = lsquic_stream_write(stream, rq->body + rq->body_sent,
+                                        rq->body_len - rq->body_sent);
+        if (n <= 0) {
+            if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                rq->reset = 1;
+                rq_finish(stream, rq);
+            }
+            return; /* wantwrite stays armed */
+        }
+        rq->body_sent += (size_t)n;
     }
     if (rq->fin)
         lsquic_stream_shutdown(stream, 1);
     else
         lsquic_stream_flush(stream);
     lsquic_stream_wantwrite(stream, 0);
-    lsquic_stream_wantread(stream, 1);
 }
 
 static void rq_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
@@ -452,27 +474,41 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port) {
     assert(!"raw client handshake did not complete");
 }
 
-/* Send one request on @p cl's connection and wait (up to 10 s) for its
- * answer. The stream is detached from @p rq before this returns, so later
- * callbacks never touch it. */
-static void raw_rq_send(raw_rq_client_t *cl, raw_req_t *rq) {
+/* Send @p n concurrent requests on @p cl's connection and wait (up to 20 s)
+ * until one of them is answered (@p any) or all are. Streams still open
+ * then are closed (reset) and marked done without an answer. Every stream
+ * is detached from its request before this returns, so later callbacks
+ * never touch it. */
+static void raw_rq_send_many(raw_rq_client_t *cl, raw_req_t **rqs, size_t n, int any) {
     assert(!cl->base.conn_closed);
-    cl->cur = rq;
-    lsquic_conn_make_stream(cl->base.conn);
+    cl->queue = rqs, cl->nqueue = n, cl->next = 0;
+    for (size_t i = 0; i < n; i++) lsquic_conn_make_stream(cl->base.conn);
     struct timespec t0, now;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    do {
+    for (;;) {
         raw_process_io(&cl->base, 25);
+        size_t done = 0;
+        for (size_t i = 0; i < n; i++) done += rqs[i]->done ? 1 : 0;
         clock_gettime(CLOCK_MONOTONIC, &now);
-    } while (!rq->done && !cl->base.conn_closed && now.tv_sec - t0.tv_sec < 10);
-    if (!rq->done) rq->reset = rq->done = 1;
-    if (rq->stream) {
-        lsquic_stream_set_ctx(rq->stream, NULL);
-        lsquic_stream_close(rq->stream);
-        rq->stream = NULL;
-        raw_process_io(&cl->base, 0);
+        if ((any ? done > 0 : done == n) || cl->base.conn_closed || now.tv_sec - t0.tv_sec >= 20)
+            break;
     }
-    cl->cur = NULL;
+    for (size_t i = 0; i < n; i++) {
+        raw_req_t *rq = rqs[i];
+        if (!rq->done) rq->reset = rq->done = 1;
+        if (rq->stream) {
+            lsquic_stream_set_ctx(rq->stream, NULL);
+            lsquic_stream_close(rq->stream);
+            rq->stream = NULL;
+        }
+    }
+    raw_process_io(&cl->base, 0);
+    cl->queue = NULL, cl->nqueue = cl->next = 0;
+}
+
+/* Send one request and wait for its answer. */
+static void raw_rq_send(raw_rq_client_t *cl, raw_req_t *rq) {
+    raw_rq_send_many(cl, &rq, 1, 0);
 }
 
 static void raw_rq_close(raw_rq_client_t *cl) {
@@ -1262,6 +1298,42 @@ int main(void) {
         assert(strstr(rq.resp, "\r\nx-tab: a\tb\r\n"));
     }
     printf("[PASS] HTTP/3 large response header sets are sent whole.\n");
+
+    /* Issue #1541: request bodies buffered on one connection are capped.
+     * Four concurrent 9 MiB bodies without FIN need 40 MiB of buffers, over
+     * the 32 MiB per-connection budget: one stream gets 503. Once those
+     * streams are gone the budget is free again. */
+    {
+        static char body[9 * 1024 * 1024];
+        memset(body, 'b', sizeof(body));
+        char cl_value[32];
+        snprintf(cl_value, sizeof(cl_value), "%zu", sizeof(body));
+        const char *fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", "content-length", cl_value};
+        static raw_req_t big[4];
+        raw_req_t *ptrs[4];
+        for (int i = 0; i < 4; i++) {
+            memset(&big[i], 0, sizeof(big[i]));
+            big[i].fields = fields, big[i].nfields = 5;
+            big[i].body = body, big[i].body_len = sizeof(body);
+            ptrs[i] = &big[i];
+        }
+        g_handler_called = 0;
+        raw_rq_send_many(&rqc, ptrs, 4, 1);
+        int refused = 0;
+        for (int i = 0; i < 4; i++) refused += raw_rq_status(&big[i]) == 503;
+        assert(refused == 1);
+        assert(g_handler_called == 0);
+
+        static raw_req_t one;
+        memset(&one, 0, sizeof(one));
+        one.fields = fields, one.nfields = 5, one.fin = 1;
+        one.body = body, one.body_len = sizeof(body);
+        raw_rq_send(&rqc, &one);
+        assert(raw_rq_status(&one) == 200);
+        assert(atomic_load(&g_last_body_len) == sizeof(body));
+    }
+    printf("[PASS] HTTP/3 buffered request bodies are capped per connection.\n");
 
     raw_rq_close(&rqc);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
