@@ -35,6 +35,7 @@
 #define DEAD_PORT 19965
 #define WS_UP_PORT 19966   /* raw WebSocket-echo upstream */
 #define WS_PROXY_PORT 19967 /* cleartext front for WS passthrough */
+#define LIMIT_PROXY_PORT 19968 /* cleartext front with a one-tunnel CONNECT limit */
 #define UP_PQ_PORT 19971       /* https upstream offering hybrid PQ key exchange */
 #define UP_CLASSIC_PORT 19972  /* https upstream with classical groups only */
 #define TLS_MIRROR_PORT 19974  /* https origin, TLS level mirrored upstream */
@@ -453,6 +454,15 @@ static void run_ws_upstream(void) {
 
 static void run_ws_proxy(void) {
     cwist_proxy_route("http://ws.test:19967", "/", "http://127.0.0.1:19966", "/");
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+/* One worker process, so the CONNECT tunnel count is not split across
+ * workers, and room for a single tunnel. */
+static void run_limit_proxy(void) {
+    setenv("CWIST_WORKERS", "1", 1);
+    setenv("CWIST_PROXY_CONNECT_MAX_TUNNELS", "1", 1);
+    cwist_proxy_route("http://lim.test:19968", "/", "http://127.0.0.1:19966", "/");
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
 
@@ -955,6 +965,57 @@ static void test_ws_passthrough(void) {
     free(r);
 }
 
+/* Read one response head (through the blank line) from @p fd. */
+static void read_head(int fd, char *buf, size_t cap) {
+    size_t used = 0;
+    buf[0] = 0;
+    while (used < cap - 1 && !strstr(buf, "\r\n\r\n")) {
+        ssize_t n = read(fd, buf + used, cap - 1 - used);
+        if (n <= 0) break;
+        used += (size_t)n;
+        buf[used] = 0;
+    }
+}
+
+/* #1582: with every tunnel slot taken, CONNECT answers 503 instead of
+ * 200 Connection Established followed by a 503 inside the "tunnel". */
+static void test_connect_tunnel_limit(void) {
+    printf("CONNECT tunnel limit (one slot)\n");
+    const char *conn_req = "CONNECT lim.test:19968 HTTP/1.1\r\nHost: lim.test:19968\r\n\r\n";
+    int fd1 = connect_port(LIMIT_PROXY_PORT);
+    CHECK(fd1 >= 0, "connect for the first CONNECT");
+    if (fd1 < 0) return;
+    CHECK(write(fd1, conn_req, strlen(conn_req)) == (ssize_t)strlen(conn_req),
+          "send the first CONNECT");
+    char buf[1024];
+    read_head(fd1, buf, sizeof(buf));
+    CHECK(strncmp(buf, "HTTP/1.1 200 Connection Established\r\n\r\n", 39) == 0,
+          "first CONNECT gets the only tunnel");
+    const char *msg = "slot-held";
+    CHECK(write(fd1, msg, strlen(msg)) == (ssize_t)strlen(msg), "send through the first tunnel");
+    char e[64];
+    size_t eu = 0;
+    while (eu < strlen(msg)) {
+        ssize_t n = read(fd1, e + eu, sizeof(e) - 1 - eu);
+        if (n <= 0) break;
+        eu += (size_t)n;
+    }
+    e[eu] = 0;
+    CHECK(strcmp(e, msg) == 0, "first tunnel relays");
+
+    int fd2 = connect_port(LIMIT_PROXY_PORT);
+    CHECK(fd2 >= 0, "connect for the second CONNECT");
+    if (fd2 >= 0) {
+        CHECK(write(fd2, conn_req, strlen(conn_req)) == (ssize_t)strlen(conn_req),
+              "send the second CONNECT");
+        read_head(fd2, buf, sizeof(buf));
+        CHECK(strncmp(buf, "HTTP/1.1 503 ", 13) == 0,
+              "second CONNECT is refused with 503, not 200 then 503");
+        close(fd2);
+    }
+    close(fd1);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -974,6 +1035,7 @@ int main(void) {
     pid_t mp = spawn(run_multiport_proxy);
     pid_t wsu = spawn(run_ws_upstream);
     pid_t wsp = spawn(run_ws_proxy);
+    pid_t lim = spawn(run_limit_proxy);
     pid_t upq = spawn(run_up_pq);
     pid_t ucl = spawn(run_up_classic);
     pid_t tm = spawn(run_tls_mirror_proxy);
@@ -982,7 +1044,7 @@ int main(void) {
         wait_port(FWD_PORT2) != 0 || wait_port(UP_PQ_PORT) != 0 ||
         wait_port(UP_CLASSIC_PORT) != 0 || wait_port(TLS_MIRROR_PORT) != 0 ||
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
-        wait_port(WS_PROXY_PORT) != 0) {
+        wait_port(WS_PROXY_PORT) != 0 || wait_port(LIMIT_PROXY_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
@@ -990,7 +1052,9 @@ int main(void) {
         test_tls_levels();
         test_h3_front();
         test_ws_passthrough();
+        test_connect_tunnel_limit();
     }
+    stop_group(lim);
     stop_group(tp);
     stop_group(tm);
     stop_group(ucl);
