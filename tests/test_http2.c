@@ -1715,6 +1715,117 @@ static void test_http2_hook_stream_content_length(void) {
     test_http2_stop_client(client, sv[1], tid);
 }
 
+static void http2_long_header_handler(void *user_ctx, cwist_http_request *req,
+                                      cwist_http_response *res) {
+    (void)req;
+    const char *long_name = user_ctx;
+    cwist_http_header_add(&res->headers, long_name, "ok");
+    cwist_sstring_assign(res->body, "ok");
+}
+
+static void *test_http2_take_long_header_stream(void *conn_ctx, cwist_http_request *req,
+                                                cwist_h2_stream *stream) {
+    test_http2_hook_stream *hook = malloc(sizeof(*hook));
+    assert(hook != NULL);
+    hook->req = req;
+    const cwist_http2_header *pair = conn_ctx;
+    assert(cwist_http2_stream_send_headers(stream, 200, pair, 1, 1) == 0);
+    return hook;
+}
+
+static void test_http2_long_response_header_names(void) {
+    printf("Testing HTTP/2 long (>=256 byte) response header names...\n");
+    char long_name[261];
+    char want_name[261];
+    memset(long_name, 'A', 260);
+    memcpy(long_name, "X-Long-", 7);
+    long_name[259] = 'Z';
+    long_name[260] = '\0';
+
+    memset(want_name, 'a', 260);
+    memcpy(want_name, "x-long-", 7);
+    want_name[259] = 'z';
+    want_name[260] = '\0';
+
+    /* Expected HPACK encoding: length 260 (0x7f, 0x85, 0x01) + want_name + "ok" (0x02, 'o', 'k'). */
+    unsigned char expected[3 + 260 + 3];
+    expected[0] = 0x7f;
+    expected[1] = 0x85;
+    expected[2] = 0x01;
+    memcpy(expected + 3, want_name, 260);
+    expected[263] = 0x02;
+    expected[264] = 'o';
+    expected[265] = 'k';
+
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char req_headers[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+
+    /* 1. Standard buffered response path (h2_encode_response_headers). */
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_long_header_handler, .handler_ctx = long_name};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x5, 1, req_headers, sizeof(req_headers));
+
+    bool saw_headers = false;
+    for (int i = 0; i < 20 && !saw_headers; ++i) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[4096];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x1 && stream_id == 1) {
+            assert(memmem(payload, len, expected, sizeof(expected)) != NULL);
+            saw_headers = true;
+        }
+    }
+    assert(saw_headers);
+    test_http2_stop_client(client, sv[1], tid);
+
+    /* 2. Hook-taken stream path (h2_encode_header_pairs). */
+    cwist_http2_header pair = {.name = long_name, .value = "ok"};
+    cwist_http2_stream_hooks hooks = {0};
+    hooks.on_headers = test_http2_take_long_header_stream;
+    hooks.on_close = test_http2_close_stream;
+
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx hook_server = {.fd = sv[0],
+                                         .handler = http2_test_handler,
+                                         .handler_ctx = &pair,
+                                         .hooks = &hooks,
+                                         .standard_data = true};
+    client = test_http2_start_client(sv, &hook_server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x5, 1, req_headers, sizeof(req_headers));
+
+    saw_headers = false;
+    for (int i = 0; i < 20 && !saw_headers; ++i) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[4096];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x1 && stream_id == 1) {
+            assert(memmem(payload, len, expected, sizeof(expected)) != NULL);
+            saw_headers = true;
+        }
+    }
+    assert(saw_headers);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 long response header names.\n");
+}
+
 static void http2_trailer_handler(void *user_ctx, cwist_http_request *req,
                                   cwist_http_response *res) {
     (void)user_ctx;
@@ -4022,6 +4133,7 @@ int main(void) {
     test_http2_stalled_stream_does_not_block_other_streams();
     test_http2_pacing_does_not_block_streams();
     test_http2_response_headers();
+    test_http2_long_response_header_names();
     test_http2_split_cookie_fields();
     test_http2_invalid_final_status();
     test_http2_server_push();
