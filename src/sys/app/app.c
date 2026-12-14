@@ -13,6 +13,7 @@
 #include "../file_confine.h"
 #include "routes_internal.h"
 #include "app_route_internal.h"
+#include "h2c_slots_internal.h"
 /* Application headers (external) */
 #include <cwist/sys/app/app.h>
 #include <cwist/net/http/session.h>
@@ -4183,6 +4184,49 @@ static unsigned int app_http_yield_batch(void) {
 #define CWIST_H2C_MAX_THREADS 64
 static atomic_uint g_h2c_active;
 
+/* Eviction requests from refused h2c connections (#1584): at most
+ * CWIST_H2C_EVICT_MAX_PENDING outstanding, and each batch expires
+ * CWIST_H2C_EVICT_TTL_MS after the latest refusal. */
+#define CWIST_H2C_EVICT_MAX_PENDING 8
+#define CWIST_H2C_EVICT_TTL_MS 2000
+static atomic_uint g_h2c_evict_pending;
+static _Atomic uint64_t g_h2c_evict_at_ms;
+
+static uint64_t app_h2c_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+void cwist_h2c_slots_note_refused(void) {
+    uint64_t now = app_h2c_now_ms();
+    uint64_t prev = atomic_exchange_explicit(&g_h2c_evict_at_ms, now, memory_order_relaxed);
+    /* Requests left over from an expired batch are not renewed. */
+    if (now - prev > CWIST_H2C_EVICT_TTL_MS)
+        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
+    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
+    while (cur < CWIST_H2C_EVICT_MAX_PENDING &&
+           !atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur + 1,
+                                                  memory_order_relaxed, memory_order_relaxed)) {
+    }
+}
+
+bool cwist_h2c_slots_claim_eviction(void) {
+    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
+    if (cur == 0) return false;
+    uint64_t at = atomic_load_explicit(&g_h2c_evict_at_ms, memory_order_relaxed);
+    if (app_h2c_now_ms() - at > CWIST_H2C_EVICT_TTL_MS) {
+        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
+        return false;
+    }
+    while (cur > 0) {
+        if (atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur - 1,
+                                                  memory_order_relaxed, memory_order_relaxed))
+            return true;
+    }
+    return false;
+}
+
 static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     static const char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     if (!buf || len < sizeof(preface) - 1) return false;
@@ -4288,6 +4332,9 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
             atomic_fetch_add_explicit(&g_h2c_active, 1, memory_order_relaxed);
         if (prev_active >= CWIST_H2C_MAX_THREADS) {
             atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
+            /* Ask an idle h2c connection to give its slot up, so idle
+             * sockets cannot lock every other h2c client out (#1584). */
+            cwist_h2c_slots_note_refused();
             /* Goaway (NO_ERROR): the peer reached the handoff-thread cap. */
             static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00,
                                                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
