@@ -23,6 +23,8 @@
 #include <netinet/in.h>
 #include <openssl/ssl.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <time.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +51,24 @@ static void unended_handler(cwist_http_request *req, cwist_http_response *res) {
     res->status_code = CWIST_HTTP_OK;
     assert(cwist_http_response_stream_begin(res) == 0);
     assert(cwist_http_response_stream_write(res, "open", 4) == 0);
+}
+
+/* #1590: chunks reach the client while the handler is still running. The
+ * handler writes "first", then waits (up to 3 s) for the client to say it
+ * has seen it before writing "second". */
+static atomic_int g_live_seen;
+
+static void live_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_OK;
+    assert(cwist_http_response_stream_begin(res) == 0);
+    assert(cwist_http_response_stream_write(res, "first", 5) == 0);
+    for (int i = 0; i < 300 && !atomic_load(&g_live_seen); i++) {
+        struct timespec delay = {.tv_nsec = 10 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    assert(cwist_http_response_stream_write(res, "second", 6) == 0);
+    assert(cwist_http_response_stream_end(res) == 0);
 }
 
 static void plain_handler(cwist_http_request *req, cwist_http_response *res) {
@@ -177,6 +197,39 @@ static void run_plain(int port) {
     check_responses(buf);
 }
 
+static void run_live(int port) {
+    atomic_store(&g_live_seen, 0);
+    int fd = connect_port(port);
+    assert(fd >= 0);
+    struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    static const char req[] = "GET /live HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert(send(fd, req, sizeof(req) - 1, 0) == (ssize_t)(sizeof(req) - 1));
+    char buf[4096];
+    size_t total = 0;
+    buf[0] = '\0';
+    while (total < sizeof(buf) - 1 && !strstr(buf, "5\r\nfirst\r\n")) {
+        ssize_t n = recv(fd, buf + total, sizeof(buf) - 1 - total, 0);
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+    }
+    buf[total] = '\0';
+    /* Before the fix the head and "first" sat in stream_buf until the
+     * handler returned, three seconds later. */
+    assert(strstr(buf, "5\r\nfirst\r\n") != NULL);
+    atomic_store(&g_live_seen, 1);
+    while (total < sizeof(buf) - 1 && !strstr(buf, "0\r\n\r\n")) {
+        ssize_t n = recv(fd, buf + total, sizeof(buf) - 1 - total, 0);
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+    }
+    close(fd);
+    const char *cursor = buf;
+    expect_chunked(&cursor, "5\r\nfirst\r\n6\r\nsecond\r\n0\r\n\r\n", "/live");
+}
+
 static void run_tls(int port) {
     SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
     assert(cctx != NULL);
@@ -219,15 +272,18 @@ static void run_mode(int c1m, bool tls) {
     cwist_app_get(app, "/stream", stream_handler);
     cwist_app_get(app, "/unended", unended_handler);
     cwist_app_get(app, "/plain", plain_handler);
+    cwist_app_get(app, "/live", live_handler);
 
     server_args_t args = {.app = app, .port = port, .c1m = c1m, .result = -1};
     pthread_t tid;
     assert(pthread_create(&tid, NULL, server_thread, &args) == 0);
     wait_for_port(port);
-    if (tls)
+    if (tls) {
         run_tls(port);
-    else
+    } else {
         run_plain(port);
+        run_live(port);
+    }
     cwist_shutdown_request();
     pthread_join(tid, NULL);
     assert(args.result == 0);
