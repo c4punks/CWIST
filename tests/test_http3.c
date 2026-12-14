@@ -16,6 +16,7 @@
 #include <poll.h>
 #include <time.h>
 #include "../src/net/http/h3_hdr_out.h"
+#include "../src/net/http/http3_global.h"
 
 #define TEST_CERT "example/othello-web/server.crt"
 #define TEST_KEY "example/othello-web/server.key"
@@ -613,10 +614,49 @@ int main(void) {
     assert(ctx->push_enabled == 1);
     printf("[PASS] HTTP/3 server push enable API.\n");
 
-    /* Connection migration is on by default */
-    assert(ctx->allow_migration == 0); /* not explicitly set yet */
-    cwist_http3_destroy_context(ctx);
+    /* Connection migration is on by default and can be turned off
+     * (issue #1547: an explicit 0 used to be ignored). */
+    struct lsquic_engine_settings es;
+    assert(ctx->allow_migration == 1);
+    cwist_http3_internal_engine_settings(ctx, &es);
+    assert(es.es_allow_migration == 1);
+    ctx->allow_migration = 0;
+    cwist_http3_internal_engine_settings(ctx, &es);
+    assert(es.es_allow_migration == 0);
     printf("[PASS] HTTP/3 connection migration defaults.\n");
+
+    /* Issue #1547: millisecond knobs round up to lsquic's whole seconds
+     * (500 ms used to become 0, which lsquic reads as "no idle timeout"),
+     * the idle timeout is capped at lsquic's 600 s maximum, and <= 0 keeps
+     * lsquic's default. Every result must pass lsquic's own check. */
+    struct lsquic_engine_settings defaults;
+    lsquic_engine_init_settings(&defaults, LSENG_HTTP_SERVER);
+    static const struct {
+        int ms;
+        unsigned idle_s, other_s; /* expected idle; ping and no-progress */
+    } to_cases[] = {
+        {500, 1, 1}, {1000, 1, 1}, {1001, 2, 2}, {45000, 45, 45}, {700000, 600, 700},
+    };
+    char es_err[256];
+    for (size_t i = 0; i < sizeof(to_cases) / sizeof(to_cases[0]); i++) {
+        cwist_http3_set_idle_timeout(ctx, to_cases[i].ms);
+        cwist_http3_set_ping_period(ctx, to_cases[i].ms);
+        cwist_http3_set_noprogress_timeout(ctx, to_cases[i].ms);
+        cwist_http3_internal_engine_settings(ctx, &es);
+        assert(es.es_idle_timeout == to_cases[i].idle_s);
+        assert(es.es_ping_period == to_cases[i].other_s);
+        assert(es.es_noprogress_timeout == to_cases[i].other_s);
+        assert(lsquic_engine_check_settings(&es, LSENG_HTTP_SERVER, es_err, sizeof(es_err)) == 0);
+    }
+    cwist_http3_set_idle_timeout(ctx, 0);
+    cwist_http3_set_ping_period(ctx, -5);
+    cwist_http3_set_noprogress_timeout(ctx, 0);
+    cwist_http3_internal_engine_settings(ctx, &es);
+    assert(es.es_idle_timeout == defaults.es_idle_timeout && es.es_idle_timeout > 0);
+    assert(es.es_ping_period == defaults.es_ping_period);
+    assert(es.es_noprogress_timeout == defaults.es_noprogress_timeout);
+    cwist_http3_destroy_context(ctx);
+    printf("[PASS] HTTP/3 timeout setters round up and keep lsquic limits.\n");
 
     /* --- Test 7: response header normalization for browser strictness --- */
     char h3_name[64];

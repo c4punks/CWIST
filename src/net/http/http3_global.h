@@ -18,4 +18,13 @@ struct cwist_http3_context;
  */
 int cwist_http3_internal_set_tls_groups(struct cwist_http3_context *ctx, const char *groups);
 
+struct lsquic_engine_settings;
+/**
+ * Fill @p settings with the lsquic server engine settings that
+ * cwist_http3_server_loop() uses for @p ctx (timeouts converted to lsquic's
+ * units, migration, flow control, WebTransport). Exposed for tests.
+ */
+void cwist_http3_internal_engine_settings(const struct cwist_http3_context *ctx,
+                                          struct lsquic_engine_settings *settings);
+
 #endif
