@@ -1431,6 +1431,7 @@ TEST_TARGETS = test_worker_affinity \
                test_baremetal_arena \
                test_wasm_stream \
                test_stream_producer \
+               test_stream_socket \
                test_healthz \
                test_json_builder \
                test_flash \
@@ -1950,6 +1951,10 @@ test_wasm_stream: $(LIB_NAME) tests/test_wasm_stream.c
 test_stream_producer: $(LIB_NAME) tests/test_stream_producer.c
 	$(CC) $(CFLAGS) -o test_stream_producer tests/test_stream_producer.c $(LIB_NAME) $(LIBS)
 	./test_stream_producer
+
+test_stream_socket: $(LIB_NAME) tests/test_stream_socket.c
+	$(CC) $(CFLAGS) -o test_stream_socket tests/test_stream_socket.c $(LIB_NAME) $(LIBS)
+	./test_stream_socket
 
 test_json_builder: $(LIB_NAME) tests/test_json_builder.c
 	$(CC) $(CFLAGS) -o test_json_builder tests/test_json_builder.c $(LIB_NAME) $(LIBS)
