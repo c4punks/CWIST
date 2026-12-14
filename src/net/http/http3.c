@@ -192,6 +192,8 @@ typedef struct h3_stream_ctx {
     struct cwist_wt_handle *wt_stream;  /* stream is a peer-opened WT bidi */
 #endif
     struct cwist_h3_pending *pending; /* set while the handler's response is deferred */
+    struct h3_conn_ctx *conn_ctx;     /* owning connection; outlives the stream */
+    size_t body_charged;              /* body_cap charged to conn_ctx->body_bytes */
 } h3_stream_ctx_t;
 _Static_assert(offsetof(h3_stream_ctx_t, wt_ctx_guard) == 0, "wt_ctx_guard must be first");
 
@@ -232,7 +234,34 @@ typedef struct h3_conn_ctx {
     struct cwist_wt_handle *wt_sessions; /* accepted sessions, engine thread only */
 #endif
     uint16_t tls_group; /* key-exchange group, recorded at handshake done (0 = unknown) */
+    size_t body_bytes;  /* request-body buffer bytes held by this connection's streams;
+                           engine thread only */
 } h3_conn_ctx_t;
+
+/* Request bodies are buffered whole before dispatch, up to
+ * CWIST_HTTP_MAX_BODY_SIZE per stream. QUIC flow control does not bound the
+ * total (the server reads everything out of lsquic, which keeps returning
+ * credit), so without a per-connection budget one client could hold
+ * 256 streams x 10 MiB. A stream that would push its connection past this
+ * gets 503 and its buffer is released. */
+#define H3_CONN_BODY_BUDGET ((size_t)32 * 1024 * 1024)
+
+/* Release what @p st has charged to its connection's body budget. */
+static void h3_body_uncharge(h3_stream_ctx_t *st) {
+    if (st->conn_ctx && st->body_charged) {
+        st->conn_ctx->body_bytes -= st->body_charged;
+    }
+    st->body_charged = 0;
+}
+
+/* Free @p st's request-body buffer and its share of the budget. */
+static void h3_body_release(h3_stream_ctx_t *st) {
+    free(st->body);
+    st->body = NULL;
+    st->body_len = 0;
+    st->body_cap = 0;
+    h3_body_uncharge(st);
+}
 
 /* ------------------------------------------------------------------ */
 /* Deferred responses (cwist_async_defer on the HTTP/3 path)          */
@@ -1338,6 +1367,7 @@ static lsquic_stream_ctx_t *cwist_h3_on_new_stream(void *stream_if_ctx, lsquic_s
     h3_stream_ctx_t *st = calloc(1, sizeof(*st));
     if (!st) return NULL;
     st->stream = stream;
+    st->conn_ctx = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
     st->req = cwist_http_request_create();
     if (!st->req) {
         free(st);
@@ -2343,6 +2373,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             /* Body too large: answer 413 with a small JSON body instead of a
              * bare stream close, so the client sees an explicit status
              * (RFC 9110 Section 15.5.14). */
+            h3_body_release(st);
             if (!st->res) st->res = cwist_http_response_create();
             if (st->res) {
                 h3_json_error(st->res, 413 /* Payload Too Large */,
@@ -2359,6 +2390,31 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         if (need > st->body_cap) {
             size_t new_cap = st->body_cap ? st->body_cap * 2 : 4096;
             while (new_cap < need) new_cap *= 2;
+            /* need <= CWIST_HTTP_MAX_BODY_SIZE here; doubling must not
+             * overshoot it (a 10 MiB body used to take 16 MiB). */
+            if (new_cap > CWIST_HTTP_MAX_BODY_SIZE) new_cap = CWIST_HTTP_MAX_BODY_SIZE;
+            size_t grow = new_cap - st->body_cap;
+            if (st->conn_ctx && st->conn_ctx->body_bytes + grow > H3_CONN_BODY_BUDGET) {
+                /* The connection already buffers as much request body as
+                 * it may: refuse this request (503) and stop reading it. */
+                CWIST_LOG_WARN("[HTTP/3] request body budget of %zu bytes exceeded on a "
+                               "connection; answering 503",
+                               H3_CONN_BODY_BUDGET);
+                h3_body_release(st);
+                if (!st->res) st->res = cwist_http_response_create();
+                if (st->res) {
+                    h3_json_error(st->res, CWIST_HTTP_SERVICE_UNAVAILABLE,
+                                  "{\"error\":\"too much buffered request data\"}");
+                    st->malformed = 1;
+                    st->response_ready = 1;
+                    lsquic_stream_wantread(stream, 0);
+                    lsquic_stream_shutdown(stream, 0);
+                    lsquic_stream_wantwrite(stream, 1);
+                } else {
+                    lsquic_stream_close(stream);
+                }
+                return;
+            }
             char *tmp = realloc(st->body, new_cap);
             if (!tmp) {
                 lsquic_stream_close(stream);
@@ -2366,6 +2422,8 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             }
             st->body = tmp;
             st->body_cap = new_cap;
+            st->body_charged += grow;
+            if (st->conn_ctx) st->conn_ctx->body_bytes += grow;
         }
         memcpy(st->body + st->body_len, buf, (size_t)nread);
         st->recv_xor ^= h3_xor_bytes((const unsigned char *)buf, (size_t)nread);
@@ -2456,6 +2514,9 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             }
             cwist_error_dispose(&body_err);
         }
+        /* The request owns a copy now; drop the receive buffer and its
+         * share of the connection's body budget. */
+        h3_body_release(st);
 
         st->res = cwist_http_response_create();
         if (st->res && st->req) {
@@ -3038,7 +3099,7 @@ static void cwist_h3_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
         }
         cwist_http_request_destroy(st->req);
         cwist_http_response_destroy(st->res);
-        free(st->body);
+        h3_body_release(st);
         cwist_seq_assembler_destroy(st->body_assembler);
         free(st->seq_buf);
         free(st);
