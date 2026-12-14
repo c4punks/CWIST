@@ -82,7 +82,7 @@ cwist_error_t cwist_http2_serve_connection(cwist_https_connection *conn, void *u
  * connection (via SETTINGS_ENABLE_PUSH).
  *
  * @param req            The current HTTP/2 request (must have stream_id and
- *                       private_data populated by the HTTP/2 layer).
+ *                       https_conn populated by the HTTP/2 layer).
  * @param path           The resource path to push (e.g., "/style.css").
  * @param content_type   Optional Content-Type header value (may be NULL).
  * @param data           Response body bytes (may be NULL).

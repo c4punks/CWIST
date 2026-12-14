@@ -1317,8 +1317,17 @@ static void test_http2_invalid_final_status(void) {
 static void http2_push_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
     (void)user_ctx;
     if (strcmp(req->path->data, "/push") == 0) {
+        /* The app router points private_data at its middleware executor
+         * while a route handler runs; the push must find the connection
+         * through https_conn instead (#1528). A decoy makes a read through
+         * private_data crash. */
+        static unsigned char decoy[256];
+        memset(decoy, 0xa5, sizeof(decoy));
+        void *saved = req->private_data;
+        req->private_data = decoy;
         int rc = cwist_http2_push_resource(req, "/style.css", "text/css",
                                            (const unsigned char *)"body{}", 6);
+        req->private_data = saved;
         if (rc != 0) {
             cwist_sstring_assign(res->body, "push disabled");
             return;
