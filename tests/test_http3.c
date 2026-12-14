@@ -33,6 +33,7 @@ static unsigned char g_server_datagram[8];
 /* Issue #1538: the server context, read by the handler on the engine thread. */
 static cwist_http3_context *g_server_ctx = NULL;
 static _Atomic int g_hsets_live = -1;
+static _Atomic int g_last_method = -1;
 
 static void http3_test_datagram(const void *data, size_t len, void *user_ctx) {
     (void)user_ctx;
@@ -44,6 +45,7 @@ static void http3_test_datagram(const void *data, size_t len, void *user_ctx) {
 static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
     if (user_ctx) atomic_fetch_add((_Atomic int *)user_ctx, 1);
     g_handler_called = 1;
+    atomic_store(&g_last_method, (int)req->method);
     cwist_sstring *peer_ip = cwist_http_request_client_ip(req);
     assert(peer_ip && (strcmp(peer_ip->data, "127.0.0.1") == 0 ||
                        strcmp(peer_ip->data, "::1") == 0));
@@ -196,6 +198,166 @@ static void raw_process_io(raw_h3_client_t *cl, int timeout_ms) {
         }
     }
     lsquic_engine_process_conns(cl->engine);
+}
+
+/* --- Raw request helper ------------------------------------------------
+ * Sends a hand-built header block that the cwist client would refuse to
+ * produce (bad :method, hundreds of fields, ...) on a raw lsquic
+ * connection, and reads the answer back through lsquic's default HTTP/1.x
+ * header conversion. Several requests can share one connection, so a test
+ * can check that a rejected request did not take the connection down.
+ * ---------------------------------------------------------------------- */
+typedef struct {
+    const char *const *fields; /* name, value, name, value, ... */
+    size_t nfields;            /* number of name/value pairs */
+    int fin;                   /* end the request after its header block */
+    int done;
+    int reset; /* the stream failed (reset) before a full header block */
+    char resp[8192];
+    size_t resp_len;
+} raw_req_t;
+
+typedef struct {
+    raw_h3_client_t base;
+    raw_req_t *cur;
+} raw_rq_client_t;
+
+static lsquic_conn_ctx_t *rq_on_new_conn(void *stream_if_ctx, lsquic_conn_t *conn) {
+    (void)conn;
+    return (lsquic_conn_ctx_t *)stream_if_ctx;
+}
+
+static void rq_on_conn_closed(lsquic_conn_t *conn) {
+    raw_rq_client_t *cl = (raw_rq_client_t *)lsquic_conn_get_ctx(conn);
+    if (cl) cl->base.conn_closed = 1;
+    lsquic_conn_set_ctx(conn, NULL);
+}
+
+static lsquic_stream_ctx_t *rq_on_new_stream(void *stream_if_ctx, lsquic_stream_t *stream) {
+    raw_rq_client_t *cl = stream_if_ctx;
+    if (!stream || !cl->cur) return NULL;
+    lsquic_stream_wantwrite(stream, 1);
+    return (lsquic_stream_ctx_t *)cl->cur;
+}
+
+static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
+    raw_req_t *rq = (raw_req_t *)st_h;
+    static struct lsxpack_header arr[512];
+    static char buf[256 * 1024];
+    h3_hdr_out hdrs = {.arr = arr, .max = 512, .buf = buf, .cap = sizeof(buf)};
+    for (size_t i = 0; i < rq->nfields; i++)
+        assert(h3_hdr_out_add_str(&hdrs, rq->fields[2 * i], rq->fields[2 * i + 1]));
+    lsquic_http_headers_t headers = {.count = (int)hdrs.count, .headers = arr};
+    if (lsquic_stream_send_headers(stream, &headers, rq->fin) != 0) {
+        rq->reset = rq->done = 1;
+        lsquic_stream_close(stream);
+        return;
+    }
+    if (rq->fin)
+        lsquic_stream_shutdown(stream, 1);
+    else
+        lsquic_stream_flush(stream);
+    lsquic_stream_wantwrite(stream, 0);
+    lsquic_stream_wantread(stream, 1);
+}
+
+static void rq_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
+    raw_req_t *rq = (raw_req_t *)st_h;
+    ssize_t n;
+    while ((n = lsquic_stream_read(stream, rq->resp + rq->resp_len,
+                                   sizeof(rq->resp) - 1 - rq->resp_len)) > 0) {
+        rq->resp_len += (size_t)n;
+        rq->resp[rq->resp_len] = '\0';
+        if (rq->resp_len + 1 >= sizeof(rq->resp)) break;
+    }
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !strstr(rq->resp, "\r\n\r\n"))
+        return;
+    if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && !strstr(rq->resp, "\r\n\r\n"))
+        rq->reset = 1;
+    rq->done = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_close(stream);
+}
+
+static void rq_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
+    (void)stream;
+    raw_req_t *rq = (raw_req_t *)st_h;
+    if (rq && !rq->done) rq->reset = rq->done = 1;
+}
+
+static const struct lsquic_stream_if rq_stream_if = {
+    .on_new_conn = rq_on_new_conn,
+    .on_conn_closed = rq_on_conn_closed,
+    .on_new_stream = rq_on_new_stream,
+    .on_read = rq_on_read,
+    .on_write = rq_on_write,
+    .on_close = rq_on_close,
+};
+
+/* Connect a raw client to 127.0.0.1:@p port and finish the handshake. */
+static void raw_rq_open(raw_rq_client_t *cl, uint16_t port) {
+    memset(cl, 0, sizeof(*cl));
+    raw_h3_client_t *b = &cl->base;
+    b->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(b->udp_fd >= 0);
+    struct sockaddr_in local = {.sin_family = AF_INET};
+    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(b->udp_fd, (struct sockaddr *)&local, sizeof(local)) == 0);
+    b->local_addr_len = sizeof(b->local_addr);
+    assert(getsockname(b->udp_fd, (struct sockaddr *)&b->local_addr, &b->local_addr_len) == 0);
+    b->ssl_ctx = SSL_CTX_new(TLS_method());
+    assert(b->ssl_ctx);
+    SSL_CTX_set_min_proto_version(b->ssl_ctx, TLS1_3_VERSION);
+    SSL_CTX_set_max_proto_version(b->ssl_ctx, TLS1_3_VERSION);
+
+    static struct lsquic_engine_settings settings;
+    lsquic_engine_init_settings(&settings, LSENG_HTTP);
+    settings.es_versions = (1 << LSQVER_I001) | (1 << LSQVER_I002);
+    static struct lsquic_engine_api api;
+    memset(&api, 0, sizeof(api));
+    api.ea_stream_if = &rq_stream_if;
+    api.ea_stream_if_ctx = cl;
+    api.ea_packets_out = raw_packets_out;
+    api.ea_packets_out_ctx = b;
+    api.ea_get_ssl_ctx = raw_get_ssl_ctx;
+    api.ea_settings = &settings;
+    api.ea_alpn = "h3";
+    b->engine = lsquic_engine_new(LSENG_HTTP, &api);
+    assert(b->engine);
+    struct sockaddr_in srv = {.sin_family = AF_INET, .sin_port = htons(port)};
+    srv.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    b->conn = lsquic_engine_connect(b->engine, N_LSQVER, (struct sockaddr *)&b->local_addr,
+                                    (struct sockaddr *)&srv, b, NULL, "localhost", 0, NULL, 0,
+                                    NULL, 0);
+    assert(b->conn);
+    lsquic_conn_set_ctx(b->conn, (lsquic_conn_ctx_t *)cl);
+    for (int i = 0; i < 200; ++i) {
+        raw_process_io(b, 50);
+        if (!b->conn_closed && lsquic_conn_status(b->conn, NULL, 0) == LSCONN_ST_CONNECTED) return;
+    }
+    assert(!"raw client handshake did not complete");
+}
+
+/* Send one request on @p cl's connection and wait for its answer. */
+static void raw_rq_send(raw_rq_client_t *cl, raw_req_t *rq) {
+    assert(!cl->base.conn_closed);
+    cl->cur = rq;
+    lsquic_conn_make_stream(cl->base.conn);
+    for (int i = 0; i < 200 && !rq->done && !cl->base.conn_closed; ++i) raw_process_io(&cl->base, 25);
+    if (!rq->done) rq->reset = rq->done = 1;
+    cl->cur = NULL;
+}
+
+static void raw_rq_close(raw_rq_client_t *cl) {
+    lsquic_engine_destroy(cl->base.engine);
+    SSL_CTX_free(cl->base.ssl_ctx);
+    close(cl->base.udp_fd);
+}
+
+/* Status code of a raw response ("HTTP/1.1 431 ..."), or -1. */
+static int raw_rq_status(const raw_req_t *rq) {
+    if (rq->reset || strncmp(rq->resp, "HTTP/1.1 ", 9) != 0) return -1;
+    return atoi(rq->resp + 9);
 }
 
 static void *http3_server_thread(void *arg) {
@@ -838,6 +1000,65 @@ int main(void) {
     cwist_http3_destroy_context(ctx_b);
     close(udp_fd);
     close(udp_fd_b);
+
+    /* --- Test 15: hand-built header blocks on a raw connection. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args15 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args15) == 0);
+    usleep(50000);
+
+    static raw_rq_client_t rqc;
+    raw_rq_open(&rqc, ntohs(addr.sin_port));
+
+    /* Issue #1543: :method must be a token (RFC 9110 section 9.1); anything
+     * else is malformed (RFC 9114 section 4.1.2) and never dispatched. */
+    static const struct {
+        const char *method;
+        int dispatched;
+        int expect_method;
+    } method_cases[] = {
+        {"GET", 1, CWIST_HTTP_GET},
+        {"G@T", 0, -1},
+        {"", 0, -1},
+        {"GET x", 0, -1},
+        {"GET/", 0, -1},
+        {"DELEZZ", 1, CWIST_HTTP_UNKNOWN},
+        {"GETX", 1, CWIST_HTTP_UNKNOWN},
+        {"DELETE", 1, CWIST_HTTP_DELETE},
+    };
+    for (size_t i = 0; i < sizeof(method_cases) / sizeof(method_cases[0]); i++) {
+        const char *fields[] = {":method", method_cases[i].method, ":scheme", "https",
+                                ":path", "/", ":authority", "localhost"};
+        raw_req_t rq = {.fields = fields, .nfields = 4, .fin = 1};
+        g_handler_called = 0;
+        atomic_store(&g_last_method, -1);
+        raw_rq_send(&rqc, &rq);
+        if (method_cases[i].dispatched) {
+            assert(raw_rq_status(&rq) == 200);
+            assert(g_handler_called == 1);
+            assert(atomic_load(&g_last_method) == method_cases[i].expect_method);
+        } else {
+            assert(rq.reset);
+            assert(g_handler_called == 0);
+        }
+    }
+    printf("[PASS] HTTP/3 :method must be a token and is matched as a whole.\n");
+
+    raw_rq_close(&rqc);
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
 
     printf("All HTTP/3 infrastructure tests passed!\n");
     lsquic_global_cleanup();
