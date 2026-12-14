@@ -1,6 +1,7 @@
 #include <cwist/net/http/http3.h>
 #include <cwist/net/http/http3_client.h>
 #include <cwist/sys/err/cwist_err.h>
+#include <cwist/core/seq/seq.h>
 #include <lsquic.h>
 #include <assert.h>
 #include <stdatomic.h>
@@ -1436,6 +1437,55 @@ int main(void) {
         assert(atomic_load(&g_last_body_len) == sizeof(body));
     }
     printf("[PASS] HTTP/3 buffered request bodies are capped per connection.\n");
+
+    /* Issue #1578: sequenced bodies (x-cwist-sequenced-data: 1) count
+     * against the same budget. One chunk announcing 8192 x 1280 bytes makes
+     * the assembler reserve 10 MiB; four such streams without FIN are over
+     * 32 MiB, so one gets 503 instead of all being buffered. */
+    {
+        static uint8_t chunk[CWIST_SEQ_HEADER_SIZE + 1280];
+        cwist_seq_chunk_build_header(chunk, 1, CWIST_SEQ_MAX_CHUNKS, 1280, 1280);
+        memset(chunk + CWIST_SEQ_HEADER_SIZE, 's', 1280);
+        const char *fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", "x-cwist-sequenced-data", "1"};
+        static raw_req_t seq[4];
+        raw_req_t *ptrs[4];
+        for (int i = 0; i < 4; i++) {
+            memset(&seq[i], 0, sizeof(seq[i]));
+            seq[i].fields = fields, seq[i].nfields = 5;
+            seq[i].body = (const char *)chunk, seq[i].body_len = sizeof(chunk);
+            ptrs[i] = &seq[i];
+        }
+        g_handler_called = 0;
+        raw_rq_send_many(&rqc, ptrs, 4, 1);
+        int refused = 0;
+        for (int i = 0; i < 4; i++) refused += raw_rq_status(&seq[i]) == 503;
+        assert(refused == 1);
+        assert(g_handler_called == 0);
+
+        const char *plain[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                               ":authority", "localhost"};
+        raw_req_t ok = {.fields = plain, .nfields = 4, .fin = 1};
+        raw_rq_send(&rqc, &ok);
+        assert(raw_rq_status(&ok) == 200);
+
+        /* A complete sequenced body (two chunks, "abcd" + "ef") is still
+         * reassembled and dispatched, and its buffers are released. */
+        static uint8_t two[2 * CWIST_SEQ_HEADER_SIZE + 6];
+        cwist_seq_chunk_build_header(two, 1, 2, 4, 4);
+        memcpy(two + CWIST_SEQ_HEADER_SIZE, "abcd", 4);
+        cwist_seq_chunk_build_header(two + CWIST_SEQ_HEADER_SIZE + 4, 2, 2, 2, 4);
+        memcpy(two + 2 * CWIST_SEQ_HEADER_SIZE + 4, "ef", 2);
+        const char *seq_fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                   ":authority", "localhost", "x-cwist-sequenced-data", "1"};
+        raw_req_t whole = {.fields = seq_fields, .nfields = 5, .fin = 1,
+                           .body = (const char *)two, .body_len = sizeof(two)};
+        atomic_store(&g_last_body_len, 0);
+        raw_rq_send(&rqc, &whole);
+        assert(raw_rq_status(&whole) == 200);
+        assert(atomic_load(&g_last_body_len) == 6);
+    }
+    printf("[PASS] HTTP/3 sequenced request bodies count against the body budget.\n");
 
     raw_rq_close(&rqc);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
