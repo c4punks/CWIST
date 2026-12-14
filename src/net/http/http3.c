@@ -3612,6 +3612,7 @@ cwist_error_t cwist_http3_init_context(cwist_http3_context **ctx, const char *ce
     memset(*ctx, 0, sizeof(cwist_http3_context));
     (*ctx)->ssl_ctx = ssl_ctx;
     (*ctx)->udp_fd = -1;
+    (*ctx)->allow_migration = 1; /* on unless the application turns it off */
     (*ctx)->ticket_key = tkey;
     pthread_rwlock_init(&(*ctx)->ssl_ctx_lock, NULL);
     err.error.err_i16 = 0;
@@ -3722,6 +3723,7 @@ cwist_error_t cwist_http3_init_context_ephemeral(cwist_http3_context **ctx) {
     memset(*ctx, 0, sizeof(cwist_http3_context));
     (*ctx)->ssl_ctx = ssl_ctx;
     (*ctx)->udp_fd = -1;
+    (*ctx)->allow_migration = 1; /* on unless the application turns it off */
     (*ctx)->ticket_key = tkey;
     pthread_rwlock_init(&(*ctx)->ssl_ctx_lock, NULL);
     err.error.err_i16 = 0;
@@ -3902,6 +3904,94 @@ static void cwist_h3_normalize_packet_addrs(struct sockaddr_storage *local, sock
     }
 }
 
+/* lsquic's largest accepted es_idle_timeout (lsquic_engine_check_settings). */
+#define H3_MAX_IDLE_TIMEOUT_S 600u
+
+/* Milliseconds (> 0) to whole seconds, rounded up. */
+static unsigned h3_ms_to_secs_ceil(int ms) {
+    return (unsigned)(((long long)ms + 999) / 1000);
+}
+
+/**
+ * @brief Fill @p settings with the lsquic server engine settings for @p ctx
+ *        (internal; see http3_global.h).
+ */
+void cwist_http3_internal_engine_settings(const cwist_http3_context *ctx,
+                                          struct lsquic_engine_settings *settings) {
+    lsquic_engine_init_settings(settings, LSENG_HTTP_SERVER);
+    settings->es_support_push = ctx->push_enabled;
+    /* Contexts start with allow_migration = 1 (init functions); an
+     * explicit 0 now turns migration off instead of being ignored. */
+    settings->es_allow_migration = ctx->allow_migration ? 1 : 0;
+    settings->es_max_delayed_0rtt_packets = 32;
+    /* A client needs three unidirectional streams (control, QPACK encoder
+     * and decoder); RFC 9114 Section 6.2 asks for at least that. A larger
+     * limit lets conformance tools open extra streams to check how the
+     * server rejects them. */
+    {
+        const char *uni = getenv("CWIST_H3_MAX_UNI_STREAMS");
+        char *end = NULL;
+        unsigned long n = uni ? strtoul(uni, &end, 10) : 0;
+        if (uni && end && *end == '\0' && n >= 3 && n <= 100)
+            settings->es_init_max_streams_uni = (unsigned)n;
+    }
+    settings->es_datagrams = ctx->datagram_enabled;
+#ifdef CWIST_WT_STOCK_LSQUIC
+    if (ctx->wt_handler) {
+        /* Stock lsquic sends SETTINGS_ENABLE_WEBTRANSPORT, the session limit,
+         * H3_DATAGRAM and SETTINGS_ENABLE_CONNECT_PROTOCOL when this is on;
+         * the DATAGRAM transport parameter needs es_datagrams. */
+        settings->es_webtransport_server = 1;
+        settings->es_max_webtransport_server_streams = 1;
+        settings->es_datagrams = 1;
+    }
+#elif defined(CWIST_WT_SESSION_API)
+    if (ctx->wt_handler) {
+        /* Required lsquic settings for WebTransport (see DEV_LSQUIC.md).
+         * RFC 9297 Section 3.1: H3_DATAGRAM is only meaningful when the
+         * QUIC DATAGRAM transport parameter is also sent, so enabling
+         * WebTransport (or H3 datagrams) must force es_datagrams on. */
+        settings->es_webtransport = 1;
+        settings->es_http_datagrams = 1;
+        settings->es_datagrams = 1;
+        settings->es_max_webtransport_sessions = 1;
+        settings->es_reset_stream_at = 1;
+    }
+    /* Without a WebTransport handler H3_DATAGRAM stays off: nothing on this
+     * server could consume HTTP Datagrams, and advertising it would turn
+     * every DATAGRAM frame on the connection into one (RFC 9297 Section
+     * 2.1), so raw RFC 9221 datagrams from a client that also offers
+     * H3_DATAGRAM would be misread. */
+#endif
+    /* RFC 9114 section 4.2.2: tell clients the limit up front. A larger
+     * section is still answered 431 on its own stream. */
+    settings->es_max_header_list_size = H3_MAX_FIELD_SECTION_SIZE;
+    settings->es_max_cfcw = 16 * 1024 * 1024;
+    settings->es_max_sfcw = 8 * 1024 * 1024;
+    settings->es_init_max_data = 16 * 1024 * 1024;
+    settings->es_init_max_stream_data_bidi_remote = 8 * 1024 * 1024;
+    settings->es_init_max_stream_data_bidi_local = 8 * 1024 * 1024;
+    settings->es_init_max_stream_data_uni = 8 * 1024 * 1024;
+    settings->es_init_max_streams_bidi = 256;
+    settings->es_ecn = 1;
+    settings->es_pace_packets = 1;
+    settings->es_optimistic_nat = 1;
+
+    /* lsquic takes these in whole seconds, where 0 means "none": round up
+     * so a sub-second value never turns into "no idle timeout" or "no
+     * ping". lsquic rejects an idle timeout over 600 s (the engine would
+     * not start), so cap it there. <= 0 keeps lsquic's default. */
+    if (ctx->idle_timeout_ms > 0) {
+        unsigned secs = h3_ms_to_secs_ceil(ctx->idle_timeout_ms);
+        settings->es_idle_timeout = secs > H3_MAX_IDLE_TIMEOUT_S ? H3_MAX_IDLE_TIMEOUT_S : secs;
+    }
+    if (ctx->handshake_timeout_ms > 0)
+        settings->es_handshake_to = (unsigned long)ctx->handshake_timeout_ms * 1000UL;
+    if (ctx->ping_period_ms > 0) settings->es_ping_period = h3_ms_to_secs_ceil(ctx->ping_period_ms);
+    if (ctx->noprogress_timeout_ms > 0)
+        settings->es_noprogress_timeout = h3_ms_to_secs_ceil(ctx->noprogress_timeout_ms);
+}
+
 /**
  * @brief Run the blocking HTTP/3 server loop on a UDP socket.
  * @param udp_fd Bound UDP socket; forced non-blocking here (idempotent).
@@ -3930,70 +4020,7 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     }
 
     struct lsquic_engine_settings settings;
-    lsquic_engine_init_settings(&settings, LSENG_HTTP_SERVER);
-    settings.es_support_push = ctx->push_enabled;
-    settings.es_allow_migration = ctx->allow_migration ? ctx->allow_migration : 1;
-    settings.es_max_delayed_0rtt_packets = 32;
-    /* A client needs three unidirectional streams (control, QPACK encoder
-     * and decoder); RFC 9114 Section 6.2 asks for at least that. A larger
-     * limit lets conformance tools open extra streams to check how the
-     * server rejects them. */
-    {
-        const char *uni = getenv("CWIST_H3_MAX_UNI_STREAMS");
-        char *end = NULL;
-        unsigned long n = uni ? strtoul(uni, &end, 10) : 0;
-        if (uni && end && *end == '\0' && n >= 3 && n <= 100)
-            settings.es_init_max_streams_uni = (unsigned)n;
-    }
-    settings.es_datagrams = ctx->datagram_enabled;
-#ifdef CWIST_WT_STOCK_LSQUIC
-    if (ctx->wt_handler) {
-        /* Stock lsquic sends SETTINGS_ENABLE_WEBTRANSPORT, the session limit,
-         * H3_DATAGRAM and SETTINGS_ENABLE_CONNECT_PROTOCOL when this is on;
-         * the DATAGRAM transport parameter needs es_datagrams. */
-        settings.es_webtransport_server = 1;
-        settings.es_max_webtransport_server_streams = 1;
-        settings.es_datagrams = 1;
-    }
-#elif defined(CWIST_WT_SESSION_API)
-    if (ctx->wt_handler) {
-        /* Required lsquic settings for WebTransport (see DEV_LSQUIC.md).
-         * RFC 9297 Section 3.1: H3_DATAGRAM is only meaningful when the
-         * QUIC DATAGRAM transport parameter is also sent, so enabling
-         * WebTransport (or H3 datagrams) must force es_datagrams on. */
-        settings.es_webtransport = 1;
-        settings.es_http_datagrams = 1;
-        settings.es_datagrams = 1;
-        settings.es_max_webtransport_sessions = 1;
-        settings.es_reset_stream_at = 1;
-    }
-    /* Without a WebTransport handler H3_DATAGRAM stays off: nothing on this
-     * server could consume HTTP Datagrams, and advertising it would turn
-     * every DATAGRAM frame on the connection into one (RFC 9297 Section
-     * 2.1), so raw RFC 9221 datagrams from a client that also offers
-     * H3_DATAGRAM would be misread. */
-#endif
-    /* RFC 9114 section 4.2.2: tell clients the limit up front. A larger
-     * section is still answered 431 on its own stream. */
-    settings.es_max_header_list_size = H3_MAX_FIELD_SECTION_SIZE;
-    settings.es_max_cfcw = 16 * 1024 * 1024;
-    settings.es_max_sfcw = 8 * 1024 * 1024;
-    settings.es_init_max_data = 16 * 1024 * 1024;
-    settings.es_init_max_stream_data_bidi_remote = 8 * 1024 * 1024;
-    settings.es_init_max_stream_data_bidi_local = 8 * 1024 * 1024;
-    settings.es_init_max_stream_data_uni = 8 * 1024 * 1024;
-    settings.es_init_max_streams_bidi = 256;
-    settings.es_ecn = 1;
-    settings.es_pace_packets = 1;
-    settings.es_optimistic_nat = 1;
-
-    if (ctx->idle_timeout_ms > 0)
-        settings.es_idle_timeout = (unsigned)(ctx->idle_timeout_ms / 1000);
-    if (ctx->handshake_timeout_ms > 0)
-        settings.es_handshake_to = (unsigned long)ctx->handshake_timeout_ms * 1000UL;
-    if (ctx->ping_period_ms > 0) settings.es_ping_period = (unsigned)(ctx->ping_period_ms / 1000);
-    if (ctx->noprogress_timeout_ms > 0)
-        settings.es_noprogress_timeout = (unsigned)(ctx->noprogress_timeout_ms / 1000);
+    cwist_http3_internal_engine_settings(ctx, &settings);
 
     char err_buf[256];
     if (lsquic_engine_check_settings(&settings, LSENG_HTTP_SERVER, err_buf, sizeof(err_buf)) != 0) {
@@ -4794,15 +4821,18 @@ int cwist_webtransport_open_uni_stream(void *session) {
 /* ------------------------------------------------------------------ */
 
 /**
- * @brief Set the connection idle timeout (milliseconds, <= 0 disables).
- * Takes effect at cwist_http3_server_loop() time.
+ * @brief Set the connection idle timeout (milliseconds; <= 0 keeps lsquic's
+ * default of 30 s). lsquic counts whole seconds: values round up, and
+ * anything above 600 s is capped at 600 s. Takes effect at
+ * cwist_http3_server_loop() time.
  */
 void cwist_http3_set_idle_timeout(cwist_http3_context *ctx, int ms) {
     if (ctx) ctx->idle_timeout_ms = ms > 0 ? ms : 0;
 }
 
 /**
- * @brief Set the handshake timeout (milliseconds, <= 0 disables).
+ * @brief Set the handshake timeout (milliseconds, <= 0 keeps lsquic's
+ * default).
  * Takes effect at cwist_http3_server_loop() time.
  */
 void cwist_http3_set_handshake_timeout(cwist_http3_context *ctx, int ms) {
@@ -4810,16 +4840,18 @@ void cwist_http3_set_handshake_timeout(cwist_http3_context *ctx, int ms) {
 }
 
 /**
- * @brief Set the keep-alive ping period (milliseconds, <= 0 disables).
- * Takes effect at cwist_http3_server_loop() time.
+ * @brief Set the keep-alive ping period (milliseconds, <= 0 keeps lsquic's
+ * default). Rounded up to whole seconds. Takes effect at
+ * cwist_http3_server_loop() time.
  */
 void cwist_http3_set_ping_period(cwist_http3_context *ctx, int ms) {
     if (ctx) ctx->ping_period_ms = ms > 0 ? ms : 0;
 }
 
 /**
- * @brief Set the no-progress timeout (milliseconds, <= 0 disables).
- * Takes effect at cwist_http3_server_loop() time.
+ * @brief Set the no-progress timeout (milliseconds, <= 0 keeps lsquic's
+ * default). Rounded up to whole seconds. Takes effect at
+ * cwist_http3_server_loop() time.
  */
 void cwist_http3_set_noprogress_timeout(cwist_http3_context *ctx, int ms) {
     if (ctx) ctx->noprogress_timeout_ms = ms > 0 ? ms : 0;
