@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev
+        run: (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update && sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev
       - if: runner.os == 'macOS'
         run: brew install cmake pkg-config curl nghttp2 brotli
       - env:
@@ -103,7 +103,7 @@ jobs:
           go-version: '1.22'
       - name: Install dependencies & wrk
         run: |
-          sudo apt-get update
+          (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
           sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev wrk maven
       - name: Generate inline web server code & run HTTP benchmark
         run: |
