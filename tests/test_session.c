@@ -3,6 +3,10 @@
 #include <cwist/net/http/session.h>
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/cookie.h>
+#include <cwist/net/http/async.h>
+#include <cwist/core/mem/gc.h>
+#include "../src/net/http/async_internal.h"
+#include "../src/net/http/session_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -512,6 +516,107 @@ static void test_session_untouched_and_prefixed_logout(void) {
     printf("[session] untouched session and __Host- logout OK\n");
 }
 
+/* Issue a committed session for @p app and return its cookie in @p out. */
+static void revocation_issue(cwist_app *app, char *out, size_t out_size, bool invalidate) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    cwist_session_t *session = cwist_session_start(app, req, res);
+    assert(session != NULL);
+    assert(cwist_session_set(session, "role", "admin") == 0);
+    assert(cwist_session_commit(session, res) == 0);
+    session_cookie_value(res, out, out_size);
+    if (invalidate) cwist_session_invalidate(session);
+    cwist_session_destroy(session);
+    req->session = NULL;
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+}
+
+/* True when replaying @p cookie against @p app yields the stored data. */
+static bool revocation_cookie_live(cwist_app *app, const char *cookie) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    session_set_cookie(req, cookie);
+    cwist_session_t *session = cwist_session_start(app, req, res);
+    assert(session != NULL);
+    const char *role = cwist_session_get(session, "role");
+    bool live = role && strcmp(role, "admin") == 0;
+    cwist_session_destroy(session);
+    req->session = NULL;
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+    return live;
+}
+
+/* #1555: the revocation set is hashed, capped and pruned on expiry. */
+static void test_session_revocation_set_bounded(void) {
+    assert(cwist_session_revocation_count() == 0);
+
+    /* Many revocations all stay effective below the cap (exercises rehash). */
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "revocation-secret") == 0);
+    enum { MANY = 3000 };
+    static char cookies[MANY][512];
+    for (int i = 0; i < MANY; i++) revocation_issue(app, cookies[i], sizeof(cookies[i]), true);
+    assert(cwist_session_revocation_count() == MANY);
+    for (int i = 0; i < MANY; i += 97) assert(!revocation_cookie_live(app, cookies[i]));
+    assert(!revocation_cookie_live(app, cookies[MANY - 1]));
+    char live[512];
+    revocation_issue(app, live, sizeof(live), false);
+    assert(revocation_cookie_live(app, live));
+
+    /* A second app's revocations survive the first app's teardown. */
+    cwist_app *other = cwist_app_create();
+    assert(other != NULL);
+    assert(cwist_app_use_session(other, "revocation-secret") == 0);
+    char other_revoked[512];
+    revocation_issue(other, other_revoked, sizeof(other_revoked), true);
+    assert(cwist_session_revocation_count() == MANY + 1);
+    cwist_app_destroy(app);
+    assert(cwist_session_revocation_count() == 1);
+    assert(!revocation_cookie_live(other, other_revoked));
+    cwist_app_destroy(other);
+    assert(cwist_session_revocation_count() == 0);
+
+    /* At the cap the soonest-expiring revocation is evicted first. */
+    size_t old_max = cwist_session_revocation_set_max(8);
+    app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "revocation-cap-secret") == 0);
+    enum { CAPPED = 20 };
+    static char capped[CAPPED][512];
+    for (int i = 0; i < CAPPED; i++) {
+        cwist_app_set_session_max_age(app, 1000 + i * 10);
+        revocation_issue(app, capped[i], sizeof(capped[i]), true);
+        assert(cwist_session_revocation_count() <= 8);
+    }
+    assert(cwist_session_revocation_count() == 8);
+    for (int i = CAPPED - 8; i < CAPPED; i++) assert(!revocation_cookie_live(app, capped[i]));
+    assert(revocation_cookie_live(app, capped[0]));
+    cwist_app_destroy(app);
+    cwist_session_revocation_set_max(old_max);
+    assert(cwist_session_revocation_count() == 0);
+
+    /* Expired revocations are pruned on the next lookup. */
+    app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "revocation-expiry-secret") == 0);
+    cwist_app_set_session_max_age(app, 1);
+    char short_lived[512];
+    revocation_issue(app, short_lived, sizeof(short_lived), true);
+    assert(cwist_session_revocation_count() == 1);
+    sleep(2);
+    assert(!revocation_cookie_live(app, short_lived));
+    cwist_app_set_session_max_age(app, 3600);
+    char fresh[512];
+    revocation_issue(app, fresh, sizeof(fresh), false);
+    assert(revocation_cookie_live(app, fresh));
+    assert(cwist_session_revocation_count() == 0);
+    cwist_app_destroy(app);
+    puts("[session] bounded hashed revocation set OK");
+}
+
 int main(void) {
     test_entropy_short_reads();
 #ifdef CWIST_TEST_WRAP
@@ -526,6 +631,7 @@ int main(void) {
     test_session_invalid_signature();
     test_session_expiry_and_revocation();
     test_session_secret_reconfiguration();
+    test_session_revocation_set_bounded();
     printf("All session tests passed.\n");
     return 0;
 }
