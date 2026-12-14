@@ -432,8 +432,42 @@ static const struct lsquic_stream_if rq_stream_if = {
     .on_close = rq_on_close,
 };
 
+/* Session resumption state for the 0-RTT test: lsquic reports it through
+ * on_sess_resume_info, which it only calls when it owns the SSL_CTX. */
+static unsigned char g_resume[16384];
+static size_t g_resume_len;
+
+static void zr_on_sess_resume_info(lsquic_conn_t *c, const unsigned char *buf, size_t sz) {
+    (void)c;
+    if (sz <= sizeof(g_resume)) {
+        memcpy(g_resume, buf, sz);
+        g_resume_len = sz;
+    }
+}
+
+static const struct lsquic_stream_if zr_stream_if = {
+    .on_new_conn = rq_on_new_conn,
+    .on_conn_closed = rq_on_conn_closed,
+    .on_new_stream = rq_on_new_stream,
+    .on_read = rq_on_read,
+    .on_write = rq_on_write,
+    .on_close = rq_on_close,
+    .on_sess_resume_info = zr_on_sess_resume_info,
+};
+
+static void raw_rq_open_ex(raw_rq_client_t *cl, uint16_t port, int webtransport,
+                           const unsigned char *resume, size_t resume_len, int zero_rtt);
+
 /* Connect a raw client to 127.0.0.1:@p port and finish the handshake. */
 static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
+    raw_rq_open_ex(cl, port, webtransport, NULL, 0, 0);
+}
+
+/* As raw_rq_open(); with @p zero_rtt the client uses lsquic's own SSL_CTX
+ * (to receive session resumption info), resumes from @p resume when given,
+ * and returns right after connecting so that requests go out as 0-RTT. */
+static void raw_rq_open_ex(raw_rq_client_t *cl, uint16_t port, int webtransport,
+                           const unsigned char *resume, size_t resume_len, int zero_rtt) {
     memset(cl, 0, sizeof(*cl));
     raw_h3_client_t *b = &cl->base;
     b->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -464,11 +498,11 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
 #endif
     static struct lsquic_engine_api api;
     memset(&api, 0, sizeof(api));
-    api.ea_stream_if = &rq_stream_if;
+    api.ea_stream_if = zero_rtt ? &zr_stream_if : &rq_stream_if;
     api.ea_stream_if_ctx = cl;
     api.ea_packets_out = raw_packets_out;
     api.ea_packets_out_ctx = b;
-    api.ea_get_ssl_ctx = raw_get_ssl_ctx;
+    api.ea_get_ssl_ctx = zero_rtt ? NULL : raw_get_ssl_ctx;
     api.ea_settings = &settings;
     api.ea_alpn = "h3";
     api.ea_hsi_if = &rq_hset_if;
@@ -477,10 +511,11 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
     struct sockaddr_in srv = {.sin_family = AF_INET, .sin_port = htons(port)};
     srv.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     b->conn = lsquic_engine_connect(b->engine, N_LSQVER, (struct sockaddr *)&b->local_addr,
-                                    (struct sockaddr *)&srv, b, NULL, "localhost", 0, NULL, 0,
-                                    NULL, 0);
+                                    (struct sockaddr *)&srv, b, NULL, "localhost", 0, resume,
+                                    resume_len, NULL, 0);
     assert(b->conn);
     lsquic_conn_set_ctx(b->conn, (lsquic_conn_ctx_t *)cl);
+    if (resume) return; /* requests made now travel as 0-RTT */
     for (int i = 0; i < 200; ++i) {
         raw_process_io(b, 50);
         if (!b->conn_closed && lsquic_conn_status(b->conn, NULL, 0) == LSCONN_ST_CONNECTED) return;
@@ -1488,6 +1523,75 @@ int main(void) {
     printf("[PASS] HTTP/3 sequenced request bodies count against the body budget.\n");
 
     raw_rq_close(&rqc);
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+
+    /* --- Test 17 (issue #1571): requests that arrive as 0-RTT early data
+     * are seen as early. lsquic reports the server handshake done as soon
+     * as BoringSSL accepts early data, so the old guard (connection status
+     * HSK_IN_PROGRESS) never fired and a replayable POST ran. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    cwist_http3_set_early_data(ctx, true);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args17 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args17) == 0);
+    usleep(50000);
+    {
+        static raw_rq_client_t zc;
+        const char *get_fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        const char *post_fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                     ":authority", "localhost"};
+
+        /* Full handshake first, to get a session ticket. */
+        g_resume_len = 0;
+        raw_rq_open_ex(&zc, ntohs(addr.sin_port), 0, NULL, 0, 1);
+        raw_req_t first = {.fields = get_fields, .nfields = 4, .fin = 1};
+        raw_rq_send(&zc, &first);
+        assert(raw_rq_status(&first) == 200);
+        for (int i = 0; i < 200 && g_resume_len == 0; i++) raw_process_io(&zc.base, 10);
+        assert(g_resume_len > 0);
+        raw_rq_close(&zc);
+
+        /* Resumed: a POST in the 0-RTT flight is refused with 425, a GET
+         * is served. */
+        static unsigned char resume[sizeof(g_resume)];
+        size_t resume_len = g_resume_len;
+        memcpy(resume, g_resume, resume_len);
+        raw_rq_open_ex(&zc, ntohs(addr.sin_port), 0, resume, resume_len, 1);
+        raw_req_t early_post = {.fields = post_fields, .nfields = 4, .fin = 1};
+        raw_req_t early_get = {.fields = get_fields, .nfields = 4, .fin = 1};
+        raw_req_t *early[] = {&early_post, &early_get};
+        g_handler_called = 0;
+        atomic_store(&g_last_method, -1);
+        raw_rq_send_many(&zc, early, 2, 0);
+        assert(raw_rq_status(&early_post) == 425);
+        assert(raw_rq_status(&early_get) == 200);
+        assert(atomic_load(&g_last_method) == CWIST_HTTP_GET);
+
+        /* Once the handshake is complete the same POST is served. */
+        for (int i = 0; i < 200 && lsquic_conn_status(zc.base.conn, NULL, 0) !=
+                                       LSCONN_ST_CONNECTED; i++)
+            raw_process_io(&zc.base, 10);
+        for (int i = 0; i < 10; i++) raw_process_io(&zc.base, 10);
+        raw_req_t late_post = {.fields = post_fields, .nfields = 4, .fin = 1};
+        raw_rq_send(&zc, &late_post);
+        assert(raw_rq_status(&late_post) == 200);
+        assert(atomic_load(&g_last_method) == CWIST_HTTP_POST);
+        raw_rq_close(&zc);
+    }
+    printf("[PASS] HTTP/3 0-RTT POST gets 425; after the handshake it is served.\n");
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
     cwist_http3_destroy_context(ctx);
