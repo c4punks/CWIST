@@ -28,14 +28,21 @@
  * @file big_dumb_reply.c
  * @brief Opportunistic response cache that stores stable GET replies in memory or on disk.
  *
- * Concurrency model: bucket chains are published with a CAS push and entry
- * nodes are never freed until destroy (retired entries are tombstoned), so
- * readers walk without locks.  The response blob lives behind an atomic
- * pointer per entry; writers swap it with one exchange and retire the
- * predecessor through libttak EBR, which guarantees a swapped-out blob
- * outlives every reader that entered its epoch before the swap.  Only the
- * janitor (TTL/byte-trim/disk spill, every 64 learns) and the disk-fallback
- * path take the context mutex.
+ * Concurrency model: bucket chains are published with a CAS push and
+ * readers and learners walk them without locks inside a libttak EBR epoch.
+ * The response blob lives behind an atomic pointer per entry; writers swap
+ * it with one exchange and retire the predecessor through EBR, which
+ * guarantees a swapped-out blob outlives every reader that entered its epoch
+ * before the swap.  Only the janitor (TTL sweep, byte/candidate trim, low-RAM
+ * drop; every 64 learns) unlinks entries, under the context mutex, and it
+ * retires each unlinked entry through EBR as well (#1549): an evicted entry
+ * is freed once no reader or learner can still hold it.
+ *
+ * Every entry counts its own header and key toward the byte budget, so
+ * blob-less candidates (paths seen once) are bounded by it too, and the
+ * number of candidates is capped separately.  The janitor evicts in
+ * insertion order from an age list, giving entries that served hits since
+ * the last pass a second chance, instead of scanning the whole table.
  */
 
 #define BDR_BUCKETS 1024
@@ -44,6 +51,51 @@
 #define BDR_DEFAULT_MAX_BYTES CWIST_MIB(32)
 #define BDR_DEFAULT_ENTRY_TTL 300
 #define BDR_DEFAULT_REVALIDATE_HITS 100000
+/* Blob-less candidate entries kept at most; the oldest go first. */
+#define BDR_MAX_CANDIDATES 4096
+/* Second chances granted per janitor pass before the head is evicted as is,
+ * so a table of constantly hit entries still shrinks to its budget. */
+#define BDR_TRIM_SECOND_CHANCES 256
+
+/* --- Private layout --------------------------------------------------------- */
+
+/**
+ * @brief Entry plus its key and the janitor's bookkeeping.
+ *
+ * The public bdr_entry_t comes first, so an entry pointer and its keyed
+ * wrapper share an address.
+ */
+typedef struct bdr_keyed_entry {
+    bdr_entry_t entry;
+    struct bdr_keyed_entry *inbox_next; ///< Lock-free handoff to the janitor
+    struct bdr_keyed_entry *age_prev;   ///< Age list (janitor lock)
+    struct bdr_keyed_entry *age_next;   ///< Age list (janitor lock)
+    uint64_t seen_hits;                 ///< hits at the last second-chance check
+    size_t footprint;                   ///< Bytes counted toward max_bytes
+    bool on_age_list;                   ///< Janitor owns it; only then may it retire
+    size_t method_len;
+    size_t path_len;
+    char key[];
+} bdr_keyed_entry_t;
+
+/**
+ * @brief Cache context with private state behind the public struct.
+ *
+ * cwist_bdr_create() is the only allocator of cwist_bdr_t, so the public
+ * layout stays as it is and the extra fields live past it.
+ */
+typedef struct {
+    cwist_bdr_t pub;
+    _Atomic(bdr_keyed_entry_t *) inbox; ///< New entries not yet on the age list
+    bdr_keyed_entry_t *age_head;        ///< Oldest entry (janitor lock)
+    bdr_keyed_entry_t *age_tail;        ///< Newest entry (janitor lock)
+    _Atomic int64_t candidates;         ///< Live entries without a blob
+    int64_t max_candidates;
+} bdr_impl_t;
+
+static bdr_impl_t *bdr_impl(cwist_bdr_t *bdr) {
+    return (bdr_impl_t *)bdr;
+}
 
 static uint8_t bdr_key[16];
 static int bdr_key_ok;
@@ -119,6 +171,8 @@ static bdr_blob_t *bdr_blob_learn(const void *data, size_t len) {
     blob->len = len;
     blob->data = (const unsigned char *)(blob + 1);
     memcpy((void *)blob->data, data, len);
+    /* Freed from an EBR callback, possibly on another thread. */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(blob);
     return blob;
 }
 
@@ -163,32 +217,43 @@ static void bdr_bytes_sub(cwist_bdr_t *bdr, size_t len) {
 }
 
 /**
+ * @brief Exchange an entry's blob, keeping the byte and candidate counters in
+ * step, and retire the predecessor through EBR.
+ */
+static void bdr_entry_swap(cwist_bdr_t *bdr, bdr_entry_t *entry, bdr_blob_t *blob) {
+    bdr_blob_t *old = atomic_exchange_explicit(&entry->blob, blob, memory_order_seq_cst);
+    if (blob) bdr_bytes_add(bdr, blob->len);
+    if (old) {
+        bdr_bytes_sub(bdr, old->len);
+        bdr_blob_retire(old);
+    }
+    if (!old && blob)
+        atomic_fetch_sub_explicit(&bdr_impl(bdr)->candidates, 1, memory_order_relaxed);
+    else if (old && !blob)
+        atomic_fetch_add_explicit(&bdr_impl(bdr)->candidates, 1, memory_order_relaxed);
+}
+
+/**
  * @brief Swap a new blob into an entry and retire whatever was published before.
  *
  * Keeps the byte counter in sync and retires the predecessor through EBR so
- * readers inside its epoch keep a valid blob.
+ * readers inside its epoch keep a valid blob.  A learner can publish into an
+ * entry the janitor has just unlinked; the retired flag and the exchange are
+ * sequentially consistent, so either the janitor's clearing exchange takes
+ * the new blob or this call sees the flag and takes it back out.  Nothing is
+ * left behind in an entry that is about to be freed.
  *
  * @param bdr Cache instance (byte accounting).
  * @param entry Entry whose blob pointer is exchanged.
  * @param blob New blob, or NULL to clear the entry.
  */
 static void bdr_entry_publish(cwist_bdr_t *bdr, bdr_entry_t *entry, bdr_blob_t *blob) {
-    bdr_blob_t *old = atomic_exchange_explicit(&entry->blob, blob, memory_order_acq_rel);
-    if (blob) bdr_bytes_add(bdr, blob->len);
-    if (old) {
-        bdr_bytes_sub(bdr, old->len);
-        bdr_blob_retire(old);
-    }
+    bdr_entry_swap(bdr, entry, blob);
+    if (blob && atomic_load_explicit(&entry->retired, memory_order_seq_cst))
+        bdr_entry_swap(bdr, entry, NULL);
 }
 
 /* --- Lookup helpers ------------------------------------------------------- */
-
-typedef struct {
-    bdr_entry_t entry;
-    size_t method_len;
-    size_t path_len;
-    char key[];
-} bdr_keyed_entry_t;
 
 static bool bdr_key_matches(const bdr_entry_t *entry, const char *method, const char *path,
                             size_t path_len) {
@@ -251,8 +316,9 @@ static bool bdr_entry_should_decay(const cwist_bdr_t *bdr, const bdr_entry_t *en
 /**
  * @brief Walk a bucket chain for a precomputed request hash.
  *
- * Entries are tombstoned rather than freed, so the walk is safe without
- * locks as long as loads are atomic.  Retired entries are skipped.
+ * The caller is inside an EBR epoch (or holds the janitor lock), so an
+ * entry the janitor unlinks meanwhile stays readable.  Retired entries are
+ * skipped.
  *
  * @param bdr Cache instance.
  * @param req_h Precomputed request hash.
@@ -282,9 +348,15 @@ static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h, const c
     if (method_len > SIZE_MAX - sizeof(bdr_keyed_entry_t) - 2 ||
         path_len > SIZE_MAX - sizeof(bdr_keyed_entry_t) - method_len - 2)
         return NULL;
-    bdr_keyed_entry_t *keyed =
-        cwist_alloc(sizeof(*keyed) + method_len + path_len + 2);
+    size_t footprint = sizeof(bdr_keyed_entry_t) + method_len + path_len + 2;
+    bdr_keyed_entry_t *keyed = cwist_alloc(footprint);
     if (!keyed) return NULL;
+    keyed->inbox_next = NULL;
+    keyed->age_prev = NULL;
+    keyed->age_next = NULL;
+    keyed->seen_hits = 0;
+    keyed->footprint = footprint;
+    keyed->on_age_list = false;
     keyed->method_len = method_len;
     keyed->path_len = path_len;
     memcpy(keyed->key, method, method_len + 1);
@@ -312,17 +384,92 @@ static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h, const c
         atomic_store_explicit(&entry->next, head, memory_order_relaxed);
     } while (!atomic_compare_exchange_weak_explicit(&bdr->buckets[idx], &head, entry,
                                                     memory_order_release, memory_order_acquire));
+    /* Freed by an EBR callback once evicted, possibly on another thread. */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(keyed);
+    bdr_bytes_add(bdr, footprint);
+    bdr_impl_t *impl = bdr_impl(bdr);
+    atomic_fetch_add_explicit(&impl->candidates, 1, memory_order_relaxed);
+    /* Hand the entry to the janitor, which links it into the age list. */
+    bdr_keyed_entry_t *top = atomic_load_explicit(&impl->inbox, memory_order_relaxed);
+    do {
+        keyed->inbox_next = top;
+    } while (!atomic_compare_exchange_weak_explicit(&impl->inbox, &top, keyed,
+                                                    memory_order_release, memory_order_relaxed));
     return entry;
 }
 
 /* --- Janitor (mutex-serialized, runs every BDR_JANITOR_PERIOD learns) ----- */
 
 /**
- * @brief Unlink an entry from its bucket chain and push it onto the retired list.
+ * @brief EBR callback: free an evicted entry once no reader can hold it.
  *
- * Tombstones the entry (readers may still hold it), clears its blob, and moves
- * it to @c retired_entries for deferred reclamation at destroy.  Must be called
- * with the janitor lock held or during teardown.
+ * bdr_entry_publish() never leaves a blob in a retired entry, but release
+ * one defensively; no reader can be serving it by now either.
+ */
+static void bdr_entry_free_cb(void *ptr) {
+    bdr_keyed_entry_t *keyed = (bdr_keyed_entry_t *)ptr;
+    bdr_blob_t *blob = atomic_load_explicit(&keyed->entry.blob, memory_order_acquire);
+    if (blob) bdr_blob_free_cb(blob);
+    cwist_free(keyed);
+}
+
+/** @brief Append an entry to the age list (newest end). Janitor lock held. */
+static void bdr_age_append(bdr_impl_t *impl, bdr_keyed_entry_t *k) {
+    k->age_next = NULL;
+    k->age_prev = impl->age_tail;
+    if (impl->age_tail)
+        impl->age_tail->age_next = k;
+    else
+        impl->age_head = k;
+    impl->age_tail = k;
+}
+
+/** @brief Remove an entry from the age list. Janitor lock held. */
+static void bdr_age_remove(bdr_impl_t *impl, bdr_keyed_entry_t *k) {
+    if (k->age_prev)
+        k->age_prev->age_next = k->age_next;
+    else
+        impl->age_head = k->age_next;
+    if (k->age_next)
+        k->age_next->age_prev = k->age_prev;
+    else
+        impl->age_tail = k->age_prev;
+    k->age_prev = k->age_next = NULL;
+}
+
+/**
+ * @brief Move entries published since the last pass onto the age list.
+ *
+ * Only entries on the age list may be retired: one still in the inbox can
+ * be reached through it, so it must not be freed before it is drained.
+ */
+static void bdr_drain_inbox(bdr_impl_t *impl) {
+    bdr_keyed_entry_t *list = atomic_exchange_explicit(&impl->inbox, NULL, memory_order_acquire);
+    /* The inbox is a stack; reverse it to keep insertion order. */
+    bdr_keyed_entry_t *ordered = NULL;
+    while (list) {
+        bdr_keyed_entry_t *next = list->inbox_next;
+        list->inbox_next = ordered;
+        ordered = list;
+        list = next;
+    }
+    while (ordered) {
+        bdr_keyed_entry_t *next = ordered->inbox_next;
+        ordered->inbox_next = NULL;
+        ordered->on_age_list = true;
+        bdr_age_append(impl, ordered);
+        ordered = next;
+    }
+}
+
+/**
+ * @brief Unlink an entry from its bucket chain and retire it through EBR.
+ *
+ * Tombstones the entry (readers may still hold it), clears its blob, drops
+ * it from the byte and candidate counters and the age list, and hands it to
+ * EBR, which frees it once every reader or learner that could have reached
+ * it has left its epoch.  Must be called with the janitor lock held, for an
+ * entry on the age list.
  *
  * @param bdr Cache instance.
  * @param idx Bucket index of the entry.
@@ -330,7 +477,7 @@ static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h, const c
  * @param entry Entry to retire.
  */
 static void bdr_retire_entry(cwist_bdr_t *bdr, size_t idx, bdr_entry_t *prev, bdr_entry_t *entry) {
-    atomic_store_explicit(&entry->retired, true, memory_order_release);
+    atomic_store_explicit(&entry->retired, true, memory_order_seq_cst);
     bdr_entry_t *next = atomic_load_explicit(&entry->next, memory_order_acquire);
     if (prev) {
         atomic_store_explicit(&prev->next, next, memory_order_release);
@@ -348,11 +495,33 @@ static void bdr_retire_entry(cwist_bdr_t *bdr, size_t idx, bdr_entry_t *prev, bd
                 atomic_store_explicit(&prev->next, next, memory_order_release);
                 break;
             }
+            expected = entry;
         }
     }
     bdr_entry_publish(bdr, entry, NULL);
-    entry->retire_next = bdr->retired_entries;
-    bdr->retired_entries = entry;
+    bdr_impl_t *impl = bdr_impl(bdr);
+    bdr_keyed_entry_t *keyed = (bdr_keyed_entry_t *)entry;
+    atomic_fetch_sub_explicit(&impl->candidates, 1, memory_order_relaxed);
+    bdr_bytes_sub(bdr, keyed->footprint);
+    bdr_age_remove(impl, keyed);
+    keyed->on_age_list = false;
+    ttak_epoch_retire(keyed, bdr_entry_free_cb);
+}
+
+/**
+ * @brief Retire an entry whose chain predecessor is not known. Janitor lock held.
+ */
+static void bdr_retire_entry_walk(cwist_bdr_t *bdr, bdr_entry_t *entry) {
+    size_t idx = entry->request_hash % bdr->bucket_count;
+    bdr_entry_t *prev = NULL;
+    bdr_entry_t *curr = atomic_load_explicit(&bdr->buckets[idx], memory_order_acquire);
+    while (curr && curr != entry) {
+        prev = curr;
+        curr = atomic_load_explicit(&curr->next, memory_order_acquire);
+    }
+    /* Not found cannot happen for a live entry on the age list; the head CAS
+     * in bdr_retire_entry() copes with a NULL prev either way. */
+    bdr_retire_entry(bdr, idx, curr ? prev : NULL, entry);
 }
 
 /**
@@ -374,6 +543,7 @@ static void bdr_sweep(cwist_bdr_t *bdr, size_t steps) {
         while (curr) {
             bdr_entry_t *next = atomic_load_explicit(&curr->next, memory_order_acquire);
             if (!atomic_load_explicit(&curr->retired, memory_order_relaxed) &&
+                ((bdr_keyed_entry_t *)curr)->on_age_list &&
                 bdr_entry_should_decay(bdr, curr, now)) {
                 bdr_retire_entry(bdr, idx, prev, curr);
             } else {
@@ -385,51 +555,54 @@ static void bdr_sweep(cwist_bdr_t *bdr, size_t steps) {
 }
 
 /**
- * @brief Find the oldest live, blob-backed entry and retire it.
+ * @brief Evict entries in age order while the cache is over its byte budget
+ * or holds too many candidates.
  *
- * Scans the whole table; used to enforce the @c max_bytes byte budget.
+ * A stable entry that served hits since its last check moves to the young
+ * end once (second chance); after BDR_TRIM_SECOND_CHANCES of those in one
+ * pass the oldest entry is evicted regardless.
  *
  * @param bdr Cache instance.
- * @param now Current time (baseline for the oldest comparison).
- * @retval true An entry was retired.
- * @retval false No eligible entry exists.
  */
-static bool bdr_trim_oldest(cwist_bdr_t *bdr, time_t now) {
-    size_t victim_idx = SIZE_MAX;
-    bdr_entry_t *victim = NULL;
-    bdr_entry_t *victim_prev = NULL;
-    int64_t oldest = (int64_t)now;
-
-    for (size_t i = 0; i < bdr->bucket_count; ++i) {
-        bdr_entry_t *prev = NULL;
-        bdr_entry_t *curr = atomic_load_explicit(&bdr->buckets[i], memory_order_acquire);
-        while (curr) {
-            if (!atomic_load_explicit(&curr->retired, memory_order_relaxed) &&
-                atomic_load_explicit(&curr->blob, memory_order_relaxed)) {
-                int64_t created = atomic_load_explicit(&curr->created_at, memory_order_relaxed);
-                if (!victim || created < oldest) {
-                    victim = curr;
-                    victim_prev = prev;
-                    victim_idx = i;
-                    oldest = created;
-                }
-            }
-            prev = curr;
-            curr = atomic_load_explicit(&curr->next, memory_order_acquire);
+static void bdr_trim(cwist_bdr_t *bdr) {
+    bdr_impl_t *impl = bdr_impl(bdr);
+    unsigned second_chances = 0;
+    for (;;) {
+        bool over_bytes =
+            bdr->max_bytes > 0 &&
+            atomic_load_explicit(&bdr->current_bytes, memory_order_relaxed) > bdr->max_bytes;
+        bool over_candidates = atomic_load_explicit(&impl->candidates, memory_order_relaxed) >
+                               impl->max_candidates;
+        if (!over_bytes && !over_candidates) return;
+        bdr_keyed_entry_t *k = impl->age_head;
+        if (!k) return;
+        bdr_entry_t *e = &k->entry;
+        bool stable = atomic_load_explicit(&e->blob, memory_order_relaxed) != NULL;
+        if (!over_bytes && stable) {
+            /* Only candidates are over their cap: keep stable entries. */
+            bdr_age_remove(impl, k);
+            bdr_age_append(impl, k);
+            if (++second_chances > BDR_TRIM_SECOND_CHANCES) return;
+            continue;
         }
+        uint64_t hits = atomic_load_explicit(&e->hits, memory_order_relaxed);
+        if (stable && hits != k->seen_hits && second_chances < BDR_TRIM_SECOND_CHANCES) {
+            k->seen_hits = hits;
+            second_chances++;
+            bdr_age_remove(impl, k);
+            bdr_age_append(impl, k);
+            continue;
+        }
+        bdr_retire_entry_walk(bdr, e);
     }
-
-    if (!victim) return false;
-    bdr_retire_entry(bdr, victim_idx, victim_prev, victim);
-    return true;
 }
 
 /**
  * @brief Drop the cached replies when available RAM is critical.
  *
- * When available RAM drops below the 64 MiB threshold, retires every live
- * entry so its memory is reclaimed; the cache keeps working and relearns
- * replies afterwards. Must be called with the janitor lock held.
+ * When available RAM drops below the 64 MiB threshold, retires every entry
+ * on the age list so its memory is reclaimed; the cache keeps working and
+ * relearns replies afterwards. Must be called with the janitor lock held.
  *
  * @param bdr Cache instance.
  */
@@ -439,29 +612,19 @@ static void bdr_check_ram(cwist_bdr_t *bdr) {
      * cwist_bdr_fallback.db in the working directory but never read it, so
      * the cache stopped serving for good while the file grew (#991). */
     if (!cwist_is_ram_critical(CWIST_MIB(64))) return;
-    for (size_t i = 0; i < bdr->bucket_count; i++) {
-        bdr_entry_t *curr =
-            atomic_exchange_explicit(&bdr->buckets[i], NULL, memory_order_acq_rel);
-        while (curr) {
-            bdr_entry_t *next = atomic_load_explicit(&curr->next, memory_order_acquire);
-            if (!atomic_load_explicit(&curr->retired, memory_order_relaxed)) {
-                atomic_store_explicit(&curr->retired, true, memory_order_release);
-                bdr_entry_publish(bdr, curr, NULL);
-                curr->retire_next = bdr->retired_entries;
-                bdr->retired_entries = curr;
-            }
-            curr = next;
-        }
-    }
+    bdr_impl_t *impl = bdr_impl(bdr);
+    while (impl->age_head) bdr_retire_entry_walk(bdr, &impl->age_head->entry);
 }
 
 /**
  * @brief Periodic janitor hook, invoked from the lock-free learn path.
  *
- * Runs every @c BDR_JANITOR_PERIOD puts: checks for a RAM-critical disk spill,
- * sweeps a few buckets for decayed entries, and trims the oldest entries while
- * the byte budget is exceeded.  Serialized with a trylock so a contended tick
- * is skipped rather than blocking the learn path.
+ * Runs every @c BDR_JANITOR_PERIOD puts: links new entries into the age
+ * list, drops everything when RAM is critical, sweeps a few buckets for
+ * decayed entries, and evicts the oldest entries while the byte budget or
+ * the candidate cap is exceeded.  Serialized with a trylock so a contended
+ * tick is skipped rather than blocking the learn path.  Then lets EBR free
+ * what earlier ticks retired.  Call it outside an epoch.
  *
  * @param bdr Cache instance.
  */
@@ -469,15 +632,12 @@ static void bdr_janitor_tick(cwist_bdr_t *bdr) {
     uint64_t n = atomic_fetch_add_explicit(&bdr->put_count, 1, memory_order_relaxed) + 1;
     if (n % BDR_JANITOR_PERIOD != 0) return;
     if (pthread_mutex_trylock(&bdr->lock) != 0) return; /* another tick holds it */
+    bdr_drain_inbox(bdr_impl(bdr));
     bdr_check_ram(bdr);
     bdr_sweep(bdr, BDR_GC_SWEEP);
-    if (bdr->max_bytes > 0) {
-        time_t now = time(NULL);
-        while (atomic_load_explicit(&bdr->current_bytes, memory_order_relaxed) > bdr->max_bytes) {
-            if (!bdr_trim_oldest(bdr, now)) break;
-        }
-    }
+    bdr_trim(bdr);
     pthread_mutex_unlock(&bdr->lock);
+    ttak_epoch_reclaim();
 }
 
 /* --- Lifecycle ------------------------------------------------------------ */
@@ -493,8 +653,9 @@ static void bdr_janitor_tick(cwist_bdr_t *bdr) {
 cwist_bdr_t *cwist_bdr_create(void) {
     pthread_once(&bdr_key_once, bdr_key_init);
     if (!bdr_key_ok) return NULL;
-    cwist_bdr_t *bdr = cwist_alloc(sizeof(cwist_bdr_t));
-    if (!bdr) return NULL;
+    bdr_impl_t *impl = cwist_alloc(sizeof(bdr_impl_t));
+    if (!impl) return NULL;
+    cwist_bdr_t *bdr = &impl->pub;
     if (pthread_mutex_init(&bdr->lock, NULL) != 0) {
         cwist_free(bdr);
         return NULL;
@@ -517,15 +678,21 @@ cwist_bdr_t *cwist_bdr_create(void) {
     bdr->retired_entries = NULL;
     bdr->disk_db = NULL;
     atomic_init(&bdr->is_disk_mode, false);
+    atomic_init(&impl->inbox, NULL);
+    impl->age_head = NULL;
+    impl->age_tail = NULL;
+    atomic_init(&impl->candidates, 0);
+    impl->max_candidates = BDR_MAX_CANDIDATES;
     return bdr;
 }
 
 /**
  * @brief Destroy a cache instance and release all its resources.
  *
- * Frees every live and retired entry and its blob, the bucket table, and the
- * disk fallback database (including the "cwist_bdr_fallback.db" file).  Safe
- * to call with NULL.
+ * Frees every linked entry and its blob, the bucket table, and the disk
+ * fallback database (including the "cwist_bdr_fallback.db" file).  Entries
+ * already evicted are owned by EBR and freed by its callback, which does not
+ * touch the context.  Safe to call with NULL.
  *
  * @param bdr Cache instance to destroy, or NULL.
  */
@@ -567,25 +734,33 @@ void cwist_bdr_destroy(cwist_bdr_t *bdr) {
  * @brief Shared read core: epoch-protected hit validation for a precomputed
  * request hash, optionally starting from a caller-cached entry hint.
  *
- * The hint is re-validated (retirement + key match) under the epoch; a stale
- * hint degrades to a full bucket walk, never to a wrong serve.
+ * The hint is not dereferenced until it is found linked in its bucket under
+ * the epoch: an evicted entry may already be freed (#1549).  It is then
+ * re-validated (retirement + key match); a stale hint degrades to a full
+ * bucket walk, never to a wrong serve.
  *
  * @param bdr Cache instance.
  * @param req_h Precomputed request hash.
  * @param hint Candidate entry from a cursor, or NULL for a full lookup.
  * @param out_len Receives the blob length on a hit (may be NULL).
  * @param out_pin Receives the pinned blob; released with cwist_bdr_unpin().
+ * @param out_entry Receives the served entry on a hit (may be NULL); valid
+ *        while the pin is held.
  * @return Blob bytes with the pin held, or NULL with no pin held.
  */
 static const void *bdr_serve_hit(cwist_bdr_t *bdr, uint64_t req_h, const char *method,
                                  const char *path, size_t path_len, bdr_entry_t *hint,
-                                 size_t *out_len, bdr_blob_t **out_pin) {
+                                 size_t *out_len, bdr_blob_t **out_pin, bdr_entry_t **out_entry) {
     ttak_epoch_enter();
-    bdr_entry_t *entry = hint;
-    if (entry && (atomic_load_explicit(&entry->retired, memory_order_acquire) ||
-                  entry->request_hash != req_h ||
-                  !bdr_key_matches(entry, method, path, path_len))) {
-        entry = NULL;
+    bdr_entry_t *entry = NULL;
+    if (hint) {
+        bdr_entry_t *curr =
+            atomic_load_explicit(&bdr->buckets[req_h % bdr->bucket_count], memory_order_acquire);
+        while (curr && curr != hint) curr = atomic_load_explicit(&curr->next, memory_order_acquire);
+        if (curr && !atomic_load_explicit(&curr->retired, memory_order_acquire) &&
+            curr->request_hash == req_h && bdr_key_matches(curr, method, path, path_len)) {
+            entry = curr;
+        }
     }
     if (!entry) entry = bdr_find(bdr, req_h, method, path, path_len);
     if (!entry) {
@@ -618,6 +793,7 @@ static const void *bdr_serve_hit(cwist_bdr_t *bdr, uint64_t req_h, const char *m
         return NULL;
     }
     if (out_len) *out_len = blob->len;
+    if (out_entry) *out_entry = entry;
     *out_pin = blob;
     return blob->data;
 }
@@ -642,7 +818,7 @@ const void *cwist_bdr_get_pinned(cwist_bdr_t *bdr, const char *method, const cha
     if (atomic_load_explicit(&bdr->is_disk_mode, memory_order_acquire)) return NULL;
 
     return bdr_serve_hit(bdr, bdr_hash(method, path), method, path, strlen(path), NULL, out_len,
-                         out_pin);
+                         out_pin, NULL);
 }
 
 /**
@@ -679,23 +855,14 @@ const void *cwist_bdr_get_pinned_cursor(cwist_bdr_t *bdr, const char *method, co
         req_h = bdr_hash_n(method, path, path_len);
     }
 
+    bdr_entry_t *served = NULL;
     const void *data =
-        bdr_serve_hit(bdr, req_h, method, path, path_len, hint, out_len, out_pin);
+        bdr_serve_hit(bdr, req_h, method, path, path_len, hint, out_len, out_pin, &served);
     if (data && path_len < CWIST_BDR_CURSOR_PATH_MAX) {
-        bdr_entry_t *served = hint;
-        if (!served || atomic_load_explicit(&served->retired, memory_order_relaxed) ||
-            served->request_hash != req_h ||
-            !bdr_key_matches(served, method, path, path_len)) {
-            served = bdr_find(bdr, req_h, method, path, path_len);
-        }
-        if (served) {
-            cursor->entry = served;
-            cursor->req_hash = req_h;
-            cursor->path_len = path_len;
-            memcpy(cursor->path, path, path_len);
-        } else {
-            cursor->entry = NULL;
-        }
+        cursor->entry = served;
+        cursor->req_hash = req_h;
+        cursor->path_len = path_len;
+        memcpy(cursor->path, path, path_len);
     } else if (!data) {
         cursor->entry = NULL;
     }
@@ -789,8 +956,13 @@ void cwist_bdr_put(cwist_bdr_t *bdr, const char *method, const char *path, const
     uint64_t res_h = bdr_hash_data(data, len);
 
 
+    /* The epoch keeps the entry alive should the janitor evict it meanwhile. */
+    ttak_epoch_enter();
     bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
-    if (!entry) return;
+    if (!entry) {
+        ttak_epoch_exit();
+        return;
+    }
 
     if (atomic_load_explicit(&entry->is_stable, memory_order_acquire)) {
         /* Content changed under a stable entry: demote to candidate. */
@@ -821,6 +993,7 @@ void cwist_bdr_put(cwist_bdr_t *bdr, const char *method, const char *path, const
             atomic_store_explicit(&entry->response_hash, res_h, memory_order_release);
         }
     }
+    ttak_epoch_exit();
 
     bdr_janitor_tick(bdr);
 }
@@ -847,16 +1020,21 @@ void cwist_bdr_put_fixed(cwist_bdr_t *bdr, const char *method, const char *path,
     uint64_t req_h = bdr_hash(method, path);
 
 
-    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
-    if (!entry) return;
-
     bdr_blob_t *blob = bdr_blob_learn(data, len);
     if (!blob) return;
+    ttak_epoch_enter();
+    bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
+    if (!entry) {
+        ttak_epoch_exit();
+        cwist_free(blob);
+        return;
+    }
     atomic_store_explicit(&entry->response_hash, bdr_hash_data(data, len), memory_order_release);
     bdr_entry_publish(bdr, entry, blob);
     atomic_store_explicit(&entry->is_stable, true, memory_order_release);
     atomic_store_explicit(&entry->hits, 0, memory_order_relaxed);
     atomic_store_explicit(&entry->created_at, (int64_t)time(NULL), memory_order_relaxed);
+    ttak_epoch_exit();
 
     bdr_janitor_tick(bdr);
 }
@@ -889,8 +1067,12 @@ void cwist_bdr_put_revalidatable(cwist_bdr_t *bdr, const char *method, const cha
     uint64_t req_h = bdr_hash(method, path);
 
 
+    ttak_epoch_enter();
     bdr_entry_t *entry = bdr_find_or_insert(bdr, req_h, method, path);
-    if (!entry) return;
+    if (!entry) {
+        ttak_epoch_exit();
+        return;
+    }
 
     /* Publish the hook before the blob so a reader never observes a
      * revalidatable blob without its hook. */
@@ -899,12 +1081,16 @@ void cwist_bdr_put_revalidatable(cwist_bdr_t *bdr, const char *method, const cha
                           memory_order_release);
 
     bdr_blob_t *blob = bdr_blob_learn(data, len);
-    if (!blob) return;
+    if (!blob) {
+        ttak_epoch_exit();
+        return;
+    }
     atomic_store_explicit(&entry->response_hash, bdr_hash_data(data, len), memory_order_release);
     bdr_entry_publish(bdr, entry, blob);
     atomic_store_explicit(&entry->is_stable, true, memory_order_release);
     atomic_store_explicit(&entry->hits, 0, memory_order_relaxed);
     atomic_store_explicit(&entry->created_at, (int64_t)time(NULL), memory_order_relaxed);
+    ttak_epoch_exit();
 
     bdr_janitor_tick(bdr);
 }
