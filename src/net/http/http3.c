@@ -209,9 +209,137 @@ typedef struct h3_conn_ctx {
 #ifdef CWIST_WT_STOCK_LSQUIC
     struct cwist_wt_handle *wt_sessions; /* accepted sessions, engine thread only */
 #endif
+    int tls_early;      /* TLS handshake still open: requests are 0-RTT early data
+                           (see h3_early_*); engine thread only */
+    int tls_done;       /* SSL_CB_HANDSHAKE_DONE seen; engine thread only */
     size_t body_bytes;  /* request-body buffer bytes held by this connection's streams;
                            engine thread only */
 } h3_conn_ctx_t;
+
+/* ------------------------------------------------------------------ */
+/* 0-RTT tracking                                                     */
+/* ------------------------------------------------------------------ */
+
+/* With early data accepted, BoringSSL returns from the server handshake
+ * before the client Finished arrives, lsquic reports the handshake done and
+ * promotes the connection, and lsquic_conn_status() reads CONNECTED while
+ * 0-RTT requests are served. So the replay guard needs its own signal:
+ * TLS 1.3 says the handshake (and early data) ends with the client Finished,
+ * which is when BoringSSL raises SSL_CB_HANDSHAKE_DONE.
+ *
+ * The info callback sees the SSL; request dispatch sees the connection, and
+ * lsquic offers no way from a connection to its SSL. An SSL that enters
+ * early data is still on its mini connection (no h3_conn_ctx_t yet), so it
+ * is parked here until on_new_conn picks it up by matching
+ * lsquic_ssl_to_conn(), which lsquic repoints at the full connection before
+ * calling on_new_conn. Only SSLs that accepted early data are listed, so the
+ * list is short and empty unless 0-RTT is in use. An entry also leaves the
+ * list when its SSL is freed (SSL ex-data free callback). Entries record
+ * their engine, and an entry's SSL is only touched by a thread running that
+ * engine. */
+typedef struct h3_early_ssl {
+    SSL *ssl;
+    lsquic_engine_t *engine;
+    struct h3_early_ssl *prev, *next;
+} h3_early_ssl_t;
+
+static pthread_mutex_t g_h3_early_lock = PTHREAD_MUTEX_INITIALIZER;
+static h3_early_ssl_t *g_h3_early_head;
+static _Atomic size_t g_h3_early_count;
+static int g_h3_early_ex_idx = -1;
+static pthread_once_t g_h3_early_once = PTHREAD_ONCE_INIT;
+/* Ex-data value of an SSL whose handshake completed before its connection
+ * had a context: BoringSSL still reports SSL_in_early_data() in the info
+ * callbacks right after SSL_CB_HANDSHAKE_DONE, which must not park it. */
+static char g_h3_early_done_marker;
+#define H3_EARLY_DONE ((void *)&g_h3_early_done_marker)
+
+static void h3_early_unlink_locked(h3_early_ssl_t *e) {
+    if (e->prev)
+        e->prev->next = e->next;
+    else
+        g_h3_early_head = e->next;
+    if (e->next) e->next->prev = e->prev;
+    atomic_fetch_sub_explicit(&g_h3_early_count, 1, memory_order_relaxed);
+}
+
+/* SSL ex-data free callback: the SSL is going away. */
+static void h3_early_ex_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int index, long argl,
+                             void *argp) {
+    (void)parent, (void)ad, (void)index, (void)argl, (void)argp;
+    h3_early_ssl_t *e = (h3_early_ssl_t *)ptr;
+    if (!e || ptr == H3_EARLY_DONE) return;
+    pthread_mutex_lock(&g_h3_early_lock);
+    h3_early_unlink_locked(e);
+    pthread_mutex_unlock(&g_h3_early_lock);
+    cwist_free(e);
+}
+
+static void h3_early_ex_init(void) {
+    g_h3_early_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, h3_early_ex_free);
+}
+
+/* Drop @p ssl's entry, if it has one; with @p done, also mark the SSL so
+ * that h3_early_note() never parks it again. */
+static void h3_early_forget(SSL *ssl, bool done) {
+    if (done) pthread_once(&g_h3_early_once, h3_early_ex_init);
+    if (g_h3_early_ex_idx < 0) return;
+    void *v = SSL_get_ex_data(ssl, g_h3_early_ex_idx);
+    if (v == H3_EARLY_DONE) return;
+    if (done || v) SSL_set_ex_data(ssl, g_h3_early_ex_idx, done ? H3_EARLY_DONE : NULL);
+    h3_early_ssl_t *e = (h3_early_ssl_t *)v;
+    if (!e) return;
+    pthread_mutex_lock(&g_h3_early_lock);
+    h3_early_unlink_locked(e);
+    pthread_mutex_unlock(&g_h3_early_lock);
+    cwist_free(e);
+}
+
+/* Info callback, engine thread: @p ssl is in early data. Mark its
+ * connection, or park the SSL until its connection gets a context. */
+static void h3_early_note(SSL *ssl, lsquic_conn_t *conn) {
+    h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
+    if (cc) {
+        if (!cc->tls_done) cc->tls_early = 1;
+        return;
+    }
+    pthread_once(&g_h3_early_once, h3_early_ex_init);
+    if (g_h3_early_ex_idx < 0 || SSL_get_ex_data(ssl, g_h3_early_ex_idx)) return;
+    h3_early_ssl_t *e = (h3_early_ssl_t *)cwist_alloc(sizeof(*e));
+    if (!e) return; /* see h3_early_claim(): an unknown connection counts as early */
+    e->ssl = ssl;
+    e->engine = lsquic_conn_get_engine(conn);
+    e->prev = NULL;
+    if (SSL_set_ex_data(ssl, g_h3_early_ex_idx, e) != 1) {
+        cwist_free(e);
+        return;
+    }
+    pthread_mutex_lock(&g_h3_early_lock);
+    e->next = g_h3_early_head;
+    if (e->next) e->next->prev = e;
+    g_h3_early_head = e;
+    atomic_fetch_add_explicit(&g_h3_early_count, 1, memory_order_relaxed);
+    pthread_mutex_unlock(&g_h3_early_lock);
+}
+
+/* on_new_conn, engine thread: whether @p conn's SSL was parked as being in
+ * early data (and take it off the list). */
+static bool h3_early_claim(lsquic_conn_t *conn) {
+    if (atomic_load_explicit(&g_h3_early_count, memory_order_relaxed) == 0) return false;
+    lsquic_engine_t *engine = lsquic_conn_get_engine(conn);
+    SSL *found = NULL;
+    pthread_mutex_lock(&g_h3_early_lock);
+    for (h3_early_ssl_t *e = g_h3_early_head; e; e = e->next) {
+        if (e->engine == engine && lsquic_ssl_to_conn(e->ssl) == conn) {
+            found = e->ssl;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_h3_early_lock);
+    if (!found) return false;
+    h3_early_forget(found, false);
+    return true;
+}
 
 /* Request bodies are buffered whole before dispatch, up to
  * CWIST_HTTP_MAX_BODY_SIZE per stream. QUIC flow control does not bound the
@@ -1046,6 +1174,7 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
         return NULL;
     }
     cc->h3_ctx = h3_ctx;
+    cc->tls_early = h3_early_claim(conn) ? 1 : 0;
     pthread_mutex_init(&cc->dgram_lock, NULL);
     lsquic_conn_set_ctx(conn, (lsquic_conn_ctx_t *)cc);
     return (lsquic_conn_ctx_t *)cc;
@@ -2075,14 +2204,16 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             } else
 #endif
                 if (h3_ctx && h3_ctx->handler) {
-                /* 0-RTT replay guard: requests delivered while the QUIC
-                 * handshake is still in progress arrived as early data.
-                 * lsquic (this baseline) exposes no
-                 * lsquic_conn_is_early_data_accepted()-style query, so the
-                 * guard uses the public lsquic_conn_status() instead. */
+                /* 0-RTT replay guard: a request that completes before the
+                 * TLS handshake does arrived (at least partly) as early data
+                 * (cc->tls_early, see h3_early_note()). lsquic_conn_status()
+                 * cannot tell: it reads CONNECTED once early data is
+                 * accepted. A connection without a context is treated as
+                 * early. */
+                h3_conn_ctx_t *ecc =
+                    (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
                 bool is_early_data = h3_ctx->early_data_enabled && h3_ctx->early_data_guard &&
-                                     lsquic_conn_status(lsquic_stream_conn(stream), NULL, 0) ==
-                                         LSCONN_ST_HSK_IN_PROGRESS;
+                                     (!ecc || ecc->tls_early);
                 if (is_early_data && st->req && !h3_method_is_idempotent(st->req->method)) {
                     /* RFC 8470: refuse replayable non-idempotent early data
                      * so the client retries after the handshake.  Attach a
@@ -2958,6 +3089,26 @@ static void cwist_h3_free_session_ticket_key(SSL_CTX *ssl_ctx) {
     }
 }
 
+/* Track early data for the 0-RTT replay guard (see h3_early_note()): a
+ * connection is early from the moment its SSL accepts early data until
+ * SSL_CB_HANDSHAKE_DONE, which BoringSSL raises once the client Finished has
+ * been processed. */
+static void cwist_h3_tls_info_cb(const SSL *ssl, int where, int ret) {
+    (void)ret;
+    lsquic_conn_t *conn = lsquic_ssl_to_conn(ssl);
+    if (!conn) return;
+    if (where & SSL_CB_HANDSHAKE_DONE) {
+        h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
+        h3_early_forget((SSL *)ssl, cc == NULL && SSL_in_early_data(ssl));
+        if (cc) {
+            cc->tls_early = 0;
+            cc->tls_done = 1;
+        }
+        return;
+    }
+    if (SSL_in_early_data(ssl)) h3_early_note((SSL *)ssl, conn);
+}
+
 /**
  * @brief Apply the common server-side SSL_CTX configuration.
  * @param early_data Non-zero to enable TLS 1.3 early data (0-RTT).
@@ -2968,6 +3119,7 @@ static void cwist_h3_free_session_ticket_key(SSL_CTX *ssl_ctx) {
  * and the shared session-ticket key machinery.
  */
 static int cwist_h3_ssl_ctx_init(SSL_CTX *ssl_ctx, int early_data) {
+    SSL_CTX_set_info_callback(ssl_ctx, cwist_h3_tls_info_cb);
     SSL_CTX_set_min_proto_version(ssl_ctx, TLS1_3_VERSION);
     SSL_CTX_set_max_proto_version(ssl_ctx, TLS1_3_VERSION);
     SSL_CTX_set_default_verify_paths(ssl_ctx);
