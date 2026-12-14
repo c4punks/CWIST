@@ -1316,6 +1316,13 @@ static void test_http2_invalid_final_status(void) {
 
 static void http2_push_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
     (void)user_ctx;
+    if (strcmp(req->path->data, "/bigpush") == 0) {
+        static unsigned char big[100000];
+        memset(big, 'P', sizeof(big));
+        int rc = cwist_http2_push_resource(req, "/big.bin", NULL, big, sizeof(big));
+        cwist_sstring_assign(res->body, rc == 0 ? "main" : "push failed");
+        return;
+    }
     if (strcmp(req->path->data, "/push") == 0) {
         /* The app router points private_data at its middleware executor
          * while a route handler runs; the push must find the connection
@@ -3941,6 +3948,62 @@ static void test_http2_hook_stream_request_trailers(void) {
     printf("Passed HTTP/2 request trailers on hook-taken streams.\n");
 }
 
+/* A pushed body larger than the peer's initial window waits for
+ * WINDOW_UPDATE like any response instead of being cut and reset, and the
+ * PUSH_PROMISE block opens with the dynamic table size update once the
+ * client lowered SETTINGS_HEADER_TABLE_SIZE (#1534). */
+static void test_http2_server_push_large_body(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char table_zero[] = {0, 1, 0, 0, 0, 0};
+    static const unsigned char req[] = {0x82, 0x87, 0x04, 0x08, '/', 'b', 'i', 'g', 'p', 'u', 's',
+                                        'h',  0x01, 0x01, 'h'};
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_push_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, table_zero, sizeof(table_zero));
+    test_http2_write_frame(client, 0x1, 0x5, 1, req, sizeof(req));
+
+    size_t pushed = 0;
+    bool promise_prefixed = false, push_headers_prefixed = false, pushed_end = false,
+         main_body = false, credited = false;
+    for (int i = 0; i < 64 && !(pushed_end && main_body); i++) {
+        unsigned char hdr[9], payload[16384];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                       ((uint32_t)hdr[7] << 8) | hdr[8];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        assert(hdr[3] != 0x3 && hdr[3] != 0x7); /* no RST_STREAM, no GOAWAY */
+        if (hdr[3] == 0x5) promise_prefixed = len > 4 && payload[4] == 0x20;
+        if (hdr[3] == 0x1 && sid == 2) push_headers_prefixed = len > 0 && payload[0] == 0x20;
+        if (hdr[3] == 0x0 && sid == 2) {
+            pushed += len;
+            if (hdr[4] & 0x1) pushed_end = true;
+        }
+        if (hdr[3] == 0x0 && sid == 1) {
+            assert(len == 4 && memcmp(payload, "main", 4) == 0);
+            main_body = true;
+        }
+        if (!credited && pushed >= 65535 - 4) {
+            /* The connection window is spent: grant more on the connection
+             * and on the promised stream. */
+            static const unsigned char inc[] = {0x00, 0x10, 0x00, 0x00};
+            test_http2_write_frame(client, 0x8, 0, 0, inc, sizeof(inc));
+            test_http2_write_frame(client, 0x8, 0, 2, inc, sizeof(inc));
+            credited = true;
+        }
+    }
+    assert(promise_prefixed && push_headers_prefixed);
+    assert(pushed == 100000 && pushed_end && main_body);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 server push past the initial window.\n");
+}
+
 static void test_hpack_integer_boundaries(void) {
     static const unsigned char maximum[] = {0x7f, 0x80, 0xff, 0xff, 0xff, 0x0f};
     size_t pos = 0;
@@ -3990,6 +4053,7 @@ int main(void) {
     test_http2_invalid_final_status();
     test_http2_server_push();
     test_http2_server_push_long_authority();
+    test_http2_server_push_large_body();
     test_http2_head_content_length();
     test_http2_hpack_errors_are_compression_errors();
     test_http2_decoded_header_list_limit();
