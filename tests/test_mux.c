@@ -136,6 +136,72 @@ static void test_group_join(void) {
     printf("5. Group prefix join... PASSED\n");
 }
 
+static void mw_auth(cwist_http_request *req, cwist_http_response *res, cwist_handler_func next) {
+    (void)req;
+    (void)next;
+    g_hit = "auth";
+    res->status_code = CWIST_HTTP_UNAUTHORIZED;
+}
+
+static void h_param(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    const char *id = req->path_params ? cwist_query_map_get(req->path_params, "id") : NULL;
+    g_hit = id && strcmp(id, "AB") == 0 ? "param" : "param-mismatch";
+}
+
+/* #1553: respelled targets reach the exact route and its middleware, not
+ * the catch-all; climbing above the root is a 400. */
+static void test_path_normalization(void) {
+    cwist_mux_router *router = cwist_mux_router_create();
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/admin/config", h_users);
+    cwist_mux_route *admin = cwist_mux_find_route(router, CWIST_HTTP_GET, "/admin/config");
+    assert(admin != NULL);
+    cwist_mux_route_use(admin, mw_auth);
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/u/:id", h_param);
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/*", h_all);
+
+    static const char *const spellings[] = {
+        "/admin/config",      "//admin/config",   "/admin//config", "/./admin/config",
+        "/x/../admin/config", "/%61dmin/config",  "/admin/%63onfig", "/admin/config/.",
+        "/admin/config/",     "/%2E/admin/config", "/x/%2e%2E/admin/config",
+    };
+    for (size_t i = 0; i < sizeof(spellings) / sizeof(spellings[0]); i++) {
+        int status = 0;
+        const char *hit = serve(router, CWIST_HTTP_GET, spellings[i], &status);
+        if (!hit || strcmp(hit, "auth") != 0)
+            fprintf(stderr, "%s reached %s\n", spellings[i], hit ? hit : "(none)");
+        assert(hit && strcmp(hit, "auth") == 0 && status == CWIST_HTTP_UNAUTHORIZED);
+        assert(cwist_mux_find_route(router, CWIST_HTTP_GET, spellings[i]) == admin);
+    }
+
+    /* An encoded "/" stays data, not a separator. */
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/admin%2Fconfig", NULL), "all") == 0);
+    assert(cwist_mux_find_route(router, CWIST_HTTP_GET, "/admin%2fconfig") == NULL);
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/u/%41B", NULL), "param") == 0);
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "//u/./AB", NULL), "param") == 0);
+
+    static const char *const escapes[] = {"/..", "/../admin/config", "/a/../../admin/config",
+                                          "/%2e%2e/admin/config", "/admin/config/../../.."};
+    for (size_t i = 0; i < sizeof(escapes) / sizeof(escapes[0]); i++) {
+        int status = 0;
+        assert(serve(router, CWIST_HTTP_GET, escapes[i], &status) == NULL);
+        assert(status == CWIST_HTTP_BAD_REQUEST);
+        assert(cwist_mux_find_route(router, CWIST_HTTP_GET, escapes[i]) == NULL);
+    }
+
+    /* The handler sees the canonical path. */
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    req->method = CWIST_HTTP_GET;
+    cwist_sstring_assign(req->path, "/x/..//%7euser/./a%2fb/");
+    assert(cwist_mux_serve(router, req, res));
+    assert(strcmp(req->path->data, "/~user/a%2Fb/") == 0);
+    cwist_http_request_destroy(req);
+    cwist_http_response_destroy(res);
+    cwist_mux_router_destroy(router);
+    printf("6. Path normalization... PASSED\n");
+}
+
 int main() {
     printf("Running Mux & Query Tests...\n");
 
@@ -233,5 +299,6 @@ int main() {
     test_route_order_and_trailing_slash();
     test_literal_colon_route();
     test_group_join();
+    test_path_normalization();
     return 0;
 }

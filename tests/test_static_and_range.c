@@ -258,10 +258,11 @@ int main(void) {
     /* Test 2: Path traversal via .. */
     fd = connect_to_server();
     if (fd >= 0) {
+        /* #1553: ".." above the root is rejected before routing. */
         send_request(fd, "GET /static/../../../etc/passwd HTTP/1.1\r\nHost: localhost\r\n\r\n");
         read_response(fd, buf, sizeof(buf));
-        if (!response_has_code(buf, "403")) {
-            fprintf(stderr, "FAIL: Expected 403 for path traversal, got:\n%s\n", buf);
+        if (!response_has_code(buf, "400")) {
+            fprintf(stderr, "FAIL: Expected 400 for path traversal, got:\n%s\n", buf);
             failures++;
         }
         close(fd);
@@ -276,13 +277,43 @@ int main(void) {
         send_request(fd,
                      "GET /static/%2e%2e/%2e%2e/secret.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
         read_response(fd, buf, sizeof(buf));
-        if (!response_has_code(buf, "403")) {
-            fprintf(stderr, "FAIL: Expected 403 for URL-encoded traversal, got:\n%s\n", buf);
+        if (!response_has_code(buf, "400")) {
+            fprintf(stderr, "FAIL: Expected 400 for URL-encoded traversal, got:\n%s\n", buf);
             failures++;
         }
         close(fd);
     } else {
         fprintf(stderr, "FAIL: Could not connect for encoded traversal test\n");
+        failures++;
+    }
+
+    /* #1553: a respelled path reaches the same file, and ".." that stays
+     * below the root leaves the static mount instead of escaping it. */
+    fd = connect_to_server();
+    if (fd >= 0) {
+        send_request(fd, "GET //static/./x/..//index.html HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        read_response(fd, buf, sizeof(buf));
+        if (!response_has_code(buf, "200")) {
+            fprintf(stderr, "FAIL: Expected 200 for normalized static path, got:\n%s\n", buf);
+            failures++;
+        }
+        close(fd);
+    } else {
+        fprintf(stderr, "FAIL: Could not connect for normalized static test\n");
+        failures++;
+    }
+    fd = connect_to_server();
+    if (fd >= 0) {
+        send_request(fd, "GET /static/%2e%2e/secret.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        read_response(fd, buf, sizeof(buf));
+        if (!response_has_code(buf, "404")) {
+            fprintf(stderr, "FAIL: Expected 404 for /secret.txt outside the mount, got:\n%s\n",
+                    buf);
+            failures++;
+        }
+        close(fd);
+    } else {
+        fprintf(stderr, "FAIL: Could not connect for in-root dot-dot test\n");
         failures++;
     }
 

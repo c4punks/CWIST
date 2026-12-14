@@ -41,6 +41,7 @@
 #include "../../net/http/http_header_internal.h"
 #include "../../net/http/http_live.h"
 #include "../../net/http/path_decode.h"
+#include "../../net/http/session_internal.h"
 #include "../../net/http/sockopts.h"
 #include "../../net/http/simd_parser.h"
 #include "../../net/websocket/ws_async_internal.h"
@@ -1675,7 +1676,6 @@ void cwist_app_configure_bdr(cwist_app *app, size_t max_bytes, time_t max_entry_
  * @brief Release every resource owned by the application object.
  * @param app Application instance to destroy.
  */
-void cwist_session_app_destroy(cwist_app *app);
 
 void cwist_app_destroy(cwist_app *app) {
     if (!app) return;
@@ -3233,6 +3233,29 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
             cwist_sstring_assign(res->body, "Method Not Implemented");
             return;
         }
+    }
+
+    /* Route, run middleware and serve files on one canonical path (#1553):
+     * "//x", "/./x", "/y/../x" and "/%78" all become "/x" here, so an exact
+     * route's middleware cannot be skipped by respelling the target. */
+    int norm = cwist_http_request_path_normalize(req->path);
+    if (norm != 0) {
+        cwist_http_status_t status =
+            norm == -1 ? CWIST_HTTP_BAD_REQUEST : CWIST_HTTP_INTERNAL_ERROR;
+        if (!res) return;
+        res->status_code = status;
+        res->keep_alive = false;
+        cwist_error_handler_func eh = cwist_app_find_error_handler(app, status);
+        if (eh) {
+            eh(req, res, status);
+        } else if (status == CWIST_HTTP_BAD_REQUEST) {
+            cwist_http_response_set_body_ptr(res, "400 Bad Request",
+                                             sizeof("400 Bad Request") - 1);
+        } else {
+            cwist_http_response_set_body_ptr(res, "500 Internal Server Error",
+                                             sizeof("500 Internal Server Error") - 1);
+        }
+        return;
     }
 
     const char *path = (req->path && req->path->data) ? req->path->data : "/";

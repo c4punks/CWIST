@@ -908,22 +908,27 @@ void cwist_http_pool_destroy(void) {
     /* Queued continuations must release, not repost into a dying reactor. */
     atomic_store(&g_http_pool_stopping, true);
     atomic_store_explicit(&g_dyn_pool.running, false, memory_order_release);
-    pthread_mutex_lock(&g_dyn_pool.lock);
-    pthread_cond_broadcast(&g_dyn_pool.cond);
-    pthread_mutex_unlock(&g_dyn_pool.lock);
+    /* The dynamic pool's lock/cond only exist after a classic-mode init; a
+     * C1M-mode server, or one started after a previous destroy tore them
+     * down, must not touch them (TSan: use of an invalid mutex). */
+    if (g_dyn_pool.primitives_live) {
+        pthread_mutex_lock(&g_dyn_pool.lock);
+        pthread_cond_broadcast(&g_dyn_pool.cond);
+        pthread_mutex_unlock(&g_dyn_pool.lock);
 
-    /* Drain tasks */
-    pthread_mutex_lock(&g_dyn_pool.lock);
-    http_pool_task_t *node = g_dyn_pool.head;
-    g_dyn_pool.head = NULL;
-    g_dyn_pool.tail = NULL;
-    while (node) {
-        http_pool_task_t *next = node->next;
-        if (node->client_fd >= 0) close(node->client_fd);
-        cwist_free(node);
-        node = next;
+        /* Drain tasks */
+        pthread_mutex_lock(&g_dyn_pool.lock);
+        http_pool_task_t *node = g_dyn_pool.head;
+        g_dyn_pool.head = NULL;
+        g_dyn_pool.tail = NULL;
+        while (node) {
+            http_pool_task_t *next = node->next;
+            if (node->client_fd >= 0) close(node->client_fd);
+            cwist_free(node);
+            node = next;
+        }
+        pthread_mutex_unlock(&g_dyn_pool.lock);
     }
-    pthread_mutex_unlock(&g_dyn_pool.lock);
 
     /* No handler may still be serving a connection once this returns: the
      * caller destroys the app next. */
@@ -3491,6 +3496,7 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
         err.error.err_i16 = -1;
         return err;
     }
+    cwist_http_response_stream_finalize(res);
 
     // 1. Prepare Headers (On Stack)
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
@@ -3507,13 +3513,7 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     size_t body_len = 0;
 
     if (!bodyless) {
-        if (res->is_ptr_body) {
-            body_ptr = res->ptr_body;
-            body_len = res->ptr_body_len;
-        } else if (res->body && res->body->data) {
-            body_ptr = res->body->data;
-            body_len = res->body->size;
-        }
+        cwist_http_response_body_view(res, &body_ptr, &body_len);
     }
 
     // 3. sendmsg (Scatter/Gather + Flags) - Zero Copy Send
@@ -4241,6 +4241,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
         return;
     }
     http_async_prepare_response(conn, res);
+    if (!cwist_http_response_stream_finalize(res)) keep_alive = false;
 
     /* File streams: headers via the speculative path, body via non-blocking
      * sendfile; EAGAIN parks {fd, offset} state instead of blocking a
@@ -4274,13 +4275,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
     const void *body_ptr = NULL;
     size_t body_len = 0;
     if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
-        if (res->is_ptr_body) {
-            body_ptr = res->ptr_body;
-            body_len = res->ptr_body_len;
-        } else if (res->body && res->body->data) {
-            body_ptr = res->body->data;
-            body_len = res->body->size;
-        }
+        cwist_http_response_body_view(res, &body_ptr, &body_len);
     }
 
     struct iovec iov[2];
@@ -4365,6 +4360,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
                                                          bool keep_alive, bool head_only) {
     if (client_fd < 0 || !res || !conn) return CWIST_ASYNC_SEND_CLOSE;
     http_async_prepare_response(conn, res);
+    if (!cwist_http_response_stream_finalize(res)) keep_alive = false;
 
     if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code) && res->use_file_stream) {
 #if defined(__linux__)
@@ -4390,13 +4386,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
     const void *body_ptr = NULL;
     size_t body_len = 0;
     if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
-        if (res->is_ptr_body) {
-            body_ptr = res->ptr_body;
-            body_len = res->ptr_body_len;
-        } else if (res->body && res->body->data) {
-            body_ptr = res->body->data;
-            body_len = res->body->size;
-        }
+        cwist_http_response_body_view(res, &body_ptr, &body_len);
     }
 
     struct iovec iov[2];
@@ -4609,6 +4599,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
                                                              bool keep_alive, bool head_only) {
     if (client_fd < 0 || !res || !conn) return CWIST_ASYNC_SEND_CLOSE;
     http_async_prepare_response(conn, res);
+    if (!cwist_http_response_stream_finalize(res)) keep_alive = false;
 
     /* File streams: drain any buffered responses ahead of the file without
      * blocking the reactor (the obuf remainder parks as the file park's
@@ -4658,13 +4649,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     const void *body_ptr = NULL;
     size_t body_len = 0;
     if (!head_only && !CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
-        if (res->is_ptr_body) {
-            body_ptr = res->ptr_body;
-            body_len = res->ptr_body_len;
-        } else if (res->body && res->body->data) {
-            body_ptr = res->body->data;
-            body_len = res->body->size;
-        }
+        cwist_http_response_body_view(res, &body_ptr, &body_len);
     }
 
     /* Cap pressure is judged against the worst-case header size so the
@@ -5593,6 +5578,9 @@ int cwist_http_response_serialize(cwist_http_response *res, char **out, size_t *
     if (!res || !out || !out_len) return -1;
     const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
     if (!bodyless && res->use_file_stream) return -1; /* streaming bodies need a socket */
+    /* Chunked framing was appended at write time; auto-finalize so the
+     * terminator is present even when the handler skipped end(). */
+    cwist_http_response_stream_finalize(res);
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
     size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
@@ -5601,19 +5589,7 @@ int cwist_http_response_serialize(cwist_http_response *res, char **out, size_t *
     const void *body = NULL;
     size_t body_len = 0;
     if (!bodyless) {
-        if (res->stream_mode) {
-            /* Chunked framing was appended at write time; auto-finalize so the
-             * terminator is present even when the handler skipped end(). */
-            if (!res->stream_ended) cwist_http_response_stream_end(res);
-            body = res->stream_buf ? res->stream_buf->data : NULL;
-            body_len = res->stream_buf ? res->stream_buf->size : 0;
-        } else if (res->is_ptr_body) {
-            body = res->ptr_body;
-            body_len = res->ptr_body_len;
-        } else if (res->body && res->body->data) {
-            body = res->body->data;
-            body_len = res->body->size;
-        }
+        cwist_http_response_body_view(res, &body, &body_len);
         if (body_len > 0 && !body) return -1;
     }
 
@@ -5629,6 +5605,49 @@ int cwist_http_response_serialize(cwist_http_response *res, char **out, size_t *
 }
 
 /* --- Streaming producer (issue #201 Phase 1) ------------------------------ */
+
+/**
+ * @brief Body bytes a socket or TLS send path writes after the head.
+ *
+ * A producer stream (#1552) has its framed chunks in stream_buf, not in
+ * body (stream_begin() emptied that): the view is whatever stream_buf
+ * holds past stream_flushed. Otherwise it is the pointer body or body.
+ */
+void cwist_http_response_body_view(const cwist_http_response *res, const void **ptr,
+                                   size_t *len) {
+    *ptr = NULL;
+    *len = 0;
+    if (res->stream_mode) {
+        if (res->stream_buf && res->stream_buf->data &&
+            res->stream_buf->size > res->stream_flushed) {
+            *ptr = res->stream_buf->data + res->stream_flushed;
+            *len = res->stream_buf->size - res->stream_flushed;
+        }
+    } else if (res->is_ptr_body) {
+        *ptr = res->ptr_body;
+        *len = res->ptr_body_len;
+    } else if (res->body && res->body->data) {
+        *ptr = res->body->data;
+        *len = res->body->size;
+    }
+}
+
+/**
+ * @brief Terminate a producer stream the handler left open, before a send
+ *        path serializes the head.
+ *
+ * The socket and TLS servers send a stream as one buffered chunked body, so
+ * the terminating chunk must be in stream_buf first. When it cannot be
+ * appended, keep-alive is turned off so the truncated body is delimited by
+ * the close instead of desynchronizing the next response.
+ * @return false when the terminator could not be appended.
+ */
+bool cwist_http_response_stream_finalize(cwist_http_response *res) {
+    if (!res || !res->stream_mode || res->stream_ended) return true;
+    if (cwist_http_response_stream_end(res) == 0) return true;
+    res->keep_alive = false;
+    return false;
+}
 
 /** Push everything stream_buf holds past stream_flushed to the live sink,
  * serializing the head first (with Transfer-Encoding: chunked) on the first
@@ -5647,7 +5666,11 @@ static int cwist_response_stream_flush(cwist_http_response *res) {
         if (res->stream_sink(res->stream_sink_ctx, res->stream_buf->data + res->stream_flushed,
                              pending) != 0)
             return -1;
-        res->stream_flushed = res->stream_buf->size;
+        /* The sink owns those bytes now: compact so a long stream keeps
+         * only its unsent tail in memory (#1552). The capacity is reused. */
+        res->stream_buf->size = 0;
+        if (res->stream_buf->data) res->stream_buf->data[0] = '\0';
+        res->stream_flushed = 0;
     }
     return 0;
 }

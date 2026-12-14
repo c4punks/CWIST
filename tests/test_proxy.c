@@ -619,10 +619,24 @@ static void test_end_to_end(void) {
     CHECK(status_is(r, 502), "unreachable upstream -> 502");
     free(r);
 
+    /* #1553: dot segments are resolved before routing, so "/api/../admin"
+     * is "/admin" (no rule), and the upstream sees the canonical path. */
     r = exchange(
         PROXY_PORT,
         "GET /api/../admin HTTP/1.1\r\nHost: front.test:19962\r\nConnection: close\r\n\r\n");
-    CHECK(status_is(r, 400), "dot-dot path -> 400");
+    CHECK(status_is(r, 404), "dot-dot path resolved before matching -> 404");
+    free(r);
+
+    r = exchange(PROXY_PORT, "GET //api/x/.././%65cho HTTP/1.1\r\nHost: front.test:19962\r\n"
+                             "Connection: close\r\n\r\n");
+    CHECK(status_is(r, 200) && has(r, "method=GET path=/v1/echo "),
+          "respelled path normalized before proxying");
+    free(r);
+
+    r = exchange(
+        PROXY_PORT,
+        "GET /../api/echo HTTP/1.1\r\nHost: front.test:19962\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 400), "dot-dot above the root -> 400");
     free(r);
 
     r = exchange(PROXY_PORT,

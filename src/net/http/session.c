@@ -10,6 +10,7 @@
 #include <cwist/core/mem/alloc.h>
 #include "async_gc.h"
 #include "async_internal.h"
+#include "session_internal.h"
 #include <cjson/cJSON.h>
 #include <cwist/sys/platform.h>
 #ifdef CWIST_BAREMETAL
@@ -75,10 +76,38 @@ typedef struct session_revocation {
     char *signature;
     char *session_id;
     time_t expires_at;
-    struct session_revocation *next;
+    /* Hash-chain links while the entry sits in the revocation set: one chain
+     * keyed by session id, one keyed by signature. */
+    struct session_revocation *next_id;
+    struct session_revocation *next_sig;
+    size_t heap_index;
 } session_revocation;
 
-static session_revocation *g_session_revocations;
+/*
+ * Revoked sessions live in a process-wide set until their cookie would have
+ * expired anyway (#1555). Lookups hash the session id and the signature
+ * into two bucket arrays, so a request costs O(1) no matter how many
+ * sessions were invalidated. A binary min-heap on expires_at drives expiry:
+ * expired entries are pruned from the heap top on every access, and when
+ * the set reaches its cap the entry that expires soonest is evicted.
+ */
+#ifndef CWIST_SESSION_REVOCATION_MAX
+#define CWIST_SESSION_REVOCATION_MAX ((size_t)1 << 17)
+#endif
+
+typedef struct {
+    session_revocation **by_id;
+    session_revocation **by_sig;
+    size_t nbuckets; /* power of two, 0 until the first insert */
+    session_revocation **heap;
+    size_t count;
+    size_t heap_cap;
+    size_t max_entries;
+    uint64_t seed;
+    bool warned_evict;
+} session_revocation_set;
+
+static session_revocation_set g_revocations = {.max_entries = CWIST_SESSION_REVOCATION_MAX};
 static pthread_mutex_t g_session_revocations_lock = PTHREAD_MUTEX_INITIALIZER;
 
 struct cwist_session {
@@ -447,46 +476,271 @@ static cwist_query_map *parse_payload(const char *payload_b64, time_t *expires_a
     return map;
 }
 
+static void revocation_free(session_revocation *entry) {
+    if (!entry) return;
+    cwist_free(entry->signature);
+    cwist_free(entry->session_id);
+    cwist_free(entry);
+}
+
+static size_t revocation_bucket(const cwist_app *app, const char *key) {
+    /* FNV-1a over the key, seeded per process and mixed with the app so two
+     * apps sharing a key land apart. Keys are HMAC outputs or random ids
+     * the server issued, so an attacker cannot aim them at one bucket. */
+    uint64_t h = 1469598103934665603ULL ^ g_revocations.seed;
+    uintptr_t a = (uintptr_t)app;
+    for (size_t i = 0; i < sizeof(a); i++) {
+        h ^= (uint8_t)(a >> (8 * i));
+        h *= 1099511628211ULL;
+    }
+    for (const unsigned char *p = (const unsigned char *)key; *p; p++) {
+        h ^= *p;
+        h *= 1099511628211ULL;
+    }
+    h ^= h >> 29;
+    return (size_t)h & (g_revocations.nbuckets - 1);
+}
+
+static void revocation_chain_unlink(session_revocation *entry) {
+    if (entry->session_id) {
+        session_revocation **link =
+            &g_revocations.by_id[revocation_bucket(entry->app, entry->session_id)];
+        while (*link && *link != entry) link = &(*link)->next_id;
+        if (*link) *link = entry->next_id;
+    }
+    if (entry->signature) {
+        session_revocation **link =
+            &g_revocations.by_sig[revocation_bucket(entry->app, entry->signature)];
+        while (*link && *link != entry) link = &(*link)->next_sig;
+        if (*link) *link = entry->next_sig;
+    }
+    entry->next_id = NULL;
+    entry->next_sig = NULL;
+}
+
+static void revocation_chain_link(session_revocation *entry) {
+    entry->next_id = NULL;
+    entry->next_sig = NULL;
+    if (entry->session_id) {
+        size_t b = revocation_bucket(entry->app, entry->session_id);
+        entry->next_id = g_revocations.by_id[b];
+        g_revocations.by_id[b] = entry;
+    }
+    if (entry->signature) {
+        size_t b = revocation_bucket(entry->app, entry->signature);
+        entry->next_sig = g_revocations.by_sig[b];
+        g_revocations.by_sig[b] = entry;
+    }
+}
+
+static void revocation_heap_swap(size_t i, size_t j) {
+    session_revocation *tmp = g_revocations.heap[i];
+    g_revocations.heap[i] = g_revocations.heap[j];
+    g_revocations.heap[j] = tmp;
+    g_revocations.heap[i]->heap_index = i;
+    g_revocations.heap[j]->heap_index = j;
+}
+
+static void revocation_heap_up(size_t i) {
+    while (i > 0) {
+        size_t parent = (i - 1) / 2;
+        if (g_revocations.heap[parent]->expires_at <= g_revocations.heap[i]->expires_at) break;
+        revocation_heap_swap(i, parent);
+        i = parent;
+    }
+}
+
+static void revocation_heap_down(size_t i) {
+    for (;;) {
+        size_t smallest = i;
+        size_t l = 2 * i + 1;
+        size_t r = l + 1;
+        if (l < g_revocations.count &&
+            g_revocations.heap[l]->expires_at < g_revocations.heap[smallest]->expires_at)
+            smallest = l;
+        if (r < g_revocations.count &&
+            g_revocations.heap[r]->expires_at < g_revocations.heap[smallest]->expires_at)
+            smallest = r;
+        if (smallest == i) return;
+        revocation_heap_swap(i, smallest);
+        i = smallest;
+    }
+}
+
+/* Take @p entry out of the heap and both chains and free it. */
+static void revocation_remove(session_revocation *entry) {
+    size_t i = entry->heap_index;
+    revocation_chain_unlink(entry);
+    g_revocations.count--;
+    if (i != g_revocations.count) {
+        g_revocations.heap[i] = g_revocations.heap[g_revocations.count];
+        g_revocations.heap[i]->heap_index = i;
+        revocation_heap_down(i);
+        revocation_heap_up(i);
+    }
+    g_revocations.heap[g_revocations.count] = NULL;
+    revocation_free(entry);
+}
+
+static void revocation_prune_expired(time_t now) {
+    while (g_revocations.count > 0 && g_revocations.heap[0]->expires_at <= now)
+        revocation_remove(g_revocations.heap[0]);
+}
+
+/* Resize both bucket arrays to @p nbuckets (a power of two) and rehash. */
+static bool revocation_rehash(size_t nbuckets) {
+    session_revocation **by_id = cwist_alloc_array(nbuckets, sizeof(*by_id));
+    session_revocation **by_sig = cwist_alloc_array(nbuckets, sizeof(*by_sig));
+    if (!by_id || !by_sig) {
+        cwist_free(by_id);
+        cwist_free(by_sig);
+        return false;
+    }
+    cwist_gc_scope_disown(by_id);
+    cwist_gc_scope_disown(by_sig);
+    memset(by_id, 0, nbuckets * sizeof(*by_id));
+    memset(by_sig, 0, nbuckets * sizeof(*by_sig));
+    cwist_free(g_revocations.by_id);
+    cwist_free(g_revocations.by_sig);
+    g_revocations.by_id = by_id;
+    g_revocations.by_sig = by_sig;
+    g_revocations.nbuckets = nbuckets;
+    for (size_t i = 0; i < g_revocations.count; i++)
+        revocation_chain_link(g_revocations.heap[i]);
+    return true;
+}
+
+static void revocation_reset_storage_if_empty(void) {
+    if (g_revocations.count != 0) return;
+    cwist_free(g_revocations.by_id);
+    cwist_free(g_revocations.by_sig);
+    cwist_free(g_revocations.heap);
+    g_revocations.by_id = NULL;
+    g_revocations.by_sig = NULL;
+    g_revocations.heap = NULL;
+    g_revocations.nbuckets = 0;
+    g_revocations.heap_cap = 0;
+}
+
+/* Insert @p entry, taking ownership. Called with the lock held. On
+ * allocation failure the entry is freed and the revocation is lost: the
+ * cookie is still cleared, only replay of a copied cookie is not blocked. */
+static void revocation_insert(session_revocation *entry, time_t now) {
+    revocation_prune_expired(now);
+    if (entry->expires_at <= now) {
+        revocation_free(entry);
+        return;
+    }
+    if (g_revocations.seed == 0) {
+        /* Keys are not attacker-chosen (see revocation_bucket), so the seed
+         * only needs to differ between processes, not be unpredictable. */
+        uint64_t seed = (uint64_t)now ^ ((uint64_t)(uintptr_t)&g_revocations << 16) ^
+                        ((uint64_t)(uintptr_t)entry << 32) ^ (uint64_t)clock();
+        g_revocations.seed = seed | 1;
+    }
+    while (g_revocations.max_entries > 0 && g_revocations.count >= g_revocations.max_entries) {
+        /* Cap reached: drop the revocation that expires soonest. That one
+         * protects the shortest remaining window, so evicting it trades the
+         * least replay protection for bounded memory. */
+        if (!g_revocations.warned_evict) {
+            g_revocations.warned_evict = true;
+            fprintf(stderr,
+                    "[CWIST] session revocation set full (%zu entries); evicting the "
+                    "soonest-expiring revocations\n",
+                    g_revocations.max_entries);
+        }
+        revocation_remove(g_revocations.heap[0]);
+    }
+    if (g_revocations.count == g_revocations.heap_cap) {
+        size_t cap = g_revocations.heap_cap ? g_revocations.heap_cap * 2 : 64;
+        session_revocation **heap = cwist_realloc(g_revocations.heap, cap * sizeof(*heap));
+        if (!heap) {
+            revocation_free(entry);
+            return;
+        }
+        cwist_gc_scope_disown(heap);
+        g_revocations.heap = heap;
+        g_revocations.heap_cap = cap;
+    }
+    if (g_revocations.nbuckets == 0 || g_revocations.count >= g_revocations.nbuckets) {
+        size_t want = g_revocations.nbuckets ? g_revocations.nbuckets * 2 : 64;
+        if (!revocation_rehash(want) && g_revocations.nbuckets == 0) {
+            revocation_free(entry);
+            return;
+        }
+    }
+    entry->heap_index = g_revocations.count;
+    g_revocations.heap[g_revocations.count++] = entry;
+    revocation_heap_up(entry->heap_index);
+    revocation_chain_link(entry);
+}
+
 static bool session_is_revoked(cwist_app *app, const char *signature, const char *session_id) {
     time_t now = time(NULL);
     bool revoked = false;
     pthread_mutex_lock(&g_session_revocations_lock);
-    session_revocation **link = &g_session_revocations;
-    while (*link) {
-        session_revocation *entry = *link;
-        if (entry->expires_at <= now) {
-            *link = entry->next;
-            cwist_free(entry->signature);
-            cwist_free(entry->session_id);
-            cwist_free(entry);
-            continue;
+    revocation_prune_expired(now);
+    if (g_revocations.count > 0) {
+        if (session_id) {
+            for (session_revocation *e = g_revocations.by_id[revocation_bucket(app, session_id)];
+                 e && !revoked; e = e->next_id) {
+                revoked = e->app == app && strcmp(e->session_id, session_id) == 0;
+            }
         }
-        if (entry->app == app &&
-            ((session_id && entry->session_id && strcmp(entry->session_id, session_id) == 0) ||
-             (signature && entry->signature && strcmp(entry->signature, signature) == 0))) {
-            revoked = true;
+        if (signature && !revoked) {
+            for (session_revocation *e = g_revocations.by_sig[revocation_bucket(app, signature)];
+                 e && !revoked; e = e->next_sig) {
+                revoked = e->app == app && strcmp(e->signature, signature) == 0;
+            }
         }
-        link = &entry->next;
     }
+    revocation_reset_storage_if_empty();
     pthread_mutex_unlock(&g_session_revocations_lock);
     return revoked;
 }
 
 void cwist_session_app_destroy(cwist_app *app) {
     pthread_mutex_lock(&g_session_revocations_lock);
-    session_revocation **link = &g_session_revocations;
-    while (*link) {
-        session_revocation *entry = *link;
-        if (entry->app != app) {
-            link = &entry->next;
+    /* Compact the heap array, then rebuild the heap order and the chains:
+     * O(n) for an app teardown instead of one removal per entry. */
+    size_t kept = 0;
+    for (size_t i = 0; i < g_revocations.count; i++) {
+        session_revocation *entry = g_revocations.heap[i];
+        if (entry->app == app) {
+            revocation_free(entry);
             continue;
         }
-        *link = entry->next;
-        cwist_free(entry->signature);
-        cwist_free(entry->session_id);
-        cwist_free(entry);
+        entry->heap_index = kept;
+        g_revocations.heap[kept++] = entry;
     }
+    if (kept != g_revocations.count) {
+        for (size_t i = kept; i < g_revocations.count; i++) g_revocations.heap[i] = NULL;
+        g_revocations.count = kept;
+        for (size_t i = kept / 2; i-- > 0;) revocation_heap_down(i);
+        if (g_revocations.nbuckets) {
+            memset(g_revocations.by_id, 0, g_revocations.nbuckets * sizeof(*g_revocations.by_id));
+            memset(g_revocations.by_sig, 0,
+                   g_revocations.nbuckets * sizeof(*g_revocations.by_sig));
+            for (size_t i = 0; i < kept; i++) revocation_chain_link(g_revocations.heap[i]);
+        }
+    }
+    revocation_reset_storage_if_empty();
     pthread_mutex_unlock(&g_session_revocations_lock);
+}
+
+size_t cwist_session_revocation_count(void) {
+    pthread_mutex_lock(&g_session_revocations_lock);
+    size_t n = g_revocations.count;
+    pthread_mutex_unlock(&g_session_revocations_lock);
+    return n;
+}
+
+size_t cwist_session_revocation_set_max(size_t max_entries) {
+    pthread_mutex_lock(&g_session_revocations_lock);
+    size_t old = g_revocations.max_entries;
+    g_revocations.max_entries = max_entries ? max_entries : CWIST_SESSION_REVOCATION_MAX;
+    pthread_mutex_unlock(&g_session_revocations_lock);
+    return old;
 }
 
 /**
@@ -547,7 +801,8 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
                             revocation->signature = signature_copy;
                             revocation->session_id = id_copy;
                             revocation->expires_at = expires_at;
-                            revocation->next = NULL;
+                            revocation->next_id = NULL;
+                            revocation->next_sig = NULL;
                             session->revocation = revocation;
                             session->session_id = session_id;
                             session_id = NULL;
@@ -630,8 +885,7 @@ void cwist_session_invalidate(cwist_session_t *session) {
     if (!session) return;
     if (session->revocation) {
         pthread_mutex_lock(&g_session_revocations_lock);
-        session->revocation->next = g_session_revocations;
-        g_session_revocations = session->revocation;
+        revocation_insert(session->revocation, time(NULL));
         session->revocation = NULL;
         pthread_mutex_unlock(&g_session_revocations_lock);
     }
@@ -645,11 +899,7 @@ void cwist_session_invalidate(cwist_session_t *session) {
  */
 void cwist_session_destroy(cwist_session_t *session) {
     if (!session) return;
-    if (session->revocation) {
-        cwist_free(session->revocation->signature);
-        cwist_free(session->revocation->session_id);
-        cwist_free(session->revocation);
-    }
+    revocation_free(session->revocation);
     cwist_query_map_destroy(session->data);
     cwist_free(session->session_id);
     cwist_free(session);
@@ -758,7 +1008,8 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     }
     if (fresh) {
         revocation->app = session->app;
-        revocation->next = NULL;
+        revocation->next_id = NULL;
+        revocation->next_sig = NULL;
     }
 
     cwist_cookie_options opts = {0};
