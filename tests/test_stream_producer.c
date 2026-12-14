@@ -127,6 +127,24 @@ static void discard_body_handler(cwist_http_request *req, cwist_http_response *r
     assert(cwist_http_response_stream_end(res) == 0);
 }
 
+/* #1552: with a live sink, stream_buf keeps only the unsent tail, so a long
+ * stream does not hold every byte it already delivered. */
+static size_t g_max_stream_buf;
+static void long_stream_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    assert(cwist_http_response_stream_begin(res) == 0);
+    char chunk[1024];
+    memset(chunk, 'z', sizeof(chunk));
+    for (int i = 0; i < 256; i++) {
+        assert(cwist_http_response_stream_write(res, chunk, sizeof(chunk)) == 0);
+        size_t held = res->stream_buf ? res->stream_buf->size - res->stream_flushed : 0;
+        if (res->stream_buf && res->stream_buf->size > g_max_stream_buf)
+            g_max_stream_buf = res->stream_buf->size;
+        assert(held == 0);
+    }
+    assert(cwist_http_response_stream_end(res) == 0);
+}
+
 /* --- helpers -------------------------------------------------------------- */
 
 static cwist_app *make_app(void) {
@@ -245,6 +263,18 @@ int main(void) {
     assert(cwist_app_dispatch_stream(app, wire, (size_t)n, rec_write, &rec4) == -2);
     g_sink_may_fail = 0;
     rec_free(&rec4);
+    cwist_app_destroy(app);
+
+    /* 10. sink-flushed bytes are compacted out of stream_buf (#1552). */
+    app = make_app();
+    cwist_app_get(app, "/long", long_stream_handler);
+    rec_t rec5 = {0};
+    n = snprintf(wire, sizeof(wire), "GET /long HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert(cwist_app_dispatch_stream(app, wire, (size_t)n, rec_write, &rec5) == 0);
+    assert(g_max_stream_buf == 0);
+    assert(rec5.len > 256 * 1024);
+    assert(memcmp(rec5.buf + rec5.len - 5, "0\r\n\r\n", 5) == 0);
+    rec_free(&rec5);
     cwist_app_destroy(app);
 
     printf("stream producer tests passed\n");
