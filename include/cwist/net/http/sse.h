@@ -25,7 +25,10 @@ cwist_error_t cwist_sse_response_comment(cwist_http_response *res, const char *c
 cwist_error_t cwist_sse_response_write(cwist_http_response *res, const cwist_sse_event_t *event);
 
 /** Writes SSE response headers immediately and sets req->upgraded. Cleartext
- *  HTTP/1.x only: returns NULL on HTTPS, HTTP/2 and HTTP/3 requests. */
+ *  HTTP/1.x only: returns NULL on HTTPS, HTTP/2 and HTTP/3 requests. The
+ *  stream owns the connection and may outlive the handler; release it with
+ *  cwist_sse_stream_close(), which closes the socket. On a HEAD request only
+ *  the head is sent and the returned stream is already closed. */
 cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req);
 cwist_error_t cwist_sse_stream_send(cwist_sse_stream_t *stream, const char *event, const char *id,
                                     int retry_ms, const char *data);
