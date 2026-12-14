@@ -14,7 +14,9 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <poll.h>
+#include <time.h>
 #include "../src/net/http/h3_hdr_out.h"
+#include "../src/net/http/http3_global.h"
 
 #define TEST_CERT "example/othello-web/server.crt"
 #define TEST_KEY "example/othello-web/server.key"
@@ -30,6 +32,11 @@ static _Atomic int g_server_oversized_dgram_result = -2;
 static _Atomic int g_server_datagram_result = -2;
 static _Atomic size_t g_server_datagram_len;
 static unsigned char g_server_datagram[8];
+/* Issue #1538: the server context, read by the handler on the engine thread. */
+static cwist_http3_context *g_server_ctx = NULL;
+static _Atomic int g_hsets_live = -1;
+static _Atomic int g_last_method = -1;
+static _Atomic size_t g_last_body_len = 0;
 
 static void http3_test_datagram(const void *data, size_t len, void *user_ctx) {
     (void)user_ctx;
@@ -41,10 +48,36 @@ static void http3_test_datagram(const void *data, size_t len, void *user_ctx) {
 static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
     if (user_ctx) atomic_fetch_add((_Atomic int *)user_ctx, 1);
     g_handler_called = 1;
+    atomic_store(&g_last_method, (int)req->method);
+    atomic_store(&g_last_body_len, req->body ? req->body->size : 0);
     cwist_sstring *peer_ip = cwist_http_request_client_ip(req);
     assert(peer_ip && (strcmp(peer_ip->data, "127.0.0.1") == 0 ||
                        strcmp(peer_ip->data, "::1") == 0));
     cwist_sstring_destroy(peer_ip);
+    if (req->path && strcmp(req->path->data, "/hset-probe") == 0 && g_server_ctx) {
+        /* Every earlier request has finished and this one's header set was
+         * consumed before dispatch, so none may still be tracked. */
+        atomic_store(&g_hsets_live, g_server_ctx->hsets != NULL);
+    }
+    if (req->path && (strcmp(req->path->data, "/many-headers") == 0 ||
+                      strcmp(req->path->data, "/big-headers") == 0)) {
+        /* Issue #1546: more fields (300) or more bytes (40 KB) than the
+         * 256-field / 32 KiB stack block holds, a long name and an HTAB
+         * inside a value must all reach the client. */
+        bool big = strcmp(req->path->data, "/big-headers") == 0;
+        static char value[1001];
+        memset(value, 'v', sizeof(value) - 1);
+        for (int i = 0; i < (big ? 40 : 300); i++) {
+            char name[32];
+            snprintf(name, sizeof(name), "X-Many-%d", i);
+            cwist_http_header_add(&res->headers, name, big ? value : value + 980);
+        }
+        static char long_name[301];
+        memset(long_name, 'l', sizeof(long_name) - 1);
+        cwist_http_header_add(&res->headers, long_name, "long");
+        cwist_http_header_add(&res->headers, "X-Tab", "a\tb");
+        cwist_sstring_assign(res->body, "many");
+    }
     if (req->path && strcmp(req->path->data, "/over-limit") == 0) {
         cwist_http_response_set_body_ptr(res, g_large_response, sizeof(g_large_response));
     }
@@ -190,6 +223,329 @@ static void raw_process_io(raw_h3_client_t *cl, int timeout_ms) {
     lsquic_engine_process_conns(cl->engine);
 }
 
+/* --- Raw request helper ------------------------------------------------
+ * Sends a hand-built header block that the cwist client would refuse to
+ * produce (bad :method, hundreds of fields, ...) on a raw lsquic
+ * connection, and renders the response header block as HTTP/1.x-style text
+ * ("HTTP/1.1 431\r\nname: value\r\n...\r\n"). Several requests can share
+ * one connection, so a test can check that a rejected request did not take
+ * the connection down.
+ * ---------------------------------------------------------------------- */
+typedef struct {
+    const char *const *fields; /* name, value, name, value, ... */
+    size_t nfields;            /* number of name/value pairs */
+    int fin;                   /* end the request after its header block (and body) */
+    const char *body;          /* optional request body, sent after the headers */
+    size_t body_len, body_sent;
+    int headers_sent;
+    int done;
+    int reset; /* the stream failed (reset) before a full header block */
+    lsquic_stream_t *stream;
+    char resp[96 * 1024];
+    size_t resp_len;
+} raw_req_t;
+
+/* Response header set: every decoded field goes to text as it completes. */
+typedef struct {
+    struct lsxpack_header xhdr;
+    char *buf;
+    size_t cap;
+    char text[96 * 1024];
+    size_t len;
+} rq_hset_t;
+
+static void rq_hset_append(rq_hset_t *h, const char *a, size_t alen, const char *sep,
+                           const char *b, size_t blen) {
+    size_t slen = strlen(sep);
+    if (h->len + alen + slen + blen + 3 > sizeof(h->text)) return;
+    memcpy(h->text + h->len, a, alen), h->len += alen;
+    memcpy(h->text + h->len, sep, slen), h->len += slen;
+    memcpy(h->text + h->len, b, blen), h->len += blen;
+    memcpy(h->text + h->len, "\r\n", 2), h->len += 2;
+    h->text[h->len] = '\0';
+}
+
+static void *rq_hsi_create(void *ctx, lsquic_stream_t *stream, int is_push_promise) {
+    (void)ctx, (void)stream, (void)is_push_promise;
+    return calloc(1, sizeof(rq_hset_t));
+}
+
+static struct lsxpack_header *rq_hsi_prepare(void *hset, struct lsxpack_header *xhdr,
+                                             size_t space) {
+    rq_hset_t *h = hset;
+    if (space > LSXPACK_MAX_STRLEN) return NULL;
+    if (space > h->cap) {
+        char *nb = realloc(h->buf, space);
+        if (!nb) return NULL;
+        h->buf = nb, h->cap = space;
+    }
+    if (!xhdr) {
+        lsxpack_header_prepare_decode(&h->xhdr, h->buf, 0, h->cap);
+        return &h->xhdr;
+    }
+    xhdr->buf = h->buf;
+    xhdr->val_len = (lsxpack_strlen_t)space;
+    return xhdr;
+}
+
+static int rq_hsi_process(void *hset, struct lsxpack_header *xhdr) {
+    rq_hset_t *h = hset;
+    if (!xhdr) {
+        rq_hset_append(h, "", 0, "", "", 0);
+        return 0;
+    }
+    const char *name = lsxpack_header_get_name(xhdr);
+    const char *value = lsxpack_header_get_value(xhdr);
+    if (xhdr->name_len == 7 && memcmp(name, ":status", 7) == 0)
+        rq_hset_append(h, "HTTP/1.1", 8, " ", value, xhdr->val_len);
+    else
+        rq_hset_append(h, name, xhdr->name_len, ": ", value, xhdr->val_len);
+    return 0;
+}
+
+static void rq_hsi_discard(void *hset) {
+    rq_hset_t *h = hset;
+    if (h) free(h->buf);
+    free(h);
+}
+
+static const struct lsquic_hset_if rq_hset_if = {
+    .hsi_create_header_set = rq_hsi_create,
+    .hsi_prepare_decode = rq_hsi_prepare,
+    .hsi_process_header = rq_hsi_process,
+    .hsi_discard_header_set = rq_hsi_discard,
+};
+
+typedef struct {
+    raw_h3_client_t base;
+    raw_req_t **queue; /* requests waiting for their stream */
+    size_t nqueue, next;
+} raw_rq_client_t;
+
+static lsquic_conn_ctx_t *rq_on_new_conn(void *stream_if_ctx, lsquic_conn_t *conn) {
+    (void)conn;
+    return (lsquic_conn_ctx_t *)stream_if_ctx;
+}
+
+static void rq_on_conn_closed(lsquic_conn_t *conn) {
+    raw_rq_client_t *cl = (raw_rq_client_t *)lsquic_conn_get_ctx(conn);
+    if (cl) cl->base.conn_closed = 1;
+    lsquic_conn_set_ctx(conn, NULL);
+}
+
+static lsquic_stream_ctx_t *rq_on_new_stream(void *stream_if_ctx, lsquic_stream_t *stream) {
+    raw_rq_client_t *cl = stream_if_ctx;
+    if (!stream || cl->next >= cl->nqueue) return NULL;
+    raw_req_t *rq = cl->queue[cl->next++];
+    rq->stream = stream;
+    lsquic_stream_wantwrite(stream, 1);
+    return (lsquic_stream_ctx_t *)rq;
+}
+
+/* The answer is in: detach @p rq and close the stream. */
+static void rq_finish(lsquic_stream_t *stream, raw_req_t *rq) {
+    rq->done = 1;
+    rq->stream = NULL;
+    lsquic_stream_set_ctx(stream, NULL);
+    lsquic_stream_close(stream);
+}
+
+static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
+    raw_req_t *rq = (raw_req_t *)st_h;
+    if (!rq) {
+        lsquic_stream_wantwrite(stream, 0);
+        return;
+    }
+    if (!rq->headers_sent) {
+        static struct lsxpack_header arr[512];
+        static char buf[256 * 1024];
+        h3_hdr_out hdrs = {.arr = arr, .max = 512, .buf = buf, .cap = sizeof(buf)};
+        for (size_t i = 0; i < rq->nfields; i++)
+            assert(h3_hdr_out_add_str(&hdrs, rq->fields[2 * i], rq->fields[2 * i + 1]));
+        lsquic_http_headers_t headers = {.count = (int)hdrs.count, .headers = arr};
+        if (lsquic_stream_send_headers(stream, &headers, rq->fin && !rq->body_len) != 0) {
+            rq->reset = 1;
+            rq_finish(stream, rq);
+            return;
+        }
+        rq->headers_sent = 1;
+        lsquic_stream_wantread(stream, 1);
+    }
+    while (rq->body_sent < rq->body_len) {
+        ssize_t n = lsquic_stream_write(stream, rq->body + rq->body_sent,
+                                        rq->body_len - rq->body_sent);
+        if (n <= 0) {
+            if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                rq->reset = 1;
+                rq_finish(stream, rq);
+            }
+            return; /* wantwrite stays armed */
+        }
+        rq->body_sent += (size_t)n;
+    }
+    if (rq->fin)
+        lsquic_stream_shutdown(stream, 1);
+    else
+        lsquic_stream_flush(stream);
+    lsquic_stream_wantwrite(stream, 0);
+}
+
+static void rq_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
+    raw_req_t *rq = (raw_req_t *)st_h;
+    if (!rq) {
+        lsquic_stream_wantread(stream, 0);
+        return;
+    }
+    rq_hset_t *h = lsquic_stream_get_hset(stream);
+    if (h) {
+        memcpy(rq->resp, h->text, h->len + 1);
+        rq->resp_len = h->len;
+        rq_hsi_discard(h);
+    } else {
+        /* No header block yet: wait, unless the stream already failed. */
+        char c;
+        ssize_t n = lsquic_stream_read(stream, &c, 1);
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+        rq->reset = 1;
+    }
+    lsquic_stream_wantread(stream, 0);
+    rq_finish(stream, rq);
+}
+
+static void rq_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
+    (void)stream;
+    raw_req_t *rq = (raw_req_t *)st_h;
+    if (rq && !rq->done) {
+        rq->reset = rq->done = 1;
+        rq->stream = NULL;
+    }
+}
+
+static const struct lsquic_stream_if rq_stream_if = {
+    .on_new_conn = rq_on_new_conn,
+    .on_conn_closed = rq_on_conn_closed,
+    .on_new_stream = rq_on_new_stream,
+    .on_read = rq_on_read,
+    .on_write = rq_on_write,
+    .on_close = rq_on_close,
+};
+
+/* Connect a raw client to 127.0.0.1:@p port and finish the handshake. */
+static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
+    memset(cl, 0, sizeof(*cl));
+    raw_h3_client_t *b = &cl->base;
+    b->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(b->udp_fd >= 0);
+    struct sockaddr_in local = {.sin_family = AF_INET};
+    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(b->udp_fd, (struct sockaddr *)&local, sizeof(local)) == 0);
+    b->local_addr_len = sizeof(b->local_addr);
+    assert(getsockname(b->udp_fd, (struct sockaddr *)&b->local_addr, &b->local_addr_len) == 0);
+    b->ssl_ctx = SSL_CTX_new(TLS_method());
+    assert(b->ssl_ctx);
+    SSL_CTX_set_min_proto_version(b->ssl_ctx, TLS1_3_VERSION);
+    SSL_CTX_set_max_proto_version(b->ssl_ctx, TLS1_3_VERSION);
+
+    static struct lsquic_engine_settings settings;
+    lsquic_engine_init_settings(&settings, LSENG_HTTP);
+    settings.es_versions = (1 << LSQVER_I001) | (1 << LSQVER_I002);
+#ifdef CWIST_HAVE_LSQUIC_WT
+    if (webtransport) {
+        settings.es_webtransport = 1;
+        settings.es_max_webtransport_sessions = 1;
+        settings.es_http_datagrams = 1;
+        settings.es_datagrams = 1;
+        settings.es_reset_stream_at = 1;
+    }
+#else
+    (void)webtransport;
+#endif
+    static struct lsquic_engine_api api;
+    memset(&api, 0, sizeof(api));
+    api.ea_stream_if = &rq_stream_if;
+    api.ea_stream_if_ctx = cl;
+    api.ea_packets_out = raw_packets_out;
+    api.ea_packets_out_ctx = b;
+    api.ea_get_ssl_ctx = raw_get_ssl_ctx;
+    api.ea_settings = &settings;
+    api.ea_alpn = "h3";
+    api.ea_hsi_if = &rq_hset_if;
+    b->engine = lsquic_engine_new(LSENG_HTTP, &api);
+    assert(b->engine);
+    struct sockaddr_in srv = {.sin_family = AF_INET, .sin_port = htons(port)};
+    srv.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    b->conn = lsquic_engine_connect(b->engine, N_LSQVER, (struct sockaddr *)&b->local_addr,
+                                    (struct sockaddr *)&srv, b, NULL, "localhost", 0, NULL, 0,
+                                    NULL, 0);
+    assert(b->conn);
+    lsquic_conn_set_ctx(b->conn, (lsquic_conn_ctx_t *)cl);
+    for (int i = 0; i < 200; ++i) {
+        raw_process_io(b, 50);
+        if (!b->conn_closed && lsquic_conn_status(b->conn, NULL, 0) == LSCONN_ST_CONNECTED) return;
+    }
+    assert(!"raw client handshake did not complete");
+}
+
+/* Send @p n concurrent requests on @p cl's connection and wait (up to 20 s)
+ * until one of them is answered (@p any) or all are. Streams still open
+ * then are closed (reset) and marked done without an answer. Every stream
+ * is detached from its request before this returns, so later callbacks
+ * never touch it. */
+static void raw_rq_send_many(raw_rq_client_t *cl, raw_req_t **rqs, size_t n, int any) {
+    assert(!cl->base.conn_closed);
+    cl->queue = rqs, cl->nqueue = n, cl->next = 0;
+    for (size_t i = 0; i < n; i++) lsquic_conn_make_stream(cl->base.conn);
+    struct timespec t0, now;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (;;) {
+        raw_process_io(&cl->base, 25);
+        size_t done = 0;
+        for (size_t i = 0; i < n; i++) done += rqs[i]->done ? 1 : 0;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if ((any ? done > 0 : done == n) || cl->base.conn_closed || now.tv_sec - t0.tv_sec >= 20)
+            break;
+    }
+    for (size_t i = 0; i < n; i++) {
+        raw_req_t *rq = rqs[i];
+        if (!rq->done) rq->reset = rq->done = 1;
+        if (rq->stream) {
+            lsquic_stream_set_ctx(rq->stream, NULL);
+            lsquic_stream_close(rq->stream);
+            rq->stream = NULL;
+        }
+    }
+    raw_process_io(&cl->base, 0);
+    cl->queue = NULL, cl->nqueue = cl->next = 0;
+}
+
+/* Send one request and wait for its answer. */
+static void raw_rq_send(raw_rq_client_t *cl, raw_req_t *rq) {
+    raw_rq_send_many(cl, &rq, 1, 0);
+}
+
+static void raw_rq_close(raw_rq_client_t *cl) {
+    lsquic_engine_destroy(cl->base.engine);
+    SSL_CTX_free(cl->base.ssl_ctx);
+    close(cl->base.udp_fd);
+}
+
+/* Status code of a raw response ("HTTP/1.1 431 ..."), or -1. */
+static int raw_rq_status(const raw_req_t *rq) {
+    if (rq->reset || strncmp(rq->resp, "HTTP/1.1 ", 9) != 0) return -1;
+    return atoi(rq->resp + 9);
+}
+
+#if defined(CWIST_WEBTRANSPORT_SERVER) && defined(CWIST_HAVE_LSQUIC_WT)
+static _Atomic int g_wt_sessions = 0;
+static void http3_test_wt_handler(cwist_http_request *req, cwist_http_response *res,
+                                  void *session) {
+    (void)req;
+    (void)session;
+    atomic_fetch_add(&g_wt_sessions, 1);
+    res->status_code = CWIST_HTTP_OK;
+}
+#endif
+
 static void *http3_server_thread(void *arg) {
     server_thread_args_t *args = (server_thread_args_t *)arg;
     cwist_http3_server_loop(args->udp_fd, args->ctx, http3_test_handler, args->user_ctx);
@@ -280,10 +636,49 @@ int main(void) {
     assert(ctx->push_enabled == 1);
     printf("[PASS] HTTP/3 server push enable API.\n");
 
-    /* Connection migration is on by default */
-    assert(ctx->allow_migration == 0); /* not explicitly set yet */
-    cwist_http3_destroy_context(ctx);
+    /* Connection migration is on by default and can be turned off
+     * (issue #1547: an explicit 0 used to be ignored). */
+    struct lsquic_engine_settings es;
+    assert(ctx->allow_migration == 1);
+    cwist_http3_internal_engine_settings(ctx, &es);
+    assert(es.es_allow_migration == 1);
+    ctx->allow_migration = 0;
+    cwist_http3_internal_engine_settings(ctx, &es);
+    assert(es.es_allow_migration == 0);
     printf("[PASS] HTTP/3 connection migration defaults.\n");
+
+    /* Issue #1547: millisecond knobs round up to lsquic's whole seconds
+     * (500 ms used to become 0, which lsquic reads as "no idle timeout"),
+     * the idle timeout is capped at lsquic's 600 s maximum, and <= 0 keeps
+     * lsquic's default. Every result must pass lsquic's own check. */
+    struct lsquic_engine_settings defaults;
+    lsquic_engine_init_settings(&defaults, LSENG_HTTP_SERVER);
+    static const struct {
+        int ms;
+        unsigned idle_s, other_s; /* expected idle; ping and no-progress */
+    } to_cases[] = {
+        {500, 1, 1}, {1000, 1, 1}, {1001, 2, 2}, {45000, 45, 45}, {700000, 600, 700},
+    };
+    char es_err[256];
+    for (size_t i = 0; i < sizeof(to_cases) / sizeof(to_cases[0]); i++) {
+        cwist_http3_set_idle_timeout(ctx, to_cases[i].ms);
+        cwist_http3_set_ping_period(ctx, to_cases[i].ms);
+        cwist_http3_set_noprogress_timeout(ctx, to_cases[i].ms);
+        cwist_http3_internal_engine_settings(ctx, &es);
+        assert(es.es_idle_timeout == to_cases[i].idle_s);
+        assert(es.es_ping_period == to_cases[i].other_s);
+        assert(es.es_noprogress_timeout == to_cases[i].other_s);
+        assert(lsquic_engine_check_settings(&es, LSENG_HTTP_SERVER, es_err, sizeof(es_err)) == 0);
+    }
+    cwist_http3_set_idle_timeout(ctx, 0);
+    cwist_http3_set_ping_period(ctx, -5);
+    cwist_http3_set_noprogress_timeout(ctx, 0);
+    cwist_http3_internal_engine_settings(ctx, &es);
+    assert(es.es_idle_timeout == defaults.es_idle_timeout && es.es_idle_timeout > 0);
+    assert(es.es_ping_period == defaults.es_ping_period);
+    assert(es.es_noprogress_timeout == defaults.es_noprogress_timeout);
+    cwist_http3_destroy_context(ctx);
+    printf("[PASS] HTTP/3 timeout setters round up and keep lsquic limits.\n");
 
     /* --- Test 7: response header normalization for browser strictness --- */
     char h3_name[64];
@@ -296,6 +691,8 @@ int main(void) {
            -1);
     assert(cwist_http3_response_header_value_is_safe("sid=gone; Path=/; Max-Age=0"));
     assert(!cwist_http3_response_header_value_is_safe("ok\r\nbad: value"));
+    assert(cwist_http3_response_header_value_is_safe("a\tb")); /* RFC 9110 section 5.5 */
+    assert(!cwist_http3_response_header_value_is_safe("a\x01b"));
     printf("[PASS] HTTP/3 response headers are lowercased and CRLF-safe.\n");
 
     /* --- Test 8: 0-RTT early data setter (opt-in, default OFF) --- */
@@ -531,6 +928,23 @@ int main(void) {
         if (res) cwist_http_response_destroy(res);
     }
     printf("[PASS] HTTP/3 duplicate Content-Length consistency checks.\n");
+
+    /* Issue #1538: header sets taken with lsquic_stream_get_hset() are freed
+     * once copied into the request, not kept until context destroy. */
+    g_server_ctx = ctx;
+    for (int i = 0; i < 8; i++) {
+        res = NULL;
+        err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+        assert(err.error.err_i16 == 0 && res != NULL);
+        cwist_http_response_destroy(res);
+    }
+    res = NULL;
+    err = cwist_http3_client_request(client, "/hset-probe", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    assert(err.error.err_i16 == 0 && res != NULL && res->status_code == 200);
+    cwist_http_response_destroy(res);
+    assert(atomic_load(&g_hsets_live) == 0);
+    g_server_ctx = NULL;
+    printf("[PASS] HTTP/3 request header sets are freed after use.\n");
 
     cwist_http3_client_destroy(client);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
@@ -813,6 +1227,223 @@ int main(void) {
     cwist_http3_destroy_context(ctx_b);
     close(udp_fd);
     close(udp_fd_b);
+
+    /* --- Test 15: hand-built header blocks on a raw connection. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args15 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args15) == 0);
+    usleep(50000);
+
+    static raw_rq_client_t rqc;
+    raw_rq_open(&rqc, ntohs(addr.sin_port), 0);
+
+    /* Issue #1543: :method must be a token (RFC 9110 section 9.1); anything
+     * else is malformed (RFC 9114 section 4.1.2) and never dispatched. */
+    static const struct {
+        const char *method;
+        int dispatched;
+        int expect_method;
+    } method_cases[] = {
+        {"GET", 1, CWIST_HTTP_GET},
+        {"G@T", 0, -1},
+        {"", 0, -1},
+        {"GET x", 0, -1},
+        {"GET/", 0, -1},
+        {"DELEZZ", 1, CWIST_HTTP_UNKNOWN},
+        {"GETX", 1, CWIST_HTTP_UNKNOWN},
+        {"DELETE", 1, CWIST_HTTP_DELETE},
+    };
+    for (size_t i = 0; i < sizeof(method_cases) / sizeof(method_cases[0]); i++) {
+        const char *fields[] = {":method", method_cases[i].method, ":scheme", "https",
+                                ":path", "/", ":authority", "localhost"};
+        raw_req_t rq = {.fields = fields, .nfields = 4, .fin = 1};
+        g_handler_called = 0;
+        atomic_store(&g_last_method, -1);
+        raw_rq_send(&rqc, &rq);
+        if (method_cases[i].dispatched) {
+            assert(raw_rq_status(&rq) == 200);
+            assert(g_handler_called == 1);
+            assert(atomic_load(&g_last_method) == method_cases[i].expect_method);
+        } else {
+            assert(rq.reset);
+            assert(g_handler_called == 0);
+        }
+    }
+    printf("[PASS] HTTP/3 :method must be a token and is matched as a whole.\n");
+
+    /* Issue #1545: a header section the server will not take is answered
+     * 431 on its own stream; the connection and its other requests live on.
+     * Each case is followed by a plain GET on the same connection. */
+    static char big_value[401];
+    memset(big_value, 'v', sizeof(big_value) - 1);
+    static char long_name[1501];
+    memset(long_name, 'n', sizeof(long_name) - 1);
+    static char names[300][24];
+    static const char *many[2 * 304];
+    static const struct {
+        size_t extra; /* extra fields */
+        const char *value;
+        int long_name;
+        int status;
+    } size_cases[] = {
+        {100, "v", 0, 200},      /* well within the limits */
+        {300, "v", 0, 431},      /* more fields than slots */
+        {200, NULL, 0, 431},     /* 200 x 400 bytes: more than 64 KiB decoded */
+        {0, "v", 1, 431},        /* 1500-byte field name */
+        {120, NULL, 0, 200},     /* 120 x 400 bytes: fits */
+    };
+    for (size_t c = 0; c < sizeof(size_cases) / sizeof(size_cases[0]); c++) {
+        size_t n = 0;
+        many[2 * n] = ":method", many[2 * n + 1] = "GET", n++;
+        many[2 * n] = ":scheme", many[2 * n + 1] = "https", n++;
+        many[2 * n] = ":path", many[2 * n + 1] = "/", n++;
+        many[2 * n] = ":authority", many[2 * n + 1] = "localhost", n++;
+        for (size_t i = 0; i < size_cases[c].extra; i++) {
+            /* Repeat one large field: QPACK sends it once and references
+             * it from the dynamic table, so the encoded block stays small
+             * (lsquic will not send one over 64 KiB) while the decoded
+             * section is not. */
+            snprintf(names[i], sizeof(names[i]), "x-f%zu", size_cases[c].value ? i : 0);
+            many[2 * n] = names[i];
+            many[2 * n + 1] = size_cases[c].value ? size_cases[c].value : big_value;
+            n++;
+        }
+        if (size_cases[c].long_name) {
+            many[2 * n] = long_name, many[2 * n + 1] = "v", n++;
+        }
+        raw_req_t rq = {.fields = many, .nfields = n, .fin = 1};
+        g_handler_called = 0;
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == size_cases[c].status);
+        assert(g_handler_called == (size_cases[c].status == 200));
+
+        const char *plain[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                               ":authority", "localhost"};
+        raw_req_t ok = {.fields = plain, .nfields = 4, .fin = 1};
+        raw_rq_send(&rqc, &ok);
+        assert(raw_rq_status(&ok) == 200);
+    }
+    printf("[PASS] HTTP/3 oversized request headers get 431, the connection survives.\n");
+
+    /* Issue #1546: response fields past the old 32 KiB / 256-field block,
+     * a 300-byte name and an HTAB in a value are all sent. */
+    static const struct {
+        const char *path;
+        int fields;
+    } hdr_cases[] = {{"/many-headers", 300}, {"/big-headers", 40}};
+    for (size_t c = 0; c < 2; c++) {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", hdr_cases[c].path,
+                                ":authority", "localhost"};
+        static raw_req_t rq;
+        memset(&rq, 0, sizeof(rq));
+        rq.fields = fields, rq.nfields = 4, rq.fin = 1;
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        int many = 0;
+        for (const char *p = rq.resp; (p = strstr(p, "\r\nx-many-")); p++) many++;
+        assert(many == hdr_cases[c].fields);
+        static char long_line[320];
+        memset(long_line, 'l', 300);
+        long_line[300] = '\0';
+        strcat(long_line, ": long\r\n");
+        assert(strstr(rq.resp, long_line));
+        assert(strstr(rq.resp, "\r\nx-tab: a\tb\r\n"));
+    }
+    printf("[PASS] HTTP/3 large response header sets are sent whole.\n");
+
+    /* Issue #1541: request bodies buffered on one connection are capped.
+     * Four concurrent 9 MiB bodies without FIN need 40 MiB of buffers, over
+     * the 32 MiB per-connection budget: one stream gets 503. Once those
+     * streams are gone the budget is free again. */
+    {
+        static char body[9 * 1024 * 1024];
+        memset(body, 'b', sizeof(body));
+        char cl_value[32];
+        snprintf(cl_value, sizeof(cl_value), "%zu", sizeof(body));
+        const char *fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", "content-length", cl_value};
+        static raw_req_t big[4];
+        raw_req_t *ptrs[4];
+        for (int i = 0; i < 4; i++) {
+            memset(&big[i], 0, sizeof(big[i]));
+            big[i].fields = fields, big[i].nfields = 5;
+            big[i].body = body, big[i].body_len = sizeof(body);
+            ptrs[i] = &big[i];
+        }
+        g_handler_called = 0;
+        raw_rq_send_many(&rqc, ptrs, 4, 1);
+        int refused = 0;
+        for (int i = 0; i < 4; i++) refused += raw_rq_status(&big[i]) == 503;
+        assert(refused == 1);
+        assert(g_handler_called == 0);
+
+        static raw_req_t one;
+        memset(&one, 0, sizeof(one));
+        one.fields = fields, one.nfields = 5, one.fin = 1;
+        one.body = body, one.body_len = sizeof(body);
+        raw_rq_send(&rqc, &one);
+        assert(raw_rq_status(&one) == 200);
+        assert(atomic_load(&g_last_body_len) == sizeof(body));
+    }
+    printf("[PASS] HTTP/3 buffered request bodies are capped per connection.\n");
+
+    raw_rq_close(&rqc);
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+
+#if defined(CWIST_WEBTRANSPORT_SERVER) && defined(CWIST_HAVE_LSQUIC_WT)
+    /* --- Test 16 (issue #1544): the session-API WebTransport backend
+     * accepts an extended CONNECT on its header block. A WebTransport
+     * client never sends FIN on the CONNECT stream while the session lives;
+     * the server used to wait for one and never answered. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    cwist_http3_set_webtransport_handler(ctx, http3_test_wt_handler);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args16 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args16) == 0);
+    usleep(50000);
+
+    raw_rq_open(&rqc, ntohs(addr.sin_port), 1);
+    {
+        const char *fields[] = {":method", "CONNECT", ":protocol", "webtransport",
+                                ":scheme", "https", ":path", "/wt",
+                                ":authority", "localhost"};
+        static raw_req_t rq;
+        memset(&rq, 0, sizeof(rq));
+        rq.fields = fields, rq.nfields = 5, rq.fin = 0;
+        atomic_store(&g_wt_sessions, 0);
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        assert(atomic_load(&g_wt_sessions) == 1);
+    }
+    printf("[PASS] HTTP/3 WebTransport session accepted without FIN on CONNECT.\n");
+    raw_rq_close(&rqc);
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+#endif
 
     printf("All HTTP/3 infrastructure tests passed!\n");
     lsquic_global_cleanup();
