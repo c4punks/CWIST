@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <poll.h>
+#include <time.h>
 #include "../src/net/http/h3_hdr_out.h"
 
 #define TEST_CERT "example/othello-web/server.crt"
@@ -54,6 +55,25 @@ static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_ht
         /* Every earlier request has finished and this one's header set was
          * consumed before dispatch, so none may still be tracked. */
         atomic_store(&g_hsets_live, g_server_ctx->hsets != NULL);
+    }
+    if (req->path && (strcmp(req->path->data, "/many-headers") == 0 ||
+                      strcmp(req->path->data, "/big-headers") == 0)) {
+        /* Issue #1546: more fields (300) or more bytes (40 KB) than the
+         * 256-field / 32 KiB stack block holds, a long name and an HTAB
+         * inside a value must all reach the client. */
+        bool big = strcmp(req->path->data, "/big-headers") == 0;
+        static char value[1001];
+        memset(value, 'v', sizeof(value) - 1);
+        for (int i = 0; i < (big ? 40 : 300); i++) {
+            char name[32];
+            snprintf(name, sizeof(name), "X-Many-%d", i);
+            cwist_http_header_add(&res->headers, name, big ? value : value + 980);
+        }
+        static char long_name[301];
+        memset(long_name, 'l', sizeof(long_name) - 1);
+        cwist_http_header_add(&res->headers, long_name, "long");
+        cwist_http_header_add(&res->headers, "X-Tab", "a\tb");
+        cwist_sstring_assign(res->body, "many");
     }
     if (req->path && strcmp(req->path->data, "/over-limit") == 0) {
         cwist_http_response_set_body_ptr(res, g_large_response, sizeof(g_large_response));
@@ -203,9 +223,10 @@ static void raw_process_io(raw_h3_client_t *cl, int timeout_ms) {
 /* --- Raw request helper ------------------------------------------------
  * Sends a hand-built header block that the cwist client would refuse to
  * produce (bad :method, hundreds of fields, ...) on a raw lsquic
- * connection, and reads the answer back through lsquic's default HTTP/1.x
- * header conversion. Several requests can share one connection, so a test
- * can check that a rejected request did not take the connection down.
+ * connection, and renders the response header block as HTTP/1.x-style text
+ * ("HTTP/1.1 431\r\nname: value\r\n...\r\n"). Several requests can share
+ * one connection, so a test can check that a rejected request did not take
+ * the connection down.
  * ---------------------------------------------------------------------- */
 typedef struct {
     const char *const *fields; /* name, value, name, value, ... */
@@ -213,9 +234,81 @@ typedef struct {
     int fin;                   /* end the request after its header block */
     int done;
     int reset; /* the stream failed (reset) before a full header block */
-    char resp[8192];
+    lsquic_stream_t *stream;
+    char resp[96 * 1024];
     size_t resp_len;
 } raw_req_t;
+
+/* Response header set: every decoded field goes to text as it completes. */
+typedef struct {
+    struct lsxpack_header xhdr;
+    char *buf;
+    size_t cap;
+    char text[96 * 1024];
+    size_t len;
+} rq_hset_t;
+
+static void rq_hset_append(rq_hset_t *h, const char *a, size_t alen, const char *sep,
+                           const char *b, size_t blen) {
+    size_t slen = strlen(sep);
+    if (h->len + alen + slen + blen + 3 > sizeof(h->text)) return;
+    memcpy(h->text + h->len, a, alen), h->len += alen;
+    memcpy(h->text + h->len, sep, slen), h->len += slen;
+    memcpy(h->text + h->len, b, blen), h->len += blen;
+    memcpy(h->text + h->len, "\r\n", 2), h->len += 2;
+    h->text[h->len] = '\0';
+}
+
+static void *rq_hsi_create(void *ctx, lsquic_stream_t *stream, int is_push_promise) {
+    (void)ctx, (void)stream, (void)is_push_promise;
+    return calloc(1, sizeof(rq_hset_t));
+}
+
+static struct lsxpack_header *rq_hsi_prepare(void *hset, struct lsxpack_header *xhdr,
+                                             size_t space) {
+    rq_hset_t *h = hset;
+    if (space > LSXPACK_MAX_STRLEN) return NULL;
+    if (space > h->cap) {
+        char *nb = realloc(h->buf, space);
+        if (!nb) return NULL;
+        h->buf = nb, h->cap = space;
+    }
+    if (!xhdr) {
+        lsxpack_header_prepare_decode(&h->xhdr, h->buf, 0, h->cap);
+        return &h->xhdr;
+    }
+    xhdr->buf = h->buf;
+    xhdr->val_len = (lsxpack_strlen_t)space;
+    return xhdr;
+}
+
+static int rq_hsi_process(void *hset, struct lsxpack_header *xhdr) {
+    rq_hset_t *h = hset;
+    if (!xhdr) {
+        rq_hset_append(h, "", 0, "", "", 0);
+        return 0;
+    }
+    const char *name = lsxpack_header_get_name(xhdr);
+    const char *value = lsxpack_header_get_value(xhdr);
+    if (xhdr->name_len == 7 && memcmp(name, ":status", 7) == 0)
+        rq_hset_append(h, "HTTP/1.1", 8, " ", value, xhdr->val_len);
+    else
+        rq_hset_append(h, name, xhdr->name_len, ": ", value, xhdr->val_len);
+    return 0;
+}
+
+static void rq_hsi_discard(void *hset) {
+    rq_hset_t *h = hset;
+    if (h) free(h->buf);
+    free(h);
+}
+
+static const struct lsquic_hset_if rq_hset_if = {
+    .hsi_create_header_set = rq_hsi_create,
+    .hsi_prepare_decode = rq_hsi_prepare,
+    .hsi_process_header = rq_hsi_process,
+    .hsi_discard_header_set = rq_hsi_discard,
+};
 
 typedef struct {
     raw_h3_client_t base;
@@ -235,13 +328,26 @@ static void rq_on_conn_closed(lsquic_conn_t *conn) {
 
 static lsquic_stream_ctx_t *rq_on_new_stream(void *stream_if_ctx, lsquic_stream_t *stream) {
     raw_rq_client_t *cl = stream_if_ctx;
-    if (!stream || !cl->cur) return NULL;
+    if (!stream || !cl->cur || cl->cur->stream) return NULL;
+    cl->cur->stream = stream;
     lsquic_stream_wantwrite(stream, 1);
     return (lsquic_stream_ctx_t *)cl->cur;
 }
 
+/* The answer is in: detach @p rq and close the stream. */
+static void rq_finish(lsquic_stream_t *stream, raw_req_t *rq) {
+    rq->done = 1;
+    rq->stream = NULL;
+    lsquic_stream_set_ctx(stream, NULL);
+    lsquic_stream_close(stream);
+}
+
 static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     raw_req_t *rq = (raw_req_t *)st_h;
+    if (!rq) {
+        lsquic_stream_wantwrite(stream, 0);
+        return;
+    }
     static struct lsxpack_header arr[512];
     static char buf[256 * 1024];
     h3_hdr_out hdrs = {.arr = arr, .max = 512, .buf = buf, .cap = sizeof(buf)};
@@ -249,8 +355,8 @@ static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         assert(h3_hdr_out_add_str(&hdrs, rq->fields[2 * i], rq->fields[2 * i + 1]));
     lsquic_http_headers_t headers = {.count = (int)hdrs.count, .headers = arr};
     if (lsquic_stream_send_headers(stream, &headers, rq->fin) != 0) {
-        rq->reset = rq->done = 1;
-        lsquic_stream_close(stream);
+        rq->reset = 1;
+        rq_finish(stream, rq);
         return;
     }
     if (rq->fin)
@@ -263,26 +369,33 @@ static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
 
 static void rq_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     raw_req_t *rq = (raw_req_t *)st_h;
-    ssize_t n;
-    while ((n = lsquic_stream_read(stream, rq->resp + rq->resp_len,
-                                   sizeof(rq->resp) - 1 - rq->resp_len)) > 0) {
-        rq->resp_len += (size_t)n;
-        rq->resp[rq->resp_len] = '\0';
-        if (rq->resp_len + 1 >= sizeof(rq->resp)) break;
-    }
-    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !strstr(rq->resp, "\r\n\r\n"))
+    if (!rq) {
+        lsquic_stream_wantread(stream, 0);
         return;
-    if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && !strstr(rq->resp, "\r\n\r\n"))
+    }
+    rq_hset_t *h = lsquic_stream_get_hset(stream);
+    if (h) {
+        memcpy(rq->resp, h->text, h->len + 1);
+        rq->resp_len = h->len;
+        rq_hsi_discard(h);
+    } else {
+        /* No header block yet: wait, unless the stream already failed. */
+        char c;
+        ssize_t n = lsquic_stream_read(stream, &c, 1);
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
         rq->reset = 1;
-    rq->done = 1;
+    }
     lsquic_stream_wantread(stream, 0);
-    lsquic_stream_close(stream);
+    rq_finish(stream, rq);
 }
 
 static void rq_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     (void)stream;
     raw_req_t *rq = (raw_req_t *)st_h;
-    if (rq && !rq->done) rq->reset = rq->done = 1;
+    if (rq && !rq->done) {
+        rq->reset = rq->done = 1;
+        rq->stream = NULL;
+    }
 }
 
 static const struct lsquic_stream_if rq_stream_if = {
@@ -322,6 +435,7 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port) {
     api.ea_get_ssl_ctx = raw_get_ssl_ctx;
     api.ea_settings = &settings;
     api.ea_alpn = "h3";
+    api.ea_hsi_if = &rq_hset_if;
     b->engine = lsquic_engine_new(LSENG_HTTP, &api);
     assert(b->engine);
     struct sockaddr_in srv = {.sin_family = AF_INET, .sin_port = htons(port)};
@@ -338,13 +452,26 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port) {
     assert(!"raw client handshake did not complete");
 }
 
-/* Send one request on @p cl's connection and wait for its answer. */
+/* Send one request on @p cl's connection and wait (up to 10 s) for its
+ * answer. The stream is detached from @p rq before this returns, so later
+ * callbacks never touch it. */
 static void raw_rq_send(raw_rq_client_t *cl, raw_req_t *rq) {
     assert(!cl->base.conn_closed);
     cl->cur = rq;
     lsquic_conn_make_stream(cl->base.conn);
-    for (int i = 0; i < 200 && !rq->done && !cl->base.conn_closed; ++i) raw_process_io(&cl->base, 25);
+    struct timespec t0, now;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    do {
+        raw_process_io(&cl->base, 25);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+    } while (!rq->done && !cl->base.conn_closed && now.tv_sec - t0.tv_sec < 10);
     if (!rq->done) rq->reset = rq->done = 1;
+    if (rq->stream) {
+        lsquic_stream_set_ctx(rq->stream, NULL);
+        lsquic_stream_close(rq->stream);
+        rq->stream = NULL;
+        raw_process_io(&cl->base, 0);
+    }
     cl->cur = NULL;
 }
 
@@ -466,6 +593,8 @@ int main(void) {
            -1);
     assert(cwist_http3_response_header_value_is_safe("sid=gone; Path=/; Max-Age=0"));
     assert(!cwist_http3_response_header_value_is_safe("ok\r\nbad: value"));
+    assert(cwist_http3_response_header_value_is_safe("a\tb")); /* RFC 9110 section 5.5 */
+    assert(!cwist_http3_response_header_value_is_safe("a\x01b"));
     printf("[PASS] HTTP/3 response headers are lowercased and CRLF-safe.\n");
 
     /* --- Test 8: 0-RTT early data setter (opt-in, default OFF) --- */
@@ -1107,6 +1236,32 @@ int main(void) {
         assert(raw_rq_status(&ok) == 200);
     }
     printf("[PASS] HTTP/3 oversized request headers get 431, the connection survives.\n");
+
+    /* Issue #1546: response fields past the old 32 KiB / 256-field block,
+     * a 300-byte name and an HTAB in a value are all sent. */
+    static const struct {
+        const char *path;
+        int fields;
+    } hdr_cases[] = {{"/many-headers", 300}, {"/big-headers", 40}};
+    for (size_t c = 0; c < 2; c++) {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", hdr_cases[c].path,
+                                ":authority", "localhost"};
+        static raw_req_t rq;
+        memset(&rq, 0, sizeof(rq));
+        rq.fields = fields, rq.nfields = 4, rq.fin = 1;
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        int many = 0;
+        for (const char *p = rq.resp; (p = strstr(p, "\r\nx-many-")); p++) many++;
+        assert(many == hdr_cases[c].fields);
+        static char long_line[320];
+        memset(long_line, 'l', 300);
+        long_line[300] = '\0';
+        strcat(long_line, ": long\r\n");
+        assert(strstr(rq.resp, long_line));
+        assert(strstr(rq.resp, "\r\nx-tab: a\tb\r\n"));
+    }
+    printf("[PASS] HTTP/3 large response header sets are sent whole.\n");
 
     raw_rq_close(&rqc);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
