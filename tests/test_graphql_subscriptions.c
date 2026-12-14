@@ -322,8 +322,11 @@ static void test_init_timeout(void) {
     pthread_t rt;
     assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
     expect_close_code(sv[1], CLOSE_INIT_TIMEOUT);
-    uint8_t close_payload[2] = {0x11, 0x38};
-    write_masked(sv[1], 0x88, close_payload, sizeof(close_payload));
+    /* The server ends the connection once its Close is written (#1586), so
+     * the client's answering Close may find the socket gone already. */
+    static const uint8_t close_frame[8] = {0x88, 0x82, 0x12, 0x34, 0x56, 0x78,
+                                           0x11 ^ 0x12, 0x38 ^ 0x34};
+    (void)send(sv[1], close_frame, sizeof(close_frame), MSG_NOSIGNAL);
     expect_eof_after_drain(sv[1]);
     close(sv[1]);
     cwist_reactor_post_t stop = {.cb = stop_cb, .ctx = reactor};

@@ -13,6 +13,7 @@
 #include "../file_confine.h"
 #include "routes_internal.h"
 #include "app_route_internal.h"
+#include "h2c_slots_internal.h"
 /* Application headers (external) */
 #include <cwist/sys/app/app.h>
 #include <cwist/net/http/session.h>
@@ -67,6 +68,7 @@
 #include <ctype.h>
 #include <strings.h>
 #include <limits.h>
+#include <stdatomic.h>
 #ifndef PATH_MAX
 #define PATH_MAX 4096
 #endif
@@ -465,9 +467,20 @@ typedef struct cwist_route_entry {
     cwist_ws_on_close_t ws_async_on_close;
     void *ws_async_user_data;
     size_t ws_async_max_message_bytes;
+    /** Origin list and deflate switch of a WebSocket route, or NULL for the
+     *  defaults (#1573, #1587). */
+    struct cwist_ws_route_policy *ws_policy;
+    bool ws_policy_owned; ///< False in multiport clones, which share it.
     cwist_endpoint_opt_t opts;
     struct cwist_route_entry *next;
 } cwist_route_entry;
+
+typedef struct cwist_ws_route_policy {
+    char **origins; ///< Copied allow-list; NULL when has_origins is false.
+    size_t origin_count;
+    bool has_origins;
+    bool no_deflate;
+} cwist_ws_route_policy;
 
 /** Handler half of a route registration: exactly one of handler, handler_ex
  *  or ws_handler is set (or none, for cwist_app_ws_async()). */
@@ -477,6 +490,8 @@ typedef struct {
     void *user_ctx;
     cwist_handler_ctx_destroy_func ctx_destroy;
     cwist_ws_handler_func ws_handler;
+    /** Shared (not owned) WebSocket policy, for multiport clones. */
+    cwist_ws_route_policy *ws_policy;
 } cwist_route_target;
 
 struct cwist_route_table {
@@ -596,6 +611,8 @@ static cwist_route_entry *cwist_route_entry_create(const char *path, const char 
     entry->path_len = strlen(entry->path);
     entry->method = method;
     cwist_route_entry_set_target(entry, target);
+    entry->ws_policy = target->ws_policy;
+    entry->ws_policy_owned = false;
     entry->opts = opts;
     entry->has_params = route_has_params(entry->path);
     entry->next = NULL;
@@ -606,8 +623,20 @@ static cwist_route_entry *cwist_route_entry_create(const char *path, const char 
  * @brief Destroy one route entry, its owned strings, and its owned context.
  * @param entry Route entry to release.
  */
+static void cwist_ws_route_policy_clear_origins(cwist_ws_route_policy *p) {
+    for (size_t i = 0; i < p->origin_count; i++) cwist_free(p->origins[i]);
+    cwist_free(p->origins);
+    p->origins = NULL;
+    p->origin_count = 0;
+    p->has_origins = false;
+}
+
 static void cwist_route_entry_free(cwist_route_entry *entry) {
     if (!entry) return;
+    if (entry->ws_policy_owned && entry->ws_policy) {
+        cwist_ws_route_policy_clear_origins(entry->ws_policy);
+        cwist_free(entry->ws_policy);
+    }
     cwist_route_entry_release_ctx(entry);
     cwist_free(entry->path);
     cwist_free(entry->name);
@@ -901,15 +930,52 @@ static bool cwist_prepare_static(cwist_app *app, cwist_http_request *req,
 }
 
 #if defined(CWIST_PLATFORM_HOSTED)
+/* Files larger than this are not copied into the static RAM cache; they are
+ * streamed from disk instead (#1576). CWIST_STATIC_CACHE_MAX_FILE overrides. */
+#define CWIST_STATIC_CACHE_FILE_MAX_DEFAULT CWIST_MIB(8)
+
+/* Static RAM cache budget when the app sets none (#1576). */
+#define CWIST_STATIC_CACHE_DEFAULT_MAX CWIST_MIB(256)
+
+static size_t cwist_static_cache_file_max(void) {
+    static _Atomic size_t cached = SIZE_MAX;
+    size_t v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v == SIZE_MAX) {
+        v = CWIST_STATIC_CACHE_FILE_MAX_DEFAULT;
+        const char *env = getenv("CWIST_STATIC_CACHE_MAX_FILE");
+        if (env && *env) {
+            char *end = NULL;
+            unsigned long long parsed = strtoull(env, &end, 10);
+            if (end && *end == '\0' && env[0] != '-' && parsed < SIZE_MAX) v = (size_t)parsed;
+        }
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v;
+}
+
+/* Directory depth the startup scan descends to below a static root. */
+#define CWIST_STATIC_SCAN_MAX_DEPTH 32
+
 /**
  * @brief Recursively scan a static root directory to size or populate the fixed-memory cache.
+ *
+ * Symbolic links to directories are not followed (#1580): two links back to
+ * an ancestor made the walk grow like 2^40, and a link to / walked the whole
+ * filesystem, all before the server accepted a connection. Files reached
+ * that way are still served on request, through the confined lookup in
+ * cwist_static_handler(). A symlinked regular file is still scanned; loading
+ * it goes through cwist_file_open_confined(), which refuses a target
+ * outside the root.
+ *
  * @param fs_root Filesystem directory to scan.
  * @param total_size Running byte total accumulated during the scan.
  * @param mem Static-file memory manager to populate when not in dry-run mode.
  * @param dry_run When true, only compute the required capacity.
+ * @param depth Directory depth below the static root.
  */
 static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_fix_server_mem *mem,
-                                 bool dry_run) {
+                                 bool dry_run, int depth) {
+    if (depth > CWIST_STATIC_SCAN_MAX_DEPTH) return;
     DIR *d = opendir(fs_root);
     if (!d) return;
 
@@ -922,14 +988,21 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
 
         int pn = snprintf(full_path, sizeof(full_path), "%s/%s", fs_root, dir->d_name);
         if (pn < 0 || (size_t)pn >= sizeof(full_path)) continue;
-        if (stat(full_path, &st) == -1) continue;
+        if (lstat(full_path, &st) == -1) continue;
+        bool via_link = S_ISLNK(st.st_mode);
+        if (via_link && stat(full_path, &st) == -1) continue;
 
         if (S_ISDIR(st.st_mode)) {
-            cwist_scan_recursive(full_path, total_size, mem, dry_run);
+            if (!via_link) cwist_scan_recursive(full_path, total_size, mem, dry_run, depth + 1);
         } else if (S_ISREG(st.st_mode)) {
             if (dry_run) {
                 if (total_size) *total_size += st.st_size;
             } else if (mem) {
+                /* Files the cache would refuse stay on disk and are streamed
+                 * on request (#1576): do not read them at startup. */
+                if ((size_t)st.st_size > cwist_static_cache_file_max() ||
+                    !cwist_mem_has_capacity(mem, (size_t)st.st_size, 0))
+                    continue;
                 char canonical[PATH_MAX];
                 if (!realpath(full_path, canonical)) continue;
                 int fd = cwist_file_open_confined(fs_root, canonical);
@@ -970,7 +1043,7 @@ static void cwist_mem_init(cwist_app *app) {
     size_t total_size = 0;
     cwist_static_dir *curr = app->static_dirs;
     while (curr) {
-        cwist_scan_recursive(curr->fs_root, &total_size, NULL, true);
+        cwist_scan_recursive(curr->fs_root, &total_size, NULL, true, 0);
         curr = curr->next;
     }
 
@@ -978,7 +1051,12 @@ static void cwist_mem_init(cwist_app *app) {
         app->mem_manager->total_capacity = app->max_mem_space;
     } else {
         if (total_size == 0) total_size = CWIST_MIB(1);
-        app->mem_manager->total_capacity = total_size * 2;
+        /* Bounded by default (#1576): the cache is filled at startup, so an
+         * unbounded budget read the whole tree into RAM. Files beyond it are
+         * streamed from disk; cwist_app_set_max_memspace() sets the budget. */
+        app->mem_manager->total_capacity = total_size > CWIST_STATIC_CACHE_DEFAULT_MAX / 2
+                                               ? CWIST_STATIC_CACHE_DEFAULT_MAX
+                                               : total_size * 2;
     }
 
     app->mem_manager->current_used = 0;
@@ -986,7 +1064,7 @@ static void cwist_mem_init(cwist_app *app) {
     // Load files
     curr = app->static_dirs;
     while (curr) {
-        cwist_scan_recursive(curr->fs_root, NULL, app->mem_manager, false);
+        cwist_scan_recursive(curr->fs_root, NULL, app->mem_manager, false, 0);
         curr = curr->next;
     }
 
@@ -1130,6 +1208,82 @@ static const char *static_range_digits(const char *p, uint64_t *out) {
  * for a static directory served behind authentication. */
 #define CWIST_STATIC_DEFAULT_CACHE "max-age=3600"
 
+/* One static file as the handler serves it: a pinned cache entry, or an
+ * open, confined descriptor when the cache does not hold the file. */
+typedef struct {
+    size_t size;
+    time_t last_mod;
+    char etag[sizeof(((cwist_file_t *)0)->etag)];
+    char last_mod_hdr[sizeof(((cwist_file_t *)0)->last_mod_hdr)];
+    const char *data;      /* cache payload, or NULL */
+    ttak_mem_node_t *node; /* reference held on the payload, or NULL */
+    int fd;                /* disk file, or -1 */
+} cwist_static_src_t;
+
+/* Copy a cache entry and pin its payload. Called under mem->lock. */
+static void cwist_static_src_from_entry(cwist_static_src_t *src, const cwist_file_t *file) {
+    src->size = file->size;
+    src->last_mod = file->last_mod;
+    memcpy(src->etag, file->etag, sizeof(src->etag));
+    memcpy(src->last_mod_hdr, file->last_mod_hdr, sizeof(src->last_mod_hdr));
+    src->data = (const char *)file->data;
+    src->node = file->node;
+    if (src->node) ttak_mem_node_acquire(src->node);
+    src->fd = -1;
+}
+
+/* Release whatever @p src still holds (the response did not take it). */
+static void cwist_static_src_release(cwist_static_src_t *src) {
+    if (src->node) ttak_mem_node_release(src->node);
+    src->node = NULL;
+    if (src->fd >= 0) close(src->fd);
+    src->fd = -1;
+}
+
+/* Look @p canonical up in the cache, admitting it when it is small enough
+ * and fits; otherwise leave @p src describing the open disk file. Takes
+ * ownership of @p fd. Returns false only when nothing can be served. */
+static bool cwist_static_src_open(cwist_fix_server_mem *mem, const char *canonical, int fd,
+                                  cwist_static_src_t *src) {
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return false;
+    }
+    if (mem) {
+        pthread_mutex_lock(&mem->lock);
+        cwist_file_t *file = cwist_mem_get_file(mem, canonical);
+        if (!file && (size_t)st.st_size <= cwist_static_cache_file_max() &&
+            cwist_mem_has_capacity(mem, (size_t)st.st_size, 0)) {
+            /* Admission reads the file under the lock; the size limit above
+             * bounds how long that holds every other static request. */
+            int dup_fd = dup(fd);
+            FILE *opened = dup_fd >= 0 ? fdopen(dup_fd, "rb") : NULL;
+            if (!opened && dup_fd >= 0) close(dup_fd);
+            if (opened && cwist_mem_register_file(mem, canonical, &st, opened))
+                file = cwist_mem_get_file(mem, canonical);
+        }
+        if (file) {
+            cwist_static_src_from_entry(src, file);
+            pthread_mutex_unlock(&mem->lock);
+            close(fd);
+            return true;
+        }
+        pthread_mutex_unlock(&mem->lock);
+    }
+    /* Not cached (too large, over the cache budget, or no cache): stream the
+     * confined descriptor from disk (#1576). */
+    src->size = (size_t)st.st_size;
+    src->last_mod = st.st_mtime;
+    snprintf(src->etag, sizeof(src->etag), "\"%lx-%lx\"", (unsigned long)st.st_mtime,
+             (unsigned long)st.st_size);
+    cwist_http_format_date(st.st_mtime, src->last_mod_hdr, sizeof(src->last_mod_hdr));
+    src->data = NULL;
+    src->node = NULL;
+    src->fd = fd;
+    return true;
+}
+
 static void cwist_static_handler(cwist_http_request *req, cwist_http_response *res) {
     mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
     cwist_static_request_info *info = ctx ? (cwist_static_request_info *)ctx->handler_data : NULL;
@@ -1170,20 +1324,29 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
     }
 
     cwist_app *app = req->app;
-    if (!app || !app->mem_manager) {
+    if (!app) {
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
         cwist_sstring_assign(res->body, "Server memory not initialized");
         return;
     }
 
+    /* The cache is optional (#1576): without it (allocation failure at
+     * startup) or for a file it does not hold, the file streams from disk. */
     cwist_fix_server_mem *mem = app->mem_manager;
     char canonical[PATH_MAX];
-    pthread_mutex_lock(&mem->lock);
-    cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
-    if (file) {
-        snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
-    } else {
+    cwist_static_src_t src = {.fd = -1};
+    bool found = false;
+    if (mem) {
+        pthread_mutex_lock(&mem->lock);
+        cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
+        if (file) {
+            snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
+            cwist_static_src_from_entry(&src, file);
+            found = true;
+        }
         pthread_mutex_unlock(&mem->lock);
+    }
+    if (!found) {
         if (!realpath(fs_path, canonical)) {
             res->status_code = CWIST_HTTP_NOT_FOUND;
             cwist_sstring_assign(res->body, "Not Found");
@@ -1198,31 +1361,28 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             return;
         }
 
-        pthread_mutex_lock(&mem->lock);
-        file = cwist_mem_get_file(mem, canonical);
-        if (!file) {
-            /* Load files added after startup through a confined descriptor. */
-            struct stat st;
-            int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
-            FILE *opened = NULL;
-            if (fd >= 0) {
-                if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) opened = fdopen(fd, "rb");
-                if (!opened) close(fd);
-            }
-            if (opened && cwist_mem_register_file(mem, canonical, &st, opened)) {
-                file = cwist_mem_get_file(mem, canonical);
-            }
-        }
+        /* Files added after startup, or not cached, open through a confined
+         * descriptor; the cache may admit them from it. */
+        int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
+        found = fd >= 0 && cwist_static_src_open(mem, canonical, fd, &src);
     }
+#if !(defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__))
+    /* The response file-stream path needs sendfile(); elsewhere only cached
+     * files are served, as before. */
+    if (found && src.fd >= 0) {
+        cwist_static_src_release(&src);
+        found = false;
+    }
+#endif
 
-    if (file) {
+    if (found) {
         /* Same extension table as in-memory assets (.mjs, .wasm, .webp,
          * fonts, ...); the old local list sent those as octet-stream. */
         const char *mime = cwist_assets_content_type(canonical);
 
         // Cache headers are formatted once at load/reload time.
-        const char *etag = file->etag;
-        const char *last_mod_buf = file->last_mod_hdr;
+        const char *etag = src.etag;
+        const char *last_mod_buf = src.last_mod_hdr;
 
         /* Preconditions in RFC 9110 section 13.2.2 order: If-Match, then
          * If-Unmodified-Since (ignored when If-Match is present or the date
@@ -1236,13 +1396,13 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                 cwist_http_header_get(req->headers, "If-Unmodified-Since");
             if (if_unmodified_since) {
                 time_t ius = cwist_http_parse_date(if_unmodified_since);
-                if (ius != (time_t)-1 && file->last_mod > ius) precondition_failed = true;
+                if (ius != (time_t)-1 && src.last_mod > ius) precondition_failed = true;
             }
         }
         if (precondition_failed) {
             res->status_code = CWIST_HTTP_PRECONDITION_FAILED;
             cwist_sstring_assign(res->body, "");
-            pthread_mutex_unlock(&mem->lock);
+            cwist_static_src_release(&src);
             return;
         }
 
@@ -1256,7 +1416,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                 cwist_http_header_get(req->headers, "If-Modified-Since");
             if (if_modified_since) {
                 time_t ims = cwist_http_parse_date(if_modified_since);
-                if (ims != (time_t)-1 && file->last_mod <= ims) {
+                if (ims != (time_t)-1 && src.last_mod <= ims) {
                     not_modified = true;
                 }
             }
@@ -1276,7 +1436,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             /* HEAD falls through here: app_serve_parsed_request suppresses the
              * body at send time for every route, so only the headers matter. */
             size_t send_offset = 0;
-            size_t send_len = file->size;
+            size_t send_len = src.size;
 
             /* --- Range Request Handling --- */
             const char *range_hdr = cwist_http_header_get(req->headers, "Range");
@@ -1284,12 +1444,12 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             bool range_allowed = !if_range || strcmp(if_range, etag) == 0;
             if (if_range && !range_allowed) {
                 time_t validator_time = cwist_http_parse_date(if_range);
-                range_allowed = validator_time != (time_t)-1 && validator_time == file->last_mod;
+                range_allowed = validator_time != (time_t)-1 && validator_time == src.last_mod;
             }
             if (range_hdr && range_allowed && !strchr(range_hdr, ',') &&
                 strncmp(range_hdr, "bytes=", 6) == 0) {
                 const char *p = range_hdr + 6;
-                size_t range_start = 0, range_end = file->size - 1;
+                size_t range_start = 0, range_end = src.size - 1;
                 bool range_valid = true;
 
                 /* RFC 9110 section 14.1.2: only DIGIT runs, so strtoull()'s
@@ -1302,8 +1462,8 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                     if (!q || *q != '\0') {
                         range_valid = false;
                     } else {
-                        range_start = (file->size > last) ? file->size - (size_t)last : 0;
-                        range_end = file->size - 1;
+                        range_start = (src.size > last) ? src.size - (size_t)last : 0;
+                        range_end = src.size - 1;
                     }
                 } else {
                     q = static_range_digits(q, &first);
@@ -1313,7 +1473,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                         range_start = first > SIZE_MAX ? SIZE_MAX : (size_t)first;
                         q++;
                         if (*q == '\0') {
-                            range_end = file->size - 1;
+                            range_end = src.size - 1;
                         } else {
                             q = static_range_digits(q, &last);
                             if (!q || *q != '\0')
@@ -1324,30 +1484,41 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                     }
                 }
 
-                if (!range_valid || range_start > range_end || range_start >= file->size) {
+                if (!range_valid || range_start > range_end || range_start >= src.size) {
                     res->status_code = CWIST_HTTP_RANGE_NOT_SATISFIABLE;
                     char cr[128];
-                    snprintf(cr, sizeof(cr), "bytes */%zu", file->size);
+                    snprintf(cr, sizeof(cr), "bytes */%zu", src.size);
                     cwist_http_response_header_add(res, "Content-Range", cr);
                     cwist_sstring_assign(res->body, "");
                 } else {
-                    if (range_end >= file->size) range_end = file->size - 1;
+                    if (range_end >= src.size) range_end = src.size - 1;
                     send_offset = range_start;
                     send_len = range_end - range_start + 1;
                     res->status_code = CWIST_HTTP_PARTIAL_CONTENT;
                     char cr[128];
                     snprintf(cr, sizeof(cr), "bytes %zu-%zu/%zu", range_start, range_end,
-                             file->size);
+                             src.size);
                     cwist_http_response_header_add(res, "Content-Range", cr);
                 }
             }
 
             if (res->status_code != CWIST_HTTP_RANGE_NOT_SATISFIABLE) {
-                if (file->data && file->node) {
-                    ttak_mem_node_acquire(file->node);
-                    cwist_http_response_set_body_ptr_managed(res, (char *)file->data + send_offset,
+                if (src.data && src.node) {
+                    /* The response takes over the pinned payload reference. */
+                    cwist_http_response_set_body_ptr_managed(res, (char *)src.data + send_offset,
                                                              send_len, cwist_static_release_body,
-                                                             file->node);
+                                                             src.node);
+                    src.node = NULL;
+                } else if (src.fd >= 0 && send_len > 0) {
+                    /* The response closes the descriptor once it is sent. */
+                    res->use_file_stream = true;
+                    res->file_stream_fd = src.fd;
+                    res->file_stream_len = send_len;
+                    res->file_stream_offset = (off_t)send_offset;
+                    res->file_stream_auto_close = true;
+                    src.fd = -1;
+                } else if (src.fd >= 0) {
+                    cwist_sstring_assign(res->body, ""); /* empty file */
                 } else {
                     res->status_code = CWIST_HTTP_INTERNAL_ERROR;
                     cwist_sstring_assign(res->body, "Static buffer missing");
@@ -1374,11 +1545,11 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
                 }
             }
         }
+        cwist_static_src_release(&src);
     } else {
         res->status_code = CWIST_HTTP_NOT_FOUND;
         cwist_sstring_assign(res->body, "Not Found");
     }
-    pthread_mutex_unlock(&mem->lock);
 }
 #endif /* __EMSCRIPTEN__ */
 #include <limits.h>
@@ -2686,6 +2857,115 @@ void cwist_app_ws_opt(cwist_app *app, const char *path, cwist_ws_handler_func ha
 #endif
 }
 
+/* The WebSocket route registered for exactly @p path, exact or `:param`. */
+static cwist_route_entry *app_find_ws_route(cwist_app *app, const char *path) {
+    if (!app || !app->router || !path) return NULL;
+    cwist_route_entry *e = cwist_route_table_lookup(app->router, CWIST_HTTP_GET, path);
+    if (e && strcmp(e->path, path) != 0) e = NULL;
+    if (!e) {
+        for (cwist_route_entry *p = app->router->param_routes; p; p = p->next) {
+            if (p->method == CWIST_HTTP_GET && strcmp(p->path, path) == 0) {
+                e = p;
+                break;
+            }
+        }
+    }
+    if (!e || (!e->ws_handler && !e->ws_async_on_message)) return NULL;
+    return e;
+}
+
+/* The route's own policy, created on first use. */
+static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
+    if (e->ws_policy && e->ws_policy_owned) return e->ws_policy;
+    cwist_ws_route_policy *p = (cwist_ws_route_policy *)cwist_alloc(sizeof(*p));
+    if (!p) return NULL;
+    memset(p, 0, sizeof(*p));
+    const cwist_ws_route_policy *shared = e->ws_policy;
+    if (shared) {
+        p->no_deflate = shared->no_deflate;
+        if (shared->has_origins) {
+            p->origins = (char **)cwist_alloc_array(
+                shared->origin_count ? shared->origin_count : 1, sizeof(char *));
+            if (!p->origins) {
+                cwist_free(p);
+                return NULL;
+            }
+            p->has_origins = true;
+            for (size_t i = 0; i < shared->origin_count; i++) {
+                p->origins[i] = cwist_strdup(shared->origins[i]);
+                if (!p->origins[i]) {
+                    cwist_ws_route_policy_clear_origins(p);
+                    cwist_free(p);
+                    return NULL;
+                }
+                p->origin_count = i + 1;
+            }
+        }
+    }
+    e->ws_policy = p;
+    e->ws_policy_owned = true;
+    return p;
+}
+
+bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
+                                size_t count) {
+#ifdef CWIST_WS
+    if (count > 0 && !origins) return false;
+    for (size_t i = 0; i < count; i++)
+        if (!origins[i]) return false;
+    cwist_route_entry *e = app_find_ws_route(app, path);
+    if (!e) return false;
+    char **copy = NULL;
+    if (origins) {
+        copy = (char **)cwist_alloc_array(count ? count : 1, sizeof(char *));
+        if (!copy) return false;
+        for (size_t i = 0; i < count; i++) {
+            copy[i] = cwist_strdup(origins[i]);
+            if (!copy[i]) {
+                for (size_t j = 0; j < i; j++) cwist_free(copy[j]);
+                cwist_free(copy);
+                return false;
+            }
+        }
+    }
+    cwist_ws_route_policy *p = app_ws_route_policy(e);
+    if (!p) {
+        for (size_t i = 0; i < count; i++) cwist_free(copy[i]);
+        cwist_free(copy);
+        return false;
+    }
+    cwist_ws_route_policy_clear_origins(p);
+    if (origins) {
+        p->origins = copy;
+        p->origin_count = count;
+        p->has_origins = true;
+    }
+    return true;
+#else
+    (void)app;
+    (void)path;
+    (void)origins;
+    (void)count;
+    return false;
+#endif
+}
+
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled) {
+#ifdef CWIST_WS
+    cwist_route_entry *e = app_find_ws_route(app, path);
+    if (!e) return false;
+    cwist_ws_route_policy *p = app_ws_route_policy(e);
+    if (!p) return false;
+    p->no_deflate = !enabled;
+    return true;
+#else
+    (void)app;
+    (void)path;
+    (void)enabled;
+    return false;
+#endif
+}
+
 static bool match_path(const char *pattern, const char *actual, cwist_query_map *params) {
     if (params) {
         cwist_query_map_clear(params);
@@ -2847,7 +3127,8 @@ static void *app_ws_blocking_main(void *arg) {
  * section 4.1); such a request gets 400 and no upgrade.
  */
 static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response *res,
-                                    cwist_ws_handler_func handler) {
+                                    cwist_ws_handler_func handler,
+                                    const cwist_ws_upgrade_policy *policy) {
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn->len > 0) {
         /* The validation call parked a deflate decision for this fd (#1507). */
@@ -2872,7 +3153,7 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     aconn->https_conn = NULL;
     req->https_conn = NULL;
     cwist_websocket *ws =
-        tls ? cwist_ws_internal_upgrade_tls(req, tls) : cwist_websocket_upgrade(req, fd);
+        tls ? cwist_ws_internal_upgrade_tls(req, tls, policy) : cwist_ws_internal_upgrade(req, fd, policy);
     /* From here the HTTP layer must not touch the fd: either the 101 went
      * out and the thread owns it, or the upgrade failed and it is closed. */
     req->async_conn = NULL;
@@ -3218,6 +3499,200 @@ static bool app_path_served_as_file(cwist_app *app, cwist_http_request *req) {
 /** @brief Methods every CWIST server dispatches, advertised for OPTIONS *. */
 static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS";
 
+#ifdef CWIST_WS
+/* Upgrade policy for @p route: its own Origin list, else
+ * CWIST_WS_ALLOWED_ORIGINS, else any Origin; and its deflate switch. */
+static char **g_app_ws_env_origins;
+static size_t g_app_ws_env_origin_count;
+static pthread_once_t g_app_ws_env_once = PTHREAD_ONCE_INIT;
+
+static void app_ws_env_origins_load(void) {
+    const char *env = getenv("CWIST_WS_ALLOWED_ORIGINS");
+    if (!env || !*env) return;
+    size_t cap = 1;
+    for (const char *c = env; *c; c++)
+        if (*c == ',') cap++;
+    char **list = (char **)cwist_alloc_array(cap, sizeof(char *));
+    if (!list) return;
+    size_t n = 0;
+    const char *p = env;
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        const char *e = comma ? comma : p + strlen(p);
+        const char *b = p;
+        while (b < e && (*b == ' ' || *b == '\t')) b++;
+        const char *t = e;
+        while (t > b && (t[-1] == ' ' || t[-1] == '\t')) t--;
+        if (t > b) {
+            char *item = (char *)cwist_alloc((size_t)(t - b) + 1);
+            if (item) {
+                memcpy(item, b, (size_t)(t - b));
+                item[t - b] = '\0';
+                list[n++] = item;
+            }
+        }
+        p = comma ? comma + 1 : e;
+    }
+    /* A set but empty list still restricts: it accepts no Origin. */
+    g_app_ws_env_origins = list;
+    g_app_ws_env_origin_count = n;
+}
+
+static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_policy *out) {
+    memset(out, 0, sizeof(*out));
+    const cwist_ws_route_policy *p = route->ws_policy;
+    if (p && p->has_origins) {
+        out->allowed_origins = (const char *const *)p->origins;
+        out->origin_count = p->origin_count;
+    } else {
+        pthread_once(&g_app_ws_env_once, app_ws_env_origins_load);
+        if (g_app_ws_env_origins) {
+            out->allowed_origins = (const char *const *)g_app_ws_env_origins;
+            out->origin_count = g_app_ws_env_origin_count;
+        }
+    }
+    out->no_deflate = p && p->no_deflate;
+}
+
+/* Upgrade one request on a WebSocket route. Runs as the final handler of
+ * the middleware chain, so middleware sees (and can reject) the upgrade
+ * request like any other request on the route (#1573). */
+static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
+                            cwist_route_entry *route) {
+    cwist_ws_upgrade_policy policy;
+    app_ws_policy_for(route, &policy);
+#if !defined(CWIST_PLATFORM_HOSTED)
+    (void)policy;
+#endif
+    if (route->ws_async_on_message && req->async_conn) {
+#if defined(CWIST_PLATFORM_HOSTED)
+        /* C1M path (issue #181): the route handler runs on the reactor
+         * thread, so invoking a blocking ws_handler here would park the
+         * whole worker in recv().  Complete the upgrade, send the 101
+         * through the coalesced writer, then hand the fd to the
+         * reactor-driven callback-shaped WebSocket path. */
+        if (cwist_ws_internal_upgrade_response_parked(req, res, &policy)) {
+            cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+            req->upgraded = true;
+            res->keep_alive = true;
+            cwist_http_send_response_coalesced(req->client_fd, res, aconn, false, false);
+            cwist_http_coalesce_flush_blocking(req->client_fd, aconn);
+            /* On TLS (wss) the WebSocket takes the HTTPS connection too:
+             * its frames are read and written through the same SSL. */
+            void *tls = aconn->https_conn;
+            aconn->https_conn = NULL;
+            req->https_conn = NULL;
+            cwist_websocket_async *attached =
+                tls ? cwist_websocket_async_attach_tls(
+                          req->client_fd, tls, cwist_ws_internal_async_tls_ops(), aconn->reactor,
+                          route->ws_async_on_message, route->ws_async_on_open,
+                          route->ws_async_on_close, route->ws_async_user_data,
+                          (const uint8_t *)aconn->rbuf, aconn->len,
+                          route->ws_async_max_message_bytes)
+                    : cwist_websocket_async_attach_full(
+                          req->client_fd, aconn->reactor, route->ws_async_on_message,
+                          route->ws_async_on_open, route->ws_async_on_close,
+                          route->ws_async_user_data, (const uint8_t *)aconn->rbuf,
+                          aconn->len, route->ws_async_max_message_bytes);
+            if (attached) {
+                /* Bytes already read past the upgrade request were
+                 * copied into the WS stash by attach.  The HTTP layer
+                 * releases the connection shell (without closing the fd)
+                 * when the C1M loop reports CWIST_ASYNC_DETACH on
+                 * req->ws_async_handoff; the WS async state owns the fd
+                 * from here on. */
+                req->async_conn = NULL;
+                req->ws_async_handoff = true;
+            } else {
+                /* 101 already sent and attach closed the fd; detach so
+                 * the HTTP layer only releases the connection shell. */
+                req->async_conn = NULL;
+                req->ws_async_handoff = true;
+            }
+        } else if (res->status_code != CWIST_HTTP_FORBIDDEN &&
+                   res->status_code != CWIST_HTTP_UPGRADE_REQUIRED) {
+            res->status_code = CWIST_HTTP_BAD_REQUEST;
+            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+        }
+#endif
+    } else if (route->ws_handler) {
+#if !defined(CWIST_PLATFORM_HOSTED)
+        /* WebSocket upgrades need a live socket; in-memory dispatch has none. */
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+#else
+        if (req->client_fd >= 0) {
+            /* Validate first: cwist_websocket_upgrade() writes its own
+             * 426/403 rejection, and the app would then send a second
+             * response to the same request (RFC 9112 section 9.3). */
+            cwist_http_response *check = cwist_http_response_create();
+            bool valid = check && cwist_ws_internal_upgrade_response_parked(req, check, &policy);
+            if (valid && req->async_conn) {
+                /* C1M: the route handler runs on the reactor thread with
+                 * a non-blocking fd, so the blocking handler would see
+                 * EAGAIN at once and end the connection. Run it on its
+                 * own thread instead. */
+                app_ws_blocking_handoff(req, res, route->ws_handler, &policy);
+                cwist_http_response_destroy(check);
+                return;
+            }
+            if (valid && req->https_conn) {
+                /* Classic HTTPS (wss): upgrade and run the handler over
+                 * TLS on this pool thread. The connection ends with the
+                 * handler; ws_async_handoff stops the HTTPS loop from
+                 * sending a response after it. */
+                cwist_websocket *tws =
+                    cwist_ws_internal_upgrade_tls(req, req->https_conn, &policy);
+                if (tws) {
+                    route->ws_handler(tws);
+                    cwist_websocket_destroy(tws);
+                }
+                req->ws_async_handoff = true;
+                cwist_http_response_destroy(check);
+                return;
+            }
+            cwist_websocket *ws =
+                valid ? cwist_ws_internal_upgrade(req, req->client_fd, &policy) : NULL;
+            if (ws) {
+                route->ws_handler(ws);
+                cwist_websocket_destroy(ws);
+                /* The HTTP layer closes the fd: send FIN and drain first
+                 * so that close does not reset the connection. */
+                cwist_ws_internal_finish_fd(req->client_fd);
+            } else if (check && !valid &&
+                       (check->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
+                        check->status_code == CWIST_HTTP_FORBIDDEN)) {
+                res->status_code = check->status_code;
+                cwist_sstring_assign_len(res->body, check->body->data, check->body->size);
+                static const char *const copied[] = {"Sec-WebSocket-Version", "Upgrade",
+                                                     "Connection"};
+                for (size_t i = 0; i < sizeof(copied) / sizeof(copied[0]); i++) {
+                    const char *v = cwist_http_header_get(check->headers, copied[i]);
+                    if (v) cwist_http_header_add(&res->headers, copied[i], v);
+                }
+            } else if (!req->upgraded) {
+                res->status_code = CWIST_HTTP_BAD_REQUEST;
+                cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+            }
+            if (check) cwist_http_response_destroy(check);
+        }
+#endif
+    } else if (route->ws_async_on_message) {
+        /* Callback-shaped WS routes are C1M-only; classic mode keeps the
+         * blocking cwist_websocket_receive() API via cwist_app_ws(). */
+        res->status_code = CWIST_HTTP_NOT_IMPLEMENTED;
+        cwist_sstring_assign(res->status_text, "Not Implemented");
+        cwist_sstring_assign(res->body, "WebSocket async handler requires C1M mode");
+    }
+}
+
+static void app_ws_route_final(cwist_http_request *req, cwist_http_response *res) {
+    mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
+    cwist_route_entry *route = ctx ? (cwist_route_entry *)ctx->handler_data : NULL;
+    if (route && res) app_ws_dispatch(req, res, route);
+}
+#endif
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
     if (!req || !app || !app->router) return;
@@ -3274,123 +3749,9 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         req->endpoint_opts = found_route->opts ? found_route->opts : CWIST_ENDPOINT_DEFAULT;
         if (res) res->endpoint_opts = req->endpoint_opts;
 #ifdef CWIST_WS
-        if (found_route->ws_async_on_message && req->async_conn) {
-#if defined(CWIST_PLATFORM_HOSTED)
-            /* C1M path (issue #181): the route handler runs on the reactor
-             * thread, so invoking a blocking ws_handler here would park the
-             * whole worker in recv().  Complete the upgrade, send the 101
-             * through the coalesced writer, then hand the fd to the
-             * reactor-driven callback-shaped WebSocket path. */
-            if (cwist_websocket_upgrade_response(req, res)) {
-                cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
-                req->upgraded = true;
-                res->keep_alive = true;
-                cwist_http_send_response_coalesced(req->client_fd, res, aconn, false, false);
-                cwist_http_coalesce_flush_blocking(req->client_fd, aconn);
-                /* On TLS (wss) the WebSocket takes the HTTPS connection too:
-                 * its frames are read and written through the same SSL. */
-                void *tls = aconn->https_conn;
-                aconn->https_conn = NULL;
-                req->https_conn = NULL;
-                cwist_websocket_async *attached =
-                    tls ? cwist_websocket_async_attach_tls(
-                              req->client_fd, tls, cwist_ws_internal_async_tls_ops(), aconn->reactor,
-                              found_route->ws_async_on_message, found_route->ws_async_on_open,
-                              found_route->ws_async_on_close, found_route->ws_async_user_data,
-                              (const uint8_t *)aconn->rbuf, aconn->len,
-                              found_route->ws_async_max_message_bytes)
-                        : cwist_websocket_async_attach_full(
-                              req->client_fd, aconn->reactor, found_route->ws_async_on_message,
-                              found_route->ws_async_on_open, found_route->ws_async_on_close,
-                              found_route->ws_async_user_data, (const uint8_t *)aconn->rbuf,
-                              aconn->len, found_route->ws_async_max_message_bytes);
-                if (attached) {
-                    /* Bytes already read past the upgrade request were
-                     * copied into the WS stash by attach.  The HTTP layer
-                     * releases the connection shell (without closing the fd)
-                     * when the C1M loop reports CWIST_ASYNC_DETACH on
-                     * req->ws_async_handoff; the WS async state owns the fd
-                     * from here on. */
-                    req->async_conn = NULL;
-                    req->ws_async_handoff = true;
-                } else {
-                    /* 101 already sent and attach closed the fd; detach so
-                     * the HTTP layer only releases the connection shell. */
-                    req->async_conn = NULL;
-                    req->ws_async_handoff = true;
-                }
-            } else if (res->status_code != CWIST_HTTP_FORBIDDEN &&
-                       res->status_code != CWIST_HTTP_UPGRADE_REQUIRED) {
-                res->status_code = CWIST_HTTP_BAD_REQUEST;
-                cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
-            }
-#endif
-        } else if (found_route->ws_handler) {
-#if !defined(CWIST_PLATFORM_HOSTED)
-            /* WebSocket upgrades need a live socket; in-memory dispatch has none. */
-            res->status_code = CWIST_HTTP_BAD_REQUEST;
-            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
-#else
-            if (req->client_fd >= 0) {
-                /* Validate first: cwist_websocket_upgrade() writes its own
-                 * 426/403 rejection, and the app would then send a second
-                 * response to the same request (RFC 9112 section 9.3). */
-                cwist_http_response *check = cwist_http_response_create();
-                bool valid = check && cwist_websocket_upgrade_response(req, check);
-                if (valid && req->async_conn) {
-                    /* C1M: the route handler runs on the reactor thread with
-                     * a non-blocking fd, so the blocking handler would see
-                     * EAGAIN at once and end the connection. Run it on its
-                     * own thread instead. */
-                    app_ws_blocking_handoff(req, res, found_route->ws_handler);
-                    cwist_http_response_destroy(check);
-                    return;
-                }
-                if (valid && req->https_conn) {
-                    /* Classic HTTPS (wss): upgrade and run the handler over
-                     * TLS on this pool thread. The connection ends with the
-                     * handler; ws_async_handoff stops the HTTPS loop from
-                     * sending a response after it. */
-                    cwist_websocket *tws = cwist_ws_internal_upgrade_tls(req, req->https_conn);
-                    if (tws) {
-                        found_route->ws_handler(tws);
-                        cwist_websocket_destroy(tws);
-                    }
-                    req->ws_async_handoff = true;
-                    cwist_http_response_destroy(check);
-                    return;
-                }
-                cwist_websocket *ws = valid ? cwist_websocket_upgrade(req, req->client_fd) : NULL;
-                if (ws) {
-                    found_route->ws_handler(ws);
-                    cwist_websocket_destroy(ws);
-                    /* The HTTP layer closes the fd: send FIN and drain first
-                     * so that close does not reset the connection. */
-                    cwist_ws_internal_finish_fd(req->client_fd);
-                } else if (check && !valid &&
-                           (check->status_code == CWIST_HTTP_UPGRADE_REQUIRED ||
-                            check->status_code == CWIST_HTTP_FORBIDDEN)) {
-                    res->status_code = check->status_code;
-                    cwist_sstring_assign_len(res->body, check->body->data, check->body->size);
-                    static const char *const copied[] = {"Sec-WebSocket-Version", "Upgrade",
-                                                         "Connection"};
-                    for (size_t i = 0; i < sizeof(copied) / sizeof(copied[0]); i++) {
-                        const char *v = cwist_http_header_get(check->headers, copied[i]);
-                        if (v) cwist_http_header_add(&res->headers, copied[i], v);
-                    }
-                } else if (!req->upgraded) {
-                    res->status_code = CWIST_HTTP_BAD_REQUEST;
-                    cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
-                }
-                if (check) cwist_http_response_destroy(check);
-            }
-#endif
-        } else if (found_route->ws_async_on_message) {
-            /* Callback-shaped WS routes are C1M-only; classic mode keeps the
-             * blocking cwist_websocket_receive() API via cwist_app_ws(). */
-            res->status_code = CWIST_HTTP_NOT_IMPLEMENTED;
-            cwist_sstring_assign(res->status_text, "Not Implemented");
-            cwist_sstring_assign(res->body, "WebSocket async handler requires C1M mode");
+        if (found_route->ws_handler || found_route->ws_async_on_message) {
+            /* Middleware runs on the upgrade request too (#1573). */
+            execute_chain(app, req, res, app_ws_route_final, found_route);
         } else {
             execute_route(app, req, res, found_route);
         }
@@ -3879,6 +4240,29 @@ static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_en
  * @brief Route and respond to one fully parsed HTTP/1.1 request.
  * Shared by the blocking keep-alive loop and the event-driven async path.
  */
+/* Live socket sink for producer streams on cleartext HTTP/1 (#1590): each
+ * cwist_http_response_stream_write() goes to the client as it is made
+ * instead of collecting the whole body in stream_buf until the handler
+ * returns. The first call carries the head. */
+typedef struct {
+    int fd;
+    cwist_http_async_conn_t *aconn; /* C1M connection, or NULL (classic) */
+    bool head_only;                 /* HEAD: write the head, drop the body */
+    bool head_written;
+} app_stream_sink_t;
+
+static int app_stream_sink_write(void *ctx, const char *data, size_t len) {
+    app_stream_sink_t *sink = (app_stream_sink_t *)ctx;
+    bool is_head = !sink->head_written;
+    sink->head_written = true;
+    if (!is_head && sink->head_only) return 0;
+    /* Responses coalesced for earlier pipelined requests go out first. */
+    if (sink->aconn && sink->aconn->olen > 0 &&
+        cwist_http_coalesce_flush_blocking(sink->fd, sink->aconn) != 0)
+        return -1;
+    return cwist_http_write_raw(sink->fd, data, len) == 0 ? 0 : -1;
+}
+
 typedef enum {
     APP_SERVE_CLOSE = 0, /* Close the connection. */
     APP_SERVE_KEEPALIVE, /* Connection stays open. */
@@ -3978,6 +4362,15 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
         clock_gettime(CLOCK_MONOTONIC, &start);
     }
 
+    /* Cleartext HTTP/1 only: TLS bytes must go through the SSL object. */
+    app_stream_sink_t stream_sink = {.fd = client_fd,
+                                     .aconn = (cwist_http_async_conn_t *)req->async_conn,
+                                     .head_only = req->method == CWIST_HTTP_HEAD};
+    if (!req->https_conn) {
+        res->stream_sink = app_stream_sink_write;
+        res->stream_sink_ctx = &stream_sink;
+    }
+
     internal_route_handler(app, req, res);
 
     /* Deferred-response handoff: ownership of req/res (and the connection)
@@ -3995,6 +4388,9 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
      * send-response path closes the conn, which owns close in all outcomes. */
     cwist_async *deferred = cwist_async_dispatch_take(res);
     if (deferred) {
+        /* The sink context lives on this stack frame. */
+        res->stream_sink = NULL;
+        res->stream_sink_ctx = NULL;
         cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
         bool broken =
             aconn && aconn->olen > 0 && cwist_http_coalesce_flush_blocking(client_fd, aconn) != 0;
@@ -4014,6 +4410,23 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
         cwist_http_response_destroy(res);
         cwist_http_request_destroy(req);
         return APP_SERVE_DETACH;
+    }
+
+    /* A producer stream went out through the sink while the handler ran:
+     * finish it (terminator, or the head when nothing was written) and do
+     * not send the response again. */
+    if (res->stream_sink == app_stream_sink_write) {
+        bool streamed = res->stream_mode && !req->upgraded;
+        if (streamed && !res->stream_ended) (void)cwist_http_response_stream_end(res);
+        res->stream_sink = NULL;
+        res->stream_sink_ctx = NULL;
+        if (streamed) {
+            bool keep = req->keep_alive && res->keep_alive && !res->stream_failed &&
+                        res->stream_ended && atomic_load(&g_cwist_running);
+            cwist_http_response_destroy(res);
+            cwist_http_request_destroy(req);
+            return keep ? APP_SERVE_KEEPALIVE : APP_SERVE_CLOSE;
+        }
     }
 
     if (app->bdr_ctx && !endpoint_fixed) {
@@ -4183,6 +4596,49 @@ static unsigned int app_http_yield_batch(void) {
 #define CWIST_H2C_MAX_THREADS 64
 static atomic_uint g_h2c_active;
 
+/* Eviction requests from refused h2c connections (#1584): at most
+ * CWIST_H2C_EVICT_MAX_PENDING outstanding, and each batch expires
+ * CWIST_H2C_EVICT_TTL_MS after the latest refusal. */
+#define CWIST_H2C_EVICT_MAX_PENDING 8
+#define CWIST_H2C_EVICT_TTL_MS 2000
+static atomic_uint g_h2c_evict_pending;
+static _Atomic uint64_t g_h2c_evict_at_ms;
+
+static uint64_t app_h2c_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+void cwist_h2c_slots_note_refused(void) {
+    uint64_t now = app_h2c_now_ms();
+    uint64_t prev = atomic_exchange_explicit(&g_h2c_evict_at_ms, now, memory_order_relaxed);
+    /* Requests left over from an expired batch are not renewed. */
+    if (now - prev > CWIST_H2C_EVICT_TTL_MS)
+        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
+    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
+    while (cur < CWIST_H2C_EVICT_MAX_PENDING &&
+           !atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur + 1,
+                                                  memory_order_relaxed, memory_order_relaxed)) {
+    }
+}
+
+bool cwist_h2c_slots_claim_eviction(void) {
+    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
+    if (cur == 0) return false;
+    uint64_t at = atomic_load_explicit(&g_h2c_evict_at_ms, memory_order_relaxed);
+    if (app_h2c_now_ms() - at > CWIST_H2C_EVICT_TTL_MS) {
+        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
+        return false;
+    }
+    while (cur > 0) {
+        if (atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur - 1,
+                                                  memory_order_relaxed, memory_order_relaxed))
+            return true;
+    }
+    return false;
+}
+
 static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     static const char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     if (!buf || len < sizeof(preface) - 1) return false;
@@ -4288,6 +4744,9 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
             atomic_fetch_add_explicit(&g_h2c_active, 1, memory_order_relaxed);
         if (prev_active >= CWIST_H2C_MAX_THREADS) {
             atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
+            /* Ask an idle h2c connection to give its slot up, so idle
+             * sockets cannot lock every other h2c client out (#1584). */
+            cwist_h2c_slots_note_refused();
             /* Goaway (NO_ERROR): the peer reached the handoff-thread cap. */
             static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00,
                                                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -4821,7 +5280,8 @@ static cwist_route_target cwist_route_clone_target(const cwist_route_entry *entr
                                  .handler_ex = entry->handler_ex,
                                  .user_ctx = entry->user_ctx,
                                  .ctx_destroy = NULL,
-                                 .ws_handler = entry->ws_handler};
+                                 .ws_handler = entry->ws_handler,
+                                 .ws_policy = entry->ws_policy};
     return target;
 }
 

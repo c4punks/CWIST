@@ -29,6 +29,24 @@ int main(void) {
     ctx.data_len = SIZE_MAX / 2;
     assert(mp_on_part_data(parser, &byte, SIZE_MAX / 2 + 1) == 1);
 
+    /* A part's data is a range of the body: it may not start outside the
+     * body or grow past its end. */
+    const char body[8] = "abcdefgh";
+    mp_parse_ctx range = {0};
+    range.body = body;
+    range.body_len = sizeof(body);
+    multipart_parser_set_data(parser, &range);
+    const char outside = 'x';
+    assert(mp_on_part_data(parser, &outside, 1) == 1);
+    assert(range.data_start == NULL);
+    assert(mp_on_part_data(parser, body + 2, 0) == 0);
+    assert(range.data_start == body + 2);
+    assert(mp_on_part_data(parser, body + 2, 4) == 0);
+    assert(mp_on_part_data(parser, &outside, 2) == 0); /* replayed lookbehind */
+    assert(range.data_len == 6);
+    assert(mp_on_part_data(parser, &outside, 1) == 1);
+    assert(range.data_len == 6);
+
     multipart_parser_free(parser);
     puts("multipart growth overflow is rejected: ok");
     return 0;

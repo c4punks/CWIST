@@ -143,6 +143,31 @@ void cwist_app_ws(cwist_app *app, const char *path, cwist_ws_handler_func handle
 
 Routes without parameters are stored in a hash table for O(1) lookups while parameterized patterns fall back to sequential matching.
 
+Middleware registered with `cwist_app_use()` runs on the upgrade request of a WebSocket route (`cwist_app_ws`, `cwist_app_ws_opt`, `cwist_app_ws_async`) before the upgrade, so an auth or rate-limit middleware that answers without calling `next` stops the upgrade with its own response.
+
+### `cwist_app_ws_allow_origins`
+Restricts the `Origin` header values a WebSocket route accepts.
+```c
+bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
+                                size_t count);
+```
+
+A browser sends the page's origin with every WebSocket handshake and attaches the site's cookies, so a route that trusts cookies should accept only its own pages (RFC 6455 section 10.2). Entries are exact origins (`"https://app.example.com"`) or `"same-origin"`, which accepts an `Origin` whose host and port equal the request's `Host`. With a list set, a handshake without `Origin` or with another origin gets 403. Routes without a list use `CWIST_WS_ALLOWED_ORIGINS` (same entries, comma-separated) when it is set, and otherwise accept any origin. Call it after registering the route; `NULL, 0` drops the list.
+
+```c
+static const char *const origins[] = {"https://app.example.com", "same-origin"};
+cwist_app_ws(app, "/chat", chat_handler);
+cwist_app_ws_allow_origins(app, "/chat", origins, 2);
+```
+
+### `cwist_app_ws_set_deflate`
+Turns RFC 7692 permessage-deflate on or off for one WebSocket route (default on, unless `CWIST_WS_DEFLATE` turns it off everywhere).
+```c
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled);
+```
+
+A route that sends secrets next to attacker-chosen text can turn compression off to avoid length side channels. Messages shorter than `CWIST_WS_DEFLATE_MIN_BYTES` (128), and messages DEFLATE does not shrink, are always sent uncompressed. The zlib streams come from a shared pool for the length of one message, so an idle connection holds no compressor memory.
+
 ### `cwist_endpoint_opt_t`
 Each route can be annotated with a bitmask of behavioral flags:
 
@@ -170,7 +195,9 @@ Flags may be OR-ed together to combine behaviors (e.g., `fixed + file`).
 ```c
 cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *dir);
 ```
-Mounts a directory (path normalization + traversal guards) at a URL prefix. Static responses still pass through the middleware chain and use `cwist_http_response_send_file` for MIME detection, traversal protection, and HEAD-aware `Content-Length`.
+Mounts a directory (path normalization + traversal guards) at a URL prefix. Static responses still pass through the middleware chain and carry `Content-Length`, `ETag`, `Last-Modified` and `Accept-Ranges`; HEAD gets the headers without the body.
+
+Files are served from an in-memory cache when it holds them and streamed from disk otherwise. At startup the cache is filled with files up to `CWIST_STATIC_CACHE_MAX_FILE` bytes (8 MiB by default) while its budget lasts: `cwist_app_set_max_memspace()`, or twice the size of the static trees capped at 256 MiB. A file that is larger, that does not fit the budget, or that is added later and does not fit, is streamed from disk on each request. The startup scan does not follow symbolic links to directories; files under such a link inside the root are still served on request.
 
 ## Error Handling
 

@@ -41,6 +41,7 @@
 #include <cwist/sys/err/cwist_err.h>
 #include <cwist/sys/app/shutdown.h>
 #include "../../sys/app/shutdown_internal.h"
+#include "../../sys/app/h2c_slots_internal.h"
 
 #ifdef __linux__
 #include <sys/eventfd.h>
@@ -293,6 +294,27 @@ static uint32_t h2_max_ctrl_rate(void) {
     return v;
 }
 
+/**
+ * @brief Request-body bytes one connection may hold buffered at once.
+ * DATA is credited back to the peer as it arrives, so flow control does not
+ * bound what the connection buffers for streams whose handler has not run
+ * yet: without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE
+ * each (#1575). A stream whose DATA would push its connection past the
+ * budget is reset with REFUSED_STREAM. Defaults to the HTTP/3 per-connection
+ * budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once).
+ */
+#define CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT ((long)32 * 1024 * 1024)
+static size_t h2_conn_body_budget(void) {
+    static _Atomic long budget = 0;
+    long v = atomic_load_explicit(&budget, memory_order_relaxed);
+    if (v == 0) {
+        v = h2_env_long(getenv("CWIST_HTTP2_CONN_BODY_BUDGET"),
+                        CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT, 1);
+        atomic_store_explicit(&budget, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
+
 /* --- Stream & Connection State --- */
 
 typedef struct h2_conn h2_conn;
@@ -334,6 +356,8 @@ typedef struct cwist_h2_stream {
     /* Monotonic ms by which a request stream still waiting on client input
      * must see body progress (h2_stream_timeout_ms); 0 for other streams. */
     uint64_t input_deadline_ms;
+    /* Request-body bytes this stream charged to hc->body_buffered. */
+    size_t body_charged;
     struct cwist_h2_stream *next;
 } h2_stream;
 
@@ -592,6 +616,9 @@ typedef struct h2_conn {
     /* Number of currently open streams; enforced against
      * CWIST_HTTP2_MAX_CONCURRENT_STREAMS on new-stream HEADERS (section 5.1.2). */
     uint32_t active_streams;
+    /* Request-body bytes buffered by this connection's streams, bounded by
+     * h2_conn_body_budget() (#1575). Released when a stream is removed. */
+    size_t body_buffered;
     /* Recently reset-by-us stream IDs. RFC 9113 section 5.1: frames that
      * arrive on a stream after we sent RST_STREAM are ignored, while frames
      * on a stream the peer closed are a STREAM_CLOSED error. */
@@ -963,6 +990,8 @@ static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
         if (s->stream_id == stream_id) {
             *pp = s->next;
             if (hc->active_streams > 0) hc->active_streams--;
+            hc->body_buffered -= s->body_charged;
+            s->body_charged = 0;
             h2_stream_drain_waiters(hc, s);
             if (s->hook_ctx && hc->hooks && hc->hooks->on_close)
                 hc->hooks->on_close(hc->hook_ctx, s->hook_ctx);
@@ -2036,9 +2065,52 @@ typedef struct h2_header_state {
     bool invalid_path;
     bool is_connect;
     bool is_request;
+    /* Default port of the request's :scheme (443 https, 80 http, 0 other),
+     * for comparing Host with :authority. */
+    uint16_t default_port;
     uint32_t header_count;
     size_t header_list_size;
 } h2_header_state;
+
+/* Split an authority (host [":" port]) into its host and port parts. An
+ * IP-literal keeps its brackets; a colon inside them is not a port. */
+static void h2_authority_split(const char *a, size_t len, size_t *host_len, const char **port,
+                               size_t *port_len) {
+    size_t start = 0;
+    if (len > 0 && a[0] == '[') {
+        const char *close = memchr(a, ']', len);
+        start = close ? (size_t)(close - a) + 1 : len;
+    }
+    const char *colon = start < len ? memchr(a + start, ':', len - start) : NULL;
+    *host_len = colon ? (size_t)(colon - a) : len;
+    *port = colon ? colon + 1 : NULL;
+    *port_len = colon ? len - *host_len - 1 : 0;
+}
+
+/* Whether a port string names @p default_port; an empty port (RFC 3986
+ * section 3.2.3) is the scheme's default too. */
+static bool h2_port_is_default(const char *port, size_t len, uint16_t default_port) {
+    if (len == 0) return true;
+    if (default_port == 0) return false;
+    char buf[8];
+    int n = snprintf(buf, sizeof(buf), "%u", (unsigned)default_port);
+    return n > 0 && (size_t)n == len && memcmp(buf, port, len) == 0;
+}
+
+/* Compare a Host field value with :authority after RFC 3986 section 6.2
+ * normalization (RFC 9113 section 8.3.1): host names case-insensitively, and
+ * an omitted port equal to the scheme's default (#1588). */
+static bool h2_authority_matches(const char *a, size_t a_len, const char *b, size_t b_len,
+                                 uint16_t default_port) {
+    size_t ah, bh, ap_len, bp_len;
+    const char *ap, *bp;
+    h2_authority_split(a, a_len, &ah, &ap, &ap_len);
+    h2_authority_split(b, b_len, &bh, &bp, &bp_len);
+    if (ah != bh || strncasecmp(a, b, ah) != 0) return false;
+    if (ap_len == bp_len && (ap_len == 0 || memcmp(ap, bp, ap_len) == 0)) return true;
+    return h2_port_is_default(ap, ap_len, default_port) &&
+           h2_port_is_default(bp, bp_len, default_port);
+}
 
 static bool h2_field_name_is_valid(const char *name, size_t len) {
     if (len == 0) return false;
@@ -2125,6 +2197,11 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
             st->is_connect = value_len == 7 && memcmp(value, "CONNECT", 7) == 0;
             req->method = cwist_http_string_to_method(value);
             s->is_head_request = (req->method == CWIST_HTTP_HEAD);
+        } else if (strcmp(name, ":scheme") == 0) {
+            if (value_len == 5 && strncasecmp(value, "https", 5) == 0)
+                st->default_port = 443;
+            else if (value_len == 4 && strncasecmp(value, "http", 4) == 0)
+                st->default_port = 80;
         } else if (strcmp(name, ":path") == 0) {
             if (!cwist_http_origin_target_is_valid(value, value_len)) st->invalid_path = true;
             h2_parse_path(req, value);
@@ -2140,12 +2217,17 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
     }
 
     st->seen_regular = true;
-    if (!st->is_request && h2_trailer_is_prohibited(name)) return -1;
+    /* Connection-specific fields make the message malformed in any field
+     * section, trailers included (RFC 9113 section 8.2.2). */
     if (strcmp(name, "connection") == 0 || strcmp(name, "keep-alive") == 0 ||
         strcmp(name, "proxy-connection") == 0 || strcmp(name, "transfer-encoding") == 0 ||
         strcmp(name, "upgrade") == 0)
         return -1;
     if (strcmp(name, "te") == 0 && (value_len != 8 || memcmp(value, "trailers", 8) != 0)) return -1;
+    /* A field that is not allowed in trailers is not acted on: it is dropped
+     * (RFC 9110 section 6.5.1). It does not make the message malformed, so
+     * the stream is not reset (#1588). */
+    if (!st->is_request && h2_trailer_is_prohibited(name)) return 0;
     if (st->is_request && strcmp(name, "expect") == 0 &&
         (value_len != 12 || strncasecmp(value, "100-continue", 12) != 0)) {
         s->expectation_failed = true;
@@ -2156,8 +2238,9 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         if (!cwist_http_host_is_valid(value, value_len)) return -1;
         if (st->seen_authority) {
             const char *authority = cwist_http_header_get(req->headers, "host");
-            if (!authority || strlen(authority) != value_len ||
-                memcmp(authority, value, value_len) != 0)
+            if (!authority ||
+                !h2_authority_matches(authority, strlen(authority), value, value_len,
+                                      st->default_port))
                 return -1;
         }
         st->seen_host = true;
@@ -4267,6 +4350,46 @@ static void h2_session_disown(h2_session *st) {
  * @return CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on argument,
  *         allocation, or preface failure.
  */
+/* h2c slot eviction (#1584): an idle connection looks for a request this
+ * often, and only gives its slot up after this long without progress, so a
+ * client between two requests is not cut off. */
+#define H2C_EVICT_POLL_MS 250
+#define H2C_EVICT_MIN_IDLE_MS 1000
+
+/* No bytes of a next frame are buffered or waiting on a cleartext socket. */
+static bool h2c_socket_quiet(cwist_https_connection *conn) {
+    if (conn->buf_len > 0) return false;
+    struct pollfd pfd = {.fd = conn->fd, .events = POLLIN};
+    return poll(&pfd, 1, 0) == 0;
+}
+
+/**
+ * @brief How long a connection past its GOAWAY grace window keeps serving
+ *        the streams it still has.
+ * Every stream left in the table is one the GOAWAY announced (later ones are
+ * refused), so each is owed a response. Lingering ends when the peer makes
+ * no progress for the stream timeout (a download the client never credits,
+ * a deferred response nobody completes) and, during process shutdown, at
+ * the drain timeout counted from the end of the grace window, after which
+ * the app is torn down anyway.
+ * @param hc Connection that sent GOAWAY.
+ * @param grace_end Monotonic ms at which the grace window ended.
+ * @return Monotonic ms of the next close check, or 0 to close now.
+ */
+static uint64_t h2_goaway_linger_until(h2_conn *hc, uint64_t grace_end) {
+    if (!hc->streams) return 0;
+    uint64_t now = h2_now_ms();
+    uint64_t until =
+        atomic_load_explicit(&hc->last_activity, memory_order_relaxed) + h2_stream_timeout_ms();
+    if (!atomic_load(&g_cwist_running)) {
+        uint64_t drain_ms =
+            g_cwist_drain_timeout_sec > 0 ? (uint64_t)g_cwist_drain_timeout_sec * 1000 : 0;
+        uint64_t drain_end = grace_end + drain_ms;
+        if (drain_end < until) until = drain_end;
+    }
+    return until > now ? until : 0;
+}
+
 cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void *user_ctx,
                                               cwist_http2_request_handler_func handler,
                                               const cwist_http2_stream_hooks *hooks) {
@@ -4350,6 +4473,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     bool connected = true;
     bool sent_goaway = st->sent_goaway;
     uint64_t goaway_close_at = st->goaway_close_at; /* monotonic ms; set once GOAWAY is out */
+    /* Past the grace window, still finishing announced streams. */
+    bool goaway_lingering = false;
+    uint64_t goaway_grace_end = 0;
     if (resumed && conn->park_expired) {
         /* Parked past the idle timeout: announce the shutdown and keep the
          * grace window, as the in-thread idle expiry below does. */
@@ -4372,8 +4498,20 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             sent_goaway = true;
             goaway_close_at = h2_now_ms() + (uint64_t)h2_goaway_grace_ms();
         }
-        /* The post-GOAWAY grace window elapsed: close as announced. */
+        /* The post-GOAWAY grace window elapsed. Streams the GOAWAY announced
+         * as processed are still owed their responses (RFC 9113 section
+         * 6.8), so the connection lingers while any is in flight, then
+         * closes as soon as the last one is done (#1588). */
         if (sent_goaway && goaway_close_at && h2_now_ms() >= goaway_close_at) {
+            if (!goaway_lingering) goaway_grace_end = goaway_close_at;
+            goaway_close_at = h2_goaway_linger_until(hc, goaway_grace_end);
+            if (!goaway_close_at) {
+                connected = false;
+                break;
+            }
+            goaway_lingering = true;
+        }
+        if (goaway_lingering && !hc->streams) {
             connected = false;
             break;
         }
@@ -4462,11 +4600,31 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 turn_start_us = h2_now_us();
             }
         }
+        /* A cleartext h2c connection holds one of the limited h2c handoff
+         * threads. While it is idle it checks for an eviction request from
+         * a connection refused for want of a slot, and gives its slot up
+         * (#1584). */
+        uint64_t evict_check = 0;
+        if (!sent_goaway && !conn->ssl && !conn->pool_handler && h2_can_park(hc) &&
+            !hc->expecting_continuation) {
+            uint64_t now = h2_now_ms();
+            uint64_t last = atomic_load_explicit(&hc->last_activity, memory_order_relaxed);
+            if (now - last >= H2C_EVICT_MIN_IDLE_MS && h2c_socket_quiet(conn) &&
+                cwist_h2c_slots_claim_eviction()) {
+                CWIST_LOG_INFO("[h2] idle h2c connection gives its slot to a refused one");
+                h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_NO_ERROR);
+                connected = false;
+                break;
+            }
+            evict_check = now + H2C_EVICT_POLL_MS;
+        }
         /* Bound the wait for the next frame with the idle deadline so an
          * idle connection cannot monopolize a pool worker forever.  A
          * hook-provided deadline (gRPC timeout) tightens the wait. */
         uint64_t pacing_deadline = hc->pacing_waiting ? h2_now_ms() + 2 : 0;
         uint64_t wait_deadline = sent_goaway ? goaway_close_at : 0;
+        if (evict_check && (!wait_deadline || evict_check < wait_deadline))
+            wait_deadline = evict_check;
         if (pacing_deadline && (!wait_deadline || pacing_deadline < wait_deadline))
             wait_deadline = pacing_deadline;
         if (hooks && hooks->next_deadline_ms) {
@@ -4490,6 +4648,11 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             if (pacing_deadline && now >= pacing_deadline) continue;
             /* A stream progress deadline: the sweep at the loop top acts. */
             if (stream_deadline && now >= stream_deadline) continue;
+            /* Time to look for an h2c eviction request again. */
+            if (evict_check && now >= evict_check) continue;
+            /* The grace window or a linger check is due: the loop top
+             * decides whether announced streams keep the connection. */
+            if (sent_goaway && goaway_close_at && now >= goaway_close_at) continue;
             /* A hook deadline expiring is not a connection error: the
              * poll sweep at the loop top expires the stream. */
             if (hooks && hooks->next_deadline_ms) {
@@ -4873,6 +5036,20 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     break;
                 }
                 if (data && data_len > 0) {
+                    /* Per-connection buffered-body budget (#1575): the
+                     * credit for these bytes is already returned, so the
+                     * budget, not flow control, bounds what the connection
+                     * holds. Refused before anything is buffered. */
+                    if (data_len > h2_conn_body_budget() - hc->body_buffered) {
+                        CWIST_LOG_WARN("[h2] request body budget of %zu bytes exceeded on a "
+                                       "connection; refusing stream %u",
+                                       h2_conn_body_budget(), stream_id);
+                        h2_write_rst_raw(hc, stream_id, H2_ERR_REFUSED_STREAM);
+                        h2_stream_remove(hc, stream_id);
+                        break;
+                    }
+                    hc->body_buffered += data_len;
+                    s->body_charged += data_len;
                     if (hc->sequenced_data && data_len >= CWIST_SEQ_HEADER_SIZE) {
                         cwist_seq_chunk_t chunk;
                         if (cwist_seq_chunk_parse(data, data_len, &chunk)) {
@@ -5228,7 +5405,10 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
     if (atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed))
         header_block[pos++] = h2_hpack_size_update_zero;
     header_block[pos++] = 0x82;
-    header_block[pos++] = 0x87;
+    /* :scheme of the promised request: https over TLS, http on cleartext
+     * h2c, where the server is not authoritative for https (RFC 9113
+     * section 8.4, #1588). Static table index 7 is https, 6 is http. */
+    header_block[pos++] = conn->ssl ? 0x87 : 0x86;
 
     /* Every write below is bounded: a long authority or path makes the push
      * fail instead of running past header_block. */

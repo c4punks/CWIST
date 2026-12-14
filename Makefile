@@ -1490,6 +1490,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2 \
                test_http2_prebuffer \
                test_http2_lifecycle \
+               test_http2_h2c_evict \
                test_http3 \
                test_http3_defer \
                test_http3_client_datagram \
@@ -1525,6 +1526,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http_chunked_alloc_failure \
                test_http_client \
                test_static_and_range \
+               test_static_disk \
                test_session \
                test_csrf \
                test_cookie \
@@ -2106,6 +2108,10 @@ test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
 	$(CC) $(CFLAGS) -o test_http2_lifecycle tests/test_http2_lifecycle.c $(LIB_NAME) $(LIBS)
 	./test_http2_lifecycle
 
+test_http2_h2c_evict: $(LIB_NAME) tests/test_http2_h2c_evict.c
+	$(CC) $(CFLAGS) -o test_http2_h2c_evict tests/test_http2_h2c_evict.c $(LIB_NAME) $(LIBS)
+	./test_http2_h2c_evict
+
 # Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
 # HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.
 conformance-server: $(LIB_NAME) tests/conformance_server.c
@@ -2605,6 +2611,13 @@ test_static_and_range: $(LIB_NAME) tests/test_static_and_range.c
 	$(CC) $(CFLAGS) -o test_static_and_range tests/test_static_and_range.c $(LIB_NAME) $(LIBS)
 	./test_static_and_range
 
+# Static files the RAM cache refuses stream from disk (#1576); the startup
+# scan does not follow directory symlinks (#1580). Both server modes.
+test_static_disk: $(LIB_NAME) tests/test_static_disk.c
+	$(CC) $(CFLAGS) -o test_static_disk tests/test_static_disk.c $(LIB_NAME) $(LIBS)
+	./test_static_disk
+	CWIST_C1M_MODE=0 ./test_static_disk
+
 test_session: $(LIB_NAME) tests/test_session.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,read) $(call wrap_flag,cwist_alloc) $(call wrap_flag,cJSON_AddStringToObject) -o test_session tests/test_session.c $(LIB_NAME) $(LIBS)
 	./test_session
@@ -2705,6 +2718,7 @@ test_redis: $(LIB_NAME) tests/test_redis.c
 test_sse: $(LIB_NAME) tests/test_sse.c
 	$(CC) $(CFLAGS) -o test_sse tests/test_sse.c $(LIB_NAME) $(LIBS)
 	./test_sse
+	CWIST_C1M_MODE=0 ./test_sse
 
 test_graphql: $(LIB_NAME) tests/test_graphql.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cJSON_AddItemToObject) $(call wrap_flag,cJSON_ReplaceItemViaPointer) $(call wrap_flag,cwist_sstring_assign) $(call wrap_flag,cwist_sstring_assign_len) -o test_graphql tests/test_graphql.c $(LIB_NAME) $(LIBS)

@@ -12,7 +12,7 @@ typedef struct cwist_multipart_field {
     char *name;           ///< Form field name.
     char *filename;       ///< File name (NULL for non-file fields).
     char *content_type;   ///< Content-Type of the part (NULL if absent).
-    char *data;           ///< Raw part body (may contain binary data).
+    char *data;           ///< Raw part body (may contain binary data); NUL-terminated after @p data_len bytes.
     size_t data_len;      ///< Length of @p data in bytes.
     struct cwist_multipart_field *next;
 } cwist_multipart_field;

@@ -1257,6 +1257,11 @@ typedef struct http_nb_state {
     cwist_http_request *req; /* Parsed header block; NULL while it is incomplete. */
     size_t header_len;       /* Bytes of the parsed header block at the stash head. */
     uint32_t start_sec;      /* Turn that first saw bytes of this request. */
+    /* Unfinished header block (#1590): bytes [0, hdr_scanned) were already
+     * searched for the terminator and bare LFs, and the empty lines before
+     * the request-line end at hdr_lead, so the next turn resumes there. */
+    size_t hdr_lead;
+    size_t hdr_scanned;
     bool body_started;       /* Body progress window below is running. */
     uint32_t window_sec;     /* Start of the current body progress window. */
     uint64_t window_base;    /* Body bytes received when the window started. */
@@ -3154,6 +3159,17 @@ general_headers:
         offset += sizeof(te_chunked) - 1;
     }
 
+    if (res->status_code == CWIST_HTTP_RESET_CONTENT) {
+        /* RFC 9110 section 15.3.6: a 205 carries no content, and RFC 9112
+         * section 6.3 exempts only 1xx, 204 and 304 from framing, so say
+         * Content-Length: 0 or the client reads until the close. Any
+         * handler-set Content-Length was dropped above. */
+        static const char cl_zero[] = "Content-Length: 0\r\n";
+        if (offset + sizeof(cl_zero) - 1 > buf_size) return 0;
+        memcpy(buf + offset, cl_zero, sizeof(cl_zero) - 1);
+        offset += sizeof(cl_zero) - 1;
+    }
+
     if (!bodyless && !have_clen && !res->stream_mode) {
         /* Fast integer to ascii without snprintf overhead */
         char num_buf[20];
@@ -3197,6 +3213,89 @@ general_headers:
     buf[offset++] = '\r';
     buf[offset++] = '\n';
     return offset;
+}
+
+/* Largest response header block the send paths build on the heap when it
+ * does not fit the CWIST_HTTP_MAX_HEADER_SIZE stack buffer (#1585). */
+#define HTTP_RESPONSE_HEADER_HEAP_MAX (256u * 1024u)
+
+/**
+ * @brief Header block that stands in for one that cannot be serialized.
+ *
+ * Status 500 with Connection: close, framed for the body the caller is
+ * about to send anyway (callers compute the body independently), so the
+ * client gets a delimited error instead of an empty reply (#1585).
+ */
+static size_t http_serialize_headers_overflow(cwist_http_response *res, char *buf,
+                                              size_t buf_size) {
+    const bool http10 = res->version && res->version->data && res->version->size == 8 &&
+                        memcmp(res->version->data, "HTTP/1.0", 8) == 0;
+    const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
+    size_t body_len = 0;
+    if (!bodyless) {
+        if (res->use_file_stream) {
+            body_len = res->file_stream_len;
+        } else if (res->is_ptr_body) {
+            body_len = res->ptr_body_len;
+        } else if (res->body) {
+            body_len = res->body->size;
+        }
+    }
+    int n;
+    if (!bodyless && res->stream_mode && !http10) {
+        n = snprintf(buf, buf_size,
+                     "HTTP/1.1 500 Internal Server Error\r\nTransfer-Encoding: chunked\r\n"
+                     "Connection: close\r\n\r\n");
+    } else if (!bodyless && res->stream_mode) {
+        n = snprintf(buf, buf_size, "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
+    } else {
+        n = snprintf(buf, buf_size,
+                     "HTTP/1.1 500 Internal Server Error\r\nContent-Length: %zu\r\n"
+                     "Connection: close\r\n\r\n",
+                     body_len);
+    }
+    if (n < 0 || (size_t)n >= buf_size) return 0;
+    res->keep_alive = false;
+    return (size_t)n;
+}
+
+/* Headers that fit @p buf, else the overflow stand-in above (logged). */
+static size_t http_serialize_headers_or_500(cwist_http_response *res, char *buf, size_t buf_size) {
+    size_t n = serialize_headers(res, buf, buf_size);
+    if (n) return n;
+    CWIST_LOG_WARN("[HTTP/1] response header block does not fit %zu bytes; sending 500",
+                   buf_size);
+    return http_serialize_headers_overflow(res, buf, buf_size);
+}
+
+size_t cwist_http_serialize_headers_alloc(cwist_http_response *res, char *buf, size_t buf_size,
+                                          char **heap_out) {
+    *heap_out = NULL;
+    size_t n = serialize_headers(res, buf, buf_size);
+    if (n) return n;
+    /* Upper bound of the general path: status line, every header line, and
+     * the Date, framing, Connection and Alt-Svc lines it may add. */
+    size_t need = 512;
+    if (res->status_text && res->status_text->data) need += res->status_text->size;
+    if (res->alt_svc) need += strlen(res->alt_svc) + 16;
+    for (cwist_http_header_node *h = res->headers; h && need <= HTTP_RESPONSE_HEADER_HEAP_MAX;
+         h = h->next) {
+        if (h->key && h->key->data && h->value && h->value->data)
+            need += h->key->size + h->value->size + 4;
+    }
+    if (need <= HTTP_RESPONSE_HEADER_HEAP_MAX) {
+        char *heap = cwist_alloc(need);
+        if (heap) {
+            n = serialize_headers(res, heap, need);
+            if (n) {
+                *heap_out = heap;
+                return n;
+            }
+            cwist_free(heap);
+        }
+    }
+    CWIST_LOG_WARN("[HTTP/1] response header block cannot be serialized; sending 500");
+    return http_serialize_headers_overflow(res, buf, buf_size);
 }
 
 /**
@@ -3488,9 +3587,11 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     }
     cwist_http_response_stream_finalize(res);
 
-    // 1. Prepare Headers (On Stack)
+    // 1. Prepare Headers (on the stack; a larger block goes to the heap, #1585)
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -3510,7 +3611,7 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     struct iovec iov[2];
     int iov_cnt = 1;
 
-    iov[0].iov_base = header_buf;
+    iov[0].iov_base = header_heap ? header_heap : header_buf;
     iov[0].iov_len = header_len;
 
     if (!bodyless && !res->use_file_stream && body_len > 0 && body_ptr) {
@@ -3555,6 +3656,7 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     if (cork) cwist_tcp_cork_set(client_fd, false);
 #endif
 
+    cwist_free(header_heap);
     cwist_http_response_release_ptr_body(res);
     cwist_http_response_release_file_stream(res);
     return err;
@@ -3573,7 +3675,9 @@ cwist_error_t cwist_http_send_response_head(int client_fd, cwist_http_response *
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -3581,7 +3685,7 @@ cwist_error_t cwist_http_send_response_head(int client_fd, cwist_http_response *
         return err;
     }
 
-    struct iovec iov = {.iov_base = header_buf, .iov_len = header_len};
+    struct iovec iov = {.iov_base = header_heap ? header_heap : header_buf, .iov_len = header_len};
     int flags = 0;
 #if defined(MSG_NOSIGNAL)
     flags |= MSG_NOSIGNAL;
@@ -3592,6 +3696,7 @@ cwist_error_t cwist_http_send_response_head(int client_fd, cwist_http_response *
 
     err.error.err_i16 = (cwist_http_sendmsg_all(client_fd, &iov, 1, flags) == 0) ? 0 : -1;
 
+    cwist_free(header_heap);
     cwist_http_response_release_ptr_body(res);
     cwist_http_response_release_file_stream(res);
     return err;
@@ -4254,7 +4359,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -4366,7 +4471,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -4661,7 +4766,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
      * bouncing through the capped stash. */
     if (upper > CWIST_HTTP_COALESCE_MAX) {
         char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-        size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+        size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
         if (header_len == 0) {
             cwist_http_response_release_ptr_body(res);
             cwist_http_response_release_file_stream(res);
@@ -4759,9 +4864,34 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     }
     size_t header_len = serialize_headers(res, conn->obuf + conn->olen, CWIST_HTTP_MAX_HEADER_SIZE);
     if (header_len == 0) {
+        /* #1585: a header block over CWIST_HTTP_MAX_HEADER_SIZE (large CSP,
+         * several 4 KiB cookies) used to close the connection without any
+         * response. Build it on the heap and write it, after the responses
+         * already coalesced, through the bounded blocking path. */
+        char small[256];
+        char *heap = NULL;
+        header_len = cwist_http_serialize_headers_alloc(res, small, sizeof(small), &heap);
+        bool ok = header_len > 0 && cwist_http_coalesce_flush_blocking(client_fd, conn) == 0;
+        if (ok) {
+            struct iovec iov[2] = {
+                {.iov_base = heap ? heap : small, .iov_len = header_len},
+                {.iov_base = (void *)body_ptr, .iov_len = body_len},
+            };
+            int flags = 0;
+#if defined(MSG_NOSIGNAL)
+            flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+            flags |= MSG_DONTWAIT;
+#endif
+            ok = cwist_http_sendmsg_all(client_fd, iov, (body_len > 0 && body_ptr) ? 2 : 1,
+                                        flags) == 0;
+        }
+        cwist_free(heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
-        return CWIST_ASYNC_SEND_CLOSE;
+        return (ok && keep_alive && res->keep_alive) ? CWIST_ASYNC_SEND_KEEPALIVE
+                                                     : CWIST_ASYNC_SEND_CLOSE;
     }
     conn->olen += header_len;
     if (body_len > 0 && body_ptr) {
@@ -5044,7 +5174,10 @@ static bool http_host_is_valid(const char *host, size_t len) {
         if (pos == 0) return false;
     }
     if (pos == len) return true;
-    if (host[pos++] != ':' || pos == len) return false;
+    if (host[pos++] != ':') return false;
+    /* RFC 3986 section 3.2.3: port = *DIGIT, so "host:" (an empty port) is
+     * valid; section 6.2.3 treats it like the scheme's default port. */
+    if (pos == len) return true;
     unsigned long port = 0;
     for (; pos < len; pos++) {
         unsigned char c = (unsigned char)host[pos];
@@ -5087,7 +5220,11 @@ static bool http_has_bare_lf(const char *buf, size_t len) {
  * @return 0 valid, 1 when the final coding is not chunked, 2 when an
  *         unsupported transfer coding is present.
  */
+/* Empty Transfer-Encoding list elements tolerated across all TE fields. */
+#define HTTP_TE_MAX_EMPTY_ELEMENTS 16
+
 static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
+    size_t empty_elements = 0;
     bool seen = false;
     bool final_is_chunked = false;
     bool bad_coding = false;
@@ -5104,19 +5241,21 @@ static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
             while (*p && *p != ',') p++;
             const char *end = p;
             while (end > tok && (end[-1] == ' ' || end[-1] == '\t')) end--;
-            if (end == tok) return 1;
-            any_token = true;
-            /* A token with parameters (e.g. "chunked;x=1") is not chunked. */
-            last_chunked = ((size_t)(end - tok) == 7 && strncasecmp(tok, "chunked", 7) == 0);
-            if (last_chunked)
-                chunked_count++;
-            else
-                bad_coding = true;
+            if (end == tok) {
+                /* RFC 9110 section 5.6.1.2: a recipient MUST parse and
+                 * ignore a reasonable number of empty list elements. */
+                if (++empty_elements > HTTP_TE_MAX_EMPTY_ELEMENTS) return 1;
+            } else {
+                any_token = true;
+                /* A token with parameters (e.g. "chunked;x=1") is not chunked. */
+                last_chunked = ((size_t)(end - tok) == 7 && strncasecmp(tok, "chunked", 7) == 0);
+                if (last_chunked)
+                    chunked_count++;
+                else
+                    bad_coding = true;
+            }
             if (!*p) break;
             p++;
-            const char *next = p;
-            while (*next == ' ' || *next == '\t') next++;
-            if (!*next || *next == ',') return 1;
         }
         if (!seen) {
             final_is_chunked = any_token && last_chunked;
@@ -5135,11 +5274,43 @@ static int http_validate_transfer_encoding(cwist_http_header_node *headers) {
  * @return Pointer to the terminating CRLFCRLF, or NULL when it has not
  *         arrived yet.
  */
+/* Request header fields accepted in one HTTP/1 header block (the same
+ * default as Apache's LimitRequestFields). */
+#define HTTP_MAX_REQUEST_HEADER_FIELDS 100
+
 static const char *http_find_header_end(const char *buf, size_t len) {
     size_t start = 0;
     while (start + 1 < len && buf[start] == '\r' && buf[start + 1] == '\n') start += 2;
     if (start >= len) return NULL;
     return cwist_simd_find_crlfcrlf(buf + start, len - start);
+}
+
+/**
+ * @brief http_find_header_end() resuming a search an earlier turn left off.
+ *
+ * @p lead holds where the leading empty lines ended and @p scanned how many
+ * bytes were already searched; both are updated for the next call. The
+ * bytes before @p scanned must be unchanged since that search.
+ */
+static const char *http_find_header_end_resume(const char *buf, size_t len, size_t *lead,
+                                               size_t *scanned) {
+    size_t start = *lead;
+    while (start + 1 < len && buf[start] == '\r' && buf[start + 1] == '\n') start += 2;
+    *lead = start;
+    if (start >= len) return NULL;
+    /* A terminator may straddle the old end: back up three bytes. */
+    size_t from = *scanned > start + 3 ? *scanned - 3 : start;
+    const char *end = cwist_simd_find_crlfcrlf(buf + from, len - from);
+    *scanned = len;
+    return end;
+}
+
+/* http_has_bare_lf() over [from, len); buf[from - 1] is still consulted. */
+static bool http_has_bare_lf_from(const char *buf, size_t len, size_t from) {
+    for (size_t i = from; i < len; i++) {
+        if (buf[i] == '\n' && (i == 0 || buf[i - 1] != '\r')) return true;
+    }
+    return false;
 }
 
 /**
@@ -5249,7 +5420,10 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                     has_port = close && (size_t)(close - path_start) + 2 < authority_len &&
                                close[1] == ':';
                 } else {
-                    has_port = memchr(path_start, ':', authority_len) != NULL;
+                    /* RFC 9110 section 9.3.6: CONNECT names the port; an
+                     * empty one ("host:") is not enough here. */
+                    const char *colon = memchr(path_start, ':', authority_len);
+                    has_port = colon && colon + 1 < path_end;
                 }
             }
             if (!has_port) goto malformed_request;
@@ -5320,9 +5494,17 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                            memcmp(req->version->data, "HTTP/1.1", 8) == 0;
 
     line_start = line_end + 2;
+    size_t field_count = 0;
     while (line_start < header_end) {
         line_end = cwist_simd_find_crlf(line_start, (size_t)(header_end + 2 - line_start));
         if (!line_end || line_end == line_start) break;
+        /* Every field is a list node every lookup walks: bound the count
+         * and answer 431 (RFC 6585 section 5) past it (#1590). */
+        if (++field_count > HTTP_MAX_REQUEST_HEADER_FIELDS) {
+            cwist_http_request_destroy(req);
+            if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            return NULL;
+        }
 
         if (*line_start == ' ' || *line_start == '\t') goto malformed_request;
         const char *colon = cwist_simd_find_char(line_start, (size_t)(line_end - line_start), ':');
@@ -5646,9 +5828,14 @@ static int cwist_response_stream_flush(cwist_http_response *res) {
     if (!res->stream_sink) return 0;
     if (!res->stream_head_sent) {
         char head_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-        size_t head_len = serialize_headers(res, head_buf, sizeof(head_buf));
-        if (head_len == 0 || head_len >= sizeof(head_buf)) return -1;
-        if (res->stream_sink(res->stream_sink_ctx, head_buf, head_len) != 0) return -1;
+        char *head_heap = NULL;
+        size_t head_len =
+            cwist_http_serialize_headers_alloc(res, head_buf, sizeof(head_buf), &head_heap);
+        int sink_rc = head_len == 0 ? -1
+                                    : res->stream_sink(res->stream_sink_ctx,
+                                                       head_heap ? head_heap : head_buf, head_len);
+        cwist_free(head_heap);
+        if (sink_rc != 0) return -1;
         res->stream_head_sent = true;
     }
     size_t pending = res->stream_buf ? res->stream_buf->size - res->stream_flushed : 0;
@@ -5925,6 +6112,10 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
         offset += line_len;
 
         if (chunk_size == 0) {
+            /* #1590: like the async reader (#1516), the trailer section is
+             * held to the request header limit; fill_buf compacts consumed
+             * lines away, so the buffer size alone never bounds it. */
+            size_t trailer_bytes = 0;
             for (;;) {
                 char *trailer_crlf = NULL;
                 if (*avail - offset >= 2) {
@@ -5942,6 +6133,8 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
                 }
                 size_t trailer_len = (size_t)(trailer_crlf - (buf + offset));
                 if (!http_trailer_line_is_valid(buf + offset, trailer_len)) return -1;
+                trailer_bytes += trailer_len + 2;
+                if (trailer_bytes > CWIST_HTTP_READ_BUFFER_SIZE) return -1;
                 offset = (size_t)(trailer_crlf - buf) + 2;
             }
             break;
@@ -6366,9 +6559,15 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 return http_nb_receive_timeout(conn, st, err_out);
         }
 
-        char *header_end = (char *)http_find_header_end(conn->rbuf, conn->len);
+        /* #1590: resume the search where the last turn stopped, so a head
+         * that trickles in costs one pass over its bytes, not one per read. */
+        size_t lead = st ? st->hdr_lead : 0;
+        size_t scanned = st ? st->hdr_scanned : 0;
+        size_t lf_from = scanned;
+        char *header_end =
+            (char *)http_find_header_end_resume(conn->rbuf, conn->len, &lead, &scanned);
         if (!header_end) {
-            if (http_has_bare_lf(conn->rbuf, conn->len)) {
+            if (http_has_bare_lf_from(conn->rbuf, conn->len, lf_from)) {
                 if (st) http_nb_state_free(st);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
                 return CWIST_RECV_FATAL;
@@ -6390,6 +6589,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                 return CWIST_RECV_FATAL;
             }
+            st->hdr_lead = lead;
+            st->hdr_scanned = scanned;
             http_nb_state_put(st);
             return CWIST_RECV_NEED_MORE;
         }

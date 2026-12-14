@@ -71,7 +71,8 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `300000` | Idle time before an HTTP/2 connection is closed. Only frames that make progress reset it: PING, SETTINGS, PRIORITY, empty DATA and unknown frames do not, nor does WINDOW_UPDATE while no stream is open. |
 | `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | milliseconds > 0 | `60000` | How long a request stream may wait for more of its body (or a header block for its next CONTINUATION frame) before it is reset with CANCEL (a stalled header block closes the connection). The HTTP/2 counterpart of the HTTP/1 body idle timeout. |
-| `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | milliseconds ≥ 0 | `2000` | Time between GOAWAY and closing the connection, so a client can finish streams it already started. |
+| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | bytes > 0 | `33554432` (32 MiB) | Request body bytes one HTTP/2 connection may hold buffered for its streams at once. A stream whose DATA would go past it is reset with REFUSED_STREAM (the client may retry it). Bytes are released when the stream ends. |
+| `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | milliseconds ≥ 0 | `2000` | Time between GOAWAY and closing the connection, so a client can finish streams it already started and a request that raced the GOAWAY is refused cleanly. Streams the GOAWAY announced that are still in flight when it ends keep the connection open until they finish, while the client makes progress within `CWIST_HTTP2_STREAM_TIMEOUT_MS` (and during shutdown at most `CWIST_DRAIN_TIMEOUT` past the grace window). |
 | `CWIST_HTTP2_YIELD_US` | tuning | microseconds >= 0 | `250` | How long a busy HTTP/2 connection keeps its thread before stepping aside between streams: over TLS it is re-queued behind connections waiting for an HTTPS pool thread; cleartext h2c yields the CPU. `0` disables this. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | integer > 0 | `100` | Stream resets a client may send in a burst before the connection is closed (rapid reset defence, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | resets per second > 0 | `100` | Refill rate of that reset budget. |
@@ -92,9 +93,15 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
+| `CWIST_WS_ALLOWED_ORIGINS` | supported | comma-separated origins or `same-origin` | unset | Origin allow-list for app WebSocket routes that have no list of their own (`cwist_app_ws_allow_origins()`). A handshake without `Origin` or with another origin gets 403. Unset: any origin is accepted. Read once per process. |
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Idle time before an async (reactor) WebSocket is closed. `0` never closes idle sockets. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | integer > 0 | `16777226` | Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit. |
 | `CWIST_WS_MAX_INFLATED_BYTES` | tuning | integer > 0 | `4194304` | Maximum size of one permessage-deflate (RFC 7692) message after decompression, blocking and async. A larger message closes the connection with 1009. Also capped by the uncompressed message limit. Read once per process. |
+| `CWIST_WS_DEFLATE` | supported | `0`, `false`, `off` or `no` disables | on | permessage-deflate (RFC 7692) for every WebSocket upgrade. Off: offers are declined and messages are never compressed. `cwist_app_ws_set_deflate()` turns it off for one route. Read once per process. |
+| `CWIST_WS_DEFLATE_MIN_BYTES` | tuning | integer ≥ 0 | `128` | With permessage-deflate negotiated, messages shorter than this, and messages that do not get smaller, are sent uncompressed (RSV1 clear). Read once per process. |
+| `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Blocking WebSocket (`cwist_websocket_receive()`, `cwist_app_ws()`): time a read waits without a byte from the peer before it sends Close 1001 and returns NULL. `0` waits for ever. Read once per process. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | seconds ≥ 0 | `60` | Blocking WebSocket: while a read waits, a Ping goes out after this long without traffic, so a live peer's Pong keeps the connection inside the idle timeout. The Pong is consumed and never returned to the handler. `0` sends no Pings. Read once per process. |
+| `CWIST_WS_SEND_TIMEOUT_SEC` | supported | seconds ≥ 0 | `30` | Blocking WebSocket over TCP: a send that makes no progress for this long fails and marks the connection closed. `0` waits for ever. wss sends use the HTTPS write limits. Read once per process. |
 
 ## Reactor
 
@@ -107,6 +114,14 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_REACTOR_DRAIN_CHUNK` | tuning | integer ≥ 0 | `8` (set by `CWIST_PROFILE`; `64` without it) | Connection callbacks handled between drains of posted work, on every reactor backend (io_uring, epoll, kqueue). `0` disables the mid-batch drain (legacy). See [cooperative queuing](cooperative-queuing.md). |
 | `CWIST_REACTOR_ROUND_BUDGET_US` | tuning | microseconds ≥ 0 | `2000` | Once a reactor round runs longer than this, parked re-arms are flushed to the kernel every 64 callbacks instead of at the end of the round. The round still runs to completion. `0` disables the bound. |
 | `CWIST_REACTOR_CQ_GRACE_NS` | tuning | nanoseconds ≥ 0 | `20000` | How long the reactor spins on the completion ring before it sleeps in the kernel. `0` disables the spin. |
+
+## Application
+
+| Variable | Status | Values | Default | Effect |
+|----------|--------|--------|---------|--------|
+| `CWIST_COMPRESS_BROTLI_QUALITY` | tuning | `0`-`11` | `5` | Brotli quality the compression middleware uses for response bodies. Higher values cost much more CPU per response on the request thread (11 is the library maximum). Read once per process. |
+| `CWIST_STATIC_CACHE_MAX_FILE` | tuning | bytes >= 0 | `8388608` | Largest static file copied into the in-memory static cache. Larger files are streamed from disk on each request instead of being read at startup. Read once per process. |
+| `CWIST_PROXY_CONNECT_MAX_TUNNELS` | tuning | `1`-`65536` | `256` | Raw relay tunnels (CONNECT and WebSocket passthrough) one reverse-proxy process keeps open. Past it a new request is refused with 503 before the upstream is dialed. Read once per process. |
 
 ## Redis
 

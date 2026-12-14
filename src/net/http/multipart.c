@@ -6,6 +6,7 @@
 #include <cwist/net/http/multipart.h>
 #include <cwist/core/mem/alloc.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -26,9 +27,16 @@ typedef struct {
     char *filename;
     char content_type[256];
 
-    char *data;
-    size_t data_len;
-    size_t data_cap;
+    /* The whole body is parsed in one multipart_parser_execute() call, so a
+     * part's data is always one contiguous range of it: the fragments the
+     * parser reports (including the CR/LF/boundary-prefix bytes it held back
+     * and replays) are consecutive bytes of the body. Record the range and
+     * copy it once when the part ends, instead of growing a buffer per
+     * fragment. */
+    const char *body;     ///< Body being parsed.
+    size_t body_len;      ///< Length of @p body.
+    const char *data_start; ///< Start of the current part's data in @p body, or NULL.
+    size_t data_len;      ///< Bytes of the current part's data seen so far.
 
     bool body_end;
     cwist_multipart_field **next_field;
@@ -193,10 +201,8 @@ static int mp_on_headers_complete(multipart_parser *p) {
 /**
  * @brief multipart-parser-c callback: start of a new part.
  *
- * Flushes any pending header pair, resets header/name/filename/content_type
- * buffers and the data accumulator. Any buffered ctx->data from a previous
- * part is freed here; ownership of the current accumulation passes to the
- * cwist_multipart_field created in mp_on_part_data_end.
+ * Flushes any pending header pair and resets header/name/filename/content_type
+ * buffers and the recorded data range.
  *
  * @param p Parser instance (carries mp_parse_ctx).
  * @return 0 on success.
@@ -213,54 +219,46 @@ static int mp_on_part_data_begin(multipart_parser *p) {
     ctx->name = NULL;
     ctx->filename = NULL;
     ctx->content_type[0] = '\0';
-    if (ctx->data) {
-        cwist_free(ctx->data);
-        ctx->data = NULL;
-    }
+    ctx->data_start = NULL;
     ctx->data_len = 0;
-    ctx->data_cap = 0;
     return 0;
 }
 
 /**
  * @brief multipart-parser-c callback: part body fragment received.
  *
- * Appends the fragment to ctx->data, growing the buffer with cwist_alloc as
- * needed (doubling, minimum 256 bytes). The old buffer is freed on growth.
+ * Extends the current part's data range by @p len bytes. The first fragment
+ * of a part (possibly empty) points into the body and fixes where the range
+ * starts; later fragments may point at the parser's lookbehind copy of body
+ * bytes, so only their length is used.
  *
  * @param p Parser instance (carries mp_parse_ctx).
  * @param at Pointer to the fragment.
  * @param len Fragment length.
- * @return 0 on success, 1 if memory allocation failed (aborts parsing).
+ * @return 0 on success, 1 if the range would leave the body (aborts parsing).
  */
 static int mp_on_part_data(multipart_parser *p, const char *at, size_t len) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
-    if (len == 0) return 0;
+    uintptr_t body = (uintptr_t)ctx->body;
+    if (!ctx->data_start) {
+        uintptr_t start = (uintptr_t)at;
+        if (!ctx->body || start < body || start - body > ctx->body_len) return 1;
+        ctx->data_start = at;
+    }
     if (len > SIZE_MAX - ctx->data_len) return 1;
     size_t needed = ctx->data_len + len;
-    if (needed > ctx->data_cap) {
-        if (needed > SIZE_MAX / 2) return 1;
-        size_t new_cap = needed * 2;
-        if (new_cap < 256) new_cap = 256;
-        char *new_data = (char *)cwist_alloc(new_cap);
-        if (!new_data) return 1;
-        if (ctx->data) {
-            memcpy(new_data, ctx->data, ctx->data_len);
-            cwist_free(ctx->data);
-        }
-        ctx->data = new_data;
-        ctx->data_cap = new_cap;
-    }
-    memcpy(ctx->data + ctx->data_len, at, len);
-    ctx->data_len += len;
+    size_t avail = ctx->body_len - (size_t)((uintptr_t)ctx->data_start - body);
+    if (needed > avail) return 1;
+    ctx->data_len = needed;
     return 0;
 }
 
 /**
  * @brief multipart-parser-c callback: end of a part.
  *
- * Allocates a cwist_multipart_field, transfers name/filename/data ownership,
- * and copies content_type. The field is prepended to ctx->result->fields and
+ * Allocates a cwist_multipart_field, transfers name/filename ownership,
+ * copies the part's data range out of the body in one allocation, and
+ * copies content_type. The field is prepended to ctx->result->fields and
  * the accumulation state is reset to empty.
  *
  * @param p Parser instance (carries mp_parse_ctx).
@@ -269,9 +267,22 @@ static int mp_on_part_data(multipart_parser *p, const char *at, size_t len) {
 static int mp_on_part_data_end(multipart_parser *p) {
     mp_parse_ctx *ctx = (mp_parse_ctx *)multipart_parser_get_data(p);
     if (!ctx->have_disposition || !ctx->name) return 1;
+    char *data = NULL;
+    if (ctx->data_len > 0) {
+        /* One extra byte keeps data NUL-terminated, as the old growing
+         * buffer did; callers read text parts as C strings. */
+        if (ctx->data_len == SIZE_MAX) return 1;
+        data = (char *)cwist_alloc(ctx->data_len + 1);
+        if (!data) return 1;
+        memcpy(data, ctx->data_start, ctx->data_len);
+        data[ctx->data_len] = '\0';
+    }
     cwist_multipart_field *field =
         (cwist_multipart_field *)cwist_alloc(sizeof(cwist_multipart_field));
-    if (!field) return 1;
+    if (!field) {
+        cwist_free(data);
+        return 1;
+    }
     memset(field, 0, sizeof(*field));
 
     field->name = ctx->name;
@@ -284,18 +295,18 @@ static int mp_on_part_data_end(multipart_parser *p) {
             cwist_free(field->name);
             cwist_free(field->filename);
             cwist_free(field);
+            cwist_free(data);
             return 1;
         }
         strcpy(field->content_type, ctx->content_type);
     }
-    field->data = ctx->data;
+    field->data = data;
     field->data_len = ctx->data_len;
     *ctx->next_field = field;
     ctx->next_field = &field->next;
 
-    ctx->data = NULL;
+    ctx->data_start = NULL;
     ctx->data_len = 0;
-    ctx->data_cap = 0;
     return 0;
 }
 
@@ -331,6 +342,8 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
     mp_parse_ctx ctx = {0};
     ctx.result = result;
     ctx.next_field = &result->fields;
+    ctx.body = body;
+    ctx.body_len = body_len;
 
     multipart_parser_settings settings = {
         .on_header_field = mp_on_header_field,
@@ -365,13 +378,6 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
 
     cwist_free(ctx.name);
     cwist_free(ctx.filename);
-
-    /* Truncated body: on_part_data_end never fired, so release the in-flight
-     * part buffer here. */
-    if (ctx.data) {
-        cwist_free(ctx.data);
-        ctx.data = NULL;
-    }
 
     /* The parser can consume a truncated body without seeing its close delimiter. */
     if (consumed != body_len || !ctx.body_end) {

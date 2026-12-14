@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (855) ==
+== functions (857) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -90,8 +90,10 @@ cwist_app_use_redis
 cwist_app_use_scheduler
 cwist_app_use_session
 cwist_app_ws
+cwist_app_ws_allow_origins
 cwist_app_ws_async
 cwist_app_ws_opt
+cwist_app_ws_set_deflate
 cwist_apply_profile
 cwist_arena_alloc
 cwist_arena_create
@@ -861,7 +863,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (856) ==
+== function signatures (858) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -948,8 +950,10 @@ cwist_app_use_redis: cwist_error_t (cwist_app *, const char *, int, size_t)
 cwist_app_use_scheduler: cwist_error_t (cwist_app *, size_t, size_t)
 cwist_app_use_session: int (cwist_app *, const char *)
 cwist_app_ws: void (cwist_app *, const char *, cwist_ws_handler_func)
+cwist_app_ws_allow_origins: bool (cwist_app *, const char *, const char *const *, size_t)
 cwist_app_ws_async: void (cwist_app *, const char *, cwist_ws_on_message_t, void *)
 cwist_app_ws_opt: void (cwist_app *, const char *, cwist_ws_handler_func, cwist_endpoint_opt_t)
+cwist_app_ws_set_deflate: bool (cwist_app *, const char *, bool)
 cwist_apply_profile: void (void)
 cwist_arena_alloc: void * (cwist_arena_t *, size_t)
 cwist_arena_create: cwist_arena_t * (size_t)
