@@ -269,9 +269,13 @@ static int mp_on_part_data_end(multipart_parser *p) {
     if (!ctx->have_disposition || !ctx->name) return 1;
     char *data = NULL;
     if (ctx->data_len > 0) {
-        data = (char *)cwist_alloc(ctx->data_len);
+        /* One extra byte keeps data NUL-terminated, as the old growing
+         * buffer did; callers read text parts as C strings. */
+        if (ctx->data_len == SIZE_MAX) return 1;
+        data = (char *)cwist_alloc(ctx->data_len + 1);
         if (!data) return 1;
         memcpy(data, ctx->data_start, ctx->data_len);
+        data[ctx->data_len] = '\0';
     }
     cwist_multipart_field *field =
         (cwist_multipart_field *)cwist_alloc(sizeof(cwist_multipart_field));
