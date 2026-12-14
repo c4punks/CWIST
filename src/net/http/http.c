@@ -832,22 +832,27 @@ void cwist_http_pool_destroy(void) {
     /* Queued continuations must release, not repost into a dying reactor. */
     atomic_store(&g_http_pool_stopping, true);
     atomic_store_explicit(&g_dyn_pool.running, false, memory_order_release);
-    pthread_mutex_lock(&g_dyn_pool.lock);
-    pthread_cond_broadcast(&g_dyn_pool.cond);
-    pthread_mutex_unlock(&g_dyn_pool.lock);
+    /* The dynamic pool's lock/cond only exist after a classic-mode init; a
+     * C1M-mode server, or one started after a previous destroy tore them
+     * down, must not touch them (TSan: use of an invalid mutex). */
+    if (g_dyn_pool.primitives_live) {
+        pthread_mutex_lock(&g_dyn_pool.lock);
+        pthread_cond_broadcast(&g_dyn_pool.cond);
+        pthread_mutex_unlock(&g_dyn_pool.lock);
 
-    /* Drain tasks */
-    pthread_mutex_lock(&g_dyn_pool.lock);
-    http_pool_task_t *node = g_dyn_pool.head;
-    g_dyn_pool.head = NULL;
-    g_dyn_pool.tail = NULL;
-    while (node) {
-        http_pool_task_t *next = node->next;
-        if (node->client_fd >= 0) close(node->client_fd);
-        cwist_free(node);
-        node = next;
+        /* Drain tasks */
+        pthread_mutex_lock(&g_dyn_pool.lock);
+        http_pool_task_t *node = g_dyn_pool.head;
+        g_dyn_pool.head = NULL;
+        g_dyn_pool.tail = NULL;
+        while (node) {
+            http_pool_task_t *next = node->next;
+            if (node->client_fd >= 0) close(node->client_fd);
+            cwist_free(node);
+            node = next;
+        }
+        pthread_mutex_unlock(&g_dyn_pool.lock);
     }
-    pthread_mutex_unlock(&g_dyn_pool.lock);
 
     /* No handler may still be serving a connection once this returns: the
      * caller destroys the app next. */
