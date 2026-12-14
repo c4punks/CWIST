@@ -1,6 +1,7 @@
 /**
  * @file test_static_disk.c
- * @brief The static startup scan does not follow directory symlinks
+ * @brief Static files the RAM cache does not hold are served from disk
+ *        (#1576), and the startup scan does not follow directory symlinks
  *        (#1580).
  */
 #include <cwist/sys/app/app.h>
@@ -19,6 +20,7 @@
 #include <unistd.h>
 
 #define TEST_PORT 19434
+#define BIG_SIZE (64 * 1024)
 
 static char g_root[128];
 
@@ -86,6 +88,7 @@ int main(void) {
     snprintf(g_root, sizeof(g_root), "/tmp/cwist-static-disk-XXXXXX");
     assert(mkdtemp(g_root) != NULL);
     write_file("small.txt", 100, 'a');
+    write_file("big.bin", BIG_SIZE, 'A');
     char link_path[256];
     snprintf(link_path, sizeof(link_path), "%s/a", g_root);
     assert(symlink(".", link_path) == 0);
@@ -98,18 +101,55 @@ int main(void) {
         setenv("CWIST_WORKERS", "1", 1);
         cwist_app *app = cwist_app_create();
         if (!app) _exit(1);
+        /* A cache far smaller than big.bin: it used to answer 404 forever. */
+        cwist_app_set_max_memspace(app, 4096);
         cwist_app_static(app, "/s", g_root);
         int rc = cwist_app_listen(app, TEST_PORT);
         cwist_app_destroy(app);
         _exit(rc == 0 ? 0 : 1);
     }
 
-    static char buf[4096];
+    static char buf[BIG_SIZE + 4096];
 
-    /* The server came up and serves the cached file. */
+    /* A cached file still works. */
     size_t got = fetch("GET", "/s/small.txt", NULL, buf, sizeof(buf));
     assert(got > 0 && strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
     check_body(body_of(buf), 100, 0, 'a');
+
+    /* #1576: a file the cache refuses streams from disk. */
+    got = fetch("GET", "/s/big.bin", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+    assert(strstr(buf, "Content-Length: 65536\r\n") != NULL);
+    assert(strstr(buf, "ETag: \"") != NULL);
+    const char *body = body_of(buf);
+    assert((size_t)(buf + got - body) == BIG_SIZE);
+    check_body(body, BIG_SIZE, 0, 'A');
+
+    /* Ranges and HEAD work on the disk path too. */
+    got = fetch("GET", "/s/big.bin", "Range: bytes=1000-1999\r\n", buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 206 ", 13) == 0);
+    assert(strstr(buf, "Content-Range: bytes 1000-1999/65536\r\n") != NULL);
+    body = body_of(buf);
+    assert((size_t)(buf + got - body) == 1000);
+    check_body(body, 1000, 1000, 'A');
+
+    got = fetch("HEAD", "/s/big.bin", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+    assert(strstr(buf, "Content-Length: 65536\r\n") != NULL);
+    assert(*body_of(buf) == '\0');
+
+    /* A large file added after startup is served as well. */
+    write_file("late.bin", BIG_SIZE, 'K');
+    got = fetch("GET", "/s/late.bin", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+    body = body_of(buf);
+    assert((size_t)(buf + got - body) == BIG_SIZE);
+    check_body(body, BIG_SIZE, 0, 'K');
+
+    /* #1580: files under a directory symlink are still served on request,
+     * through the confined lookup (the link points inside the root). */
+    got = fetch("GET", "/s/a/small.txt", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
 
     kill(pid, SIGTERM);
     int status = 0;
@@ -125,6 +165,6 @@ int main(void) {
     char cmd[256];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     assert(system(cmd) == 0);
-    puts("All static scan tests passed.");
+    puts("All static disk-fallback tests passed.");
     return 0;
 }
