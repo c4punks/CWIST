@@ -548,6 +548,10 @@ typedef struct h2_conn {
      * decides when the connection closes. */
     bool goaway_sent;
     uint32_t goaway_last_id;
+    /* The peer sent GOAWAY(NO_ERROR): it opens no new streams, but still
+     * expects answers on the ones it opened (RFC 9113 section 6.8). The
+     * connection closes once those are done. */
+    bool peer_goaway;
     _Atomic uint64_t last_activity; /* monotonic ms of the last complete frame read */
     /* HPACK decoder dynamic table state (RFC 7541 section 4): a ring of
      * hpack_count entries, hpack_ring[hpack_newest] the most recent
@@ -3433,6 +3437,7 @@ static int h2_reject_expectation(h2_conn *hc, h2_stream *s) {
  * last stream id (section 6.8; the peer retries it elsewhere). */
 static bool h2_refuse_new_stream(h2_conn *hc, uint32_t stream_id) {
     if (hc->goaway_sent && stream_id > hc->goaway_last_id) return true;
+    if (hc->peer_goaway) return true; /* the peer said it opens no more */
     if (hc->active_streams >= CWIST_HTTP2_MAX_CONCURRENT_STREAMS) {
         CWIST_LOG_WARN("[h2] refusing stream %u: concurrent stream limit %u reached", stream_id,
                        (unsigned)CWIST_HTTP2_MAX_CONCURRENT_STREAMS);
@@ -4275,6 +4280,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 ps = next;
             }
         }
+        /* The peer sent GOAWAY and every stream it opened is answered:
+         * close (the final flush below runs before the socket is shut). */
+        if (hc->peer_goaway && !hc->streams && !hc->expecting_continuation) {
+            connected = false;
+            break;
+        }
         unsigned char hdr[9];
         unsigned char *payload CWIST_DEFER_FREE = NULL;
 
@@ -4910,8 +4921,14 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
-                h2_drain_peer_goaway(conn);
-                connected = false;
+                /* RFC 9113 section 6.8: a client's last stream id refers to
+                 * server-initiated (pushed) streams; its own streams still
+                 * expect responses. With NO_ERROR keep serving them (no new
+                 * streams, no pushes) and close when they are done; an error
+                 * code means the peer is tearing the connection down. */
+                hc->peer_goaway = true;
+                hc->peer_enable_push = false;
+                if (h2_get_u32(payload + 4) != H2_ERR_NO_ERROR) connected = false;
                 break;
             }
 
@@ -4998,6 +5015,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     }
 
     h2_out_flush(hc); /* best effort: last GOAWAY/batched frames */
+    /* Half-close and drain only after the final flush: shutting the write
+     * side first lost every frame still batched (#1529). */
+    if (hc->peer_goaway) h2_drain_peer_goaway(conn);
     conn->proto_state = NULL;
     conn->proto_state_free = NULL;
     h2_session_free(st);
