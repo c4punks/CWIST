@@ -30,6 +30,8 @@
 static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 /* GET / (https, authority h) */
 static const unsigned char get_root[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+/* POST / */
+static const unsigned char post_root[] = {0x83, 0x87, 0x84, 0x01, 0x01, 'h'};
 
 typedef struct {
     int fd;
@@ -274,6 +276,77 @@ static void test_peer_goaway_keeps_streams(void) {
     printf("Passed peer GOAWAY keeps in-flight streams.\n");
 }
 
+/* #1527: a request stream whose body stalls is reset with CANCEL after the
+ * stream timeout while the connection stays usable; body progress pushes
+ * the deadline out. */
+static void test_stream_progress_deadline(void) {
+    static const unsigned char ping[8] = "stalled!";
+    frame_t f;
+    {
+        server_t srv;
+        int fd = start(&srv);
+        uint64_t t0 = now_ms();
+        send_frame(fd, 0x1, 0x4, 1, post_root, sizeof(post_root));
+        assert(wait_for(fd, 0x3, 1, &f, STREAM_MS + 1000) == 1);
+        uint64_t reset_at = now_ms() - t0;
+        assert(u32(f.payload) == 0x8); /* CANCEL */
+        assert(reset_at >= STREAM_MS - 50 && reset_at < STREAM_MS + 700);
+        send_frame(fd, 0x6, 0, 0, ping, 8);
+        assert(wait_for(fd, 0x6, 0, &f, 500) == 1 && (f.flags & 1));
+        stop(&srv, fd);
+    }
+    {
+        /* DATA every STREAM_MS / 2 for about 2 * STREAM_MS keeps the stream. */
+        server_t srv;
+        int fd = start(&srv);
+        send_frame(fd, 0x1, 0x4, 1, post_root, sizeof(post_root));
+        for (int i = 0; i < 4; i++) {
+            usleep(STREAM_MS / 2 * 1000);
+            send_frame(fd, 0x0, 0, 1, "x", 1);
+        }
+        send_frame(fd, 0x0, 0x1, 1, "y", 1);
+        bool body = false;
+        for (;;) {
+            int rc = read_frame(fd, &f, 2000);
+            assert(rc == 1);
+            assert(f.type != 0x3 && f.type != 0x7);
+            if (f.type == 0x0 && f.sid == 1) {
+                body = f.len == 2 && memcmp(f.payload, "ok", 2) == 0;
+                break;
+            }
+        }
+        assert(body);
+        stop(&srv, fd);
+    }
+    printf("Passed per-stream progress deadline.\n");
+}
+
+/* #1527: PINGs alone do not reset the idle timer; the idle GOAWAY arrives on
+ * time even while the client pings every 200 ms. */
+static void test_ping_is_not_activity(void) {
+    static const unsigned char ping[8] = "keepme!!";
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+    uint64_t t0 = now_ms();
+    bool goaway = false;
+    while (!goaway && now_ms() - t0 < IDLE_MS + 1500) {
+        send_frame(fd, 0x6, 0, 0, ping, 8);
+        int rc;
+        while ((rc = read_frame(fd, &f, 200)) == 1) {
+            if (f.type == 0x7) {
+                goaway = true;
+                break;
+            }
+        }
+        assert(rc != -1 || goaway);
+    }
+    assert(goaway);
+    assert(now_ms() - t0 < IDLE_MS + 500);
+    stop(&srv, fd);
+    printf("Passed PING does not hold an idle connection.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[32];
@@ -286,6 +359,8 @@ int main(void) {
 
     test_idle_goaway_grace();
     test_peer_goaway_keeps_streams();
+    test_stream_progress_deadline();
+    test_ping_is_not_activity();
     printf("All HTTP/2 lifecycle tests passed!\n");
     return 0;
 }
