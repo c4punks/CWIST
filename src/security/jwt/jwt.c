@@ -230,6 +230,9 @@ static bool jwt_json_names_unique(const cJSON *object) {
  */
 char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seconds) {
     if (!payload_json || !secret) return NULL;
+    /* An empty HS256 secret is a zero-length HMAC key: anyone could mint
+     * tokens that verify (#1508). */
+    if (secret[0] == '\0') return NULL;
     if (cwist_json_has_nul_escape(payload_json)) return NULL;
 
     /* --- Build header JSON ------------------------------------------------ */
@@ -326,6 +329,7 @@ char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seco
  */
 static cwist_jwt_claims *jwt_verify_hs256(const char *token, const char *secret, time_t leeway) {
     if (!token || !secret || leeway < 0) return NULL;
+    if (secret[0] == '\0') return NULL; /* #1508 */
 
     /* --- Split the token into three parts --------------------------------- */
     /* We need mutable copies to split on '.' */

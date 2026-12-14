@@ -9,6 +9,7 @@
 #include <string.h>
 #include <assert.h>
 #include <limits.h>
+#include <stdint.h>
 #include <time.h>
 #include <cwist/core/crypto/sha256.h>
 #include <stdlib.h>
@@ -403,7 +404,44 @@ static void test_embedded_nul_claims(void) {
     printf("  Passed embedded NUL claim rejection.\n");
 }
 
+/* #1508: an empty HS256 secret is a zero-length HMAC key, so anyone could
+ * mint tokens. Signing and verification must both refuse it. */
+static void test_empty_secret_rejected(void) {
+    printf("Testing empty HS256 secret rejection...\n");
+    assert(cwist_jwt_sign("{\"sub\":\"1\"}", "", 3600) == NULL);
+
+    char *token = cwist_jwt_sign("{\"sub\":\"1\"}", "real-secret", 3600);
+    assert(token != NULL);
+    assert(cwist_jwt_verify(token, "") == NULL);
+    assert(cwist_jwt_verify_with_leeway(token, "", 30) == NULL);
+    cwist_free(token);
+
+    /* Hand-build "header.payload.HMAC(key="")" and check it never verifies. */
+    const char *signing_input = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0";
+    uint8_t mac[32];
+    assert(cwist_hmac_sha256((const uint8_t *)"", 0, (const uint8_t *)signing_input,
+                             strlen(signing_input), mac));
+    static const char b64[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    char forged[256];
+    size_t n = (size_t)snprintf(forged, sizeof(forged), "%s.", signing_input);
+    for (size_t i = 0; i < 32; i += 3) {
+        uint32_t v = (uint32_t)mac[i] << 16;
+        if (i + 1 < 32) v |= (uint32_t)mac[i + 1] << 8;
+        if (i + 2 < 32) v |= mac[i + 2];
+        forged[n++] = b64[(v >> 18) & 63];
+        forged[n++] = b64[(v >> 12) & 63];
+        if (i + 1 < 32) forged[n++] = b64[(v >> 6) & 63];
+        if (i + 2 < 32) forged[n++] = b64[v & 63];
+    }
+    forged[n] = '\0';
+    assert(cwist_jwt_verify(forged, "") == NULL);
+    size_t count = 0;
+    assert(cwist_jwt_sign_chunks("{\"sub\":\"1\"}", "", 3600, 8, &count) == NULL);
+}
+
 int main(void) {
+    test_empty_secret_rejected();
     test_input_shape_and_time_bounds();
     test_malformed_time_claim_types();
     test_sign_and_verify();

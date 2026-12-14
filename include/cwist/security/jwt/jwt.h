@@ -30,7 +30,7 @@ typedef struct cwist_jwt_claims cwist_jwt_claims;
  *                      Standard claims like "exp" and "iat" are added automatically
  *                      when @p exp_seconds is > 0.  Supply them yourself if you need
  *                      fine-grained control (pass exp_seconds = 0 in that case).
- * @param secret        HMAC secret key (null-terminated).
+ * @param secret        HMAC secret key (null-terminated, non-empty; an empty secret is rejected).
  * @param exp_seconds   Seconds until expiry from now.  Pass 0 to skip automatic
  *                      "exp" injection (you must include it in payload_json).
  * @return Heap-allocated null-terminated JWT string, or NULL on error.
@@ -47,7 +47,7 @@ char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seco
  *  - "exp" claim (token must not be expired) if present.
  *
  * @param token   Null-terminated JWT string ("header.payload.sig").
- * @param secret  HMAC secret key (null-terminated).
+ * @param secret  HMAC secret key (null-terminated, non-empty; an empty secret is rejected).
  * @return Pointer to a cwist_jwt_claims object on success, NULL on failure.
  *         Caller must free with cwist_jwt_claims_destroy().
  */
