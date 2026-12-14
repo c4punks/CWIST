@@ -3,6 +3,7 @@ var app_8c =
     [ "_DEFAULT_SOURCE", "df/d7f/app_8c.html#a8fb447618db946a9e2a596d9ea18763f", null ],
     [ "_GNU_SOURCE", "df/d7f/app_8c.html#a369266c24eacffb87046522897a570d5", null ],
     [ "_POSIX_C_SOURCE", "df/d7f/app_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
+    [ "APP_BDR_KEY_MAX", "df/d7f/app_8c.html#a4a4e2aac593a0bf604dcea91c4f65515", null ],
     [ "CWIST_DEFAULT_FD_LIMIT_TARGET", "df/d7f/app_8c.html#a48f23b49826b01cac31d120109fab94a", null ],
     [ "CWIST_H2C_MAX_THREADS", "df/d7f/app_8c.html#a6e6cfd9a8ff31f5f21fec4061635fbb6", null ],
     [ "CWIST_H2C_THREAD_STACK_SIZE", "df/d7f/app_8c.html#a9f0dfe5340f9ae9b0a398c82220c1df3", null ],
@@ -18,6 +19,7 @@ var app_8c =
       [ "APP_SERVE_DEFERRED", "df/d7f/app_8c.html#a10a9f44f6730a845f5caa2443a7b53e2af41739256633b5ebde095b9cb629761b", null ],
       [ "APP_SERVE_DETACH", "df/d7f/app_8c.html#a10a9f44f6730a845f5caa2443a7b53e2a7d5be34cd149c328513b5b864a70865d", null ]
     ] ],
+    [ "__attribute__", "df/d7f/app_8c.html#a36f229bbda63818246ec86181b1fdd42", null ],
     [ "cwist_app_configure_bdr", "df/d7f/app_8c.html#a460cb44867a7b924634fca514bdd360c", null ],
     [ "cwist_app_create", "df/d7f/app_8c.html#a9aeebb72e5908f56c1b5823ae4a773c8", null ],
     [ "cwist_app_delete", "df/d7f/app_8c.html#a08ba6cd36bd3885ce4f8820a3e9f0cb7", null ],

@@ -328,11 +328,12 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Signature-based request screening middleware. </p>
-<p>Screens the decoded path and query, header names, URL-encoded form bodies, text bodies (text/x, JSON, XML, GraphQL, JavaScript, +json/+xml, or no Content-Type), and multipart part names, file names, and text fields. Opaque binary bodies (file contents, images, octet-stream, protobuf) are passed to the handler unscanned and are bounded by the body size limit instead. A rejected request gets 400.</p>
+<p>Screens the decoded path and query, header names, URL-encoded form bodies, every body whose Content-Type is not known opaque binary (scanned raw and with JSON string escapes decoded), and multipart part names, file names, and non-binary fields. Opaque binary bodies (images, audio, video, fonts, archives, octet-stream, protobuf/gRPC) are passed to the handler unscanned and are bounded by the body size limit instead. Whitespace runs and SQL block comments are matched as one space. A rejected request gets 400.</p>
+<p>WAF-lite is a best-effort tripwire, not a security boundary: handlers must still use parameterized queries and escape output (<a class="el" href="../../d0/d2a/waf_8h.html#a222ca643ddc4f32f8b3abf49e1a7c8de" title="Escape HTML-special characters in a NUL-terminated string.">cwist_sanitize_html()</a>).</p>
 <p>Signature-based request screening middleware.</p>
 <dl class="section return"><dt>Returns</dt><dd>A middleware function that screens each request with the signature-based WAF checks before invoking the next handler. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00331">331</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00448">448</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -362,7 +363,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated, NUL-terminated escaped string that the caller owns and must free with cwist_free, or NULL if <code>input</code> is NULL, on allocation failure, or on size overflow. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00140">140</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00186">186</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
@@ -396,6 +397,7 @@ Functions</h2></td></tr>
 
 <p>Check whether a byte string is free of hostile signatures. </p>
 <p>Scans <code>input</code> once (O(length)) through the case-insensitive Aho-Corasick automaton, which is built lazily on first call. Matching is ASCII-only: bytes at or above 0x80 reset the automaton state, and control bytes other than tab, newline, and carriage return are rejected outright.</p>
+<p>The automaton sees a normalized stream (#1509): every run of whitespace (space, tab, CR, LF) and every SQL block comment counts as a single space, and the MySQL executable-comment opener (slash star bang, optional version digits) counts as a space while its contents are still scanned.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">input</td><td>Byte string to scan; may be NULL. </td></tr>
@@ -405,9 +407,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true if the input is safe, false if a signature or disallowed control byte is found. NULL input is considered safe. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00112">112</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00130">130</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d6e/waf_8c_source.html#l00043">WAF_ALPHABET</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d6e/waf_8c_source.html#l00056">WAF_ALPHABET</a>.</p>
 
 </div>
 </div>

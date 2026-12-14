@@ -213,7 +213,9 @@ HTTP/2</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_RST_RATE</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">초당 리셋 수, 0보다 큼   </td><td class="markdownTableBodyNone"><code>100</code>   </td><td class="markdownTableBodyNone">그 리셋 예산이 다시 차는 속도.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_H2_BATCH_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">바이트, 4096 이상   </td><td class="markdownTableBodyNone"><code>65536</code>   </td><td class="markdownTableBodyNone">보낼 프레임을 모았다가 이만큼 쌓이면(또는 블로킹 대기 전에) 한 번에 씁니다.   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_H2_BATCH_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">바이트, 4096 이상   </td><td class="markdownTableBodyNone"><code>65536</code>   </td><td class="markdownTableBodyNone">보낼 프레임을 모았다가 이만큼 쌓이면(또는 블로킹 대기 전에) 한 번에 씁니다.    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_GRPC_STREAM_QUEUE_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">바이트, 0보다 큼   </td><td class="markdownTableBodyNone"><code>16777216</code>   </td><td class="markdownTableBodyNone">스트리밍 gRPC 호출이 읽지 않은 채로 보관할 수 있는 디코딩된(gzip 해제 후) 요청 바이트 수. 대기열이 비어 있으면 메시지 하나는 항상 받습니다. 이 상한이나 대기 메시지 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md461"></a>
 HTTP/3</h1>
@@ -235,7 +237,9 @@ WebSocket</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">초, 0 이상   </td><td class="markdownTableBodyNone"><code>300</code>   </td><td class="markdownTableBodyNone">async(reactor) WebSocket을 닫기 전 유휴 시간. <code>0</code>이면 유휴 소켓을 닫지 않습니다.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_WS_ASYNC_MAX_PARKED_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">0보다 큰 정수   </td><td class="markdownTableBodyNone"><code>16777226</code>   </td><td class="markdownTableBodyNone">async WebSocket 연결별 미전송 대기 바이트 상한. 새 프레임은 이 상한을 넘는 대신 backpressure를 반환합니다.   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_WS_ASYNC_MAX_PARKED_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">0보다 큰 정수   </td><td class="markdownTableBodyNone"><code>16777226</code>   </td><td class="markdownTableBodyNone">async WebSocket 연결별 미전송 대기 바이트 상한. 새 프레임은 이 상한을 넘는 대신 backpressure를 반환합니다.    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_WS_MAX_INFLATED_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">0보다 큰 정수   </td><td class="markdownTableBodyNone"><code>4194304</code>   </td><td class="markdownTableBodyNone">permessage-deflate(RFC 7692) 메시지 하나의 압축 해제 후 최대 크기(blocking과 async 모두). 이보다 큰 메시지는 1009로 연결을 닫습니다. 압축되지 않은 메시지 상한도 함께 적용됩니다. 프로세스당 한 번 읽습니다.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md463"></a>
 Reactor</h1>

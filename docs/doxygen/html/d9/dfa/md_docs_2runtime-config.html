@@ -213,7 +213,9 @@ HTTP/2</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_RST_RATE</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">resets per second &gt; 0   </td><td class="markdownTableBodyNone"><code>100</code>   </td><td class="markdownTableBodyNone">Refill rate of that reset budget.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_H2_BATCH_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes ≥ 4096   </td><td class="markdownTableBodyNone"><code>65536</code>   </td><td class="markdownTableBodyNone">Outgoing frames are coalesced and written once this many bytes are pending (or before any blocking wait).   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_H2_BATCH_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes ≥ 4096   </td><td class="markdownTableBodyNone"><code>65536</code>   </td><td class="markdownTableBodyNone">Outgoing frames are coalesced and written once this many bytes are pending (or before any blocking wait).    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_GRPC_STREAM_QUEUE_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">bytes &gt; 0   </td><td class="markdownTableBodyNone"><code>16777216</code>   </td><td class="markdownTableBodyNone">Decoded (and gzip-inflated) request bytes a streaming gRPC call may hold unread. One message is always accepted when nothing is queued; past this limit, or 4096 queued messages, the call fails with RESOURCE_EXHAUSTED. Read once per process.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md566"></a>
 HTTP/3</h1>
@@ -235,7 +237,9 @@ WebSocket</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">seconds ≥ 0   </td><td class="markdownTableBodyNone"><code>300</code>   </td><td class="markdownTableBodyNone">Idle time before an async (reactor) WebSocket is closed. <code>0</code> never closes idle sockets.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_WS_ASYNC_MAX_PARKED_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer &gt; 0   </td><td class="markdownTableBodyNone"><code>16777226</code>   </td><td class="markdownTableBodyNone">Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit.   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_WS_ASYNC_MAX_PARKED_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer &gt; 0   </td><td class="markdownTableBodyNone"><code>16777226</code>   </td><td class="markdownTableBodyNone">Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit.    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_WS_MAX_INFLATED_BYTES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">integer &gt; 0   </td><td class="markdownTableBodyNone"><code>4194304</code>   </td><td class="markdownTableBodyNone">Maximum size of one permessage-deflate (RFC 7692) message after decompression, blocking and async. A larger message closes the connection with 1009. Also capped by the uncompressed message limit. Read once per process.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md568"></a>
 Reactor</h1>
