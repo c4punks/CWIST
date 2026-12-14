@@ -101,6 +101,12 @@
 #define CWIST_HTTP2_DEFAULT_RST_RATE 100 /* resets per second refill */
 #define CWIST_HTTP2_DEFAULT_PING_BURST 100
 #define CWIST_HTTP2_DEFAULT_PING_RATE 50  /* pings per second refill */
+/* Control and no-progress frames (CVE-2019-9515, CVE-2019-9518): SETTINGS,
+ * WINDOW_UPDATE, PRIORITY and empty DATA without END_STREAM share one
+ * bucket. Every DATA frame the server sends also earns a credit, since a
+ * client legitimately answers DATA with WINDOW_UPDATE. */
+#define CWIST_HTTP2_DEFAULT_CTRL_BURST 1000
+#define CWIST_HTTP2_DEFAULT_CTRL_RATE 1000 /* frames per second refill */
 #define CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE 65536
 #define CWIST_HTTP2_MAX_CONTINUATIONS 32
 #define CWIST_HTTP2_MAX_HEADERS_PER_REQUEST 256
@@ -231,6 +237,38 @@ static uint32_t h2_max_rst_rate(void) {
     uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
     if (v == 0) {
         v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"), CWIST_HTTP2_DEFAULT_RST_RATE, 1);
+        atomic_store_explicit(&val, v, memory_order_relaxed);
+    }
+    return v;
+}
+
+/**
+ * @brief Burst of control / no-progress frames a connection may send.
+ * Defaults to CWIST_HTTP2_DEFAULT_CTRL_BURST, overridable via
+ * CWIST_HTTP2_MAX_CTRL_BURST (read once at first use).
+ */
+static uint32_t h2_max_ctrl_burst(void) {
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_CTRL_BURST"),
+                                  CWIST_HTTP2_DEFAULT_CTRL_BURST, 1);
+        atomic_store_explicit(&val, v, memory_order_relaxed);
+    }
+    return v;
+}
+
+/**
+ * @brief Refill rate, per second, of the control-frame budget.
+ * Defaults to CWIST_HTTP2_DEFAULT_CTRL_RATE, overridable via
+ * CWIST_HTTP2_MAX_CTRL_RATE (read once at first use).
+ */
+static uint32_t h2_max_ctrl_rate(void) {
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_CTRL_RATE"),
+                                  CWIST_HTTP2_DEFAULT_CTRL_RATE, 1);
         atomic_store_explicit(&val, v, memory_order_relaxed);
     }
     return v;
@@ -531,6 +569,13 @@ typedef struct h2_conn {
     uint64_t rst_last_refill_ms;
     uint32_t ping_budget;
     uint64_t ping_last_refill_ms;
+    /* Control / no-progress frame bucket (#1536). data_frames_sent is bumped
+     * by every sender (handler threads too); the dispatcher turns the new
+     * frames into credit. */
+    uint32_t ctrl_budget;
+    uint64_t ctrl_last_refill_ms;
+    _Atomic uint64_t data_frames_sent;
+    uint64_t data_frames_credited;
     /* Token bucket for *outbound* server-initiated RST_STREAM ("Made You Reset"
      * mitigation, issue #97).  Mirrors the inbound rst_budget so an attacker
      * who holds 100 concurrent streams open and floods HEADERS can't drive
@@ -584,6 +629,8 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     hc->rst_last_refill_ms = hc->last_activity;
     hc->ping_budget = CWIST_HTTP2_DEFAULT_PING_BURST;
     hc->ping_last_refill_ms = hc->last_activity;
+    hc->ctrl_budget = h2_max_ctrl_burst();
+    hc->ctrl_last_refill_ms = hc->last_activity;
     hc->out_rst_budget = h2_max_rst_burst();
     hc->out_rst_last_refill_ms = hc->last_activity;
     hc->cont_frame_count = 0;
@@ -769,6 +816,38 @@ static bool h2_conn_consume_ping_budget(h2_conn *hc) {
         return false;
     }
     hc->ping_budget--;
+    return true;
+}
+
+/**
+ * @brief Consume one control / no-progress frame credit (#1536).
+ * Refills at h2_max_ctrl_rate() per second and by one per DATA frame sent
+ * since the last call, capped at h2_max_ctrl_burst().
+ * @param hc Connection whose budget is spent.
+ * @retval true Credit available and consumed.
+ * @retval false Budget depleted; the caller answers GOAWAY(ENHANCE_YOUR_CALM).
+ */
+static bool h2_conn_consume_ctrl_budget(h2_conn *hc) {
+    uint32_t burst = h2_max_ctrl_burst();
+    uint64_t now = h2_now_ms();
+    uint64_t elapsed = (now > hc->ctrl_last_refill_ms) ? (now - hc->ctrl_last_refill_ms) : 0;
+    uint64_t add = 0;
+    if (elapsed >= 1000) {
+        add = burst;
+        hc->ctrl_last_refill_ms = now;
+    } else if (elapsed > 0) {
+        add = (elapsed * h2_max_ctrl_rate()) / 1000;
+        if (add > 0) hc->ctrl_last_refill_ms = now;
+    }
+    uint64_t sent = atomic_load_explicit(&hc->data_frames_sent, memory_order_relaxed);
+    if (sent > hc->data_frames_credited) {
+        add += sent - hc->data_frames_credited;
+        hc->data_frames_credited = sent;
+    }
+    uint64_t budget = (uint64_t)hc->ctrl_budget + add;
+    hc->ctrl_budget = budget > burst ? burst : (uint32_t)budget;
+    if (hc->ctrl_budget == 0) return false;
+    hc->ctrl_budget--;
     return true;
 }
 
@@ -1355,6 +1434,7 @@ static uint32_t h2_send_allowance(h2_conn *hc, h2_stream *s, uint32_t requested)
 }
 
 static void h2_commit_send_raw(h2_conn *hc, h2_stream *s, uint32_t bytes) {
+    atomic_fetch_add_explicit(&hc->data_frames_sent, 1, memory_order_relaxed);
     if (s && hc->fc.rtt_initialized) {
         /* Allowance was already vetted by h2_send_allowance, so this always
          * succeeds and debits windows + pacing tokens together. */
@@ -4243,6 +4323,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
+                if (!(flags & CWIST_HTTP2_FLAG_ACK) && !h2_conn_consume_ctrl_budget(hc)) {
+                    CWIST_LOG_WARN("[h2] peer exceeded SETTINGS rate limit (CVE-2019-9515)");
+                    h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
+                    connected = false;
+                    break;
+                }
                 int settings_rc =
                     h2_handle_settings(hc, payload, len, flags & CWIST_HTTP2_FLAG_ACK);
                 if (settings_rc != 0) {
@@ -4451,6 +4537,13 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     }
                     data = payload + 1;
                     data_len = len - 1 - payload[0];
+                }
+                if (data_len == 0 && !(flags & CWIST_HTTP2_FLAG_END_STREAM) &&
+                    !h2_conn_consume_ctrl_budget(hc)) {
+                    CWIST_LOG_WARN("[h2] peer exceeded empty DATA rate limit (CVE-2019-9518)");
+                    h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
+                    connected = false;
+                    break;
                 }
                 h2_stream *s = h2_stream_find(hc, stream_id);
                 if (!s && h2_stream_is_idle(hc, stream_id)) {
@@ -4729,6 +4822,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
+                if (!h2_conn_consume_ctrl_budget(hc)) {
+                    CWIST_LOG_WARN("[h2] peer exceeded WINDOW_UPDATE rate limit");
+                    h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
+                    connected = false;
+                    break;
+                }
                 int wu_rc = h2_handle_window_update(hc, stream_id, payload, len);
                 if (wu_rc < 0) {
                     h2_send_goaway(hc, hc->last_processed_stream_id,
@@ -4751,6 +4850,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                  * the signal is ignored, but the frame is still validated. */
                 if (stream_id == 0) {
                     h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_PROTOCOL_ERROR);
+                    connected = false;
+                    break;
+                }
+                if (!h2_conn_consume_ctrl_budget(hc)) {
+                    CWIST_LOG_WARN("[h2] peer exceeded PRIORITY rate limit (CVE-2019-9513)");
+                    h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
                     connected = false;
                     break;
                 }
