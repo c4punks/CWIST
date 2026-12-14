@@ -13,6 +13,8 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <limits.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include "../../net/http/async_internal.h"
 
@@ -219,6 +221,29 @@ static int brotli_ensure_accum(cwist_brotli_state_t *bs, size_t need) {
     return 0;
 }
 
+/* Default quality for responses compressed on the request path (#1581).
+ * BROTLI_DEFAULT_QUALITY is 11, the maximum: on 1 MiB of C source it cost
+ * about 2.9 s of CPU against about 50 ms at 5, for every such response. */
+#define CWIST_BROTLI_RESPONSE_QUALITY 5
+
+/** Brotli quality: CWIST_COMPRESS_BROTLI_QUALITY (0-11), read once. */
+static int brotli_quality(void) {
+    static _Atomic int cached = -1;
+    int q = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (q < 0) {
+        q = CWIST_BROTLI_RESPONSE_QUALITY;
+        const char *env = getenv("CWIST_COMPRESS_BROTLI_QUALITY");
+        if (env && *env) {
+            char *end = NULL;
+            long v = strtol(env, &end, 10);
+            if (end && *end == '\0' && v >= BROTLI_MIN_QUALITY && v <= BROTLI_MAX_QUALITY)
+                q = (int)v;
+        }
+        atomic_store_explicit(&cached, q, memory_order_relaxed);
+    }
+    return q;
+}
+
 /**
  * @brief Compress one body chunk with Brotli.
  *
@@ -279,7 +304,7 @@ static int brotli_compress(void *state, const char *in, size_t in_len, char *out
         return -1;
     }
 
-    if (!BrotliEncoderCompress(BROTLI_DEFAULT_QUALITY, BROTLI_DEFAULT_WINDOW, BROTLI_DEFAULT_MODE,
+    if (!BrotliEncoderCompress(brotli_quality(), BROTLI_DEFAULT_WINDOW, BROTLI_DEFAULT_MODE,
                                total_in_len, total_in, &encoded_size, encoded)) {
         free(encoded);
         free(merged);
@@ -661,6 +686,31 @@ static bool vary_has_accept_encoding(const cwist_http_header_node *headers) {
     return false;
 }
 
+/* True for media types whose bytes are already compressed (#1581):
+ * images other than SVG, audio, video, fonts in compressed containers and
+ * archives. Running them through a compressor costs CPU and saves nothing. */
+static bool content_type_is_precompressed(const char *ct) {
+    if (!ct) return false;
+    while (*ct == ' ' || *ct == '\t') ct++;
+    size_t len = strcspn(ct, "; \t");
+    if (len >= 6 && strncasecmp(ct, "image/", 6) == 0)
+        return !(len == 13 && strncasecmp(ct, "image/svg+xml", 13) == 0) &&
+               !(len == 12 && strncasecmp(ct, "image/x-icon", 12) == 0) &&
+               !(len == 9 && strncasecmp(ct, "image/bmp", 9) == 0);
+    if ((len >= 6 && strncasecmp(ct, "audio/", 6) == 0) ||
+        (len >= 6 && strncasecmp(ct, "video/", 6) == 0))
+        return true;
+    static const char *const types[] = {
+        "font/woff", "font/woff2", "application/zip", "application/gzip",
+        "application/x-gzip", "application/zstd", "application/x-bzip2", "application/x-xz",
+        "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",
+    };
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        if (strlen(types[i]) == len && strncasecmp(ct, types[i], len) == 0) return true;
+    }
+    return false;
+}
+
 static void add_vary_accept_encoding(cwist_http_response *res) {
     if (vary_has_accept_encoding(res->headers)) return;
     cwist_error_t err = cwist_http_header_add(&res->headers, "Vary", "Accept-Encoding");
@@ -694,7 +744,8 @@ static void cwist_mw_compress_handler(cwist_http_request *req, cwist_http_respon
     if (cwist_async_res_deferred(res)) return;
     if (res->status_code == CWIST_HTTP_PARTIAL_CONTENT ||
         cwist_http_header_get(req->headers, "Range") ||
-        cwist_http_header_get(res->headers, "Content-Encoding"))
+        cwist_http_header_get(res->headers, "Content-Encoding") ||
+        content_type_is_precompressed(cwist_http_header_get(res->headers, "Content-Type")))
         return;
     /* Responses that could have been compressed vary by Accept-Encoding even
      * when this request did not get an encoded body. */
