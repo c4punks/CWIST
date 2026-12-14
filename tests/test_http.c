@@ -661,14 +661,47 @@ static void test_response_header_overflow(void) {
     cwist_sstring_assign(res->body, "hello");
     assert(cwist_http_serialize_headers(res, header_buf, sizeof(header_buf)) == 0);
 
+    /* #1585: the send paths no longer drop such a response silently; the
+     * block is built on the heap and the client gets all of it. */
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-    assert(cwist_http_send_response(sv[0], res).error.err_i16 == -1);
-    char byte;
-    assert(recv(sv[1], &byte, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
-    close(sv[0]);
-    close(sv[1]);
+    assert(cwist_http_send_response(sv[0], res).error.err_i16 == 0);
     cwist_http_response_destroy(res);
+    close(sv[0]);
+    static char wire[32768];
+    size_t used = 0;
+    ssize_t rn;
+    while ((rn = read(sv[1], wire + used, sizeof(wire) - 1 - used)) > 0) used += (size_t)rn;
+    wire[used] = '\0';
+    close(sv[1]);
+    assert(strncmp(wire, "HTTP/1.1 200 ", 13) == 0);
+    size_t fills = 0;
+    for (const char *p = wire; (p = strstr(p, "X-Fill: ")) != NULL; p++) fills++;
+    assert(fills == 300);
+    assert(strstr(wire, "Content-Length: 5\r\n") != NULL);
+    assert(used > 5 && memcmp(wire + used - 9, "\r\n\r\nhello", 9) == 0);
+
+    /* The C1M coalesced path, the default, used to answer such a block with
+     * a silent close (CWIST_ASYNC_SEND_CLOSE and no bytes). */
+    res = cwist_http_response_create();
+    for (int i = 0; i < 300; i++) cwist_http_header_add(&res->headers, "X-Fill", value);
+    cwist_sstring_assign(res->body, "hello");
+    res->keep_alive = true;
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_http_async_conn_t conn = {0};
+    conn.fd = sv[0];
+    cwist_async_send_status_t st = cwist_http_send_response_coalesced(sv[0], res, &conn, true, false);
+    assert(st == CWIST_ASYNC_SEND_KEEPALIVE);
+    assert(cwist_http_coalesce_flush_blocking(sv[0], &conn) == 0);
+    cwist_free(conn.obuf);
+    cwist_http_response_destroy(res);
+    close(sv[0]);
+    used = 0;
+    while ((rn = read(sv[1], wire + used, sizeof(wire) - 1 - used)) > 0) used += (size_t)rn;
+    wire[used] = '\0';
+    close(sv[1]);
+    assert(strncmp(wire, "HTTP/1.1 200 ", 13) == 0);
+    assert(used > 5 && memcmp(wire + used - 9, "\r\n\r\nhello", 9) == 0);
 
     res = cwist_http_response_create();
     cwist_http_response_set_alt_svc(res, huge);

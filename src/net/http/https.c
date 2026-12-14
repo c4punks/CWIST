@@ -2266,8 +2266,11 @@ cwist_error_t cwist_https_send_response(cwist_https_connection *conn, cwist_http
         cwist_error_dispose(&alt_err);
     }
 
+    /* A block over CWIST_HTTP_MAX_HEADER_SIZE is built on the heap (#1585). */
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = cwist_http_serialize_headers(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) return make_ssl_error("HTTP response headers too large");
 
     const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
@@ -2277,8 +2280,10 @@ cwist_error_t cwist_https_send_response(cwist_https_connection *conn, cwist_http
 
     cwist_buffer output;
     cwist_buffer_init(&output);
-    if (!cwist_buffer_append(&output, header_buf, header_len) ||
-        (body_len && !cwist_buffer_append(&output, body_ptr, body_len))) {
+    bool appended = cwist_buffer_append(&output, header_heap ? header_heap : header_buf, header_len) &&
+                    (!body_len || cwist_buffer_append(&output, body_ptr, body_len));
+    cwist_free(header_heap);
+    if (!appended) {
         cwist_buffer_destroy(&output);
         return make_ssl_error("HTTP response buffer allocation failed");
     }
@@ -2342,11 +2347,14 @@ cwist_error_t cwist_https_send_response_head(cwist_https_connection *conn,
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = cwist_http_serialize_headers(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) return make_ssl_error("HTTP response headers too large");
-    if (cwist_ssl_write_all(conn, header_buf, header_len, &write_budget) != 0) {
-        return make_ssl_error("SSL header write failed");
-    }
+    int write_rc = cwist_ssl_write_all(conn, header_heap ? header_heap : header_buf, header_len,
+                                       &write_budget);
+    cwist_free(header_heap);
+    if (write_rc != 0) return make_ssl_error("SSL header write failed");
 
     err.error.err_i16 = 0;
     return err;

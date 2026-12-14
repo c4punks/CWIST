@@ -2936,6 +2936,89 @@ general_headers:
     return offset;
 }
 
+/* Largest response header block the send paths build on the heap when it
+ * does not fit the CWIST_HTTP_MAX_HEADER_SIZE stack buffer (#1585). */
+#define HTTP_RESPONSE_HEADER_HEAP_MAX (256u * 1024u)
+
+/**
+ * @brief Header block that stands in for one that cannot be serialized.
+ *
+ * Status 500 with Connection: close, framed for the body the caller is
+ * about to send anyway (callers compute the body independently), so the
+ * client gets a delimited error instead of an empty reply (#1585).
+ */
+static size_t http_serialize_headers_overflow(cwist_http_response *res, char *buf,
+                                              size_t buf_size) {
+    const bool http10 = res->version && res->version->data && res->version->size == 8 &&
+                        memcmp(res->version->data, "HTTP/1.0", 8) == 0;
+    const bool bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code);
+    size_t body_len = 0;
+    if (!bodyless) {
+        if (res->use_file_stream) {
+            body_len = res->file_stream_len;
+        } else if (res->is_ptr_body) {
+            body_len = res->ptr_body_len;
+        } else if (res->body) {
+            body_len = res->body->size;
+        }
+    }
+    int n;
+    if (!bodyless && res->stream_mode && !http10) {
+        n = snprintf(buf, buf_size,
+                     "HTTP/1.1 500 Internal Server Error\r\nTransfer-Encoding: chunked\r\n"
+                     "Connection: close\r\n\r\n");
+    } else if (!bodyless && res->stream_mode) {
+        n = snprintf(buf, buf_size, "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
+    } else {
+        n = snprintf(buf, buf_size,
+                     "HTTP/1.1 500 Internal Server Error\r\nContent-Length: %zu\r\n"
+                     "Connection: close\r\n\r\n",
+                     body_len);
+    }
+    if (n < 0 || (size_t)n >= buf_size) return 0;
+    res->keep_alive = false;
+    return (size_t)n;
+}
+
+/* Headers that fit @p buf, else the overflow stand-in above (logged). */
+static size_t http_serialize_headers_or_500(cwist_http_response *res, char *buf, size_t buf_size) {
+    size_t n = serialize_headers(res, buf, buf_size);
+    if (n) return n;
+    CWIST_LOG_WARN("[HTTP/1] response header block does not fit %zu bytes; sending 500",
+                   buf_size);
+    return http_serialize_headers_overflow(res, buf, buf_size);
+}
+
+size_t cwist_http_serialize_headers_alloc(cwist_http_response *res, char *buf, size_t buf_size,
+                                          char **heap_out) {
+    *heap_out = NULL;
+    size_t n = serialize_headers(res, buf, buf_size);
+    if (n) return n;
+    /* Upper bound of the general path: status line, every header line, and
+     * the Date, framing, Connection and Alt-Svc lines it may add. */
+    size_t need = 512;
+    if (res->status_text && res->status_text->data) need += res->status_text->size;
+    if (res->alt_svc) need += strlen(res->alt_svc) + 16;
+    for (cwist_http_header_node *h = res->headers; h && need <= HTTP_RESPONSE_HEADER_HEAP_MAX;
+         h = h->next) {
+        if (h->key && h->key->data && h->value && h->value->data)
+            need += h->key->size + h->value->size + 4;
+    }
+    if (need <= HTTP_RESPONSE_HEADER_HEAP_MAX) {
+        char *heap = cwist_alloc(need);
+        if (heap) {
+            n = serialize_headers(res, heap, need);
+            if (n) {
+                *heap_out = heap;
+                return n;
+            }
+            cwist_free(heap);
+        }
+    }
+    CWIST_LOG_WARN("[HTTP/1] response header block cannot be serialized; sending 500");
+    return http_serialize_headers_overflow(res, buf, buf_size);
+}
+
 /**
  * @brief Serialize the status line and headers into a caller-provided buffer.
  *
@@ -3224,9 +3307,11 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     }
     cwist_http_response_stream_finalize(res);
 
-    // 1. Prepare Headers (On Stack)
+    // 1. Prepare Headers (on the stack; a larger block goes to the heap, #1585)
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -3246,7 +3331,7 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     struct iovec iov[2];
     int iov_cnt = 1;
 
-    iov[0].iov_base = header_buf;
+    iov[0].iov_base = header_heap ? header_heap : header_buf;
     iov[0].iov_len = header_len;
 
     if (!bodyless && !res->use_file_stream && body_len > 0 && body_ptr) {
@@ -3291,6 +3376,7 @@ cwist_error_t cwist_http_send_response(int client_fd, cwist_http_response *res) 
     if (cork) cwist_tcp_cork_set(client_fd, false);
 #endif
 
+    cwist_free(header_heap);
     cwist_http_response_release_ptr_body(res);
     cwist_http_response_release_file_stream(res);
     return err;
@@ -3309,7 +3395,9 @@ cwist_error_t cwist_http_send_response_head(int client_fd, cwist_http_response *
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    char *header_heap = NULL;
+    size_t header_len =
+        cwist_http_serialize_headers_alloc(res, header_buf, sizeof(header_buf), &header_heap);
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -3317,7 +3405,7 @@ cwist_error_t cwist_http_send_response_head(int client_fd, cwist_http_response *
         return err;
     }
 
-    struct iovec iov = {.iov_base = header_buf, .iov_len = header_len};
+    struct iovec iov = {.iov_base = header_heap ? header_heap : header_buf, .iov_len = header_len};
     int flags = 0;
 #if defined(MSG_NOSIGNAL)
     flags |= MSG_NOSIGNAL;
@@ -3328,6 +3416,7 @@ cwist_error_t cwist_http_send_response_head(int client_fd, cwist_http_response *
 
     err.error.err_i16 = (cwist_http_sendmsg_all(client_fd, &iov, 1, flags) == 0) ? 0 : -1;
 
+    cwist_free(header_heap);
     cwist_http_response_release_ptr_body(res);
     cwist_http_response_release_file_stream(res);
     return err;
@@ -3790,7 +3879,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -3902,7 +3991,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
     }
 
     char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-    size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+    size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
     if (header_len == 0) {
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
@@ -4222,7 +4311,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
      * bouncing through the capped stash. */
     if (upper > CWIST_HTTP_COALESCE_MAX) {
         char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-        size_t header_len = serialize_headers(res, header_buf, sizeof(header_buf));
+        size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
         if (header_len == 0) {
             cwist_http_response_release_ptr_body(res);
             cwist_http_response_release_file_stream(res);
@@ -4322,9 +4411,34 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     }
     size_t header_len = serialize_headers(res, conn->obuf + conn->olen, CWIST_HTTP_MAX_HEADER_SIZE);
     if (header_len == 0) {
+        /* #1585: a header block over CWIST_HTTP_MAX_HEADER_SIZE (large CSP,
+         * several 4 KiB cookies) used to close the connection without any
+         * response. Build it on the heap and write it, after the responses
+         * already coalesced, through the bounded blocking path. */
+        char small[256];
+        char *heap = NULL;
+        header_len = cwist_http_serialize_headers_alloc(res, small, sizeof(small), &heap);
+        bool ok = header_len > 0 && cwist_http_coalesce_flush_blocking(client_fd, conn) == 0;
+        if (ok) {
+            struct iovec iov[2] = {
+                {.iov_base = heap ? heap : small, .iov_len = header_len},
+                {.iov_base = (void *)body_ptr, .iov_len = body_len},
+            };
+            int flags = 0;
+#if defined(MSG_NOSIGNAL)
+            flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+            flags |= MSG_DONTWAIT;
+#endif
+            ok = cwist_http_sendmsg_all(client_fd, iov, (body_len > 0 && body_ptr) ? 2 : 1,
+                                        flags) == 0;
+        }
+        cwist_free(heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
-        return CWIST_ASYNC_SEND_CLOSE;
+        return (ok && keep_alive && res->keep_alive) ? CWIST_ASYNC_SEND_KEEPALIVE
+                                                     : CWIST_ASYNC_SEND_CLOSE;
     }
     conn->olen += header_len;
     if (body_len > 0 && body_ptr) {
@@ -5189,9 +5303,14 @@ static int cwist_response_stream_flush(cwist_http_response *res) {
     if (!res->stream_sink) return 0;
     if (!res->stream_head_sent) {
         char head_buf[CWIST_HTTP_MAX_HEADER_SIZE];
-        size_t head_len = serialize_headers(res, head_buf, sizeof(head_buf));
-        if (head_len == 0 || head_len >= sizeof(head_buf)) return -1;
-        if (res->stream_sink(res->stream_sink_ctx, head_buf, head_len) != 0) return -1;
+        char *head_heap = NULL;
+        size_t head_len =
+            cwist_http_serialize_headers_alloc(res, head_buf, sizeof(head_buf), &head_heap);
+        int sink_rc = head_len == 0 ? -1
+                                    : res->stream_sink(res->stream_sink_ctx,
+                                                       head_heap ? head_heap : head_buf, head_len);
+        cwist_free(head_heap);
+        if (sink_rc != 0) return -1;
         res->stream_head_sent = true;
     }
     size_t pending = res->stream_buf ? res->stream_buf->size - res->stream_flushed : 0;
