@@ -414,11 +414,28 @@ static bool ws_frag_append(cwist_websocket *ws, const uint8_t *src, size_t len) 
  * @param ws WebSocket connection wrapper returned by cwist_websocket_upgrade().
  * @return Newly allocated frame, or NULL when the connection is closed or invalid.
  */
-static cwist_ws_frame *ws_fail_protocol(cwist_websocket *ws) {
-    uint8_t body[2] = {0x03, 0xEA};
-    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+/* Fail the connection (RFC 6455 section 7.1.7): send a Close with @p code,
+ * mark the connection closed so later send/receive calls refuse it, and
+ * drop any half-reassembled message. Every protocol-error path ends here so
+ * none of them leaves the stream mid-frame with is_closed still false
+ * (#1510). */
+static cwist_ws_frame *ws_fail_code(cwist_websocket *ws, uint16_t code) {
+    if (!ws->is_closed) {
+        uint8_t body[2] = {(uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
+        cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
+    }
     ws->is_closed = true;
+    cwist_free(ws->frag_buf);
+    ws->frag_buf = NULL;
+    ws->frag_len = ws->frag_cap = 0;
+    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
+    ws_deflate_set_frag_compressed(ws_deflate_get(ws), false);
     return NULL;
+}
+
+/* 1002 protocol error. */
+static cwist_ws_frame *ws_fail_protocol(cwist_websocket *ws) {
+    return ws_fail_code(ws, 1002);
 }
 
 cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
@@ -455,12 +472,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             uint16_t len16;
             if (read_exact(ws, &len16, 2) < 0) return NULL;
             payload_len = ntohs(len16);
-            if (payload_len < 126) {
-                uint8_t body[2] = {0x03, 0xEA};
-                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                ws->is_closed = true;
-                return NULL;
-            }
+            if (payload_len < 126) return ws_fail_protocol(ws);
         } else if (payload_len == 127) {
             uint64_t len64;
             if (read_exact(ws, &len64, 8) < 0) return NULL;
@@ -468,22 +480,17 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             payload_len = ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) |
                           ((uint64_t)p[3] << 32) | ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
                           ((uint64_t)p[6] << 8) | ((uint64_t)p[7]);
-            if (payload_len < 65536) {
-                uint8_t body[2] = {0x03, 0xEA};
-                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                ws->is_closed = true;
-                return NULL;
-            }
+            if (payload_len < 65536) return ws_fail_protocol(ws);
         }
 
         /* Reject frames that would force a huge allocation before any payload
          * is read.  A single malicious frame with length=4 GiB costs only
          * ~14 bytes on the wire but would OOM-kill the server otherwise. */
-        if (payload_len > CWIST_WS_MAX_PAYLOAD_BYTES) return NULL;
+        if (payload_len > CWIST_WS_MAX_PAYLOAD_BYTES) return ws_fail_code(ws, 1009);
 
         /* RFC 6455 section 5.5: control frames MUST NOT carry more than 125 bytes. */
         bool is_control_early = (opcode >= 0x8);
-        if (is_control_early && payload_len > 125) return NULL;
+        if (is_control_early && payload_len > 125) return ws_fail_protocol(ws);
 
         uint8_t masking_key[4];
         if (read_exact(ws, masking_key, 4) < 0) return NULL;
@@ -491,7 +498,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         uint8_t *payload = NULL;
         if (payload_len > 0) {
             payload = (uint8_t *)cwist_alloc(payload_len + 1);
-            if (!payload) return NULL;
+            if (!payload) return ws_fail_code(ws, 1011);
             /* Text payload is checked as it arrives, so invalid UTF-8 fails
              * the connection without waiting for the rest of the frame
              * (RFC 6455 section 8.1). A continuation of a text message
@@ -514,15 +521,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                 for (uint64_t i = got; i < got + (uint64_t)n; i++) payload[i] ^= masking_key[i % 4];
                 if (text_stream &&
                     !cwist_ws_internal_utf8_stream_feed(&utf8, payload + got, (size_t)n)) {
-                    uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
-                    cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                    ws->is_closed = true;
                     cwist_free(payload);
-                    cwist_free(ws->frag_buf);
-                    ws->frag_buf = NULL;
-                    ws->frag_len = ws->frag_cap = 0;
-                    ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-                    return NULL;
+                    return ws_fail_code(ws, 1007);
                 }
                 got += (uint64_t)n;
             }
@@ -534,19 +534,19 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         bool is_control = (opcode >= 0x8);
         if (is_control && !fin) {
             cwist_free(payload);
-            return NULL;
+            return ws_fail_protocol(ws);
         }
 
         if (!is_control && !fin) {
             if (opcode == CWIST_WS_FRAME_CONTINUATION) {
                 if (ws->frag_opcode == CWIST_WS_FRAME_CONTINUATION) {
                     cwist_free(payload);
-                    return NULL;
+                    return ws_fail_protocol(ws);
                 }
             } else {
                 if (ws->frag_opcode != CWIST_WS_FRAME_CONTINUATION) {
                     cwist_free(payload);
-                    return NULL;
+                    return ws_fail_protocol(ws);
                 }
                 ws->frag_opcode = opcode;
                 ws_deflate_set_frag_compressed(wsd, rsv1);
@@ -554,44 +554,32 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             size_t old_len = ws->frag_len;
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
-                return NULL;
+                return ws_fail_code(ws, 1009);
             }
             cwist_free(payload);
             /* Fail fast on invalid UTF-8 in a text message instead of
              * waiting for the final fragment (RFC 6455 section 8.1). */
             if (ws->frag_opcode == CWIST_WS_FRAME_TEXT &&
                 !ws_deflate_frag_compressed(wsd) &&
-                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len)) {
-                uint8_t body[2] = {0x03, 0xEF}; /* 1007 */
-                cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-                ws->is_closed = true;
-                cwist_free(ws->frag_buf);
-                ws->frag_buf = NULL;
-                ws->frag_len = ws->frag_cap = 0;
-                ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-                return NULL;
-            }
+                !cwist_ws_internal_utf8_append_valid(ws->frag_buf, old_len, ws->frag_len))
+                return ws_fail_code(ws, 1007);
             continue;
         }
 
         if (!is_control && opcode == CWIST_WS_FRAME_CONTINUATION &&
             ws->frag_opcode == CWIST_WS_FRAME_CONTINUATION) {
             cwist_free(payload);
-            return NULL;
+            return ws_fail_protocol(ws);
         }
 
         if (!is_control && ws->frag_opcode != CWIST_WS_FRAME_CONTINUATION) {
             if (opcode != CWIST_WS_FRAME_CONTINUATION) {
                 cwist_free(payload);
-                return NULL;
+                return ws_fail_protocol(ws);
             }
             if (!ws_frag_append(ws, payload, (size_t)payload_len)) {
                 cwist_free(payload);
-                cwist_free(ws->frag_buf);
-                ws->frag_buf = NULL;
-                ws->frag_len = ws->frag_cap = 0;
-                ws->frag_opcode = CWIST_WS_FRAME_CONTINUATION;
-                return NULL;
+                return ws_fail_code(ws, 1009);
             }
             cwist_free(payload);
 
@@ -602,7 +590,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             ws_deflate_set_frag_compressed(wsd, false);
             if (!payload) {
                 payload = cwist_alloc(1);
-                if (!payload) return NULL;
+                if (!payload) return ws_fail_code(ws, 1011);
             }
             payload[payload_len] = '\0';
 
@@ -629,11 +617,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
         if (opcode == CWIST_WS_FRAME_TEXT &&
             !cwist_ws_internal_utf8_valid(payload, (size_t)payload_len)) {
-            uint8_t body[2] = {0x03, 0xEF};
-            cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, body, sizeof(body));
-            ws->is_closed = true;
             cwist_free(payload);
-            return NULL;
+            return ws_fail_code(ws, 1007);
         }
         if (opcode == CWIST_WS_FRAME_CLOSE) {
             int close_error = cwist_ws_internal_close_error(payload, (size_t)payload_len);

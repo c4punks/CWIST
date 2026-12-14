@@ -911,6 +911,56 @@ static void test_permessage_deflate(void) {
     printf("RFC 7692 permessage-deflate test passed.\n");
 }
 
+/* #1510: each protocol-error path in the blocking receive sends a Close with
+ * the matching code, marks the connection closed (so send fails afterwards)
+ * and drops the half-built message. */
+static void test_protocol_errors_close(void) {
+    printf("Testing blocking protocol-error paths send Close...\n");
+    struct {
+        const char *name;
+        uint8_t raw[32];
+        size_t raw_len;
+        uint16_t code;
+    } cases[] = {
+        {"oversize data frame", {0x82, 0xFF, 0, 0, 0, 0, 0x01, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1009},
+        {"control frame 126B", {0x89, 0xFE, 0x00, 0x7E, 1, 2, 3, 4}, 8, 1002},
+        {"fragmented PING", {0x09, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"continuation without start (FIN=1)", {0x80, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"continuation without start (FIN=0)", {0x00, 0x80, 1, 2, 3, 4}, 6, 1002},
+        /* FIN=0 TEXT, then a new FIN=0 BINARY while it is open. */
+        {"data frame during fragmented message (FIN=0)",
+         {0x01, 0x80, 1, 2, 3, 4, 0x02, 0x80, 1, 2, 3, 4}, 12, 1002},
+        /* FIN=0 TEXT, then a new FIN=1 BINARY while it is open. */
+        {"data frame during fragmented message (FIN=1)",
+         {0x01, 0x80, 1, 2, 3, 4, 0x82, 0x80, 1, 2, 3, 4}, 12, 1002},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_for_frames(sv, &req);
+        assert(write(sv[1], cases[i].raw, cases[i].raw_len) == (ssize_t)cases[i].raw_len);
+        assert(cwist_websocket_receive(ws) == NULL);
+        assert(ws->is_closed);
+        assert(ws->frag_buf == NULL && ws->frag_len == 0);
+        uint8_t head[4];
+        read_exact_fd(sv[1], head, 4);
+        if (head[0] != 0x88 || head[1] != 2 ||
+            ((uint16_t)(head[2] << 8) | head[3]) != cases[i].code) {
+            fprintf(stderr, "%s: got %02x %02x %02x %02x\n", cases[i].name, head[0], head[1],
+                    head[2], head[3]);
+            assert(0);
+        }
+        assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"x", 1) == -1);
+        assert(cwist_websocket_receive(ws) == NULL);
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+        printf("  %s -> Close %u\n", cases[i].name, cases[i].code);
+    }
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -923,6 +973,7 @@ int main() {
     test_frame_validation();
     test_utf8_fail_fast();
     test_permessage_deflate();
+    test_protocol_errors_close();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }

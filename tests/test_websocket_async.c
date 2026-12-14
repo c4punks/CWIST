@@ -482,6 +482,62 @@ static void expect_close_1007(int fd) {
     assert(payload[0] == 0x03 && payload[1] == 0xEF);
 }
 
+/* Read one server frame and require it to be a Close carrying @p code. */
+static void expect_close_code(int fd, uint16_t code) {
+    uint8_t opcode, payload[8];
+    size_t len;
+    read_server_frame(fd, &opcode, payload, &len);
+    if (opcode != CWIST_WS_FRAME_CLOSE || len != 2 ||
+        ((uint16_t)(payload[0] << 8) | payload[1]) != code) {
+        fprintf(stderr, "expected Close %u, got opcode %u len %zu\n", code, opcode, len);
+        abort();
+    }
+}
+
+/* #1510: every protocol-error path sends a Close with the matching code
+ * before the transport goes away, instead of a bare TCP close. */
+static void test_protocol_errors_send_close(void) {
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    struct {
+        const char *name;
+        uint8_t raw[16];
+        size_t raw_len;
+        uint16_t code;
+    } cases[] = {
+        /* 16 MiB + 1 data frame: only the header is needed. */
+        {"oversize data frame", {0x82, 0xFF, 0, 0, 0, 0, 0x01, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1009},
+        /* PING announcing 126 bytes (16-bit length form). */
+        {"control frame 126B", {0x89, 0xFE, 0x00, 0x7E, 1, 2, 3, 4}, 8, 1002},
+        {"fragmented PING", {0x09, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"continuation without start", {0x80, 0x80, 1, 2, 3, 4}, 6, 1002},
+        {"unmasked frame", {0x81, 0x00}, 2, 1002},
+        {"RSV2 set", {0xA1, 0x80, 1, 2, 3, 4}, 6, 1002},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        assert(cwist_websocket_async_attach(sv[0], reactor, on_message, NULL, NULL, 0));
+        assert(send(sv[1], cases[i].raw, cases[i].raw_len, MSG_NOSIGNAL) ==
+               (ssize_t)cases[i].raw_len);
+        expect_close_code(sv[1], cases[i].code);
+        uint8_t tail[64];
+        struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        assert(read(sv[1], tail, sizeof(tail)) == 0);
+        close(sv[1]);
+        printf("async %s -> Close %u: ok\n", cases[i].name, cases[i].code);
+    }
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
 static void test_utf8_fail_fast(void) {
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
@@ -559,6 +615,7 @@ int main(void) {
      * once per process, before any WebSocket state exists. */
     test_idle_timeout();
     test_utf8_fail_fast();
+    test_protocol_errors_send_close();
 
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
@@ -664,15 +721,18 @@ int main(void) {
     printf("control frame between fragments: ok\n");
 
     /* A second data opcode is invalid until the fragmented message finishes. */
+    /* Protocol errors queue a 1002 Close before teardown (#1510). */
     int before_invalid = messages_seen();
     write_masked(conn_c[1], 0x01, (const uint8_t *)"x", 1);
     write_masked(conn_c[1], 0x82, (const uint8_t *)"y", 1);
+    expect_close_code(conn_c[1], 1002);
     struct pollfd invalid_pfd = {.fd = conn_c[1], .events = POLLIN};
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_c[1], fragment_payload, sizeof(fragment_payload)) == 0);
 
     write_masked(conn_d[1], 0x02, (const uint8_t *)"x", 1);
     write_masked(conn_d[1], 0x81, (const uint8_t *)"y", 1);
+    expect_close_code(conn_d[1], 1002);
     invalid_pfd.fd = conn_d[1];
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_d[1], fragment_payload, sizeof(fragment_payload)) == 0);
@@ -680,6 +740,7 @@ int main(void) {
     printf("interleaved data opcodes rejected: ok\n");
 
     write_masked(conn_e[1], 0x83, NULL, 0);
+    expect_close_code(conn_e[1], 1002);
     invalid_pfd.fd = conn_e[1];
     assert(poll(&invalid_pfd, 1, TIMEOUT_MS) == 1);
     assert(read(conn_e[1], fragment_payload, sizeof(fragment_payload)) == 0);
