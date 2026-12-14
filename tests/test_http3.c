@@ -30,6 +30,9 @@ static _Atomic int g_server_oversized_dgram_result = -2;
 static _Atomic int g_server_datagram_result = -2;
 static _Atomic size_t g_server_datagram_len;
 static unsigned char g_server_datagram[8];
+/* Issue #1538: the server context, read by the handler on the engine thread. */
+static cwist_http3_context *g_server_ctx = NULL;
+static _Atomic int g_hsets_live = -1;
 
 static void http3_test_datagram(const void *data, size_t len, void *user_ctx) {
     (void)user_ctx;
@@ -45,6 +48,11 @@ static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_ht
     assert(peer_ip && (strcmp(peer_ip->data, "127.0.0.1") == 0 ||
                        strcmp(peer_ip->data, "::1") == 0));
     cwist_sstring_destroy(peer_ip);
+    if (req->path && strcmp(req->path->data, "/hset-probe") == 0 && g_server_ctx) {
+        /* Every earlier request has finished and this one's header set was
+         * consumed before dispatch, so none may still be tracked. */
+        atomic_store(&g_hsets_live, g_server_ctx->hsets != NULL);
+    }
     if (req->path && strcmp(req->path->data, "/over-limit") == 0) {
         cwist_http_response_set_body_ptr(res, g_large_response, sizeof(g_large_response));
     }
@@ -531,6 +539,23 @@ int main(void) {
         if (res) cwist_http_response_destroy(res);
     }
     printf("[PASS] HTTP/3 duplicate Content-Length consistency checks.\n");
+
+    /* Issue #1538: header sets taken with lsquic_stream_get_hset() are freed
+     * once copied into the request, not kept until context destroy. */
+    g_server_ctx = ctx;
+    for (int i = 0; i < 8; i++) {
+        res = NULL;
+        err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+        assert(err.error.err_i16 == 0 && res != NULL);
+        cwist_http_response_destroy(res);
+    }
+    res = NULL;
+    err = cwist_http3_client_request(client, "/hset-probe", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    assert(err.error.err_i16 == 0 && res != NULL && res->status_code == 200);
+    cwist_http_response_destroy(res);
+    assert(atomic_load(&g_hsets_live) == 0);
+    g_server_ctx = NULL;
+    printf("[PASS] HTTP/3 request header sets are freed after use.\n");
 
     cwist_http3_client_destroy(client);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
