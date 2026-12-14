@@ -190,17 +190,14 @@ static inline int cwist_http_path_normalize(const char *in, size_t len, char *ou
     return 0;
 }
 
-/**
- * @brief Normalize a request path in place (see cwist_http_path_normalize).
- * The common already-canonical path costs one scan and no allocation; a
- * borrowed sstring is detached only when the path actually changes.
- * @return 0 on success, -1 when the path climbs above the root (answer
- *         400), -2 on allocation failure.
- */
-static inline int cwist_http_request_path_normalize(cwist_sstring *path) {
-    if (!path || !path->data || !cwist_http_path_needs_normalize(path->data, path->size)) return 0;
-    char stack_buf[512];
-    char *buf = path->size < sizeof(stack_buf) ? stack_buf : (char *)cwist_alloc(path->size + 1);
+/* Slow path of cwist_http_request_path_normalize(), kept out of line: the
+ * caller is inlined into the request routing frame, and a scratch buffer
+ * there would cost every request its stack even though few paths need
+ * normalizing (it added about 440 bytes of stack on the bare-metal smoke
+ * firmware). The scratch copy lives on the heap for the same reason. */
+__attribute__((noinline, unused)) static int cwist_http_request_path_normalize_slow(
+    cwist_sstring *path) {
+    char *buf = (char *)cwist_alloc(path->size + 1);
     if (!buf) return -2;
     size_t out_len = 0;
     int rc = cwist_http_path_normalize(path->data, path->size, buf, &out_len);
@@ -209,8 +206,21 @@ static inline int cwist_http_request_path_normalize(cwist_sstring *path) {
         if (!cwist_error_is_ok(&err)) rc = -2;
         cwist_error_dispose(&err);
     }
-    if (buf != stack_buf) cwist_free(buf);
+    cwist_free(buf);
     return rc;
+}
+
+/**
+ * @brief Normalize a request path in place (see cwist_http_path_normalize).
+ * The common already-canonical path costs one scan, no allocation and no
+ * scratch stack; a borrowed sstring is detached only when the path actually
+ * changes.
+ * @return 0 on success, -1 when the path climbs above the root (answer
+ *         400), -2 on allocation failure.
+ */
+static inline int cwist_http_request_path_normalize(cwist_sstring *path) {
+    if (!path || !path->data || !cwist_http_path_needs_normalize(path->data, path->size)) return 0;
+    return cwist_http_request_path_normalize_slow(path);
 }
 
 #endif
