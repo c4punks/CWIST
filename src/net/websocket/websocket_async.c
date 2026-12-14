@@ -714,11 +714,14 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     bool rsv1 = false;
     if (ws->deflate && (opcode == CWIST_WS_FRAME_TEXT || opcode == CWIST_WS_FRAME_BINARY)) {
         size_t compressed_len = 0;
-        compressed = ws_deflate_compress(ws->deflate, data, len, &compressed_len);
-        if (!compressed) return -1;
-        data = compressed;
-        len = compressed_len;
-        rsv1 = true;
+        int c = ws_deflate_compress_message(ws->deflate, data, len, &compressed, &compressed_len);
+        if (c < 0) return -1;
+        if (c > 0) {
+            data = compressed;
+            len = compressed_len;
+            rsv1 = true;
+        }
+        /* c == 0: short or incompressible, sent with RSV1 clear (#1587). */
     }
 
     size_t frame_len = 0;

@@ -13,7 +13,8 @@
  *
  * #1573: middleware runs on the upgrade request (a middleware that answers
  * 401 stops the upgrade), and a route's Origin allow-list (or
- * CWIST_WS_ALLOWED_ORIGINS) answers 403 to other origins.
+ * CWIST_WS_ALLOWED_ORIGINS) answers 403 to other origins. #1587: a route
+ * with deflate turned off never negotiates permessage-deflate.
  */
 
 #include <cwist/app.h>
@@ -103,8 +104,15 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
     if (!cwist_app_ws_allow_origins(app, "/ws-origin", origins, 2) ||
         !cwist_app_ws_allow_origins(app, "/async-origin", origins, 2))
         _exit(4);
-    /* Not a WebSocket route: the policy setter refuses it. */
-    if (cwist_app_ws_allow_origins(app, "/nope", origins, 2)) _exit(6);
+    cwist_app_ws(app, "/ws-plain", echo_handler);
+    cwist_app_ws_async(app, "/async-plain", async_echo, NULL);
+    if (!cwist_app_ws_set_deflate(app, "/ws-plain", false) ||
+        !cwist_app_ws_set_deflate(app, "/async-plain", false))
+        _exit(5);
+    /* Not a WebSocket route: the policy setters refuse it. */
+    if (cwist_app_ws_allow_origins(app, "/nope", origins, 2) ||
+        cwist_app_ws_set_deflate(app, "/nope", false))
+        _exit(6);
     cwist_app_listen_ex(app, port, 2, c1m);
     _exit(0);
 }
@@ -379,13 +387,13 @@ static void stop_server(pid_t child) {
     assert(waitpid(child, &status, 0) == child);
 }
 
-/* #1573 on the app routes. Callback-shaped routes run only in C1M over TCP
- * on this line (wss is served by the classic pool). */
+/* #1573 and #1587 on the app routes. Callback-shaped routes run only in C1M
+ * over TCP on this line (wss is served by the classic pool). */
 static void check_policy(int c1m, int tls) {
     int port;
     pid_t child = start_server(&port, c1m, tls, NULL);
-    const char *blocking[] = {"/ws", "/ws-origin"};
-    const char *async_[] = {"/async", "/async-origin"};
+    const char *blocking[] = {"/ws", "/ws-origin", "/ws-plain"};
+    const char *async_[] = {"/async", "/async-origin", "/async-plain"};
     for (int k = 0; k < (c1m && !tls ? 2 : 1); k++) {
         const char *const *paths = k ? async_ : blocking;
         /* Middleware ran on the upgrade request and refused it. */
@@ -407,6 +415,18 @@ static void check_policy(int c1m, int tls) {
         assert(upgrade_with(&c, port, tls, paths[0], "Origin: https://evil.example\r\n", NULL,
                             0) == 101);
         echo_and_close(&c);
+        /* Deflate on by default, off on the -plain route. */
+        char head[1024];
+        assert(upgrade_with(&c, port, tls, paths[0],
+                            "Sec-WebSocket-Extensions: permessage-deflate\r\n", head,
+                            sizeof(head)) == 101);
+        assert(strstr(head, "permessage-deflate") != NULL);
+        echo_and_close(&c);
+        assert(upgrade_with(&c, port, tls, paths[2],
+                            "Sec-WebSocket-Extensions: permessage-deflate\r\n", head,
+                            sizeof(head)) == 101);
+        assert(strstr(head, "permessage-deflate") == NULL);
+        echo_and_close(&c);
     }
     stop_server(child);
 
@@ -424,7 +444,7 @@ static void check_policy(int c1m, int tls) {
                               "Origin: https://env.example\r\n") == 403);
     }
     stop_server(child);
-    printf("%s mode over %s: middleware and Origin allow-list: ok\n",
+    printf("%s mode over %s: middleware, Origin allow-list and deflate switch: ok\n",
            c1m ? "C1M" : "classic", tls ? "TLS" : "TCP");
 }
 

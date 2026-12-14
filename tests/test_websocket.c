@@ -850,7 +850,11 @@ static void read_exact_fd(int fd, uint8_t *buf, size_t len) {
 static void test_permessage_deflate(void) {
     printf("Testing RFC 7692 permessage-deflate...\n");
 
-    const char *msg = "Hello, permessage-deflate!";
+    /* At least ws_deflate_min_bytes() (128) and compressible, so the server
+     * sends it compressed (#1587). */
+    const char *msg =
+        "Hello, permessage-deflate! Hello, permessage-deflate! Hello, permessage-deflate! "
+        "Hello, permessage-deflate! Hello, permessage-deflate! Hello, permessage-deflate!";
     size_t msg_len = strlen(msg);
 
     {
@@ -1100,6 +1104,79 @@ static void test_deflate_pending_handoff(void) {
     printf("Passed permessage-deflate pending hand-off.\n");
 }
 
+/* #1587: short and incompressible messages go out uncompressed (RFC 7692
+ * section 6 lets the sender choose per message), and a connection holds no
+ * zlib stream between messages. */
+static void test_deflate_per_message_choice(void) {
+    printf("Testing permessage-deflate per-message choice and stream pool...\n");
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_http_request *req;
+    cwist_websocket *ws = upgrade_deflate(sv, &req);
+
+    /* Short: RSV1 clear, payload as is. */
+    assert(cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"hi", 2) == 0);
+    uint8_t head[4];
+    read_exact_fd(sv[1], head, 2);
+    assert(head[0] == 0x81 && head[1] == 2);
+    read_exact_fd(sv[1], head, 2);
+    assert(memcmp(head, "hi", 2) == 0);
+
+    /* Incompressible (pseudo-random) and above the threshold: RSV1 clear. */
+    uint8_t noise[200];
+    uint32_t x = 0x12345678u;
+    for (size_t i = 0; i < sizeof(noise); i++) {
+        x = x * 1103515245u + 12345u;
+        noise[i] = (uint8_t)(x >> 16);
+    }
+    assert(cwist_websocket_send(ws, CWIST_WS_FRAME_BINARY, noise, sizeof(noise)) == 0);
+    read_exact_fd(sv[1], head, 4);
+    assert(head[0] == 0x82 && head[1] == 126);
+    assert(((size_t)head[2] << 8 | head[3]) == sizeof(noise));
+    uint8_t back[sizeof(noise)];
+    read_exact_fd(sv[1], back, sizeof(back));
+    assert(memcmp(back, noise, sizeof(noise)) == 0);
+
+    cwist_websocket_destroy(ws);
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* Idle connections with deflate negotiated hold no zlib streams. */
+    size_t before = ws_deflate_pool_streams();
+    enum { N = 32 };
+    int pairs[N][2];
+    cwist_http_request *reqs[N];
+    cwist_websocket *conns[N];
+    for (int i = 0; i < N; i++) {
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pairs[i]) == 0);
+        conns[i] = upgrade_deflate(pairs[i], &reqs[i]);
+    }
+    assert(ws_deflate_pool_streams() == before);
+    /* Each sends one compressed message; the streams come from the pool. */
+    char big[300];
+    memset(big, 'z', sizeof(big));
+    for (int i = 0; i < N; i++) {
+        assert(cwist_websocket_send(conns[i], CWIST_WS_FRAME_TEXT, (const uint8_t *)big,
+                                    sizeof(big)) == 0);
+        uint8_t h[2];
+        read_exact_fd(pairs[i][1], h, 2);
+        assert(h[0] == 0xC1 && h[1] < 126);
+        uint8_t body[128];
+        read_exact_fd(pairs[i][1], body, h[1]);
+    }
+    /* One thread compressing at a time needs one stream per window size. */
+    assert(ws_deflate_pool_streams() <= before + 1);
+    for (int i = 0; i < N; i++) {
+        cwist_websocket_destroy(conns[i]);
+        cwist_http_request_destroy(reqs[i]);
+        close(pairs[i][0]);
+        close(pairs[i][1]);
+    }
+    printf("  short/incompressible sent raw; %d idle connections hold %zu streams\n", N,
+           ws_deflate_pool_streams() - before);
+}
+
 /* Run @p fn in a forked child (env knobs are cached once per process, so
  * these run before any other test touches them). */
 static void run_forked(void (*fn)(void)) {
@@ -1114,6 +1191,19 @@ static void run_forked(void (*fn)(void)) {
     int status;
     assert(waitpid(pid, &status, 0) == pid);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+/* #1587: CWIST_WS_DEFLATE=0 turns the extension off process-wide. */
+static void deflate_env_off_child(void) {
+    setenv("CWIST_WS_DEFLATE", "0", 1);
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req);
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", "permessage-deflate");
+    ws_deflate_negotiation neg;
+    ws_deflate_negotiate_request(req, &neg);
+    assert(!neg.enabled);
+    cwist_http_request_destroy(req);
+    printf("CWIST_WS_DEFLATE=0 declines permessage-deflate: ok\n");
 }
 
 static int64_t mono_ms(void) {
@@ -1249,6 +1339,7 @@ static void blocking_timeouts_child(void) {
 }
 
 int main() {
+    run_forked(deflate_env_off_child);
     test_deflate_pending_handoff();
     run_forked(blocking_timeouts_child);
     test_handshake_key_generation();
@@ -1265,6 +1356,7 @@ int main() {
     test_protocol_errors_close();
     test_permessage_deflate_inflate_cap();
     test_deflate_window_bits_leading_zero();
+    test_deflate_per_message_choice();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }

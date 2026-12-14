@@ -160,6 +160,14 @@ cwist_app_ws(app, "/chat", chat_handler);
 cwist_app_ws_allow_origins(app, "/chat", origins, 2);
 ```
 
+### `cwist_app_ws_set_deflate`
+Turns RFC 7692 permessage-deflate on or off for one WebSocket route (default on, unless `CWIST_WS_DEFLATE` turns it off everywhere).
+```c
+bool cwist_app_ws_set_deflate(cwist_app *app, const char *path, bool enabled);
+```
+
+A route that sends secrets next to attacker-chosen text can turn compression off to avoid length side channels. Messages shorter than `CWIST_WS_DEFLATE_MIN_BYTES` (128), and messages DEFLATE does not shrink, are always sent uncompressed. The zlib streams come from a shared pool for the length of one message, so an idle connection holds no compressor memory.
+
 ### `cwist_endpoint_opt_t`
 Each route can be annotated with a bitmask of behavioral flags:
 

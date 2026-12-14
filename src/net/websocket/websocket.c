@@ -236,6 +236,7 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
      * codec makes the client's first compressed frame fail with 1002 (#1507). */
     ws_deflate_negotiation neg;
     ws_deflate_negotiate_request(req, &neg);
+    if (policy && policy->no_deflate) neg.enabled = false; /* route opted out (#1587) */
     if (!ws_deflate_pending_set(req->client_fd, &neg) && neg.enabled) {
         neg.enabled = false;
         (void)ws_deflate_pending_set(req->client_fd, &neg);
@@ -945,12 +946,16 @@ int cwist_websocket_send(cwist_websocket *ws, cwist_ws_opcode_t opcode, const ui
                         : NULL;
     if (d) {
         size_t compressed_len = 0;
-        uint8_t *compressed = ws_deflate_compress(d, data, len, &compressed_len);
-        if (!compressed) return -1;
-        int rc =
-            ws_send_frame(ws, (uint8_t)(0x80 | 0x40 | (opcode & 0x0F)), compressed, compressed_len);
-        cwist_free(compressed);
-        return rc;
+        uint8_t *compressed = NULL;
+        int c = ws_deflate_compress_message(d, data, len, &compressed, &compressed_len);
+        if (c < 0) return -1;
+        if (c > 0) {
+            int rc = ws_send_frame(ws, (uint8_t)(0x80 | 0x40 | (opcode & 0x0F)), compressed,
+                                   compressed_len);
+            cwist_free(compressed);
+            return rc;
+        }
+        /* Short or incompressible: sent as is, RSV1 clear (#1587). */
     }
 
     return ws_send_frame(ws, (uint8_t)(0x80 | (opcode & 0x0F)), data, len); // FIN=1
