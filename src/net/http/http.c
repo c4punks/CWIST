@@ -3163,6 +3163,17 @@ general_headers:
         offset += sizeof(te_chunked) - 1;
     }
 
+    if (res->status_code == CWIST_HTTP_RESET_CONTENT) {
+        /* RFC 9110 section 15.3.6: a 205 carries no content, and RFC 9112
+         * section 6.3 exempts only 1xx, 204 and 304 from framing, so say
+         * Content-Length: 0 or the client reads until the close. Any
+         * handler-set Content-Length was dropped above. */
+        static const char cl_zero[] = "Content-Length: 0\r\n";
+        if (offset + sizeof(cl_zero) - 1 > buf_size) return 0;
+        memcpy(buf + offset, cl_zero, sizeof(cl_zero) - 1);
+        offset += sizeof(cl_zero) - 1;
+    }
+
     if (!bodyless && !have_clen && !res->stream_mode) {
         /* Fast integer to ascii without snprintf overhead */
         char num_buf[20];
