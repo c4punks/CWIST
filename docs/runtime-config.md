@@ -87,6 +87,7 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Idle time before an async (reactor) WebSocket is closed. `0` never closes idle sockets. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | integer > 0 | `16777226` | Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit. |
+| `CWIST_WS_MAX_INFLATED_BYTES` | tuning | integer > 0 | `4194304` | Maximum size of one permessage-deflate (RFC 7692) message after decompression, blocking and async. A larger message closes the connection with 1009. Also capped by the uncompressed message limit. Read once per process. |
 
 ## Reactor
 

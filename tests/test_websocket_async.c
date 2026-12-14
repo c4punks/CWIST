@@ -29,6 +29,9 @@
 #include <cwist/net/websocket/websocket_async.h>
 #include <cwist/sys/io/reactor.h>
 #include "../src/net/websocket/ws_async_internal.h"
+#include <cwist/net/http/http.h>
+#include <cwist/core/mem/alloc.h>
+#include <zlib.h>
 
 #define TIMEOUT_MS 5000
 
@@ -538,6 +541,103 @@ static void test_protocol_errors_send_close(void) {
     cwist_reactor_destroy(reactor);
 }
 
+/* Raw DEFLATE of @p len bytes of 'A' with the RFC 7692 tail stripped. */
+static size_t deflate_as(size_t len, uint8_t *out, size_t cap) {
+    uint8_t *plain = (uint8_t *)malloc(len);
+    assert(plain);
+    memset(plain, 'A', len);
+    z_stream z;
+    memset(&z, 0, sizeof(z));
+    assert(deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) == Z_OK);
+    z.next_in = plain;
+    z.avail_in = (uInt)len;
+    z.next_out = out;
+    z.avail_out = (uInt)cap;
+    assert(deflate(&z, Z_SYNC_FLUSH) == Z_OK && z.avail_in == 0);
+    size_t n = cap - z.avail_out;
+    deflateEnd(&z);
+    free(plain);
+    assert(n >= 4);
+    return n - 4;
+}
+
+/* Negotiate permessage-deflate for @p fd the way the app's reactor path does:
+ * the upgrade response records the decision, attach picks it up. */
+static void negotiate_deflate_for(int fd) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    assert(req && res);
+    cwist_http_header_add(&req->headers, "Connection", "Upgrade");
+    cwist_http_header_add(&req->headers, "Upgrade", "websocket");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Extensions", "permessage-deflate");
+    req->client_fd = fd;
+    assert(cwist_websocket_upgrade_response(req, res));
+    assert(cwist_http_header_get(res->headers, "Sec-WebSocket-Extensions") != NULL);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+}
+
+static atomic_size_t g_big_len;
+static atomic_int g_big_count;
+
+static void big_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    if (frame->opcode == CWIST_WS_FRAME_BINARY) {
+        bool all_a = frame->payload_len > 0 && frame->payload[0] == 'A' &&
+                     frame->payload[frame->payload_len - 1] == 'A';
+        atomic_store(&g_big_len, all_a ? frame->payload_len : 0);
+        atomic_fetch_add(&g_big_count, 1);
+    }
+    cwist_websocket_frame_destroy(frame);
+}
+
+/* #1506: a compressed message that inflates past CWIST_WS_MAX_INFLATED_BYTES
+ * (default 4 MiB) closes with 1009 on the async path too, even though the
+ * route's uncompressed limit is the 64 MiB default. */
+static void test_inflate_cap(void) {
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+    static uint8_t cbuf[65536];
+    const size_t cap = 4u * 1024u * 1024u;
+
+    for (int over = 0; over <= 1; over++) {
+        size_t clen = deflate_as(cap + (size_t)over, cbuf, sizeof(cbuf));
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        negotiate_deflate_for(sv[0]);
+        assert(cwist_websocket_async_attach(sv[0], reactor, big_on_message, NULL, NULL, 0));
+        int before = atomic_load(&g_big_count);
+        write_masked_extended(sv[1], 0xC2, cbuf, clen, 126); /* FIN|RSV1|BINARY */
+        if (!over) {
+            for (int i = 0; i < 500 && atomic_load(&g_big_count) == before; i++) usleep(10000);
+            assert(atomic_load(&g_big_count) == before + 1);
+            assert(atomic_load(&g_big_len) == cap);
+            uint8_t code[2] = {0x03, 0xE8};
+            write_masked(sv[1], 0x88, code, 2);
+            expect_close_code(sv[1], 1000);
+        } else {
+            expect_close_code(sv[1], 1009);
+            assert(atomic_load(&g_big_count) == before);
+        }
+        uint8_t tail[64];
+        struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        assert(read(sv[1], tail, sizeof(tail)) == 0);
+        close(sv[1]);
+        printf("async inflate %s cap: ok\n", over ? "over" : "at");
+    }
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
 static void test_utf8_fail_fast(void) {
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);
@@ -616,6 +716,7 @@ int main(void) {
     test_idle_timeout();
     test_utf8_fail_fast();
     test_protocol_errors_send_close();
+    test_inflate_cap();
 
     cwist_reactor_t *reactor = cwist_reactor_create();
     assert(reactor);

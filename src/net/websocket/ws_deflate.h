@@ -63,12 +63,20 @@ void ws_deflate_set_frag_compressed(ws_deflate *d, bool v);
 uint8_t *ws_deflate_compress(ws_deflate *d, const uint8_t *data, size_t len, size_t *out_len);
 
 /**
- * @brief Decompress one whole data message, bounded by @p max_out.
+ * @brief Decompress one whole data message (RFC 7692 section 7.2.2).
  *
+ * Output is bounded by the smaller of @p max_out and
+ * ws_deflate_max_inflated_bytes() (0 for @p max_out means the latter alone).
+ *
+ * @param too_big Optional; set to true when NULL is returned because the
+ *        message would exceed the bound (answer with close code 1009).
  * @return cwist_alloc()'d buffer, or NULL on invalid DEFLATE data, incomplete
- *         input, or when the message would exceed @p max_out.
+ *         input, allocation failure, or when the message would exceed the cap.
  */
 uint8_t *ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out,
-                               size_t *out_len);
+                               size_t *out_len, bool *too_big);
+
+/** Cap on one inflated message: CWIST_WS_MAX_INFLATED_BYTES, default 4 MiB. */
+size_t ws_deflate_max_inflated_bytes(void);
 
 #endif

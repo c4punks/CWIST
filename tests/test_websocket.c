@@ -961,6 +961,52 @@ static void test_protocol_errors_close(void) {
     }
 }
 
+/* #1506: inflated messages are capped at CWIST_WS_MAX_INFLATED_BYTES
+ * (default 4 MiB), far below the 64 MiB wire cap: a few KB of DEFLATE that
+ * expands past it closes with 1009 instead of allocating the whole thing. */
+static void test_permessage_deflate_inflate_cap(void) {
+    printf("Testing permessage-deflate inflated-size cap...\n");
+    const size_t cap = 4u * 1024u * 1024u;
+    uint8_t *plain = (uint8_t *)cwist_alloc(cap + 1);
+    assert(plain);
+    memset(plain, 'A', cap + 1);
+    uint8_t *cbuf = (uint8_t *)cwist_alloc(65536);
+    assert(cbuf);
+
+    for (int over = 0; over <= 1; over++) {
+        size_t n = cap + (size_t)over;
+        size_t clen = 65536;
+        zlib_compress_msg(plain, n, cbuf, &clen);
+        assert(clen < 65536);
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cwist_http_request *req;
+        cwist_websocket *ws = upgrade_deflate(sv, &req);
+        send_masked_extended_frame(sv[1], 0xC2, cbuf, clen, 126); /* FIN|RSV1|BINARY */
+        cwist_ws_frame *frame = cwist_websocket_receive(ws);
+        if (!over) {
+            assert(frame && frame->payload_len == cap);
+            assert(frame->payload[0] == 'A' && frame->payload[cap - 1] == 'A');
+            assert(frame->payload[cap] == '\0');
+            cwist_websocket_frame_destroy(frame);
+            assert(!ws->is_closed);
+        } else {
+            assert(frame == NULL && ws->is_closed);
+            uint8_t head[4];
+            read_exact_fd(sv[1], head, 4);
+            assert(head[0] == 0x88 && head[1] == 2 && head[2] == 0x03 && head[3] == 0xF1);
+        }
+        printf("  %zu-byte message from %zu wire bytes -> %s\n", n, clen,
+               over ? "Close 1009" : "delivered");
+        cwist_websocket_destroy(ws);
+        cwist_http_request_destroy(req);
+        close(sv[0]);
+        close(sv[1]);
+    }
+    cwist_free(cbuf);
+    cwist_free(plain);
+}
+
 int main() {
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
@@ -974,6 +1020,7 @@ int main() {
     test_utf8_fail_fast();
     test_permessage_deflate();
     test_protocol_errors_close();
+    test_permessage_deflate_inflate_cap();
     test_repeated_connection_and_unmasked_close();
     return 0;
 }
