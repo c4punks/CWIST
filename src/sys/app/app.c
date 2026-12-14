@@ -3947,18 +3947,12 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
             return APP_SERVE_CLOSE;
         }
 
-        /* RFC 9110 section 9.3.2: HEAD replies carry the GET headers (Content-Length
-         * included) but no body bytes, for every route. */
-        cwist_error_t send_err = (req->method == CWIST_HTTP_HEAD)
-                                     ? cwist_http_send_response_head(client_fd, res)
-                                     : cwist_http_send_response(client_fd, res);
-        if (send_err.error.err_i16 < 0) {
-            cwist_http_response_destroy(res);
-            cwist_http_request_destroy(req);
-            return APP_SERVE_CLOSE;
-        }
-
         // --- Big Dumb Reply (Learn) ---
+        /* Serialize before sending: the send releases a pointer body (and
+         * a file stream), so a reply stringified afterwards has lost its
+         * body bytes while an explicit Content-Length still announces them
+         * (#1550). */
+        cwist_sstring *bdr_learned = NULL;
         if (app->bdr_ctx) {
             bool endpoint_file = cwist_endpoint_has(req->endpoint_opts, CWIST_ENDPOINT_FILE);
 
@@ -3968,26 +3962,39 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
              * path-keyed cache cannot see (e.g. fragment vs full page), so
              * replaying it for another request would be wrong.  The same
              * holds for credentialed requests and for responses that set a
-             * cookie or forbid shared caching (#706). */
+             * cookie or forbid shared caching (#706).  A file stream or a
+             * streamed (chunked) body is not held in memory, so it cannot
+             * be captured into a blob. */
             bool varies = cwist_http_header_get(res->headers, "Vary") != NULL;
             if (req->method == CWIST_HTTP_GET && !endpoint_file && !varies && !bdr_private &&
-                !app_bdr_response_is_private(res) && (!req->query || req->query->size == 0)) {
-                if (endpoint_fixed) {
-                    cwist_sstring *serialized = cwist_http_stringify_response(res);
-                    if (serialized) {
-                        cwist_bdr_put_fixed(app->bdr_ctx, "GET", req->path->data, serialized->data,
-                                            serialized->size);
-                        cwist_sstring_destroy(serialized);
-                    }
-                } else if (duration_ms > threshold) {
-                    cwist_sstring *serialized = cwist_http_stringify_response(res);
-                    if (serialized) {
-                        cwist_bdr_put(app->bdr_ctx, "GET", req->path->data, serialized->data,
-                                      serialized->size);
-                        cwist_sstring_destroy(serialized);
-                    }
-                }
+                !res->use_file_stream && !res->stream_mode &&
+                (endpoint_fixed || duration_ms > threshold) && !app_bdr_response_is_private(res) &&
+                (!req->query || req->query->size == 0)) {
+                bdr_learned = cwist_http_stringify_response(res);
             }
+        }
+
+        /* RFC 9110 section 9.3.2: HEAD replies carry the GET headers (Content-Length
+         * included) but no body bytes, for every route. */
+        cwist_error_t send_err = (req->method == CWIST_HTTP_HEAD)
+                                     ? cwist_http_send_response_head(client_fd, res)
+                                     : cwist_http_send_response(client_fd, res);
+        if (send_err.error.err_i16 < 0) {
+            if (bdr_learned) cwist_sstring_destroy(bdr_learned);
+            cwist_http_response_destroy(res);
+            cwist_http_request_destroy(req);
+            return APP_SERVE_CLOSE;
+        }
+
+        if (bdr_learned) {
+            if (endpoint_fixed) {
+                cwist_bdr_put_fixed(app->bdr_ctx, "GET", req->path->data, bdr_learned->data,
+                                    bdr_learned->size);
+            } else {
+                cwist_bdr_put(app->bdr_ctx, "GET", req->path->data, bdr_learned->data,
+                              bdr_learned->size);
+            }
+            cwist_sstring_destroy(bdr_learned);
         }
         // ------------------------------
     }
