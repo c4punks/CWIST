@@ -583,6 +583,13 @@ static lsquic_wt_session_t *cwist_wt_handle_session(void *handle) {
  * but leave enough headroom that a late Cookie or :path is never discarded. */
 #define H3_MAX_HEADERS 256
 #define H3_DECODE_BUF_SIZE 131072
+/* Largest request header section accepted, advertised to the peer as
+ * SETTINGS_MAX_FIELD_SECTION_SIZE (RFC 9114 section 4.2.2). It also keeps
+ * every lsxpack slot offset within LSXPACK_MAX_STRLEN: the decode buffer
+ * only takes a new field while decode_off is at most this size. */
+#define H3_MAX_FIELD_SECTION_SIZE 65535
+/* Longest request header name accepted (h3_apply_hset scratch buffer). */
+#define H3_MAX_HEADER_NAME_LEN 1024
 #define H3_MAX_RESPONSE_HEADERS 256
 #define H3_RESPONSE_HEADER_BUF_SIZE 32768
 
@@ -595,6 +602,12 @@ typedef struct cwist_h3_hset {
     size_t count;
     char decode_buf[H3_DECODE_BUF_SIZE];
     size_t decode_off;
+    /* Set once the section outgrows the slots or the buffer. The rest of
+     * the section is still decoded (into discard, over decode_buf) so the
+     * QPACK state stays in sync, and the request is answered 431 instead
+     * of failing the whole connection. */
+    int overflow;
+    struct lsxpack_header discard;
 } cwist_h3_hset_t;
 
 /**
@@ -678,20 +691,40 @@ static struct lsxpack_header *cwist_h3_hsi_prepare(void *hset_p, struct lsxpack_
     if (!hset) return NULL;
 
     if (xhdr) {
+        /* One field longer than lsxpack can describe cannot be decoded at
+         * all; only this case still fails the connection. */
         if (req_space > LSXPACK_MAX_STRLEN || xhdr->name_offset < 0 ||
-            (size_t)xhdr->name_offset >= sizeof(hset->decode_buf) ||
-            req_space > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset) {
+            (size_t)xhdr->name_offset >= sizeof(hset->decode_buf)) {
             fprintf(stderr,
                     "[HTTP/3] Rejecting oversized QPACK header resize (space=%zu, offset=%d)\n",
                     req_space, (int)xhdr->name_offset);
             return NULL;
         }
+        if (req_space > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset) {
+            /* Does not fit where it started: switch to overflow and move
+             * what was decoded so far to the start of the buffer, which
+             * always has room for LSXPACK_MAX_STRLEN bytes. */
+            size_t off = (size_t)xhdr->name_offset;
+            size_t have = xhdr->val_len;
+            if (have > sizeof(hset->decode_buf) - off) have = sizeof(hset->decode_buf) - off;
+            memmove(hset->decode_buf, hset->decode_buf + off, have);
+            if (xhdr->val_offset >= (lsxpack_offset_t)off) xhdr->val_offset -= (lsxpack_offset_t)off;
+            xhdr->name_offset = 0;
+            hset->overflow = 1;
+        }
         xhdr->val_len = (lsxpack_strlen_t)req_space;
         return xhdr;
     }
 
-    if (hset->count >= H3_MAX_HEADERS) return NULL;
-    if (req_space > sizeof(hset->decode_buf) - hset->decode_off) return NULL;
+    if (!hset->overflow &&
+        (hset->count >= H3_MAX_HEADERS || hset->decode_off > H3_MAX_FIELD_SECTION_SIZE ||
+         req_space > sizeof(hset->decode_buf) - hset->decode_off))
+        hset->overflow = 1;
+    if (hset->overflow) {
+        lsxpack_header_prepare_decode(&hset->discard, hset->decode_buf, 0,
+                                      sizeof(hset->decode_buf));
+        return &hset->discard;
+    }
     lsxpack_header_prepare_decode(&hset->headers[hset->count], hset->decode_buf, hset->decode_off,
                                   sizeof(hset->decode_buf) - hset->decode_off);
     return &hset->headers[hset->count];
@@ -702,21 +735,22 @@ static struct lsxpack_header *cwist_h3_hsi_prepare(void *hset_p, struct lsxpack_
  * @param hset_p Header set.
  * @param xhdr Completed header; the QPACK decoder exposes the exact storage
  *             it used.  NULL marks the end of a header block.
- * @retval 0 Header accepted and accounted in the decode buffer.
- * @retval -1 Header would overflow the decode buffer; logged to stderr.
+ * @retval 0 Header accepted and accounted in the decode buffer, or
+ *         dropped because the section overflowed (the request is answered
+ *         431; returning an error here would fail the whole connection).
  */
 static int cwist_h3_hsi_process_header(void *hset_p, struct lsxpack_header *xhdr) {
     cwist_h3_hset_t *hset = hset_p;
     /* A NULL header marks the end of a header block. */
     if (!hset || !xhdr) return 0;
+    if (hset->overflow) return 0;
 
     /* The QPACK decoder exposes the exact storage used by this completed
      * header. */
     size_t total = lsxpack_header_get_dec_size(xhdr);
     if (total > sizeof(hset->decode_buf) - hset->decode_off) {
-        fprintf(stderr, "[HTTP/3] Rejecting oversized QPACK header (size=%zu, used=%zu)\n", total,
-                hset->decode_off);
-        return -1;
+        hset->overflow = 1;
+        return 0;
     }
     hset->decode_off += total;
     hset->count++;
@@ -1650,6 +1684,24 @@ static void h3_reject_expectation(lsquic_stream_t *stream, h3_stream_ctx_t *st) 
 }
 
 /**
+ * @brief Answer 431 (RFC 6585 section 5) when the request header section is
+ * larger than the server accepts; the request never reaches the handler and
+ * the other streams on the connection are unaffected.
+ */
+static void h3_reject_header_too_large(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    st->malformed = 1;
+    st->headers_done = 1;
+    if (!st->res) st->res = cwist_http_response_create();
+    if (st->res)
+        h3_json_error(st->res, 431 /* Request Header Fields Too Large */,
+                      "{\"error\":\"request header fields too large\"}");
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
+}
+
+/**
  * @brief Decode the request header set and enforce RFC 9114 Section 4.3.1.
  * @retval true Header block complete and valid; st->req is populated and
  *         st->headers_done is set.  Also returns true (idempotently) when
@@ -1673,7 +1725,11 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
      * loop, replaces all of that: h3_apply_header() copies out of them
      * before the next iteration overwrites them (see below), so reuse is
      * safe. */
-    char name_scratch[1024 + 1];
+    if (hs->overflow) {
+        h3_reject_header_too_large(stream, st);
+        return false;
+    }
+    char name_scratch[H3_MAX_HEADER_NAME_LEN + 1];
     char value_scratch[H3_DECODE_BUF_SIZE];
     bool seen_host = false;
     for (size_t i = 0; i < hs->count; ++i) {
@@ -1682,8 +1738,11 @@ static bool h3_apply_hset(lsquic_stream_t *stream, h3_stream_ctx_t *st, cwist_h3
         const char *raw_value = lsxpack_header_get_value(xhdr);
         size_t name_len = xhdr->name_len;
         size_t value_len = xhdr->val_len;
-        if (!raw_name || !raw_value || name_len == 0 || name_len > 1024 ||
-            value_len > H3_DECODE_BUF_SIZE - 1) {
+        if (name_len > H3_MAX_HEADER_NAME_LEN) {
+            h3_reject_header_too_large(stream, st);
+            return false;
+        }
+        if (!raw_name || !raw_value || name_len == 0 || value_len > H3_DECODE_BUF_SIZE - 1) {
             h3_reject_malformed_request(stream, st);
             return false;
         }
@@ -3767,6 +3826,9 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
      * 2.1), so raw RFC 9221 datagrams from a client that also offers
      * H3_DATAGRAM would be misread. */
 #endif
+    /* RFC 9114 section 4.2.2: tell clients the limit up front. A larger
+     * section is still answered 431 on its own stream. */
+    settings.es_max_header_list_size = H3_MAX_FIELD_SECTION_SIZE;
     settings.es_max_cfcw = 16 * 1024 * 1024;
     settings.es_max_sfcw = 8 * 1024 * 1024;
     settings.es_init_max_data = 16 * 1024 * 1024;
