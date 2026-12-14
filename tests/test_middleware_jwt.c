@@ -204,7 +204,14 @@ static void test_jwt_middleware_bearer_case_and_whitespace(void) {
     cwist_free(token);
 }
 
+/* #1508: an empty secret must not produce a working middleware. */
+static void test_jwt_middleware_empty_secret(void) {
+    printf("test_jwt_middleware_empty_secret...\n");
+    assert(cwist_mw_jwt_auth("") == NULL);
+}
+
 int main(void) {
+    test_jwt_middleware_empty_secret();
     test_jwt_middleware_secret_dedup();
     test_jwt_middleware_bearer_case_and_whitespace();
     printf("All test_middleware_jwt tests passed!\n");
