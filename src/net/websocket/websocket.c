@@ -22,6 +22,9 @@
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <errno.h>
+#include <limits.h>
+#include <poll.h>
+#include <time.h>
 
 /**
  * @file websocket.c
@@ -310,16 +313,107 @@ static const cwist_ws_tls_ops *ws_tls_of(const cwist_websocket *ws, void **tls) 
     return ops;
 }
 
+/* --- Blocking timeouts and keepalive (#1577) ------------------------------
+ * A blocking connection used to wait in recv()/send() for ever, so a silent
+ * or vanished peer held its handler thread for good. Reads now give up after
+ * CWIST_WS_IDLE_TIMEOUT_SEC without a byte from the peer, a send gives up
+ * after CWIST_WS_SEND_TIMEOUT_SEC without progress, and while a read waits a
+ * Ping goes out every CWIST_WS_PING_INTERVAL_SEC so a live peer (whose Pong
+ * counts as traffic) is never idle. */
+
+#define WS_KEEPALIVE_PAYLOAD "cwist-keepalive"
+#define WS_KEEPALIVE_PAYLOAD_LEN (sizeof(WS_KEEPALIVE_PAYLOAD) - 1)
+
+static int ws_env_seconds(const char *env, int dflt) {
+    if (!env || !*env) return dflt;
+    char *end = NULL;
+    long v = strtol(env, &end, 10);
+    if (end == env || *end != '\0' || v < 0 || v > 86400 * 30) return dflt;
+    return (int)v;
+}
+
+/* Cached milliseconds for one knob; 0 means "no limit". */
+#define WS_TIMEOUT_KNOB(fn, env, dflt)                                          \
+    static int64_t fn(void) {                                                \
+        static _Atomic int cached = -1;                                      \
+        int v = atomic_load_explicit(&cached, memory_order_relaxed);         \
+        if (v < 0) {                                                         \
+            v = ws_env_seconds(env, dflt);                                   \
+            atomic_store_explicit(&cached, v, memory_order_relaxed);         \
+        }                                                                    \
+        return (int64_t)v * 1000;                                            \
+    }
+
+WS_TIMEOUT_KNOB(ws_idle_timeout_ms, getenv("CWIST_WS_IDLE_TIMEOUT_SEC"), 300)
+WS_TIMEOUT_KNOB(ws_ping_interval_ms, getenv("CWIST_WS_PING_INTERVAL_SEC"), 60)
+WS_TIMEOUT_KNOB(ws_send_timeout_ms, getenv("CWIST_WS_SEND_TIMEOUT_SEC"), 30)
+
+static int64_t ws_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int ws_clamp_wait(int64_t ms) {
+    if (ms < 0) return 0;
+    return ms > INT_MAX ? INT_MAX : (int)ms;
+}
+
+/* One plain-socket read that waits at most @p wait_ms (-1: no limit):
+ * >0 bytes, 0 at end of stream, -1 on error, WS_RECV_TIMEOUT when nothing
+ * arrived in time. */
+static ssize_t ws_plain_recv(int fd, void *buf, size_t len, int wait_ms) {
+    for (;;) {
+        struct pollfd p = {.fd = fd, .events = POLLIN};
+        int rc = poll(&p, 1, wait_ms);
+        if (rc < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (rc == 0) return WS_RECV_TIMEOUT;
+        ssize_t n = recv(fd, buf, len, MSG_DONTWAIT);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return WS_RECV_TIMEOUT;
+        return n;
+    }
+}
+
 /* recv() on the connection's transport: >0 bytes, 0 at end of stream, -1 on
- * error (EINTR already retried). */
-static ssize_t ws_io_recv(const cwist_websocket *ws, void *buf, size_t len) {
+ * error or idle timeout (EINTR already retried). While it waits it sends the
+ * keepalive Ping; when the idle timeout passes it sends Close 1001 and marks
+ * the connection closed. */
+static ssize_t ws_io_recv(cwist_websocket *ws, void *buf, size_t len) {
     void *tls = NULL;
     const cwist_ws_tls_ops *ops = ws_tls_of(ws, &tls);
-    if (ops) return ops->recv(tls, buf, len);
+    int64_t idle_ms = ws_idle_timeout_ms();
+    int64_t ping_ms = ws_ping_interval_ms();
+    int64_t start = ws_now_ms();
+    int64_t next_ping = start + ping_ms;
     for (;;) {
-        ssize_t n = recv(ws->fd, buf, len, 0);
-        if (n < 0 && errno == EINTR) continue;
-        return n;
+        int64_t now = ws_now_ms();
+        int wait = -1;
+        if (idle_ms > 0) wait = ws_clamp_wait(start + idle_ms - now);
+        if (ping_ms > 0) {
+            int pw = ws_clamp_wait(next_ping - now);
+            if (wait < 0 || pw < wait) wait = pw;
+        }
+        ssize_t n = ops ? ops->recv(tls, buf, len, wait) : ws_plain_recv(ws->fd, buf, len, wait);
+        if (n != WS_RECV_TIMEOUT) return n;
+        now = ws_now_ms();
+        if (idle_ms > 0 && now - start >= idle_ms) {
+            /* RFC 6455 section 7.4.1: 1001, the endpoint is going away. */
+            static const uint8_t going_away[2] = {0x03, 0xE9};
+            cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, going_away, sizeof(going_away));
+            ws->is_closed = true;
+            return -1;
+        }
+        if (ping_ms > 0 && now >= next_ping) {
+            if (cwist_websocket_send(ws, CWIST_WS_FRAME_PING,
+                                     (const uint8_t *)WS_KEEPALIVE_PAYLOAD,
+                                     WS_KEEPALIVE_PAYLOAD_LEN) != 0)
+                return -1;
+            next_ping = now + ping_ms;
+        }
     }
 }
 
@@ -402,7 +496,7 @@ cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd)
  * @param len Number of bytes required to complete the operation.
  * @return Number of bytes read, or -1 when the stream cannot satisfy the request.
  */
-static ssize_t read_exact(const cwist_websocket *ws, void *buf, size_t len) {
+static ssize_t read_exact(cwist_websocket *ws, void *buf, size_t len) {
     size_t total = 0;
     while (total < len) {
         ssize_t n = ws_io_recv(ws, (uint8_t *)buf + total, len - total);
@@ -688,6 +782,12 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             /* RFC 6455 section 5.5.3: respond to every PING with a PONG carrying
              * the same payload (up to 125 bytes per section 5.5). */
             cwist_websocket_send(ws, CWIST_WS_FRAME_PONG, payload, payload_len);
+        } else if (opcode == CWIST_WS_FRAME_PONG && payload_len == WS_KEEPALIVE_PAYLOAD_LEN &&
+                   memcmp(payload, WS_KEEPALIVE_PAYLOAD, WS_KEEPALIVE_PAYLOAD_LEN) == 0) {
+            /* The answer to our own keepalive Ping: handlers written before
+             * the keepalive existed never see it. */
+            cwist_free(payload);
+            continue;
         }
 
         cwist_ws_frame *frame = (cwist_ws_frame *)cwist_alloc(sizeof(cwist_ws_frame));
@@ -720,18 +820,32 @@ static int ws_send_all(const cwist_websocket *ws, const uint8_t *buf, size_t len
     if (ops) return ops->send_all(tls, buf, len);
     int fd = ws->fd;
     size_t off = 0;
+    /* A peer that stops reading (zero window) must not hold this thread:
+     * give up after CWIST_WS_SEND_TIMEOUT_SEC without progress (#1577). */
+    int64_t limit_ms = ws_send_timeout_ms();
+    int64_t last_progress = ws_now_ms();
     while (off < len) {
 #ifdef MSG_NOSIGNAL
-        ssize_t n = send(fd, buf + off, len - off, MSG_NOSIGNAL);
+        ssize_t n = send(fd, buf + off, len - off, MSG_NOSIGNAL | MSG_DONTWAIT);
 #else
-        ssize_t n = send(fd, buf + off, len - off, 0);
+        ssize_t n = send(fd, buf + off, len - off, MSG_DONTWAIT);
 #endif
         if (n < 0) {
             if (errno == EINTR) continue;
-            return -1;
+            if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
+            int wait = -1;
+            if (limit_ms > 0) {
+                int64_t left = last_progress + limit_ms - ws_now_ms();
+                if (left <= 0) return -1;
+                wait = ws_clamp_wait(left);
+            }
+            struct pollfd p = {.fd = fd, .events = POLLOUT};
+            if (poll(&p, 1, wait) < 0 && errno != EINTR) return -1;
+            continue;
         }
         if (n == 0) return -1;
         off += (size_t)n;
+        last_progress = ws_now_ms();
     }
     return 0;
 }
@@ -760,9 +874,11 @@ static int ws_send_frame(cwist_websocket *ws, uint8_t head0, const uint8_t *data
 
     // Server does not mask frames
 
-    if (ws_send_all(ws, head, head_len) != 0) return -1;
-    if (len > 0) {
-        if (ws_send_all(ws, data, len) != 0) return -1;
+    /* A failed or timed-out write may have left part of a frame on the
+     * wire: nothing else can be sent on this stream (#1577). */
+    if (ws_send_all(ws, head, head_len) != 0 || (len > 0 && ws_send_all(ws, data, len) != 0)) {
+        ws->is_closed = true;
+        return -1;
     }
 
     return 0;

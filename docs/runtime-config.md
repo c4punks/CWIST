@@ -96,6 +96,9 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Idle time before an async (reactor) WebSocket is closed. `0` never closes idle sockets. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | integer > 0 | `16777226` | Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit. |
 | `CWIST_WS_MAX_INFLATED_BYTES` | tuning | integer > 0 | `4194304` | Maximum size of one permessage-deflate (RFC 7692) message after decompression, blocking and async. A larger message closes the connection with 1009. Also capped by the uncompressed message limit. Read once per process. |
+| `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Blocking WebSocket (`cwist_websocket_receive()`, `cwist_app_ws()`): time a read waits without a byte from the peer before it sends Close 1001 and returns NULL. `0` waits for ever. Read once per process. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | seconds ≥ 0 | `60` | Blocking WebSocket: while a read waits, a Ping goes out after this long without traffic, so a live peer's Pong keeps the connection inside the idle timeout. The Pong is consumed and never returned to the handler. `0` sends no Pings. Read once per process. |
+| `CWIST_WS_SEND_TIMEOUT_SEC` | supported | seconds ≥ 0 | `30` | Blocking WebSocket over TCP: a send that makes no progress for this long fails and marks the connection closed. `0` waits for ever. wss sends use the HTTPS write limits. Read once per process. |
 
 ## Reactor
 

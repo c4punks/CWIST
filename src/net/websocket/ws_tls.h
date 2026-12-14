@@ -21,10 +21,14 @@
 #include <stddef.h>
 #include <sys/types.h>
 
+/** recv result: nothing arrived within the wait. */
+#define WS_RECV_TIMEOUT (-2)
+
 /** Blocking I/O for a cwist_websocket on a TLS transport. */
 typedef struct cwist_ws_tls_ops {
-    /** Read up to len bytes; 0 at end of stream, -1 on error. */
-    ssize_t (*recv)(void *tls, void *buf, size_t len);
+    /** Read up to len bytes, waiting at most wait_ms (-1: no limit); 0 at end
+     *  of stream, -1 on error, WS_RECV_TIMEOUT when nothing arrived. */
+    ssize_t (*recv)(void *tls, void *buf, size_t len, int wait_ms);
     /** Write all len bytes; 0 on success, -1 on error. */
     int (*send_all)(void *tls, const void *buf, size_t len);
 } cwist_ws_tls_ops;
