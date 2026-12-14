@@ -123,8 +123,9 @@ int main(void) {
     assert(ctx->push_enabled == 1);
     printf("[PASS] HTTP/3 server push enable API.\n");
 
-    /* Connection migration is on by default */
-    assert(ctx->allow_migration == 0); /* not explicitly set yet */
+    /* Connection migration is on by default; an explicit 0 now turns it
+     * off (issue #1547). */
+    assert(ctx->allow_migration == 1);
     cwist_http3_destroy_context(ctx);
     printf("[PASS] HTTP/3 connection migration defaults.\n");
 

@@ -2939,6 +2939,14 @@ static int cwist_h3_ssl_ctx_init(SSL_CTX *ssl_ctx, int early_data) {
     return 0;
 }
 
+/* lsquic's largest accepted es_idle_timeout (lsquic_engine_check_settings). */
+#define H3_MAX_IDLE_TIMEOUT_S 600u
+
+/* Milliseconds (> 0) to whole seconds, rounded up. */
+static unsigned h3_ms_to_secs_ceil(int ms) {
+    return (unsigned)(((long long)ms + 999) / 1000);
+}
+
 /**
  * @brief Create an HTTP/3 server context from a certificate/key pair.
  * @param ctx Receives the new context.
@@ -3008,6 +3016,7 @@ cwist_error_t cwist_http3_init_context(cwist_http3_context **ctx, const char *ce
     memset(*ctx, 0, sizeof(cwist_http3_context));
     (*ctx)->ssl_ctx = ssl_ctx;
     (*ctx)->udp_fd = -1;
+    (*ctx)->allow_migration = 1; /* on unless the application turns it off */
     err.error.err_i16 = 0;
     return err;
 }
@@ -3115,6 +3124,7 @@ cwist_error_t cwist_http3_init_context_ephemeral(cwist_http3_context **ctx) {
     memset(*ctx, 0, sizeof(cwist_http3_context));
     (*ctx)->ssl_ctx = ssl_ctx;
     (*ctx)->udp_fd = -1;
+    (*ctx)->allow_migration = 1; /* on unless the application turns it off */
     err.error.err_i16 = 0;
     return err;
 }
@@ -3199,7 +3209,9 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     struct lsquic_engine_settings settings;
     lsquic_engine_init_settings(&settings, LSENG_HTTP_SERVER);
     settings.es_support_push = ctx->push_enabled;
-    settings.es_allow_migration = ctx->allow_migration ? ctx->allow_migration : 1;
+    /* allow_migration defaults to 1 at context init; an explicit 0 turns it
+     * off (#1547). */
+    settings.es_allow_migration = ctx->allow_migration ? 1 : 0;
     settings.es_max_delayed_0rtt_packets = 32;
     /* A client needs three unidirectional streams (control, QPACK encoder
      * and decoder); RFC 9114 Section 6.2 asks for at least that. A larger
@@ -3251,13 +3263,19 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
     settings.es_pace_packets = 1;
     settings.es_optimistic_nat = 1;
 
-    if (ctx->idle_timeout_ms > 0)
-        settings.es_idle_timeout = (unsigned)(ctx->idle_timeout_ms / 1000);
+    /* Millisecond knobs round up to whole seconds: truncation turned 500 ms
+     * into 0, which lsquic reads as "off". lsquic rejects an idle timeout
+     * above 600 s, so it is capped there (#1547). 0 and negative values
+     * keep lsquic's defaults. */
+    if (ctx->idle_timeout_ms > 0) {
+        unsigned idle_s = h3_ms_to_secs_ceil(ctx->idle_timeout_ms);
+        settings.es_idle_timeout = idle_s > H3_MAX_IDLE_TIMEOUT_S ? H3_MAX_IDLE_TIMEOUT_S : idle_s;
+    }
     if (ctx->handshake_timeout_ms > 0)
         settings.es_handshake_to = (unsigned long)ctx->handshake_timeout_ms * 1000UL;
-    if (ctx->ping_period_ms > 0) settings.es_ping_period = (unsigned)(ctx->ping_period_ms / 1000);
+    if (ctx->ping_period_ms > 0) settings.es_ping_period = h3_ms_to_secs_ceil(ctx->ping_period_ms);
     if (ctx->noprogress_timeout_ms > 0)
-        settings.es_noprogress_timeout = (unsigned)(ctx->noprogress_timeout_ms / 1000);
+        settings.es_noprogress_timeout = h3_ms_to_secs_ceil(ctx->noprogress_timeout_ms);
 
     char err_buf[256];
     if (lsquic_engine_check_settings(&settings, LSENG_HTTP_SERVER, err_buf, sizeof(err_buf)) != 0) {

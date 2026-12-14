@@ -42,7 +42,8 @@ struct cwist_http3_context {
     int push_enabled;     /**< HTTP/3 server push enabled */
     int early_data_enabled; /**< 0-RTT early data enabled */
     int early_data_guard;   /**< Restrict 0-RTT requests to idempotent methods */
-    int allow_migration;  /**< QUIC connection migration enabled */
+    int allow_migration;  /**< QUIC connection migration enabled (default 1; set 0 before
+                               cwist_http3_server_loop() to turn it off) */
     int datagram_enabled; /**< QUIC datagram extension enabled */
     void (*datagram_cb)(const void *data, size_t len, void *user_ctx);
     void *datagram_user_ctx;
@@ -50,7 +51,8 @@ struct cwist_http3_context {
     void (*wt_new_stream_handler)(void *stream,
                                   void *user_ctx); /**< Callback for new WT data streams */
     void *wt_new_stream_ctx; /**< User context for wt_new_stream_handler */
-    int idle_timeout_ms;       /**< 0 = use lsquic default (30s) */
+    int idle_timeout_ms;       /**< 0 = use lsquic default (30s); rounded up to seconds,
+                                    capped at 600 s */
     int handshake_timeout_ms;  /**< 0 = use lsquic default (10s) */
     int ping_period_ms;        /**< 0 = use lsquic default (server: none) */
     int noprogress_timeout_ms; /**< 0 = use lsquic default (60s server) */
@@ -329,10 +331,12 @@ int cwist_webtransport_close_session(void *session, uint64_t code, const char *r
  * @brief Set the idle timeout for QUIC connections.
  *
  * If the connection is idle for longer than this, it is closed.
- * Default is 0 (lsquic default, typically 30s).
+ * Default is 0 (lsquic default, typically 30s). lsquic works in whole
+ * seconds: a value is rounded up (500 ms becomes 1 s, never "no timeout")
+ * and capped at 600 s. There is no way to disable the idle timeout.
  *
  * @param ctx HTTP/3 context.
- * @param ms  Timeout in milliseconds, or 0 for default.
+ * @param ms  Timeout in milliseconds, or <= 0 for the default.
  */
 void cwist_http3_set_idle_timeout(cwist_http3_context *ctx, int ms);
 
@@ -355,7 +359,8 @@ void cwist_http3_set_handshake_timeout(cwist_http3_context *ctx, int ms);
  * ms for mobile clients behind aggressive NATs.
  *
  * @param ctx HTTP/3 context.
- * @param ms  Interval in milliseconds, or 0 to disable.
+ * @param ms  Interval in milliseconds (rounded up to whole seconds), or 0
+ *            for lsquic's default (no keep-alive PING on a server).
  */
 void cwist_http3_set_ping_period(cwist_http3_context *ctx, int ms);
 
