@@ -12,8 +12,14 @@ var searchData=
   ['ws_5fasync_5fsweep_5fslice_5fms_9',['WS_ASYNC_SWEEP_SLICE_MS',['../d4/d57/websocket__async_8c.html#aa28675a91478dc851ce867eb04a5eda1',1,'websocket_async.c']]],
   ['ws_5fdeflate_5fbuckets_10',['WS_DEFLATE_BUCKETS',['../d4/d9b/ws__deflate_8c.html#a97dbb36f3889183d6adac33f3ea4c8e4',1,'ws_deflate.c']]],
   ['ws_5fdeflate_5fmax_5finflated_5fdefault_11',['WS_DEFLATE_MAX_INFLATED_DEFAULT',['../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7',1,'ws_deflate.c']]],
-  ['ws_5fdeflate_5fpending_5fslots_12',['WS_DEFLATE_PENDING_SLOTS',['../d4/d9b/ws__deflate_8c.html#a584752d3b5d0d5f26119e5ffc50aff1c',1,'ws_deflate.c']]],
-  ['ws_5fdeflate_5fpending_5fttl_5fsec_13',['WS_DEFLATE_PENDING_TTL_SEC',['../d4/d9b/ws__deflate_8c.html#a63d85e6cb555064939f39b9416a015a4',1,'ws_deflate.c']]],
-  ['ws_5fguid_14',['WS_GUID',['../d4/de6/websocket_8c.html#a19b2fa8561bcd550d68b56b81d783e98',1,'websocket.c']]],
-  ['ws_5ftls_5fbuckets_15',['WS_TLS_BUCKETS',['../d4/de6/websocket_8c.html#a9db45460d403ad048738cb2094c7af6a',1,'websocket.c']]]
+  ['ws_5fdeflate_5fmin_5fbytes_5fdefault_12',['WS_DEFLATE_MIN_BYTES_DEFAULT',['../d4/d9b/ws__deflate_8c.html#a645d8e47647ad309bb9347f9b3508aaa',1,'ws_deflate.c']]],
+  ['ws_5fdeflate_5fpending_5fslots_13',['WS_DEFLATE_PENDING_SLOTS',['../d4/d9b/ws__deflate_8c.html#a584752d3b5d0d5f26119e5ffc50aff1c',1,'ws_deflate.c']]],
+  ['ws_5fdeflate_5fpending_5fttl_5fsec_14',['WS_DEFLATE_PENDING_TTL_SEC',['../d4/d9b/ws__deflate_8c.html#a63d85e6cb555064939f39b9416a015a4',1,'ws_deflate.c']]],
+  ['ws_5fguid_15',['WS_GUID',['../d4/de6/websocket_8c.html#a19b2fa8561bcd550d68b56b81d783e98',1,'websocket.c']]],
+  ['ws_5fkeepalive_5fpayload_16',['WS_KEEPALIVE_PAYLOAD',['../d4/de6/websocket_8c.html#a3cd1b84a20d829e6dd805854c79d1540',1,'websocket.c']]],
+  ['ws_5fkeepalive_5fpayload_5flen_17',['WS_KEEPALIVE_PAYLOAD_LEN',['../d4/de6/websocket_8c.html#a5fd869e9b50b32889502eef6c45d9825',1,'websocket.c']]],
+  ['ws_5frecv_5ftimeout_18',['WS_RECV_TIMEOUT',['../d3/de4/ws__tls_8h.html#a30e533225e943bb36f582b4d828e9ac0',1,'ws_tls.h']]],
+  ['ws_5ftimeout_5fknob_19',['WS_TIMEOUT_KNOB',['../d4/de6/websocket_8c.html#a00dcb1fc9c659f79eae24646e7381648',1,'websocket.c']]],
+  ['ws_5ftls_5fbuckets_20',['WS_TLS_BUCKETS',['../d4/de6/websocket_8c.html#a9db45460d403ad048738cb2094c7af6a',1,'websocket.c']]],
+  ['ws_5fzpool_5fidle_5fmax_21',['WS_ZPOOL_IDLE_MAX',['../d4/d9b/ws__deflate_8c.html#a896312229b57424cfa7770d396bfbd93',1,'ws_deflate.c']]]
 ];

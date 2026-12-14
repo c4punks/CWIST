@@ -472,20 +472,12 @@ Functions</h2></td></tr>
 <p>Queues a CLOSE frame and schedules connection cleanup. Must be callable from inside the on_message callback (i.e. from the reactor thread); the connection state is released once the current reactor turn unwinds.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">ws</td><td>Connection to close. NULL is ignored.</td></tr>
-  </table>
-  </dd>
-</dl>
-<p>Initiate the close handshake without blocking.</p>
-<p>Idempotent: calling again on a connection already closing is a no-op. The connection is torn down once the CLOSE frame has drained or, on queueing failure, via a deferred termination.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">ws</td><td>Async connection to close. Safe to call with NULL. </td></tr>
+    <tr><td class="paramname">ws</td><td>Connection to close. NULL is ignored. </td></tr>
   </table>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00842">842</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00872">872</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>.</p>
 
@@ -561,7 +553,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00827">827</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00838">838</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>

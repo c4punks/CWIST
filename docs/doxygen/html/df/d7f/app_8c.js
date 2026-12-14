@@ -15,6 +15,7 @@ var app_8c =
     [ "CWIST_STATIC_RETIRE_NS", "df/d7f/app_8c.html#a24530f3f4a9311eacdd29df8211cc23b", null ],
     [ "CWIST_STREAM_REQ_EAGER_MAX", "df/d7f/app_8c.html#a7cabe04bf3e5999557a79fd995e8e3dd", null ],
     [ "cwist_route_entry", "df/d7f/app_8c.html#a71c3129ec029cc6b67bcecbe32644d22", null ],
+    [ "cwist_ws_route_policy", "df/d7f/app_8c.html#a61528b33236ba47234194b4afc42ee10", null ],
     [ "app_serve_result_t", "df/d7f/app_8c.html#a10a9f44f6730a845f5caa2443a7b53e2", [
       [ "APP_SERVE_CLOSE", "df/d7f/app_8c.html#a10a9f44f6730a845f5caa2443a7b53e2a7c8925666f7ac5ee97911bc9e2cb425d", null ],
       [ "APP_SERVE_KEEPALIVE", "df/d7f/app_8c.html#a10a9f44f6730a845f5caa2443a7b53e2afae00182f0ff2e11eb8969a5158f4b1b", null ],
@@ -85,8 +86,10 @@ var app_8c =
     [ "cwist_app_use_scheduler", "df/d7f/app_8c.html#adf8baa42ff08ac3833303ad59e5d155f", null ],
     [ "cwist_app_use_webtransport", "df/d7f/app_8c.html#aaba8ab795d2a1c18e1982e6b5845abd8", null ],
     [ "cwist_app_ws", "df/d7f/app_8c.html#ae4d097319d239ddd750eebffd027ccef", null ],
+    [ "cwist_app_ws_allow_origins", "df/d7f/app_8c.html#a502150122fbcbb343965f91aeb9c01dd", null ],
     [ "cwist_app_ws_async", "df/d7f/app_8c.html#ab9f44f80c861f66b8d9647cff0d675a3", null ],
     [ "cwist_app_ws_opt", "df/d7f/app_8c.html#a1da92dc3fdc2d84d892409a710572cc6", null ],
+    [ "cwist_app_ws_set_deflate", "df/d7f/app_8c.html#abc44353c9e6025295dbf4f51936b246b", null ],
     [ "cwist_apply_profile", "df/d7f/app_8c.html#a31f835c6291af8b00b84c0da3b364301", null ],
     [ "cwist_endpoint_has_extern", "df/d7f/app_8c.html#a63bb21149c578f03971f34e8d19144e3", null ],
     [ "cwist_h2c_slots_claim_eviction", "df/d7f/app_8c.html#a8a8c60d076c1bcc15a2b662c6965d363", null ],

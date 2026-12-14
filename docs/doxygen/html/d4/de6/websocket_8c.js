@@ -4,6 +4,9 @@ var websocket_8c =
     [ "CWIST_WS_MAX_MESSAGE_BYTES", "d4/de6/websocket_8c.html#a8ebc7573d6e4c1aa8512a28d7d49460c", null ],
     [ "CWIST_WS_MAX_PAYLOAD_BYTES", "d4/de6/websocket_8c.html#ad9dcff4ce64283bfa3917ff62c39777a", null ],
     [ "WS_GUID", "d4/de6/websocket_8c.html#a19b2fa8561bcd550d68b56b81d783e98", null ],
+    [ "WS_KEEPALIVE_PAYLOAD", "d4/de6/websocket_8c.html#a3cd1b84a20d829e6dd805854c79d1540", null ],
+    [ "WS_KEEPALIVE_PAYLOAD_LEN", "d4/de6/websocket_8c.html#a5fd869e9b50b32889502eef6c45d9825", null ],
+    [ "WS_TIMEOUT_KNOB", "d4/de6/websocket_8c.html#a00dcb1fc9c659f79eae24646e7381648", null ],
     [ "WS_TLS_BUCKETS", "d4/de6/websocket_8c.html#a9db45460d403ad048738cb2094c7af6a", null ],
     [ "ws_tls_binding", "d4/de6/websocket_8c.html#a60ba5f4e24889b53b9b23f2ddb029d1b", null ],
     [ "cwist_websocket_close", "d4/de6/websocket_8c.html#a81ea5930173790e2b2157c5c3693f641", null ],
@@ -23,5 +26,8 @@ var websocket_8c =
     [ "cwist_ws_internal_finish_fd", "d4/de6/websocket_8c.html#a42c9ac1a7d2fc7553f3a309eabddc379", null ],
     [ "cwist_ws_internal_forget_upgrade", "d4/de6/websocket_8c.html#abe3eb6875fc097831715ba2dfb06b63d", null ],
     [ "cwist_ws_internal_new", "d4/de6/websocket_8c.html#a8a80c743bf220ab1a6b40c2285b99765", null ],
-    [ "cwist_ws_internal_upgrade_response", "d4/de6/websocket_8c.html#a9bf097caeaf026bd69c04b9617ae7703", null ]
+    [ "cwist_ws_internal_origin_matches_host", "d4/de6/websocket_8c.html#abd038ce08ae0aed6f72bb9623ea20756", null ],
+    [ "cwist_ws_internal_upgrade", "d4/de6/websocket_8c.html#a0dffec01d74e23f0f66a7f0919b825ab", null ],
+    [ "cwist_ws_internal_upgrade_response", "d4/de6/websocket_8c.html#a0d438d60ea0a689061c5c4f274081f43", null ],
+    [ "cwist_ws_internal_upgrade_response_parked", "d4/de6/websocket_8c.html#a18256caac0eeb21e3a572f941e2c4857", null ]
 ];

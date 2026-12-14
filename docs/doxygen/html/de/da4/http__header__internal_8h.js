@@ -7,5 +7,6 @@ var http__header__internal_8h =
     [ "cwist_http_read_chunked_body_with", "de/da4/http__header__internal_8h.html#af5d3e6041d2a007638a8c611a29433ec", null ],
     [ "cwist_http_response_body_view", "de/da4/http__header__internal_8h.html#a63a51d5ab4fd31475bb5b16ac0f705ca", null ],
     [ "cwist_http_response_header_add_borrowed", "de/da4/http__header__internal_8h.html#a261d23c076c54296b263ed7bfd080d58", null ],
-    [ "cwist_http_response_stream_finalize", "de/da4/http__header__internal_8h.html#af4c862dc3e05fbac89c2f60bf9de1bd9", null ]
+    [ "cwist_http_response_stream_finalize", "de/da4/http__header__internal_8h.html#af4c862dc3e05fbac89c2f60bf9de1bd9", null ],
+    [ "cwist_http_serialize_headers_alloc", "de/da4/http__header__internal_8h.html#aab5b726fc992b7326d9c6bf19f24e654", null ]
 ];
