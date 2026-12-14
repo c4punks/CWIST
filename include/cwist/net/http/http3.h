@@ -156,8 +156,8 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
  * Early data is disabled by default because 0-RTT payloads are replayable:
  * BoringSSL does not provide replay suppression for QUIC early data, so an
  * attacker can re-send captured 0-RTT packets.  Only opt in when the
- * application can tolerate replays (or relies on the built-in idempotent
- * method guard, see cwist_http3_set_early_data_guard()).
+ * application can tolerate replays (or relies on the built-in replay
+ * guard, see cwist_http3_set_early_data_guard()).
  *
  * The flag is applied immediately to the context's SSL_CTX and stored so the
  * server loop can enforce the replay guard.  Works for both
@@ -176,11 +176,13 @@ void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled);
  * @brief Enable or disable the 0-RTT replay guard (default ON when early
  *        data is enabled).
  *
- * When the guard is active, a request that arrived as early data (i.e. while
- * the QUIC handshake is still in progress) is only passed to the application
- * handler if its method is idempotent (GET/HEAD/PUT/DELETE/OPTIONS/TRACE);
- * other methods are answered with 425 Too Early so the client retries after
- * the handshake completes.
+ * When the guard is active, a request that arrived as early data (before
+ * the TLS handshake completed) is only passed to the application handler if
+ * it is a GET, HEAD or OPTIONS without a body, and only for the first four
+ * such requests on a connection (RFC 8470 section 4: clients send no unsafe
+ * methods in early data; RFC 9110 section 9.2.1). Everything else is
+ * answered with 425 Too Early so the client retries after the handshake
+ * completes.
  *
  * @param ctx     HTTP/3 context.
  * @param enabled Non-zero to keep the guard, 0 to disable it (replay risk).
@@ -285,10 +287,17 @@ void cwist_http3_set_datagram_conn_callback(cwist_http3_context *ctx,
  * @brief Send an unreliable datagram over the given QUIC connection.
  *
  * This is non-blocking; the datagram is queued and flushed by the engine.
- * Payloads above the peer's advertised datagram limit are rejected before
- * queueing. When the peer has opened a datagram channel
+ * When the peer has opened a datagram channel
  * (CWIST_HTTP3_DATAGRAM_PROTOCOL), the payload is sent as an HTTP Datagram
  * on that channel instead of a raw DATAGRAM frame.
+ *
+ * Thread-safe. Called on the server loop's thread (for example from a
+ * handler or datagram callback), a payload above the peer's advertised
+ * datagram limit is rejected before queueing. Called from any other
+ * thread, the payload is queued and the loop thread is woken to send it;
+ * one above the peer's limit is then dropped there. A connection that has
+ * already closed is refused. Each connection queues at most 1024 datagrams
+ * or 1 MiB; a send beyond that fails.
  *
  * @param conn  Target QUIC connection.
  * @param data  Datagram payload.

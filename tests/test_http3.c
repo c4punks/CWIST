@@ -1,6 +1,7 @@
 #include <cwist/net/http/http3.h>
 #include <cwist/net/http/http3_client.h>
 #include <cwist/sys/err/cwist_err.h>
+#include <cwist/core/seq/seq.h>
 #include <lsquic.h>
 #include <assert.h>
 #include <stdatomic.h>
@@ -31,6 +32,8 @@ static unsigned char g_oversized_dgram[65536];
 static _Atomic int g_server_oversized_dgram_result = -2;
 static _Atomic int g_server_datagram_result = -2;
 static _Atomic size_t g_server_datagram_len;
+static _Atomic(void *) g_saved_conn;
+static _Atomic int g_flood_ok = -1;
 static unsigned char g_server_datagram[8];
 /* Issue #1538: the server context, read by the handler on the engine thread. */
 static cwist_http3_context *g_server_ctx = NULL;
@@ -85,6 +88,16 @@ static void http3_test_handler(void *user_ctx, cwist_http_request *req, cwist_ht
         lsquic_conn_t *conn = lsquic_stream_conn((lsquic_stream_t *)req->private_data);
         g_server_oversized_dgram_result =
             cwist_http3_send_datagram(conn, g_oversized_dgram, sizeof(g_oversized_dgram));
+    }
+    if (req->path && req->private_data && strcmp(req->path->data, "/save-conn") == 0) {
+        atomic_store(&g_saved_conn, (void *)lsquic_stream_conn((lsquic_stream_t *)req->private_data));
+    }
+    if (req->path && req->private_data && strcmp(req->path->data, "/datagram-flood") == 0) {
+        /* Issue #1579: nothing drains the queue while the handler runs. */
+        lsquic_conn_t *conn = lsquic_stream_conn((lsquic_stream_t *)req->private_data);
+        int ok = 0;
+        for (int i = 0; i < 2000; i++) ok += cwist_http3_send_datagram(conn, "f", 1) == 0;
+        atomic_store(&g_flood_ok, ok);
     }
     if (req->path && req->private_data && strcmp(req->path->data, "/datagram-reply") == 0) {
         lsquic_conn_t *conn = lsquic_stream_conn((lsquic_stream_t *)req->private_data);
@@ -240,6 +253,7 @@ typedef struct {
     int headers_sent;
     int done;
     int reset; /* the stream failed (reset) before a full header block */
+    int timed_out; /* no answer and no reset before raw_rq_send_many gave up */
     lsquic_stream_t *stream;
     char resp[96 * 1024];
     size_t resp_len;
@@ -430,8 +444,42 @@ static const struct lsquic_stream_if rq_stream_if = {
     .on_close = rq_on_close,
 };
 
+/* Session resumption state for the 0-RTT test: lsquic reports it through
+ * on_sess_resume_info, which it only calls when it owns the SSL_CTX. */
+static unsigned char g_resume[16384];
+static size_t g_resume_len;
+
+static void zr_on_sess_resume_info(lsquic_conn_t *c, const unsigned char *buf, size_t sz) {
+    (void)c;
+    if (sz <= sizeof(g_resume)) {
+        memcpy(g_resume, buf, sz);
+        g_resume_len = sz;
+    }
+}
+
+static const struct lsquic_stream_if zr_stream_if = {
+    .on_new_conn = rq_on_new_conn,
+    .on_conn_closed = rq_on_conn_closed,
+    .on_new_stream = rq_on_new_stream,
+    .on_read = rq_on_read,
+    .on_write = rq_on_write,
+    .on_close = rq_on_close,
+    .on_sess_resume_info = zr_on_sess_resume_info,
+};
+
+static void raw_rq_open_ex(raw_rq_client_t *cl, uint16_t port, int webtransport,
+                           const unsigned char *resume, size_t resume_len, int zero_rtt);
+
 /* Connect a raw client to 127.0.0.1:@p port and finish the handshake. */
 static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
+    raw_rq_open_ex(cl, port, webtransport, NULL, 0, 0);
+}
+
+/* As raw_rq_open(); with @p zero_rtt the client uses lsquic's own SSL_CTX
+ * (to receive session resumption info), resumes from @p resume when given,
+ * and returns right after connecting so that requests go out as 0-RTT. */
+static void raw_rq_open_ex(raw_rq_client_t *cl, uint16_t port, int webtransport,
+                           const unsigned char *resume, size_t resume_len, int zero_rtt) {
     memset(cl, 0, sizeof(*cl));
     raw_h3_client_t *b = &cl->base;
     b->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -462,11 +510,11 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
 #endif
     static struct lsquic_engine_api api;
     memset(&api, 0, sizeof(api));
-    api.ea_stream_if = &rq_stream_if;
+    api.ea_stream_if = zero_rtt ? &zr_stream_if : &rq_stream_if;
     api.ea_stream_if_ctx = cl;
     api.ea_packets_out = raw_packets_out;
     api.ea_packets_out_ctx = b;
-    api.ea_get_ssl_ctx = raw_get_ssl_ctx;
+    api.ea_get_ssl_ctx = zero_rtt ? NULL : raw_get_ssl_ctx;
     api.ea_settings = &settings;
     api.ea_alpn = "h3";
     api.ea_hsi_if = &rq_hset_if;
@@ -475,10 +523,11 @@ static void raw_rq_open(raw_rq_client_t *cl, uint16_t port, int webtransport) {
     struct sockaddr_in srv = {.sin_family = AF_INET, .sin_port = htons(port)};
     srv.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     b->conn = lsquic_engine_connect(b->engine, N_LSQVER, (struct sockaddr *)&b->local_addr,
-                                    (struct sockaddr *)&srv, b, NULL, "localhost", 0, NULL, 0,
-                                    NULL, 0);
+                                    (struct sockaddr *)&srv, b, NULL, "localhost", 0, resume,
+                                    resume_len, NULL, 0);
     assert(b->conn);
     lsquic_conn_set_ctx(b->conn, (lsquic_conn_ctx_t *)cl);
+    if (resume) return; /* requests made now travel as 0-RTT */
     for (int i = 0; i < 200; ++i) {
         raw_process_io(b, 50);
         if (!b->conn_closed && lsquic_conn_status(b->conn, NULL, 0) == LSCONN_ST_CONNECTED) return;
@@ -507,7 +556,7 @@ static void raw_rq_send_many(raw_rq_client_t *cl, raw_req_t **rqs, size_t n, int
     }
     for (size_t i = 0; i < n; i++) {
         raw_req_t *rq = rqs[i];
-        if (!rq->done) rq->reset = rq->done = 1;
+        if (!rq->done) rq->reset = rq->done = rq->timed_out = 1;
         if (rq->stream) {
             lsquic_stream_set_ctx(rq->stream, NULL);
             lsquic_stream_close(rq->stream);
@@ -827,6 +876,40 @@ int main(void) {
     }
     assert(pong_len == 4 && memcmp(pong, "pong", 4) == 0);
     printf("[PASS] HTTP/3 datagrams negotiated and exchanged in both directions.\n");
+
+    /* Issue #1579: a datagram sent from a thread other than the engine
+     * thread is queued there and still delivered. */
+    res = NULL;
+    err = cwist_http3_client_request(client, "/save-conn", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    assert(err.error.err_i16 == 0 && res != NULL);
+    cwist_http_response_destroy(res);
+    assert(atomic_load(&g_saved_conn) != NULL);
+    assert(cwist_http3_send_datagram(atomic_load(&g_saved_conn), "off", 3) == 0);
+    pong_len = -1;
+    for (int i = 0; i < 20 && pong_len != 3; i++) {
+        pong_len = cwist_http3_client_recv_datagram(client, pong, sizeof(pong));
+        if (pong_len == 3) break;
+        assert(pong_len == -1 && errno == EAGAIN);
+        res = NULL;
+        err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+        assert(err.error.err_i16 == 0 && res != NULL);
+        cwist_http_response_destroy(res);
+    }
+    assert(pong_len == 3 && memcmp(pong, "off", 3) == 0);
+    printf("[PASS] HTTP/3 datagrams sent off the engine thread are delivered.\n");
+
+    /* Issue #1579: the outgoing datagram queue is bounded per connection
+     * (1024 datagrams); further sends fail instead of growing it. */
+    res = NULL;
+    err = cwist_http3_client_request(client, "/datagram-flood", CWIST_HTTP_GET, NULL, NULL, 0,
+                                     &res);
+    assert(err.error.err_i16 == 0 && res != NULL);
+    cwist_http_response_destroy(res);
+    assert(atomic_load(&g_flood_ok) == 1024);
+    for (int i = 0; i < 2000; i++) {
+        if (cwist_http3_client_recv_datagram(client, pong, sizeof(pong)) < 0) break;
+    }
+    printf("[PASS] HTTP/3 outgoing datagram queue is bounded.\n");
 
     cwist_http3_client_enable_datagrams(client, 1);
     assert(cwist_http3_client_send_datagram(client, g_oversized_dgram, sizeof(g_oversized_dgram)) ==
@@ -1281,6 +1364,45 @@ int main(void) {
     }
     printf("[PASS] HTTP/3 :method must be a token and is matched as a whole.\n");
 
+    /* Issue #1589: a field name must be a token (RFC 9110 section 5.1);
+     * anything else makes the request malformed (RFC 9114 section 4.1.2). */
+    static const char *const bad_names[] = {"a=b", "x(y", "a,b", "x\"y", "a\\b", "x{y", "a/b"};
+    for (size_t i = 0; i < sizeof(bad_names) / sizeof(bad_names[0]); i++) {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", bad_names[i], "v"};
+        raw_req_t rq = {.fields = fields, .nfields = 5, .fin = 1};
+        g_handler_called = 0;
+        raw_rq_send(&rqc, &rq);
+        assert(rq.reset && !rq.timed_out);
+        assert(g_handler_called == 0);
+    }
+    {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", "x-ok_name.1~", "v"};
+        raw_req_t rq = {.fields = fields, .nfields = 5, .fin = 1};
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+    }
+    printf("[PASS] HTTP/3 request field names must be tokens.\n");
+
+    /* Issue #1589: a declared content-length over the cap gets 413 as soon
+     * as the header block is in, without buffering the body first (no FIN
+     * is sent here, so the old FIN-time check never answered). */
+    {
+        static char body[1024];
+        memset(body, 'o', sizeof(body));
+        g_handler_called = 0;
+        char cl_value[32];
+        snprintf(cl_value, sizeof(cl_value), "%zu", (size_t)CWIST_HTTP_MAX_BODY_SIZE + 1);
+        const char *big_fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost", "content-length", cl_value};
+        raw_req_t big = {.fields = big_fields, .nfields = 5, .body = body, .body_len = sizeof(body)};
+        raw_rq_send(&rqc, &big);
+        assert(raw_rq_status(&big) == 413);
+        assert(g_handler_called == 0);
+    }
+    printf("[PASS] HTTP/3 an over-cap content-length gets 413 before the body.\n");
+
     /* Issue #1545: a header section the server will not take is answered
      * 431 on its own stream; the connection and its other requests live on.
      * Each case is followed by a plain GET on the same connection. */
@@ -1397,7 +1519,189 @@ int main(void) {
     }
     printf("[PASS] HTTP/3 buffered request bodies are capped per connection.\n");
 
+    /* Issue #1578: sequenced bodies (x-cwist-sequenced-data: 1) count
+     * against the same budget. One chunk announcing 8192 x 1280 bytes makes
+     * the assembler reserve 10 MiB; four such streams without FIN are over
+     * 32 MiB, so one gets 503 instead of all being buffered. */
+    {
+        static uint8_t chunk[CWIST_SEQ_HEADER_SIZE + 1280];
+        cwist_seq_chunk_build_header(chunk, 1, CWIST_SEQ_MAX_CHUNKS, 1280, 1280);
+        memset(chunk + CWIST_SEQ_HEADER_SIZE, 's', 1280);
+        const char *fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                ":authority", "localhost", "x-cwist-sequenced-data", "1"};
+        static raw_req_t seq[4];
+        raw_req_t *ptrs[4];
+        for (int i = 0; i < 4; i++) {
+            memset(&seq[i], 0, sizeof(seq[i]));
+            seq[i].fields = fields, seq[i].nfields = 5;
+            seq[i].body = (const char *)chunk, seq[i].body_len = sizeof(chunk);
+            ptrs[i] = &seq[i];
+        }
+        g_handler_called = 0;
+        raw_rq_send_many(&rqc, ptrs, 4, 1);
+        int refused = 0;
+        for (int i = 0; i < 4; i++) refused += raw_rq_status(&seq[i]) == 503;
+        assert(refused == 1);
+        assert(g_handler_called == 0);
+
+        const char *plain[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                               ":authority", "localhost"};
+        raw_req_t ok = {.fields = plain, .nfields = 4, .fin = 1};
+        raw_rq_send(&rqc, &ok);
+        assert(raw_rq_status(&ok) == 200);
+
+        /* A complete sequenced body (two chunks, "abcd" + "ef") is still
+         * reassembled and dispatched, and its buffers are released. */
+        static uint8_t two[2 * CWIST_SEQ_HEADER_SIZE + 6];
+        cwist_seq_chunk_build_header(two, 1, 2, 4, 4);
+        memcpy(two + CWIST_SEQ_HEADER_SIZE, "abcd", 4);
+        cwist_seq_chunk_build_header(two + CWIST_SEQ_HEADER_SIZE + 4, 2, 2, 2, 4);
+        memcpy(two + 2 * CWIST_SEQ_HEADER_SIZE + 4, "ef", 2);
+        const char *seq_fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                   ":authority", "localhost", "x-cwist-sequenced-data", "1"};
+        raw_req_t whole = {.fields = seq_fields, .nfields = 5, .fin = 1,
+                           .body = (const char *)two, .body_len = sizeof(two)};
+        atomic_store(&g_last_body_len, 0);
+        raw_rq_send(&rqc, &whole);
+        assert(raw_rq_status(&whole) == 200);
+        assert(atomic_load(&g_last_body_len) == 6);
+    }
+    printf("[PASS] HTTP/3 sequenced request bodies count against the body budget.\n");
+
+    /* Issue #1579: once the server has closed a connection, sending on its
+     * old pointer is refused without touching freed state (the old code
+     * read the freed connection and its context). */
+    {
+        const char *fields[] = {":method", "GET", ":scheme", "https", ":path", "/save-conn",
+                                ":authority", "localhost"};
+        atomic_store(&g_saved_conn, NULL);
+        raw_req_t rq = {.fields = fields, .nfields = 4, .fin = 1};
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+        void *gone = atomic_load(&g_saved_conn);
+        assert(gone != NULL);
+        lsquic_conn_abort(rqc.base.conn);
+        for (int i = 0; i < 10; i++) raw_process_io(&rqc.base, 10);
+        int refused = 0;
+        for (int i = 0; i < 300 && !refused; i++) {
+            refused = cwist_http3_send_datagram(gone, "x", 1) == -1;
+            if (!refused) usleep(10000);
+        }
+        assert(refused);
+    }
+    printf("[PASS] HTTP/3 datagram send on a closed connection is refused.\n");
+
     raw_rq_close(&rqc);
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+
+    /* --- Test 17 (issue #1571): requests that arrive as 0-RTT early data
+     * are seen as early. lsquic reports the server handshake done as soon
+     * as BoringSSL accepts early data, so the old guard (connection status
+     * HSK_IN_PROGRESS) never fired and a replayable POST ran. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    cwist_http3_set_early_data(ctx, true);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args17 = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args17) == 0);
+    usleep(50000);
+    {
+        static raw_rq_client_t zc;
+        const char *get_fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        const char *post_fields[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                     ":authority", "localhost"};
+
+        /* Full handshake first, to get a session ticket. */
+        g_resume_len = 0;
+        raw_rq_open_ex(&zc, ntohs(addr.sin_port), 0, NULL, 0, 1);
+        raw_req_t first = {.fields = get_fields, .nfields = 4, .fin = 1};
+        raw_rq_send(&zc, &first);
+        assert(raw_rq_status(&first) == 200);
+        for (int i = 0; i < 200 && g_resume_len == 0; i++) raw_process_io(&zc.base, 10);
+        assert(g_resume_len > 0);
+        raw_rq_close(&zc);
+
+        /* Resumed: a POST in the 0-RTT flight is refused with 425, a GET
+         * is served. */
+        static unsigned char resume[sizeof(g_resume)];
+        size_t resume_len = g_resume_len;
+        memcpy(resume, g_resume, resume_len);
+        raw_rq_open_ex(&zc, ntohs(addr.sin_port), 0, resume, resume_len, 1);
+        raw_req_t early_post = {.fields = post_fields, .nfields = 4, .fin = 1};
+        raw_req_t early_get = {.fields = get_fields, .nfields = 4, .fin = 1};
+        raw_req_t *early[] = {&early_post, &early_get};
+        g_handler_called = 0;
+        atomic_store(&g_last_method, -1);
+        raw_rq_send_many(&zc, early, 2, 0);
+        assert(raw_rq_status(&early_post) == 425);
+        assert(raw_rq_status(&early_get) == 200);
+        assert(atomic_load(&g_last_method) == CWIST_HTTP_GET);
+
+        /* Once the handshake is complete the same POST is served. */
+        for (int i = 0; i < 200 && lsquic_conn_status(zc.base.conn, NULL, 0) !=
+                                       LSCONN_ST_CONNECTED; i++)
+            raw_process_io(&zc.base, 10);
+        for (int i = 0; i < 10; i++) raw_process_io(&zc.base, 10);
+        raw_req_t late_post = {.fields = post_fields, .nfields = 4, .fin = 1};
+        raw_rq_send(&zc, &late_post);
+        assert(raw_rq_status(&late_post) == 200);
+        assert(atomic_load(&g_last_method) == CWIST_HTTP_POST);
+        raw_rq_close(&zc);
+    }
+    printf("[PASS] HTTP/3 0-RTT POST gets 425; after the handshake it is served.\n");
+
+    /* Issue #1572: from early data only bodiless GET/HEAD/OPTIONS are
+     * served, at most four per connection; PUT, DELETE and a GET with a
+     * body get 425. */
+    {
+        static raw_rq_client_t zc;
+        assert(g_resume_len > 0);
+        static unsigned char resume[sizeof(g_resume)];
+        size_t resume_len = g_resume_len;
+        memcpy(resume, g_resume, resume_len);
+        raw_rq_open_ex(&zc, ntohs(addr.sin_port), 0, resume, resume_len, 1);
+        const char *put_fields[] = {":method", "PUT", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        const char *del_fields[] = {":method", "DELETE", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        const char *get_fields[] = {":method", "GET", ":scheme", "https", ":path", "/",
+                                    ":authority", "localhost"};
+        static raw_req_t rqs[8];
+        raw_req_t *ptrs[8];
+        memset(rqs, 0, sizeof(rqs));
+        rqs[0].fields = put_fields;
+        rqs[1].fields = del_fields;
+        rqs[2].fields = get_fields, rqs[2].body = "x", rqs[2].body_len = 1;
+        for (int i = 3; i < 8; i++) rqs[i].fields = get_fields;
+        for (int i = 0; i < 8; i++) {
+            rqs[i].nfields = 4, rqs[i].fin = 1;
+            ptrs[i] = &rqs[i];
+        }
+        raw_rq_send_many(&zc, ptrs, 8, 0);
+        assert(raw_rq_status(&rqs[0]) == 425);
+        assert(raw_rq_status(&rqs[1]) == 425);
+        assert(raw_rq_status(&rqs[2]) == 425);
+        int served = 0, refused = 0;
+        for (int i = 3; i < 8; i++) {
+            served += raw_rq_status(&rqs[i]) == 200;
+            refused += raw_rq_status(&rqs[i]) == 425;
+        }
+        assert(served == 4 && refused == 1);
+        raw_rq_close(&zc);
+    }
+    printf("[PASS] HTTP/3 0-RTT serves only bodiless safe methods, four per connection.\n");
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
     cwist_http3_destroy_context(ctx);
