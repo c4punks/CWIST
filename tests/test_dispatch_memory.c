@@ -52,6 +52,61 @@ static void assert_dispatches(cwist_app *app, const char *req, size_t req_len,
     cwist_free(res_buf);
 }
 
+static void admin_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "admin");
+}
+
+static void catchall_handler(cwist_http_request *req, cwist_http_response *res) {
+    const char *name = cwist_query_map_get(req->path_params, "name");
+    cwist_sstring_assign(res->body, name ? name : "");
+}
+
+static void mw_path_echo(cwist_http_request *req, cwist_http_response *res,
+                         cwist_handler_func next) {
+    cwist_http_header_add(&res->headers, "X-Seen-Path", req->path->data);
+    next(req, res);
+}
+
+/* #1553: the app routes, and its middleware sees, the canonical path. */
+static void test_path_normalization(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_app_use(app, mw_path_echo);
+    cwist_app_get(app, "/admin/config", admin_handler);
+    cwist_app_get(app, "/:name", catchall_handler);
+
+    static const char *const spellings[] = {
+        "/admin/config",      "//admin/config",  "/admin//config",  "/./admin/config",
+        "/x/../admin/config", "/%61dmin/config", "/admin/%63onfig", "/admin/./config",
+    };
+    char req[256];
+    for (size_t i = 0; i < sizeof(spellings) / sizeof(spellings[0]); i++) {
+        int n = snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                         spellings[i]);
+        assert_dispatches(app, req, (size_t)n, "HTTP/1.1 200 OK\r\n",
+                          "X-Seen-Path: /admin/config\r\n", "admin");
+    }
+    /* An encoded "/" stays data inside one segment, not a separator. */
+    static const char encoded_slash[] = "GET /admin%2fconfig HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert_dispatches(app, encoded_slash, sizeof(encoded_slash) - 1, "HTTP/1.1 200 OK\r\n",
+                      "X-Seen-Path: /admin%2Fconfig\r\n", "admin/config");
+    /* App routes keep a trailing slash significant, so "/admin/config/." is
+     * the same resource as "/admin/config/": not the exact route. */
+    static const char trailing_dot[] = "GET /admin/config/. HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert_dispatches(app, trailing_dot, sizeof(trailing_dot) - 1, "HTTP/1.1 404", NULL, NULL);
+
+    static const char *const escapes[] = {"/..", "/../admin/config", "/%2e%2e/admin/config",
+                                          "/a/../../admin/config"};
+    for (size_t i = 0; i < sizeof(escapes) / sizeof(escapes[0]); i++) {
+        int n = snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                         escapes[i]);
+        assert_dispatches(app, req, (size_t)n, "HTTP/1.1 400", NULL, NULL);
+    }
+    cwist_app_destroy(app);
+    printf("test_dispatch_memory: path normalization OK\n");
+}
+
 int main(void) {
     cwist_app *app = cwist_app_create();
     assert(app != NULL);
@@ -87,6 +142,7 @@ int main(void) {
     assert(cwist_app_dispatch_memory(NULL, get_req, sizeof(get_req) - 1, &res_buf, &res_len) == -1);
 
     cwist_app_destroy(app);
+    test_path_normalization();
     printf("test_dispatch_memory: OK\n");
     return 0;
 }
