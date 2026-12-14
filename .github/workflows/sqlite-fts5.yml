@@ -21,7 +21,7 @@ jobs:
           submodules: recursive
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
           sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
       - name: Test FTS5-enabled build
         run: make -j"$(nproc)" CWIST_SQLITE_FTS5=1 WERROR=1 test_sqlite_fts5
