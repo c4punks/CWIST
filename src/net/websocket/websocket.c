@@ -170,23 +170,29 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
 
     cwist_free(accept_key);
 
-    /* RFC 7692: negotiate permessage-deflate from the client's offer */
+    /* RFC 7692: negotiate permessage-deflate from the client's offer. The
+     * decision is stored first (also "not negotiated", so a reused fd never
+     * inherits a stale offer), and the extension is advertised only when the
+     * store succeeded: a 101 that offers deflate to a connection without a
+     * codec makes the client's first compressed frame fail with 1002 (#1507). */
     ws_deflate_negotiation neg;
     ws_deflate_negotiate_request(req, &neg);
+    if (!ws_deflate_pending_set(req->client_fd, &neg) && neg.enabled) {
+        neg.enabled = false;
+        (void)ws_deflate_pending_set(req->client_fd, &neg);
+    }
     if (neg.enabled) {
         cwist_error_t herr =
             cwist_http_header_add(&res->headers, "Sec-WebSocket-Extensions", neg.response);
         if (!cwist_error_is_ok(&herr)) {
             cwist_error_dispose(&herr);
+            ws_deflate_pending_clear(req->client_fd);
             res->status_code = CWIST_HTTP_INTERNAL_ERROR;
             cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
             return false;
         }
         cwist_error_dispose(&herr);
     }
-    /* Always store the decision (also "not negotiated") so a reused fd can
-     * never inherit a stale offer from an earlier failed handshake. */
-    ws_deflate_pending_set(req->client_fd, &neg);
     return true;
 }
 

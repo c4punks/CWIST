@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include <zlib.h>
 
@@ -181,9 +182,22 @@ void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_nego
 /* Pending decision registry (keyed by fd)                            */
 /* ------------------------------------------------------------------ */
 
+/* cwist_websocket_upgrade_response() is public and returns before the
+ * connection object exists: the reactor attach and graphql-ws paths only
+ * get the fd later. The decision is handed over in this table. Paths that
+ * hold the request when they build the connection (cwist_websocket_upgrade*
+ * and the wss upgrade) carry it directly instead and never use the table.
+ *
+ * #1507: one entry per fd (a store overwrites the fd's existing entry
+ * wherever it sits), a failed store is reported so the caller does not
+ * advertise the extension, and entries older than WS_DEFLATE_PENDING_TTL_SEC
+ * (the handshake-to-attach gap is microseconds) are reclaimed when the table
+ * is full, so leaked entries cannot block new handshakes for good. */
 #define WS_DEFLATE_PENDING_SLOTS 1024
+#define WS_DEFLATE_PENDING_TTL_SEC 30
 typedef struct {
     int fd; /* -1 when free */
+    time_t stamp;
     ws_deflate_negotiation neg;
 } ws_deflate_pending_entry;
 
@@ -197,24 +211,43 @@ static void ws_pending_init_locked(void) {
     atomic_store(&g_pending_init, true);
 }
 
-void ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg) {
-    if (fd < 0 || !neg) return;
+static time_t ws_pending_now(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return ts.tv_sec;
+}
+
+bool ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg) {
+    if (fd < 0 || !neg) return false;
+    time_t now = ws_pending_now();
     pthread_mutex_lock(&g_pending_lock);
     ws_pending_init_locked();
     size_t start = (size_t)((unsigned)fd % WS_DEFLATE_PENDING_SLOTS);
-    size_t slot = WS_DEFLATE_PENDING_SLOTS;
+    size_t slot = WS_DEFLATE_PENDING_SLOTS, free_slot = WS_DEFLATE_PENDING_SLOTS;
+    size_t stale = WS_DEFLATE_PENDING_SLOTS;
     for (size_t i = 0; i < WS_DEFLATE_PENDING_SLOTS; i++) {
         size_t idx = (start + i) % WS_DEFLATE_PENDING_SLOTS;
-        if (g_pending[idx].fd == fd || g_pending[idx].fd == -1) {
-            slot = idx;
+        if (g_pending[idx].fd == fd) {
+            slot = idx; /* the fd's own entry, wherever it is */
             break;
         }
+        if (g_pending[idx].fd == -1) {
+            if (free_slot == WS_DEFLATE_PENDING_SLOTS) free_slot = idx;
+        } else if (stale == WS_DEFLATE_PENDING_SLOTS &&
+                   now - g_pending[idx].stamp > WS_DEFLATE_PENDING_TTL_SEC) {
+            stale = idx;
+        }
     }
-    if (slot < WS_DEFLATE_PENDING_SLOTS) {
+    if (slot == WS_DEFLATE_PENDING_SLOTS) slot = free_slot;
+    if (slot == WS_DEFLATE_PENDING_SLOTS) slot = stale;
+    bool stored = slot < WS_DEFLATE_PENDING_SLOTS;
+    if (stored) {
         g_pending[slot].fd = fd;
+        g_pending[slot].stamp = now;
         g_pending[slot].neg = *neg;
     }
     pthread_mutex_unlock(&g_pending_lock);
+    return stored;
 }
 
 bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out) {
@@ -239,6 +272,17 @@ bool ws_deflate_pending_take(int fd, ws_deflate_negotiation *out) {
 
 void ws_deflate_pending_clear(int fd) {
     ws_deflate_pending_take(fd, NULL);
+}
+
+size_t ws_deflate_pending_count(void) {
+    size_t n = 0;
+    pthread_mutex_lock(&g_pending_lock);
+    if (atomic_load(&g_pending_init)) {
+        for (size_t i = 0; i < WS_DEFLATE_PENDING_SLOTS; i++)
+            if (g_pending[i].fd != -1) n++;
+    }
+    pthread_mutex_unlock(&g_pending_lock);
+    return n;
 }
 
 /* ------------------------------------------------------------------ */
