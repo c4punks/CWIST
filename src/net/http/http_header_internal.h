@@ -44,6 +44,22 @@ cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, 
 cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value);
 
 /**
+ * @brief Serialize a response header block of any size (#1585).
+ *
+ * Writes into @p buf when the block fits; otherwise builds it in a heap
+ * buffer returned through @p heap_out (the caller frees it with cwist_free)
+ * and returns its length. A block larger than 256 KiB, or one that cannot
+ * be serialized at all, is replaced by a 500 header block with
+ * Connection: close written into @p buf, framed for the body the response
+ * still carries.
+ *
+ * @return Header length; the bytes are at *heap_out when it is non-NULL,
+ *         else at @p buf. 0 only when even the 500 block does not fit.
+ */
+size_t cwist_http_serialize_headers_alloc(cwist_http_response *res, char *buf, size_t buf_size,
+                                          char **heap_out);
+
+/**
  * @brief Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo).
  */
 bool cwist_http_host_is_valid(const char *host, size_t len);
