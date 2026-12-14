@@ -203,6 +203,77 @@ static void test_idle_goaway_grace(void) {
     printf("Passed idle GOAWAY grace window.\n");
 }
 
+/* #1529: a client GOAWAY(NO_ERROR) stops new streams but the streams the
+ * client opened are still answered: a deferred response that completes
+ * later, and a body larger than the initial window that needs
+ * WINDOW_UPDATE. The connection closes once they are done. */
+static void test_peer_goaway_keeps_streams(void) {
+    static const unsigned char goaway[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    /* GET /slow (deferred ~300 ms) */
+    static const unsigned char get_slow[] = {0x82, 0x87, 0x04, 0x05, '/', 's', 'l',
+                                             'o',  'w',  0x01, 0x01, 'h'};
+    static const unsigned char get_big[] = {0x82, 0x87, 0x04, 0x04, '/', 'b',
+                                            'i',  'g',  0x01, 0x01, 'h'};
+    frame_t f;
+    {
+        server_t srv;
+        int fd = start(&srv);
+        send_frame(fd, 0x1, 0x5, 1, get_slow, sizeof(get_slow));
+        send_frame(fd, 0x7, 0, 0, goaway, sizeof(goaway));
+        assert(wait_for(fd, 0x1, 1, &f, 2000) == 1);
+        assert(wait_for(fd, 0x0, 1, &f, 2000) == 1);
+        assert(f.len == 4 && memcmp(f.payload, "late", 4) == 0 && (f.flags & 1));
+        /* Nothing left in flight: the server closes. */
+        int rc;
+        do rc = read_frame(fd, &f, 2000);
+        while (rc == 1);
+        assert(rc == -1);
+        stop(&srv, fd);
+    }
+    {
+        server_t srv;
+        int fd = start(&srv);
+        send_frame(fd, 0x1, 0x5, 1, get_big, sizeof(get_big));
+        send_frame(fd, 0x7, 0, 0, goaway, sizeof(goaway));
+        size_t got = 0;
+        bool end = false, credited = false;
+        while (!end) {
+            int rc = read_frame(fd, &f, 2000);
+            assert(rc == 1);
+            assert(f.type != 0x3 && f.type != 0x7);
+            if (f.type == 0x0 && f.sid == 1) {
+                got += f.len;
+                end = (f.flags & 1) != 0;
+            }
+            if (!credited && got >= 65535) {
+                static const unsigned char inc[4] = {0, 1, 0, 0};
+                send_frame(fd, 0x8, 0, 0, inc, 4);
+                send_frame(fd, 0x8, 0, 1, inc, 4);
+                credited = true;
+            }
+        }
+        assert(got == 100000);
+        int rc;
+        do rc = read_frame(fd, &f, 2000);
+        while (rc == 1);
+        assert(rc == -1);
+        stop(&srv, fd);
+    }
+    {
+        /* No stream in flight: GOAWAY closes the connection right away. */
+        server_t srv;
+        int fd = start(&srv);
+        uint64_t t0 = now_ms();
+        send_frame(fd, 0x7, 0, 0, goaway, sizeof(goaway));
+        int rc;
+        do rc = read_frame(fd, &f, 2000);
+        while (rc == 1);
+        assert(rc == -1 && now_ms() - t0 < 1000);
+        stop(&srv, fd);
+    }
+    printf("Passed peer GOAWAY keeps in-flight streams.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[32];
@@ -214,6 +285,7 @@ int main(void) {
     setenv("CWIST_HTTP2_STREAM_TIMEOUT_MS", buf, 1);
 
     test_idle_goaway_grace();
+    test_peer_goaway_keeps_streams();
     printf("All HTTP/2 lifecycle tests passed!\n");
     return 0;
 }
