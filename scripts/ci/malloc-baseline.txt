@@ -91,7 +91,6 @@
 1	src/core/validation/bind.c:free(printed);
 10	src/net/db_sync/db_sync.c:free(blob);
 1	src/net/db_sync/db_sync.c:unsigned char *blob = (unsigned char *)malloc(blob_len);
-1	src/net/http/http3.c:char *assembled_body = realloc(st->body, assembled_len);
 1	src/net/http/http3.c:char *tmp = realloc(st->body, new_cap);
 1	src/net/http/http3.c:char(*batch_cmsgs)[512] = malloc(sizeof(*batch_cmsgs) * H3_RECV_BATCH);
 1	src/net/http/http3.c:cwist_h3_hset_t *hset = calloc(1, sizeof(*hset));
@@ -111,7 +110,7 @@
 1	src/net/http/http3.c:free(node);
 4	src/net/http/http3.c:free(pkt_buf);
 2	src/net/http/http3.c:free(st);
-3	src/net/http/http3.c:free(st->body);
+1	src/net/http/http3.c:free(st->body);
 1	src/net/http/http3.c:free(st->seq_buf);
 1	src/net/http/http3.c:h3_conn_ctx_t *cc = (h3_conn_ctx_t *)calloc(1, sizeof(*cc));
 1	src/net/http/http3.c:h3_dgram_node_t *node = (h3_dgram_node_t *)malloc(sizeof(*node));

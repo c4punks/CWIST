@@ -218,8 +218,21 @@ typedef struct h3_conn_ctx {
  * total (the server reads everything out of lsquic, which keeps returning
  * credit), so without a per-connection budget one client could hold
  * 256 streams x 10 MiB. A stream that would push its connection past this
- * gets 503 and its buffer is released. */
+ * gets 503 and its buffer is released. Sequenced bodies (x-cwist-sequenced-
+ * data) are charged too: their wire-chunk buffer and the assembler's
+ * reservation. */
 #define H3_CONN_BODY_BUDGET ((size_t)32 * 1024 * 1024)
+
+/* Charge @p n more buffered bytes of @p st to its connection's budget.
+ * @return false (nothing charged) when that would exceed the budget. */
+static bool h3_body_charge(h3_stream_ctx_t *st, size_t n) {
+    if (st->conn_ctx) {
+        if (n > H3_CONN_BODY_BUDGET - st->conn_ctx->body_bytes) return false;
+        st->conn_ctx->body_bytes += n;
+    }
+    st->body_charged += n;
+    return true;
+}
 
 /* Release what @p st has charged to its connection's body budget. */
 static void h3_body_uncharge(h3_stream_ctx_t *st) {
@@ -229,12 +242,19 @@ static void h3_body_uncharge(h3_stream_ctx_t *st) {
     st->body_charged = 0;
 }
 
-/* Free @p st's request-body buffer and its share of the budget. */
+/* Free @p st's request-body buffers (plain and sequenced) and their share
+ * of the budget. */
 static void h3_body_release(h3_stream_ctx_t *st) {
     free(st->body);
     st->body = NULL;
     st->body_len = 0;
     st->body_cap = 0;
+    free(st->seq_buf);
+    st->seq_buf = NULL;
+    st->seq_len = 0;
+    st->seq_cap = 0;
+    cwist_seq_assembler_destroy(st->body_assembler);
+    st->body_assembler = NULL;
     h3_body_uncharge(st);
 }
 
@@ -1323,6 +1343,8 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
  * @retval 0 Chunk buffered and/or consumed; possibly no complete chunk yet.
  * @retval -1 Length overflow, assembler-capacity breach, OOM, or a chunk
  *            that fails to parse/feed; the caller resets the stream.
+ * @retval -2 The buffers would exceed the connection's body budget
+ *            (H3_CONN_BODY_BUDGET); the caller answers 503.
  *
  * HTTP/3 delivers an ordered QUIC byte stream, but an application-level
  * sequenced body can be split at arbitrary read boundaries.  Only one wire
@@ -1343,6 +1365,7 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
             cap *= 2;
         }
         if (cap < need || cap > CWIST_SEQ_HEADER_SIZE + UINT16_MAX) return -1;
+        if (!h3_body_charge(st, cap - st->seq_cap)) return -2;
         unsigned char *tmp = realloc(st->seq_buf, cap);
         if (!tmp) return -1;
         st->seq_buf = tmp;
@@ -1358,6 +1381,13 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
         cwist_seq_chunk_t chunk;
         if (!cwist_seq_chunk_parse(st->seq_buf, chunk_len, &chunk)) return -1;
         if (!st->body_assembler) {
+            /* The first chunk makes the assembler reserve its whole buffer
+             * (see cwist_seq_assembler_feed): charge that up front. */
+            if (chunk.total == 0 || chunk.total > CWIST_SEQ_MAX_CHUNKS) return -1;
+            size_t reserve = (size_t)chunk.total * chunk.chunk_size;
+            if (reserve > CWIST_HTTP_MAX_BODY_SIZE) reserve = CWIST_HTTP_MAX_BODY_SIZE;
+            reserve += (size_t)chunk.total * (sizeof(bool) + sizeof(uint16_t));
+            if (!h3_body_charge(st, reserve)) return -2;
             st->body_assembler = cwist_seq_assembler_create_limited(CWIST_HTTP_MAX_BODY_SIZE);
             if (!st->body_assembler) return -1;
         }
@@ -1399,6 +1429,29 @@ static void h3_reject_too_large(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
         return;
     }
     h3_json_error(st->res, 413 /* Payload Too Large */, "{\"error\":\"payload too large\"}");
+    st->malformed = 1;
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
+}
+
+/**
+ * @brief Answer 503 when the connection already buffers H3_CONN_BODY_BUDGET
+ *        bytes of request data, and stop reading this request.
+ */
+static void h3_reject_body_budget(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    CWIST_LOG_WARN("[HTTP/3] request body budget of %zu bytes exceeded on a "
+                   "connection; answering 503",
+                   H3_CONN_BODY_BUDGET);
+    h3_body_release(st);
+    if (!st->res) st->res = cwist_http_response_create();
+    if (!st->res) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    h3_json_error(st->res, CWIST_HTTP_SERVICE_UNAVAILABLE,
+                  "{\"error\":\"too much buffered request data\"}");
     st->malformed = 1;
     st->response_ready = 1;
     lsquic_stream_wantread(stream, 0);
@@ -1872,7 +1925,12 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
 
     while ((nread = lsquic_stream_read(stream, buf, sizeof(buf))) > 0) {
         if (st->sequenced_data) {
-            if (h3_seq_append_and_feed(st, buf, (size_t)nread) != 0) {
+            int seq_rc = h3_seq_append_and_feed(st, buf, (size_t)nread);
+            if (seq_rc == -2) {
+                h3_reject_body_budget(stream, st);
+                return;
+            }
+            if (seq_rc != 0) {
                 lsquic_stream_close(stream);
                 return;
             }
@@ -1893,25 +1951,10 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
              * overshoot it (a 10 MiB body used to take 16 MiB). */
             if (new_cap > CWIST_HTTP_MAX_BODY_SIZE) new_cap = CWIST_HTTP_MAX_BODY_SIZE;
             size_t grow = new_cap - st->body_cap;
-            if (st->conn_ctx && st->conn_ctx->body_bytes + grow > H3_CONN_BODY_BUDGET) {
+            if (!h3_body_charge(st, grow)) {
                 /* The connection already buffers as much request body as
                  * it may: refuse this request (503) and stop reading it. */
-                CWIST_LOG_WARN("[HTTP/3] request body budget of %zu bytes exceeded on a "
-                               "connection; answering 503",
-                               H3_CONN_BODY_BUDGET);
-                h3_body_release(st);
-                if (!st->res) st->res = cwist_http_response_create();
-                if (st->res) {
-                    h3_json_error(st->res, CWIST_HTTP_SERVICE_UNAVAILABLE,
-                                  "{\"error\":\"too much buffered request data\"}");
-                    st->malformed = 1;
-                    st->response_ready = 1;
-                    lsquic_stream_wantread(stream, 0);
-                    lsquic_stream_shutdown(stream, 0);
-                    lsquic_stream_wantwrite(stream, 1);
-                } else {
-                    lsquic_stream_close(stream);
-                }
+                h3_reject_body_budget(stream, st);
                 return;
             }
             char *tmp = realloc(st->body, new_cap);
@@ -1921,8 +1964,6 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             }
             st->body = tmp;
             st->body_cap = new_cap;
-            st->body_charged += grow;
-            if (st->conn_ctx) st->conn_ctx->body_bytes += grow;
         }
         memcpy(st->body + st->body_len, buf, (size_t)nread);
         st->recv_xor ^= h3_xor_bytes((const unsigned char *)buf, (size_t)nread);
@@ -1941,6 +1982,8 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             return;
         }
 
+        const char *body_data = st->body;
+        size_t body_len = st->body_len;
         if (st->sequenced_data) {
             const uint8_t *assembled = NULL;
             size_t assembled_len = 0;
@@ -1959,34 +2002,15 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                 lsquic_stream_wantwrite(stream, 1);
                 return;
             }
-            if (assembled_len == 0) {
-                /* realloc(p, 0) may legally return NULL; do not mistake an
-                 * empty assembled body for an allocation failure (which used
-                 * to reset the stream instead of dispatching the request). */
-                free(st->body);
-                st->body = NULL;
-                st->body_len = 0;
-                st->body_cap = 0;
-            } else {
-                /* Keep the original LSQUIC-owned buffer until realloc succeeds. */
-                char *assembled_body = realloc(st->body, assembled_len);
-                if (!assembled_body) {
-                    free(st->body);
-                    st->body = NULL;
-                    st->body_len = 0;
-                    st->body_cap = 0;
-                    lsquic_stream_close(stream);
-                    return;
-                }
-                st->body = assembled_body;
-                memcpy(st->body, assembled, assembled_len);
-                st->body_len = assembled_len;
-                st->body_cap = assembled_len;
-            }
+            /* Read the body straight from the assembler (charged to the
+             * budget) instead of copying it into another, uncharged buffer
+             * first; h3_body_release() below frees it. */
+            body_data = (const char *)assembled;
+            body_len = assembled_len;
         }
 
-        if (st->body_len > 0 && st->req && st->req->body) {
-            cwist_error_t body_err = cwist_sstring_assign_len(st->req->body, st->body, st->body_len);
+        if (body_len > 0 && st->req && st->req->body) {
+            cwist_error_t body_err = cwist_sstring_assign_len(st->req->body, body_data, body_len);
             if (!cwist_error_is_ok(&body_err)) {
                 cwist_error_dispose(&body_err);
                 if (st->res) cwist_http_response_destroy(st->res);
@@ -2557,9 +2581,7 @@ static void cwist_h3_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
 #endif
         cwist_http_request_destroy(st->req);
         cwist_http_response_destroy(st->res);
-        h3_body_release(st);
-        cwist_seq_assembler_destroy(st->body_assembler);
-        free(st->seq_buf);
+        h3_body_release(st); /* also the sequenced-body buffers */
         free(st);
     }
 }
