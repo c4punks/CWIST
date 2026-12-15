@@ -1114,6 +1114,11 @@ static void test_protocol_errors_close(void) {
         uint16_t code;
     } cases[] = {
         {"oversize data frame", {0x82, 0xFF, 0, 0, 0, 0, 0x01, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1009},
+        /* RFC 6455 section 5.2: the most significant bit of a 64-bit length
+         * MUST be 0; a protocol error (1002), not a size one. Ported from
+         * websockets/ws receiver.test.js (payload length > 2^53 - 1). */
+        {"64-bit length with the top bit set",
+         {0x82, 0xFF, 0x80, 0, 0, 0, 0, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1002},
         {"control frame 126B", {0x89, 0xFE, 0x00, 0x7E, 1, 2, 3, 4}, 8, 1002},
         {"fragmented PING", {0x09, 0x80, 1, 2, 3, 4}, 6, 1002},
         {"continuation without start (FIN=1)", {0x80, 0x80, 1, 2, 3, 4}, 6, 1002},
