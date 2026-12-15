@@ -1490,6 +1490,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2 \
                test_http2_prebuffer \
                test_http2_lifecycle \
+               test_http2_dispatch \
                test_http2_h2c_pool \
                test_http3 \
                test_http3_defer \
@@ -2107,6 +2108,10 @@ test_http2_prebuffer: $(LIB_NAME) tests/test_http2_prebuffer.c
 test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
 	$(CC) $(CFLAGS) -o test_http2_lifecycle tests/test_http2_lifecycle.c $(LIB_NAME) $(LIBS)
 	./test_http2_lifecycle
+
+test_http2_dispatch: $(LIB_NAME) tests/test_http2_dispatch.c
+	$(CC) $(CFLAGS) -o test_http2_dispatch tests/test_http2_dispatch.c $(LIB_NAME) $(LIBS)
+	./test_http2_dispatch
 
 test_http2_h2c_pool: $(LIB_NAME) tests/test_http2_h2c_pool.c
 	$(CC) $(CFLAGS) -o test_http2_h2c_pool tests/test_http2_h2c_pool.c $(LIB_NAME) $(LIBS)

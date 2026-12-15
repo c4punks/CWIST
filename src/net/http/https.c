@@ -2788,6 +2788,20 @@ void cwist_tls_info_h3_clear(void) {
     t_h3_tls_group = 0;
 }
 
+static __thread const cwist_http_request *t_h2_tls_req;
+static __thread cwist_tls_info t_h2_tls;
+
+void cwist_tls_info_h2_set(const cwist_http_request *req, uint16_t version, uint16_t group) {
+    t_h2_tls_req = req;
+    t_h2_tls.version = version;
+    t_h2_tls.group = group;
+}
+
+void cwist_tls_info_h2_clear(void) {
+    t_h2_tls_req = NULL;
+    memset(&t_h2_tls, 0, sizeof(t_h2_tls));
+}
+
 bool cwist_tls_group_is_pq(uint16_t group) {
     switch (group) {
 #ifdef SSL_GROUP_X25519_MLKEM768
@@ -2808,6 +2822,11 @@ bool cwist_tls_group_is_pq(uint16_t group) {
 bool cwist_http_request_tls_info(const cwist_http_request *req, cwist_tls_info *out) {
     if (!req || !out) return false;
     memset(out, 0, sizeof(*out));
+    if (t_h2_tls_req == req) {
+        /* An HTTP/2 handler thread: the connection thread owns the SSL. */
+        *out = t_h2_tls;
+        return true;
+    }
     if (req->https_conn) {
         const cwist_https_connection *conn = (const cwist_https_connection *)req->https_conn;
         if (!conn->ssl) return false;

@@ -30,6 +30,8 @@
 #include <cwist/net/http/async.h>
 #include "http_header_internal.h"
 #include "async_internal.h"
+#include "async_gc.h"
+#include "tls_info.h"
 #include "cond_clock.h"
 #include "h2_wire.h"
 #include "path_decode.h"
@@ -161,8 +163,9 @@ static inline long h2_env_long(const char *env, long fallback, long min) {
  */
 /**
  * @brief Longest stretch, in microseconds, a busy connection keeps its thread
- * before stepping aside. Past it, at the next point with no stream in
- * flight, a session served by the HTTPS pool (TLS or h2c) is re-queued
+ * before stepping aside. Past it, at the next point where no stream needs
+ * the connection thread (none open, or every open one waiting for its route
+ * handler), a session served by the HTTPS pool (TLS or h2c) is re-queued
  * behind connections waiting for a pool thread; a connection served on a
  * thread of its own yields the CPU. CWIST_HTTP2_YIELD_US overrides the
  * default; 0 disables both.
@@ -314,6 +317,48 @@ static size_t h2_conn_body_budget(void) {
     return (size_t)v;
 }
 
+/**
+ * @brief Route handlers one connection may have running (or waiting for a
+ * handler thread) at once (#1583).
+ * Handlers run on the shared handler pool, never on the connection thread.
+ * Without a per-connection bound one client could occupy the whole pool with
+ * the up to CWIST_HTTP2_MAX_CONCURRENT_STREAMS streams it may open; further
+ * completed requests of the connection wait on it, in order, until one of
+ * its handlers returns. CWIST_HTTP2_CONN_HANDLERS overrides the default.
+ */
+#define CWIST_HTTP2_CONN_HANDLERS_DEFAULT 16
+static uint32_t h2_conn_handlers(void) {
+    static _Atomic uint32_t val = 0;
+    uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        long n = h2_env_long(getenv("CWIST_HTTP2_CONN_HANDLERS"),
+                             CWIST_HTTP2_CONN_HANDLERS_DEFAULT, 1);
+        if (n > CWIST_HTTP2_MAX_CONCURRENT_STREAMS) n = CWIST_HTTP2_MAX_CONCURRENT_STREAMS;
+        v = (uint32_t)n;
+        atomic_store_explicit(&val, v, memory_order_relaxed);
+    }
+    return v;
+}
+
+/**
+ * @brief Upper bound for the HTTP/2 handler pool of a process (#1583).
+ * The pool starts a thread when queued handler calls outnumber idle threads,
+ * up to this many; CWIST_HTTP2_HANDLER_THREADS overrides the default.
+ */
+#define CWIST_HTTP2_HANDLER_THREADS_DEFAULT 256
+#define CWIST_HTTP2_HANDLER_THREADS_CAP 2048
+static size_t h2_handler_threads_max(void) {
+    static _Atomic long val = 0;
+    long v = atomic_load_explicit(&val, memory_order_relaxed);
+    if (v == 0) {
+        v = h2_env_long(getenv("CWIST_HTTP2_HANDLER_THREADS"),
+                        CWIST_HTTP2_HANDLER_THREADS_DEFAULT, 1);
+        if (v > CWIST_HTTP2_HANDLER_THREADS_CAP) v = CWIST_HTTP2_HANDLER_THREADS_CAP;
+        atomic_store_explicit(&val, v, memory_order_relaxed);
+    }
+    return (size_t)v;
+}
+
 /* --- Stream & Connection State --- */
 
 typedef struct h2_conn h2_conn;
@@ -352,6 +397,9 @@ typedef struct cwist_h2_stream {
      * connection (server push). */
     bool standard_data;
     bool remote_closed; /* END_STREAM received: half-closed (remote) */
+    /* The request went to a route handler (h2_dispatch): the handler thread
+     * owns it (req is NULL) and the response arrives on the async queue. */
+    bool dispatched;
     /* Monotonic ms by which a request stream still waiting on client input
      * must see body progress (h2_stream_timeout_ms); 0 for other streams. */
     uint64_t input_deadline_ms;
@@ -378,29 +426,72 @@ typedef struct h2_hpack_entry {
 
 /* --- Async defer completion queue ---
  *
- * Plan B for deferred responses: the worker thread that completes an async
- * job only enqueues the finished (stream_id, req, res) node and pokes the
- * wake fd; the connection thread drains the queue and does HPACK encoding +
- * frame writes itself, preserving single-threaded HPACK dynamic table and
- * flow-control integrity.  refs: one held by the connection, one per
- * in-flight cwist_async handle (acquired in cwist_async_defer). */
+ * Responses of route handlers (h2_job) and of deferred exchanges: the
+ * thread that finishes one only enqueues the (stream_id, req, res) node and
+ * pokes the wake fd; the connection thread drains the queue and does HPACK
+ * encoding + frame writes itself, preserving single-threaded HPACK dynamic
+ * table and flow-control integrity. Push requests of running handlers take
+ * the same path. refs: one held by the connection, one per in-flight
+ * cwist_async handle (acquired in cwist_async_defer), one per handler job. */
+/* A server push requested by a route handler (cwist_http2_push_resource).
+ * It lives on the handler's stack: the handler waits under the queue mutex
+ * until the connection thread has run it and set done. */
+typedef struct h2_push_cmd {
+    const char *authority;
+    const char *path;
+    const char *content_type;
+    const unsigned char *data;
+    size_t data_len;
+    int result;
+    bool done;
+} h2_push_cmd;
+
 struct h2_async_node {
     uint32_t stream_id;
     cwist_http_request *req;
-    cwist_http_response *send; /* response to transmit (final_res) */
+    cwist_http_response *send; /* response to transmit (final_res); NULL with
+                                * no push: reset the stream (handler failed) */
     cwist_http_response *res;  /* handler's response (request arena) */
     bool send_owned;           /* send came from respond_with */
+    h2_push_cmd *push;         /* non-NULL: a push request, not a response */
     struct h2_async_node *next;
 };
+
+/* A completed request on its way to a route handler (#1583). The handler
+ * runs on the shared handler pool; only the connection thread writes frames
+ * and changes the stream table, so the handler hands its response back
+ * through the connection's async queue. A job holds a reference on that
+ * queue, and the connection waits for its jobs before it is torn down, so
+ * req->https_conn and req->client_fd stay valid while the handler runs. */
+typedef struct h2_job {
+    struct h2_job *next;
+    cwist_h2_async_queue *q;
+    cwist_http2_request_handler_func handler;
+    void *user_ctx;
+    cwist_http_request *req;
+    uint32_t stream_id;
+    bool has_tls;      /* tls: negotiated parameters, read on the connection */
+    cwist_tls_info tls; /* thread, for cwist_http_request_tls_info() */
+} h2_job;
 
 struct cwist_h2_async_queue {
     int wake_rd;            /* read side: eventfd (Linux) or pipe */
     int wake_wr;            /* write side (same as wake_rd for eventfd) */
     pthread_mutex_t mu;
+    /* Broadcast when a push request completes and when jobs_active drops
+     * to zero. */
+    pthread_cond_t cond;
     h2_async_node *head;
     h2_async_node *tail;
+    _Atomic bool has_items; /* head != NULL; lets the loop skip the lock */
     bool closed;            /* connection tore down: enqueue discards */
     _Atomic int refs;
+    /* Handler jobs of this connection, guarded by mu: jobs_active are
+     * running or queued on the handler pool (at most h2_conn_handlers());
+     * the rest wait in the backlog, in arrival order. */
+    uint32_t jobs_active;
+    h2_job *backlog;
+    h2_job *backlog_tail;
 };
 
 /**
@@ -430,8 +521,17 @@ static cwist_h2_async_queue *cwist_h2_async_queue_create(void) {
     memset(q, 0, sizeof(*q));
     q->wake_rd = -1;
     q->wake_wr = -1;
-    pthread_mutex_init(&q->mu, NULL);
+    if (pthread_mutex_init(&q->mu, NULL) != 0) {
+        cwist_free(q);
+        return NULL;
+    }
+    if (pthread_cond_init(&q->cond, NULL) != 0) {
+        pthread_mutex_destroy(&q->mu);
+        cwist_free(q);
+        return NULL;
+    }
     atomic_init(&q->refs, 1);
+    atomic_init(&q->has_items, false);
 #ifdef __linux__
     q->wake_rd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     q->wake_wr = q->wake_rd;
@@ -446,6 +546,14 @@ static cwist_h2_async_queue *cwist_h2_async_queue_create(void) {
         q->wake_wr = pfds[1];
     }
 #endif
+    if (q->wake_rd < 0) {
+        /* Responses reach the connection only through this queue, so a
+         * queue the connection cannot wait on is no queue. */
+        pthread_cond_destroy(&q->cond);
+        pthread_mutex_destroy(&q->mu);
+        cwist_free(q);
+        return NULL;
+    }
     /* Explicit queue refs can outlive the connection thread's TLS GC. */
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
     return q;
@@ -473,8 +581,59 @@ void cwist_h2_async_queue_release(cwist_h2_async_queue *q) {
     if (atomic_fetch_sub_explicit(&q->refs, 1, memory_order_acq_rel) != 1) return;
     if (q->wake_rd >= 0) close(q->wake_rd);
     if (q->wake_wr >= 0 && q->wake_wr != q->wake_rd) close(q->wake_wr);
+    pthread_cond_destroy(&q->cond);
     pthread_mutex_destroy(&q->mu);
     cwist_free(q);
+}
+
+/* Publish @p n on the queue and wake the connection thread. Caller holds
+ * q->mu and checked q->closed. */
+static void h2_async_queue_push_locked(cwist_h2_async_queue *q, h2_async_node *n) {
+    n->next = NULL;
+    if (q->tail)
+        q->tail->next = n;
+    else
+        q->head = n;
+    q->tail = n;
+    atomic_store_explicit(&q->has_items, true, memory_order_release);
+    /* Wake while holding mu: after close()+release the fds may be recycled,
+     * and closed is flipped under the same mutex before fds are closed. */
+    if (q->wake_wr >= 0) {
+        uint64_t one = 1;
+        ssize_t w = write(q->wake_wr, &one, sizeof(one));
+        (void)w; /* EAGAIN: counter already non-zero, fd stays readable */
+    }
+}
+
+/* Answer a push request with @p result and wake its handler. Caller holds
+ * q->mu; @p n lives on the handler's stack and must not be touched after. */
+static void h2_push_complete_locked(cwist_h2_async_queue *q, h2_async_node *n, int result) {
+    n->push->result = result;
+    n->push->done = true;
+    pthread_cond_broadcast(&q->cond);
+}
+
+/* Drop a detached list of queue nodes: responses are discarded, push
+ * requests are answered with failure. */
+static void h2_async_nodes_drop(cwist_h2_async_queue *q, h2_async_node *list) {
+    h2_async_node *responses = NULL;
+    pthread_mutex_lock(&q->mu);
+    while (list) {
+        h2_async_node *next = list->next;
+        if (list->push) {
+            h2_push_complete_locked(q, list, -1);
+        } else {
+            list->next = responses;
+            responses = list;
+        }
+        list = next;
+    }
+    pthread_mutex_unlock(&q->mu);
+    while (responses) {
+        h2_async_node *next = responses->next;
+        h2_async_node_discard(responses);
+        responses = next;
+    }
 }
 
 /* Worker-thread entry point: enqueue the finished exchange and wake the
@@ -498,6 +657,7 @@ int cwist_h2_async_queue_enqueue(cwist_h2_async_queue *q, uint32_t stream_id,
     n->send = send;
     n->res = res;
     n->send_owned = send_owned;
+    n->push = NULL;
     n->next = NULL;
     pthread_mutex_lock(&q->mu);
     if (q->closed) {
@@ -508,18 +668,7 @@ int cwist_h2_async_queue_enqueue(cwist_h2_async_queue *q, uint32_t stream_id,
     /* The connection may drain immediately after the mutex is released;
      * producer TLS sweeping must no longer own this published node. */
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(n);
-    if (q->tail)
-        q->tail->next = n;
-    else
-        q->head = n;
-    q->tail = n;
-    /* Wake while holding mu: after close()+release the fds may be recycled,
-     * and closed is flipped under the same mutex before fds are closed. */
-    if (q->wake_wr >= 0) {
-        uint64_t one = 1;
-        ssize_t w = write(q->wake_wr, &one, sizeof(one));
-        (void)w; /* EAGAIN: counter already non-zero, fd stays readable */
-    }
+    h2_async_queue_push_locked(q, n);
     pthread_mutex_unlock(&q->mu);
     return 0;
 }
@@ -533,19 +682,218 @@ static int cwist_h2_async_queue_fd(const cwist_h2_async_queue *q) {
     return q ? q->wake_rd : -1;
 }
 
-/* Connection teardown: stop accepting completions and discard everything
- * still queued (the worker already gave up ownership of req/res). */
+static void h2_job_discard(h2_job *j);
+
+/* Connection teardown: stop accepting completions, discard everything still
+ * queued (the worker already gave up ownership of req/res), fail pending
+ * push requests, drop handler jobs that have not started, and wait for the
+ * handlers that are running. A handler may still use req->https_conn and
+ * req->client_fd, so the connection must outlive it (#1583). */
 static void cwist_h2_async_queue_close(cwist_h2_async_queue *q) {
     pthread_mutex_lock(&q->mu);
     q->closed = true;
     h2_async_node *list = q->head;
     q->head = q->tail = NULL;
+    atomic_store_explicit(&q->has_items, false, memory_order_relaxed);
+    h2_job *backlog = q->backlog;
+    q->backlog = q->backlog_tail = NULL;
     pthread_mutex_unlock(&q->mu);
-    while (list) {
-        h2_async_node *next = list->next;
-        h2_async_node_discard(list);
-        list = next;
+    h2_async_nodes_drop(q, list);
+    while (backlog) {
+        h2_job *next = backlog->next;
+        h2_job_discard(backlog);
+        backlog = next;
     }
+    pthread_mutex_lock(&q->mu);
+    while (q->jobs_active > 0) pthread_cond_wait(&q->cond, &q->mu);
+    pthread_mutex_unlock(&q->mu);
+}
+
+/* --- Route handler pool (#1583) ---
+ *
+ * The frame loop never runs a route handler itself: a slow handler would
+ * hold back every other stream, PING ACK and WINDOW_UPDATE of the
+ * connection. A completed request becomes an h2_job that one of these
+ * threads runs. The handler thread touches only the request it owns; it
+ * hands the response, and any server push it asks for, back to the
+ * connection thread through the connection's async queue, so HPACK, flow
+ * control, frame writes and the stream table stay with the connection
+ * thread. The pool starts threads on demand up to h2_handler_threads_max()
+ * and keeps them for the life of the process, as the HTTPS pool keeps the
+ * threads that ran handlers before. */
+
+/* The queue whose job this thread is running a handler for, so
+ * cwist_http2_push_resource() can tell a handler of that connection from
+ * any other caller. */
+static __thread cwist_h2_async_queue *t_h2_job_q;
+
+static struct {
+    pthread_mutex_t mu;
+    pthread_cond_t cond;
+    h2_job *head;
+    h2_job *tail;
+    size_t queued;
+    size_t idle;
+    size_t nthreads;
+} g_h2w = {.mu = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER};
+static pthread_once_t g_h2w_once = PTHREAD_ONCE_INIT;
+
+static void h2w_atfork_prepare(void) {
+    pthread_mutex_lock(&g_h2w.mu);
+}
+
+static void h2w_atfork_parent(void) {
+    pthread_mutex_unlock(&g_h2w.mu);
+}
+
+/* A forked child has none of the parent's pool threads, and queued jobs
+ * belong to the parent's connections: start from an empty pool. */
+static void h2w_atfork_child(void) {
+    g_h2w.head = g_h2w.tail = NULL;
+    g_h2w.queued = g_h2w.idle = g_h2w.nthreads = 0;
+    pthread_mutex_init(&g_h2w.mu, NULL);
+    pthread_cond_init(&g_h2w.cond, NULL);
+}
+
+static void h2w_init_once(void) {
+    pthread_atfork(h2w_atfork_prepare, h2w_atfork_parent, h2w_atfork_child);
+}
+
+/**
+ * @brief Free a handler job that will not run, with its request.
+ * The request was disowned when the job was made, so any thread may free it.
+ */
+static void h2_job_discard(h2_job *j) {
+    cwist_http_request_destroy(j->req);
+    cwist_h2_async_queue_release(j->q);
+    cwist_free(j);
+}
+
+/**
+ * @brief Run the route handler of @p j and hand its response to the
+ * connection thread.
+ * A deferred response (cwist_async_defer) reaches the same queue when its
+ * producer completes it; dispatch is acknowledged here, on the thread the
+ * handler ran on, as the deferral handoff requires. Everything handed over
+ * is disowned first so a full-GC sweep of this thread cannot free it.
+ */
+static void h2_job_run(h2_job *j) {
+    cwist_h2_async_queue *q = j->q;
+    cwist_http_request *req = j->req;
+    j->req = NULL;
+    cwist_http_response *res = cwist_http_response_create_in_arena(req->arena);
+    if (!res) {
+        /* No response object: the connection thread resets the stream. */
+        cwist_h2_async_queue_enqueue(q, j->stream_id, req, NULL, NULL, false);
+        return;
+    }
+    cwist_h2_async_queue *prev_q = t_h2_job_q;
+    t_h2_job_q = q;
+    if (j->has_tls) cwist_tls_info_h2_set(req, j->tls.version, j->tls.group);
+    j->handler(j->user_ctx, req, res);
+    if (j->has_tls) cwist_tls_info_h2_clear();
+    t_h2_job_q = prev_q;
+    cwist_async *deferred = cwist_async_dispatch_take(res);
+    if (deferred) {
+        /* req/res now belong to the cwist_async handle. */
+        cwist_async_dispatch_ack(deferred);
+        return;
+    }
+    cwist_http_async_disown_request(req);
+    cwist_http_async_disown_response(res);
+    cwist_h2_async_queue_enqueue(q, j->stream_id, req, res, res, false);
+}
+
+/**
+ * @brief Retire a finished job and pick the next one of its connection.
+ * @return The connection's oldest backlog job, which takes over the
+ *         finished job's slot, or NULL.
+ */
+static h2_job *h2_job_finish(h2_job *j) {
+    cwist_h2_async_queue *q = j->q;
+    h2_job *next = NULL;
+    pthread_mutex_lock(&q->mu);
+    if (q->backlog) {
+        next = q->backlog;
+        q->backlog = next->next;
+        if (!q->backlog) q->backlog_tail = NULL;
+        next->next = NULL;
+    } else if (--q->jobs_active == 0) {
+        /* Teardown waits for this. */
+        pthread_cond_broadcast(&q->cond);
+    }
+    pthread_mutex_unlock(&q->mu);
+    cwist_free(j);
+    cwist_h2_async_queue_release(q);
+    return next;
+}
+
+static void h2w_enqueue_locked(h2_job *j) {
+    j->next = NULL;
+    if (g_h2w.tail)
+        g_h2w.tail->next = j;
+    else
+        g_h2w.head = j;
+    g_h2w.tail = j;
+    g_h2w.queued++;
+}
+
+static void *h2w_main(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&g_h2w.mu);
+    for (;;) {
+        while (!g_h2w.head) {
+            g_h2w.idle++;
+            pthread_cond_wait(&g_h2w.cond, &g_h2w.mu);
+            g_h2w.idle--;
+        }
+        h2_job *j = g_h2w.head;
+        g_h2w.head = j->next;
+        if (!g_h2w.head) g_h2w.tail = NULL;
+        g_h2w.queued--;
+        pthread_mutex_unlock(&g_h2w.mu);
+
+        h2_job_run(j);
+        h2_job *next = h2_job_finish(j);
+
+        pthread_mutex_lock(&g_h2w.mu);
+        /* The connection's next job goes behind the jobs of other
+         * connections already waiting, so one busy connection cannot keep
+         * this thread to itself. */
+        if (next) h2w_enqueue_locked(next);
+    }
+    return NULL;
+}
+
+/**
+ * @brief Queue @p j on the handler pool, starting a thread when queued jobs
+ * outnumber idle threads.
+ * @return false when the pool has no thread and none could be started; the
+ *         caller then still owns @p j.
+ */
+static bool h2w_submit(h2_job *j) {
+    pthread_once(&g_h2w_once, h2w_init_once);
+    pthread_mutex_lock(&g_h2w.mu);
+    h2w_enqueue_locked(j);
+    if (g_h2w.queued > g_h2w.idle && g_h2w.nthreads < h2_handler_threads_max()) {
+        pthread_attr_t attr;
+        if (pthread_attr_init(&attr) == 0) {
+            pthread_t tid;
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            if (pthread_create(&tid, &attr, h2w_main, NULL) == 0) g_h2w.nthreads++;
+            pthread_attr_destroy(&attr);
+        }
+    }
+    if (g_h2w.nthreads == 0) {
+        /* No thread ever started, so nothing else is queued either. */
+        g_h2w.head = g_h2w.tail = NULL;
+        g_h2w.queued = 0;
+        pthread_mutex_unlock(&g_h2w.mu);
+        return false;
+    }
+    pthread_cond_signal(&g_h2w.cond);
+    pthread_mutex_unlock(&g_h2w.mu);
+    return true;
 }
 
 typedef struct h2_conn {
@@ -762,6 +1110,10 @@ static void h2_stream_drain_waiters(h2_conn *hc, h2_stream *s) {
  * @param hc Connection state to destroy; not freed itself.
  */
 static void h2_conn_destroy(h2_conn *hc) {
+    /* First: drop queued completions and handler jobs, and wait for the
+     * handlers still running. They may use hc->conn through their request,
+     * and the caller closes it once this returns. */
+    if (hc->async_q) cwist_h2_async_queue_close(hc->async_q);
     h2_stream *s = hc->streams;
     while (s) {
         h2_stream *next = s->next;
@@ -800,10 +1152,9 @@ static void h2_conn_destroy(h2_conn *hc) {
         pthread_mutex_destroy(&hc->fc_mu);
     }
     if (hc->async_q) {
-        /* Pending completions are discarded; completions arriving after the
-         * close hit queue->closed and discard themselves.  The handle-held
-         * references keep the queue alive until the last worker releases. */
-        cwist_h2_async_queue_close(hc->async_q);
+        /* Closed above: completions arriving later hit queue->closed and
+         * discard themselves. The handle-held references keep the queue
+         * alive until the last worker releases. */
         cwist_h2_async_queue_release(hc->async_q);
         hc->async_q = NULL;
     }
@@ -996,12 +1347,34 @@ static void h2_stream_response_discard(h2_stream *s) {
  * @param hc Connection owning the stream table.
  * @param stream_id Identifier of the stream to retire.
  */
+/* Drop the handler job of @p stream_id if it is still in the connection's
+ * backlog: the stream is gone, so its handler need not run. A job already
+ * running finishes; its response is discarded by h2_async_drain. */
+static void h2_job_cancel(cwist_h2_async_queue *q, uint32_t stream_id) {
+    h2_job *found = NULL;
+    pthread_mutex_lock(&q->mu);
+    h2_job *prev = NULL;
+    for (h2_job *j = q->backlog; j; prev = j, j = j->next) {
+        if (j->stream_id != stream_id) continue;
+        if (prev)
+            prev->next = j->next;
+        else
+            q->backlog = j->next;
+        if (q->backlog_tail == j) q->backlog_tail = prev;
+        found = j;
+        break;
+    }
+    pthread_mutex_unlock(&q->mu);
+    if (found) h2_job_discard(found);
+}
+
 static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
     h2_stream **pp = &hc->streams;
     while (*pp) {
         h2_stream *s = *pp;
         if (s->stream_id == stream_id) {
             *pp = s->next;
+            if (s->dispatched && hc->async_q) h2_job_cancel(hc->async_q, stream_id);
             if (hc->active_streams > 0) hc->active_streams--;
             hc->body_buffered -= s->body_charged;
             s->body_charged = 0;
@@ -3609,6 +3982,8 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
     return s;
 }
 
+static int h2_decode_refused_headers(h2_conn *hc, const unsigned char *block, size_t block_len);
+
 /**
  * @brief Decode a completed header block into the stream's request,
  * translating decode failures into RST_STREAM.
@@ -3630,9 +4005,19 @@ static int h2_decode_stream_headers(h2_conn *hc, h2_stream *s, const unsigned ch
     /* A stream hook that took the stream also took its request, so trailers
      * (RFC 9113 section 8.1) on it are decoded into a scratch request: the
      * fields are validated and the HPACK table stays in sync, then they are
-     * dropped, as the hook API has no trailer callback (#1535). */
+     * dropped, as the hook API has no trailer callback (#1535). The same
+     * holds for a stream whose request went to its handler: the block is
+     * kept only to keep the table in sync, and the caller then resets the
+     * stream (h2_check_followup_headers). */
+    if (!is_request && s->remote_closed) {
+        /* HEADERS on a half-closed (remote) stream, such as one whose
+         * handler is still running, is a STREAM_CLOSED stream error
+         * whatever the block holds (RFC 9113 section 5.1): only keep the
+         * HPACK table in sync, h2_check_followup_headers resets it. */
+        return h2_decode_refused_headers(hc, block, block_len);
+    }
     cwist_http_request *scratch = NULL;
-    if (!is_request && !s->req && s->hook_ctx) {
+    if (!is_request && !s->req) {
         scratch = cwist_http_request_create();
         if (!scratch) return -1;
         s->req = scratch;
@@ -4129,8 +4514,12 @@ static void h2_inject_alt_svc(cwist_https_connection *conn, cwist_http_response 
     }
 }
 
-/* Drain completed deferred responses on the connection thread. Sends remain
- * attached to their stream while flow control is exhausted. */
+static int h2_push_on_conn(h2_conn *hc, uint32_t parent_id, const h2_push_cmd *cmd);
+
+/* Drain the async queue on the connection thread: responses of route
+ * handlers and of deferred exchanges, and push requests of running
+ * handlers. Sends remain attached to their stream while flow control is
+ * exhausted. */
 static int h2_async_drain(h2_conn *hc) {
     cwist_h2_async_queue *q = hc->async_q;
     if (!q) return 0;
@@ -4143,14 +4532,35 @@ static int h2_async_drain(h2_conn *hc) {
     pthread_mutex_lock(&q->mu);
     h2_async_node *list = q->head;
     q->head = q->tail = NULL;
+    atomic_store_explicit(&q->has_items, false, memory_order_relaxed);
     pthread_mutex_unlock(&q->mu);
 
     while (list) {
         h2_async_node *n = list;
         list = n->next;
+        if (n->push) {
+            /* A handler waits for this; answer even if the push fails. */
+            int push_rc = h2_push_on_conn(hc, n->stream_id, n->push);
+            pthread_mutex_lock(&q->mu);
+            h2_push_complete_locked(q, n, push_rc);
+            pthread_mutex_unlock(&q->mu);
+            continue;
+        }
         h2_stream *s = h2_stream_find(hc, n->stream_id);
         if (!s) {
             h2_async_node_discard(n);
+            continue;
+        }
+        if (!n->send) {
+            /* The handler could not run (no response object). */
+            uint32_t id = n->stream_id;
+            h2_async_node_discard(n);
+            int rst_rc = h2_write_rst_raw(hc, id, H2_ERR_INTERNAL_ERROR);
+            h2_stream_remove(hc, id);
+            if (rst_rc != 0) {
+                h2_async_nodes_drop(q, list);
+                return -1;
+            }
             continue;
         }
         s->req = NULL;
@@ -4161,15 +4571,98 @@ static int h2_async_drain(h2_conn *hc) {
         if (rc == 1) continue;
         h2_stream_remove(hc, n->stream_id);
         if (rc != 0) {
-            while (list) {
-                h2_async_node *next = list->next;
-                h2_async_node_discard(list);
-                list = next;
-            }
+            h2_async_nodes_drop(q, list);
             return -1;
         }
     }
     return 0;
+}
+
+/* Run @p j, and the backlog jobs that take its slot, on the connection
+ * thread. Only when the handler pool cannot start a thread: the frame loop
+ * then waits for these handlers as it did before the pool existed. */
+static __thread h2_conn *t_h2_inline_hc;
+
+static void h2_run_inline(h2_conn *hc, h2_job *j) {
+    h2_conn *prev = t_h2_inline_hc;
+    t_h2_inline_hc = hc;
+    while (j) {
+        h2_job_run(j);
+        j = h2_job_finish(j);
+    }
+    t_h2_inline_hc = prev;
+}
+
+/**
+ * @brief Hand the completed request of @p s to its route handler (#1583).
+ * The handler runs on the handler pool; its response comes back through the
+ * async queue and h2_async_drain sends it. The stream stays in the table,
+ * half-closed (remote), with no request: frames that arrive for it meanwhile
+ * are handled like those for any stream awaiting its response, and a reset
+ * stream's late response is discarded.
+ * @return 0, or -1 when resetting the stream for want of memory failed.
+ */
+static int h2_dispatch(h2_conn *hc, h2_stream *s, cwist_http2_request_handler_func handler,
+                       void *user_ctx) {
+    cwist_h2_async_queue *q = hc->async_q;
+    h2_job *j = (h2_job *)cwist_alloc(sizeof(*j));
+    if (!j) {
+        uint32_t id = s->stream_id;
+        int rc = h2_write_rst_raw(hc, id, H2_ERR_INTERNAL_ERROR);
+        h2_stream_remove(hc, id);
+        return rc == 0 ? 0 : -1;
+    }
+    memset(j, 0, sizeof(*j));
+    cwist_http_request *req = s->req;
+    s->req = NULL;
+    s->dispatched = true;
+    /* A sequenced body is already assembled into req->body. */
+    cwist_seq_assembler_destroy(s->body_assembler);
+    s->body_assembler = NULL;
+    j->q = cwist_h2_async_queue_acquire(q);
+    j->handler = handler;
+    j->user_ctx = user_ctx;
+    j->req = req;
+    j->stream_id = s->stream_id;
+    if (hc->conn && hc->conn->ssl) {
+        /* Read the TLS parameters here: the SSL object is used by one thread
+         * at a time, and a handler thread is not one of the users. */
+        pthread_mutex_t *mu = h2_ssl_mu(hc);
+        if (mu) pthread_mutex_lock(mu);
+        j->has_tls = cwist_http_request_tls_info(req, &j->tls);
+        if (mu) pthread_mutex_unlock(mu);
+    }
+    if (cwist_full_gc_enabled()) {
+        /* The job and the request leave this thread's sweep list: the
+         * handler thread and, later, this connection free them. */
+        cwist_gc_scope_disown(j);
+        cwist_http_async_disown_request(req);
+    }
+    bool run = false;
+    pthread_mutex_lock(&q->mu);
+    if (q->jobs_active < h2_conn_handlers()) {
+        q->jobs_active++;
+        run = true;
+    } else if (q->backlog_tail) {
+        q->backlog_tail->next = j;
+        q->backlog_tail = j;
+    } else {
+        q->backlog = q->backlog_tail = j;
+    }
+    pthread_mutex_unlock(&q->mu);
+    if (run && !h2w_submit(j)) h2_run_inline(hc, j);
+    return 0;
+}
+
+/* True when no handler job, queued completion or push request of this
+ * connection is outstanding. */
+static bool h2_jobs_quiet(h2_conn *hc) {
+    cwist_h2_async_queue *q = hc->async_q;
+    if (!q) return true;
+    pthread_mutex_lock(&q->mu);
+    bool quiet = q->jobs_active == 0 && !q->backlog && !q->head;
+    pthread_mutex_unlock(&q->mu);
+    return quiet;
 }
 
 /* Whether a frame counts as progress for the connection idle timer. Frames
@@ -4326,6 +4819,27 @@ static bool h2_can_park(h2_conn *hc) {
     if (hc->streams || hc->cont_len > 0) return false;
     if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
         return false;
+    /* A parked session waits only for its socket: a handler still running
+     * (for a stream the peer reset) or a push request would not wake it. */
+    return h2_jobs_quiet(hc);
+}
+
+/**
+ * @brief Whether the session may be re-queued on the HTTPS pool.
+ * Like h2_can_park, but open streams are allowed while every one of them
+ * waits for its route handler: such a stream owns nothing but its struct,
+ * and the thread that resumes the session waits on the async queue as this
+ * one does.
+ */
+static bool h2_can_yield(h2_conn *hc) {
+    if (hc->cont_len > 0) return false;
+    if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
+        return false;
+    for (const h2_stream *s = hc->streams; s; s = s->next) {
+        if (!s->dispatched || s->response || s->async_response || s->hook_ctx || s->req ||
+            s->body_assembler)
+            return false;
+    }
     return true;
 }
 
@@ -4333,6 +4847,8 @@ static bool h2_can_park(h2_conn *hc) {
  * @brief Hand a parkable session's allocations off this thread's full-GC
  *        pending-sweep list, so it may resume on another pool thread.
  *
+ * A session that yields (h2_can_yield) may also have open streams, each
+ * waiting for its handler and owning only its struct, which is disowned too.
  * A parkable session (h2_can_park) owns only the session struct, the batch
  * and CONTINUATION buffers, the HPACK dynamic table, and the hook context
  * (the gRPC connection context is refcounted and already released from
@@ -4354,24 +4870,11 @@ static void h2_session_disown(h2_session *st) {
     /* Pooled streams stay with the session too: a flush that retired them
      * would leave the pool with freed entries. */
     for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
+    /* Streams waiting for their handler (h2_can_yield) own only the struct. */
+    for (h2_stream *s = hc->streams; s; s = s->next) cwist_gc_scope_disown(s);
     cwist_gc_scope_disown(st);
 }
 
-/**
- * @brief Serve one HTTP/2 connection until it closes.
- * Verifies the preface, sends our SETTINGS, then runs the frame dispatcher:
- * HEADERS/CONTINUATION, DATA, SETTINGS, PING, WINDOW_UPDATE, RST_STREAM, and
- * GOAWAY, with per-connection DoS budgets and flow control.  A session may
- * be parked off its thread (cwist_https_park) and resumed via
- * conn->proto_state; on exit the session is torn down and proto_state
- * cleared.
- * @param conn HTTPS connection with a completed TLS (or h2c) handshake.
- * @param user_ctx Opaque context passed to @p handler and the hooks.
- * @param handler Request handler invoked per stream.
- * @param hooks Optional stream-lifetime hooks (may be NULL).
- * @return CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on argument,
- *         allocation, or preface failure.
- */
 /**
  * @brief How long a connection past its GOAWAY grace window keeps serving
  *        the streams it still has.
@@ -4399,6 +4902,23 @@ static uint64_t h2_goaway_linger_until(h2_conn *hc, uint64_t grace_end) {
     return until > now ? until : 0;
 }
 
+/**
+ * @brief Serve one HTTP/2 connection until it closes.
+ * Verifies the preface, sends our SETTINGS, then runs the frame dispatcher:
+ * HEADERS/CONTINUATION, DATA, SETTINGS, PING, WINDOW_UPDATE, RST_STREAM, and
+ * GOAWAY, with per-connection DoS budgets and flow control. Route handlers
+ * run on the handler pool (h2_dispatch), never on this thread. A session may
+ * be parked off its thread (cwist_https_park) and resumed via
+ * conn->proto_state; on exit the session is torn down and proto_state
+ * cleared.
+ * @param conn HTTPS connection with a completed TLS (or h2c) handshake.
+ * @param user_ctx Opaque context passed to @p handler and the hooks.
+ * @param handler Request handler invoked per stream, on a handler pool
+ *        thread.
+ * @param hooks Optional stream-lifetime hooks (may be NULL).
+ * @return CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on argument,
+ *         allocation, or preface failure.
+ */
 cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void *user_ctx,
                                               cwist_http2_request_handler_func handler,
                                               const cwist_http2_stream_hooks *hooks) {
@@ -4440,9 +4960,10 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         h2_conn_init(hc, conn);
         hc->hooks = hooks;
         hc->hook_ctx = (hooks && hooks->on_conn_open) ? hooks->on_conn_open(user_ctx) : user_ctx;
+        /* Every response comes back from its handler through this queue. */
         hc->async_q = cwist_h2_async_queue_create();
 
-        if (cwist_http2_verify_preface(hc) != 0) {
+        if (!hc->async_q || cwist_http2_verify_preface(hc) != 0) {
             h2_conn_destroy(hc);
             cwist_free(st);
             result = make_error(CWIST_ERR_INT16);
@@ -4526,6 +5047,13 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             break;
         }
         hc->pacing_waiting = false;
+        /* Handler responses that landed while frames kept arriving: the
+         * wait below is skipped while input is buffered. */
+        if (atomic_load_explicit(&hc->async_q->has_items, memory_order_acquire) &&
+            h2_async_drain(hc) != 0) {
+            connected = false;
+            break;
+        }
         if (h2_resume_responses(hc) != 0) {
             connected = false;
             break;
@@ -4572,7 +5100,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
 
         /* Idle between requests: hand the session to the HTTPS park set
          * instead of holding this pool thread in poll(). */
-        if (!sent_goaway && h2_can_park(hc)) {
+        bool parkable = !sent_goaway && h2_can_park(hc);
+        bool park_tried = false;
+        if (parkable) {
             if (h2_out_flush(hc) != 0) {
                 connected = false;
                 break;
@@ -4580,6 +5110,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             uint64_t idle_ms = (uint64_t)h2_idle_timeout_ms();
             uint64_t idle_for = h2_now_ms() - hc->last_activity;
             if (idle_for < idle_ms && cwist_https_conn_idle(conn)) {
+                park_tried = true;
                 st->sent_goaway = sent_goaway;
                 st->goaway_close_at = goaway_close_at;
                 h2_session_disown(st);
@@ -4589,26 +5120,32 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     result.error.err_i16 = 0;
                     return result;
                 }
-            } else if (h2_yield_us() > 0 &&
-                       h2_now_us() - turn_start_us >= (uint64_t)h2_yield_us()) {
-                /* Busy, but between streams: past its turn, step behind any
-                 * connection waiting for a pool thread. The session state is
-                 * exactly what a park keeps, so the next thread resumes it. */
-                st->sent_goaway = sent_goaway;
-                st->goaway_close_at = goaway_close_at;
-                h2_session_disown(st);
-                if (cwist_https_yield(conn)) {
-                    result = make_error(CWIST_ERR_INT16);
-                    result.error.err_i16 = 0;
-                    return result;
-                }
-                /* A connection served on a thread of its own (no pool), and
-                 * pinned workers put every such thread on one CPU: hand the
-                 * CPU to the next runnable connection instead of running
-                 * out the scheduler's time slice. */
-                if (!conn->pool_handler) sched_yield();
-                turn_start_us = h2_now_us();
             }
+        }
+        if (!park_tried && !sent_goaway && h2_yield_us() > 0 &&
+            h2_now_us() - turn_start_us >= (uint64_t)h2_yield_us() &&
+            (parkable || h2_can_yield(hc))) {
+            /* Busy, but no stream needs this thread right now: past its
+             * turn, step behind any connection waiting for a pool thread.
+             * The next thread resumes the session where this one left. */
+            if (h2_out_flush(hc) != 0) {
+                connected = false;
+                break;
+            }
+            st->sent_goaway = sent_goaway;
+            st->goaway_close_at = goaway_close_at;
+            h2_session_disown(st);
+            if (cwist_https_yield(conn)) {
+                result = make_error(CWIST_ERR_INT16);
+                result.error.err_i16 = 0;
+                return result;
+            }
+            /* A connection served on a thread of its own (no pool), and
+             * pinned workers put every such thread on one CPU: hand the CPU
+             * to the next runnable connection instead of running out the
+             * scheduler's time slice. */
+            if (!conn->pool_handler) sched_yield();
+            turn_start_us = h2_now_us();
         }
         /* Bound the wait for the next frame with the idle deadline so an
          * idle connection cannot monopolize a pool worker forever.  A
@@ -4823,34 +5360,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 }
                 if (flags & CWIST_HTTP2_FLAG_END_STREAM) {
                     h2_stream *s = h2_stream_find(hc, stream_id);
-                    if (s && s->req) {
-                        cwist_http_response *res =
-                            cwist_http_response_create_in_arena(s->req->arena);
-                        int send_rc = 0;
-                        if (res) {
-                            handler(user_ctx, s->req, res);
-                            cwist_async *deferred = cwist_async_dispatch_take(res);
-                            if (deferred) {
-                                /* Deferred-response handoff: ownership of
-                                 * req/res moved to cwist_async; the stream
-                                 * stays in the table so the queue drain can
-                                 * find it, and RST_STREAM must not touch the
-                                 * request (s->req is NULL from here on). */
-                                s->req = NULL;
-                                cwist_async_dispatch_ack(deferred);
-                                break;
-                            }
-                            h2_inject_alt_svc(conn, res);
-                            s->response = res;
-                            send_rc = h2_send_response_hc(hc, stream_id, res, false);
-                            if (send_rc < 0) connected = false;
-                            if (send_rc != 1) {
-                                s->response = NULL;
-                                cwist_http_response_destroy(res);
-                            }
-                        }
-                        if (send_rc != 1) h2_stream_remove(hc, stream_id);
-                    }
+                    if (s && s->req && h2_dispatch(hc, s, handler, user_ctx) != 0)
+                        connected = false;
                 }
                 break;
             }
@@ -4889,34 +5400,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                         if (hooks->on_data) hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
                         break;
                     }
-                    if (s && s->req) {
-                        cwist_http_response *res =
-                            cwist_http_response_create_in_arena(s->req->arena);
-                        int send_rc = 0;
-                        if (res) {
-                            handler(user_ctx, s->req, res);
-                            cwist_async *deferred = cwist_async_dispatch_take(res);
-                            if (deferred) {
-                                /* Deferred-response handoff: ownership of
-                                 * req/res moved to cwist_async; the stream
-                                 * stays in the table so the queue drain can
-                                 * find it, and RST_STREAM must not touch the
-                                 * request (s->req is NULL from here on). */
-                                s->req = NULL;
-                                cwist_async_dispatch_ack(deferred);
-                                break;
-                            }
-                            h2_inject_alt_svc(conn, res);
-                            s->response = res;
-                            send_rc = h2_send_response_hc(hc, stream_id, res, false);
-                            if (send_rc < 0) connected = false;
-                            if (send_rc != 1) {
-                                s->response = NULL;
-                                cwist_http_response_destroy(res);
-                            }
-                        }
-                        if (send_rc != 1) h2_stream_remove(hc, stream_id);
-                    }
+                    if (s && s->req && h2_dispatch(hc, s, handler, user_ctx) != 0)
+                        connected = false;
                 }
                 break;
             }
@@ -5104,33 +5589,11 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                         s = NULL;
                         break;
                     }
-                    cwist_http_response *res = cwist_http_response_create_in_arena(s->req->arena);
-                    int send_rc = 0;
-                    if (res) {
-                        handler(user_ctx, s->req, res);
-                        cwist_async *deferred = cwist_async_dispatch_take(res);
-                        if (deferred) {
-                            /* Deferred-response handoff: req/res owned by
-                             * cwist_async; keep the stream in the table so
-                             * the queue drain can find it later. */
-                            s->req = NULL;
-                            cwist_async_dispatch_ack(deferred);
-                            h2_auto_window_update(hc, s);
-                            break;
-                        }
-                        h2_inject_alt_svc(conn, res);
-                        s->response = res;
-                        send_rc = h2_send_response_hc(hc, stream_id, res, false);
-                        if (send_rc < 0) connected = false;
-                        if (send_rc != 1) {
-                            s->response = NULL;
-                            cwist_http_response_destroy(res);
-                        }
-                    }
-                    /* Keep the stream state alive until its final window
-                     * credit is returned; h2_auto_window_update reads it. */
-                    if (connected) h2_auto_window_update(hc, s);
-                    if (send_rc != 1) h2_stream_remove(hc, stream_id);
+                    /* Return the final window credit before the handler
+                     * runs; the stream stays for its response. */
+                    if (h2_auto_window_update(hc, s) != 0 ||
+                        h2_dispatch(hc, s, handler, user_ctx) != 0)
+                        connected = false;
                     s = NULL;
                 }
                 if (connected && s) {
@@ -5337,42 +5800,26 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
 /* ------------------------------------------------------------------ */
 
 /**
- * @brief Push a resource to the client (HTTP/2 server push).
- * Sends a PUSH_PROMISE on the request's stream for a fresh server-initiated
- * stream, then responds on that promised stream with a 200 and the supplied
- * body.  The :authority pseudo-header is copied from the request's Host
- * header.
- * @param req Request of the stream that triggered the push; its
- *        https_conn must be the cwist_https_connection the HTTP/2 layer
- *        serves it on.
- * @param path :path for the promised request.
- * @param content_type Optional content-type header value.
- * @param data Body bytes (may be NULL when @p data_len is 0).
- * @param data_len Body length.
+ * @brief Run a server push on the connection thread.
+ * Sends a PUSH_PROMISE on stream @p parent_id for a fresh server-initiated
+ * stream, then responds on that promised stream with a 200 and the body of
+ * @p cmd. A body larger than the peer's window stays queued on the promised
+ * stream.
  * @retval 0 Response queued/written successfully.
- * @retval -1 Invalid arguments, missing Host header, or send failure.
+ * @retval -1 Push disabled or refused, parent stream gone, or send failure.
  */
-int cwist_http2_push_resource(cwist_http_request *req, const char *path, const char *content_type,
-                              const unsigned char *data, size_t data_len) {
-    if (!req || !req->https_conn || !path || (data_len > 0 && !data)) return -1;
-
-    /* req->https_conn is the connection the HTTP/2 layer set when it created
-     * the request. private_data is not: the app router points it at its
-     * middleware executor while a route handler runs (#1528). Only a
-     * connection that an HTTP/2 session owns has an h2_session there. */
-    cwist_https_connection *conn = (cwist_https_connection *)req->https_conn;
-    if (!conn->proto_state || conn->proto_state_free != h2_session_release) return -1;
-    h2_conn *hc = &((h2_session *)conn->proto_state)->hc;
+static int h2_push_on_conn(h2_conn *hc, uint32_t parent_id, const h2_push_cmd *cmd) {
+    cwist_https_connection *conn = hc->conn;
+    const char *authority = cmd->authority;
+    const char *path = cmd->path;
+    const char *content_type = cmd->content_type;
+    const unsigned char *data = cmd->data;
+    size_t data_len = cmd->data_len;
     if (!hc->peer_enable_push) return -1;
-
-    const char *authority = NULL;
-    for (cwist_http_header_node *h = req->headers; h; h = h->next) {
-        if (h->key && h->key->data && strcasecmp(h->key->data, "host") == 0) {
-            authority = h->value ? h->value->data : NULL;
-            break;
-        }
-    }
-    if (!authority) return -1;
+    /* The PUSH_PROMISE goes on the request's stream, which must still be
+     * open or half-closed (remote) (RFC 9113 section 8.4); a stream the peer
+     * reset while its handler ran is gone. */
+    if (!h2_stream_find(hc, parent_id)) return -1;
 
     uint32_t active_pushes = 0;
     for (h2_stream *s = hc->streams; s; s = s->next) {
@@ -5426,7 +5873,7 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
     unsigned char pp_payload[4096 + 4];
     h2_put_u31(pp_payload, promised_stream_id);
     memcpy(pp_payload + 4, header_block, pos);
-    if (h2_write_frame(hc, 0x05, CWIST_HTTP2_FLAG_END_HEADERS, req->stream_id, pp_payload,
+    if (h2_write_frame(hc, 0x05, CWIST_HTTP2_FLAG_END_HEADERS, parent_id, pp_payload,
                        (uint32_t)(pos + 4)) != 0)
         return -1;
 
@@ -5479,4 +5926,76 @@ int cwist_http2_push_resource(cwist_http_request *req, const char *path, const c
     h2_stream_remove(hc, promised_stream_id);
     cwist_http_response_destroy(res);
     return ret == 0 ? 0 : -1;
+}
+
+/**
+ * @brief Push a resource to the client (HTTP/2 server push).
+ * Sends a PUSH_PROMISE on the request's stream for a fresh server-initiated
+ * stream, then responds on that promised stream with a 200 and the supplied
+ * body.  The :authority pseudo-header is copied from the request's Host
+ * header.
+ * Call it from the route handler of @p req. The handler runs on a handler
+ * pool thread, while only the connection thread writes frames and changes
+ * the stream table (#1583): the push is queued to the connection thread and
+ * this call waits for its result, so the PUSH_PROMISE leaves before the
+ * handler's response. @p path, @p content_type and @p data need to stay
+ * valid only until it returns.
+ * @param req Request of the stream that triggered the push.
+ * @param path :path for the promised request.
+ * @param content_type Optional content-type header value.
+ * @param data Body bytes (may be NULL when @p data_len is 0).
+ * @param data_len Body length.
+ * @retval 0 Response queued/written successfully.
+ * @retval -1 Invalid arguments, not an HTTP/2 request, not called from its
+ *         handler, missing Host header, push disabled or refused by the peer,
+ *         or send failure.
+ */
+int cwist_http2_push_resource(cwist_http_request *req, const char *path, const char *content_type,
+                              const unsigned char *data, size_t data_len) {
+    if (!req || !path || (data_len > 0 && !data)) return -1;
+    /* req->h2_queue is set only by the HTTP/2 layer, for the connection the
+     * request arrived on. req->private_data is not a connection: the app
+     * router points it at its middleware executor while a route handler
+     * runs (#1528). */
+    cwist_h2_async_queue *q = (cwist_h2_async_queue *)req->h2_queue;
+    if (!q) return -1;
+
+    const char *authority = NULL;
+    for (cwist_http_header_node *h = req->headers; h; h = h->next) {
+        if (h->key && h->key->data && strcasecmp(h->key->data, "host") == 0) {
+            authority = h->value ? h->value->data : NULL;
+            break;
+        }
+    }
+    if (!authority) return -1;
+
+    h2_push_cmd cmd = {.authority = authority,
+                       .path = path,
+                       .content_type = content_type,
+                       .data = data,
+                       .data_len = data_len,
+                       .result = -1,
+                       .done = false};
+    /* Handler run on the connection thread itself (no handler thread). */
+    if (t_h2_inline_hc && t_h2_inline_hc->async_q == q)
+        return h2_push_on_conn(t_h2_inline_hc, req->stream_id, &cmd);
+    /* Any other thread than a handler of this connection could outlive it. */
+    if (t_h2_job_q != q) return -1;
+
+    h2_async_node node;
+    memset(&node, 0, sizeof(node));
+    node.stream_id = req->stream_id;
+    node.push = &cmd;
+    pthread_mutex_lock(&q->mu);
+    if (q->closed) {
+        pthread_mutex_unlock(&q->mu);
+        return -1;
+    }
+    h2_async_queue_push_locked(q, &node);
+    /* The connection thread answers every push node it takes, also when it
+     * closes the queue, so done is always set before node goes away. */
+    while (!cmd.done) pthread_cond_wait(&q->cond, &q->mu);
+    int result = cmd.result;
+    pthread_mutex_unlock(&q->mu);
+    return result;
 }
