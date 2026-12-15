@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['순서_0',['순서',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md598',1,'인계 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md645',1,'핸드오프 순서']]],
-  ['순열_1',['2. 직교 라틴 방진 순열',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md728',1,'']]]
+  ['블로그_20만들기_0',['CWIST로 CRUD 블로그 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html',1,'']]],
+  ['블록을_20단순히_20옮기지_20않는_20이유_1',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md684',1,'']]]
 ];

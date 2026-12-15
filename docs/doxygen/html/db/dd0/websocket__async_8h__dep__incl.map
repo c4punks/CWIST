@@ -4,12 +4,12 @@
 <area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="4135,34,2251,111,2251,106,4135,29"/>
 <area shape="rect" id="Node000005" href="$da/df2/livemsg_8c.html" title="Experimental transport&#45;independent message dispatch runtime." alt="" coords="3750,277,3939,302"/>
 <area shape="poly" id="edge58_Node000001_Node000005" title=" " alt="" coords="4368,28,4536,44,4623,57,4704,76,4769,101,4794,116,4812,133,4822,152,4824,174,4815,198,4796,223,4779,235,4751,244,4669,260,4559,272,4431,281,4162,289,3940,291,3940,286,4162,284,4431,275,4559,267,4668,255,4749,239,4776,230,4792,219,4810,195,4818,173,4817,154,4807,136,4790,120,4766,106,4702,81,4622,62,4535,49,4368,34"/>
-<area shape="rect" id="Node000045" href="$d7/d38/graphql__ws_8c.html" title="Experimental GraphQL subscriptions over the graphql&#45;ws WebSocket subprotocol (v3.7 Phase 4)." alt="" coords="4387,189,4595,214"/>
-<area shape="poly" id="edge57_Node000001_Node000045" title=" " alt="" coords="4291,51,4346,91,4477,186,4474,191,4343,95,4288,56"/>
-<area shape="rect" id="Node000046" href="$db/dec/ws__async__internal_8h.html" title="Private wiring between the app layer (C1M upgrade path) and the reactor&#45;driven WebSocket implementati..." alt="" coords="3859,93,4020,133"/>
-<area shape="poly" id="edge59_Node000001_Node000046" title=" " alt="" coords="4170,52,4008,96,4007,91,4169,46"/>
-<area shape="rect" id="Node000048" href="$d3/de4/ws__tls_8h.html" title="Private wiring for WebSocket over TLS (wss)." alt="" coords="4171,93,4332,133"/>
-<area shape="poly" id="edge65_Node000001_Node000048" title=" " alt="" coords="4254,59,4254,93,4249,93,4249,59"/>
+<area shape="rect" id="Node000046" href="$d7/d38/graphql__ws_8c.html" title="Experimental GraphQL subscriptions over the graphql&#45;ws WebSocket subprotocol (v3.7 Phase 4)." alt="" coords="4387,189,4595,214"/>
+<area shape="poly" id="edge57_Node000001_Node000046" title=" " alt="" coords="4291,51,4346,91,4477,186,4474,191,4343,95,4288,56"/>
+<area shape="rect" id="Node000047" href="$db/dec/ws__async__internal_8h.html" title="Private wiring between the app layer (C1M upgrade path) and the reactor&#45;driven WebSocket implementati..." alt="" coords="3859,93,4020,133"/>
+<area shape="poly" id="edge59_Node000001_Node000047" title=" " alt="" coords="4170,52,4008,96,4007,91,4169,46"/>
+<area shape="rect" id="Node000049" href="$d3/de4/ws__tls_8h.html" title="Private wiring for WebSocket over TLS (wss)." alt="" coords="4171,93,4332,133"/>
+<area shape="poly" id="edge65_Node000001_Node000049" title=" " alt="" coords="4254,59,4254,93,4249,93,4249,59"/>
 <area shape="rect" id="Node000003" href="$d2/d39/app_8h.html" title="Top&#45;level application header." alt="" coords="3683,189,3830,214"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="2264,114,2972,135,3376,154,3544,166,3672,179,3712,186,3711,191,3671,184,3544,171,3376,160,2972,141,2264,119"/>
 <area shape="rect" id="Node000006" href="$d8/df8/async__server_8h.html" title=" " alt="" coords="2001,181,2163,221"/>
@@ -20,42 +20,42 @@
 <area shape="poly" id="edge7_Node000002_Node000008" title=" " alt="" coords="2264,114,2438,120,2670,131,2931,150,3194,179,3206,180,3206,186,3194,184,2930,156,2669,137,2438,125,2264,119"/>
 <area shape="rect" id="Node000010" href="$da/d46/session_8h.html" title="Signed client&#45;side session cookie API." alt="" coords="418,181,581,221"/>
 <area shape="poly" id="edge9_Node000002_Node000010" title=" " alt="" coords="2076,117,1820,118,1455,126,1031,147,813,163,600,184,581,186,581,181,599,179,813,158,1031,141,1455,121,1820,113,2076,111"/>
-<area shape="rect" id="Node000012" href="$db/d84/async_8c.html" title="Deferred&#45;response (async handler) implementation." alt="" coords="465,365,614,390"/>
-<area shape="poly" id="edge41_Node000002_Node000012" title=" " alt="" coords="2076,119,1724,126,1261,139,847,158,709,170,666,177,645,184,632,196,617,215,589,268,546,365,541,363,584,265,613,212,628,192,642,179,665,172,709,165,847,153,1261,134,1724,121,2075,114"/>
-<area shape="rect" id="Node000017" href="$da/db7/openapi_8h.html" title="OpenAPI 3.1 generation — source annotations and runtime serving." alt="" coords="1587,189,1761,214"/>
-<area shape="poly" id="edge18_Node000002_Node000017" title=" " alt="" coords="2076,133,1774,184,1735,191,1734,186,1774,179,2075,127"/>
-<area shape="rect" id="Node000019" href="$dc/d81/ech_8h.html" title="ech.h interface." alt="" coords="655,181,818,221"/>
-<area shape="poly" id="edge20_Node000002_Node000019" title=" " alt="" coords="2075,117,1853,120,1545,129,1190,149,1008,165,830,184,819,186,818,180,830,179,1008,159,1189,144,1544,124,1853,115,2075,112"/>
-<area shape="rect" id="Node000021" href="$df/d4c/compress_8h.html" title="Compression middleware with swappable backend interface." alt="" coords="843,181,1004,221"/>
-<area shape="poly" id="edge22_Node000002_Node000021" title=" " alt="" coords="2075,118,1881,123,1618,133,1318,153,1016,184,1004,186,1004,180,1015,179,1318,147,1618,128,1881,117,2075,113"/>
-<area shape="rect" id="Node000023" href="$df/d1b/csrf_8h.html" title="CSRF protection via double&#45;submit cookie pattern." alt="" coords="1401,181,1563,221"/>
-<area shape="poly" id="edge24_Node000002_Node000023" title=" " alt="" coords="2076,125,1847,148,1576,184,1563,186,1562,181,1575,179,1847,143,2075,120"/>
-<area shape="rect" id="Node000025" href="$d3/d30/sys_2app_2middleware_8h.html" title="Built&#45;in middleware factories." alt="" coords="2480,269,2641,309"/>
-<area shape="poly" id="edge26_Node000002_Node000025" title=" " alt="" coords="2244,136,2293,155,2342,179,2368,199,2394,219,2449,246,2503,267,2501,272,2447,251,2391,224,2365,203,2339,184,2291,160,2242,140"/>
-<area shape="rect" id="Node000029" href="$db/de3/test__client_8h.html" title="In&#45;process HTTP test client (ala Flask test_client)." alt="" coords="1028,181,1189,221"/>
-<area shape="poly" id="edge30_Node000002_Node000029" title=" " alt="" coords="2076,120,1693,138,1449,157,1202,184,1190,186,1189,181,1202,179,1448,151,1693,133,2076,114"/>
-<area shape="rect" id="Node000031" href="$d0/d2a/waf_8h.html" title="Deterministic request firewall and output sanitization." alt="" coords="2857,181,3019,221"/>
-<area shape="poly" id="edge32_Node000002_Node000031" title=" " alt="" coords="2264,122,2857,188,2857,194,2264,128"/>
-<area shape="rect" id="Node000033" href="$d4/d9a/lwip_8h.html" title="Serve a CWIST app over lwIP&#39;s raw TCP API (issue #447 Phase 3)." alt="" coords="1214,181,1377,221"/>
-<area shape="poly" id="edge36_Node000002_Node000033" title=" " alt="" coords="2076,122,1770,143,1580,161,1390,184,1377,186,1376,181,1390,179,1580,156,1770,138,2075,117"/>
-<area shape="rect" id="Node000035" href="$da/dec/rdbms__auto__mount_8c.html" title="Automatic RDBMS provider detection and runtime mounting." alt="" coords="2404,181,2552,221"/>
-<area shape="poly" id="edge38_Node000002_Node000035" title=" " alt="" coords="2251,134,2411,179,2410,184,2250,140"/>
-<area shape="rect" id="Node000036" href="$d6/d18/pqc__layer_8c.html" title="Post&#45;Quantum Cryptography (PQC) TLS layer facade." alt="" coords="2577,189,2731,214"/>
-<area shape="poly" id="edge39_Node000002_Node000036" title=" " alt="" coords="2265,127,2565,179,2602,186,2601,191,2564,184,2264,132"/>
-<area shape="rect" id="Node000037" href="$d9/dba/grpc_8c.html" title="Unary gRPC over HTTP/2 support." alt="" coords="3358,277,3499,302"/>
-<area shape="poly" id="edge40_Node000002_Node000037" title=" " alt="" coords="2265,112,2540,113,2889,122,3059,130,3206,142,3318,158,3357,168,3382,179,3403,201,3418,228,3430,276,3425,277,3413,230,3399,204,3379,184,3355,173,3317,163,3205,147,3058,135,2889,127,2540,119,2264,117"/>
-<area shape="rect" id="Node000038" href="$d0/d3d/async__server_8c.html" title=" " alt="" coords="3043,181,3182,221"/>
-<area shape="poly" id="edge42_Node000002_Node000038" title=" " alt="" coords="2265,115,2604,133,2818,152,3032,179,3044,181,3043,186,3031,184,2817,157,2604,138,2265,120"/>
-<area shape="rect" id="Node000039" href="$d2/dd2/sse_8c.html" title=" " alt="" coords="261,189,394,214"/>
-<area shape="poly" id="edge43_Node000002_Node000039" title=" " alt="" coords="2075,118,1726,124,1244,136,760,156,559,169,406,184,369,191,368,186,406,179,558,163,760,150,1244,131,1726,119,2075,113"/>
-<area shape="rect" id="Node000040" href="$dc/da0/proxy_8c.html" title="Reverse proxy: rule table, request sanitizing and libcurl upstream." alt="" coords="3523,277,3681,302"/>
-<area shape="poly" id="edge44_Node000002_Node000040" title=" " alt="" coords="2264,111,2520,113,2853,121,3022,129,3179,141,3314,157,3415,179,3436,187,3451,196,3485,219,3583,274,3580,279,3482,224,3448,201,3434,192,3413,184,3313,163,3179,146,3022,134,2853,126,2520,118,2264,117"/>
-<area shape="rect" id="Node000041" href="$d5/d34/app__route__internal_8h.html" title=" " alt="" coords="3495,181,3659,221"/>
-<area shape="poly" id="edge46_Node000002_Node000041" title=" " alt="" coords="2265,113,2481,116,2782,127,3126,146,3303,161,3476,179,3495,181,3494,187,3475,184,3302,166,3126,152,2781,132,2481,122,2265,118"/>
-<area shape="rect" id="Node000042" href="$d7/d1d/assets__internal_8h.html" title="Private wiring between app.c and the asset registry (assets.c)." alt="" coords="2187,181,2329,221"/>
-<area shape="poly" id="edge51_Node000002_Node000042" title=" " alt="" coords="2201,141,2240,179,2237,183,2198,145"/>
-<area shape="rect" id="Node000044" href="$d4/d50/routes__internal_8h.html" title="Read&#45;only walk of an app&#39;s route table for in&#45;tree consumers (the runtime OpenAPI generator in openap..." alt="" coords="1785,181,1925,221"/>
-<area shape="poly" id="edge54_Node000002_Node000044" title=" " alt="" coords="2088,140,1925,184,1924,179,2087,134"/>
+<area shape="rect" id="Node000012" href="$db/d84/async_8c.html" title="Deferred&#45;response (async handler) implementation." alt="" coords="458,365,607,390"/>
+<area shape="poly" id="edge41_Node000002_Node000012" title=" " alt="" coords="2076,119,1724,126,1261,140,848,159,709,171,667,177,645,184,624,210,594,263,541,366,536,363,589,261,620,207,642,179,665,172,709,165,847,154,1261,134,1724,121,2075,114"/>
+<area shape="rect" id="Node000018" href="$da/db7/openapi_8h.html" title="OpenAPI 3.1 generation — source annotations and runtime serving." alt="" coords="1587,189,1761,214"/>
+<area shape="poly" id="edge18_Node000002_Node000018" title=" " alt="" coords="2076,133,1774,184,1735,191,1734,186,1774,179,2075,127"/>
+<area shape="rect" id="Node000020" href="$dc/d81/ech_8h.html" title="ech.h interface." alt="" coords="655,181,818,221"/>
+<area shape="poly" id="edge20_Node000002_Node000020" title=" " alt="" coords="2075,117,1853,120,1545,129,1190,149,1008,165,830,184,819,186,818,180,830,179,1008,159,1189,144,1544,124,1853,115,2075,112"/>
+<area shape="rect" id="Node000022" href="$df/d4c/compress_8h.html" title="Compression middleware with swappable backend interface." alt="" coords="843,181,1004,221"/>
+<area shape="poly" id="edge22_Node000002_Node000022" title=" " alt="" coords="2075,118,1881,123,1618,133,1318,153,1016,184,1004,186,1004,180,1015,179,1318,147,1618,128,1881,117,2075,113"/>
+<area shape="rect" id="Node000024" href="$df/d1b/csrf_8h.html" title="CSRF protection via double&#45;submit cookie pattern." alt="" coords="1401,181,1563,221"/>
+<area shape="poly" id="edge24_Node000002_Node000024" title=" " alt="" coords="2076,125,1847,148,1576,184,1563,186,1562,181,1575,179,1847,143,2075,120"/>
+<area shape="rect" id="Node000026" href="$d3/d30/sys_2app_2middleware_8h.html" title="Built&#45;in middleware factories." alt="" coords="2480,269,2641,309"/>
+<area shape="poly" id="edge26_Node000002_Node000026" title=" " alt="" coords="2244,136,2293,155,2342,179,2368,199,2394,219,2449,246,2503,267,2501,272,2447,251,2391,224,2365,203,2339,184,2291,160,2242,140"/>
+<area shape="rect" id="Node000030" href="$db/de3/test__client_8h.html" title="In&#45;process HTTP test client (ala Flask test_client)." alt="" coords="1028,181,1189,221"/>
+<area shape="poly" id="edge30_Node000002_Node000030" title=" " alt="" coords="2076,120,1693,138,1449,157,1202,184,1190,186,1189,181,1202,179,1448,151,1693,133,2076,114"/>
+<area shape="rect" id="Node000032" href="$d0/d2a/waf_8h.html" title="Deterministic request firewall and output sanitization." alt="" coords="2857,181,3019,221"/>
+<area shape="poly" id="edge32_Node000002_Node000032" title=" " alt="" coords="2264,122,2857,188,2857,194,2264,128"/>
+<area shape="rect" id="Node000034" href="$d4/d9a/lwip_8h.html" title="Serve a CWIST app over lwIP&#39;s raw TCP API (issue #447 Phase 3)." alt="" coords="1214,181,1377,221"/>
+<area shape="poly" id="edge36_Node000002_Node000034" title=" " alt="" coords="2076,122,1770,143,1580,161,1390,184,1377,186,1376,181,1390,179,1580,156,1770,138,2075,117"/>
+<area shape="rect" id="Node000036" href="$da/dec/rdbms__auto__mount_8c.html" title="Automatic RDBMS provider detection and runtime mounting." alt="" coords="2404,181,2552,221"/>
+<area shape="poly" id="edge38_Node000002_Node000036" title=" " alt="" coords="2251,134,2411,179,2410,184,2250,140"/>
+<area shape="rect" id="Node000037" href="$d6/d18/pqc__layer_8c.html" title="Post&#45;Quantum Cryptography (PQC) TLS layer facade." alt="" coords="2577,189,2731,214"/>
+<area shape="poly" id="edge39_Node000002_Node000037" title=" " alt="" coords="2265,127,2565,179,2602,186,2601,191,2564,184,2264,132"/>
+<area shape="rect" id="Node000038" href="$d9/dba/grpc_8c.html" title="Unary gRPC over HTTP/2 support." alt="" coords="3358,277,3499,302"/>
+<area shape="poly" id="edge40_Node000002_Node000038" title=" " alt="" coords="2265,112,2540,113,2889,122,3059,130,3206,142,3318,158,3357,168,3382,179,3403,201,3418,228,3430,276,3425,277,3413,230,3399,204,3379,184,3355,173,3317,163,3205,147,3058,135,2889,127,2540,119,2264,117"/>
+<area shape="rect" id="Node000039" href="$d0/d3d/async__server_8c.html" title=" " alt="" coords="3043,181,3182,221"/>
+<area shape="poly" id="edge42_Node000002_Node000039" title=" " alt="" coords="2265,115,2604,133,2818,152,3032,179,3044,181,3043,186,3031,184,2817,157,2604,138,2265,120"/>
+<area shape="rect" id="Node000040" href="$d2/dd2/sse_8c.html" title=" " alt="" coords="261,189,394,214"/>
+<area shape="poly" id="edge43_Node000002_Node000040" title=" " alt="" coords="2075,118,1726,124,1244,136,760,156,559,169,406,184,369,191,368,186,406,179,558,163,760,150,1244,131,1726,119,2075,113"/>
+<area shape="rect" id="Node000041" href="$dc/da0/proxy_8c.html" title="Reverse proxy: rule table, request sanitizing and libcurl upstream." alt="" coords="3523,277,3681,302"/>
+<area shape="poly" id="edge44_Node000002_Node000041" title=" " alt="" coords="2264,111,2520,113,2853,121,3022,129,3179,141,3314,157,3415,179,3436,187,3451,196,3485,219,3583,274,3580,279,3482,224,3448,201,3434,192,3413,184,3313,163,3179,146,3022,134,2853,126,2520,118,2264,117"/>
+<area shape="rect" id="Node000042" href="$d5/d34/app__route__internal_8h.html" title=" " alt="" coords="3495,181,3659,221"/>
+<area shape="poly" id="edge46_Node000002_Node000042" title=" " alt="" coords="2265,113,2481,116,2782,127,3126,146,3303,161,3476,179,3495,181,3494,187,3475,184,3302,166,3126,152,2781,132,2481,122,2265,118"/>
+<area shape="rect" id="Node000043" href="$d7/d1d/assets__internal_8h.html" title="Private wiring between app.c and the asset registry (assets.c)." alt="" coords="2187,181,2329,221"/>
+<area shape="poly" id="edge51_Node000002_Node000043" title=" " alt="" coords="2201,141,2240,179,2237,183,2198,145"/>
+<area shape="rect" id="Node000045" href="$d4/d50/routes__internal_8h.html" title="Read&#45;only walk of an app&#39;s route table for in&#45;tree consumers (the runtime OpenAPI generator in openap..." alt="" coords="1785,181,1925,221"/>
+<area shape="poly" id="edge54_Node000002_Node000045" title=" " alt="" coords="2088,140,1925,184,1924,179,2087,134"/>
 <area shape="rect" id="Node000004" href="$d3/db9/middleware_8h.html" title="middleware.h interface." alt="" coords="3134,277,3334,302"/>
 <area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="3695,220,3672,224,3509,249,3346,272,3301,279,3300,274,3346,267,3509,244,3671,219,3694,214"/>
 <area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="3780,222,3834,274,3831,278,3776,225"/>
@@ -65,58 +65,58 @@
 <area shape="poly" id="edge16_Node000010_Node000007" title=" " alt="" coords="595,214,644,219,985,241,1250,247,1516,252,1858,267,2018,279,2018,284,1858,272,1516,257,1250,253,984,246,643,224,594,219"/>
 <area shape="rect" id="Node000011" href="$df/dcd/async__gc_8h.html" title=" " alt="" coords="5,277,177,302"/>
 <area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="405,225,147,279,145,274,404,220"/>
-<area shape="rect" id="Node000014" href="$de/d67/session_8c.html" title="Signed client&#45;side session cookie implementation." alt="" coords="241,365,401,390"/>
-<area shape="poly" id="edge15_Node000010_Node000014" title=" " alt="" coords="528,231,540,250,548,270,551,291,543,311,518,329,480,345,388,367,387,362,478,340,516,325,539,308,545,290,543,271,535,252,523,234"/>
-<area shape="rect" id="Node000015" href="$dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="392,277,529,302"/>
-<area shape="poly" id="edge14_Node000010_Node000015" title=" " alt="" coords="488,235,468,277,464,275,483,233"/>
-<area shape="rect" id="Node000016" href="$d1/d4d/flash_8c.html" title="flash.c interface." alt="" coords="201,277,368,302"/>
-<area shape="poly" id="edge17_Node000010_Node000016" title=" " alt="" coords="441,229,314,279,312,274,439,224"/>
-<area shape="poly" id="edge11_Node000011_Node000012" title=" " alt="" coords="164,302,189,307,480,362,479,367,188,312,163,307"/>
-<area shape="rect" id="Node000013" href="$d2/dcb/http__client__file_8c.html" title=" " alt="" coords="7,357,176,397"/>
-<area shape="poly" id="edge12_Node000011_Node000013" title=" " alt="" coords="94,316,94,357,89,357,89,316"/>
-<area shape="poly" id="edge13_Node000011_Node000014" title=" " alt="" coords="136,304,291,362,289,367,134,309"/>
-<area shape="rect" id="Node000018" href="$d3/d8f/openapi_8c.html" title="Runtime OpenAPI 3.1 endpoint (#408)." alt="" coords="1683,277,1846,302"/>
-<area shape="poly" id="edge19_Node000017_Node000018" title=" " alt="" coords="1698,222,1754,274,1750,278,1694,226"/>
-<area shape="rect" id="Node000020" href="$d6/db1/ech_8c.html" title="ech.c interface." alt="" coords="657,277,811,302"/>
-<area shape="poly" id="edge21_Node000019_Node000020" title=" " alt="" coords="738,235,737,276,732,276,733,235"/>
-<area shape="rect" id="Node000022" href="$d0/d6b/compress_8c.html" title="Compression middleware and built&#45;in zlib/brotli/zstd backends." alt="" coords="835,277,1009,302"/>
-<area shape="poly" id="edge23_Node000021_Node000022" title=" " alt="" coords="925,235,925,276,920,276,920,235"/>
-<area shape="rect" id="Node000024" href="$df/d33/csrf_8c.html" title="Signed double&#45;submit CSRF protection." alt="" coords="1415,277,1549,302"/>
-<area shape="poly" id="edge25_Node000023_Node000024" title=" " alt="" coords="1485,235,1485,276,1479,276,1479,235"/>
-<area shape="rect" id="Node000026" href="$d9/dc9/middleware_8c.html" title="Built&#45;in middleware implementations for request IDs, logging, rate limits, CORS, and JWT auth." alt="" coords="2282,365,2469,390"/>
-<area shape="poly" id="edge27_Node000025_Node000026" title=" " alt="" coords="2509,318,2401,367,2399,362,2506,313"/>
-<area shape="rect" id="Node000027" href="$d3/db2/otel_8c.html" title="OpenTelemetry tracing middleware (#402)." alt="" coords="2493,365,2628,390"/>
-<area shape="poly" id="edge28_Node000025_Node000027" title=" " alt="" coords="2563,323,2563,364,2558,364,2558,323"/>
-<area shape="rect" id="Node000028" href="$dc/d97/rate__limit__redis_8c.html" title="Optional process&#45;shared Redis rate limiter." alt="" coords="2653,357,2815,397"/>
-<area shape="poly" id="edge29_Node000025_Node000028" title=" " alt="" coords="2612,313,2697,355,2695,360,2610,318"/>
-<area shape="rect" id="Node000030" href="$dc/df0/test__client_8c.html" title="test_client.c interface." alt="" coords="1033,277,1211,302"/>
-<area shape="poly" id="edge31_Node000029_Node000030" title=" " alt="" coords="1116,235,1123,276,1118,277,1111,236"/>
-<area shape="poly" id="edge33_Node000031_Node000004" title=" " alt="" coords="3017,223,3195,274,3194,279,3015,228"/>
-<area shape="poly" id="edge34_Node000031_Node000025" title=" " alt="" coords="2844,227,2642,272,2641,267,2843,221"/>
-<area shape="rect" id="Node000032" href="$db/d6e/waf_8c.html" title="Bounded, case&#45;insensitive WAF&#45;lite checks." alt="" coords="2811,277,2945,302"/>
-<area shape="poly" id="edge35_Node000031_Node000032" title=" " alt="" coords="2919,234,2888,278,2884,275,2915,231"/>
-<area shape="rect" id="Node000034" href="$d7/d5d/lwip_8c.html" title="CWIST over lwIP&#39;s raw TCP API; see &lt;cwist/sys/port/lwip.h&gt;." alt="" coords="1235,277,1374,302"/>
-<area shape="poly" id="edge37_Node000033_Node000034" title=" " alt="" coords="1302,235,1306,276,1301,276,1296,235"/>
-<area shape="poly" id="edge48_Node000041_Node000005" title=" " alt="" coords="3649,223,3810,274,3808,279,3647,228"/>
-<area shape="poly" id="edge50_Node000041_Node000007" title=" " alt="" coords="3481,216,3381,224,3196,234,3040,237,2774,236,2646,236,2509,240,2354,251,2170,272,2131,279,2130,274,2170,267,2353,246,2509,235,2646,231,2774,230,3040,232,3196,228,3380,219,3481,210"/>
-<area shape="poly" id="edge47_Node000041_Node000037" title=" " alt="" coords="3534,231,3450,279,3447,274,3531,226"/>
-<area shape="poly" id="edge49_Node000041_Node000040" title=" " alt="" coords="3589,234,3601,275,3596,277,3584,236"/>
-<area shape="poly" id="edge52_Node000042_Node000007" title=" " alt="" coords="2209,230,2110,279,2108,274,2207,225"/>
-<area shape="rect" id="Node000043" href="$d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="2182,277,2334,302"/>
-<area shape="poly" id="edge53_Node000042_Node000043" title=" " alt="" coords="2261,235,2261,276,2255,276,2255,235"/>
-<area shape="poly" id="edge55_Node000044_Node000007" title=" " alt="" coords="1920,224,2056,274,2054,279,1918,229"/>
-<area shape="poly" id="edge56_Node000044_Node000018" title=" " alt="" coords="1827,233,1779,278,1775,274,1824,229"/>
-<area shape="poly" id="edge61_Node000046_Node000005" title=" " alt="" coords="3919,146,3895,183,3869,235,3851,277,3847,275,3864,233,3890,180,3914,143"/>
-<area shape="poly" id="edge63_Node000046_Node000007" title=" " alt="" coords="3845,116,3609,117,3306,125,3153,133,3012,145,2891,162,2802,184,2785,193,2774,203,2762,214,2744,224,2661,249,2588,263,2523,267,2461,266,2332,260,2258,262,2170,272,2133,279,2132,274,2170,267,2257,257,2332,255,2461,261,2523,262,2587,257,2659,244,2742,219,2759,210,2770,199,2782,188,2800,179,2890,157,3011,140,3153,128,3306,119,3609,112,3845,111"/>
-<area shape="poly" id="edge64_Node000046_Node000041" title=" " alt="" coords="3847,139,3657,184,3655,179,3846,134"/>
-<area shape="poly" id="edge60_Node000046_Node000045" title=" " alt="" coords="4034,126,4376,179,4422,186,4421,191,4375,184,4033,131"/>
-<area shape="rect" id="Node000047" href="$d4/d57/websocket__async_8c.html" title="Reactor&#45;driven, callback&#45;shaped non&#45;blocking WebSocket path (C1M mode)." alt="" coords="3904,181,4116,221"/>
-<area shape="poly" id="edge62_Node000046_Node000047" title=" " alt="" coords="3966,142,3996,179,3992,183,3961,146"/>
-<area shape="poly" id="edge70_Node000048_Node000007" title=" " alt="" coords="4157,126,4033,136,3809,141,3437,147,3066,160,2928,170,2847,184,2831,192,2820,203,2808,214,2791,224,2701,251,2622,266,2552,270,2485,268,2346,261,2265,262,2170,272,2132,279,2131,274,2170,267,2264,257,2346,255,2485,263,2552,265,2622,260,2699,246,2789,219,2805,210,2816,199,2828,188,2845,179,2927,165,3065,154,3437,142,3809,136,4033,131,4157,121"/>
-<area shape="poly" id="edge66_Node000048_Node000045" title=" " alt="" coords="4318,135,4460,186,4459,191,4316,140"/>
-<area shape="poly" id="edge68_Node000048_Node000047" title=" " alt="" coords="4187,140,4064,184,4062,179,4185,135"/>
-<area shape="rect" id="Node000049" href="$d4/de6/websocket_8c.html" title="WebSocket handshake and frame transport helpers for CWIST handlers." alt="" coords="4140,189,4363,214"/>
-<area shape="poly" id="edge67_Node000048_Node000049" title=" " alt="" coords="4254,147,4254,188,4249,188,4249,147"/>
-<area shape="rect" id="Node000050" href="$d6/d06/ws__tls_8c.html" title="WebSocket over TLS (wss): I/O on an HTTPS connection&#39;s SSL object." alt="" coords="4620,181,4781,221"/>
-<area shape="poly" id="edge69_Node000048_Node000050" title=" " alt="" coords="4346,129,4608,179,4620,181,4619,186,4607,184,4345,135"/>
+<area shape="rect" id="Node000015" href="$de/d67/session_8c.html" title="Signed client&#45;side session cookie implementation." alt="" coords="231,365,391,390"/>
+<area shape="poly" id="edge15_Node000010_Node000015" title=" " alt="" coords="528,231,540,250,549,270,551,291,543,311,518,329,478,345,384,367,383,362,477,340,515,325,539,308,545,290,543,271,535,252,523,234"/>
+<area shape="rect" id="Node000016" href="$dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="392,277,529,302"/>
+<area shape="poly" id="edge14_Node000010_Node000016" title=" " alt="" coords="488,235,468,277,464,275,483,233"/>
+<area shape="rect" id="Node000017" href="$d1/d4d/flash_8c.html" title="flash.c interface." alt="" coords="201,277,368,302"/>
+<area shape="poly" id="edge17_Node000010_Node000017" title=" " alt="" coords="441,229,314,279,312,274,439,224"/>
+<area shape="poly" id="edge11_Node000011_Node000012" title=" " alt="" coords="164,302,474,362,473,367,163,307"/>
+<area shape="rect" id="Node000013" href="$d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="19,365,164,390"/>
+<area shape="poly" id="edge12_Node000011_Node000013" title=" " alt="" coords="94,316,94,364,89,364,89,316"/>
+<area shape="poly" id="edge13_Node000011_Node000015" title=" " alt="" coords="135,305,283,362,281,367,133,310"/>
+<area shape="rect" id="Node000019" href="$d3/d8f/openapi_8c.html" title="Runtime OpenAPI 3.1 endpoint (#408)." alt="" coords="1683,277,1846,302"/>
+<area shape="poly" id="edge19_Node000018_Node000019" title=" " alt="" coords="1698,222,1754,274,1750,278,1694,226"/>
+<area shape="rect" id="Node000021" href="$d6/db1/ech_8c.html" title="ech.c interface." alt="" coords="657,277,811,302"/>
+<area shape="poly" id="edge21_Node000020_Node000021" title=" " alt="" coords="738,235,737,276,732,276,733,235"/>
+<area shape="rect" id="Node000023" href="$d0/d6b/compress_8c.html" title="Compression middleware and built&#45;in zlib/brotli/zstd backends." alt="" coords="835,277,1009,302"/>
+<area shape="poly" id="edge23_Node000022_Node000023" title=" " alt="" coords="925,235,925,276,920,276,920,235"/>
+<area shape="rect" id="Node000025" href="$df/d33/csrf_8c.html" title="Signed double&#45;submit CSRF protection." alt="" coords="1415,277,1549,302"/>
+<area shape="poly" id="edge25_Node000024_Node000025" title=" " alt="" coords="1485,235,1485,276,1479,276,1479,235"/>
+<area shape="rect" id="Node000027" href="$d9/dc9/middleware_8c.html" title="Built&#45;in middleware implementations for request IDs, logging, rate limits, CORS, and JWT auth." alt="" coords="2282,365,2469,390"/>
+<area shape="poly" id="edge27_Node000026_Node000027" title=" " alt="" coords="2509,318,2401,367,2399,362,2506,313"/>
+<area shape="rect" id="Node000028" href="$d3/db2/otel_8c.html" title="OpenTelemetry tracing middleware (#402)." alt="" coords="2493,365,2628,390"/>
+<area shape="poly" id="edge28_Node000026_Node000028" title=" " alt="" coords="2563,323,2563,364,2558,364,2558,323"/>
+<area shape="rect" id="Node000029" href="$dc/d97/rate__limit__redis_8c.html" title="Optional process&#45;shared Redis rate limiter." alt="" coords="2653,357,2815,397"/>
+<area shape="poly" id="edge29_Node000026_Node000029" title=" " alt="" coords="2612,313,2697,355,2695,360,2610,318"/>
+<area shape="rect" id="Node000031" href="$dc/df0/test__client_8c.html" title="test_client.c interface." alt="" coords="1033,277,1211,302"/>
+<area shape="poly" id="edge31_Node000030_Node000031" title=" " alt="" coords="1116,235,1123,276,1118,277,1111,236"/>
+<area shape="poly" id="edge33_Node000032_Node000004" title=" " alt="" coords="3017,223,3195,274,3194,279,3015,228"/>
+<area shape="poly" id="edge34_Node000032_Node000026" title=" " alt="" coords="2844,227,2642,272,2641,267,2843,221"/>
+<area shape="rect" id="Node000033" href="$db/d6e/waf_8c.html" title="Bounded, case&#45;insensitive WAF&#45;lite checks." alt="" coords="2811,277,2945,302"/>
+<area shape="poly" id="edge35_Node000032_Node000033" title=" " alt="" coords="2919,234,2888,278,2884,275,2915,231"/>
+<area shape="rect" id="Node000035" href="$d7/d5d/lwip_8c.html" title="CWIST over lwIP&#39;s raw TCP API; see &lt;cwist/sys/port/lwip.h&gt;." alt="" coords="1235,277,1374,302"/>
+<area shape="poly" id="edge37_Node000034_Node000035" title=" " alt="" coords="1302,235,1306,276,1301,276,1296,235"/>
+<area shape="poly" id="edge48_Node000042_Node000005" title=" " alt="" coords="3649,223,3810,274,3808,279,3647,228"/>
+<area shape="poly" id="edge50_Node000042_Node000007" title=" " alt="" coords="3481,216,3381,224,3196,234,3040,237,2774,236,2646,236,2509,240,2354,251,2170,272,2131,279,2130,274,2170,267,2353,246,2509,235,2646,231,2774,230,3040,232,3196,228,3380,219,3481,210"/>
+<area shape="poly" id="edge47_Node000042_Node000038" title=" " alt="" coords="3534,231,3450,279,3447,274,3531,226"/>
+<area shape="poly" id="edge49_Node000042_Node000041" title=" " alt="" coords="3589,234,3601,275,3596,277,3584,236"/>
+<area shape="poly" id="edge52_Node000043_Node000007" title=" " alt="" coords="2209,230,2110,279,2108,274,2207,225"/>
+<area shape="rect" id="Node000044" href="$d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="2182,277,2334,302"/>
+<area shape="poly" id="edge53_Node000043_Node000044" title=" " alt="" coords="2261,235,2261,276,2255,276,2255,235"/>
+<area shape="poly" id="edge55_Node000045_Node000007" title=" " alt="" coords="1920,224,2056,274,2054,279,1918,229"/>
+<area shape="poly" id="edge56_Node000045_Node000019" title=" " alt="" coords="1827,233,1779,278,1775,274,1824,229"/>
+<area shape="poly" id="edge61_Node000047_Node000005" title=" " alt="" coords="3919,146,3895,183,3869,235,3851,277,3847,275,3864,233,3890,180,3914,143"/>
+<area shape="poly" id="edge63_Node000047_Node000007" title=" " alt="" coords="3845,116,3609,117,3306,125,3153,133,3012,145,2891,162,2802,184,2785,193,2774,203,2762,214,2744,224,2661,249,2588,263,2523,267,2461,266,2332,260,2258,262,2170,272,2133,279,2132,274,2170,267,2257,257,2332,255,2461,261,2523,262,2587,257,2659,244,2742,219,2759,210,2770,199,2782,188,2800,179,2890,157,3011,140,3153,128,3306,119,3609,112,3845,111"/>
+<area shape="poly" id="edge64_Node000047_Node000042" title=" " alt="" coords="3847,139,3657,184,3655,179,3846,134"/>
+<area shape="poly" id="edge60_Node000047_Node000046" title=" " alt="" coords="4034,126,4376,179,4422,186,4421,191,4375,184,4033,131"/>
+<area shape="rect" id="Node000048" href="$d4/d57/websocket__async_8c.html" title="Reactor&#45;driven, callback&#45;shaped non&#45;blocking WebSocket path (C1M mode)." alt="" coords="3904,181,4116,221"/>
+<area shape="poly" id="edge62_Node000047_Node000048" title=" " alt="" coords="3966,142,3996,179,3992,183,3961,146"/>
+<area shape="poly" id="edge70_Node000049_Node000007" title=" " alt="" coords="4157,126,4033,136,3809,141,3437,147,3066,160,2928,170,2847,184,2831,192,2820,203,2808,214,2791,224,2701,251,2622,266,2552,270,2485,268,2346,261,2265,262,2170,272,2132,279,2131,274,2170,267,2264,257,2346,255,2485,263,2552,265,2622,260,2699,246,2789,219,2805,210,2816,199,2828,188,2845,179,2927,165,3065,154,3437,142,3809,136,4033,131,4157,121"/>
+<area shape="poly" id="edge66_Node000049_Node000046" title=" " alt="" coords="4318,135,4460,186,4459,191,4316,140"/>
+<area shape="poly" id="edge68_Node000049_Node000048" title=" " alt="" coords="4187,140,4064,184,4062,179,4185,135"/>
+<area shape="rect" id="Node000050" href="$d4/de6/websocket_8c.html" title="WebSocket handshake and frame transport helpers for CWIST handlers." alt="" coords="4140,189,4363,214"/>
+<area shape="poly" id="edge67_Node000049_Node000050" title=" " alt="" coords="4254,147,4254,188,4249,188,4249,147"/>
+<area shape="rect" id="Node000051" href="$d6/d06/ws__tls_8c.html" title="WebSocket over TLS (wss): I/O on an HTTPS connection&#39;s SSL object." alt="" coords="4620,181,4781,221"/>
+<area shape="poly" id="edge69_Node000049_Node000051" title=" " alt="" coords="4346,129,4608,179,4620,181,4619,186,4607,184,4345,135"/>
 </map>

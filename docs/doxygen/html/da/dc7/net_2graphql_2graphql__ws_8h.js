@@ -15,5 +15,7 @@ var net_2graphql_2graphql__ws_8h =
     [ "cwist_graphql_ws_destroy", "da/dc7/net_2graphql_2graphql__ws_8h.html#ae5c0c9c88ab2c2c0ae6b1cb7a7cdbcfc", null ],
     [ "cwist_graphql_ws_set_max_operations", "da/dc7/net_2graphql_2graphql__ws_8h.html#a4beb4576f06cd84e9c56d4b2a6013ad0", null ],
     [ "cwist_graphql_ws_upgrade", "da/dc7/net_2graphql_2graphql__ws_8h.html#a92cb6bc4a03e17d2e6b3fd6e80818a22", null ],
-    [ "cwist_graphql_ws_upgrade_response", "da/dc7/net_2graphql_2graphql__ws_8h.html#a260f4cb7f9028e1545769f491f6ce92c", null ]
+    [ "cwist_graphql_ws_upgrade_ex", "da/dc7/net_2graphql_2graphql__ws_8h.html#aff69f58e0ca64106d16fbbc62218edc9", null ],
+    [ "cwist_graphql_ws_upgrade_response", "da/dc7/net_2graphql_2graphql__ws_8h.html#a260f4cb7f9028e1545769f491f6ce92c", null ],
+    [ "cwist_graphql_ws_upgrade_response_ex", "da/dc7/net_2graphql_2graphql__ws_8h.html#a7ffa3f0badef92cdebbad4689290db5a", null ]
 ];

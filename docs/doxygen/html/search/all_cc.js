@@ -1,9 +1,7 @@
 var searchData=
 [
-  ['측정과_20한계_0',['HTTP 측정과 한계',['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md613',1,'']]],
-  ['측정된_20효과_1',['측정된 효과',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md618',1,'']]],
-  ['측정한_20것_2',['2단계를 만들며 측정한 것',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md569',1,'']]],
-  ['측정_3',['도구 체인 현황 (2026-09-21 측정)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md563',1,'']]],
-  ['측정_20방법_4',['측정 방법',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'웹 서버 벤치마크 측정 방법'],['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md700',1,'5. 벤치마크와 측정 방법']]],
-  ['측정_202026_2009_2012_5',['구성 요소 측정 (2026-09-12)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html#autotoc_md694',1,'']]]
+  ['작업별_20가이드_0',['2. 작업별 가이드',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md764',1,'']]],
+  ['작업_20우선순위순_1',['프로파일이 대신 권하는 작업 (우선순위순)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md747',1,'']]],
+  ['작업_20웨이크업_20회귀_2025_2',['io_uring post 작업 웨이크업 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]],
+  ['작업_20큐_3a_20정적_20링과_20확장_20가능한_20링_20비교_3',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]]
 ];

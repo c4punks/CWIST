@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['카운트_0',['공유 세션 (침습적 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md386',1,'']]],
-  ['카피_20뷰_3a_20cwist_20wasm_20typedarray_20h_1',['제로 카피 뷰: cwist/wasm/typedarray.h',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md575',1,'']]]
+  ['저장소_0',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md418',1,'']]],
+  ['저지연_20실행_1',['튜닝한 저지연 실행',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md848',1,'']]]
 ];

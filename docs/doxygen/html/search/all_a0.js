@@ -1,4 +1,7 @@
 var searchData=
 [
-  ['와이어_20응답이_20아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md625',1,'']]]
+  ['안전성_0',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md412',1,'']]],
+  ['안전하게_20운영하기_1',['3. 안전하게 운영하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md837',1,'']]],
+  ['안전_20수칙_2',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md654',1,'']]],
+  ['안정성_20게이트_20v4_20lts부터_3',['5. API 안정성 게이트(v4 LTS부터)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md843',1,'']]]
 ];

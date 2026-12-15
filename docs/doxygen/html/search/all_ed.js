@@ -1,5 +1,9 @@
 var searchData=
 [
-  ['한계_0',['한계',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md602',1,'검증과 한계'],['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md783',1,'알려진 한계'],['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md613',1,'HTTP 측정과 한계']]],
-  ['한도_1',['C1M 파일 한도',['../db/dc4/md_docs_2ko_2c1m-file-limits.html',1,'']]]
+  ['코드가_20만들지_20않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md789',1,'']]],
+  ['코드네임_20순서_20규격_1',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['코드에서_20쓰는_20구성법_2',['2. 코드에서 쓰는 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md785',1,'']]],
+  ['코드_3',['반환 코드',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md525',1,'']]],
+  ['코어_4',['서버 코어',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md465',1,'']]],
+  ['코어_20api_5',['HTTP 코어 API',['../db/ddd/md_docs_2ko_2api_2http.html',1,'']]]
 ];

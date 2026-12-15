@@ -1,5 +1,8 @@
 var searchData=
 [
-  ['쓰기_0',['쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md422',1,'쿠키 쓰기'],['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md764',1,'WebTransport와 raw 데이터그램 함께 쓰기']]],
-  ['쓰인_20구성법_1',['2. 코드에 쓰인 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md719',1,'']]]
+  ['상수_0',['상수',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md456',1,'']]],
+  ['상태와_20외부_20상태_1',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md604',1,'']]],
+  ['상태_2',['상태',['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md617',1,'검증 상태'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md604',1,'빌린 상태와 외부 상태'],['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md800',1,'상태']]],
+  ['상태_20분리하기_3',['2. 아티팩트와 상태 분리하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md656',1,'']]],
+  ['상태_2025_20후속_4',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
 ];

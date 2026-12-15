@@ -1876,6 +1876,24 @@ static bool h3_field_value_is_valid(const char *value, size_t len) {
     return true;
 }
 
+static bool h3_name_is(const char *name, size_t len, const char *lit) {
+    size_t n = strlen(lit);
+    return len == n && memcmp(name, lit, n) == 0;
+}
+
+/* RFC 9114 section 4.2: connection-specific fields make a message
+ * malformed; te may only carry "trailers", a keyword and so
+ * case-insensitive (RFC 9110 section 10.1.4, RFC 5234 section 2.3). */
+static bool h3_field_is_connection_specific(const char *name, size_t name_len, const char *value,
+                                            size_t value_len) {
+    if (h3_name_is(name, name_len, "connection") || h3_name_is(name, name_len, "keep-alive") ||
+        h3_name_is(name, name_len, "proxy-connection") ||
+        h3_name_is(name, name_len, "transfer-encoding") || h3_name_is(name, name_len, "upgrade"))
+        return true;
+    return h3_name_is(name, name_len, "te") &&
+           (value_len != 8 || strncasecmp(value, "trailers", 8) != 0);
+}
+
 static int h3_parse_content_length(const char *value, size_t len, size_t *out) {
     if (len == 0) return -1;
     size_t parsed = 0;
@@ -1936,14 +1954,7 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
         return 0;
     }
     if (name[0] == ':') return 0;
-    if (strcmp(name, "connection") == 0 || strcmp(name, "keep-alive") == 0 ||
-        strcmp(name, "proxy-connection") == 0 || strcmp(name, "transfer-encoding") == 0 ||
-        strcmp(name, "upgrade") == 0)
-        return -1;
-    /* RFC 9114 section 4.2: te may only carry "trailers", a keyword and so
-     * case-insensitive (RFC 9110 section 10.1.4, RFC 5234 section 2.3). */
-    if (strcmp(name, "te") == 0 && (value_len != 8 || strncasecmp(value, "trailers", 8) != 0))
-        return -1;
+    if (h3_field_is_connection_specific(name, name_len, value, value_len)) return -1;
     if (strcmp(name, "expect") == 0 &&
         (value_len != 12 || strncasecmp(value, "100-continue", 12) != 0)) {
         st->expectation_failed = 1;
@@ -2034,7 +2045,10 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
 }
 
 /* RFC 9114 Section 8.1 */
+#define H3_REQUEST_INCOMPLETE 0x10d
 #define H3_MESSAGE_ERROR 0x10e
+/* RFC 9297 Section 5.2 */
+#define H3_DATAGRAM_ERROR 0x33
 
 /**
  * @brief Reject a malformed request (RFC 9114 Sections 4.1.2, 4.2, 4.3).
@@ -2047,6 +2061,41 @@ static void h3_reject_malformed_request(lsquic_stream_t *stream, h3_stream_ctx_t
     st->malformed = 1;
     st->headers_done = 1;
     lsquic_stream_reset(stream, H3_MESSAGE_ERROR);
+}
+
+/**
+ * @brief Abort a request stream that ended before a complete request
+ *        arrived (no header section before FIN): RFC 9114 section 4.1 has
+ *        the server abort its response with H3_REQUEST_INCOMPLETE.
+ */
+static void h3_reject_incomplete_request(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    st->malformed = 1;
+    st->headers_done = 1;
+    lsquic_stream_reset(stream, H3_REQUEST_INCOMPLETE);
+}
+
+/**
+ * @brief Answer 501 to a CONNECT or extended CONNECT (RFC 9220) that no
+ *        handler takes over.
+ *
+ * CWIST is not a proxy (RFC 9114 section 4.4) and has no handler for the
+ * :protocol in question, so the request is refused on its header section
+ * instead of waiting for the end of the stream, which a tunnel or a
+ * WebSocket client never sends. The request never reaches the handler.
+ */
+static void h3_reject_connect(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    h3_body_release(st);
+    st->malformed = 1;
+    if (!st->res) st->res = cwist_http_response_create();
+    if (!st->res) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    h3_json_error(st->res, CWIST_HTTP_NOT_IMPLEMENTED, "{\"error\":\"CONNECT not supported\"}");
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
 }
 
 /**
@@ -2313,6 +2362,76 @@ static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     bool ok = h3_apply_hset(stream, st, (cwist_h3_hset_t *)hset);
     cwist_h3_hsi_discard(hset);
     return ok;
+}
+
+/**
+ * @brief Check a trailer section (RFC 9114 section 4.1) and drop it.
+ * @retval true The section is well formed; the request goes on.
+ * @retval false The section is malformed (a pseudo-header, an invalid or a
+ *         connection-specific field: RFC 9114 sections 4.1.2, 4.2 and 4.3)
+ *         and the stream was reset with H3_MESSAGE_ERROR, or it is too
+ *         large and the request is answered 431.
+ *
+ * cwist_http_request has no place for trailer fields, so a valid section
+ * is discarded; RFC 9110 section 6.5.2 lets a recipient do that.
+ */
+static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
+                              const cwist_h3_hset_t *hs) {
+    if (hs->overflow) {
+        h3_body_release(st);
+        h3_reject_header_too_large(stream, st);
+        return false;
+    }
+    for (size_t i = 0; i < hs->count; ++i) {
+        const struct lsxpack_header *xhdr = &hs->headers[i];
+        const char *name = lsxpack_header_get_name(xhdr);
+        const char *value = lsxpack_header_get_value(xhdr);
+        size_t name_len = xhdr->name_len;
+        size_t value_len = xhdr->val_len;
+        if (!name || !value || name_len == 0 || name[0] == ':' ||
+            !h3_field_name_is_valid(name, name_len) || !h3_field_value_is_valid(value, value_len) ||
+            h3_field_is_connection_specific(name, name_len, value, value_len)) {
+            h3_body_release(st);
+            h3_reject_malformed_request(stream, st);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* h3_read_body() result: a trailer section was refused, the stream is
+ * already reset or answered. */
+#define H3_READ_REFUSED (-2)
+
+/**
+ * @brief lsquic_stream_read() for a request stream whose header section is
+ *        in, taking any trailer section on the way.
+ *
+ * lsquic queues a second HEADERS frame (trailers) as another header set and
+ * fails every read until the application takes it with
+ * lsquic_stream_get_hset(); that failure leaves errno as it was. The
+ * trailers are checked and dropped here and the read is retried, so the
+ * request reaches its end of stream.
+ * @return lsquic_stream_read()'s result, or H3_READ_REFUSED.
+ */
+static ssize_t h3_read_body(lsquic_stream_t *stream, h3_stream_ctx_t *st, unsigned char *buf,
+                            size_t len) {
+    for (;;) {
+        errno = 0;
+        ssize_t n = lsquic_stream_read(stream, buf, len);
+        if (n >= 0 || !st->headers_done || errno == EAGAIN || errno == EWOULDBLOCK ||
+            errno == ECONNRESET)
+            return n;
+        int saved = errno;
+        void *hset = lsquic_stream_get_hset(stream);
+        if (!hset) {
+            errno = saved;
+            return n;
+        }
+        bool ok = h3_apply_trailers(stream, st, (const cwist_h3_hset_t *)hset);
+        cwist_h3_hsi_discard(hset);
+        if (!ok) return H3_READ_REFUSED;
+    }
 }
 
 /* Early-data requests one connection may have served before its handshake
@@ -2841,6 +2960,12 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         }
     }
 #endif
+    /* A CONNECT nothing above took over: refuse it now, since the stream
+     * may never end (RFC 9114 section 4.4, RFC 9220 section 3). */
+    if (st->headers_done && st->is_connect && !st->response_ready) {
+        h3_reject_connect(stream, st);
+        return;
+    }
 
     if (st->headers_done && st->has_content_length &&
         st->req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
@@ -2850,7 +2975,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         return;
     }
 
-    while ((nread = lsquic_stream_read(stream, buf, sizeof(buf))) > 0) {
+    while ((nread = h3_read_body(stream, st, buf, sizeof(buf))) > 0) {
         if (st->sequenced_data) {
             int seq_rc = h3_seq_append_and_feed(st, buf, (size_t)nread);
             if (seq_rc == -2) {
@@ -2897,6 +3022,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         st->body_len += (size_t)nread;
     }
 
+    if (nread == H3_READ_REFUSED) return;
     if (nread == 0) {
         /* End of stream (FIN received) */
         h3_process_stream_headers(stream, st);
@@ -2904,8 +3030,8 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         if (st->malformed) return;
 
         if (!st->headers_done) {
-            /* Malformed request: no headers before FIN */
-            h3_reject_malformed_request(stream, st);
+            /* The stream ended before a header section. */
+            h3_reject_incomplete_request(stream, st);
             return;
         }
 
@@ -3029,6 +3155,13 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
             return;
         }
 #endif
+        /* A stream that ends (lsquic fails the read with EBADMSG) before a
+         * header section arrived is an incomplete request (RFC 9114
+         * section 4.1). A peer reset needs no answer. */
+        if (!st->headers_done && errno != ECONNRESET) {
+            h3_reject_incomplete_request(stream, st);
+            return;
+        }
         lsquic_stream_close(stream);
     }
 }
@@ -3584,6 +3717,33 @@ static void cwist_h3_on_datagram(lsquic_conn_t *conn, const void *buf, size_t le
     }
 }
 
+#ifdef CWIST_HAVE_LSQUIC_WT
+/**
+ * @brief on_http_dg_read for a stream that set no HTTP Datagram handler.
+ *
+ * lsquic calls this for an HTTP Datagram (RFC 9297) whose Quarter Stream ID
+ * names an open request stream without one: neither a WebTransport session
+ * nor the datagram channel, so an ordinary request (GET, POST, ...) whose
+ * method defines no datagram semantics. RFC 9297 section 2 has the receiver
+ * abort that stream with H3_DATAGRAM_ERROR. Once the whole request is in
+ * (the receive side is done) the datagram is dropped instead (RFC 9297
+ * section 2.1).
+ */
+static void cwist_h3_on_http_dg_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h,
+                                     const void *buf, size_t len) {
+    (void)buf;
+    (void)len;
+    h3_stream_ctx_t *st = (h3_stream_ctx_t *)st_h;
+    /* Before the header section the method is not known yet: drop (RFC
+     * 9297 section 2.1 allows dropping instead of buffering). */
+    if (!st || !st->headers_done || st->malformed || st->response_ready || st->pending) return;
+    h3_body_release(st);
+    st->malformed = 1;
+    st->headers_done = 1;
+    lsquic_stream_reset(stream, H3_DATAGRAM_ERROR);
+}
+#endif
+
 #ifdef CWIST_WT_SESSION_API
 
 /**
@@ -3787,6 +3947,9 @@ static const struct lsquic_stream_if cwist_h3_stream_if = {
     .on_close = cwist_h3_on_close,
     .on_dg_write = cwist_h3_on_dg_write,
     .on_datagram = cwist_h3_on_datagram,
+#ifdef CWIST_HAVE_LSQUIC_WT
+    .on_http_dg_read = cwist_h3_on_http_dg_read,
+#endif
 };
 
 /* ------------------------------------------------------------------ */

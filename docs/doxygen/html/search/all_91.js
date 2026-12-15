@@ -1,7 +1,8 @@
 var searchData=
 [
-  ['알고리즘_20참고_20자료_0',['Mux 알고리즘 참고 자료',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'']]],
-  ['알려진_20리비전_20빌드하기_1',['1. 알려진 리비전 빌드하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md638',1,'']]],
-  ['알려진_20성능_20주의_20사항_2',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md681',1,'']]],
-  ['알려진_20한계_3',['알려진 한계',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md783',1,'']]]
+  ['설계하기_0',['2. 세션 프로토콜 설계하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md835',1,'']]],
+  ['설계_1',['설계',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md688',1,'']]],
+  ['설정값_20쌍_20커버하기_2',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md791',1,'']]],
+  ['설정하기_3',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md834',1,'']]],
+  ['설정_4',['설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'런타임 설정'],['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md496',1,'설정'],['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md853',1,'Spring Boot(JVM 공정성 설정)']]]
 ];

@@ -382,4 +382,24 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     (void)user_ctx;
 }
 
+/**
+ * @brief Serve an h2c connection on the HTTPS pool (WASI stub).
+ * @param fd Ignored.
+ * @param replay Ignored.
+ * @param replay_len Ignored.
+ * @param handler Ignored.
+ * @param user_ctx Ignored.
+ * @return Always false: there is no HTTPS pool here, so the caller keeps @p fd.
+ */
+bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
+                                 void (*handler)(cwist_https_connection *, void *),
+                                 void *user_ctx) {
+    (void)fd;
+    (void)replay;
+    (void)replay_len;
+    (void)handler;
+    (void)user_ctx;
+    return false;
+}
+
 #endif /* __wasi__ */

@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['도구_20체인_20현황_202026_2009_2021_20측정_0',['도구 체인 현황 (2026-09-21 측정)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md563',1,'']]],
-  ['도우미_1',['도우미',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md371',1,'그 밖에 내보낸 inline 도우미'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md382',1,'메서드 도우미'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md383',1,'소켓 도우미'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md415',1,'요청 도우미'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md374',1,'핵심 도우미'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md381',1,'헤더 도우미']]]
+  ['노트의_20플랫폼_20지원_20범위_0',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md649',1,'']]]
 ];

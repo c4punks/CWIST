@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['함께_20보기_0',['함께 보기',['../dc/d79/md_docs_2ko_2API.html#autotoc_md390',1,'']]],
-  ['함께_20쓰기_1',['WebTransport와 raw 데이터그램 함께 쓰기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md764',1,'']]],
-  ['함수_2',['함수',['../d8/d3f/md_docs_2ko_2api_2json.html#autotoc_md480',1,'함수'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md500',1,'함수'],['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md584',1,'함수']]]
+  ['쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md580',1,'']]],
+  ['쿠키_20쓰기_1',['쿠키 쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md424',1,'']]],
+  ['쿠키_20읽기_2',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md421',1,'']]],
+  ['쿠키_20저장소_3',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md418',1,'']]],
+  ['쿠키_20api_4',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
 ];

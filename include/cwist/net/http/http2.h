@@ -68,6 +68,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
  * @param conn Pointer to the HTTPS connection that negotiated HTTP/2.
  * @param user_ctx Opaque user context passed to the handler callback.
  * @param handler Function to call when an HTTP/2 stream issues a request.
+ *        It runs on a thread of the HTTP/2 handler pool, not on the calling
+ *        thread, and several may run at once for one connection.
  * @return cwist_error_t Indicates success or connection error.
  */
 cwist_error_t cwist_http2_serve_connection(cwist_https_connection *conn, void *user_ctx,
@@ -80,6 +82,12 @@ cwist_error_t cwist_http2_serve_connection(cwist_https_connection *conn, void *u
  * the pushed response headers and body on a newly allocated server-initiated
  * stream.  The caller should ensure HTTP/2 Server Push is enabled on the
  * connection (via SETTINGS_ENABLE_PUSH).
+ *
+ * Call it from the route handler of @p req. Handlers run on the HTTP/2
+ * handler pool while the connection thread alone writes frames, so the push
+ * is handed to the connection thread and this call waits for its result;
+ * the PUSH_PROMISE leaves before the handler's response. From any other
+ * thread it returns -1.
  *
  * @param req            The current HTTP/2 request (must have stream_id and
  *                       https_conn populated by the HTTP/2 layer).

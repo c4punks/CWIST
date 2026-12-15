@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['응답_20캐싱_20복원하기_0',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]]
+  ['스코프_20css_20프래그먼트_20에셋_0',['HTML 컴포넌트, 스코프 CSS, 프래그먼트, 에셋',['../d1/df9/md_docs_2ko_2api_2html.html',1,'']]]
 ];

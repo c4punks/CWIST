@@ -1,18 +1,20 @@
 <map id="include/cwist/net/http/session.h" name="include/cwist/net/http/session.h">
-<area shape="rect" id="Node000001" title="Signed client&#45;side session cookie API." alt="" coords="461,5,624,45"/>
-<area shape="rect" id="Node000002" href="$df/dcd/async__gc_8h.html" title=" " alt="" coords="210,93,382,119"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="471,52,333,96,331,91,470,47"/>
-<area shape="rect" id="Node000005" href="$de/d67/session_8c.html" title="Signed client&#45;side session cookie implementation." alt="" coords="373,174,533,199"/>
-<area shape="poly" id="edge6_Node000001_Node000005" title=" " alt="" coords="500,55,481,73,465,95,457,115,454,137,455,174,449,174,449,136,452,114,460,92,477,70,497,51"/>
-<area shape="rect" id="Node000006" href="$dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="474,93,611,119"/>
-<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="545,59,545,93,540,93,540,59"/>
-<area shape="rect" id="Node000007" href="$df/d7f/app_8c.html" title=" " alt="" coords="635,93,770,119"/>
-<area shape="poly" id="edge7_Node000001_Node000007" title=" " alt="" coords="594,49,680,91,678,96,592,54"/>
-<area shape="rect" id="Node000008" href="$d1/d4d/flash_8c.html" title="flash.c interface." alt="" coords="794,93,961,119"/>
-<area shape="poly" id="edge8_Node000001_Node000008" title=" " alt="" coords="636,46,829,91,828,96,635,51"/>
+<area shape="rect" id="Node000001" title="Signed client&#45;side session cookie API." alt="" coords="615,5,777,45"/>
+<area shape="rect" id="Node000002" href="$df/dcd/async__gc_8h.html" title=" " alt="" coords="347,93,519,119"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="621,52,472,96,471,91,619,47"/>
+<area shape="rect" id="Node000006" href="$de/d67/session_8c.html" title="Signed client&#45;side session cookie implementation." alt="" coords="543,174,703,199"/>
+<area shape="poly" id="edge7_Node000001_Node000006" title=" " alt="" coords="653,55,633,73,618,94,613,115,613,137,621,173,616,174,608,137,608,114,614,92,629,69,649,51"/>
+<area shape="rect" id="Node000007" href="$dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="627,93,765,119"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="699,59,699,93,693,93,693,59"/>
+<area shape="rect" id="Node000008" href="$df/d7f/app_8c.html" title=" " alt="" coords="789,93,923,119"/>
+<area shape="poly" id="edge8_Node000001_Node000008" title=" " alt="" coords="748,49,834,91,831,96,745,54"/>
+<area shape="rect" id="Node000009" href="$d1/d4d/flash_8c.html" title="flash.c interface." alt="" coords="947,93,1114,119"/>
+<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="790,46,982,91,981,96,789,51"/>
 <area shape="rect" id="Node000003" href="$db/d84/async_8c.html" title="Deferred&#45;response (async handler) implementation." alt="" coords="5,174,155,199"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="253,126,112,176,111,171,251,121"/>
-<area shape="rect" id="Node000004" href="$d2/dcb/http__client__file_8c.html" title=" " alt="" coords="179,167,349,207"/>
-<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="289,132,274,168,269,166,284,130"/>
-<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="332,122,432,172,429,176,330,127"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="369,124,132,177,131,171,368,119"/>
+<area shape="rect" id="Node000004" href="$d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="179,174,325,199"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="395,127,279,176,277,172,393,122"/>
+<area shape="rect" id="Node000005" href="$d2/dcb/http__client__file_8c.html" title=" " alt="" coords="349,167,518,207"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="436,132,436,167,431,167,431,132"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="475,121,596,172,594,176,473,126"/>
 </map>

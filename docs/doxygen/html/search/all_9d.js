@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['영속_20큐_20필수_20게이트_0',['영속 큐 필수 게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'']]],
-  ['영향_1',['cwist_db가 번들 크기에 주는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md577',1,'']]]
+  ['쌍_0',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md790',1,'']]],
+  ['쌍_20커버하기_1',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md791',1,'']]]
 ];

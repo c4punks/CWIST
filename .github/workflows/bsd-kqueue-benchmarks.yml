@@ -36,6 +36,8 @@ jobs:
         run: python3 scripts/ci/check_api_test_coverage.py
       - name: Check every public static inline helper is exported or excluded
         run: python3 scripts/ci/check_inline_exports.py
+      - name: Check the language bindings reach every public API function (ratchet)
+        run: python3 scripts/ci/check_binding_coverage.py d
       - name: Check every docs page has a structurally identical Korean edition
         run: python3 scripts/ci/check_docs_ko_parity.py
       - name: Raw-allocator baseline gate (cwist audit --gate)

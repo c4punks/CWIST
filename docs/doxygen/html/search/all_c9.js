@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['체인_20현황_202026_2009_2021_20측정_0',['도구 체인 현황 (2026-09-21 측정)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md563',1,'']]],
-  ['체크아웃에서_20빌드하기_1',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md688',1,'']]]
+  ['입력_20빌드하기_0',['펌웨어 입력 빌드하기',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md672',1,'']]]
 ];

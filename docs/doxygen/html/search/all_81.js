@@ -1,7 +1,6 @@
 var searchData=
 [
-  ['설계하기_0',['2. 세션 프로토콜 설계하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md763',1,'']]],
-  ['설계_1',['설계',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md671',1,'']]],
-  ['설정하기_2',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md762',1,'']]],
-  ['설정_3',['설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'런타임 설정'],['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md494',1,'설정'],['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md780',1,'Spring Boot (JVM 공정성 설정)']]]
+  ['복사_0',['덧붙이기와 복사',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md378',1,'']]],
+  ['복원하기_1',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['복원_2',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md658',1,'']]]
 ];

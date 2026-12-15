@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['디스패치하기_0',['JS에서 요청 디스패치하기',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md574',1,'']]]
+  ['대신_20권하는_20작업_20우선순위순_0',['프로파일이 대신 권하는 작업 (우선순위순)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md747',1,'']]],
+  ['대안_1',['검토한 대안',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md638',1,'']]]
 ];

@@ -1,4 +1,7 @@
 var searchData=
 [
-  ['입력_20빌드_0',['펌웨어 입력 빌드',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md655',1,'']]]
+  ['예제_0',['예제',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md432',1,'예제'],['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md454',1,'예제'],['../d8/d3f/md_docs_2ko_2api_2json.html#autotoc_md493',1,'예제'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md546',1,'예제'],['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md448',1,'핸들러 예제'],['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md766',1,'4. 실행 가능한 예제']]],
+  ['예제_20배포하기_1',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]],
+  ['예제_3a_20othello_20web_2',['예제: Othello Web',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md780',1,'']]],
+  ['예제_3a_20service_20worker_20앱_3',['실행 가능한 예제: Service Worker 앱',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md582',1,'']]]
 ];

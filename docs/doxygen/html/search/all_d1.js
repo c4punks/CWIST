@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['컴포넌트_0',['컴포넌트',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md432',1,'']]],
-  ['컴포넌트_20모델_20위의_20cwist_1',['WASM 컴포넌트 모델 위의 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]],
-  ['컴포넌트_20범위_20css_20프래그먼트와_20자산_2',['HTML 컴포넌트, 범위 CSS, 프래그먼트와 자산',['../d1/df9/md_docs_2ko_2api_2html.html',1,'']]]
+  ['절감_20감사_20로컬_2012코어_20ryzen_205600x_0',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
+  ['절차_1',['릴리스 절차',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md717',1,'']]]
 ];

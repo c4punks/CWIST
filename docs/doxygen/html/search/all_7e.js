@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['생산자_20핸들러가_20본문을_20청크_20단위로_20생성_0',['스트리밍 생산자 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md582',1,'']]],
-  ['생성하기_1',['2. openapi.json 생성하기',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md758',1,'']]],
-  ['생성_2',['스트리밍 생산자 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md582',1,'']]]
+  ['벤치마크와_20측정_20방법_0',['5. 벤치마크와 측정 방법',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md767',1,'']]],
+  ['벤치마크_20방법론_1',['웹 서버 벤치마크 방법론',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]],
+  ['벤치_20서버와_20부하_20구성_2',['벤치 서버와 부하 구성',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md814',1,'']]]
 ];

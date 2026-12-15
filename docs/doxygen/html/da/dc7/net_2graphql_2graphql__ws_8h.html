@@ -257,8 +257,12 @@ Functions</h2></td></tr>
 <tr class="separator:a7170a006e65284f9115c6e32e8280fc6"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a260f4cb7f9028e1545769f491f6ce92c" id="r_a260f4cb7f9028e1545769f491f6ce92c"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a260f4cb7f9028e1545769f491f6ce92c">cwist_graphql_ws_upgrade_response</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res)</td></tr>
 <tr class="separator:a260f4cb7f9028e1545769f491f6ce92c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7ffa3f0badef92cdebbad4689290db5a" id="r_a7ffa3f0badef92cdebbad4689290db5a"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a7ffa3f0badef92cdebbad4689290db5a">cwist_graphql_ws_upgrade_response_ex</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const char *const *allowed_origins, size_t origin_count)</td></tr>
+<tr class="separator:a7ffa3f0badef92cdebbad4689290db5a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a92cb6bc4a03e17d2e6b3fd6e80818a22" id="r_a92cb6bc4a03e17d2e6b3fd6e80818a22"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a92cb6bc4a03e17d2e6b3fd6e80818a22">cwist_graphql_ws_upgrade</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, int client_fd)</td></tr>
 <tr class="separator:a92cb6bc4a03e17d2e6b3fd6e80818a22"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aff69f58e0ca64106d16fbbc62218edc9" id="r_aff69f58e0ca64106d16fbbc62218edc9"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#aff69f58e0ca64106d16fbbc62218edc9">cwist_graphql_ws_upgrade_ex</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, int client_fd, const char *const *allowed_origins, size_t origin_count)</td></tr>
+<tr class="separator:aff69f58e0ca64106d16fbbc62218edc9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4bd821fd1b3e33b5c8d4e03a7ac1c12b" id="r_a4bd821fd1b3e33b5c8d4e03a7ac1c12b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a4bd821fd1b3e33b5c8d4e03a7ac1c12b">cwist_graphql_ws_attach</a> (<a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7">cwist_graphql_ws_t</a> *gws, int fd, <a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor, const uint8_t *initial, size_t initial_len)</td></tr>
 <tr class="separator:a4bd821fd1b3e33b5c8d4e03a7ac1c12b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8de4e8baedecce82834c218047361137" id="r_a8de4e8baedecce82834c218047361137"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a8de4e8baedecce82834c218047361137">cwist_graphql_ws_attach_ex</a> (<a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7">cwist_graphql_ws_t</a> *gws, int fd, <a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor, const uint8_t *initial, size_t initial_len, uint64_t init_timeout_ms)</td></tr>
@@ -397,7 +401,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true on success (including the already-present case), false on invalid arguments or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00143">143</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00155">155</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
@@ -423,7 +427,7 @@ Functions</h2></td></tr>
 <p>Create an empty event source for use as a subscription resolver's return value.</p>
 <dl class="section return"><dt>Returns</dt><dd>New event source, or NULL on allocation failure. Owned by the caller; free with <a class="el" href="../../d7/d38/graphql__ws_8c.html#a1d170e2b98b9bb2a22d7789eb0cfce5b" title="Destroy an event source, freeing all topic strings and the set.">cwist_graphql_event_source_destroy()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00127">127</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00139">139</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
@@ -454,7 +458,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00168">168</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00180">180</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -494,7 +498,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Number of <code>next</code> messages queued. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00610">610</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00622">622</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -552,7 +556,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true on success, false on invalid arguments or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00282">282</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00294">294</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
@@ -613,9 +617,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when the fd was handed to the reactor path, false on failure (fd closed). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01001">1001</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01013">1013</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00956">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00049">GQL_WS_INIT_TIMEOUT_MS</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00968">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00049">GQL_WS_INIT_TIMEOUT_MS</a>.</p>
 
 </div>
 </div>
@@ -670,11 +674,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Attach with a custom connection_init timeout in milliseconds; zero disables the timer. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00956">956</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00968">968</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01506">cwist_websocket_async_attach_ex()</a>, <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00903">cwist_websocket_async_close_code()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00307">cwist_ws_internal_forget_upgrade()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00048">GQL_WS_CLOSE_INIT_TIMEOUT</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01609">cwist_websocket_async_attach_ex()</a>, <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00978">cwist_websocket_async_close_code()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00380">cwist_ws_internal_forget_upgrade()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00048">GQL_WS_CLOSE_INIT_TIMEOUT</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01001">cwist_graphql_ws_attach()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01013">cwist_graphql_ws_attach()</a>.</p>
 
 </div>
 </div>
@@ -704,7 +708,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New endpoint, or NULL if <code>schema</code> is NULL or allocation fails. Free with <a class="el" href="../../d7/d38/graphql__ws_8c.html#ae5c0c9c88ab2c2c0ae6b1cb7a7cdbcfc" title="Drop the caller&#39;s endpoint reference.">cwist_graphql_ws_destroy()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00229">229</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00241">241</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h_source.html#l00061">CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS</a>.</p>
 
@@ -736,7 +740,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00262">262</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00274">274</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 </div>
 </div>
@@ -777,7 +781,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00251">251</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00263">263</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 </div>
 </div>
@@ -806,11 +810,58 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Upgrade a socket and negotiate graphql-transport-ws. Attach it to a reactor next. </p>
+<p>Upgrade a socket and negotiate graphql-transport-ws. Attach it to a reactor next. Origin is checked as in <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a260f4cb7f9028e1545769f491f6ce92c">cwist_graphql_ws_upgrade_response()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00092">92</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00099">99</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00069">cwist_graphql_ws_upgrade_response()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02855">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02879">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00307">cwist_ws_internal_forget_upgrade()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00103">cwist_graphql_ws_upgrade_ex()</a>.</p>
+
+</div>
+</div>
+<a id="aff69f58e0ca64106d16fbbc62218edc9" name="aff69f58e0ca64106d16fbbc62218edc9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aff69f58e0ca64106d16fbbc62218edc9">&#9670;&#160;</a></span>cwist_graphql_ws_upgrade_ex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_graphql_ws_upgrade_ex </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td>
+          <td class="paramname"><em>req</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>client_fd</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *const *&#160;</td>
+          <td class="paramname"><em>allowed_origins</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>origin_count</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a92cb6bc4a03e17d2e6b3fd6e80818a22">cwist_graphql_ws_upgrade()</a> with the endpoint's own Origin allow-list (see <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a7ffa3f0badef92cdebbad4689290db5a">cwist_graphql_ws_upgrade_response_ex()</a>). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00103">103</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00073">cwist_graphql_ws_upgrade_response_ex()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02855">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02879">cwist_http_response_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00380">cwist_ws_internal_forget_upgrade()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00099">cwist_graphql_ws_upgrade()</a>.</p>
 
 </div>
 </div>
@@ -839,13 +890,58 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Validate and answer an upgrade, requiring and selecting graphql-transport-ws. </p>
+<p>Validate and answer an upgrade, requiring and selecting graphql-transport-ws. The Origin check is the WebSocket default: CWIST_WS_ALLOWED_ORIGINS when set, else same-origin (a request without Origin is accepted); see <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).">cwist_websocket_upgrade_response_ex()</a>. A refused Origin gets 403. </p>
 
 <p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00069">69</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00031">CWIST_HTTP_BAD_REQUEST</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02377">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04923">cwist_http_status_reason()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00583">cwist_sstring_assign()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00311">cwist_websocket_upgrade_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00307">cwist_ws_internal_forget_upgrade()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00073">cwist_graphql_ws_upgrade_response_ex()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00092">cwist_graphql_ws_upgrade()</a>.</p>
+</div>
+</div>
+<a id="a7ffa3f0badef92cdebbad4689290db5a" name="a7ffa3f0badef92cdebbad4689290db5a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7ffa3f0badef92cdebbad4689290db5a">&#9670;&#160;</a></span>cwist_graphql_ws_upgrade_response_ex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_graphql_ws_upgrade_response_ex </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td>
+          <td class="paramname"><em>req</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *&#160;</td>
+          <td class="paramname"><em>res</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *const *&#160;</td>
+          <td class="paramname"><em>allowed_origins</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>origin_count</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a260f4cb7f9028e1545769f491f6ce92c">cwist_graphql_ws_upgrade_response()</a> with the endpoint's own Origin allow-list, same entries and meaning as <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a502150122fbcbb343965f91aeb9c01dd" title="Restrict the Origin header values a WebSocket route accepts.">cwist_app_ws_allow_origins()</a>; NULL applies the default. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00073">73</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00031">CWIST_HTTP_BAD_REQUEST</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02377">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04923">cwist_http_status_reason()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00583">cwist_sstring_assign()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00356">cwist_websocket_upgrade_response_ex()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00380">cwist_ws_internal_forget_upgrade()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00103">cwist_graphql_ws_upgrade_ex()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00069">cwist_graphql_ws_upgrade_response()</a>.</p>
 
 </div>
 </div>

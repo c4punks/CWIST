@@ -47,3 +47,5 @@ cwist_error_t cwist_http2_serve_connection(cwist_https_connection *conn,
                                            cwist_http2_request_handler_func handler);
 ```
 Consumes the HTTP/2 client preface and frame stream, decodes request headers/body, invokes the app handler, and emits the response as HTTP/2 `HEADERS`/`DATA` frames.
+
+The handler is called on a thread of the HTTP/2 handler pool, not on the thread that calls this function, so a slow handler does not hold back the other streams, PING or WINDOW_UPDATE of the connection. Only the calling thread writes frames: the handler's response, and a server push the handler asks for with `cwist_http2_push_resource()`, are handed back to it. `cwist_http2_push_resource()` therefore works only from the handler of the request it is given; it waits until the `PUSH_PROMISE` is sent and returns its result. Several handlers of one connection may run at once (`CWIST_HTTP2_CONN_HANDLERS`, see [runtime configuration](../runtime-config.md)). The connection is not torn down while one of its handlers still runs.

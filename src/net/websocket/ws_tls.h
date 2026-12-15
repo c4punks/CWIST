@@ -19,6 +19,7 @@
 #include "ws_deflate.h"
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/types.h>
 
 /** recv result: nothing arrived within the wait. */
@@ -64,23 +65,34 @@ void cwist_ws_internal_finish_fd(int fd);
  */
 cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg);
 
-/** Allow-list entry that accepts an Origin whose host and port equal the
+/** Allow-list entry that accepts an Origin whose scheme is the request's
+ *  own (https on TLS, http otherwise) and whose host and port equal the
  *  request's Host header (the scheme's default port may be omitted). */
 #define CWIST_WS_ORIGIN_SAME "same-origin"
 
+/** Allow-list entry that accepts any Origin, and a request without one. */
+#define CWIST_WS_ORIGIN_ANY "*"
+
 /** How one upgrade is checked and negotiated. */
 typedef struct cwist_ws_upgrade_policy {
-    /** Accepted Origin values (exact match, or CWIST_WS_ORIGIN_SAME); NULL
-     *  accepts any Origin. A non-NULL list rejects a request without Origin. */
+    /** Accepted Origin values (exact match, CWIST_WS_ORIGIN_SAME or
+     *  CWIST_WS_ORIGIN_ANY). NULL applies CWIST_WS_ALLOWED_ORIGINS, or when
+     *  that is unset the default: same-origin, and a request without Origin
+     *  is accepted. A list without CWIST_WS_ORIGIN_ANY rejects a request
+     *  without Origin. */
     const char *const *allowed_origins;
     size_t origin_count;
     /** Never negotiate permessage-deflate. */
     bool no_deflate;
+    /** The request arrived over TLS even if req->https_conn was already
+     *  handed over (the scheme for the same-origin check). */
+    bool tls;
 } cwist_ws_upgrade_policy;
 
-/** True when @p origin (scheme://host[:port]) names the same host and port
- *  as the Host header value @p host. */
-bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host);
+/** True when @p origin (scheme://host[:port]) has the request's scheme
+ *  (https when @p tls, else http) and names the same host and port as the
+ *  Host header value @p host. */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host, bool tls);
 
 /**
  * @brief cwist_websocket_upgrade_response_ex() that hands the deflate
@@ -127,6 +139,27 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
  */
 cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
                                                const cwist_ws_upgrade_policy *policy);
+
+/** Payload of the keepalive Ping both paths send; the matching Pong is
+ *  consumed and never handed to the application. */
+#define CWIST_WS_KEEPALIVE_PAYLOAD "cwist-keepalive"
+#define CWIST_WS_KEEPALIVE_PAYLOAD_LEN (sizeof(CWIST_WS_KEEPALIVE_PAYLOAD) - 1)
+
+/** CWIST_WS_PING_INTERVAL_SEC in seconds (0: no keepalive Ping). */
+uint32_t cwist_ws_internal_ping_interval_sec(void);
+
+/**
+ * @brief Copy what a handler may read from the upgrade request: method,
+ * path, raw query, version, headers, parsed query and path parameters, and
+ * the app and db pointers. The copy owns no socket (client_fd is -1) and
+ * is released with cwist_http_request_destroy().
+ * @return The copy, or NULL on allocation failure.
+ */
+cwist_http_request *cwist_ws_internal_request_copy(const cwist_http_request *req);
+
+/** Keep @p req (owned from here on, also on failure) as the upgrade request
+ *  of @p ws until cwist_websocket_destroy(). */
+bool cwist_ws_internal_bind_request(const cwist_websocket *ws, cwist_http_request *req);
 
 /** The non-blocking TLS I/O functions for @p https_conn's async path. */
 const cwist_ws_async_tls_ops *cwist_ws_internal_async_tls_ops(void);

@@ -127,7 +127,7 @@ $(document).ready(function(){initNavTree('dc/df7/cond__clock_8h_source.html','..
 <div class="line"><a id="l00012" name="l00012"></a><span class="lineno">   12</span><span class="preprocessor">#endif</span></div>
 <div class="line"><a id="l00013" name="l00013"></a><span class="lineno">   13</span>}</div>
 <div class="line"><a id="l00014" name="l00014"></a><span class="lineno">   14</span> </div>
-<div class="line"><a id="l00015" name="l00015"></a><span class="lineno">   15</span><span class="keyword">static</span> <span class="keyword">inline</span> <span class="keywordtype">int</span> cwist_cond_init_clock(pthread_cond_t *cond) {</div>
+<div class="line"><a id="l00015" name="l00015"></a><span class="lineno">   15</span><span class="keyword">static</span> <span class="keyword">inline</span> <span class="keywordtype">int</span> cwist_cond_init_clock(pthread_cond_t *<a class="code hl_variable" href="../../d2/db0/http2_8c.html#a0a1433271fddfed84bc959ae6c202e5a">cond</a>) {</div>
 <div class="line"><a id="l00016" name="l00016"></a><span class="lineno">   16</span>    pthread_condattr_t attr;</div>
 <div class="line"><a id="l00017" name="l00017"></a><span class="lineno">   17</span>    <span class="keywordflow">if</span> (pthread_condattr_init(&amp;attr) != 0) <span class="keywordflow">return</span> -1;</div>
 <div class="line"><a id="l00018" name="l00018"></a><span class="lineno">   18</span><span class="preprocessor">#if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)</span></div>
@@ -136,12 +136,13 @@ $(document).ready(function(){initNavTree('dc/df7/cond__clock_8h_source.html','..
 <div class="line"><a id="l00021" name="l00021"></a><span class="lineno">   21</span>        <span class="keywordflow">return</span> -1;</div>
 <div class="line"><a id="l00022" name="l00022"></a><span class="lineno">   22</span>    }</div>
 <div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>    <span class="keywordtype">int</span> rc = pthread_cond_init(cond, &amp;attr);</div>
+<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>    <span class="keywordtype">int</span> rc = pthread_cond_init(<a class="code hl_variable" href="../../d2/db0/http2_8c.html#a0a1433271fddfed84bc959ae6c202e5a">cond</a>, &amp;attr);</div>
 <div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span>    pthread_condattr_destroy(&amp;attr);</div>
 <div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span>    <span class="keywordflow">return</span> rc;</div>
 <div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>}</div>
 <div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span> </div>
 <div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span><span class="preprocessor">#endif</span></div>
+<div class="ttc" id="ahttp2_8c_html_a0a1433271fddfed84bc959ae6c202e5a"><div class="ttname"><a href="../../d2/db0/http2_8c.html#a0a1433271fddfed84bc959ae6c202e5a">cond</a></div><div class="ttdeci">pthread_cond_t cond</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00732">http2.c:732</a></div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->
 <!-- start footer part -->

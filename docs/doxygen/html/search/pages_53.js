@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['참고_20문헌_0',['라틴방진 참고 문헌',['../da/d05/md_docs_2ko_2references_2latin__square__references.html',1,'']]],
-  ['참고_20자료_1',['Mux 알고리즘 참고 자료',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'']]]
+  ['에셋_0',['에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'사전 빌드 릴리스 에셋'],['../d1/df9/md_docs_2ko_2api_2html.html',1,'HTML 컴포넌트, 스코프 CSS, 프래그먼트, 에셋']]]
 ];

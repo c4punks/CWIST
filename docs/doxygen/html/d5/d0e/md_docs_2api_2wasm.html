@@ -139,7 +139,7 @@ Request dispatch from JS</h1>
 <div class="line"><span class="keywordtype">size_t</span> res_len = 0;</div>
 <div class="line"><a class="code hl_function" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a>(app, req_buf, req_len, &amp;res_buf, &amp;res_len);</div>
 <div class="line"><span class="comment">/* res_buf is heap-allocated; free it with cwist_free() when done */</span></div>
-<div class="ttc" id="asys_2app_2app_8h_html_aeb91a66106e8a027272fb5b711ac0ba7"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a></div><div class="ttdeci">int cwist_app_dispatch_memory(cwist_app *app, const char *req_buf, size_t req_len, char **res_buf, size_t *res_len)</div><div class="ttdoc">Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03345">app.c:3345</a></div></div>
+<div class="ttc" id="asys_2app_2app_8h_html_aeb91a66106e8a027272fb5b711ac0ba7"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a></div><div class="ttdeci">int cwist_app_dispatch_memory(cwist_app *app, const char *req_buf, size_t req_len, char **res_buf, size_t *res_len)</div><div class="ttdoc">Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03346">app.c:3346</a></div></div>
 </div><!-- fragment --><h1><a class="anchor" id="autotoc_md237"></a>
 Zero-copy views: cwist/wasm/typedarray.h</h1>
 <p>Include this header (Emscripten builds only) to expose C arrays to JS as typed-array views and to install the <code>Module.cwistView</code> helper bundle:</p>
@@ -172,8 +172,8 @@ Bundle size impact of cwist_db</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone">linked <code>wasm_smoke.wasm</code>   </td><td class="markdownTableBodyNone">67,267 B   </td><td class="markdownTableBodyNone">1,052,405 B   </td><td class="markdownTableBodyNone">15.7x   </td></tr>
 </table>
-<p>The archive grows 5x but the linked smoke binary 16x because the smoke test itself does the db round trip (which also pulls cJSON query-result building into the link). Measured consequence for consumers (2026-09-21): archive linking is per-object and no core WASM object references <code>cwist_db_*</code>, so a db-less app links ~64.8 KB — the pre-db size. Only apps that call <code>cwist_db_*</code> pull in the ~1 MB amalgamation, and that is SQLite's reachable core: <code>-ffunction-sections</code> + <code>--gc-sections</code> recover ~300 B because emcc -O2 already performs cross-module DCE.</p>
-<p><b>Decision (issue #93): no opt-out/split build.</b> The linked-size cost falls only on db users, where it is inherent to SQLite, and a split archive would not reduce it — while making db consumers link two archives. If the ~1 MB ever matters, the lever is <code>SQLITE_OMIT_*</code> feature omission, not packaging.</p>
+<p>The archive grows 5x but the linked smoke binary 16x because the smoke test itself does the db round trip (which also pulls cJSON query-result building into the link). Measured consequence for consumers (2026-09-21): archive linking is per-object and no core WASM object references <code>cwist_db_*</code>, so a db-less app links ~64.8 KB - the pre-db size. Only apps that call <code>cwist_db_*</code> pull in the ~1 MB amalgamation, and that is SQLite's reachable core: <code>-ffunction-sections</code> + <code>--gc-sections</code> recover ~300 B because emcc -O2 already performs cross-module DCE.</p>
+<p><b>Decision (issue #93): no opt-out/split build.</b> The linked-size cost falls only on db users, where it is inherent to SQLite, and a split archive would not reduce it - while making db consumers link two archives. If the ~1 MB ever matters, the lever is <code>SQLITE_OMIT_*</code> feature omission, not packaging.</p>
 <h1><a class="anchor" id="autotoc_md240"></a>
 Sessions and cookies</h1>
 <p>Sessions are <b>client-side signed cookies</b> (HMAC-SHA256 over a base64 JSON payload), so session state travels with the request and instance lifetime is irrelevant - what must survive across WASM instances is only the signing secret. The Phase 3 persistence model (issue #93):</p>
@@ -204,7 +204,7 @@ Runnable example: Service Worker app</h1>
 <h1><a class="anchor" id="autotoc_md243"></a>
 Not covered (yet)</h1>
 <ul>
-<li>WASI 0.2 (<code>wasm32-wasip2</code>) is now supported and CI-gated; see <code><a class="el" href="../../d6/da1/api_2wasi_8md.html">docs/api/wasi.md</a></code>. Cloudflare Workers and Fastly Compute are not yet evaluated — everything here still assumes an Emscripten <code>Module</code> host.</li>
+<li>WASI 0.2 (<code>wasm32-wasip2</code>) is now supported and CI-gated; see <code><a class="el" href="../../d6/da1/api_2wasi_8md.html">docs/api/wasi.md</a></code>. Cloudflare Workers and Fastly Compute are not yet evaluated - everything here still assumes an Emscripten <code>Module</code> host.</li>
 <li>Published npm package / release artifact; today every consumer builds from source with <code>make wasm</code>.</li>
 <li>WASM CI; <code>wasm-smoke</code> is a manual check, so run it before touching <code>WASM_SRCS</code>, <code><a class="el" href="../../d1/d4f/typedarray_8h.html" title="(Deprecated) Legacy Emscripten zero-copy helpers.">typedarray.h</a></code>, or anything under <code>EM_JS</code>.</li>
 </ul>

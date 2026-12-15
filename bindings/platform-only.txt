@@ -1,0 +1,7 @@
+# Baseline functions whose header declares them on one OS only, shared by
+# the D, Rust and Zig coverage gates: `name  os  # reason`, os is linux or
+# macos. The gates require such a function to be bound on that OS and to be
+# absent elsewhere.
+cwist_io_uring_destroy_sqpoll  linux  # io_uring is Linux-only (cwist/sys/io/uring_sqpoll.h)
+cwist_io_uring_init_sqpoll  linux  # io_uring is Linux-only (cwist/sys/io/uring_sqpoll.h)
+cwist_io_uring_sqpoll_send  linux  # io_uring is Linux-only (cwist/sys/io/uring_sqpoll.h)

@@ -531,7 +531,7 @@ Functions</h2></td></tr>
 <li>SSL / SSL_CTX / SSL_METHOD are opaque handles; no public struct changes, so the API baseline is untouched.</li>
 <li><a class="el" href="../../df/d6d/ssl_8h.html#a02e6c397c6763f0c0be42921bdb1a3c9">SSL_new()</a> takes a reference on the SSL_CTX exactly like BoringSSL: the <a class="el" href="../../d7/d67/net_2http_2https_8h.html#a730210fa8bf88c03bf8e3a3820f82890" title="Hot-reload the certificate chain and key of a live HTTPS context.">cwist_https_reload_context()</a> hot-swap contract (old SSL_CTX stays alive until its last connection drains) is preserved by an internal refcount.</li>
 <li>Error codes mirror BoringSSL's SSL_ERROR_* values; <a class="el" href="../../df/d6d/ssl_8h.html#afb6a3c48e555d21b01f588b08c8d6d74">SSL_get_error()</a> reports the outcome of the last operation on that connection.</li>
-<li>Only the subset CWIST actually uses is provided. Anything outside it (X509 inspection, PKCS#7, ASN.1, DTLS) stays BoringSSL-only; the modules that need it (AIA chain autoload, ECH, WebRTC, HTTP/3) are compiled out or degraded when CWIST_TLS=mbedtls, as documented in the Makefile and <a class="el" href="../../dd/d8f/tls-backends_8md.html">docs/performance/tls-backends.md</a>. </li>
+<li>Only the subset CWIST actually uses is provided. Anything outside it (X509 inspection, PKCS#7, ASN.1, DTLS) stays BoringSSL-only; the modules that need it (AIA chain autoload, ECH, WebRTC, HTTP/3) are compiled out or degraded when CWIST_TLS=mbedtls, as documented in the Makefile and <a class="el" href="../../dd/d26/performance_2tls-backends_8md.html">docs/performance/tls-backends.md</a>. </li>
 </ul>
 
 <p class="definition">Definition in file <a class="el" href="../../df/d6d/ssl_8h_source.html">ssl.h</a>.</p>

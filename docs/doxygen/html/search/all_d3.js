@@ -1,8 +1,11 @@
 var searchData=
 [
-  ['쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md578',1,'']]],
-  ['쿠키_20쓰기_1',['쿠키 쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md422',1,'']]],
-  ['쿠키_20읽기_2',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md419',1,'']]],
-  ['쿠키_20저장소_3',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md416',1,'']]],
-  ['쿠키_20api_4',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
+  ['정상_20부하와_20churn_20부하_203라운드_20교차_20실행_0',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md736',1,'']]],
+  ['정의하기_1',['2. 라우트 정의하기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md820',1,'']]],
+  ['정의_2',['1. 정의',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md784',1,'']]],
+  ['정적_20링과_20확장_20가능한_20링_20비교_3',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]],
+  ['정적_20에셋_4',['정적 에셋',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md407',1,'']]],
+  ['정적_20파일_20제공_5',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md993',1,'']]],
+  ['정책_6',['정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md648',1,'릴리스 브랜치 정책'],['../d4/df1/md_docs_2ko_2maintaining.html',1,'메인테이너 정책'],['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md589',1,'Origin 정책']]],
+  ['정책_20요약_7',['보안 정책 요약',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md991',1,'']]]
 ];

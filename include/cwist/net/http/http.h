@@ -432,6 +432,120 @@ void cwist_http_response_add_security_headers(cwist_http_response *res);
 void cwist_http_response_add_hsts(cwist_http_response *res);
 /** @} */
 
+/** @name Request and response field accessors
+ *
+ * Read and write the commonly used request and response fields through
+ * functions, so code outside C (language bindings in particular) can treat
+ * cwist_http_request and cwist_http_response as opaque and does not depend
+ * on their layout. Returned pointers are borrowed: they stay valid until the
+ * field is changed or the request/response is destroyed. Strings are NUL
+ * terminated; the length out-parameters (which may be NULL) also cover
+ * bodies that contain NUL bytes.
+ */
+/** @{ */
+
+/**
+ * @brief Callback for cwist_http_request_foreach_header().
+ * @param ctx The pointer passed to cwist_http_request_foreach_header().
+ * @param name Header name as received.
+ * @param name_len Length of @p name in bytes.
+ * @param value Header value.
+ * @param value_len Length of @p value in bytes.
+ * @return 0 to continue, nonzero to stop the iteration.
+ */
+typedef int (*cwist_http_header_visit_fn)(void *ctx, const char *name, size_t name_len,
+                                          const char *value, size_t value_len);
+
+/** @brief Request method; CWIST_HTTP_UNKNOWN when @p req is NULL. */
+cwist_http_method_t cwist_http_request_method(const cwist_http_request *req);
+
+/**
+ * @brief Request path without the query string (for example "/users/1").
+ * @param req Request.
+ * @param out_len Receives the length in bytes; may be NULL.
+ * @return The path, or NULL (with *out_len 0) when @p req is NULL or has no path.
+ */
+const char *cwist_http_request_path(const cwist_http_request *req, size_t *out_len);
+
+/**
+ * @brief Raw query string without the leading '?' (for example "a=1&b=2").
+ * @return The query, or NULL (with *out_len 0) when there is none.
+ */
+const char *cwist_http_request_query(const cwist_http_request *req, size_t *out_len);
+
+/**
+ * @brief Protocol version string (for example "HTTP/1.1").
+ * @return The version, or NULL (with *out_len 0) when it is not set.
+ */
+const char *cwist_http_request_version(const cwist_http_request *req, size_t *out_len);
+
+/**
+ * @brief Request body bytes.
+ * @return The body (NUL terminated, but it may contain NUL bytes; use
+ *         @p out_len), or NULL (with *out_len 0) when @p req is NULL or has
+ *         no body buffer. An empty body returns "" with length 0.
+ */
+const char *cwist_http_request_body(const cwist_http_request *req, size_t *out_len);
+
+/**
+ * @brief First request header named @p name, compared case-insensitively.
+ * @return The value, or NULL when @p req or @p name is NULL or the header is absent.
+ */
+const char *cwist_http_request_header(const cwist_http_request *req, const char *name);
+
+/**
+ * @brief Visit every request header in list order.
+ *
+ * @p fn returning nonzero stops the iteration.
+ * @return Number of headers visited (including the one that stopped it).
+ */
+size_t cwist_http_request_foreach_header(const cwist_http_request *req,
+                                         cwist_http_header_visit_fn fn, void *ctx);
+
+/**
+ * @brief Decoded query parameter @p name.
+ * @return The value, or NULL when absent.
+ */
+const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name);
+
+/**
+ * @brief Path parameter @p name of a `:param` route (for "/users/:id", "id").
+ * @return The value, or NULL when absent or outside a routed handler.
+ */
+const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
+
+/** @brief Response status code; 0 when @p res is NULL. */
+cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
+
+/** @brief Set the response status code. No-op when @p res is NULL. */
+void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status);
+
+/**
+ * @brief Replace the response body with a copy of @p len bytes at @p data.
+ *
+ * Drops a zero-copy body set with cwist_http_response_set_body_ptr() (running
+ * its cleanup hook) and a pending cwist_http_response_send_file() stream.
+ * @param data Body bytes; may be NULL when @p len is 0.
+ * @return 0 on success; -1 when @p res is NULL, @p data is NULL with a
+ *         nonzero @p len, or memory ran out (the body is then unchanged).
+ */
+int cwist_http_response_set_body(cwist_http_response *res, const void *data, size_t len);
+
+/**
+ * @brief Current response body: the zero-copy body when one is set, the
+ * buffered body otherwise. A file stream or producer stream is not included.
+ * @return The body, or NULL (with *out_len 0) when @p res is NULL or no body
+ *         buffer exists.
+ */
+const void *cwist_http_response_body(const cwist_http_response *res, size_t *out_len);
+
+/**
+ * @brief First response header named @p name, compared case-insensitively.
+ * @return The value, or NULL when absent.
+ */
+const char *cwist_http_response_header(const cwist_http_response *res, const char *name);
+/** @} */
+
 /** @name Helpers */
 /** @{ */
 const char *cwist_http_method_to_string(cwist_http_method_t method);

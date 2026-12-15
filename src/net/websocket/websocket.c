@@ -138,10 +138,11 @@ static size_t ws_authority_len(const char *authority, size_t len, bool https) {
     return len;
 }
 
-/* "same-origin" allow-list entry: the Origin's host and port equal the
- * request's Host (RFC 6454 section 4, with the scheme's default port
- * omitted on either side). */
-bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host) {
+/* Same-origin check (RFC 6454 section 5): the Origin's scheme is the
+ * request's own (https on a TLS connection, http otherwise), and its host
+ * and port equal the request's Host, with the scheme's default port
+ * (80, 443) omitted on either side. */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host, bool tls) {
     if (!origin || !host) return false;
     bool https;
     const char *auth;
@@ -154,6 +155,7 @@ bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host)
     } else {
         return false; /* "null" and non-HTTP origins never match */
     }
+    if (https != tls) return false;
     size_t alen = strlen(auth);
     if (alen == 0 || memchr(auth, '/', alen) || memchr(auth, '@', alen)) return false;
     size_t hlen = strlen(host);
@@ -168,16 +170,83 @@ bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host)
     return alen == hlen && strncasecmp(auth, host, alen) == 0;
 }
 
+/* CWIST_WS_ALLOWED_ORIGINS: the process-wide allow-list for upgrades that
+ * carry no list of their own (app routes without cwist_app_ws_allow_origins(),
+ * graphql-ws, direct cwist_websocket_upgrade() calls). Read once. */
+static char **g_ws_env_origins;
+static size_t g_ws_env_origin_count;
+static bool g_ws_env_origins_set;
+static pthread_once_t g_ws_env_origins_once = PTHREAD_ONCE_INIT;
+
+static void ws_env_origins_load(void) {
+    const char *env = getenv("CWIST_WS_ALLOWED_ORIGINS");
+    if (!env || !*env) return;
+    size_t cap = 1;
+    for (const char *c = env; *c; c++)
+        if (*c == ',') cap++;
+    char **list = (char **)cwist_alloc_array(cap, sizeof(char *));
+    /* Out of memory: an empty list, which accepts no Origin, rather than
+     * falling back to a looser default. */
+    g_ws_env_origins_set = true;
+    if (!list) return;
+    size_t n = 0;
+    const char *p = env;
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        const char *e = comma ? comma : p + strlen(p);
+        const char *b = p;
+        while (b < e && (*b == ' ' || *b == '\t')) b++;
+        const char *t = e;
+        while (t > b && (t[-1] == ' ' || t[-1] == '\t')) t--;
+        if (t > b) {
+            char *item = (char *)cwist_alloc((size_t)(t - b) + 1);
+            if (item) {
+                memcpy(item, b, (size_t)(t - b));
+                item[t - b] = '\0';
+                list[n++] = item;
+            }
+        }
+        p = comma ? comma + 1 : e;
+    }
+    g_ws_env_origins = list;
+    g_ws_env_origin_count = n;
+}
+
+/* Origin check of one upgrade (RFC 6455 section 10.2).
+ *
+ * With a list (the caller's, else CWIST_WS_ALLOWED_ORIGINS): "*" accepts
+ * anything, otherwise the Origin must be present and match an entry.
+ *
+ * Without any list (the default): a request with an Origin must be
+ * same-origin, and a request without one is accepted. Browsers send Origin
+ * on every WebSocket handshake (RFC 6455 section 4.1, item 8), and a browser
+ * is how a foreign page reaches the server with the user's cookies, so the
+ * check stops cross-site WebSocket hijacking. Clients that send no Origin
+ * (CLI tools, server-to-server) are not browsers and attach no ambient
+ * credentials on a page's behalf; refusing them would break them without
+ * stopping any browser attack. */
 static bool ws_origin_allowed(const cwist_http_request *req, const char *const *allowed_origins,
-                              size_t origin_count) {
-    if (!allowed_origins) return true;
+                              size_t origin_count, bool tls) {
     const char *origin = cwist_http_header_get(req->headers, "Origin");
+    if (!allowed_origins) {
+        pthread_once(&g_ws_env_origins_once, ws_env_origins_load);
+        if (!g_ws_env_origins_set) {
+            if (!origin) return true;
+            return cwist_ws_internal_origin_matches_host(
+                origin, cwist_http_header_get(req->headers, "Host"), tls);
+        }
+        allowed_origins = (const char *const *)g_ws_env_origins;
+        origin_count = allowed_origins ? g_ws_env_origin_count : 0;
+    }
+    for (size_t i = 0; i < origin_count; i++)
+        if (allowed_origins[i] && strcmp(allowed_origins[i], CWIST_WS_ORIGIN_ANY) == 0)
+            return true;
     if (!origin) return false;
     for (size_t i = 0; i < origin_count; i++) {
         if (!allowed_origins[i]) continue;
         if (strcmp(allowed_origins[i], CWIST_WS_ORIGIN_SAME) == 0) {
             if (cwist_ws_internal_origin_matches_host(
-                    origin, cwist_http_header_get(req->headers, "Host")))
+                    origin, cwist_http_header_get(req->headers, "Host"), tls))
                 return true;
         } else if (strcmp(origin, allowed_origins[i]) == 0) {
             return true;
@@ -229,7 +298,11 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
         cwist_http_header_add(&res->headers, "Connection", "Upgrade");
         return ws_reject(res, CWIST_HTTP_UPGRADE_REQUIRED, "WebSocket Upgrade Required");
     }
-    if (!ws_origin_allowed(req, allowed_origins, origin_count))
+    /* The request's scheme: https on a TLS connection. A TLS-terminating
+     * proxy in front makes the request plain; CWIST has no trusted-proxy
+     * setting, so X-Forwarded-Proto and Forwarded are never consulted. */
+    bool tls = req->https_conn != NULL || (policy && policy->tls);
+    if (!ws_origin_allowed(req, allowed_origins, origin_count, tls))
         return ws_reject(res, CWIST_HTTP_FORBIDDEN, "WebSocket Origin Forbidden");
 
     char combined_key[512];
@@ -384,6 +457,121 @@ static const cwist_ws_tls_ops *ws_tls_of(const cwist_websocket *ws, void **tls) 
     return ops;
 }
 
+/* --- Upgrade request of a blocking connection ------------------------------
+ * cwist_websocket's layout is frozen, so the copy of the upgrade request a
+ * handler reads through cwist_websocket_request() is kept in a table keyed
+ * by the connection, like the TLS bindings above. */
+typedef struct ws_req_binding {
+    const cwist_websocket *ws;
+    cwist_http_request *req;
+    struct ws_req_binding *next;
+} ws_req_binding;
+
+static ws_req_binding *g_ws_req[WS_TLS_BUCKETS];
+static pthread_mutex_t g_ws_req_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uint g_ws_req_count;
+
+bool cwist_ws_internal_bind_request(const cwist_websocket *ws, cwist_http_request *req) {
+    ws_req_binding *b = ws && req ? (ws_req_binding *)cwist_alloc(sizeof(*b)) : NULL;
+    if (!b) {
+        cwist_http_request_destroy(req);
+        return false;
+    }
+    b->ws = ws;
+    b->req = req;
+    unsigned i = ws_tls_bucket(ws);
+    pthread_mutex_lock(&g_ws_req_lock);
+    b->next = g_ws_req[i];
+    g_ws_req[i] = b;
+    atomic_fetch_add(&g_ws_req_count, 1);
+    pthread_mutex_unlock(&g_ws_req_lock);
+    return true;
+}
+
+static void ws_request_unbind(const cwist_websocket *ws) {
+    if (atomic_load(&g_ws_req_count) == 0) return;
+    unsigned i = ws_tls_bucket(ws);
+    ws_req_binding *found = NULL;
+    pthread_mutex_lock(&g_ws_req_lock);
+    for (ws_req_binding **pp = &g_ws_req[i]; *pp; pp = &(*pp)->next) {
+        if ((*pp)->ws == ws) {
+            found = *pp;
+            *pp = found->next;
+            atomic_fetch_sub(&g_ws_req_count, 1);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ws_req_lock);
+    if (found) {
+        cwist_http_request_destroy(found->req);
+        cwist_free(found);
+    }
+}
+
+const cwist_http_request *cwist_websocket_request(const cwist_websocket *ws) {
+    if (!ws || atomic_load(&g_ws_req_count) == 0) return NULL;
+    unsigned i = ws_tls_bucket(ws);
+    const cwist_http_request *req = NULL;
+    pthread_mutex_lock(&g_ws_req_lock);
+    for (ws_req_binding *b = g_ws_req[i]; b; b = b->next) {
+        if (b->ws == ws) {
+            req = b->req;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ws_req_lock);
+    return req;
+}
+
+static bool ws_copy_sstring(cwist_sstring **dst, const cwist_sstring *src) {
+    *dst = cwist_sstring_create();
+    if (!*dst) return false;
+    if (!src || !src->data || src->size == 0) return true;
+    return ws_output_ok(cwist_sstring_assign_len(*dst, src->data, src->size));
+}
+
+static void ws_copy_param(const char *key, const char *value, void *ctx) {
+    cwist_query_map_set((cwist_query_map *)ctx, key, value);
+}
+
+static bool ws_copy_params(cwist_query_map **dst, cwist_query_map *src) {
+    if (!src) return true;
+    *dst = cwist_query_map_create();
+    if (!*dst) return false;
+    cwist_query_map_foreach(src, ws_copy_param, *dst);
+    return true;
+}
+
+cwist_http_request *cwist_ws_internal_request_copy(const cwist_http_request *req) {
+    if (!req) return NULL;
+    /* Heap only, no arena: the copy lives as long as the connection and may
+     * be released on another thread than the one that made it. */
+    cwist_http_request *c = (cwist_http_request *)cwist_alloc(sizeof(*c));
+    if (!c) return NULL;
+    memset(c, 0, sizeof(*c));
+    c->method = req->method;
+    c->client_fd = -1;
+    c->app = req->app;
+    c->db = req->db;
+    c->upgraded = true;
+    c->stream_id = req->stream_id;
+    c->endpoint_opts = req->endpoint_opts;
+    bool ok = ws_copy_sstring(&c->path, req->path) && ws_copy_sstring(&c->query, req->query) &&
+              ws_copy_sstring(&c->version, req->version) && ws_copy_sstring(&c->body, NULL) &&
+              ws_copy_params(&c->query_params, req->query_params) &&
+              ws_copy_params(&c->path_params, req->path_params);
+    for (const cwist_http_header_node *h = req->headers; ok && h; h = h->next) {
+        if (!h->key || !h->key->data || !h->value) continue;
+        ok = ws_output_ok(cwist_http_header_add(&c->headers, h->key->data,
+                                                h->value->data ? h->value->data : ""));
+    }
+    if (!ok) {
+        cwist_http_request_destroy(c);
+        return NULL;
+    }
+    return c;
+}
+
 /* --- Blocking timeouts and keepalive (#1577) ------------------------------
  * A blocking connection used to wait in recv()/send() for ever, so a silent
  * or vanished peer held its handler thread for good. Reads now give up after
@@ -392,8 +580,8 @@ static const cwist_ws_tls_ops *ws_tls_of(const cwist_websocket *ws, void **tls) 
  * Ping goes out every CWIST_WS_PING_INTERVAL_SEC so a live peer (whose Pong
  * counts as traffic) is never idle. */
 
-#define WS_KEEPALIVE_PAYLOAD "cwist-keepalive"
-#define WS_KEEPALIVE_PAYLOAD_LEN (sizeof(WS_KEEPALIVE_PAYLOAD) - 1)
+#define WS_KEEPALIVE_PAYLOAD CWIST_WS_KEEPALIVE_PAYLOAD
+#define WS_KEEPALIVE_PAYLOAD_LEN CWIST_WS_KEEPALIVE_PAYLOAD_LEN
 
 static int ws_env_seconds(const char *env, int dflt) {
     if (!env || !*env) return dflt;
@@ -418,6 +606,10 @@ static int ws_env_seconds(const char *env, int dflt) {
 WS_TIMEOUT_KNOB(ws_idle_timeout_ms, getenv("CWIST_WS_IDLE_TIMEOUT_SEC"), 300)
 WS_TIMEOUT_KNOB(ws_ping_interval_ms, getenv("CWIST_WS_PING_INTERVAL_SEC"), 60)
 WS_TIMEOUT_KNOB(ws_send_timeout_ms, getenv("CWIST_WS_SEND_TIMEOUT_SEC"), 30)
+
+uint32_t cwist_ws_internal_ping_interval_sec(void) {
+    return (uint32_t)(ws_ping_interval_ms() / 1000);
+}
 
 static int64_t ws_now_ms(void) {
     struct timespec ts;
@@ -559,7 +751,12 @@ cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_f
     if (err.error.err_i16 != 0) return NULL;
 
     req->upgraded = true;
-    return cwist_ws_internal_new(client_fd, &neg);
+    cwist_websocket *ws = cwist_ws_internal_new(client_fd, &neg);
+    if (ws && !cwist_ws_internal_bind_request(ws, cwist_ws_internal_request_copy(req))) {
+        cwist_websocket_destroy(ws);
+        return NULL;
+    }
+    return ws;
 }
 
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd) {
@@ -1161,6 +1358,7 @@ void cwist_websocket_destroy(cwist_websocket *ws) {
     if (ws) {
         ws_deflate_unbind(ws);
         ws_tls_unbind(ws);
+        ws_request_unbind(ws);
         cwist_free(ws->frag_buf);
         cwist_free(ws);
     }

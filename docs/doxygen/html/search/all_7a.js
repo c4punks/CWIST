@@ -1,10 +1,7 @@
 var searchData=
 [
-  ['빌더_20api_0',['JSON 빌더 API',['../d8/d3f/md_docs_2ko_2api_2json.html',1,'']]],
-  ['빌드가_20다르게_20했던_20것_1',['preview1 빌드가 다르게 했던 것',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md558',1,'']]],
-  ['빌드에_20들어_20있는_20것_2',['WASM 빌드에 들어 있는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md573',1,'']]],
-  ['빌드하기_3',['빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md688',1,'버려도 되는 wrk 체크아웃에서 빌드하기'],['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md572',1,'빌드하기'],['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md638',1,'1. 알려진 리비전 빌드하기']]],
-  ['빌드_4',['빌드',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md716',1,'빌드'],['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md761',1,'빌드'],['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md655',1,'펌웨어 입력 빌드']]],
-  ['빌드_20에셋_5',['릴리스 사전 빌드 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]],
-  ['빌린_20상태와_20외부_20상태_6',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md600',1,'']]]
+  ['버려도_20되는_20wrk_20체크아웃에서_20빌드하기_0',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md755',1,'']]],
+  ['버스트_20기아_20상태_2025_20후속_1',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]],
+  ['버전의_20첫_20번호_20매기기_2',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md844',1,'']]],
+  ['버전_20변경은_20반드시_20알립니다_3',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md714',1,'']]]
 ];

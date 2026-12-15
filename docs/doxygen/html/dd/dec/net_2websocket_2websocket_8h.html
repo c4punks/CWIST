@@ -380,7 +380,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:a972fc2f9a831e71fa91f87b96339fb1f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate the upgrade request and fill a 101 Switching Protocols response.  <br /></td></tr>
 <tr class="separator:a972fc2f9a831e71fa91f87b96339fb1f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8239320b8475074c8155fb0a237a32c2" id="r_a8239320b8475074c8155fb0a237a32c2"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2">cwist_websocket_upgrade_response_ex</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, const char *const *allowed_origins, size_t origin_count)</td></tr>
-<tr class="memdesc:a8239320b8475074c8155fb0a237a32c2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate an upgrade with an exact Origin allowlist.  <br /></td></tr>
+<tr class="memdesc:a8239320b8475074c8155fb0a237a32c2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).  <br /></td></tr>
 <tr class="separator:a8239320b8475074c8155fb0a237a32c2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a25531b0d899d92a6618a28ed0b5482d0" id="r_a25531b0d899d92a6618a28ed0b5482d0"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a25531b0d899d92a6618a28ed0b5482d0">cwist_websocket_upgrade</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, int client_fd)</td></tr>
 <tr class="memdesc:a25531b0d899d92a6618a28ed0b5482d0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Upgrade a standard HTTP request to a WebSocket connection.  <br /></td></tr>
@@ -388,6 +388,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a10d5c571ed0b7e6ad6b9ad6527353ff6" id="r_a10d5c571ed0b7e6ad6b9ad6527353ff6"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a10d5c571ed0b7e6ad6b9ad6527353ff6">cwist_websocket_upgrade_ex</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, int client_fd, const char *const *allowed_origins, size_t origin_count)</td></tr>
 <tr class="memdesc:a10d5c571ed0b7e6ad6b9ad6527353ff6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Upgrade with an exact Origin allowlist and send 403/426 failures when applicable.  <br /></td></tr>
 <tr class="separator:a10d5c571ed0b7e6ad6b9ad6527353ff6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a8ea7ce085a1dec53d3d6a17ca4e2a5a9" id="r_a8ea7ce085a1dec53d3d6a17ca4e2a5a9"><td class="memItemLeft" align="right" valign="top">const <a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8ea7ce085a1dec53d3d6a17ca4e2a5a9">cwist_websocket_request</a> (const <a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *ws)</td></tr>
+<tr class="memdesc:a8ea7ce085a1dec53d3d6a17ca4e2a5a9"><td class="mdescLeft">&#160;</td><td class="mdescRight">The upgrade request this connection was created from.  <br /></td></tr>
+<tr class="separator:a8ea7ce085a1dec53d3d6a17ca4e2a5a9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7c4cc8a5486ce33aab2199a8f5ec82d0" id="r_a7c4cc8a5486ce33aab2199a8f5ec82d0"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../db/d40/structcwist__ws__frame.html">cwist_ws_frame</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a7c4cc8a5486ce33aab2199a8f5ec82d0">cwist_websocket_receive</a> (<a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *ws)</td></tr>
 <tr class="memdesc:a7c4cc8a5486ce33aab2199a8f5ec82d0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Receive a frame, blocking until data arrives or the socket closes.  <br /></td></tr>
 <tr class="separator:a7c4cc8a5486ce33aab2199a8f5ec82d0"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -513,9 +516,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01149">1149</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01346">1346</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00976">cwist_websocket_send()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l01173">cwist_websocket_send()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>.</p>
 
 </div>
 </div>
@@ -544,7 +547,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01160">1160</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01357">1357</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00028">cwist_websocket::frag_buf</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00508">ws_deflate_unbind()</a>.</p>
 
@@ -577,7 +580,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01073">1073</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01270">1270</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00037">cwist_ws_frame::payload</a>.</p>
 
@@ -602,9 +605,9 @@ Functions</h2></td></tr>
 <p>Receive a frame, blocking until data arrives or the socket closes. </p>
 <dl class="section return"><dt>Returns</dt><dd><code>NULL</code> on error or if the connection was closed. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00662">662</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00859">859</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00976">cwist_websocket_send()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00018">CWIST_WS_FRAME_PING</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00019">CWIST_WS_FRAME_PONG</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00015">CWIST_WS_FRAME_TEXT</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00047">CWIST_WS_MAX_MESSAGE_BYTES</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00041">CWIST_WS_MAX_PAYLOAD_BYTES</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00035">cwist_ws_frame::fin</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00028">cwist_websocket::frag_buf</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00030">cwist_websocket::frag_cap</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00029">cwist_websocket::frag_len</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00031">cwist_websocket::frag_opcode</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">head</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00036">cwist_ws_frame::opcode</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00037">cwist_ws_frame::payload</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00038">cwist_ws_frame::payload_len</a>, <a class="el" href="../../d9/d01/ws__frame__validation_8h_source.html#l00121">cwist_ws_utf8_stream::pend_len</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00610">ws_deflate_decompress()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00528">ws_deflate_frag_compressed()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00493">ws_deflate_get()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00529">ws_deflate_set_frag_compressed()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00395">WS_KEEPALIVE_PAYLOAD</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00396">WS_KEEPALIVE_PAYLOAD_LEN</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01173">cwist_websocket_send()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00018">CWIST_WS_FRAME_PING</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00019">CWIST_WS_FRAME_PONG</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00015">CWIST_WS_FRAME_TEXT</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00047">CWIST_WS_MAX_MESSAGE_BYTES</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00041">CWIST_WS_MAX_PAYLOAD_BYTES</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00035">cwist_ws_frame::fin</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00028">cwist_websocket::frag_buf</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00030">cwist_websocket::frag_cap</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00029">cwist_websocket::frag_len</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00031">cwist_websocket::frag_opcode</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00733">head</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00036">cwist_ws_frame::opcode</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00037">cwist_ws_frame::payload</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00038">cwist_ws_frame::payload_len</a>, <a class="el" href="../../d9/d01/ws__frame__validation_8h_source.html#l00121">cwist_ws_utf8_stream::pend_len</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00610">ws_deflate_decompress()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00528">ws_deflate_frag_compressed()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00493">ws_deflate_get()</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00529">ws_deflate_set_frag_compressed()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00583">WS_KEEPALIVE_PAYLOAD</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00584">WS_KEEPALIVE_PAYLOAD_LEN</a>.</p>
 
 </div>
 </div>
@@ -645,9 +648,39 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated payload buffer, or NULL on error/incomplete message. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01105">1105</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01302">1302</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00196">cwist_seq_assembler_create()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00223">cwist_seq_assembler_destroy()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00268">cwist_seq_assembler_feed()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00393">cwist_seq_assembler_get_data()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00346">cwist_seq_assembler_is_complete()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00063">cwist_seq_chunk_parse()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01073">cwist_websocket_frame_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00662">cwist_websocket_receive()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00036">cwist_ws_frame::opcode</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00037">cwist_ws_frame::payload</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00038">cwist_ws_frame::payload_len</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00196">cwist_seq_assembler_create()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00223">cwist_seq_assembler_destroy()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00268">cwist_seq_assembler_feed()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00393">cwist_seq_assembler_get_data()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00346">cwist_seq_assembler_is_complete()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00063">cwist_seq_chunk_parse()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01270">cwist_websocket_frame_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00859">cwist_websocket_receive()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00036">cwist_ws_frame::opcode</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00037">cwist_ws_frame::payload</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00038">cwist_ws_frame::payload_len</a>.</p>
+
+</div>
+</div>
+<a id="a8ea7ce085a1dec53d3d6a17ca4e2a5a9" name="a8ea7ce085a1dec53d3d6a17ca4e2a5a9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8ea7ce085a1dec53d3d6a17ca4e2a5a9">&#9670;&#160;</a></span>cwist_websocket_request()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const <a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> * cwist_websocket_request </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a> *&#160;</td>
+          <td class="paramname"><em>ws</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>The upgrade request this connection was created from. </p>
+<p>A copy made at the upgrade, valid until <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#adfa3c97f06abeb3ba1a0fe252b8e4eac" title="Destroy the WebSocket context.">cwist_websocket_destroy()</a> (for a <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ae4d097319d239ddd750eebffd027ccef" title="Register a WebSocket upgrade endpoint with default options.">cwist_app_ws()</a> handler: until the handler returns). It holds the method, path, raw query, version, headers, parsed query and path parameters, and the app and db pointers; it has no body and no socket (client_fd is -1). Read headers with cwist_http_header_get(req-&gt;headers, name). Do not modify or free it.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">ws</td><td>Connection returned by a cwist_websocket_upgrade*() call or passed to a <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ae4d097319d239ddd750eebffd027ccef" title="Register a WebSocket upgrade endpoint with default options.">cwist_app_ws()</a> handler. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>The request, or NULL when <code>ws</code> is NULL or was not created by an upgrade. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00511">511</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 </div>
 </div>
@@ -702,7 +735,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, or -1 when the socket write fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00976">976</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01173">1173</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00015">CWIST_WS_FRAME_TEXT</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00537">ws_deflate_compress_message()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00493">ws_deflate_get()</a>.</p>
 
@@ -761,9 +794,9 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, -1 on invalid arguments or a socket write failure.</dd></dl>
 <p>Send one TEXT or BINARY message as RFC 6455 fragments. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01005">1005</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01202">1202</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00015">CWIST_WS_FRAME_TEXT</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00090">cwist_ws_fragment::len</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00537">ws_deflate_compress_message()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00493">ws_deflate_get()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00014">CWIST_WS_FRAME_CONTINUATION</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00015">CWIST_WS_FRAME_TEXT</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00130">cwist_ws_fragment::len</a>, <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00537">ws_deflate_compress_message()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00493">ws_deflate_get()</a>.</p>
 
 </div>
 </div>
@@ -818,9 +851,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, -1 on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01083">1083</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01280">1280</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d3c/seq_8h_source.html#l00062">cwist_seq_message::chunk_lens</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00061">cwist_seq_message::chunks</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00063">cwist_seq_message::count</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00178">cwist_seq_message_free()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00125">cwist_seq_split()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00976">cwist_websocket_send()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d3c/seq_8h_source.html#l00062">cwist_seq_message::chunk_lens</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00061">cwist_seq_message::chunks</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00063">cwist_seq_message::count</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00178">cwist_seq_message_free()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00125">cwist_seq_split()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01173">cwist_websocket_send()</a>, <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00016">CWIST_WS_FRAME_BINARY</a>, and <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00024">cwist_websocket::is_closed</a>.</p>
 
 </div>
 </div>
@@ -851,11 +884,12 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Upgrade a standard HTTP request to a WebSocket connection. </p>
+<p>Applies the default Origin check (see <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).">cwist_websocket_upgrade_response_ex()</a> with a NULL list) and sends 403 or 426 when the request is refused.</p>
 <dl class="section return"><dt>Returns</dt><dd><code>NULL</code> if the handshake fails or the request is invalid, otherwise the upgraded context. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00565">565</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00762">762</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00528">cwist_websocket_upgrade_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00720">cwist_websocket_upgrade_ex()</a>.</p>
 
 </div>
 </div>
@@ -899,11 +933,11 @@ Functions</h2></td></tr>
 
 <p>Upgrade with an exact Origin allowlist and send 403/426 failures when applicable. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00528">528</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00720">720</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00075">cwist_ws_upgrade_policy::allowed_origins</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00536">cwist_ws_internal_upgrade()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00083">cwist_ws_upgrade_policy::allowed_origins</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00728">cwist_ws_internal_upgrade()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00565">cwist_websocket_upgrade()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00762">cwist_websocket_upgrade()</a>.</p>
 
 </div>
 </div>
@@ -935,6 +969,7 @@ Functions</h2></td></tr>
 
 <p>Validate the upgrade request and fill a 101 Switching Protocols response. </p>
 <p>Computes the Sec-WebSocket-Accept key (sha1 + base64), sets status 101 and the Upgrade/Connection/Sec-WebSocket-Accept headers on <code>res</code>, but does NOT send anything. A version mismatch fills a 426 response instead.</p>
+<p>The Origin check is the default one described at <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).">cwist_websocket_upgrade_response_ex()</a> with a NULL list.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">req</td><td>Parsed upgrade request to validate. </td></tr>
@@ -944,11 +979,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when the handshake is valid and <code>res</code> carries the 101 reply. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00311">311</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00384">384</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00283">cwist_websocket_upgrade_response_ex()</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00069">cwist_graphql_ws_upgrade_response()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de6/websocket_8c_source.html#l00356">cwist_websocket_upgrade_response_ex()</a>.</p>
 
 </div>
 </div>
@@ -990,20 +1023,22 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Validate an upgrade with an exact Origin allowlist. </p>
+<p>Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2). </p>
+<p>Entries are exact origins ("https://app.example.com"), "same-origin" (the Origin's scheme is the request's own, https on a TLS connection and http otherwise, and its host and port equal the request's Host, with the scheme's default port when omitted), or "*" (any Origin, and a request without one). A list without "*" rejects a request that has no Origin; a rejected request gets 403.</p>
+<p>With a NULL list, CWIST_WS_ALLOWED_ORIGINS (the same entries, comma-separated) applies when it is set. When it is not set, a request with an Origin must be same-origin and a request without Origin is accepted: browsers always send Origin, and clients that do not (CLI tools, servers) attach no browser cookies on a foreign page's behalf. X-Forwarded-Proto and Forwarded are not trusted, so behind a TLS-terminating proxy the page's https origin must be listed.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">allowed_origins</td><td>Allowed scheme/host/port origins, or NULL to disable Origin checks. </td></tr>
-    <tr><td class="paramname">origin_count</td><td>Number of entries. A non-NULL empty list rejects every Origin. </td></tr>
+    <tr><td class="paramname">allowed_origins</td><td>Allowed origins, or NULL for the default above. </td></tr>
+    <tr><td class="paramname">origin_count</td><td>Number of entries. A non-NULL empty list rejects every request. </td></tr>
   </table>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00283">283</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00356">356</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00075">cwist_ws_upgrade_policy::allowed_origins</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00083">cwist_ws_upgrade_policy::allowed_origins</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00311">cwist_websocket_upgrade_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00073">cwist_graphql_ws_upgrade_response_ex()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00384">cwist_websocket_upgrade_response()</a>.</p>
 
 </div>
 </div>

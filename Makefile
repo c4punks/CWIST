@@ -1490,9 +1490,11 @@ TEST_TARGETS = test_worker_affinity \
                test_http2 \
                test_http2_prebuffer \
                test_http2_lifecycle \
-               test_http2_h2c_evict \
+               test_http2_dispatch \
+               test_http2_h2c_pool \
                test_http3 \
                test_http3_defer \
+               test_http3_request_stream \
                test_http3_client_datagram \
                test_http3_datagram_channel \
                test_http3_client_latency \
@@ -1553,6 +1555,7 @@ TEST_TARGETS = test_worker_affinity \
                test_otel \
                test_multiport \
                test_route_ctx \
+               test_binding_api \
                test_middleware_ctx \
                test_builtin_mw_chain \
                test_grpc \
@@ -2114,9 +2117,13 @@ test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
 	$(CC) $(CFLAGS) -o test_http2_lifecycle tests/test_http2_lifecycle.c $(LIB_NAME) $(LIBS)
 	./test_http2_lifecycle
 
-test_http2_h2c_evict: $(LIB_NAME) tests/test_http2_h2c_evict.c
-	$(CC) $(CFLAGS) -o test_http2_h2c_evict tests/test_http2_h2c_evict.c $(LIB_NAME) $(LIBS)
-	./test_http2_h2c_evict
+test_http2_dispatch: $(LIB_NAME) tests/test_http2_dispatch.c
+	$(CC) $(CFLAGS) -o test_http2_dispatch tests/test_http2_dispatch.c $(LIB_NAME) $(LIBS)
+	./test_http2_dispatch
+
+test_http2_h2c_pool: $(LIB_NAME) tests/test_http2_h2c_pool.c
+	$(CC) $(CFLAGS) -o test_http2_h2c_pool tests/test_http2_h2c_pool.c $(LIB_NAME) $(LIBS)
+	./test_http2_h2c_pool
 
 # Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
 # HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.
@@ -2142,6 +2149,12 @@ test_http3: $(LIB_NAME) tests/test_http3.c
 	$(CC) $(CFLAGS) -o test_http3 tests/test_http3.c $(LIB_NAME) $(LIBS)
 	./test_http3
 
+# Includes src/net/http/http3.c with the lsquic stream calls replaced by a
+# scripted stream, like fuzz_http3.
+test_http3_request_stream: $(LIB_NAME) tests/test_http3_request_stream.c src/net/http/http3.c
+	$(CC) $(CFLAGS) -o $@ tests/test_http3_request_stream.c $(LIB_NAME) $(LIBS)
+	./$@
+
 test_http3_defer: $(LIB_NAME) tests/test_http3_defer.c
 	$(CC) $(CFLAGS) -o test_http3_defer tests/test_http3_defer.c $(LIB_NAME) $(LIBS)
 	./test_http3_defer
@@ -2156,7 +2169,7 @@ test_http3_client_latency: $(LIB_NAME) tests/test_http3_client_latency.c
 	./$@
 else
 # CWIST_HTTP3=0: the module and its tests are compiled out.
-test_http3 test_http3_client_datagram test_http3_client_latency:
+test_http3 test_http3_request_stream test_http3_client_datagram test_http3_client_latency:
 	@echo "CWIST_HTTP3=0: skipping $@"
 endif
 
@@ -2373,10 +2386,16 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 # libusrsctp.a is installed with the other external archives when
 # CWIST_WEBRTC=1; list it in Libs so programs using the WebRTC API link.
 PC_WEBRTC_LIBS = $(if $(filter 1,$(CWIST_WEBRTC)),-lusrsctp,)
+# libpq and the MySQL/MariaDB client are linked into libcwist.a when they were
+# found at build time (CWIST_HAS_LIBPQ / CWIST_HAS_MYSQL); list them in Libs
+# so programs that reach the PostgreSQL or MySQL code link.
+PC_DB_LIBS = $(strip $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_PG))),$(LIBPQ_LIBS)) \
+             $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_MYSQL))),$(MYSQL_LIBS)))
 
 $(PC_FILE): cwist.pc.in
 	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' \
-	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' cwist.pc.in > $@
+	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' \
+	    -e 's|@DB_LIBS@ |$(if $(PC_DB_LIBS),$(PC_DB_LIBS) ,)|g' cwist.pc.in > $@
 
 uninstall:
 	@echo "Uninstalling cwist..."
@@ -2835,6 +2854,10 @@ test_multiport: $(LIB_NAME) tests/test_multiport.c
 test_route_ctx: $(LIB_NAME) tests/test_route_ctx.c
 	$(CC) $(CFLAGS) -o test_route_ctx tests/test_route_ctx.c $(LIB_NAME) $(LIBS)
 	./test_route_ctx
+
+test_binding_api: $(LIB_NAME) tests/test_binding_api.c
+	$(CC) $(CFLAGS) -o test_binding_api tests/test_binding_api.c $(LIB_NAME) $(LIBS)
+	./test_binding_api
 
 test_middleware_ctx: $(LIB_NAME) tests/test_middleware_ctx.c
 	$(CC) $(CFLAGS) -o test_middleware_ctx tests/test_middleware_ctx.c $(LIB_NAME) $(LIBS)

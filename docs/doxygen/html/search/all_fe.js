@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['훅과_20런타임_20계약_0',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md656',1,'']]]
+  ['트림_0',['트림',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md377',1,'']]]
 ];

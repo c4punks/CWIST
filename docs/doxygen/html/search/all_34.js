@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['곱_0',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md722',1,'']]]
+  ['고정_20버전_20변경은_20반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md714',1,'']]]
 ];

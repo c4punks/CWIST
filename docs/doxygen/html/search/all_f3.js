@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['했던_20것_0',['preview1 빌드가 다르게 했던 것',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md558',1,'']]]
+  ['클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md415',1,'']]],
+  ['클라이언트_20사이드_20합성_1',['방법 B: React + WebAssembly (WASM)로 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md996',1,'']]]
 ];

@@ -6,6 +6,14 @@ tutorials/*/build/
 build-tutorials/
 bindings/rust/target/
 bindings/rust/Cargo.lock
+bindings/d/.dub/
+bindings/d/cwist-test-library
+bindings/d/tests/.dub/
+bindings/d/tests/cwist-d-tests
+bindings/d/**/dub.selections.json
+example/d-hello/.dub/
+example/d-hello/d-hello
+example/d-hello/dub.selections.json
 .cwist-prefix/
 
 # Test binaries
@@ -120,6 +128,7 @@ test_metrics
 test_migrate
 test_multiport
 test_route_ctx
+test_binding_api
 test_middleware_ctx
 test_builtin_mw_chain
 test_proto_desc

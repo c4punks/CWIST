@@ -16,9 +16,9 @@ fn main() {
     })
     .expect("register /users/:id");
 
-    app.use_middleware(|_req, res, next| {
+    app.use_middleware(|req, res, next| {
         res.add_header("X-Powered-By", "CWIST Rust").expect("header");
-        next();
+        next.run(req, res);
     })
     .expect("register middleware");
 

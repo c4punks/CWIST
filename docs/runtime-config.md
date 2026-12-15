@@ -24,7 +24,7 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_WORKERS` | supported | integer or `auto` | one per online CPU | Worker processes forked before the event loop. |
+| `CWIST_WORKERS` | supported | positive integer or `auto` | one per CPU | Worker processes forked before the event loop. |
 | `CWIST_C1M_MODE` | supported | `0` or `false` disables | `1` | `1` serves on the CWIST reactor (C1M); `0` selects the classic thread pool. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | Preset that fills in other variables the environment leaves unset (explicit values win). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: adds `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. An unknown value warns and uses `default`. |
 | `CWIST_DRAIN_TIMEOUT` | supported | seconds, `0`–`3600` | `5` | How long shutdown waits for in-flight requests before the app is destroyed. Out of range values are reported on stderr and ignored. |
@@ -32,6 +32,10 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_FD_LIMIT_TARGET` | supported | integer > 0 | `1050000` | Open-file soft limit the server raises itself to at start (capped by the hard limit). See [C1M file limits](c1m-file-limits.md). |
 | `CWIST_MALLOC_ARENA_MAX` | tuning | integer ≥ 0 | unset (glibc default) | glibc only: `mallopt(M_ARENA_MAX)`. `1` trades some allocator concurrency for a much lower RSS. |
 | `CWIST_MALLOC_TRIM_IDLE_SEC` | tuning | seconds, `0`–`86400` | `30` | glibc only (no-op elsewhere): seconds of cumulative event-free reactor idleness after which the reactor calls `malloc_trim(0)` on a zero-event wake, returning the free arena top to the OS. Runs only on idle wakes, so the hot path pays nothing. Measured ≈1.2 MiB median per worker after a load round. `0` disables the trim. |
+
+`CWIST_WORKERS` counts CPUs as follows: on Linux, the CPUs in the process
+affinity mask; on other systems, the system CPU count. A value that is neither
+a positive integer nor `auto` selects one worker.
 
 ## Classic thread pool
 
@@ -58,8 +62,8 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | milliseconds > 0 | `30000` | Idle time before an HTTPS connection is closed. |
 | `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | milliseconds > 0 | `300000` | Total time allowed to write one complete HTTPS response. A write also stops after 30 seconds without progress or during application or pool shutdown. |
-| `CWIST_HTTPS_MAX_THREADS` | tuning | integer, `1`–`2048` | `256` | Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued TLS connections outnumber idle threads, so one stalled connection cannot hold back the others. |
-| `CWIST_HTTPS_PARK` | tuning | `0`/`false` disables | on | Park idle TLS connections in the reactor instead of holding a pool thread. |
+| `CWIST_HTTPS_MAX_THREADS` | tuning | integer, `1`–`2048` | `256` | Upper bound for the HTTPS worker pool of each process. The pool starts at the HTTP thread count and starts another thread when queued connections outnumber idle threads, so one stalled connection cannot hold back the others. The pool serves TLS connections and cleartext HTTP/2 (h2c) connections. |
+| `CWIST_HTTPS_PARK` | tuning | `0`/`false` disables | on | Park idle TLS and h2c connections in the reactor instead of holding a pool thread. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0`/`false` disables | on | Serve established HTTP/1.1 TLS connections on the C1M reactor. HTTP/2 remains on the HTTPS pool; disabling also restores the pool for HTTP/1.1. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU cores, clamped to `4`–`16` | Handshake shards. For connect-burst tuning. |
 | `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | milliseconds > 0 | `90000` (twice the stall budget) | Total TLS handshake budget counted from dispatch. The per-stall deadline may be refreshed while a client keeps progressing, but never past this cap, so a peer trickling one byte per stall window cannot hold the connection open forever. |
@@ -73,7 +77,9 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | milliseconds > 0 | `60000` | How long a request stream may wait for more of its body (or a header block for its next CONTINUATION frame) before it is reset with CANCEL (a stalled header block closes the connection). The HTTP/2 counterpart of the HTTP/1 body idle timeout. |
 | `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | bytes > 0 | `33554432` (32 MiB) | Request body bytes one HTTP/2 connection may hold buffered for its streams at once. A stream whose DATA would go past it is reset with REFUSED_STREAM (the client may retry it). Bytes are released when the stream ends. |
 | `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | milliseconds ≥ 0 | `2000` | Time between GOAWAY and closing the connection, so a client can finish streams it already started and a request that raced the GOAWAY is refused cleanly. Streams the GOAWAY announced that are still in flight when it ends keep the connection open until they finish, while the client makes progress within `CWIST_HTTP2_STREAM_TIMEOUT_MS` (and during shutdown at most `CWIST_DRAIN_TIMEOUT` past the grace window). |
-| `CWIST_HTTP2_YIELD_US` | tuning | microseconds >= 0 | `250` | How long a busy HTTP/2 connection keeps its thread before stepping aside between streams: over TLS it is re-queued behind connections waiting for an HTTPS pool thread; cleartext h2c yields the CPU. `0` disables this. |
+| `CWIST_HTTP2_YIELD_US` | tuning | microseconds >= 0 | `250` | How long a busy HTTP/2 connection keeps its thread before stepping aside at a point where no stream needs the thread (none open, or every open one waiting for its route handler): a connection the HTTPS pool serves (TLS or h2c) is re-queued behind connections waiting for a pool thread; a connection served on a thread of its own yields the CPU. `0` disables this. |
+| `CWIST_HTTP2_HANDLER_THREADS` | tuning | integer, `1`-`2048` | `256` | Upper bound for the HTTP/2 route handler pool of each process. Route handlers of HTTP/2 requests run on this pool, not on the thread that reads and writes the connection's frames, so a slow handler does not hold back the other streams, PING or WINDOW_UPDATE of its connection. The pool starts another thread when queued handler calls outnumber idle threads. |
+| `CWIST_HTTP2_CONN_HANDLERS` | tuning | integer, `1`-`100` | `16` | Route handlers one HTTP/2 connection may have running (or queued on the handler pool) at once. Further completed requests of the connection wait, in order, until one of its handlers returns, so one client cannot take the whole handler pool. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | integer > 0 | `100` | Stream resets a client may send in a burst before the connection is closed (rapid reset defence, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | resets per second > 0 | `100` | Refill rate of that reset budget. |
 | `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | integer > 0 | `1000` | SETTINGS, WINDOW_UPDATE, PRIORITY and empty DATA frames a client may send in a burst before the connection is closed with ENHANCE_YOUR_CALM (control frame flood defence, CVE-2019-9515 / CVE-2019-9518). Each DATA frame the server sends adds one credit. |
@@ -93,14 +99,14 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_WS_ALLOWED_ORIGINS` | supported | comma-separated origins or `same-origin` | unset | Origin allow-list for app WebSocket routes that have no list of their own (`cwist_app_ws_allow_origins()`). A handshake without `Origin` or with another origin gets 403. Unset: any origin is accepted. Read once per process. |
+| `CWIST_WS_ALLOWED_ORIGINS` | supported | comma-separated origins, `same-origin` or `*` | unset | Origin allow-list for every WebSocket upgrade without a list of its own: app routes without `cwist_app_ws_allow_origins()`, graphql-ws, and `cwist_websocket_upgrade()` / `_response()` (or `_ex()` with `NULL`). A handshake with another origin gets 403, and so does one without `Origin` unless the list has `*`; `*` accepts any origin. Unset: a handshake with `Origin` must be same-origin (the request's scheme, `https` on TLS and `http` otherwise, and host and port equal to `Host`, with the scheme's default port when omitted), and one without `Origin` (a non-browser client) is accepted. `X-Forwarded-Proto` is not trusted, so behind a TLS-terminating proxy list the page's origin here or with `cwist_app_ws_allow_origins()`. Read once per process. |
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Idle time before an async (reactor) WebSocket is closed. `0` never closes idle sockets. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | integer > 0 | `16777226` | Maximum unsent bytes queued per async WebSocket connection. New frames return backpressure instead of growing the queue past this limit. |
 | `CWIST_WS_MAX_INFLATED_BYTES` | tuning | integer > 0 | `4194304` | Maximum size of one permessage-deflate (RFC 7692) message after decompression, blocking and async. A larger message closes the connection with 1009. Also capped by the uncompressed message limit. Read once per process. |
 | `CWIST_WS_DEFLATE` | supported | `0`, `false`, `off` or `no` disables | on | permessage-deflate (RFC 7692) for every WebSocket upgrade. Off: offers are declined and messages are never compressed. `cwist_app_ws_set_deflate()` turns it off for one route. Read once per process. |
 | `CWIST_WS_DEFLATE_MIN_BYTES` | tuning | integer ≥ 0 | `128` | With permessage-deflate negotiated, messages shorter than this, and messages that do not get smaller, are sent uncompressed (RSV1 clear). Read once per process. |
 | `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | seconds ≥ 0 | `300` | Blocking WebSocket (`cwist_websocket_receive()`, `cwist_app_ws()`): time a read waits without a byte from the peer before it sends Close 1001 and returns NULL. `0` waits for ever. Read once per process. |
-| `CWIST_WS_PING_INTERVAL_SEC` | supported | seconds ≥ 0 | `60` | Blocking WebSocket: while a read waits, a Ping goes out after this long without traffic, so a live peer's Pong keeps the connection inside the idle timeout. The Pong is consumed and never returned to the handler. `0` sends no Pings. Read once per process. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | seconds ≥ 0 | `60` | Keepalive Ping. Blocking WebSocket: while a read waits, a Ping goes out after this long without traffic. Async (reactor) WebSocket: a connection that received nothing for this long gets a Ping from the idle sweep, within about 1.5 intervals. A live peer's Pong keeps the connection inside the idle timeout; the Pong is consumed and never returned to the handler or `on_message`. The Ping itself does not count as activity, so a peer that never answers is still closed by the idle timeout. `0` sends no Pings. Read once per process. |
 | `CWIST_WS_SEND_TIMEOUT_SEC` | supported | seconds ≥ 0 | `30` | Blocking WebSocket over TCP: a send that makes no progress for this long fails and marks the connection closed. `0` waits for ever. wss sends use the HTTPS write limits. Read once per process. |
 
 ## Reactor
@@ -135,4 +141,5 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_ASYNC_DEBUG` | diagnostic | set | unset | Log rare failures of the C1M async path and the reactor (rearm, submit, full SQ) to stderr. Silent in normal operation. |
 | `CWIST_ASYNC_STRICT` | diagnostic | `1` | unset | Deferred-response misuse aborts (leaving a core) instead of printing one warning. |
+| `CWIST_LOG_LEVEL` | diagnostic | `none`, `debug`, `info`, `warn`, `error` | unset | Read by `cwist_log_init()` only: sets the level of CWIST's internal `CWIST_LOG_*` messages. Unset or unrecognized leaves the level as it is (`none` by default). |
 | `CWIST_LATENCY_PROBE` | diagnostic | `1` | unset | Record arm-to-dispatch and callback-time histograms per reactor and print them to stderr when the reactor is destroyed (issue #166). |

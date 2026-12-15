@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['매니저_0',['매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md387',1,'매니저'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md384',1,'세션 매니저']]],
-  ['매크로_1',['매크로',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md417',1,'테스트 단언 매크로'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md543',1,'편의 매크로']]]
+  ['띄우기_0',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md984',1,'']]]
 ];

@@ -1,0 +1,15 @@
+# Symbols cwist-sys does not bind, one per line: `name  # reason`.
+#
+# build.rs binds every cwist_* function, type and variable the headers in
+# wrapper.h declare, minus this list. scripts/ci/check_rust_binding_coverage.py
+# reads it too: a public API baseline function must be bound or listed here,
+# and a listed function that is not in the baseline, or that is bound anyway,
+# fails CI. Keep this list short; every entry needs a reason.
+cwist_lwip_active_connections  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_close  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_config_init  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_get_connection_info  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_get_server_stats  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_listen  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_tls_create  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds
+cwist_lwip_tls_destroy  # baremetal-port: lwIP port (cwist/sys/port/lwip.h), not in hosted builds

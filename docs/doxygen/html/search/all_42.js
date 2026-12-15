@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['네이티브_20비동기_202026_2009_2023_0',['반영 완료: 스트리밍/SSE를 위한 네이티브 비동기 (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md565',1,'']]]
+  ['꺼지는_20기능_0',['CWIST_TLS=mbedtls에서 강제로 꺼지는 기능',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md751',1,'']]]
 ];

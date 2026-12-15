@@ -9,6 +9,6 @@ Description: C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3,
 URL: https://github.com/c4punks/CWIST
 Version: @VERSION@
 Requires: libzstd libbrotlienc libbrotlicommon libbrotlidec
-Libs: -L${libdir} -L${depsdir} -lcwist @WEBRTC_LIBS@ -lnats_static -lttak -lcjson -luriparser -llsquic -lssl -lcrypto -lz -ldl -lpthread -lm -lstdc++ -lcurl -lnghttp2
+Libs: -L${libdir} -L${depsdir} -lcwist @WEBRTC_LIBS@ -lnats_static -lttak -lcjson -luriparser -llsquic -lssl -lcrypto -lz -ldl -lpthread -lm -lstdc++ -lcurl -lnghttp2 @DB_LIBS@ 
 Libs.private:
 Cflags: -I${includedir} -I${includedir}/cwist/vendor -D_POSIX_C_SOURCE=200809L
