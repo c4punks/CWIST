@@ -981,6 +981,7 @@ TEST_TARGETS = test_worker_affinity \
                test_orm_socket \
                test_orm_socket_sigpipe \
                test_webtransport \
+               test_http3_request_stream \
                test_webtransport_client_api \
                test_http \
                test_http_stringify \
@@ -1449,6 +1450,12 @@ conformance-ported: conformance-server cwist-conformance
 test_http3: $(LIB_NAME) tests/test_http3.c
 	$(CC) $(CFLAGS) -o test_http3 tests/test_http3.c $(LIB_NAME) $(LIBS)
 	./test_http3
+
+# Includes src/net/http/http3.c with the lsquic stream calls replaced by a
+# scripted stream, like fuzz_http3.
+test_http3_request_stream: $(LIB_NAME) tests/test_http3_request_stream.c src/net/http/http3.c
+	$(CC) $(CFLAGS) -o $@ tests/test_http3_request_stream.c $(LIB_NAME) $(LIBS)
+	./$@
 
 test_webtransport: $(LIB_NAME) tests/test_webtransport.c
 	$(CC) $(CFLAGS) -o test_webtransport tests/test_webtransport.c $(LIB_NAME) $(LIBS)

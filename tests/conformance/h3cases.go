@@ -192,8 +192,7 @@ func init() {
 
 		// Frames on the request stream (RFC 9114 sections 4.1 and 9).
 		Case{ID: "h3-22", Source: aioquic + " test_request_with_trailers, " + h3conf + " h3semantics", RFC: "RFC 9114 section 4.1",
-			Name:  "request with trailers is served",
-			XFail: "CWIST takes only the first header set of a request stream; lsquic holds the trailer set until the application takes it and stops delivering the stream, so the request never completes (no response, no reset)",
+			Name: "request with trailers is served",
 			Run: func(t string) error {
 				raw := append(h3HeadersFrame(h3Req("POST", "/", field{"content-length", "3"})), h3Frame(h3FrameData, []byte("abc"))...)
 				raw = append(raw, h3HeadersFrame([]field{{"x-checksum", "1"}})...)
@@ -204,8 +203,7 @@ func init() {
 				return err
 			}},
 		Case{ID: "h3-23", Source: aioquic + " test_validate_trailers", RFC: "RFC 9114 section 4.1.2",
-			Name:  "pseudo-header in trailers is malformed",
-			XFail: "trailers are never read: CWIST takes only the first header set of a request stream; lsquic holds the trailer set until the application takes it and stops delivering the stream, so the request never completes (no response, no reset)",
+			Name: "pseudo-header in trailers is malformed",
 			Run: func(t string) error {
 				raw := append(h3HeadersFrame(h3Req("POST", "/", field{"content-length", "3"})), h3Frame(h3FrameData, []byte("abc"))...)
 				raw = append(raw, h3HeadersFrame([]field{{":path", "/x"}})...)
@@ -225,8 +223,7 @@ func init() {
 				return err
 			}},
 		Case{ID: "h3-25", Source: aioquic + " test_streams_are_closed_after_end_without_headers", RFC: "RFC 9114 section 4.1",
-			Name:  "request stream that ends before HEADERS is aborted with H3_REQUEST_INCOMPLETE (SHOULD)",
-			XFail: "the stream is reset with error code 0x0, which is not an HTTP/3 error code; RFC 9114 section 4.1 recommends H3_REQUEST_INCOMPLETE (0x10d), a SHOULD",
+			Name: "request stream that ends before HEADERS is aborted with H3_REQUEST_INCOMPLETE (SHOULD)",
 			Run: func(t string) error {
 				c, err := h3Dial(t)
 				if err != nil {
@@ -240,8 +237,7 @@ func init() {
 				return fmt.Errorf("%s, expected stream reset 0x10d", r)
 			}},
 		Case{ID: "h3-26", Source: aioquic + " test_handle_request_frame_headers_after_trailers", RFC: "RFC 9114 section 4.1",
-			Name:  "DATA after trailers is H3_FRAME_UNEXPECTED",
-			XFail: "the stream stalls at the trailers before the DATA frame is looked at: CWIST takes only the first header set of a request stream; lsquic holds the trailer set until the application takes it and stops delivering the stream, so the request never completes (no response, no reset)",
+			Name: "DATA after trailers is H3_FRAME_UNEXPECTED",
 			Run: func(t string) error {
 				c, err := h3Dial(t)
 				if err != nil {
