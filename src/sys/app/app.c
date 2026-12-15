@@ -3005,6 +3005,7 @@ void cwist_app_ws_opt(cwist_app *app, const char *path, cwist_ws_handler_func ha
 #endif
 }
 
+#ifdef CWIST_WS
 /* The WebSocket route registered for exactly @p path, exact or `:param`. */
 static cwist_route_entry *app_find_ws_route(cwist_app *app, const char *path) {
     if (!app || !app->router || !path) return NULL;
@@ -3054,6 +3055,7 @@ static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
     e->ws_policy_owned = true;
     return p;
 }
+#endif /* CWIST_WS */
 
 bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *const *origins,
                                 size_t count) {
