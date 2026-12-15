@@ -258,6 +258,10 @@ int main() {
     assert(res3->status_code == CWIST_HTTP_METHOD_NOT_ALLOWED);
     const char *allow = cwist_http_header_get(res3->headers, "Allow");
     assert(allow && strcmp(allow, "GET, HEAD") == 0);
+    /* RFC 9110 section 8.3: the generated 405 body comes with Content-Type
+     * (Http11Probe COMP-CONTENT-TYPE, cispa content_type_header_required). */
+    const char *ctype = cwist_http_header_get(res3->headers, "Content-Type");
+    assert(ctype && strcmp(ctype, "text/plain") == 0);
 
 #ifdef CWIST_TEST_WRAP
     cwist_http_response *failed = cwist_http_response_create();
