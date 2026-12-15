@@ -96,6 +96,14 @@ CWIST layer in `src/net/http/http3.c`.
 | 9000 8.1 | Address validation (Retry) without losing 0-RTT | **fixed** (#1369, lsquic) | h3spec |
 | 9001 4.4, 6 | No client TLS messages after Finished (KeyUpdate) | **fixed** (#1366, lsquic) | h3spec |
 | 9368 | Compatible version negotiation (client) | **fixed** (#1360, lsquic) | test_proxy (HTTP/3) |
+| 9114 4.1 | Trailer section taken and checked; pseudo-header or connection-specific field in trailers is H3_MESSAGE_ERROR; DATA after trailers H3_FRAME_UNEXPECTED | **fixed** (#1605) | cwist-conformance h3-22, h3-23, h3-26; test_http3_request_stream |
+| 9114 4.1 | Stream that ends before its header section aborted with H3_REQUEST_INCOMPLETE (SHOULD) | **fixed** (#1605) | cwist-conformance h3-25; test_http3_request_stream |
+| 9114 4.4, RFC 9220 3 | CONNECT and extended CONNECT nothing handles answered 501 on the header section, without waiting for FIN | **fixed** (#1606) | cwist-conformance h3-18, h3-19; test_http3_request_stream |
+| RFC 9297 2 | HTTP Datagram for an open request stream without datagram semantics aborts it with H3_DATAGRAM_ERROR | **fixed** | cwist-conformance h3wt-07; test_http3_request_stream |
+| 9114 7.1 | Truncated last frame on a stream is H3_FRAME_ERROR | open: lsquic does not check a DATA frame cut short by FIN (expected failure h3-38) | cwist-conformance |
+| 9114 7.2.4.1 | SETTINGS carries a reserved setting identifier (SHOULD) | open: lsquic's SETTINGS writer (expected failure h3-31) | cwist-conformance |
+| 9114 4.2.2 | Response header section within the peer's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed) | open: lsquic ignores the peer's value and does not pass it on (expected failure h3-41) | cwist-conformance |
+| RFC 9297 2.1 | Datagram for a stream not opened yet dropped or buffered; beyond the stream limit H3_ID_ERROR (SHOULD) | open: lsquic closes the connection with H3_DATAGRAM_ERROR (expected failures h3wt-03, h3wt-04) | cwist-conformance |
 
 ## WebSocket (RFC 6455)
 

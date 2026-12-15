@@ -86,7 +86,7 @@ func init() {
 			}},
 		Case{ID: "h3wt-03", Source: aioquic + " test_handle_datagram_before_headers", RFC: "RFC 9297 section 2.1",
 			Name:  "datagram for a stream not yet created is dropped or buffered",
-			XFail: "a datagram with Quarter Stream ID 25 (stream 100, within the stream limit, not opened yet) makes the server close the connection; RFC 9297 section 2.1 says the receiver SHALL drop or buffer it",
+			XFail: "a datagram with Quarter Stream ID 25 (stream 100, within the stream limit, not opened yet) makes the server close the connection; RFC 9297 section 2.1 says the receiver SHALL drop or buffer it; the connection close comes from lsquic's HTTP Datagram dispatch",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
@@ -100,7 +100,7 @@ func init() {
 			}},
 		Case{ID: "h3wt-04", Source: aioquic + " test_handle_datagram_before_headers (beyond limits)", RFC: "RFC 9297 section 2.1",
 			Name:  "datagram for a stream beyond the stream limit is H3_ID_ERROR (SHOULD)",
-			XFail: "a datagram with Quarter Stream ID 2^40 closes the connection with H3_DATAGRAM_ERROR (0x33) instead of H3_ID_ERROR (0x108)",
+			XFail: "a datagram with Quarter Stream ID 2^40 closes the connection with H3_DATAGRAM_ERROR (0x33) instead of H3_ID_ERROR (0x108); the code comes from lsquic's HTTP Datagram dispatch",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
@@ -158,8 +158,7 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3wt-07", Source: h3conf + " PLAN.md (GET + datagram), " + aioquic + " (datagram on a request stream)", RFC: "RFC 9297 section 2",
-			Name:  "datagram on a POST request stream aborts it with H3_DATAGRAM_ERROR",
-			XFail: "a datagram associated with an open POST stream (no datagram semantics) does not abort the stream: no reset within 5 s; RFC 9297 section 2 says the request stream MUST be aborted with H3_DATAGRAM_ERROR",
+			Name: "datagram on a POST request stream aborts it with H3_DATAGRAM_ERROR",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {

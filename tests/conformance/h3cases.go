@@ -159,15 +159,13 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-18", Source: wptWS + " ws_h3_handshake.py, aioquic test_h3.py (extended CONNECT not enabled)", RFC: "RFC 9220 section 3",
-			Name:  "extended CONNECT for websocket is answered without waiting for the end of the stream",
-			XFail: "CWIST does not send SETTINGS_ENABLE_CONNECT_PROTOCOL here and has no WebSocket over HTTP/3, but it queues the request until the stream ends (FIN), which a WebSocket client never sends; the client waits until the idle timeout",
+			Name: "extended CONNECT for websocket is answered without waiting for the end of the stream",
 			Run: func(t string) error {
 				return h3Prompt(t, []field{{":method", "CONNECT"}, {":protocol", "websocket"}, {":scheme", "https"},
 					{":path", "/sync"}, {":authority", "localhost"}, {"sec-websocket-version", "13"}})
 			}},
 		Case{ID: "h3-19", Source: h3conf + " PLAN.md (valid CONNECT), " + wptWT + " (CONNECT on a non-proxy)", RFC: "RFC 9114 section 4.4",
-			Name:  "plain CONNECT to a server that is not a proxy is answered without waiting for the end of the stream",
-			XFail: "CWIST queues a plain CONNECT until the stream ends (FIN), which a tunnel client never sends",
+			Name: "plain CONNECT to a server that is not a proxy is answered without waiting for the end of the stream",
 			Run: func(t string) error {
 				return h3Prompt(t, []field{{":method", "CONNECT"}, {":authority", "localhost:443"}})
 			}},
@@ -190,8 +188,7 @@ func init() {
 
 		// Frames on the request stream (RFC 9114 sections 4.1 and 9).
 		Case{ID: "h3-22", Source: aioquic + " test_request_with_trailers, " + h3conf + " h3semantics", RFC: "RFC 9114 section 4.1",
-			Name:  "request with trailers is served",
-			XFail: "CWIST takes only the first header set of a request stream; lsquic holds the trailer set until the application takes it and stops delivering the stream, so the request never completes (no response, no reset)",
+			Name: "request with trailers is served",
 			Run: func(t string) error {
 				raw := append(h3HeadersFrame(h3Req("POST", "/", field{"content-length", "3"})), h3Frame(h3FrameData, []byte("abc"))...)
 				raw = append(raw, h3HeadersFrame([]field{{"x-checksum", "1"}})...)
@@ -202,8 +199,7 @@ func init() {
 				return err
 			}},
 		Case{ID: "h3-23", Source: aioquic + " test_validate_trailers", RFC: "RFC 9114 section 4.1.2",
-			Name:  "pseudo-header in trailers is malformed",
-			XFail: "trailers are never read: CWIST takes only the first header set of a request stream; lsquic holds the trailer set until the application takes it and stops delivering the stream, so the request never completes (no response, no reset)",
+			Name: "pseudo-header in trailers is malformed",
 			Run: func(t string) error {
 				raw := append(h3HeadersFrame(h3Req("POST", "/", field{"content-length", "3"})), h3Frame(h3FrameData, []byte("abc"))...)
 				raw = append(raw, h3HeadersFrame([]field{{":path", "/x"}})...)
@@ -223,8 +219,7 @@ func init() {
 				return err
 			}},
 		Case{ID: "h3-25", Source: aioquic + " test_streams_are_closed_after_end_without_headers", RFC: "RFC 9114 section 4.1",
-			Name:  "request stream that ends before HEADERS is aborted with H3_REQUEST_INCOMPLETE (SHOULD)",
-			XFail: "the stream is reset with error code 0x0, which is not an HTTP/3 error code; RFC 9114 section 4.1 recommends H3_REQUEST_INCOMPLETE (0x10d), a SHOULD",
+			Name: "request stream that ends before HEADERS is aborted with H3_REQUEST_INCOMPLETE (SHOULD)",
 			Run: func(t string) error {
 				c, err := h3Dial(t)
 				if err != nil {
@@ -238,8 +233,7 @@ func init() {
 				return fmt.Errorf("%s, expected stream reset 0x10d", r)
 			}},
 		Case{ID: "h3-26", Source: aioquic + " test_handle_request_frame_headers_after_trailers", RFC: "RFC 9114 section 4.1",
-			Name:  "DATA after trailers is H3_FRAME_UNEXPECTED",
-			XFail: "the stream stalls at the trailers before the DATA frame is looked at: CWIST takes only the first header set of a request stream; lsquic holds the trailer set until the application takes it and stops delivering the stream, so the request never completes (no response, no reset)",
+			Name: "DATA after trailers is H3_FRAME_UNEXPECTED",
 			Run: func(t string) error {
 				c, err := h3Dial(t)
 				if err != nil {
@@ -437,7 +431,7 @@ var h3Should = []Case{
 		}},
 	{ID: "h3-38", Source: aioquic + " test_handle_request_frame_truncated", RFC: "RFC 9114 section 7.1",
 		Name:  "DATA frame cut short by the end of the stream is H3_FRAME_ERROR",
-		XFail: "a DATA frame header announcing 5 bytes followed by 3 bytes and FIN is answered 200 and the connection stays open; RFC 9114 section 7.1 makes a truncated last frame a connection error of type H3_FRAME_ERROR",
+		XFail: "a DATA frame header announcing 5 bytes followed by 3 bytes and FIN is answered 200 and the connection stays open; RFC 9114 section 7.1 makes a truncated last frame a connection error of type H3_FRAME_ERROR; lsquic's request stream filter does not check a DATA frame cut short by FIN",
 		Run: func(t string) error {
 			req := append(h3HeadersFrame(h3Req("POST", "/")), quicvarint.Append(quicvarint.Append(nil, h3FrameData), 5)...)
 			req = append(req, "abc"...)
@@ -476,7 +470,7 @@ var h3Should = []Case{
 		}},
 	{ID: "h3-41", Source: h3conf + " PLAN.md (MAX_FIELD_SECTION_SIZE)", RFC: "RFC 9114 section 4.2.2",
 		Name:  "response header section stays within the client's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)",
-		XFail: "with SETTINGS_MAX_FIELD_SECTION_SIZE=60 from the client, GET / is answered with a 90-byte header section (:status, content-length, date)",
+		XFail: "with SETTINGS_MAX_FIELD_SECTION_SIZE=60 from the client, GET / is answered with a 90-byte header section (:status, content-length, date); lsquic ignores the client's value and does not pass it to the application",
 		Run: func(t string) error {
 			c, err := h3DialSettings(t, quicvarint.Append(quicvarint.Append(nil, 0x06), 60))
 			if err != nil {
