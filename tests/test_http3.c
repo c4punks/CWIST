@@ -356,12 +356,24 @@ static lsquic_stream_ctx_t *rq_on_new_stream(void *stream_if_ctx, lsquic_stream_
     return (lsquic_stream_ctx_t *)rq;
 }
 
+/* Close @p stream for @p rq. A request that has not sent its whole body and
+ * its FIN is reset with H3_REQUEST_CANCELLED instead: lsquic_stream_close()
+ * would send FIN after a part of the body, and a request whose content is
+ * shorter than its content-length is malformed. lsquic answers that by
+ * closing the whole connection (H3_MESSAGE_ERROR), which fails every later
+ * request on it. Under load the 9 MiB bodies below are cut off like that. */
+static void rq_close_stream(lsquic_stream_t *stream, const raw_req_t *rq) {
+    int whole = rq->headers_sent && rq->fin && rq->body_sent == rq->body_len;
+    if (whole || lsquic_stream_reset(stream, 0x10c /* H3_REQUEST_CANCELLED */) != 0)
+        lsquic_stream_close(stream);
+}
+
 /* The answer is in: detach @p rq and close the stream. */
 static void rq_finish(lsquic_stream_t *stream, raw_req_t *rq) {
     rq->done = 1;
     rq->stream = NULL;
     lsquic_stream_set_ctx(stream, NULL);
-    lsquic_stream_close(stream);
+    rq_close_stream(stream, rq);
 }
 
 static void rq_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
@@ -559,7 +571,7 @@ static void raw_rq_send_many(raw_rq_client_t *cl, raw_req_t **rqs, size_t n, int
         if (!rq->done) rq->reset = rq->done = rq->timed_out = 1;
         if (rq->stream) {
             lsquic_stream_set_ctx(rq->stream, NULL);
-            lsquic_stream_close(rq->stream);
+            rq_close_stream(rq->stream, rq);
             rq->stream = NULL;
         }
     }

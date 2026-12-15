@@ -69,11 +69,27 @@ void cwist_graphql_ws_set_max_operations(cwist_graphql_ws_t *gws, size_t max);
 bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *field,
                                        cwist_graphql_subscribe_fn subscribe_fn, void *ctx);
 
-/** Validate and answer an upgrade, requiring and selecting graphql-transport-ws. */
+/** Validate and answer an upgrade, requiring and selecting graphql-transport-ws.
+ *  The Origin check is the WebSocket default: CWIST_WS_ALLOWED_ORIGINS when
+ *  set, else same-origin (a request without Origin is accepted); see
+ *  cwist_websocket_upgrade_response_ex(). A refused Origin gets 403. */
 bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_response *res);
 
-/** Upgrade a socket and negotiate graphql-transport-ws. Attach it to a reactor next. */
+/** cwist_graphql_ws_upgrade_response() with the endpoint's own Origin
+ *  allow-list, same entries and meaning as cwist_app_ws_allow_origins();
+ *  NULL applies the default. */
+bool cwist_graphql_ws_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
+                                          const char *const *allowed_origins,
+                                          size_t origin_count);
+
+/** Upgrade a socket and negotiate graphql-transport-ws. Attach it to a reactor next.
+ *  Origin is checked as in cwist_graphql_ws_upgrade_response(). */
 bool cwist_graphql_ws_upgrade(cwist_http_request *req, int client_fd);
+
+/** cwist_graphql_ws_upgrade() with the endpoint's own Origin allow-list
+ *  (see cwist_graphql_ws_upgrade_response_ex()). */
+bool cwist_graphql_ws_upgrade_ex(cwist_http_request *req, int client_fd,
+                                 const char *const *allowed_origins, size_t origin_count);
 
 /** Attach the graphql-ws protocol handler to a connected, upgraded fd. The fd is driven
  *  reactively by @p reactor (same ownership contract as cwist_websocket_async_attach):
