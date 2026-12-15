@@ -106,6 +106,9 @@ struct cwist_websocket_async {
     uint32_t last_active_sec; /* Monotonic timestamp of last frame activity (idle reaping). */
     /* Copy of the upgrade request (cwist_websocket_async_request()), or NULL. */
     cwist_http_request *request;
+    /* Ends a connection whose Close went out outside a read turn; armed on
+     * the reactor thread, canceled at teardown. */
+    cwist_reactor_timer_t close_timer;
     ws_async_sweep_t *sweep;  /* Owning idle-sweep context (NULL when reaping is disabled). */
     struct cwist_websocket_async *sweep_next; /* Intrusive sweep list link. */
     bool closed;              /* CLOSE handshake initiated (send side). */
@@ -113,6 +116,7 @@ struct cwist_websocket_async {
     bool terminate_pending;   /* Connection must be torn down this turn. */
     bool read_armed;          /* A one-shot read slot is registered. */
     bool write_armed;         /* A one-shot write slot is registered. */
+    bool in_turn;             /* A read turn or the attach is running: it tears down itself. */
 };
 
 static void ws_async_read_ready(int fd, void *ctx);
@@ -222,6 +226,9 @@ static void ws_async_teardown(cwist_websocket_async *ws) {
     /* Protocol layers (e.g. graphql-ws) release per-connection state here;
      * runs before any memory is freed and exactly once per connection. */
     if (ws->on_close) ws->on_close(ws, ws->user_data);
+    /* After on_close, which may itself have closed the connection: no timer
+     * may fire into the freed state. */
+    cwist_reactor_timer_cancel(ws->reactor, &ws->close_timer);
     if (ws->fd >= 0 || ws->tls) {
         ws_async_close_transport(ws->fd, ws->tls, ws->tls_ops);
         ws->fd = -1;
@@ -877,6 +884,27 @@ static void ws_async_sweep_kick(cwist_websocket_async *ws) {
     }
 }
 
+/* Timer callback: the Close went out outside a read turn and nothing else
+ * will end the connection (#1586 follow-up). A teardown already handed to
+ * a pending slot (closing) finishes there. */
+static void ws_async_close_timer_cb(void *ctx) {
+    cwist_websocket_async *ws = (cwist_websocket_async *)ctx;
+    if (ws->closing) return;
+    ws_async_terminate(ws);
+}
+
+/* Our Close is on the wire. Inside a read turn or the attach, the running
+ * code tears the connection down when it unwinds. Otherwise (a timer, a
+ * posted task, an on_close) a zero-delay reactor timer does, so the
+ * connection ends at once whether or not the idle sweep runs. The timer is
+ * canceled at teardown, so it never fires into freed state. If it cannot be
+ * armed, a sweep pass is the fallback. */
+static void ws_async_schedule_close(cwist_websocket_async *ws) {
+    ws->terminate_pending = true;
+    if (ws->in_turn) return;
+    if (!cwist_reactor_timer_arm(ws->reactor, &ws->close_timer, 0)) ws_async_sweep_kick(ws);
+}
+
 void cwist_websocket_async_close(cwist_websocket_async *ws) {
     if (!ws || ws->closed) return;
     ws->closed = true;
@@ -888,10 +916,9 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
     if (ws->parked_bytes == 0) {
         /* Nothing parked: the CLOSE frame is on the wire; tear down now.  The
          * enclosing read turn (we run on the reactor thread) performs the
-         * actual free via terminate_pending; outside a read turn the posted
-         * sweep pass does. */
-        ws->terminate_pending = true;
-        ws_async_sweep_kick(ws);
+         * actual free via terminate_pending; outside a read turn the close
+         * timer does. */
+        ws_async_schedule_close(ws);
     }
     /* Otherwise the parked-write completion terminates after draining. */
 }
@@ -919,8 +946,7 @@ void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) 
     if (ws->parked_bytes == 0) {
         /* CLOSE frame drained: the enclosing reactor turn performs the free
          * via terminate_pending, mirroring cwist_websocket_async_close(). */
-        ws->terminate_pending = true;
-        ws_async_sweep_kick(ws);
+        ws_async_schedule_close(ws);
     }
 }
 
@@ -1309,6 +1335,9 @@ static void ws_async_read_ready(int fd, void *ctx) {
      * without touching the stash. */
     if (ws_async_idle_reap(ws)) return;
 
+    /* A Close sent from on_message is handled by this turn below. */
+    ws->in_turn = true;
+
     /* Drain everything the kernel has without blocking. */
     for (;;) {
         ssize_t n = ws_async_io_recv(ws, buf, sizeof(buf));
@@ -1335,6 +1364,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
     /* Bytes on the wire (and therefore every complete frame, PING/PONG
      * included) count as activity for the idle reaper. */
     if (got_bytes && !err && !eof) ws_async_touch(ws);
+    ws->in_turn = false;
 
     /* CLOSE-from-peer, async_close() from the callback, EOF and errors all
      * converge here: tear the connection down exactly once. */
@@ -1417,6 +1447,8 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->park_deadline_sec = 0;
     ws->last_active_sec = cwist_fast_monotonic_sec();
     ws->request = NULL;
+    cwist_reactor_timer_init(&ws->close_timer, ws_async_close_timer_cb, ws);
+    ws->in_turn = true; /* until attach returns */
     ws->sweep = NULL;
     ws->sweep_next = NULL;
     ws->closed = false;
@@ -1494,6 +1526,7 @@ static cwist_websocket_async *ws_async_attach_common(
         ws_async_free(ws);
         return NULL;
     }
+    ws->in_turn = false;
     return ws;
 }
 

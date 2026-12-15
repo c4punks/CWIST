@@ -719,10 +719,17 @@ static void test_utf8_fail_fast(void) {
 typedef struct {
     cwist_websocket_async *ws;
     size_t big_len; /* queue this many bytes first, 0 for none */
+    /* Client frame written to peer_fd just before the Close, so it is
+     * already waiting on the server socket when our Close goes out. */
+    int peer_fd; /* -1: none */
+    uint8_t peer_head0;
+    uint8_t peer_payload[2];
+    size_t peer_len;
 } close_task_t;
 
 static void close_task_cb(void *ctx) {
     close_task_t *t = (close_task_t *)ctx;
+    if (t->peer_fd >= 0) write_masked(t->peer_fd, t->peer_head0, t->peer_payload, t->peer_len);
     if (t->big_len) {
         uint8_t *big = (uint8_t *)cwist_alloc(t->big_len);
         assert(big);
@@ -733,13 +740,21 @@ static void close_task_cb(void *ctx) {
     cwist_websocket_async_close_code(t->ws, 4408);
 }
 
-/* Post the close and read the server's Close 4408 on @p fd. */
-static void server_close_first(cwist_reactor_t *reactor, int fd, cwist_websocket_async *ws,
-                               size_t big_len) {
+/* Post the close and read the server's Close 4408 on @p fd. With
+ * @p peer_head0 set, the client frame (@p peer_payload, @p peer_len bytes)
+ * reaches the server socket right before the Close is sent. */
+static void server_close_first_with(cwist_reactor_t *reactor, int fd, cwist_websocket_async *ws,
+                                    size_t big_len, uint8_t peer_head0,
+                                    const uint8_t *peer_payload, size_t peer_len) {
     static close_task_t task;
     static cwist_reactor_post_t node;
     task.ws = ws;
     task.big_len = big_len;
+    task.peer_fd = peer_head0 ? fd : -1;
+    task.peer_head0 = peer_head0;
+    assert(peer_len <= sizeof(task.peer_payload));
+    if (peer_len) memcpy(task.peer_payload, peer_payload, peer_len);
+    task.peer_len = peer_len;
     node.cb = close_task_cb;
     node.ctx = &task;
     assert(cwist_reactor_post(reactor, &node));
@@ -771,6 +786,11 @@ static void server_close_first(cwist_reactor_t *reactor, int fd, cwist_websocket
     expect_close_code(fd, 4408);
 }
 
+static void server_close_first(cwist_reactor_t *reactor, int fd, cwist_websocket_async *ws,
+                               size_t big_len) {
+    server_close_first_with(reactor, fd, ws, big_len, 0, NULL, 0);
+}
+
 /* Expect EOF next, with no frame before it, within the poll budget. */
 static void expect_eof_only(int fd) {
     struct pollfd pfd = {.fd = fd, .events = POLLIN};
@@ -784,8 +804,8 @@ static void expect_eof_only(int fd) {
     }
 }
 
-/* Sweep disabled: the peer's frames after our Close still arrive on a live
- * connection. RFC 6455 section 5.5.1: no Close in answer to the peer's Close
+/* The peer's Close or Ping is already on the server socket when our Close
+ * goes out. RFC 6455 section 5.5.1: no Close in answer to the peer's Close
  * once we sent one, and nothing else (no Pong) after our Close. */
 static void run_close_reply_child(void) {
     setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
@@ -802,15 +822,13 @@ static void run_close_reply_child(void) {
     pthread_t rt;
     assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
 
-    server_close_first(reactor, a[1], wa, 0);
-    uint8_t code[2] = {0x03, 0xE8};
-    write_masked(a[1], 0x88, code, 2);
+    const uint8_t code[2] = {0x03, 0xE8};
+    server_close_first_with(reactor, a[1], wa, 0, 0x88, code, 2);
     expect_eof_only(a[1]);
     close(a[1]);
     printf("peer Close after ours: no second Close: ok\n");
 
-    server_close_first(reactor, b[1], wb, 0);
-    write_masked(b[1], 0x89, (const uint8_t *)"p", 1);
+    server_close_first_with(reactor, b[1], wb, 0, 0x89, (const uint8_t *)"p", 1);
     expect_eof_only(b[1]);
     close(b[1]);
     printf("Ping after our Close: no Pong: ok\n");
@@ -858,9 +876,47 @@ static void run_close_teardown_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
+/* Idle sweep and keepalive both off, so no sweep exists: a Close sent
+ * outside a read turn still ends the connection at once instead of waiting
+ * for the peer's next bytes (#1586 follow-up). */
+static void run_close_no_sweep_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int a[2], b[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, a) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, b) == 0);
+    int small = 4096;
+    assert(setsockopt(b[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    cwist_websocket_async *wa =
+        cwist_websocket_async_attach_ex(a[0], reactor, on_message, NULL, NULL, NULL, 0);
+    cwist_websocket_async *wb =
+        cwist_websocket_async_attach_ex(b[0], reactor, on_message, NULL, NULL, NULL, 0);
+    assert(wa && wb);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    server_close_first(reactor, a[1], wa, 0);
+    expect_eof_only(a[1]);
+    close(a[1]);
+    printf("no sweep: Close from a posted task tears down at once: ok\n");
+
+    server_close_first(reactor, b[1], wb, 1024 * 1024);
+    expect_eof_only(b[1]);
+    close(b[1]);
+    printf("no sweep: parked Close tears down once drained: ok\n");
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
 static void test_server_close_first(void) {
     run_in_child(run_close_reply_child);
     run_in_child(run_close_teardown_child);
+    run_in_child(run_close_no_sweep_child);
     printf("server-initiated close (#1586) test passed\n");
 }
 

@@ -174,7 +174,10 @@ void cwist_websocket_async_close(cwist_websocket_async *ws);
 ```
 Initiates the close handshake without blocking. Queues a CLOSE frame and
 schedules connection cleanup. Safe to call from inside the `on_message`
-callback; `NULL` is ignored.
+callback; `NULL` is ignored. Called on the reactor thread outside a callback
+(a reactor timer, a posted task), the connection ends as soon as the CLOSE
+frame is written, whether or not the idle sweep runs
+(`CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC=0`).
 
 ## GraphQL subscriptions (graphql-ws)
 

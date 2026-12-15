@@ -164,7 +164,10 @@ FIN으로 끝나는 프레임 하나를 블로킹 없이 보냅니다. `EAGAIN`�
 void cwist_websocket_async_close(cwist_websocket_async *ws);
 ```
 블로킹 없이 종료 핸드셰이크를 시작합니다. CLOSE 프레임을 큐에 넣고 연결 정리를 예약합니다.
-`on_message` 콜백 안에서 호출해도 안전하며, `NULL`은 무시합니다.
+`on_message` 콜백 안에서 호출해도 안전하며, `NULL`은 무시합니다. 리액터 타이머나
+`cwist_reactor_post()`로 넘긴 작업처럼 콜백 밖에서 리액터 스레드가 호출해도 CLOSE 프레임을 보내는
+즉시 연결이 끝납니다. `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC=0`으로 유휴 연결 정리를 꺼 두었을 때도
+마찬가지입니다.
 
 ## GraphQL 구독 (graphql-ws)
 
