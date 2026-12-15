@@ -173,7 +173,25 @@ int main(void) {
     FAIL_IF(!res || res->status_code != CWIST_HTTP_METHOD_NOT_ALLOWED, "method status");
     const char *allow = cwist_http_header_get(res->headers, "Allow");
     FAIL_IF(!allow || strcmp(allow, "GET, HEAD") != 0, "method Allow header");
+    /* RFC 9110 section 8.3: generated error bodies come with Content-Type
+     * (Http11Probe COMP-CONTENT-TYPE, cispa content_type_header_required). */
+    const char *ctype = cwist_http_header_get(res->headers, "Content-Type");
+    FAIL_IF(!ctype || strcmp(ctype, "text/plain") != 0, "405 Content-Type");
     cwist_http_response_destroy(res);
+
+    res = cwist_test_client_get(client, "/no-such-route");
+    FAIL_IF(!res || res->status_code != CWIST_HTTP_NOT_FOUND, "404 status");
+    ctype = cwist_http_header_get(res->headers, "Content-Type");
+    FAIL_IF(!ctype || strcmp(ctype, "text/plain") != 0, "404 Content-Type");
+    cwist_http_response_destroy(res);
+
+    res = cwist_test_client_request_ex(client, CWIST_HTTP_UNKNOWN, "/echo", NULL);
+    if (res) {
+        FAIL_IF(res->status_code != CWIST_HTTP_NOT_IMPLEMENTED, "501 status");
+        ctype = cwist_http_header_get(res->headers, "Content-Type");
+        FAIL_IF(!ctype || strcmp(ctype, "text/plain") != 0, "501 Content-Type");
+        cwist_http_response_destroy(res);
+    }
 
     /* POST */
     res = cwist_test_client_post(client, "/echo", "payload");

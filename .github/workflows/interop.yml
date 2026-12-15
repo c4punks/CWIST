@@ -56,6 +56,32 @@ jobs:
     - name: HTTP/3 and QUIC (h3spec)
       run: scripts/ci/conformance.sh h3
 
+  conformance-ported:
+    name: Protocol cases ported from external suites (Go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Install build dependencies
+      run: |
+        (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
+        sudo apt-get install -y cmake libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: tests/conformance/go.mod
+        cache-dependency-path: tests/conformance/go.sum
+
+    # Http11Probe, cispa http-conformance, websockets/ws, Envoy, Kestrel,
+    # HTTP3ConformanceTests, aioquic and wpt cases; see tests/conformance.
+    - name: HTTP/1.1, WebSocket, h2c and HTTP/3 (cwist-conformance)
+      run: make -j"$(nproc)" conformance-ported
+
   webtransport:
     name: WebTransport server end to end (aioquic)
     runs-on: ubuntu-24.04

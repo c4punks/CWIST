@@ -1212,7 +1212,8 @@ static int ws_async_feed(cwist_websocket_async *ws) {
             payload_len = ((uint64_t)e[0] << 56) | ((uint64_t)e[1] << 48) | ((uint64_t)e[2] << 40) |
                           ((uint64_t)e[3] << 32) | ((uint64_t)e[4] << 24) | ((uint64_t)e[5] << 16) |
                           ((uint64_t)e[6] << 8) | (uint64_t)e[7];
-            if (payload_len < 65536) return ws_async_fail(ws, 1002);
+            /* RFC 6455 section 5.2: the most significant bit MUST be 0. */
+            if (payload_len < 65536 || (payload_len >> 63)) return ws_async_fail(ws, 1002);
             hdr = 10;
         }
 

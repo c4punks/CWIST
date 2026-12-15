@@ -400,6 +400,7 @@ SRCS = src/core/sstring/sstring.c \
        src/net/http/http_client_file.c \
        src/net/proxy/proxy.c \
        src/net/proxy/transport.c \
+       src/net/websocket/ws_utils.c \
        src/net/http/https.c \
        src/net/http/https_upgrade_hook.c \
        src/net/http/tls_chain.c \
@@ -1081,7 +1082,6 @@ ifeq ($(CWIST_WS),1)
             src/net/websocket/websocket_async.c \
             src/net/websocket/ws_tls.c \
             src/net/websocket/ws_deflate.c \
-            src/net/websocket/ws_utils.c \
             src/net/graphql/graphql_ws.c
 endif
 
@@ -2117,6 +2117,20 @@ test_http2_h2c_evict: $(LIB_NAME) tests/test_http2_h2c_evict.c
 conformance-server: $(LIB_NAME) tests/conformance_server.c
 	$(CC) $(CFLAGS) -o conformance-server tests/conformance_server.c $(LIB_NAME) $(LIBS)
 
+# Wire-level cases ported from external suites (Http11Probe, cispa
+# http-conformance, websockets/ws, Envoy, Kestrel, HTTP3ConformanceTests,
+# aioquic, wpt) into one Go program, tests/conformance; needs Go. `make
+# conformance-ported` builds both and runs it against conformance-server.
+GO ?= go
+CWIST_CONFORMANCE_SRCS := $(wildcard tests/conformance/*.go) tests/conformance/go.mod tests/conformance/go.sum
+cwist-conformance: $(CWIST_CONFORMANCE_SRCS)
+	cd tests/conformance && $(GO) build -o ../../cwist-conformance .
+
+conformance-ported: conformance-server cwist-conformance
+	scripts/ci/conformance.sh ported
+
+.PHONY: conformance-ported
+
 ifeq ($(CWIST_HTTP3),1)
 test_http3: $(LIB_NAME) tests/test_http3.c
 	$(CC) $(CFLAGS) -o test_http3 tests/test_http3.c $(LIB_NAME) $(LIBS)
@@ -2213,7 +2227,7 @@ test_classic_shutdown: $(LIB_NAME) tests/test_classic_shutdown.c
 	./test_classic_shutdown
 
 test_compress: $(LIB_NAME) tests/test_compress.c
-	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign_len) -o test_compress tests/test_compress.c $(LIB_NAME) $(LIBS)
+	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign_len) $(call wrap_flag,cwist_malloc) $(call wrap_flag,cwist_realloc) -o test_compress tests/test_compress.c $(LIB_NAME) $(LIBS)
 	./test_compress
 
 test_compress_backends: $(LIB_NAME) tests/test_compress_backends.c
@@ -2389,7 +2403,7 @@ clean:
 	@echo "Cleaning up build artifacts..."
 	rm -f $(OBJS) $(LIB_NAME) $(PC_FILE)
 	rm -rf include/cwist/vendor
-	rm -f $(TEST_TARGETS) http3_migration_server
+	rm -f $(TEST_TARGETS) http3_migration_server conformance-server cwist-conformance
 	rm -rf $(TUTORIALS_BUILD_DIR)
 	rm -f $(CJSON_DIR)/cJSON.o $(CJSON_LIB)
 	rm -rf $(URIPARSER_BUILD_DIR)

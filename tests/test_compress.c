@@ -8,6 +8,7 @@
 #include <cwist/sys/app/middleware.h>
 #include <cwist/net/http/http.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 #include <zlib.h>
@@ -15,6 +16,21 @@
 #include <brotli/encode.h>
 
 #ifdef CWIST_TEST_WRAP
+/* #1581 footprint check: the largest single cwist_malloc/cwist_realloc
+ * request made while g_track_allocs is set. */
+static int g_track_allocs;
+static size_t g_max_alloc;
+void *__real_cwist_malloc(size_t size);
+void *__wrap_cwist_malloc(size_t size) {
+    if (g_track_allocs && size > g_max_alloc) g_max_alloc = size;
+    return __real_cwist_malloc(size);
+}
+void *__real_cwist_realloc(void *ptr, size_t new_size);
+void *__wrap_cwist_realloc(void *ptr, size_t new_size) {
+    if (g_track_allocs && new_size > g_max_alloc) g_max_alloc = new_size;
+    return __real_cwist_realloc(ptr, new_size);
+}
+
 static int fail_assign_len;
 cwist_error_t __real_cwist_sstring_assign_len(cwist_sstring *str, const char *data, size_t len);
 cwist_error_t __wrap_cwist_sstring_assign_len(cwist_sstring *str, const char *data, size_t len) {
@@ -326,12 +342,109 @@ static void test_compression_eligibility(void) {
     cwist_compress_unregister_all();
 }
 
+#ifdef CWIST_TEST_WRAP
+#include <zstd.h>
+
+#define BIG_BODY_LEN (1u << 20)
+static char *g_big_body;
+
+/* About 1 MiB of text that compresses well but not to nothing. */
+static void build_big_body(void) {
+    g_big_body = malloc(BIG_BODY_LEN);
+    assert(g_big_body != NULL);
+    size_t off = 0;
+    for (unsigned i = 0; off < BIG_BODY_LEN; i++) {
+        char line[96];
+        int n = snprintf(line, sizeof(line), "%u: the quick brown fox %u jumps over %u lazy dogs\n",
+                         i, i * 7919u, i % 977u);
+        size_t take = (size_t)n;
+        if (take > BIG_BODY_LEN - off) take = BIG_BODY_LEN - off;
+        memcpy(g_big_body + off, line, take);
+        off += take;
+    }
+}
+
+static void big_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign_len(res->body, g_big_body, BIG_BODY_LEN);
+    res->status_code = CWIST_HTTP_OK;
+    g_max_alloc = 0;
+    g_track_allocs = 1; /* from here on only the middleware allocates */
+}
+
+static void check_big_roundtrip(const char *coding, const char *data, size_t len) {
+    char *out = malloc(BIG_BODY_LEN);
+    assert(out != NULL);
+    size_t out_len = BIG_BODY_LEN;
+    if (strcmp(coding, "br") == 0) {
+        assert(BrotliDecoderDecompress(len, (const uint8_t *)data, &out_len, (uint8_t *)out) ==
+               BROTLI_DECODER_RESULT_SUCCESS);
+    } else if (strcmp(coding, "zstd") == 0) {
+        out_len = ZSTD_decompress(out, BIG_BODY_LEN, data, len);
+        assert(!ZSTD_isError(out_len));
+    } else {
+        z_stream zs = {0};
+        assert(inflateInit2(&zs, strcmp(coding, "gzip") == 0 ? 15 + 16 : 15) == Z_OK);
+        zs.next_in = (Bytef *)data;
+        zs.avail_in = (uInt)len;
+        zs.next_out = (Bytef *)out;
+        zs.avail_out = BIG_BODY_LEN;
+        assert(inflate(&zs, Z_FINISH) == Z_STREAM_END);
+        out_len = BIG_BODY_LEN - zs.avail_out;
+        inflateEnd(&zs);
+    }
+    assert(out_len == BIG_BODY_LEN && memcmp(out, g_big_body, BIG_BODY_LEN) == 0);
+    free(out);
+}
+
+/* #1581: compressing a body must not allocate a second body-sized buffer.
+ * The old middleware allocated body size + 256 up front for every backend
+ * (and brotli/zstd copied the input and a worst-case output inside). */
+static void test_large_body_footprint(void) {
+    printf("Testing compression footprint on a 1 MiB body...\n");
+    build_big_body();
+    const cwist_compress_backend *backends[] = {
+        cwist_compress_backend_gzip(), cwist_compress_backend_deflate(),
+        cwist_compress_backend_brotli(), cwist_compress_backend_zstd()};
+    for (size_t b = 0; b < sizeof(backends) / sizeof(backends[0]); b++) {
+        cwist_compress_register_backend(backends[b]);
+        cwist_app *app = cwist_app_create();
+        assert(app != NULL);
+        cwist_app_use(app, cwist_mw_compress(64));
+        cwist_app_get(app, "/", big_handler);
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_http_response *res = cwist_http_response_create();
+        req->method = CWIST_HTTP_GET;
+        cwist_sstring_assign(req->path, "/");
+        cwist_http_header_add(&req->headers, "Accept-Encoding", backends[b]->encoding_name);
+        cwist_app_dispatch(app, req, res);
+        g_track_allocs = 0;
+        const char *ce = cwist_http_header_get(res->headers, "Content-Encoding");
+        assert(ce && strcmp(ce, backends[b]->encoding_name) == 0);
+        check_big_roundtrip(ce, res->body->data, res->body->size);
+        printf("  %s: %zu -> %zu bytes, largest middleware allocation %zu\n", ce,
+               (size_t)BIG_BODY_LEN, res->body->size, g_max_alloc);
+        assert(g_max_alloc < BIG_BODY_LEN / 2);
+        cwist_http_request_destroy(req);
+        cwist_http_response_destroy(res);
+        cwist_app_destroy(app);
+        cwist_compress_unregister_all();
+    }
+    free(g_big_body);
+    g_big_body = NULL;
+    printf("Passed compression footprint test.\n");
+}
+#endif
+
 int main(void) {
     test_gzip();
     test_brotli();
     test_accept_encoding_negotiation();
     test_vary_and_independent_thresholds();
     test_compression_eligibility();
+#ifdef CWIST_TEST_WRAP
+    test_large_body_footprint();
+#endif
     printf("Passed compression middleware tests.\n");
     return 0;
 }

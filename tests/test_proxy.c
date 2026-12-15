@@ -36,6 +36,7 @@
 #define WS_UP_PORT 19966   /* raw WebSocket-echo upstream */
 #define WS_PROXY_PORT 19967 /* cleartext front for WS passthrough */
 #define LIMIT_PROXY_PORT 19968 /* cleartext front with a one-tunnel CONNECT limit */
+#define WS_STRICT_UP_PORT 19969 /* raw upstream answering upgrades by path (#1604) */
 #define UP_PQ_PORT 19971       /* https upstream offering hybrid PQ key exchange */
 #define UP_CLASSIC_PORT 19972  /* https upstream with classical groups only */
 #define TLS_MIRROR_PORT 19974  /* https origin, TLS level mirrored upstream */
@@ -452,8 +453,93 @@ static void run_ws_upstream(void) {
     }
 }
 
+/* #1604: raw upstream whose answer to an upgrade depends on the path:
+ *   /r400     400 with a Content-Length body
+ *   /r200     200 with a chunked body (a non-WebSocket route)
+ *   /r101bad  101 with a Sec-WebSocket-Accept that does not match the key
+ *   /r101     valid 101 followed at once by "TAIL", then an echo; reports in
+ *             X-Early-Bytes whether any byte arrived before the 101 went out
+ * After a non-101 answer, anything else that arrives on the connection is a
+ * request the proxy let through; it is answered with a SMUGGLED body so the
+ * client can see it. */
+static void run_ws_strict_upstream(void) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(WS_STRICT_UP_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(s, (struct sockaddr *)&a, sizeof(a)) != 0) _exit(5);
+    if (listen(s, 16) != 0) _exit(5);
+    for (;;) {
+        int c = accept(s, NULL, NULL);
+        if (c < 0) continue;
+        char buf[8192];
+        size_t used = 0;
+        buf[0] = 0;
+        char *end = NULL;
+        while (used < sizeof(buf) - 1 && !(end = strstr(buf, "\r\n\r\n"))) {
+            ssize_t n = read(c, buf + used, sizeof(buf) - 1 - used);
+            if (n <= 0) break;
+            used += (size_t)n;
+            buf[used] = 0;
+        }
+        if (!end) {
+            close(c);
+            continue;
+        }
+        bool early = (size_t)(end + 4 - buf) < used;
+        if (strncmp(buf, "GET /r101 ", 10) == 0) {
+            usleep(300000);
+            char peek[64];
+            if (recv(c, peek, sizeof(peek), MSG_PEEK | MSG_DONTWAIT) > 0) early = true;
+            char resp[512];
+            snprintf(resp, sizeof(resp),
+                     "HTTP/1.1 101 Switching Protocols\r\n"
+                     "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                     "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+                     "X-Early-Bytes: %s\r\n\r\nTAIL",
+                     early ? "yes" : "no");
+            if (write(c, resp, strlen(resp)) > 0) {
+                for (;;) {
+                    char e[4096];
+                    ssize_t n = read(c, e, sizeof(e));
+                    if (n <= 0) break;
+                    if (write(c, e, (size_t)n) != n) break;
+                }
+            }
+            close(c);
+            continue;
+        }
+        const char *resp;
+        if (strncmp(buf, "GET /r400 ", 10) == 0) {
+            resp = "HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\n\r\nbad upgrade";
+        } else if (strncmp(buf, "GET /r200 ", 10) == 0) {
+            resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                   "5\r\nplain\r\n6\r\n-route\r\n0\r\n\r\n";
+        } else {
+            resp = "HTTP/1.1 101 Switching Protocols\r\n"
+                   "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                   "Sec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n\r\n";
+        }
+        static const char smuggled[] = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nSMUGGLED";
+        if (write(c, resp, strlen(resp)) > 0) {
+            if (early) (void)!write(c, smuggled, sizeof(smuggled) - 1);
+            for (;;) {
+                ssize_t n = read(c, buf, sizeof(buf));
+                if (n <= 0) break;
+                if (write(c, smuggled, sizeof(smuggled) - 1) < 0) break;
+            }
+        }
+        close(c);
+    }
+}
+
 static void run_ws_proxy(void) {
     cwist_proxy_route("http://ws.test:19967", "/", "http://127.0.0.1:19966", "/");
+    cwist_proxy_route("http://strict.test:19967", "/", "http://127.0.0.1:19969", "/");
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
 
@@ -965,6 +1051,111 @@ static void test_ws_passthrough(void) {
     free(r);
 }
 
+
+/* Read from @p fd into @p buf until the peer closes or @p ms pass without data. */
+static size_t read_for(int fd, char *buf, size_t cap, int ms) {
+    struct timeval tv = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    size_t used = 0;
+    buf[0] = 0;
+    while (used < cap - 1) {
+        ssize_t n = read(fd, buf + used, cap - 1 - used);
+        if (n <= 0) break;
+        used += (size_t)n;
+        buf[used] = 0;
+    }
+    return used;
+}
+
+#define STRICT_UPGRADE(path)                                  \
+    "GET " path " HTTP/1.1\r\nHost: strict.test:19967\r\n"    \
+    "Upgrade: websocket\r\nConnection: Upgrade\r\n"           \
+    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"         \
+    "Sec-WebSocket-Version: 13\r\n\r\n"
+#define STRICT_SMUGGLE "GET /smuggled HTTP/1.1\r\nHost: strict.test:19967\r\n\r\n"
+
+/* Send an upgrade to @p path with a second request pipelined behind it, read
+ * what comes back, then try one more request on the same connection. */
+static void ws_upgrade_refused(const char *path_req, int want_status, const char *want_body,
+                               const char *what) {
+    char msg[160];
+    int fd = connect_port(WS_PROXY_PORT);
+    snprintf(msg, sizeof(msg), "%s: connect", what);
+    CHECK(fd >= 0, msg);
+    if (fd < 0) return;
+    char req[512];
+    snprintf(req, sizeof(req), "%s%s", path_req, STRICT_SMUGGLE);
+    snprintf(msg, sizeof(msg), "%s: send upgrade with a pipelined request", what);
+    CHECK(write(fd, req, strlen(req)) == (ssize_t)strlen(req), msg);
+    static char buf[8192];
+    read_for(fd, buf, sizeof(buf), 1500);
+    snprintf(msg, sizeof(msg), "%s: client gets %d", what, want_status);
+    CHECK(status_is(buf, want_status), msg);
+    if (want_body) {
+        snprintf(msg, sizeof(msg), "%s: upstream body passed on", what);
+        CHECK(has(buf, want_body), msg);
+    }
+    snprintf(msg, sizeof(msg), "%s: response closes the connection", what);
+    CHECK(has_header_ci(buf, "Connection") && has(buf, "close"), msg);
+    snprintf(msg, sizeof(msg), "%s: pipelined request does not reach the upstream", what);
+    CHECK(!has(buf, "SMUGGLED"), msg);
+    (void)!write(fd, STRICT_SMUGGLE, strlen(STRICT_SMUGGLE));
+    read_for(fd, buf, sizeof(buf), 1000);
+    snprintf(msg, sizeof(msg), "%s: later request does not reach the upstream", what);
+    CHECK(!has(buf, "SMUGGLED"), msg);
+    close(fd);
+}
+
+/* #1604: the relay starts only after the upstream answered with a valid 101. */
+static void test_ws_upgrade_checked(void) {
+    printf("WebSocket passthrough waits for a valid upstream 101\n");
+    ws_upgrade_refused(STRICT_UPGRADE("/r400"), 400, "bad upgrade", "upstream 400");
+    ws_upgrade_refused(STRICT_UPGRADE("/r200"), 200, "plain-route", "upstream 200");
+    ws_upgrade_refused(STRICT_UPGRADE("/r101bad"), 502, NULL, "101 with a wrong accept");
+
+    char *r = exchange(WS_PROXY_PORT, "GET /r101 HTTP/1.1\r\nHost: strict.test:19967\r\n"
+                                      "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                                      "Sec-WebSocket-Version: 13\r\n\r\n");
+    CHECK(status_is(r, 400), "upgrade without Sec-WebSocket-Key -> 400");
+    free(r);
+
+    int fd = connect_port(WS_PROXY_PORT);
+    CHECK(fd >= 0, "valid 101: connect");
+    if (fd < 0) return;
+    const char *up = STRICT_UPGRADE("/r101");
+    CHECK(write(fd, up, strlen(up)) == (ssize_t)strlen(up), "valid 101: send upgrade");
+    usleep(50000);
+    CHECK(write(fd, "EARLY", 5) == 5, "valid 101: send bytes before the 101 arrives");
+    static char buf[4096];
+    size_t used = 0;
+    buf[0] = 0;
+    while (used < sizeof(buf) - 1 && !strstr(buf, "EARLY")) {
+        ssize_t n = read(fd, buf + used, sizeof(buf) - 1 - used);
+        if (n <= 0) break;
+        used += (size_t)n;
+        buf[used] = 0;
+    }
+    CHECK(status_is(buf, 101), "valid 101: relayed to the client");
+    CHECK(has(buf, "X-Early-Bytes: no"), "valid 101: no client byte reached the upstream first");
+    char *tail = strstr(buf, "\r\n\r\n");
+    CHECK(tail && strncmp(tail + 4, "TAIL", 4) == 0,
+          "valid 101: upstream bytes sent right after the head are forwarded");
+    CHECK(has(buf, "TAILEARLY"), "valid 101: held client bytes relayed after the 101");
+    const char *payload = "after-upgrade";
+    CHECK(write(fd, payload, strlen(payload)) == (ssize_t)strlen(payload),
+          "valid 101: send through the tunnel");
+    char e[64];
+    size_t eu = 0;
+    while (eu < strlen(payload)) {
+        ssize_t n = read(fd, e + eu, sizeof(e) - 1 - eu);
+        if (n <= 0) break;
+        eu += (size_t)n;
+    }
+    e[eu] = 0;
+    CHECK(strcmp(e, payload) == 0, "valid 101: tunnel relays both ways");
+    close(fd);
+}
+
 /* Read one response head (through the blank line) from @p fd. */
 static void read_head(int fd, char *buf, size_t cap) {
     size_t used = 0;
@@ -1034,6 +1225,7 @@ int main(void) {
     pid_t px = spawn(run_single_port_proxy);
     pid_t mp = spawn(run_multiport_proxy);
     pid_t wsu = spawn(run_ws_upstream);
+    pid_t wss = spawn(run_ws_strict_upstream);
     pid_t wsp = spawn(run_ws_proxy);
     pid_t lim = spawn(run_limit_proxy);
     pid_t upq = spawn(run_up_pq);
@@ -1044,7 +1236,8 @@ int main(void) {
         wait_port(FWD_PORT2) != 0 || wait_port(UP_PQ_PORT) != 0 ||
         wait_port(UP_CLASSIC_PORT) != 0 || wait_port(TLS_MIRROR_PORT) != 0 ||
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
-        wait_port(WS_PROXY_PORT) != 0 || wait_port(LIMIT_PROXY_PORT) != 0) {
+        wait_port(WS_PROXY_PORT) != 0 || wait_port(LIMIT_PROXY_PORT) != 0 ||
+        wait_port(WS_STRICT_UP_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
@@ -1052,6 +1245,7 @@ int main(void) {
         test_tls_levels();
         test_h3_front();
         test_ws_passthrough();
+        test_ws_upgrade_checked();
         test_connect_tunnel_limit();
     }
     stop_group(lim);
@@ -1060,6 +1254,7 @@ int main(void) {
     stop_group(ucl);
     stop_group(upq);
     stop_group(wsp);
+    stop_group(wss);
     stop_group(wsu);
     stop_group(px);
     stop_group(mp);
