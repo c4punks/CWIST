@@ -34,7 +34,8 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_MALLOC_TRIM_IDLE_SEC` | tuning | seconds, `0`–`86400` | `30` | glibc only (no-op elsewhere): seconds of cumulative event-free reactor idleness after which the reactor calls `malloc_trim(0)` on a zero-event wake, returning the free arena top to the OS. Runs only on idle wakes, so the hot path pays nothing. Measured ≈1.2 MiB median per worker after a load round. `0` disables the trim. |
 
 `CWIST_WORKERS` counts CPUs as follows: on Linux, the CPUs in the process
-affinity mask; on other systems, the system CPU count.
+affinity mask; on other systems, the system CPU count. A value that is neither
+a positive integer nor `auto` selects one worker.
 
 ## Classic thread pool
 
