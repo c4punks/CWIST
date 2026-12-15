@@ -18,8 +18,18 @@ fi
 } > "$out/cwist-dflags.rsp"
 # Static link line. dub hands the file to the linker itself (ldc passes
 # -L@file through), so it holds raw linker arguments.
+# cwist.pc names curl and nghttp2 as plain -l flags. Their own pkg-config
+# files supply the directory when it is not a default one (Homebrew on
+# macOS), as the CWIST Makefile and the Rust and Zig bindings do. Optional:
+# without a .pc file the library must be on a default path.
+deps_l=""
+for dep in libzstd libbrotlienc libbrotlicommon libbrotlidec libcurl libnghttp2; do
+    if pkg-config --exists "$dep"; then
+        deps_l="$deps_l $(pkg-config --libs-only-L "$dep")"
+    fi
+done
 {
-    for f in $(pkg-config --static --libs cwist); do
+    for f in $(pkg-config --static --libs-only-L cwist) $deps_l $(pkg-config --static --libs-only-l --libs-only-other cwist); do
         case "$f" in
             -pthread) printf '%s\n' -lpthread ;;
             *) printf '%s\n' "$f" ;;
