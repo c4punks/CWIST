@@ -75,6 +75,7 @@ changes.
 | 9113 8.2.2 | Connection-specific fields malformed; TE only "trailers"; never sent in responses | ok | h2spec, h2probe |
 | 9113 8.2.3 | Split Cookie fields joined with "; " for the application | **fixed** (this audit) | h2probe |
 | 9113 8.3.1 | Request pseudo-headers; Host vs :authority (SHOULD) | ok | h2spec, h2probe |
+| 9113 8.1.1, 8.3.1 | :path with raw non-ASCII or a backslash is malformed (same octet rule as HTTP/1) | ok | test_http, cwist-conformance h2-08 |
 | 9113 8.3.2 | :status the only response pseudo-header | ok | h2probe |
 | 9113 8.4 | Client PUSH_PROMISE → PROTOCOL_ERROR; push disabled | ok | h2spec |
 | 9113 9.2 | TLS 1.2+, AEAD-only ciphers with h2, no compression or renegotiation | ok | manual (openssl s_client) |
@@ -95,6 +96,7 @@ CWIST layer in `src/net/http/http3.c`.
 | 9114 4.2 | Lowercase names; connection-specific fields malformed and never sent | ok | h3spec, code |
 | 9114 4.2.1 | Split Cookie fields joined with "; " | **fixed** (this audit) | code (same helper as HTTP/2) |
 | 9114 4.3 | Pseudo-header rules | ok | h3spec |
+| 9114 4.1.2, 4.3.1 | :path with raw non-ASCII or a backslash is malformed (same octet rule as HTTP/1) | ok | test_http, cwist-conformance h3-44 |
 | 9114 5.2 | GOAWAY id may not increase | **fixed** (#1366, lsquic) | h3spec |
 | 9114 6.2 | Unidirectional stream types and limits | ok | h3spec |
 | 9114 7.1, 7.2.4 | Frame and SETTINGS syntax, duplicates | **fixed** (#1366, lsquic) | h3spec |

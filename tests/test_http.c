@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include "../src/net/http/path_decode.h"
 
 void test_methods() {
     printf("Testing HTTP methods...\n");
@@ -1172,6 +1173,20 @@ static void test_expect_continue_with_upgrade(void) {
     printf("Passed Expect: 100-continue with Upgrade.\n");
 }
 
+/* The HTTP/2 and HTTP/3 :path check shares the HTTP/1 request-target
+ * octet rule (tests/conformance/pathcases.go h2-08, h3-44). */
+static void test_origin_target_octets(void) {
+    printf("Testing :path octet rule...\n");
+    static const char *const bad[] = {"/caf\xc3\xa9", "/path\\file", "/p?a=\\b", "/\x80",
+                                      "/\x7f", "/a b", "/a#b", "/%zz"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        assert(!cwist_http_origin_target_is_valid(bad[i], strlen(bad[i])));
+    static const char *const good[] = {"/", "*", "/caf%C3%A9/a%5Cb?q=%7C|{x}", "/~a-b_c.d"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+        assert(cwist_http_origin_target_is_valid(good[i], strlen(good[i])));
+    printf("Passed :path octet rule.\n");
+}
+
 int main() {
     test_inflight_release_clamps();
     test_methods();
@@ -1200,6 +1215,7 @@ int main() {
     test_request_target_octets();
     test_duplicate_content_type();
     test_expect_continue_with_upgrade();
+    test_origin_target_octets();
     printf("All HTTP tests passed!\n");
     return 0;
 }
