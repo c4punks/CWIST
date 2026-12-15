@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (857) ==
+== functions (876) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -61,13 +61,16 @@ cwist_app_put_ex
 cwist_app_put_named
 cwist_app_put_opt
 cwist_app_register_error_handler
+cwist_app_register_error_handler_ex
 cwist_app_reload_tls
 cwist_app_req_bind_form
 cwist_app_req_bind_json
 cwist_app_req_bind_json_or_400
 cwist_app_req_bind_query
 cwist_app_req_bind_query_or_400
+cwist_app_route_ex
 cwist_app_set_error_handler
+cwist_app_set_error_handler_ex
 cwist_app_set_max_memspace
 cwist_app_set_session_max_age
 cwist_app_set_session_name
@@ -92,7 +95,9 @@ cwist_app_use_session
 cwist_app_ws
 cwist_app_ws_allow_origins
 cwist_app_ws_async
+cwist_app_ws_ex
 cwist_app_ws_opt
+cwist_app_ws_opt_ex
 cwist_app_ws_set_deflate
 cwist_apply_profile
 cwist_arena_alloc
@@ -401,26 +406,40 @@ cwist_http_pool_submit
 cwist_http_pool_submit_async
 cwist_http_receive_request
 cwist_http_receive_request_nb
+cwist_http_request_body
 cwist_http_request_client_ip
 cwist_http_request_create
 cwist_http_request_destroy
+cwist_http_request_foreach_header
 cwist_http_request_fragment_target
+cwist_http_request_header
+cwist_http_request_method
+cwist_http_request_path
+cwist_http_request_path_param
+cwist_http_request_query
+cwist_http_request_query_param
+cwist_http_request_version
 cwist_http_request_wants_fragment
 cwist_http_response_add_hsts
 cwist_http_response_add_oob
 cwist_http_response_add_security_headers
+cwist_http_response_body
 cwist_http_response_create
 cwist_http_response_create_in_arena
 cwist_http_response_destroy
+cwist_http_response_header
 cwist_http_response_header_add
 cwist_http_response_html_redirect
 cwist_http_response_send_file
 cwist_http_response_serialize
 cwist_http_response_set_alt_svc
+cwist_http_response_set_body
 cwist_http_response_set_body_ptr
 cwist_http_response_set_body_ptr_managed
 cwist_http_response_set_html
+cwist_http_response_set_status
 cwist_http_response_set_view
+cwist_http_response_status
 cwist_http_response_stream_begin
 cwist_http_response_stream_end
 cwist_http_response_stream_write
@@ -863,7 +882,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (858) ==
+== function signatures (877) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -921,13 +940,16 @@ cwist_app_put_ex: cwist_error_t (cwist_app *, const char *, cwist_handler_ex_fun
 cwist_app_put_named: void (cwist_app *, const char *, const char *, cwist_handler_func)
 cwist_app_put_opt: void (cwist_app *, const char *, cwist_handler_func, cwist_endpoint_opt_t)
 cwist_app_register_error_handler: void (cwist_app *, cwist_http_status_t, cwist_error_handler_func)
+cwist_app_register_error_handler_ex: cwist_error_t (cwist_app *, cwist_http_status_t, cwist_error_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_app_reload_tls: cwist_error_t (cwist_app *, const char *, const char *)
 cwist_app_req_bind_form: bool (cwist_http_request *, const cwist_bind_schema_t *, void *, cwist_bind_result_t *)
 cwist_app_req_bind_json: bool (cwist_http_request *, const cwist_bind_schema_t *, void *, cwist_bind_result_t *)
 cwist_app_req_bind_json_or_400: bool (cwist_http_request *, cwist_http_response *, const cwist_bind_schema_t *, void *)
 cwist_app_req_bind_query: bool (cwist_http_request *, const cwist_bind_schema_t *, void *, cwist_bind_result_t *)
 cwist_app_req_bind_query_or_400: bool (cwist_http_request *, cwist_http_response *, const cwist_bind_schema_t *, void *)
+cwist_app_route_ex: cwist_error_t (cwist_app *, cwist_http_method_t, const char *, const char *, cwist_endpoint_opt_t, cwist_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_app_set_error_handler: void (cwist_app *, cwist_error_handler_func)
+cwist_app_set_error_handler_ex: cwist_error_t (cwist_app *, cwist_error_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_app_set_max_memspace: void (cwist_app *, size_t)
 cwist_app_set_session_max_age: void (cwist_app *, int)
 cwist_app_set_session_name: void (cwist_app *, const char *)
@@ -952,7 +974,9 @@ cwist_app_use_session: int (cwist_app *, const char *)
 cwist_app_ws: void (cwist_app *, const char *, cwist_ws_handler_func)
 cwist_app_ws_allow_origins: bool (cwist_app *, const char *, const char *const *, size_t)
 cwist_app_ws_async: void (cwist_app *, const char *, cwist_ws_on_message_t, void *)
+cwist_app_ws_ex: cwist_error_t (cwist_app *, const char *, cwist_ws_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_app_ws_opt: void (cwist_app *, const char *, cwist_ws_handler_func, cwist_endpoint_opt_t)
+cwist_app_ws_opt_ex: cwist_error_t (cwist_app *, const char *, cwist_ws_handler_ex_func, cwist_endpoint_opt_t, void *, cwist_handler_ctx_destroy_func)
 cwist_app_ws_set_deflate: bool (cwist_app *, const char *, bool)
 cwist_apply_profile: void (void)
 cwist_arena_alloc: void * (cwist_arena_t *, size_t)
@@ -1261,26 +1285,40 @@ cwist_http_pool_submit: void (int, void (*)(int, void *), void *)
 cwist_http_pool_submit_async: bool (int, cwist_async_handler_t, void *)
 cwist_http_receive_request: cwist_http_request * (int, char *, size_t, size_t *, cwist_http_parse_error_t *)
 cwist_http_receive_request_nb: cwist_recv_status_t (cwist_http_async_conn_t *, cwist_http_request **, cwist_http_parse_error_t *)
+cwist_http_request_body: const char * (const cwist_http_request *, size_t *)
 cwist_http_request_client_ip: cwist_sstring * (const cwist_http_request *)
 cwist_http_request_create: cwist_http_request * (void)
 cwist_http_request_destroy: void (cwist_http_request *)
+cwist_http_request_foreach_header: size_t (const cwist_http_request *, cwist_http_header_visit_fn, void *)
 cwist_http_request_fragment_target: const char * (const cwist_http_request *)
+cwist_http_request_header: const char * (const cwist_http_request *, const char *)
+cwist_http_request_method: cwist_http_method_t (const cwist_http_request *)
+cwist_http_request_path: const char * (const cwist_http_request *, size_t *)
+cwist_http_request_path_param: const char * (const cwist_http_request *, const char *)
+cwist_http_request_query: const char * (const cwist_http_request *, size_t *)
+cwist_http_request_query_param: const char * (const cwist_http_request *, const char *)
+cwist_http_request_version: const char * (const cwist_http_request *, size_t *)
 cwist_http_request_wants_fragment: bool (const cwist_http_request *)
 cwist_http_response_add_hsts: void (cwist_http_response *)
 cwist_http_response_add_oob: int (const cwist_http_request *, cwist_http_response *, cwist_html_element_t *)
 cwist_http_response_add_security_headers: void (cwist_http_response *)
+cwist_http_response_body: const void * (const cwist_http_response *, size_t *)
 cwist_http_response_create: cwist_http_response * (void)
 cwist_http_response_create_in_arena: cwist_http_response * (void *)
 cwist_http_response_destroy: void (cwist_http_response *)
+cwist_http_response_header: const char * (const cwist_http_response *, const char *)
 cwist_http_response_header_add: cwist_error_t (cwist_http_response *, const char *, const char *)
 cwist_http_response_html_redirect: int (const cwist_http_request *, cwist_http_response *, const char *)
 cwist_http_response_send_file: cwist_error_t (cwist_http_response *, const char *, const char *, size_t *)
 cwist_http_response_serialize: int (cwist_http_response *, char **, size_t *)
 cwist_http_response_set_alt_svc: void (cwist_http_response *, const char *)
+cwist_http_response_set_body: int (cwist_http_response *, const void *, size_t)
 cwist_http_response_set_body_ptr: void (cwist_http_response *, const void *, size_t)
 cwist_http_response_set_body_ptr_managed: void (cwist_http_response *, const void *, size_t, cwist_http_body_cleanup_fn, void *)
 cwist_http_response_set_html: int (cwist_http_response *, cwist_html_element_t *, bool)
+cwist_http_response_set_status: void (cwist_http_response *, cwist_http_status_t)
 cwist_http_response_set_view: int (const cwist_http_request *, cwist_http_response *, cwist_html_element_t *, cwist_html_component_t *, const void *)
+cwist_http_response_status: cwist_http_status_t (const cwist_http_response *)
 cwist_http_response_stream_begin: int (cwist_http_response *)
 cwist_http_response_stream_end: int (cwist_http_response *)
 cwist_http_response_stream_write: int (cwist_http_response *, const char *, size_t)
@@ -1913,7 +1951,7 @@ prim__cwist_error_t
 quic_conn_fc
 quic_stream_fc
 
-== typedefs (222) ==
+== typedefs (225) ==
 bdr_blob_t
 bdr_entry_t
 custom
@@ -1947,6 +1985,7 @@ cwist_db_crypt_ctx_t
 cwist_db_pool_t
 cwist_endpoint_opt_t
 cwist_error_handler_entry
+cwist_error_handler_ex_func
 cwist_error_handler_func
 cwist_error_t
 cwist_errtype_t
@@ -2006,6 +2045,7 @@ cwist_http_body_cleanup_fn
 cwist_http_client
 cwist_http_handler_func
 cwist_http_header_node
+cwist_http_header_visit_fn
 cwist_http_method_t
 cwist_http_parse_error_t
 cwist_http_request
@@ -2124,6 +2164,7 @@ cwist_websocket_async
 cwist_write_status_t
 cwist_ws_fragment
 cwist_ws_frame
+cwist_ws_handler_ex_func
 cwist_ws_handler_func
 cwist_ws_on_close_t
 cwist_ws_on_message_t

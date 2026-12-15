@@ -68,6 +68,24 @@ static void echo_handler(cwist_websocket *ws) {
     /* The framework closes and frees ws when the handler returns. */
 }
 
+/* cwist_app_ws_ex(): echoes with the registered context's prefix, so a
+ * reply proves the handler got its own context. */
+static void ctx_echo_handler(void *user_ctx, cwist_websocket *ws) {
+    const char *prefix = (const char *)user_ctx;
+    size_t plen = strlen(prefix);
+    cwist_ws_frame *frame;
+    while ((frame = cwist_websocket_receive(ws)) != NULL) {
+        if ((frame->opcode == CWIST_WS_FRAME_TEXT || frame->opcode == CWIST_WS_FRAME_BINARY) &&
+            frame->payload_len < 64) {
+            uint8_t out[128];
+            memcpy(out, prefix, plen);
+            memcpy(out + plen, frame->payload, frame->payload_len);
+            cwist_websocket_send(ws, frame->opcode, out, plen + frame->payload_len);
+        }
+        cwist_websocket_frame_destroy(frame);
+    }
+}
+
 static void async_echo(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
     (void)user_data;
     if (frame->opcode == CWIST_WS_FRAME_TEXT || frame->opcode == CWIST_WS_FRAME_BINARY)
@@ -105,6 +123,13 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
         !cwist_app_ws_allow_origins(app, "/async-origin", origins, 2))
         _exit(4);
     cwist_app_ws(app, "/ws-plain", echo_handler);
+    static char ex_prefix[] = "ex:";
+    static char opt_ex_prefix[] = "optex:";
+    if (cwist_app_ws_ex(app, "/ws-ex", ctx_echo_handler, ex_prefix, NULL).error.err_i16 != 0 ||
+        cwist_app_ws_opt_ex(app, "/ws-opt-ex", ctx_echo_handler, CWIST_ENDPOINT_DEFAULT,
+                            opt_ex_prefix, NULL)
+                .error.err_i16 != 0)
+        _exit(7);
     cwist_app_ws_async(app, "/async-plain", async_echo, NULL);
     if (!cwist_app_ws_set_deflate(app, "/ws-plain", false) ||
         !cwist_app_ws_set_deflate(app, "/async-plain", false))
@@ -307,6 +332,26 @@ static void check_echo_session(int port, int tls, const char *path) {
     client_close(&c);
 }
 
+/* A cwist_app_ws_ex() route answers "hello" with its context's prefix. */
+static void check_ctx_session(int port, int tls, const char *path, const char *expect) {
+    client_t c;
+    assert(client_connect(&c, port, tls) == 0);
+    char req[512];
+    int req_len = snprintf(req, sizeof(req), upgrade_req_fmt, path);
+    client_send(&c, req, (size_t)req_len);
+    assert(read_status(&c) == 101);
+    uint8_t head0, payload[128];
+    size_t len;
+    send_frame(&c, 0x81, "hello", 5);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81 && len == strlen(expect) && memcmp(payload, expect, len) == 0);
+    const uint8_t code[2] = {0x03, 0xE8}; /* 1000 */
+    send_frame(&c, 0x88, code, sizeof(code));
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x88);
+    client_close(&c);
+}
+
 static void check_mode(int c1m, int tls) {
     int port = free_tcp_port();
     assert(port > 0);
@@ -325,6 +370,8 @@ static void check_mode(int c1m, int tls) {
     assert(up == 0);
 
     check_echo_session(port, tls, "/ws");
+    check_ctx_session(port, tls, "/ws-ex", "ex:hello");
+    check_ctx_session(port, tls, "/ws-opt-ex", "optex:hello");
     /* The async route needs the C1M reactor; classic mode answers 501. */
     if (c1m) check_echo_session(port, tls, "/async");
 
