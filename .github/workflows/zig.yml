@@ -85,7 +85,19 @@ jobs:
           zig version
           pkg-config --cflags --libs --static cwist
           cd bindings/zig
-          zig build test --summary all
+          if zig build test --summary all; then exit 0; fi
+          # A test that dies on a signal prints nothing through the build
+          # runner. Rerun the socket tests under the debugger so the log
+          # shows where it stopped.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            for bin in $(ls -t .zig-cache/o/*/test); do
+              if grep -q 'ws-origin' "$bin"; then
+                lldb --batch -o run -k 'thread backtrace all' -k quit -- "$bin" || true
+                break
+              fi
+            done
+          fi
+          exit 1
 
       # Shrink-only API coverage: every baseline function is translated into
       # cwist.c or listed in bindings/zig/api-unbound.txt.

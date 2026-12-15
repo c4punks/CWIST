@@ -8,15 +8,18 @@ const cwist = @import("cwist");
 const sys = @import("sys");
 const testing = std.testing;
 
-var next_port: u16 = 0;
-
-fn pickPort() u16 {
-    if (next_port == 0) {
-        const pid: u32 = @intCast(sys.getpid());
-        next_port = 20000 + @as(u16, @intCast(pid % 20000));
-    }
-    next_port += 1;
-    return next_port;
+/// A port the kernel reports free: bind 127.0.0.1:0 and read it back.
+fn pickPort() !u16 {
+    const fd = sys.socket(sys.AF_INET, sys.SOCK_STREAM, 0);
+    if (fd < 0) return error.Socket;
+    defer _ = sys.close(fd);
+    var addr: sys.struct_sockaddr_in = std.mem.zeroes(sys.struct_sockaddr_in);
+    addr.sin_family = sys.AF_INET;
+    addr.sin_addr.s_addr = std.mem.nativeToBig(u32, 0x7f000001);
+    if (sys.bind(fd, @ptrCast(&addr), @sizeOf(sys.struct_sockaddr_in)) != 0) return error.Bind;
+    var len: sys.socklen_t = @sizeOf(sys.struct_sockaddr_in);
+    if (sys.getsockname(fd, @ptrCast(&addr), &len) != 0) return error.Bind;
+    return std.mem.bigToNative(u16, addr.sin_port);
 }
 
 fn sleepMs(ms: u32) void {
@@ -28,19 +31,23 @@ const Server = struct {
     app: *cwist.App,
     port: u16,
     result: cwist.Error!void = {},
+    done: std.atomic.Value(bool) = .init(false),
 
     fn run(self: *Server) void {
         self.result = self.app.listen(self.port);
+        self.done.store(true, .release);
     }
 
     /// Serves `app` on a fresh port until `stop`.
     fn start(app: *cwist.App, tls: bool) !*Server {
         cwist.c.g_cwist_drain_timeout_sec = 0;
         const self = try testing.allocator.create(Server);
-        self.* = .{ .thread = undefined, .app = app, .port = pickPort() };
+        self.* = .{ .thread = undefined, .app = app, .port = try pickPort() };
         self.thread = try std.Thread.spawn(.{}, run, .{self});
         var tries: u32 = 0;
         while (tries < 400) : (tries += 1) {
+            // listen returned: the server failed to start (port taken).
+            if (self.done.load(.acquire)) break;
             if (tls) {
                 var buf: [64]u8 = undefined;
                 const got = curl(&buf, self.port, "/__probe") catch null;
@@ -58,6 +65,10 @@ const Server = struct {
     fn stop(self: *Server) void {
         cwist.shutdown();
         self.thread.join();
+        // listen resets the shutdown flag when it returns; when it had
+        // already returned, the request above is still pending and would
+        // stop the next test's server at once.
+        cwist.c.cwist_shutdown_reset();
         testing.allocator.destroy(self);
     }
 };
