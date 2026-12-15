@@ -19,6 +19,8 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 | 9112 2.2 | Whitespace between start-line and first field: reject or ignore | ok (400) | h1probe |
 | 9112 2.2 | Bare CR in a field value: reject or replace | ok | h1probe |
 | 9112 3 | Request-line syntax; invalid version → 400 | ok | h1probe |
+| 9112 3 | Invalid request-target (raw non-ASCII, backslash, malformed percent-escape) gets 400 (SHOULD) | ok | test_http, cwist-conformance h1-60, h1-75 |
+| 9112 3 | Method longer than any implemented gets 501 (SHOULD) | ok | test_http, cwist-conformance h1-61 |
 | 9110 2.5, 15.6.6 | HTTP/1.x processed as 1.1; other majors → 505 | ok (#1353, #1366) | h1probe |
 | 9112 3.2 | Exactly one valid Host in HTTP/1.1 | ok | h1probe |
 | 9112 3.2.2 | absolute-form target overrides Host | ok | h1probe |
@@ -33,11 +35,14 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 | 9112 7.1 | Chunk size, extensions, trailers, CRLF after data | ok | h1probe |
 | 9112 9.3 | HTTP/1.0 closes unless keep-alive; pipelined responses in order | ok | h1probe |
 | 9112 9.6 | Connection: close ends the connection after the response | ok | h1probe |
+| 9110 5.3, 8.3 | Content-Type is a singleton: two different values get 400 | ok | test_http, cwist-conformance h1-70 |
+| 9110 8.3 | Content SHOULD carry Content-Type; untyped route content gets application/octet-stream | ok | test_dispatch_memory, cwist-conformance h1-79 |
 | 9110 6.6.1 | Date on every response from a server with a clock | ok | h1probe, REDbot |
 | 9110 8.6 | No Content-Length in 1xx and 204 | ok | h1probe, code |
 | 9110 9.3.2 | HEAD: same fields as GET, no content | ok | h1probe, REDbot |
 | 9110 9.3.7 | OPTIONS * | ok (#1356) | h1probe |
 | 9110 10.1.1 | Expect: 100-continue (1.1 only); other expectations → 417 | ok (#1349) | h1probe |
+| 9110 7.8 | Upgrade with Expect: 100-continue: 100 before 101 | ok | test_http, cwist-conformance h1-59 |
 | 9110 13.1, 13.2.2 | Preconditions in order; If-Match/If-Unmodified-Since → 412; If-None-Match beats If-Modified-Since; weak compare for If-None-Match; invalid dates ignored | ok (#1350) | code, REDbot, manual |
 | 9110 13.1.5 | If-Range uses strong comparison | ok | manual |
 | 9110 14.2 | Unknown range unit ignored; unsatisfiable → 416 with `Content-Range: bytes */len` | ok | manual, REDbot |
@@ -67,6 +72,7 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 | 9113 8.2.2 | Connection-specific fields malformed; TE only "trailers"; never sent in responses | ok | h2spec, h2probe |
 | 9113 8.2.3 | Split Cookie fields joined with "; " for the application | **fixed** (this audit) | h2probe |
 | 9113 8.3.1 | Request pseudo-headers; Host vs :authority (SHOULD) | ok | h2spec, h2probe |
+| 9113 8.1.1, 8.3.1 | :path with raw non-ASCII or a backslash is malformed (same octet rule as HTTP/1) | ok | test_http, cwist-conformance h2-08 |
 | 9113 8.3.2 | :status the only response pseudo-header | ok | h2probe |
 | 9113 8.4 | Client PUSH_PROMISE → PROTOCOL_ERROR; push disabled | ok | h2spec |
 | 9113 9.2 | TLS 1.2+, AEAD-only ciphers with h2, no compression or renegotiation | ok | manual (openssl s_client) |
@@ -87,6 +93,7 @@ CWIST layer in `src/net/http/http3.c`.
 | 9114 4.2 | Lowercase names; connection-specific fields malformed and never sent | ok | h3spec, code |
 | 9114 4.2.1 | Split Cookie fields joined with "; " | **fixed** (this audit) | code (same helper as HTTP/2) |
 | 9114 4.3 | Pseudo-header rules | ok | h3spec |
+| 9114 4.1.2, 4.3.1 | :path with raw non-ASCII or a backslash is malformed (same octet rule as HTTP/1) | ok | test_http, cwist-conformance h3-44 |
 | 9114 5.2 | GOAWAY id may not increase | **fixed** (#1366, lsquic) | h3spec |
 | 9114 6.2 | Unidirectional stream types and limits | ok | h3spec |
 | 9114 7.1, 7.2.4 | Frame and SETTINGS syntax, duplicates | **fixed** (#1366, lsquic) | h3spec |

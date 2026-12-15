@@ -134,6 +134,13 @@ static void test_framing_errors(void) {
     /* no CRLFCRLF at all, already past the cap */
     big_head[n + 300] = '\0';
     expect_error(big_head, "HTTP/1.1 431");
+    /* RFC 9112 section 3: a method longer than any implemented gets 501
+     * before the head is complete, not 431 at the cap */
+    expect_error("PROPFINDX", "HTTP/1.1 501");
+    char long_method[300];
+    memset(long_method, 'A', sizeof long_method - 1);
+    long_method[sizeof long_method - 1] = '\0';
+    expect_error(long_method, "HTTP/1.1 501");
     /* a request the parser rejects (missing Host) after framing succeeds */
     expect_error("GET /hello HTTP/1.1\r\n\r\n", "HTTP/1.1 400");
     stop();

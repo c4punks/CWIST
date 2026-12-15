@@ -37,6 +37,7 @@
 
 #include <cwist/core/mem/alloc.h>
 #include <cwist/net/http/http.h>
+#include "../../net/http/http_header_internal.h"
 
 #include "lwip/opt.h"
 #include "lwip/sys.h"
@@ -182,6 +183,12 @@ static frame_result frame_request(const cwist_lwip_conn *c, size_t *req_len, int
     *expect_continue = false;
     const char *end = find_crlfcrlf(c->rx, c->rx_len);
     if (!end) {
+        /* RFC 9112 section 3: a method longer than any implemented gets
+         * 501, without first reading up to the header cap. */
+        if (cwist_http_method_overlong(c->rx, c->rx_len)) {
+            *status = CWIST_HTTP_NOT_IMPLEMENTED;
+            return FRAME_ERROR;
+        }
         if (c->rx_len > max_head) {
             *status = CWIST_HTTP_REQUEST_HEADER_FIELDS_TOO_LARGE;
             return FRAME_ERROR;

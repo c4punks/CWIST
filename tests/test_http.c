@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <pthread.h>
+#include "../src/net/http/path_decode.h"
 
 void test_methods() {
     printf("Testing HTTP methods...\n");
@@ -1236,6 +1237,179 @@ static void test_nb_header_scan_resumes(void) {
     printf("Passed async header scan resume.\n");
 }
 
+/* tests/conformance/h1cases.go h1-60, h1-75. */
+static void test_request_target_octets(void) {
+    printf("Testing request-target octets...\n");
+    /* RFC 9112 section 3, RFC 3986 section 2: raw non-ASCII and the
+     * backslash are not URI characters, in the path or the query. */
+    expect_parse_rejection("GET /caf\xc3\xa9 HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("GET /path\\file HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("GET /p?a=\\b HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("GET http://h/\x80 HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    /* The percent-encoded forms and unencoded "|{}" in a query still pass. */
+    cwist_http_request *ok = expect_parse_success(
+        "GET /caf%C3%A9/a%5Cb?q=%7C|{x} HTTP/1.1\r\nHost: h\r\n\r\n");
+    cwist_http_request_destroy(ok);
+    printf("Passed request-target octets.\n");
+}
+
+/* tests/conformance/h1cases.go h1-70. */
+static void test_duplicate_content_type(void) {
+    printf("Testing duplicate Content-Type...\n");
+    /* RFC 9110 sections 5.3 and 8.3: two different Content-Type lines. */
+    expect_parse_rejection("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n"
+                           "Content-Type: text/plain\r\nContent-Type: text/html\r\n\r\nhello",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("POST / HTTP/1.1\r\nHost: h\r\ncontent-type: a/b\r\n"
+                           "Content-Length: 0\r\nCONTENT-TYPE: a/b; x=1\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    cwist_http_request *ok =
+        expect_parse_success("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n"
+                             "Content-Type: text/plain\r\nContent-Type: text/plain \r\n\r\nhello");
+    assert(strcmp(cwist_http_header_get(ok->headers, "Content-Type"), "text/plain") == 0);
+    cwist_http_request_destroy(ok);
+    printf("Passed duplicate Content-Type.\n");
+}
+
+/* tests/conformance/h1cases.go h1-61. */
+static void test_overlong_method(void) {
+    printf("Testing overlong method...\n");
+    /* RFC 9112 section 3: a method longer than any implemented gets 501
+     * before the head is complete, not 431 at the header limit. The writer
+     * shuts down, so a receiver that waits for more ends with EOF instead. */
+    static const struct {
+        const char *raw;
+        cwist_http_parse_error_t err;
+    } heads[] = {
+        {"PROPFINDX", CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED},
+        {"\r\n\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED},
+        {"OPTIONS / HTTP/1.1\r\nHost: h\r\n", CWIST_HTTP_PARSE_EOF},
+        {"CONNECT", CWIST_HTTP_PARSE_EOF},
+        {"GE@AAAAAAAAAAAA", CWIST_HTTP_PARSE_EOF},
+    };
+    for (size_t i = 0; i < sizeof(heads) / sizeof(heads[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        size_t len = strlen(heads[i].raw);
+        assert(write(sv[1], heads[i].raw, len) == (ssize_t)len);
+        shutdown(sv[1], SHUT_WR);
+        char buf[4096] = {0};
+        size_t buf_len = 0;
+        cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+        assert(cwist_http_receive_request(sv[0], buf, sizeof(buf), &buf_len, &perr) == NULL);
+        assert(perr == heads[i].err);
+        close(sv[0]);
+        close(sv[1]);
+    }
+    /* The nonblocking receiver answers the same way. */
+    cwist_http_async_conn_t conn = {0};
+    conn.fd = -1;
+    conn.cap = CWIST_HTTP_READ_BUFFER_SIZE;
+    conn.rbuf = cwist_alloc(conn.cap);
+    assert(conn.rbuf != NULL);
+    cwist_http_request *req = NULL;
+    cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+    memcpy(conn.rbuf, "OPTIONS", 7);
+    conn.len = 7;
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_NEED_MORE);
+    conn.rbuf[conn.len++] = 'X';
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_FATAL);
+    assert(req == NULL && perr == CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED);
+    cwist_free(conn.rbuf);
+    printf("Passed overlong method.\n");
+}
+
+/* tests/conformance/h1cases.go h1-59. */
+static void test_expect_continue_with_upgrade(void) {
+    printf("Testing Expect: 100-continue with Upgrade...\n");
+    /* RFC 9110 section 7.8: with Upgrade and Expect: 100-continue, the 100
+     * goes out even though the request has no content, so it precedes any
+     * 101. Without Upgrade, a request with no content still gets none. */
+    static const char *const upgrade_heads[] = {
+        "GET /ws HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+        "Expect: 100-continue\r\n\r\n",
+        "GET /ws HTTP/1.1\r\nHost: h\r\nExpect: 100-continue\r\n\r\n",
+    };
+    for (int async = 0; async < 2; async++) {
+        for (size_t i = 0; i < 2; i++) {
+            int sv[2];
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            size_t len = strlen(upgrade_heads[i]);
+            cwist_http_request *r = NULL;
+            cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+            if (async) {
+                cwist_http_async_conn_t ac = {0};
+                ac.fd = sv[0];
+                ac.cap = CWIST_HTTP_READ_BUFFER_SIZE;
+                ac.rbuf = cwist_alloc(ac.cap);
+                assert(ac.rbuf != NULL);
+                memcpy(ac.rbuf, upgrade_heads[i], len);
+                ac.len = len;
+                ac.rbuf[ac.len] = '\0';
+                assert(cwist_http_receive_request_nb(&ac, &r, &perr) == CWIST_RECV_OK);
+                cwist_free(ac.rbuf);
+            } else {
+                assert(write(sv[1], upgrade_heads[i], len) == (ssize_t)len);
+                char buf[4096] = {0};
+                size_t buf_len = 0;
+                r = cwist_http_receive_request(sv[0], buf, sizeof(buf), &buf_len, &perr);
+            }
+            assert(r != NULL && perr == CWIST_HTTP_PARSE_OK && r->expect_100_seen);
+            cwist_http_request_destroy(r);
+            char rbuf[128];
+            ssize_t n = recv(sv[1], rbuf, sizeof(rbuf) - 1, MSG_DONTWAIT);
+            if (i == 0) {
+                assert(n == (ssize_t)strlen("HTTP/1.1 100 Continue\r\n\r\n"));
+                rbuf[n] = '\0';
+                assert(strcmp(rbuf, "HTTP/1.1 100 Continue\r\n\r\n") == 0);
+            } else {
+                assert(n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+            }
+            close(sv[0]);
+            close(sv[1]);
+        }
+    }
+    printf("Passed Expect: 100-continue with Upgrade.\n");
+}
+
+/* The HTTP/2 and HTTP/3 :path check shares the HTTP/1 request-target
+ * octet rule (tests/conformance/pathcases.go h2-08, h3-44). */
+static void test_origin_target_octets(void) {
+    printf("Testing :path octet rule...\n");
+    static const char *const bad[] = {"/caf\xc3\xa9", "/path\\file", "/p?a=\\b", "/\x80",
+                                      "/\x7f", "/a b", "/a#b", "/%zz"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        assert(!cwist_http_origin_target_is_valid(bad[i], strlen(bad[i])));
+    static const char *const good[] = {"/", "*", "/caf%C3%A9/a%5Cb?q=%7C|{x}", "/~a-b_c.d"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+        assert(cwist_http_origin_target_is_valid(good[i], strlen(good[i])));
+    printf("Passed :path octet rule.\n");
+}
+
+/* A "%" not followed by two hex digits is refused on HTTP/1 as on the
+ * HTTP/2 and HTTP/3 :path (RFC 3986 section 2.1, RFC 9112 section 3). */
+static void test_request_target_escapes(void) {
+    printf("Testing request-target percent-escapes...\n");
+    static const char *const bad[] = {
+        "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n",
+        "GET /a%2 HTTP/1.1\r\nHost: h\r\n\r\n",
+        "GET /a?q=100% HTTP/1.1\r\nHost: h\r\n\r\n",
+        "GET /a?q=%g1 HTTP/1.1\r\nHost: h\r\n\r\n",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        expect_parse_rejection(bad[i], CWIST_HTTP_PARSE_MALFORMED, 400);
+    cwist_http_request *ok =
+        expect_parse_success("GET /a%2Fb%7e?q=100%25&r=%aF HTTP/1.1\r\nHost: h\r\n\r\n");
+    cwist_http_request_destroy(ok);
+    printf("Passed request-target percent-escapes.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1263,6 +1437,12 @@ int main() {
     test_null_pointer_body();
     test_chunked_16kib_and_nb_incremental();
     test_nb_header_scan_resumes();
+    test_request_target_octets();
+    test_duplicate_content_type();
+    test_overlong_method();
+    test_expect_continue_with_upgrade();
+    test_origin_target_octets();
+    test_request_target_escapes();
     printf("All HTTP tests passed!\n");
     return 0;
 }
