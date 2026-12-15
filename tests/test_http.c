@@ -1187,6 +1187,24 @@ static void test_origin_target_octets(void) {
     printf("Passed :path octet rule.\n");
 }
 
+/* A "%" not followed by two hex digits is refused on HTTP/1 as on the
+ * HTTP/2 and HTTP/3 :path (RFC 3986 section 2.1, RFC 9112 section 3). */
+static void test_request_target_escapes(void) {
+    printf("Testing request-target percent-escapes...\n");
+    static const char *const bad[] = {
+        "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n",
+        "GET /a%2 HTTP/1.1\r\nHost: h\r\n\r\n",
+        "GET /a?q=100% HTTP/1.1\r\nHost: h\r\n\r\n",
+        "GET /a?q=%g1 HTTP/1.1\r\nHost: h\r\n\r\n",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        expect_parse_rejection(bad[i], CWIST_HTTP_PARSE_MALFORMED, 400);
+    cwist_http_request *ok =
+        expect_parse_success("GET /a%2Fb%7e?q=100%25&r=%aF HTTP/1.1\r\nHost: h\r\n\r\n");
+    cwist_http_request_destroy(ok);
+    printf("Passed request-target percent-escapes.\n");
+}
+
 int main() {
     test_inflight_release_clamps();
     test_methods();
@@ -1216,6 +1234,7 @@ int main() {
     test_duplicate_content_type();
     test_expect_continue_with_upgrade();
     test_origin_target_octets();
+    test_request_target_escapes();
     printf("All HTTP tests passed!\n");
     return 0;
 }
