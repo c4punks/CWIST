@@ -206,7 +206,10 @@ cwist_async *cwist_async_defer(cwist_http_request *req, cwist_http_response *res
     }
     if (req->https_conn) {
         a->https_conn = req->https_conn;
-        ((cwist_https_connection *)req->https_conn)->deferred = true;
+        /* HTTP/2 handlers run on handler threads while the connection
+         * thread serves the session, and nothing reads the flag for an h2
+         * session: leave the connection alone. */
+        if (!req->h2_queue) ((cwist_https_connection *)req->https_conn)->deferred = true;
         /* Deferred TLS exchanges complete on their producer and re-enter
          * through the HTTPS pool; only the async shell leaves the reactor. */
         if (conn) {

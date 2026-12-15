@@ -13,7 +13,6 @@
 #include "../file_confine.h"
 #include "routes_internal.h"
 #include "app_route_internal.h"
-#include "h2c_slots_internal.h"
 /* Application headers (external) */
 #include <cwist/sys/app/app.h>
 #include <cwist/net/http/session.h>
@@ -4732,59 +4731,6 @@ static unsigned int app_http_yield_batch(void) {
 }
 
 #ifndef CWIST_PLATFORM_NO_SOCKETS
-/* h2c connection handoff: the blocking HTTP/2 server runs on a detached
- * thread per connection so an abandoned connection's idle poll never pins
- * a reactor loop.  Owns the fd, the sniffed-byte replay, and the app. */
-#define CWIST_H2C_THREAD_STACK_SIZE (256 * 1024)
-/* Cap on concurrently serving handoff threads (#1523): each parks in the
- * blocking HTTP/2 loop for up to the idle budget, so an unauthenticated peer
- * must not be able to mint them without limit. */
-#define CWIST_H2C_MAX_THREADS 64
-static atomic_uint g_h2c_active;
-
-/* Eviction requests from refused h2c connections (#1584): at most
- * CWIST_H2C_EVICT_MAX_PENDING outstanding, and each batch expires
- * CWIST_H2C_EVICT_TTL_MS after the latest refusal. */
-#define CWIST_H2C_EVICT_MAX_PENDING 8
-#define CWIST_H2C_EVICT_TTL_MS 2000
-static atomic_uint g_h2c_evict_pending;
-static _Atomic uint64_t g_h2c_evict_at_ms;
-
-static uint64_t app_h2c_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
-void cwist_h2c_slots_note_refused(void) {
-    uint64_t now = app_h2c_now_ms();
-    uint64_t prev = atomic_exchange_explicit(&g_h2c_evict_at_ms, now, memory_order_relaxed);
-    /* Requests left over from an expired batch are not renewed. */
-    if (now - prev > CWIST_H2C_EVICT_TTL_MS)
-        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
-    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
-    while (cur < CWIST_H2C_EVICT_MAX_PENDING &&
-           !atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur + 1,
-                                                  memory_order_relaxed, memory_order_relaxed)) {
-    }
-}
-
-bool cwist_h2c_slots_claim_eviction(void) {
-    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
-    if (cur == 0) return false;
-    uint64_t at = atomic_load_explicit(&g_h2c_evict_at_ms, memory_order_relaxed);
-    if (app_h2c_now_ms() - at > CWIST_H2C_EVICT_TTL_MS) {
-        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
-        return false;
-    }
-    while (cur > 0) {
-        if (atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur - 1,
-                                                  memory_order_relaxed, memory_order_relaxed))
-            return true;
-    }
-    return false;
-}
-
 static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     static const char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     if (!buf || len < sizeof(preface) - 1) return false;
@@ -4825,30 +4771,24 @@ static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     return false;
 }
 
-typedef struct {
-    int fd;
-    char *replay;
-    size_t replay_len;
-    cwist_app *app;
-} h2c_handoff_t;
-
-static void *h2c_handoff_main(void *arg) {
-    h2c_handoff_t *h = (h2c_handoff_t *)arg;
-    cwist_https_connection h2c = {.fd = h->fd,
-                                  .ssl = NULL,
-                                  .read_buf = h->replay,
-                                  .buf_len = h->replay_len,
-                                  .negotiated_http2 = true,
-                                  .negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2};
-    cwist_http2_serve_connection_ex(&h2c, h->app, static_http2_route_bridge,
+/* h2c connections are served by the HTTPS pool, as TLS HTTP/2 is: a pool
+ * thread runs the session while it is busy and an idle session is parked,
+ * holding no thread (#1584). */
+static void app_h2c_pool_handler(cwist_https_connection *conn, void *ctx) {
+    cwist_http2_serve_connection_ex(conn, (cwist_app *)ctx, static_http2_route_bridge,
                                     cwist_grpc_http2_hooks());
-    close(h->fd);
-    cwist_free(h->replay);
-    cwist_free(h);
-    atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
-    /* The connection held its inflight slot for the whole handoff (#1523). */
-    cwist_http_inflight_release();
-    return NULL;
+}
+
+/* GOAWAY(INTERNAL_ERROR) for an h2c connection the server cannot take. */
+static void app_h2c_refuse(int client_fd) {
+    static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                           0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02};
+#ifdef MSG_NOSIGNAL
+    (void)send(client_fd, goaway, sizeof(goaway), MSG_NOSIGNAL | MSG_DONTWAIT);
+#else
+    (void)send(client_fd, goaway, sizeof(goaway), MSG_DONTWAIT);
+#endif
+    close(client_fd);
 }
 
 cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_async_conn_t *conn) {
@@ -4876,67 +4816,16 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
         return CWIST_ASYNC_CLOSE;
     }
 
-    /* h2c preface: hand the whole connection to the blocking HTTP/2 server on
-     * a dedicated thread.  The h2 serve loop waits in poll() for up to the
-     * idle budget (300 s default) on a connection the peer has abandoned --
-     * running it inline here would pin this reactor for that long, and every
-     * other connection on the loop would stall behind it (surfaced as h2spec
-     * error-response timeouts cascading once a loop was pinned).  The thread
-     * owns fd and replay; the reactor never touches either again (DETACH).
-     * The connection keeps its inflight slot until the thread finishes, and
-     * at most CWIST_H2C_MAX_THREADS threads may run at once (#1523). */
+    /* h2c preface: hand the whole connection, with the bytes already read,
+     * to the HTTPS pool. Serving HTTP/2 inline would pin this reactor while
+     * the session lives, and every other connection on the loop would stall
+     * behind it. The pool owns the fd from here (DETACH: the reactor never
+     * touches it again, and the inflight slot is released, as for a TLS
+     * connection the pool serves). */
     if (!conn->https_conn && app->use_http2 && app_h2c_preface_candidate(conn->rbuf, conn->len)) {
-        unsigned prev_active =
-            atomic_fetch_add_explicit(&g_h2c_active, 1, memory_order_relaxed);
-        if (prev_active >= CWIST_H2C_MAX_THREADS) {
-            atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
-            /* Ask an idle h2c connection to give its slot up, so idle
-             * sockets cannot lock every other h2c client out (#1584). */
-            cwist_h2c_slots_note_refused();
-            /* Goaway (NO_ERROR): the peer reached the handoff-thread cap. */
-            static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00,
-                                                   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                                                   0x00};
-#ifdef MSG_NOSIGNAL
-            (void)send(client_fd, goaway, sizeof(goaway), MSG_NOSIGNAL | MSG_DONTWAIT);
-#else
-            (void)send(client_fd, goaway, sizeof(goaway), MSG_DONTWAIT);
-#endif
-            close(client_fd);
-            return CWIST_ASYNC_DETACH;
-        }
-        char *replay = cwist_alloc(conn->len);
-        h2c_handoff_t *handoff = replay ? cwist_alloc(sizeof(*handoff)) : NULL;
-        if (handoff) {
-            pthread_t tid;
-            pthread_attr_t attr;
-            pthread_attr_init(&attr);
-            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            /* The h2 serve loop's stack need is shallow; cap the reservation
-             * like the classic pool does so a burst of h2c connections cannot
-             * reserve 8 MiB apiece. */
-            if (pthread_attr_setstacksize(&attr, CWIST_H2C_THREAD_STACK_SIZE) != 0) {
-                pthread_attr_destroy(&attr);
-                pthread_attr_init(&attr);
-                pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            }
-            int rc;
-            memcpy(replay, conn->rbuf, conn->len);
-            handoff->fd = client_fd;
-            handoff->replay = replay;
-            handoff->replay_len = conn->len;
-            handoff->app = app;
-            rc = pthread_create(&tid, &attr, h2c_handoff_main, handoff);
-            pthread_attr_destroy(&attr);
-            if (rc == 0) return CWIST_ASYNC_DETACH_HELD;
-            cwist_free(handoff);
-        }
-        /* Thread creation failed: never serve h2 inline -- that pins this
-         * reactor for up to the idle budget (#1523).  Drop the connection
-         * instead; DETACH releases the inflight slot. */
-        atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
-        if (replay) cwist_free(replay);
-        close(client_fd);
+        if (!cwist_https_serve_cleartext(client_fd, conn->rbuf, conn->len, app_h2c_pool_handler,
+                                         app))
+            app_h2c_refuse(client_fd);
         return CWIST_ASYNC_DETACH;
     }
 
@@ -5045,6 +4934,9 @@ static void app_http_handler_run(int client_fd, cwist_app *app, const char *init
         char peek_buf[64];
         ssize_t peeked = recv(client_fd, peek_buf, sizeof(peek_buf), MSG_PEEK);
         if (peeked > 0 && app_h2c_preface_candidate(peek_buf, (size_t)peeked)) {
+            /* The preface is still in the socket (MSG_PEEK). */
+            if (cwist_https_serve_cleartext(client_fd, NULL, 0, app_h2c_pool_handler, app)) return;
+            /* No HTTPS pool in this process: serve on this thread. */
             cwist_https_connection conn = {.fd = client_fd,
                                            .ssl = NULL,
                                            .negotiated_http2 = true,
@@ -6033,7 +5925,8 @@ static bool cwist_multiport_needs_https_pool(cwist_multiport_group *group, cwist
                                              const unsigned short *bind_ports, size_t port_count) {
     for (size_t i = 0; i < port_count; i++) {
         cwist_app *port_app = cwist_multiport_bound_app(group, root, bind_ports[i]);
-        if (port_app && port_app->use_ssl) return true;
+        /* TLS, or cleartext HTTP/2, which the HTTPS pool serves too. */
+        if (port_app && (port_app->use_ssl || port_app->use_http2)) return true;
     }
     return false;
 }
@@ -6604,7 +6497,11 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
         } else {
             cwist_server_config config = {
                 .use_forking = false, .use_threading = true, .use_epoll = false};
+            /* h2c sessions go to the HTTPS pool (#1584); without it they are
+             * served on the classic pool thread. */
+            bool h2c_pool = app->use_http2 && https_pool_init() == 0;
             cwist_http_server_loop(server_fd, &config, cwist_app_http_handler, app);
+            if (h2c_pool) https_pool_destroy();
         }
 #endif
     }
