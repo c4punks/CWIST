@@ -31,4 +31,10 @@ bool cwist_tls_group_is_pq(uint16_t group);
 void cwist_tls_info_h3_set(const cwist_http_request *req, uint16_t group);
 void cwist_tls_info_h3_clear(void);
 
+/** HTTP/2 handler thread: publish the parameters of @p req's connection,
+ *  read on the connection thread, during its handler. The handler thread
+ *  must not touch the connection's SSL object itself. */
+void cwist_tls_info_h2_set(const cwist_http_request *req, uint16_t version, uint16_t group);
+void cwist_tls_info_h2_clear(void);
+
 #endif

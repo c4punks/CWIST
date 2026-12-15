@@ -289,8 +289,9 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
     err.errtype = CWIST_ERR_INT16;
     err.error.err_i16 = -1;
 
-    bool use_https = app_use_https(app);
-    if (use_https && https_pool_init() != 0) {
+    /* The HTTPS pool also serves cleartext HTTP/2 (h2c) sessions (#1584). */
+    bool use_https_pool = app_use_https(app) || (app && !app->use_ssl && app->use_http2);
+    if (use_https_pool && https_pool_init() != 0) {
         fprintf(stderr, "[async] Failed to init HTTPS thread pool\n");
         return err;
     }
@@ -299,14 +300,14 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
      * workers after the handshake pool establishes HTTP/1.1 TLS sessions. */
     if (cwist_http_pool_init_mode(true) != 0) {
         fprintf(stderr, "[async] Failed to init HTTP thread pool\n");
-        if (use_https) https_pool_destroy();
+        if (use_https_pool) https_pool_destroy();
         return err;
     }
 
     int flags = fcntl(server_fd, F_GETFL, 0);
     if (flags < 0 || fcntl(server_fd, F_SETFL, flags | O_NONBLOCK) < 0) {
         perror("[async] Failed to set server socket non-blocking");
-        if (use_https) https_pool_destroy();
+        if (use_https_pool) https_pool_destroy();
         cwist_http_pool_destroy();
         return err;
     }
@@ -323,7 +324,7 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
     g_reactor = cwist_reactor_create();
     if (!g_reactor) {
         fprintf(stderr, "[async] Failed to create reactor\n");
-        if (use_https) https_pool_destroy();
+        if (use_https_pool) https_pool_destroy();
         cwist_http_pool_destroy();
         return err;
     }
@@ -343,7 +344,7 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
             fprintf(stderr, "[async] Failed to register listener\n");
             cwist_reactor_destroy(g_reactor);
             g_reactor = NULL;
-            if (use_https) https_pool_destroy();
+            if (use_https_pool) https_pool_destroy();
             cwist_http_pool_destroy();
             return err;
         }
@@ -363,7 +364,7 @@ cwist_error_t cwist_async_server_loop(int server_fd, cwist_app *app) {
 
     async_server_drain();
 
-    if (use_https) https_pool_destroy();
+    if (use_https_pool) https_pool_destroy();
     cwist_http_pool_destroy();
 
     err.error.err_i16 = 0;

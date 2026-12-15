@@ -47,3 +47,5 @@ cwist_error_t cwist_http2_serve_connection(cwist_https_connection *conn,
                                            cwist_http2_request_handler_func handler);
 ```
 HTTP/2 클라이언트 preface와 프레임 스트림을 읽어 요청 헤더와 본문을 디코딩하고, 앱 핸들러를 호출한 뒤, 응답을 HTTP/2 `HEADERS`와 `DATA` 프레임으로 내보냅니다.
+
+핸들러는 이 함수를 호출한 스레드가 아니라 HTTP/2 핸들러 풀의 스레드에서 호출됩니다. 그래서 느린 핸들러가 같은 연결의 다른 스트림이나 PING, WINDOW_UPDATE를 막지 못합니다. 프레임은 호출한 스레드만 씁니다. 핸들러의 응답과 핸들러가 `cwist_http2_push_resource()`로 요청한 서버 푸시는 그 스레드로 넘겨집니다. 따라서 `cwist_http2_push_resource()`는 인자로 받은 요청의 핸들러 안에서만 동작하며, `PUSH_PROMISE`를 보낼 때까지 기다렸다가 그 결과를 반환합니다. 한 연결의 핸들러 여러 개가 동시에 실행될 수 있습니다(`CWIST_HTTP2_CONN_HANDLERS`, [런타임 설정](../runtime-config.md) 참고). 핸들러가 하나라도 실행 중이면 연결을 해제하지 않습니다.
