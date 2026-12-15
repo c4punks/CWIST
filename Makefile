@@ -2368,10 +2368,16 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 # libusrsctp.a is installed with the other external archives when
 # CWIST_WEBRTC=1; list it in Libs so programs using the WebRTC API link.
 PC_WEBRTC_LIBS = $(if $(filter 1,$(CWIST_WEBRTC)),-lusrsctp,)
+# libpq and the MySQL/MariaDB client are linked into libcwist.a when they were
+# found at build time (CWIST_HAS_LIBPQ / CWIST_HAS_MYSQL); list them in Libs
+# so programs that reach the PostgreSQL or MySQL code link.
+PC_DB_LIBS = $(strip $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_PG))),$(LIBPQ_LIBS)) \
+             $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_MYSQL))),$(MYSQL_LIBS)))
 
 $(PC_FILE): cwist.pc.in
 	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' \
-	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' cwist.pc.in > $@
+	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' \
+	    -e 's|@DB_LIBS@ |$(if $(PC_DB_LIBS),$(PC_DB_LIBS) ,)|g' cwist.pc.in > $@
 
 uninstall:
 	@echo "Uninstalling cwist..."
