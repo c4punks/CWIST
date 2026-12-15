@@ -24,7 +24,7 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_WORKERS` | supported | integer or `auto` | one per online CPU | Worker processes forked before the event loop. |
+| `CWIST_WORKERS` | supported | positive integer or `auto` | one per CPU | Worker processes forked before the event loop. |
 | `CWIST_C1M_MODE` | supported | `0` or `false` disables | `1` | `1` serves on the CWIST reactor (C1M); `0` selects the classic thread pool. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | Preset that fills in other variables the environment leaves unset (explicit values win). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: adds `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. An unknown value warns and uses `default`. |
 | `CWIST_DRAIN_TIMEOUT` | supported | seconds, `0`–`3600` | `5` | How long shutdown waits for in-flight requests before the app is destroyed. Out of range values are reported on stderr and ignored. |
@@ -32,6 +32,10 @@ Each variable has one status. The status says what v4 promises about it.
 | `CWIST_FD_LIMIT_TARGET` | supported | integer > 0 | `1050000` | Open-file soft limit the server raises itself to at start (capped by the hard limit). See [C1M file limits](c1m-file-limits.md). |
 | `CWIST_MALLOC_ARENA_MAX` | tuning | integer ≥ 0 | unset (glibc default) | glibc only: `mallopt(M_ARENA_MAX)`. `1` trades some allocator concurrency for a much lower RSS. |
 | `CWIST_MALLOC_TRIM_IDLE_SEC` | tuning | seconds, `0`–`86400` | `30` | glibc only (no-op elsewhere): seconds of cumulative event-free reactor idleness after which the reactor calls `malloc_trim(0)` on a zero-event wake, returning the free arena top to the OS. Runs only on idle wakes, so the hot path pays nothing. Measured ≈1.2 MiB median per worker after a load round. `0` disables the trim. |
+
+`CWIST_WORKERS` counts CPUs as follows: on Linux, the CPUs in the process
+affinity mask; on other systems, the system CPU count. A value that is neither
+a positive integer nor `auto` selects one worker.
 
 ## Classic thread pool
 
