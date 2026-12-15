@@ -17,6 +17,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
@@ -37,6 +38,7 @@
 #define WS_PROXY_PORT 19967 /* cleartext front for WS passthrough */
 #define LIMIT_PROXY_PORT 19968 /* cleartext front with a one-tunnel CONNECT limit */
 #define WS_STRICT_UP_PORT 19969 /* raw upstream answering upgrades by path (#1604) */
+#define CONNECT_SINK_PORT 19970 /* listener that must never be dialed by CONNECT (#1608) */
 #define UP_PQ_PORT 19971       /* https upstream offering hybrid PQ key exchange */
 #define UP_CLASSIC_PORT 19972  /* https upstream with classical groups only */
 #define TLS_MIRROR_PORT 19974  /* https origin, TLS level mirrored upstream */
@@ -540,6 +542,9 @@ static void run_ws_strict_upstream(void) {
 static void run_ws_proxy(void) {
     cwist_proxy_route("http://ws.test:19967", "/", "http://127.0.0.1:19966", "/");
     cwist_proxy_route("http://strict.test:19967", "/", "http://127.0.0.1:19969", "/");
+    /* #1608: rules that expose only part of an upstream. */
+    cwist_proxy_route("http://pfx.test:19967", "/api", "http://127.0.0.1:19970", "/");
+    cwist_proxy_route("http://sub.test:19967", "/", "http://127.0.0.1:19970", "/v1");
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
 
@@ -1052,6 +1057,70 @@ static void test_ws_passthrough(void) {
 }
 
 
+/* Whether a connection is waiting in the backlog of the never-accepting
+ * listener @p sink, i.e. whether the proxy dialed it. */
+static int sink_was_dialed(int sink) {
+    int c = accept(sink, NULL, NULL);
+    if (c < 0) return !(errno == EAGAIN || errno == EWOULDBLOCK);
+    close(c);
+    return 1;
+}
+
+/* #1608: a CONNECT tunnel is a byte pipe to the whole upstream, so it is only
+ * opened for an authority-form target (RFC 9110 section 9.3.6) whose rule
+ * covers the whole host. Rules that expose part of an upstream point at a
+ * sink listener that never accepts; any dial shows up in its backlog. */
+static void test_connect_scope(void) {
+    printf("CONNECT target form and rule scope\n");
+    int sink = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    if (sink >= 0) setsockopt(sink, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(CONNECT_SINK_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int sink_ok = sink >= 0 && bind(sink, (struct sockaddr *)&a, sizeof(a)) == 0 &&
+                  listen(sink, 16) == 0 && fcntl(sink, F_SETFL, O_NONBLOCK) == 0;
+    CHECK(sink_ok, "sink upstream listening");
+    if (!sink_ok) {
+        if (sink >= 0) close(sink);
+        return;
+    }
+
+    /* Non-authority-form targets. */
+    char *r = exchange(WS_PROXY_PORT, "CONNECT /api HTTP/1.1\r\nHost: pfx.test:19967\r\n\r\n");
+    CHECK(status_is(r, 400), "origin-form CONNECT to a prefix rule -> 400");
+    free(r);
+    r = exchange(WS_PROXY_PORT, "CONNECT /api/x HTTP/1.1\r\nHost: sub.test:19967\r\n\r\n");
+    CHECK(status_is(r, 400), "origin-form CONNECT under a target-prefix rule -> 400");
+    free(r);
+    r = exchange(WS_PROXY_PORT, "CONNECT / HTTP/1.1\r\nHost: ws.test:19967\r\n\r\n");
+    CHECK(status_is(r, 400), "origin-form CONNECT to a whole-host rule -> 400");
+    free(r);
+    r = exchange(WS_PROXY_PORT, "CONNECT * HTTP/1.1\r\nHost: pfx.test:19967\r\n\r\n");
+    CHECK(status_is(r, 400), "asterisk-form CONNECT -> 400");
+    free(r);
+    r = exchange(WS_PROXY_PORT,
+                 "CONNECT http://pfx.test:19967/api HTTP/1.1\r\nHost: pfx.test:19967\r\n\r\n");
+    CHECK(status_is(r, 400), "absolute-form CONNECT -> 400");
+    free(r);
+    CHECK(!sink_was_dialed(sink), "non-authority-form CONNECT never reached the upstream");
+
+    /* Authority-form, but the rule exposes only part of the upstream. */
+    r = exchange(WS_PROXY_PORT,
+                 "CONNECT sub.test:19967 HTTP/1.1\r\nHost: sub.test:19967\r\n\r\n");
+    CHECK(status_is(r, 403), "authority-form CONNECT to a target-prefix rule -> 403");
+    free(r);
+    r = exchange(WS_PROXY_PORT,
+                 "CONNECT pfx.test:19967 HTTP/1.1\r\nHost: pfx.test:19967\r\n\r\n");
+    CHECK(status_is(r, 403), "authority-form CONNECT to a route-prefix-only origin -> 403");
+    free(r);
+    CHECK(!sink_was_dialed(sink), "prefix-limited CONNECT refused without dialing");
+    close(sink);
+}
+
+
 /* Read from @p fd into @p buf until the peer closes or @p ms pass without data. */
 static size_t read_for(int fd, char *buf, size_t cap, int ms) {
     struct timeval tv = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000};
@@ -1245,6 +1314,7 @@ int main(void) {
         test_tls_levels();
         test_h3_front();
         test_ws_passthrough();
+        test_connect_scope();
         test_ws_upgrade_checked();
         test_connect_tunnel_limit();
     }

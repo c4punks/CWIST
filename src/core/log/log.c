@@ -7,9 +7,37 @@
 #include <cwist/core/log.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
+#include <strings.h>
 #include <time.h>
 
 cwist_macro_log_level_t g_cwist_log_level = CWIST_LOG_LEVEL_NONE;
+
+/**
+ * @brief Set g_cwist_log_level from CWIST_LOG_LEVEL.
+ *
+ * Accepts none, debug, info, warn or error (case-insensitive). An unset or
+ * unrecognized value leaves the current level unchanged. The header declared
+ * this function before it had a definition, so a call failed to link.
+ */
+void cwist_log_init(void) {
+    static const struct {
+        const char *name;
+        cwist_macro_log_level_t level;
+    } levels[] = {
+        {"none", CWIST_LOG_LEVEL_NONE}, {"debug", CWIST_LOG_LEVEL_DEBUG},
+        {"info", CWIST_LOG_LEVEL_INFO}, {"warn", CWIST_LOG_LEVEL_WARN},
+        {"error", CWIST_LOG_LEVEL_ERROR},
+    };
+    const char *value = getenv("CWIST_LOG_LEVEL");
+    if (!value) return;
+    for (size_t i = 0; i < sizeof(levels) / sizeof(levels[0]); i++) {
+        if (strcasecmp(value, levels[i].name) == 0) {
+            g_cwist_log_level = levels[i].level;
+            return;
+        }
+    }
+}
 
 /**
  * @brief Write a single log record to stderr with a timestamp and level tag.

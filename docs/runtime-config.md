@@ -135,4 +135,5 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_ASYNC_DEBUG` | diagnostic | set | unset | Log rare failures of the C1M async path and the reactor (rearm, submit, full SQ) to stderr. Silent in normal operation. |
 | `CWIST_ASYNC_STRICT` | diagnostic | `1` | unset | Deferred-response misuse aborts (leaving a core) instead of printing one warning. |
+| `CWIST_LOG_LEVEL` | diagnostic | `none`, `debug`, `info`, `warn`, `error` | unset | Read by `cwist_log_init()` only: sets the level of CWIST's internal `CWIST_LOG_*` messages. Unset or unrecognized leaves the level as it is (`none` by default). |
 | `CWIST_LATENCY_PROBE` | diagnostic | `1` | unset | Record arm-to-dispatch and callback-time histograms per reactor and print them to stderr when the reactor is destroyed (issue #166). |

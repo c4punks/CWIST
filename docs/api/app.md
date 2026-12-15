@@ -142,7 +142,7 @@ cwist_app_route_ex(app, CWIST_HTTP_GET, "/users/:id", "user", CWIST_ENDPOINT_DEF
 
 ### `cwist_app_dispatch_memory`
 Runs the full router/middleware/handler pipeline on a raw HTTP/1.x request held
-in a memory buffer — no socket, thread, or event loop involved. The response is
+in a memory buffer - no socket, thread, or event loop involved. The response is
 serialized (status line + headers + body) into a freshly allocated buffer the
 caller frees with `cwist_free()`. One-shot `Connection: close` semantics; this
 is the in-memory entry point for embedded transports such as WASM hosts.
@@ -221,7 +221,7 @@ Each route can be annotated with a bitmask of behavioral flags:
 | Flag | Description |
 | ---- | ----------- |
 | `CWIST_DYNAMIC` | Default dynamic handler behavior. |
-| `CWIST_ENDPOINT_FIXED` | Hint that the route's response is request-invariant. **Does not activate caching in the current revision** — every request is dispatched normally. See `docs/fixed-cache-status.md`. |
+| `CWIST_ENDPOINT_FIXED` | Hint that the route's response is request-invariant. **Does not activate caching in the current revision** - every request is dispatched normally. See `docs/fixed-cache-status.md`. |
 | `CWIST_ENDPOINT_FILE` | Hint that the endpoint streams files, enabling Linux/BSD `sendfile` fast paths. |
 
 Use the `_opt` helpers to set these flags:
