@@ -717,6 +717,143 @@ static void add_vary_accept_encoding(cwist_http_response *res) {
     cwist_error_dispose(&err);
 }
 
+/* --- One-shot body compression for the built-in backends (#1581) ---
+ *
+ * The generic backend interface makes the middleware hold the body, an
+ * output buffer of body size + 256, and, for brotli and zstd, a merged
+ * input copy plus a worst-case encoded buffer inside the backend: three to
+ * four body-sized buffers at once. The built-in backends are driven through
+ * their streaming encoders instead, straight from the response body into
+ * one output buffer that starts at a quarter of the body and grows only as
+ * far as the output needs. Output that would not end up smaller than the
+ * body is abandoned as soon as it reaches the body size.
+ */
+typedef struct {
+    char *buf;
+    size_t len;
+    size_t cap;
+    size_t limit; /* output must stay below this (the body size) */
+} compress_out_t;
+
+/** Make room for more output. Returns 0, or -1 when the output reached the
+ * limit (not worth sending compressed) or memory ran out. */
+static int compress_out_grow(compress_out_t *o) {
+    if (o->cap >= o->limit) return -1;
+    size_t new_cap = o->cap ? o->cap * 2 : 4096;
+    if (new_cap < o->cap || new_cap > o->limit) new_cap = o->limit;
+    char *nb = (char *)cwist_realloc(o->buf, new_cap);
+    if (!nb) return -1;
+    o->buf = nb;
+    o->cap = new_cap;
+    return 0;
+}
+
+static int compress_body_zlib(int window_bits, const char *in, size_t in_len,
+                              compress_out_t *o) {
+    z_stream zs;
+    memset(&zs, 0, sizeof(zs));
+    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, window_bits, 8,
+                     Z_DEFAULT_STRATEGY) != Z_OK)
+        return -1;
+    size_t in_off = 0;
+    int rc = Z_OK;
+    for (;;) {
+        if (zs.avail_in == 0 && in_off < in_len) {
+            size_t take = in_len - in_off;
+            if (take > (size_t)(UINT_MAX / 2)) take = (size_t)(UINT_MAX / 2);
+            zs.next_in = (Bytef *)(in + in_off);
+            zs.avail_in = (uInt)take;
+            in_off += take;
+        }
+        if (o->len == o->cap && compress_out_grow(o) != 0) break;
+        size_t room = o->cap - o->len;
+        if (room > (size_t)(UINT_MAX / 2)) room = (size_t)(UINT_MAX / 2);
+        zs.next_out = (Bytef *)(o->buf + o->len);
+        zs.avail_out = (uInt)room;
+        rc = deflate(&zs, in_off == in_len ? Z_FINISH : Z_NO_FLUSH);
+        o->len += room - zs.avail_out;
+        if (rc == Z_STREAM_END || (rc != Z_OK && rc != Z_BUF_ERROR)) break;
+    }
+    deflateEnd(&zs);
+    return rc == Z_STREAM_END ? 0 : -1;
+}
+
+static int compress_body_brotli(const char *in, size_t in_len, compress_out_t *o) {
+    BrotliEncoderState *enc = BrotliEncoderCreateInstance(NULL, NULL, NULL);
+    if (!enc) return -1;
+    BrotliEncoderSetParameter(enc, BROTLI_PARAM_QUALITY, (uint32_t)brotli_quality());
+    BrotliEncoderSetParameter(enc, BROTLI_PARAM_LGWIN, BROTLI_DEFAULT_WINDOW);
+    /* Lets the encoder size its ring buffer to the body, not the window. */
+    BrotliEncoderSetParameter(enc, BROTLI_PARAM_SIZE_HINT,
+                              in_len > (1u << 30) ? (1u << 30) : (uint32_t)in_len);
+    size_t avail_in = in_len;
+    const uint8_t *next_in = (const uint8_t *)in;
+    int ok = -1;
+    for (;;) {
+        if (o->len == o->cap && compress_out_grow(o) != 0) break;
+        size_t avail_out = o->cap - o->len;
+        uint8_t *next_out = (uint8_t *)o->buf + o->len;
+        size_t before = avail_out;
+        if (!BrotliEncoderCompressStream(enc, BROTLI_OPERATION_FINISH, &avail_in, &next_in,
+                                         &avail_out, &next_out, NULL))
+            break;
+        o->len += before - avail_out;
+        if (BrotliEncoderIsFinished(enc)) {
+            ok = 0;
+            break;
+        }
+    }
+    BrotliEncoderDestroyInstance(enc);
+    return ok;
+}
+
+static int compress_body_zstd(const char *in, size_t in_len, compress_out_t *o) {
+    ZSTD_CCtx *cctx = ZSTD_createCCtx();
+    if (!cctx) return -1;
+    int ok = -1;
+    if (ZSTD_isError(ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, ZSTD_CLEVEL_DEFAULT)) ||
+        ZSTD_isError(ZSTD_CCtx_setPledgedSrcSize(cctx, (unsigned long long)in_len))) {
+        ZSTD_freeCCtx(cctx);
+        return -1;
+    }
+    ZSTD_inBuffer ib = {in, in_len, 0};
+    for (;;) {
+        if (o->len == o->cap && compress_out_grow(o) != 0) break;
+        ZSTD_outBuffer ob = {o->buf + o->len, o->cap - o->len, 0};
+        size_t rc = ZSTD_compressStream2(cctx, &ob, &ib, ZSTD_e_end);
+        o->len += ob.pos;
+        if (ZSTD_isError(rc)) break;
+        if (rc == 0) {
+            ok = 0;
+            break;
+        }
+    }
+    ZSTD_freeCCtx(cctx);
+    return ok;
+}
+
+/**
+ * @brief Compress @p in_len bytes with a built-in backend into @p o.
+ * @return 1 when @p backend is built in and @p o holds a complete stream
+ *         smaller than the input, 0 when it is built in but compression
+ *         failed or did not pay off, -1 when @p backend is not built in.
+ */
+static int compress_body_builtin(const cwist_compress_backend *backend, const char *in,
+                                 size_t in_len, compress_out_t *o) {
+    int rc;
+    if (backend == &cwist_backend_gzip)
+        rc = compress_body_zlib(15 + 16, in, in_len, o);
+    else if (backend == &cwist_backend_deflate)
+        rc = compress_body_zlib(15, in, in_len, o);
+    else if (backend == &cwist_backend_brotli)
+        rc = compress_body_brotli(in, in_len, o);
+    else if (backend == &cwist_backend_zstd)
+        rc = compress_body_zstd(in, in_len, o);
+    else
+        return -1;
+    return rc == 0 && o->len > 0 && o->len < in_len ? 1 : 0;
+}
+
 /**
  * @brief Compression middleware handler.
  *
@@ -758,6 +895,27 @@ static void cwist_mw_compress_handler(cwist_http_request *req, cwist_http_respon
     if (res->is_ptr_body || res->use_file_stream) return;
     if (res->status_code < 200 || res->status_code >= 300) return;
     if (res->body->size < g_compress_min_size) return;
+
+    compress_out_t bout = {.limit = res->body->size};
+    bout.cap = res->body->size / 4 + 4096;
+    if (bout.cap > bout.limit) bout.cap = bout.limit;
+    bout.buf = (char *)cwist_malloc(bout.cap);
+    if (!bout.buf) return;
+    int builtin = compress_body_builtin(backend, res->body->data, res->body->size, &bout);
+    if (builtin >= 0) {
+        if (builtin == 1) {
+            cwist_error_t body_err = cwist_sstring_assign_len(res->body, bout.buf, bout.len);
+            if (cwist_error_is_ok(&body_err)) {
+                weaken_strong_etag(res->headers);
+                cwist_http_header_add(&res->headers, "Content-Encoding", backend->encoding_name);
+                remove_header(&res->headers, "Content-Length");
+            }
+            cwist_error_dispose(&body_err);
+        }
+        cwist_free(bout.buf);
+        return;
+    }
+    cwist_free(bout.buf);
 
     void *state = NULL;
     if (backend->init(&state) != 0) return;

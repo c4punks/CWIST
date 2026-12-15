@@ -24,8 +24,6 @@ cwist_app_use_redis
 cwist_app_ws_opt
 cwist_async_server_loop
 cwist_calloc_shim
-cwist_compress_backend_deflate
-cwist_compress_backend_zstd
 cwist_create_owner
 cwist_db_pool_destroy
 cwist_free_shim
