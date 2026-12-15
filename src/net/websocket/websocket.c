@@ -76,6 +76,14 @@ static bool ws_header_list_has_token(const cwist_http_header_node *head, const c
     return false;
 }
 
+/* Number of fields named @p key (case-insensitive) in the request. */
+static size_t ws_header_count(const cwist_http_header_node *head, const char *key) {
+    size_t n = 0;
+    for (const cwist_http_header_node *curr = head; curr; curr = curr->next)
+        if (curr->key && curr->key->data && strcasecmp(curr->key->data, key) == 0) n++;
+    return n;
+}
+
 static int ws_b64_value(int c) {
     if (c >= 'A' && c <= 'Z') return c - 'A';
     if (c >= 'a' && c <= 'z') return c - 'a' + 26;
@@ -183,6 +191,13 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
         (major == 1 && minor < 1))
         return false;
 
+    /* RFC 6455 sections 11.3.1 and 11.3.5: Sec-WebSocket-Key and
+     * Sec-WebSocket-Version MUST NOT appear more than once in a request, and
+     * section 4.2.1 has the server answer such a handshake with an error
+     * instead of picking one of the copies. */
+    if (ws_header_count(req->headers, "Sec-WebSocket-Key") > 1 ||
+        ws_header_count(req->headers, "Sec-WebSocket-Version") > 1)
+        return false;
     char *key = cwist_http_header_get(req->headers, "Sec-WebSocket-Key");
 
     if (!key) return false;
