@@ -1,138 +1,138 @@
 # 런타임 설정
 
-프레임워크가 읽는 `CWIST_*` 환경 변수를 모두 여기에 적습니다.
-`scripts/ci/check_env_knobs.py`(`make env-check`, CI에서 실행)는 `src/`가
-이 문서에 없는 변수를 읽거나, 이 문서에 있는 변수를 `src/`가 더 이상 읽지
-않으면 실패합니다. 그래서 표가 빠짐없이 유지됩니다.
+프레임워크가 읽는 `CWIST_*` 환경 변수는 모두 이 문서에 있습니다.
+`scripts/ci/check_env_knobs.py`(`make env-check`, CI에서 실행)는 `src/`가 이 문서에 없는 변수를
+읽거나, 이 문서에 있는 변수를 `src/`가 더는 읽지 않으면 실패합니다. 그래서 표는 항상 빠짐없이
+유지됩니다.
 
-대부분의 변수는 처음 쓸 때 한 번 읽고 저장해 둡니다. 서비스 중에 바꾸지 말고
-프로세스 시작 전(또는 `cwist_app_listen()` 전)에 설정하세요. 비어 있거나
-형식이 잘못된 값은, 행에 따로 적지 않은 한 기본값으로 돌아갑니다.
+대부분의 변수는 처음 사용할 때 한 번 읽어서 캐시합니다. 서비스 중에 바꾸지 말고 프로세스를 시작하기
+전이나 `cwist_app_listen()`을 호출하기 전에 설정하세요. 값이 비어 있거나 형식이 잘못되면, 해당
+행에 다른 설명이 없는 한 기본값으로 폴백합니다.
 
 ## 상태
 
-변수마다 상태가 하나씩 있습니다. 상태는 v4가 그 변수에 대해 무엇을 약속하는지
-나타냅니다.
+변수마다 상태가 하나씩 있습니다. 상태는 v4가 그 변수에 무엇을 약속하는지 나타냅니다.
 
-| 상태 | v4 시리즈 동안의 약속 |
-|------|----------------------|
-| `supported` | 이름과 의미를 유지합니다. v5 전에는 제거하거나 다른 뜻으로 바꾸지 않으며, `v4` 태그 이후 사라지면 CI 검사가 실패합니다. |
-| `tuning` | 이름은 유지하지만, 엔진이 바뀌면서 효과와 기본값은 마이너 릴리스 사이에 바뀔 수 있습니다. 값에 의존하기 전에 측정하세요. |
-| `diagnostic` | 디버깅 전용입니다. 출력 형식과 동작은 안정적이지 않으며 어느 릴리스에서든 바뀌거나 없어질 수 있습니다. |
+| 상태 | v4 시리즈에서 지키는 약속 |
+|------|---------------------------|
+| `supported` | 이름과 의미를 유지합니다. supported 변수는 v5 전에는 제거하지도, 다른 용도로 바꾸지도 않습니다. `v4` 태그 이후에 사라지면 CI 검사가 실패합니다. |
+| `tuning` | 이름은 유지하지만, 엔진이 바뀌면 효과와 기본값은 마이너 릴리스 사이에 달라질 수 있습니다. 특정 값에 의존하기 전에 직접 측정하세요. |
+| `diagnostic` | 디버깅 전용입니다. 출력 형식과 동작은 안정적이지 않으며, 어느 릴리스에서든 바뀌거나 없어질 수 있습니다. |
 
 ## 프로세스와 서버 모드
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WORKERS` | supported | 정수 또는 `auto` | 온라인 CPU마다 하나 | 이벤트 루프 전에 fork하는 워커 프로세스 수. |
-| `CWIST_C1M_MODE` | supported | `0` 또는 `false`면 끔 | `1` | `1`은 CWIST reactor(C1M)로 서비스하고, `0`은 classic 스레드 풀을 고릅니다. |
-| `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | 환경에 설정되지 않은 다른 변수를 채우는 프리셋입니다(명시한 값이 우선). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: 여기에 `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64` 추가. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. 모르는 값이면 경고하고 `default`를 씁니다. |
-| `CWIST_DRAIN_TIMEOUT` | supported | 초, `0`–`3600` | `5` | 종료 시 앱을 해제하기 전에 처리 중인 요청을 기다리는 시간. 범위 밖 값은 stderr에 알리고 무시합니다. |
-| `CWIST_REUSEPORT` | supported | `0` 또는 `false`면 끔 | 켜짐 | TCP와 UDP(HTTP/3) 리슨 소켓에 SO_REUSEPORT를 설정해 두 번째 프로세스가 같은 포트를 바인드할 수 있게 합니다(무중단 재시작, [무중단 재시작](deployment/zero-downtime-restart.md) 참조). 끄면 포트 충돌 시 bind()가 실패하지만, 워커 프로세스는 fork 후 포트를 다시 바인드하므로 `CWIST_WORKERS=1`이 필요합니다. |
-| `CWIST_FD_LIMIT_TARGET` | supported | 0보다 큰 정수 | `1050000` | 서버가 시작할 때 스스로 올리는 열린 파일 soft limit(hard limit까지). [C1M 파일 한도](c1m-file-limits.md) 참고. |
-| `CWIST_MALLOC_ARENA_MAX` | tuning | 0 이상 정수 | 설정 안 함(glibc 기본값) | glibc 전용: `mallopt(M_ARENA_MAX)`. `1`은 할당기 동시성을 조금 내주고 RSS를 크게 줄입니다. |
-| `CWIST_MALLOC_TRIM_IDLE_SEC` | tuning | 초, `0`–`86400` | `30` | glibc 전용(그 외 libc에서는 동작 없음): 이벤트 없이 유휴 상태가 누적된 시간이 이 값에 도달하면 리액터가 이벤트 없는 wake에서 `malloc_trim(0)`을 호출해 glibc 아레나 상단의 여유 메모리를 OS에 반환합니다. 유휴 wake에서만 동작해 핫 패스 비용은 없습니다. 로드 라운드 후 워커당 중간값 약 1.2 MiB 절감. `0`이면 끕니다. |
+| `CWIST_WORKERS` | supported | 정수 또는 `auto` | 온라인 CPU당 하나 | 이벤트 루프에 들어가기 전에 fork하는 워커 프로세스 수. |
+| `CWIST_C1M_MODE` | supported | `0` 또는 `false`면 끔 | `1` | `1`이면 CWIST 리액터(C1M)로 서비스하고, `0`이면 classic 스레드 풀을 선택합니다. |
+| `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | 환경에서 설정하지 않은 다른 변수를 채워 주는 프리셋입니다(명시한 값이 우선). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: 여기에 `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`를 추가. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. 알 수 없는 값이면 경고를 내고 `default`를 씁니다. |
+| `CWIST_DRAIN_TIMEOUT` | supported | 초, `0`~`3600` | `5` | 종료할 때 앱을 destroy하기 전에 처리 중인 요청을 기다리는 시간. 범위를 벗어난 값은 stderr에 알리고 무시합니다. |
+| `CWIST_REUSEPORT` | supported | `0` 또는 `false`면 끔 | 켜짐 | TCP와 UDP(HTTP/3) 리슨 소켓에 SO_REUSEPORT를 설정합니다. 그러면 두 번째 프로세스가 같은 포트에 바인드할 수 있어 무중단 재시작이 가능합니다. [무중단 재시작](deployment/zero-downtime-restart.md)을 참고하세요. 끄면 포트가 충돌할 때 bind()가 실패하는 동작으로 돌아갑니다. 다만 워커 프로세스는 fork 후에 포트를 다시 바인드하므로 `CWIST_WORKERS=1`이어야 합니다. |
+| `CWIST_FD_LIMIT_TARGET` | supported | 0보다 큰 정수 | `1050000` | 서버가 시작할 때 스스로 올리는 열린 파일 소프트 한도(하드 한도까지만). [C1M 파일 한도](c1m-file-limits.md)를 참고하세요. |
+| `CWIST_MALLOC_ARENA_MAX` | tuning | 0 이상의 정수 | 미설정(glibc 기본값) | glibc 전용: `mallopt(M_ARENA_MAX)`. `1`로 두면 할당자 동시성을 조금 내주는 대신 RSS가 크게 줄어듭니다. |
+| `CWIST_MALLOC_TRIM_IDLE_SEC` | tuning | 초, `0`~`86400` | `30` | glibc 전용(다른 환경에서는 아무 동작도 하지 않음): 이벤트 없는 리액터 유휴 시간이 누적으로 이 값에 이르면, 리액터가 이벤트가 0개인 웨이크업에서 `malloc_trim(0)`을 호출해 아레나 상단의 빈 메모리를 OS에 돌려줍니다. 유휴 웨이크업에서만 실행하므로 핫 패스에는 비용이 없습니다. 부하 라운드 한 번 뒤에 워커당 중앙값 약 1.2 MiB를 돌려준 것으로 측정됐습니다. `0`이면 trim을 끕니다. |
 
 ## Classic 스레드 풀
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
 | `CWIST_WORKER_THREADS` | supported | 0보다 큰 정수 | CPU 코어 수 | 풀의 기본 스레드 수. |
-| `CWIST_POOL_PREWARM` | supported | 정수 | 기본 풀 크기 | 기본 풀보다 클 때 시작 시 미리 만드는 스레드 수(풀 최대치까지). 연결이 몰릴 때 스레드 생성을 피합니다. |
-| `CWIST_POOL_IDLE_TIMEOUT_MS` | supported | 밀리초, 0 이상 | `2000` | 기본 풀을 넘는 스레드가 놀다가 종료하기까지의 시간. `0`이면 남는 스레드를 계속 유지합니다. |
+| `CWIST_POOL_PREWARM` | supported | 정수 | 기본 풀 크기 | 시작할 때 만드는 스레드 수. 기본 풀보다 클 때만 적용되며 풀 최댓값을 넘지 않습니다. 연결이 늘어나는 도중에 스레드를 만들지 않아도 됩니다. |
+| `CWIST_POOL_IDLE_TIMEOUT_MS` | supported | 밀리초, 0 이상 | `2000` | 기본 풀을 넘는 스레드가 유휴 상태로 있다가 종료하기까지의 시간. `0`이면 여분의 스레드를 계속 유지합니다. |
 
 ## HTTP/1.1
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_HTTP_KEEP_ALIVE_TIMEOUT` | supported | 초, 0보다 큼 | `15` | keep-alive 연결을 닫기 전 유휴 시간. |
-| `CWIST_ASYNC_STASH_IDLE_SEC` | tuning | 초, 0 이상 | `10` | C1M async HTTP: keep-alive 연결의 큰 rbuf/obuf stash를 re-arm 시 4 KiB 바닥으로 축소하기 전에 용량이 필요 없었던 시간. 바쁜 연결은 용량을 유지해 요청마다 일어나는 축소→재확장 realloc을 없애고, 유휴 연결은 이 시간만큼 늦게 바닥에 수렴합니다. `0`이면 기존처럼 즉시 축소합니다. |
-| `CWIST_HTTP_BATCH` | tuning | `1`–`1024` | `16` | 이벤트 루프 한 턴에 디스패치하는 파이프라인 요청 수. 나머지는 다음 턴에 이어집니다. |
-| `CWIST_HTTP_YIELD_BATCH` | tuning | `1`–`1024` | `CWIST_HTTP_BATCH` | 연결이 reactor 큐로 양보하기 전에 한 배치 안에서 처리하는 요청 수. |
-| `CWIST_USE_TCP_CORK` | tuning | 0보다 큰 정수 | 꺼짐 | Linux, 평문 HTTP/1.1: 소켓을 cork해서 헤더, 본문, 파일 바이트를 꽉 찬 세그먼트로 보냅니다. |
-| `CWIST_TCP_CORK_BURST` | tuning | 바이트, 16384 이상 | `262144` | `CWIST_USE_TCP_CORK`를 켰을 때 파일 본문을 한꺼번에가 아니라 이 바이트마다 내보냅니다. |
+| `CWIST_HTTP_KEEP_ALIVE_TIMEOUT` | supported | 초, 0보다 큼 | `15` | keep-alive 연결을 닫기까지의 유휴 시간. C1M 모드에서는 워커별 스윕이 타임아웃의 절반 주기(1~30초)로 돌면서 아무것도 보내지 않은 연결을 닫습니다. 그래서 최악의 경우 닫히기까지 걸리는 시간은 타임아웃의 약 1.5배입니다. |
+| `CWIST_ASYNC_STASH_IDLE_SEC` | tuning | 초, 0 이상 | `10` | C1M async HTTP: 지나치게 커진 keep-alive rbuf, obuf stash가 이 시간 동안 필요 없는 상태로 있어야 re-arm 시점에 4 KiB 하한 쪽으로 줄입니다. 바쁜 연결은 용량을 유지하므로 요청마다 줄였다가 다시 늘리는 realloc이 없습니다. 유휴 연결은 이 시간만큼 늦어질 뿐 결국 하한으로 수렴합니다. `0`이면 기존처럼 즉시 줄입니다. |
+| `CWIST_HTTP_BATCH` | tuning | `1`~`1024` | `16` | 이벤트 루프 한 턴에 디스패치하는 파이프라인 요청 수. 나머지는 다음 턴에 이어서 처리합니다. |
+| `CWIST_HTTP_YIELD_BATCH` | tuning | `1`~`1024` | `CWIST_HTTP_BATCH` | 연결이 리액터 큐에 차례를 양보하기 전에 한 배치 안에서 처리하는 요청 수. |
+| `CWIST_USE_TCP_CORK` | tuning | 0보다 큰 정수 | 꺼짐 | Linux, 평문 HTTP/1.1: 소켓을 cork해서 헤더, 본문, 파일 바이트를 꽉 채운 세그먼트로 내보냅니다. |
+| `CWIST_TCP_CORK_BURST` | tuning | 바이트, 16384 이상 | `262144` | `CWIST_USE_TCP_CORK`를 켰을 때, 파일 본문을 한 덩어리로 보내지 않고 이 바이트 수마다 플러시합니다. |
 
 ## HTTPS
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기 전 유휴 시간. |
-| `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 모두 쓰는 데 허용하는 전체 시간. 30초 동안 전송 진전이 없거나 애플리케이션 또는 풀이 종료되면 쓰기를 중단합니다. |
-| `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`–`2048` | `256` | 프로세스마다 HTTPS 워커 풀의 상한입니다. 풀은 HTTP 스레드 수로 시작하고, 대기 중인 TLS 연결이 쉬는 스레드보다 많아지면 스레드를 하나 더 띄웁니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. |
-| `CWIST_HTTPS_PARK` | tuning | `0`/`false`면 끔 | 켜짐 | 유휴 TLS 연결이 풀 스레드를 붙잡지 않고 reactor에 대기합니다. |
-| `CWIST_HTTPS_REACTOR` | tuning | `0`/`false`면 끔 | 켜짐 | 핸드셰이크가 끝난 HTTP/1.1 TLS 연결을 C1M reactor에서 처리합니다. HTTP/2는 기존 HTTPS 풀을 사용하며, 끄면 HTTP/1.1도 기존 풀 경로로 돌아갑니다. |
-| `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU 코어 수, `4`–`16`으로 제한 | 핸드셰이크 샤드 수. 연결 폭주 튜닝용. |
-| `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | 밀리초 > 0 | `90000`(스톨 예산의 2배) | 디스패치 시점부터 재는 총 TLS 핸드셰이크 예산. 클라이언트가 계속 진행하는 동안 스톨 타임아웃은 갱신될 수 있지만 이 상한을 넘지는 못하므로, 스톨 구간마다 1바이터를 흘려보내는 상대가 연결을 무한히 붙잡을 수 없습니다. |
-| `CWIST_TLS_SESS_CACHE_SIZE` | tuning | 정수, `0`–`1048576` | `1024` | BoringSSL 서버측 세션 캐시 상한(`SSL_CTX_sess_set_cache_size`)으로, 모든 서버 TLS 컨텍스트(HTTP/1.1, HTTP/2, HTTP/3)에 적용됩니다. 워커 프로세스당 TLS 1.2 세션 ID 보유량을 제한합니다. `0`이면 BoringSSL 기본값(제한 없음)을 씁니다. 세션 삽입 시에만 참조합니다. |
+| `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기까지의 유휴 시간. |
+| `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 전부 쓰는 데 허용하는 총 시간. 30초 동안 진행이 없거나 애플리케이션 또는 풀이 종료 중일 때도 쓰기를 중단합니다. |
+| `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`~`2048` | `256` | 프로세스별 HTTPS 워커 풀의 상한. 풀은 HTTP 스레드 수로 시작하고, 큐에서 기다리는 TLS 연결이 유휴 스레드보다 많아지면 스레드를 하나 더 시작합니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. |
+| `CWIST_HTTPS_PARK` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 유휴 TLS 연결이 풀 스레드를 붙잡지 않도록 리액터에 park합니다. |
+| `CWIST_HTTPS_REACTOR` | tuning | `0` 또는 `false`면 끔 | 켜짐 | 수립이 끝난 HTTP/1.1 TLS 연결을 C1M 리액터에서 처리합니다. HTTP/2는 HTTPS 풀에 그대로 남으며, 끄면 HTTP/1.1도 풀로 돌아갑니다. |
+| `CWIST_HTTPS_HS_SHARDS` | tuning | `1`~`16` | CPU 코어 수, `4`~`16` 범위로 제한 | 핸드셰이크 샤드 수. 연결 버스트 튜닝용입니다. |
+| `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | 밀리초, 0보다 큼 | `90000`(스톨 예산의 두 배) | 디스패치 시점부터 재는 TLS 핸드셰이크 총 예산. 클라이언트가 계속 진행하는 동안에는 스톨별 데드라인을 갱신할 수 있지만 이 상한을 넘지는 못합니다. 그래서 스톨 윈도마다 1바이트씩만 흘려보내는 상대가 연결을 끝없이 붙잡아 둘 수 없습니다. |
+| `CWIST_TLS_SESS_CACHE_SIZE` | tuning | 정수, `0`~`1048576` | `1024` | BoringSSL 서버 측 세션 캐시의 상한(`SSL_CTX_sess_set_cache_size`). 모든 서버 TLS 컨텍스트(HTTP/1.1, HTTP/2, HTTP/3)에 적용합니다. 워커 프로세스당 보관하는 TLS 1.2 세션 ID 수를 제한합니다. `0`이면 BoringSSL 기본값(상한 없음)을 그대로 둡니다. 세션을 삽입할 때만 참조합니다. |
 
 ## HTTP/2
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTP/2 연결을 닫기 전 유휴 시간. 진행이 있는 프레임만 이 시간을 다시 잽니다. PING, SETTINGS, PRIORITY, 빈 DATA, 알 수 없는 프레임과 열린 스트림이 없을 때의 WINDOW_UPDATE는 해당하지 않습니다. |
-| `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | 밀리초, 0보다 큼 | `60000` | 요청 스트림이 본문의 다음 부분(또는 다음 CONTINUATION 프레임의 헤더 블록)을 기다릴 수 있는 시간. 넘기면 CANCEL로 스트림을 리셋합니다(헤더 블록이 멈추면 연결을 닫습니다). HTTP/1 본문 유휴 타임아웃에 해당합니다. |
-| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. 이를 넘기게 하는 DATA를 받은 스트림은 REFUSED_STREAM으로 리셋합니다(클라이언트는 다시 시도할 수 있습니다). 스트림이 끝나면 그 바이트는 풀립니다. |
-| `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | 밀리초, 0 이상 | `2000` | GOAWAY를 보낸 뒤 연결을 닫기까지의 시간. 클라이언트가 이미 시작한 스트림을 끝내고, GOAWAY와 엇갈린 요청은 깔끔하게 거절되게 합니다. 이 시간이 끝날 때 GOAWAY가 알린 스트림이 아직 진행 중이면, 클라이언트가 `CWIST_HTTP2_STREAM_TIMEOUT_MS` 안에 진행을 보이는 동안 그 스트림이 끝날 때까지 연결을 유지합니다(종료 중에는 이 시간이 끝난 뒤 최대 `CWIST_DRAIN_TIMEOUT`까지). |
-| `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 스트림 사이에서 자리를 내주기 전까지 스레드를 잡고 있는 시간. TLS 연결은 HTTPS 풀 스레드를 기다리는 연결 뒤로 대기열에 다시 들어가고, 평문 h2c 연결은 CPU를 양보합니다. `0`이면 끕니다. |
-| `CWIST_HTTP2_MAX_RST_BURST` | supported | 0보다 큰 정수 | `100` | 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 스트림 리셋 수(rapid reset 방어, CVE-2023-44487). |
-| `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 그 리셋 예산이 다시 차는 속도. |
-| `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | ENHANCE_YOUR_CALM으로 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수(제어 프레임 폭주 방어, CVE-2019-9515 / CVE-2019-9518). 서버가 DATA 프레임을 하나 보낼 때마다 한 개씩 늘어납니다. |
-| `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | 초당 프레임 수, 0보다 큼 | `1000` | 그 제어 프레임 예산이 다시 차는 속도. |
-| `CWIST_H2_BATCH_BYTES` | tuning | 바이트, 4096 이상 | `65536` | 보낼 프레임을 모았다가 이만큼 쌓이면(또는 블로킹 대기 전에) 한 번에 씁니다. |
-| `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | 바이트, 0보다 큼 | `16777216` | 스트리밍 gRPC 호출이 읽지 않은 채로 보관할 수 있는 디코딩된(gzip 해제 후) 요청 바이트 수. 대기열이 비어 있으면 메시지 하나는 항상 받습니다. 이 상한이나 대기 메시지 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTP/2 연결을 닫기까지의 유휴 시간. 진행을 만들어 내는 프레임만 이 시간을 초기화합니다. PING, SETTINGS, PRIORITY, 빈 DATA, 알 수 없는 프레임은 초기화하지 않고, 열린 스트림이 없을 때의 WINDOW_UPDATE도 마찬가지입니다. |
+| `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | 밀리초, 0보다 큼 | `60000` | 요청 스트림이 본문의 다음 부분을 기다릴 수 있는 시간이며, 헤더 블록이 다음 CONTINUATION 프레임을 기다리는 시간에도 적용됩니다. 넘기면 CANCEL로 스트림을 리셋하고, 헤더 블록이 멈춘 경우에는 연결을 닫습니다. HTTP/1의 본문 유휴 타임아웃에 대응하는 HTTP/2 설정입니다. |
+| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 자기 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. DATA를 받으면 이 값을 넘게 되는 스트림은 REFUSED_STREAM으로 리셋하며, 클라이언트는 그 스트림을 재시도할 수 있습니다. 스트림이 끝나면 해당 바이트를 반환합니다. |
+| `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | 밀리초, 0 이상 | `2000` | GOAWAY를 보낸 뒤 연결을 닫기까지의 시간. 이 시간 덕분에 클라이언트는 이미 시작한 스트림을 끝낼 수 있고, GOAWAY와 엇갈려 들어온 요청은 깔끔하게 거절됩니다. GOAWAY가 알린 스트림이 이 시간이 끝날 때까지 처리 중이면, 그 스트림이 끝날 때까지 연결을 열어 둡니다. 단, 클라이언트가 `CWIST_HTTP2_STREAM_TIMEOUT_MS` 안에 계속 진행해야 하고, 종료 중에는 유예 시간이 끝난 뒤 최대 `CWIST_DRAIN_TIMEOUT`까지만 기다립니다. |
+| `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 스트림 사이에서 자리를 비켜 주기 전까지 스레드를 잡고 있는 시간. TLS에서는 HTTPS 풀 스레드를 기다리는 연결들 뒤로 다시 큐에 들어가고, 평문 h2c에서는 CPU를 양보합니다. `0`이면 이 동작을 끕니다. |
+| `CWIST_HTTP2_MAX_RST_BURST` | supported | 0보다 큰 정수 | `100` | 클라이언트가 한꺼번에 보낼 수 있는 스트림 리셋 수. 넘으면 연결을 닫습니다(rapid reset 방어, CVE-2023-44487). |
+| `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 위 리셋 예산이 다시 채워지는 속도. |
+| `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수. 넘으면 ENHANCE_YOUR_CALM으로 연결을 닫습니다(제어 프레임 플러드 방어, CVE-2019-9515, CVE-2019-9518). 서버가 DATA 프레임을 하나 보낼 때마다 크레딧이 하나 늘어납니다. |
+| `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | 초당 프레임 수, 0보다 큼 | `1000` | 위 제어 프레임 예산이 다시 채워지는 속도. |
+| `CWIST_H2_BATCH_BYTES` | tuning | 바이트, 4096 이상 | `65536` | 나가는 프레임을 모아 두었다가 대기 중인 바이트가 이만큼 쌓이면 한 번에 씁니다. 블로킹 대기에 들어가기 전에도 씁니다. |
+| `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | 바이트, 0보다 큼 | `16777216` | 스트리밍 gRPC 호출이 읽지 않은 채 들고 있을 수 있는 요청 바이트 수. 디코딩하고 gzip까지 푼 뒤의 크기입니다. 큐가 비어 있으면 메시지 하나는 항상 받습니다. 이 한도를 넘거나 큐에 쌓인 메시지가 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다. |
 
 ## HTTP/3
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_H3_NO_GSO` | tuning | `1` | 꺼짐 | Linux: QUIC 데이터그램을 UDP GSO로 묶지 않고 하나씩 보냅니다. |
-| `CWIST_H3_MAX_UNI_STREAMS` | tuning | 정수, `3`–`100` | `3` | HTTP/3 클라이언트가 열 수 있는 단방향 스트림 수입니다. 클라이언트에는 세 개(control, QPACK encoder·decoder)가 필요하며, 더 큰 값을 주면 적합성 검사 도구가 스트림을 더 열어 서버의 거절 동작을 확인할 수 있습니다. 서버 루프가 시작할 때 읽습니다. |
-| `CWIST_H3_DEBUG` | diagnostic | 설정 | 설정 안 함 | lsquic 자체 로그를 stderr로 보냅니다(CONNECTION_CLOSE 코드 등). 서버 루프가 시작할 때 읽습니다. |
+| `CWIST_H3_NO_GSO` | tuning | `1` | 꺼짐 | Linux: QUIC 데이터그램을 UDP GSO로 보내지 않고 하나씩 따로 보냅니다. |
+| `CWIST_H3_MAX_UNI_STREAMS` | tuning | 정수, `3`~`100` | `3` | HTTP/3 클라이언트가 열 수 있는 단방향 스트림 수. 클라이언트에는 세 개(control, QPACK 인코더와 디코더)가 필요합니다. 값을 더 크게 주면 적합성 검사 도구가 스트림을 더 열어 서버가 어떻게 거절하는지 확인할 수 있습니다. 서버 루프가 시작할 때 읽습니다. |
+| `CWIST_H3_DEBUG` | diagnostic | 설정 | 미설정 | lsquic 자체 로그(CONNECTION_CLOSE 코드 등)를 stderr로 보냅니다. 서버 루프가 시작할 때 읽습니다. |
 
 ## WebSocket
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WS_ALLOWED_ORIGINS` | supported | 쉼표로 구분한 origin 또는 `same-origin` | 설정 안 함 | 자체 목록(`cwist_app_ws_allow_origins()`)이 없는 app WebSocket 라우트의 Origin 허용 목록. `Origin`이 없거나 다른 origin인 핸드셰이크는 403을 받습니다. 설정하지 않으면 모든 origin을 받습니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | async(reactor) WebSocket을 닫기 전 유휴 시간. `0`이면 유휴 소켓을 닫지 않습니다. |
-| `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | 0보다 큰 정수 | `16777226` | async WebSocket 연결별 미전송 대기 바이트 상한. 새 프레임은 이 상한을 넘는 대신 backpressure를 반환합니다. |
-| `CWIST_WS_MAX_INFLATED_BYTES` | tuning | 0보다 큰 정수 | `4194304` | permessage-deflate(RFC 7692) 메시지 하나의 압축 해제 후 최대 크기(blocking과 async 모두). 이보다 큰 메시지는 1009로 연결을 닫습니다. 압축되지 않은 메시지 상한도 함께 적용됩니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_DEFLATE` | supported | `0`, `false`, `off`, `no`는 끔 | 켬 | 모든 WebSocket 업그레이드의 permessage-deflate(RFC 7692). 끄면 제안을 거절하고 메시지를 압축하지 않습니다. 라우트 하나만 끄려면 `cwist_app_ws_set_deflate()`를 쓰세요. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_DEFLATE_MIN_BYTES` | tuning | 0 이상의 정수 | `128` | permessage-deflate가 협상된 연결에서 이보다 짧은 메시지와 압축해도 작아지지 않는 메시지는 압축하지 않고(RSV1 0) 보냅니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | blocking WebSocket(`cwist_websocket_receive()`, `cwist_app_ws()`): 상대에게서 1바이트도 받지 못한 채 읽기가 기다리는 시간. 지나면 Close 1001을 보내고 NULL을 반환합니다. `0`이면 무기한 기다립니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | blocking WebSocket: 읽기가 기다리는 동안 이 시간 동안 트래픽이 없으면 Ping을 보내므로, 살아 있는 상대의 Pong이 연결을 유휴 제한 안에 유지합니다. 이 Pong은 소비되어 핸들러에 전달되지 않습니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_SEND_TIMEOUT_SEC` | supported | 초, 0 이상 | `30` | TCP 위의 blocking WebSocket: 이 시간 동안 진행이 없는 전송은 실패하고 연결을 닫힌 것으로 표시합니다. `0`이면 무기한 기다립니다. wss 전송은 HTTPS 쓰기 제한을 따릅니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_ALLOWED_ORIGINS` | supported | 쉼표로 구분한 origin 목록, `same-origin` 또는 `*` | 미설정 | 자체 목록이 없는 모든 WebSocket 업그레이드에 적용하는 Origin 허용 목록. `cwist_app_ws_allow_origins()`를 호출하지 않은 앱 라우트, graphql-ws, `cwist_websocket_upgrade()`와 `_response()`, `NULL`을 넘긴 `_ex()`가 대상입니다. 목록에 없는 origin으로 온 핸드셰이크는 403을 받습니다. `Origin`이 없는 핸드셰이크도 목록에 `*`가 없으면 403을 받습니다. `*`는 모든 origin을 받습니다. 설정하지 않으면 `Origin`이 있는 핸드셰이크는 same-origin이어야 하고, 브라우저가 아닌 클라이언트가 보내는 `Origin` 없는 핸드셰이크는 받습니다. same-origin은 스킴이 요청의 스킴과 같고 호스트와 포트가 `Host`와 같다는 뜻입니다. 요청의 스킴은 TLS이면 `https`, 아니면 `http`이며, 포트를 생략하면 스킴의 기본 포트로 봅니다. `X-Forwarded-Proto`는 신뢰하지 않으므로, TLS를 종료하는 프록시 뒤에서는 페이지의 origin을 여기나 `cwist_app_ws_allow_origins()`에 명시하세요. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | async(리액터) WebSocket을 닫기까지의 유휴 시간. `0`이면 유휴 소켓을 닫지 않습니다. |
+| `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | 0보다 큰 정수 | `16777226` | async WebSocket 연결 하나의 큐에 쌓아 둘 수 있는 미전송 바이트의 최댓값. 이 한도를 넘게 되면 큐를 더 키우지 않고 새 프레임에 백프레셔를 반환합니다. |
+| `CWIST_WS_MAX_INFLATED_BYTES` | tuning | 0보다 큰 정수 | `4194304` | permessage-deflate(RFC 7692) 메시지 하나의 압축 해제 후 최대 크기. blocking과 async 모두에 적용합니다. 더 큰 메시지가 오면 1009로 연결을 닫습니다. 비압축 메시지 한도도 함께 적용됩니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_DEFLATE` | supported | `0`, `false`, `off`, `no`면 끔 | 켜짐 | 모든 WebSocket 업그레이드에 적용하는 permessage-deflate(RFC 7692). 끄면 제안을 거절하고 메시지를 압축하지 않습니다. 라우트 하나만 끄려면 `cwist_app_ws_set_deflate()`를 씁니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_DEFLATE_MIN_BYTES` | tuning | 0 이상의 정수 | `128` | permessage-deflate를 협상한 상태에서, 이보다 짧은 메시지와 압축해도 작아지지 않는 메시지는 압축하지 않고(RSV1 해제) 보냅니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | blocking WebSocket(`cwist_websocket_receive()`, `cwist_app_ws()`): 상대방에게서 한 바이트도 받지 못한 채 읽기가 기다리는 시간. 지나면 Close 1001을 보내고 NULL을 반환합니다. `0`이면 무한정 기다립니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | keepalive Ping. blocking WebSocket: 읽기가 기다리는 동안 이 시간만큼 트래픽이 없으면 Ping을 보냅니다. async(리액터) WebSocket: 이 시간 동안 아무것도 받지 못한 연결에 유휴 스윕이 약 1.5 간격 안에 Ping을 보냅니다. 살아 있는 상대방이 Pong으로 답하므로 연결이 유휴 타임아웃 안에 머뭅니다. Pong은 내부에서 소비하며 핸들러나 `on_message`에 반환하지 않습니다. Ping 자체는 활동으로 집계하지 않으므로, 응답하지 않는 상대방은 그대로 유휴 타임아웃으로 닫힙니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_SEND_TIMEOUT_SEC` | supported | 초, 0 이상 | `30` | TCP 위의 blocking WebSocket: 이 시간 동안 진행이 없는 전송은 실패하고, 연결을 닫힌 것으로 표시합니다. `0`이면 무한정 기다립니다. wss 전송에는 HTTPS 쓰기 한도를 적용합니다. 프로세스당 한 번 읽습니다. |
 
-## Reactor
+## 리액터
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_REACTOR_BACKEND` | tuning | `epoll` | io_uring | Linux: A/B 측정용으로 epoll 백엔드를 강제합니다. |
-| `CWIST_RX_URING` | tuning | `0`이면 끔 | 켜짐 | POLL + `recv` 대신 `IORING_OP_RECV`로 받습니다. |
-| `CWIST_ACCEPT_URING` | tuning | `0`이면 끔 | 켜짐 | one-shot POLL + `accept4` 반복 대신 multishot `IORING_OP_ACCEPT` 하나로 새 연결을 받습니다. multishot accept를 지원하지 않는 커널은 조용히 poll 경로로 돌아갑니다. |
-| `CWIST_RX_EPOLL` | tuning | `0`이면 끔 | 켜짐 | epoll reactor(io_uring ring이 없거나 `CWIST_REACTOR_BACKEND=epoll`)에서 keep-alive 연결을 edge-triggered로 등록해 둔 채 reactor가 직접 받습니다. 요청마다 `epoll_ctl`로 one-shot poll을 다시 거는 대신입니다. |
-| `CWIST_REACTOR_DRAIN_CHUNK` | tuning | 0 이상 정수 | `8` (`CWIST_PROFILE`이 설정, 없으면 `64`) | 게시된 작업을 비우는 사이에 처리하는 연결 콜백 수. 모든 reactor 백엔드(io_uring, epoll, kqueue)에 적용됩니다. `0`이면 묶음 중간의 비우기를 끕니다(기존 동작). [협력적 큐잉](cooperative-queuing.md) 참고. |
-| `CWIST_REACTOR_ROUND_BUDGET_US` | tuning | 마이크로초, 0 이상 | `2000` | reactor 라운드가 이 시간을 넘기면, 대기 중인 re-arm을 라운드 끝이 아니라 콜백 64개마다 커널에 넘깁니다. 라운드는 끝까지 실행됩니다. `0`이면 한도를 끕니다. |
-| `CWIST_REACTOR_CQ_GRACE_NS` | tuning | 나노초, 0 이상 | `20000` | 커널에서 잠들기 전에 completion ring을 확인하며 도는 시간. `0`이면 돌지 않습니다. |
+| `CWIST_REACTOR_BACKEND` | tuning | `epoll` | io_uring | Linux: epoll 백엔드를 강제합니다. A/B 측정용입니다. |
+| `CWIST_RX_URING` | tuning | `0`이면 끔 | 켜짐 | POLL과 `recv` 조합 대신 `IORING_OP_RECV`로 수신합니다. |
+| `CWIST_ACCEPT_URING` | tuning | `0`이면 끔 | 켜짐 | 원샷 POLL과 `accept4` 드레인 루프 대신 multishot `IORING_OP_ACCEPT`로 새 연결을 받습니다. multishot accept를 지원하지 않는 커널에서는 별도 알림 없이 poll 루프로 폴백합니다. |
+| `CWIST_RX_EPOLL` | tuning | `0`이면 끔 | 켜짐 | epoll 리액터(io_uring 링이 없거나 `CWIST_REACTOR_BACKEND=epoll`인 경우)에서 keep-alive 연결을 edge-triggered로 등록해 둔 채 리액터에서 수신합니다. 요청마다 `epoll_ctl`로 원샷 poll을 re-arm하지 않습니다. |
+| `CWIST_REACTOR_DRAIN_CHUNK` | tuning | 0 이상의 정수 | `8` (`CWIST_PROFILE`이 설정하며, 프로파일이 없으면 `64`) | post된 작업을 드레인하는 사이사이에 처리하는 연결 콜백 수. 모든 리액터 백엔드(io_uring, epoll, kqueue)에 적용됩니다. `0`이면 배치 중간 드레인을 끕니다(기존 동작). [협력적 큐잉](cooperative-queuing.md)을 참고하세요. |
+| `CWIST_REACTOR_ROUND_BUDGET_US` | tuning | 마이크로초, 0 이상 | `2000` | 리액터 라운드가 이 시간보다 길어지면, park해 둔 re-arm을 라운드 끝이 아니라 콜백 64개마다 커널로 플러시합니다. 라운드 자체는 끝까지 실행합니다. `0`이면 이 상한을 끕니다. |
+| `CWIST_REACTOR_CQ_GRACE_NS` | tuning | 나노초, 0 이상 | `20000` | 리액터가 커널에서 잠들기 전에 completion 링을 두고 스핀하는 시간. `0`이면 스핀하지 않습니다. |
 
 ## 애플리케이션
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_COMPRESS_BROTLI_QUALITY` | tuning | `0`-`11` | `5` | 압축 미들웨어가 응답 본문에 쓰는 Brotli quality. 값이 클수록 요청 스레드에서 응답마다 CPU를 훨씬 많이 씁니다(11이 라이브러리 최댓값). 프로세스당 한 번 읽습니다. |
-| `CWIST_STATIC_CACHE_MAX_FILE` | tuning | 바이트, 0 이상 | `8388608` | 정적 파일 메모리 캐시에 복사하는 가장 큰 파일 크기. 이보다 큰 파일은 시작할 때 읽지 않고 요청마다 디스크에서 스트리밍합니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_PROXY_CONNECT_MAX_TUNNELS` | tuning | `1`-`65536` | `256` | 리버스 프록시 프로세스 하나가 열어 두는 원시 릴레이 터널(CONNECT와 WebSocket 패스스루) 수. 넘으면 새 요청은 업스트림에 연결하기 전에 503으로 거절됩니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_COMPRESS_BROTLI_QUALITY` | tuning | `0`~`11` | `5` | 압축 미들웨어가 응답 본문에 쓰는 Brotli quality. 값이 클수록 요청 스레드에서 응답마다 CPU를 훨씬 많이 씁니다(11이 라이브러리 최댓값). 프로세스당 한 번 읽습니다. |
+| `CWIST_STATIC_CACHE_MAX_FILE` | tuning | 바이트, 0 이상 | `8388608` | 인메모리 정적 캐시에 복사하는 정적 파일의 최대 크기. 이보다 큰 파일은 시작할 때 읽어 두지 않고 요청마다 디스크에서 스트리밍합니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_PROXY_CONNECT_MAX_TUNNELS` | tuning | `1`~`65536` | `256` | 리버스 프록시 프로세스 하나가 열어 두는 raw 릴레이 터널(CONNECT와 WebSocket 패스스루) 수. 이 수를 넘으면 새 요청은 업스트림에 연결하기 전에 503으로 거절됩니다. 프로세스당 한 번 읽습니다. |
 
 ## Redis
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_REDIS_ALLOW_INSECURE_AUTH` | supported | `1`이면 허용 | 설정 안 함 | 루프백이 아닌 Redis 피어에 평문 AUTH를 허용합니다. 신뢰할 수 있는 터널이 연결을 보호하는 경우에만 설정하며, 루프백 AUTH에는 필요하지 않습니다. |
+| `CWIST_REDIS_ALLOW_INSECURE_AUTH` | supported | `1`이면 켬 | 미설정 | 루프백이 아닌 상대에게 평문 Redis AUTH를 보내도록 허용합니다. 신뢰할 수 있는 터널이 연결을 보호할 때만 설정하세요. 루프백 AUTH에는 이 설정이 필요 없습니다. |
 
 ## 진단
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_ASYNC_DEBUG` | diagnostic | 설정 | 설정 안 함 | C1M async 경로와 reactor의 드문 실패(rearm, submit, SQ 가득 참)를 stderr에 기록합니다. 정상 동작에서는 출력이 없습니다. |
-| `CWIST_ASYNC_STRICT` | diagnostic | `1` | 설정 안 함 | 지연 응답 오용 시 경고 한 번 대신 abort합니다(core를 남김). |
-| `CWIST_LATENCY_PROBE` | diagnostic | `1` | 설정 안 함 | reactor마다 arm-to-dispatch와 콜백 시간 히스토그램을 기록하고, reactor가 해제될 때 stderr에 출력합니다(issue #166). |
+| `CWIST_ASYNC_DEBUG` | diagnostic | 설정 | 미설정 | C1M async 경로와 리액터에서 드물게 일어나는 실패(rearm, submit, SQ 가득 참)를 stderr에 기록합니다. 정상 동작 중에는 아무것도 출력하지 않습니다. |
+| `CWIST_ASYNC_STRICT` | diagnostic | `1` | 미설정 | deferred 응답을 잘못 사용하면 경고를 한 번 출력하는 대신 abort합니다(코어 덤프를 남김). |
+| `CWIST_LOG_LEVEL` | diagnostic | `none`, `debug`, `info`, `warn`, `error` | 미설정 | `cwist_log_init()`만 읽습니다. CWIST 내부 `CWIST_LOG_*` 메시지의 레벨을 설정합니다. 설정하지 않았거나 알 수 없는 값이면 레벨을 그대로 둡니다(기본값은 `none`). |
+| `CWIST_LATENCY_PROBE` | diagnostic | `1` | 미설정 | 리액터별로 arm부터 디스패치까지의 시간과 콜백 시간 히스토그램을 기록하고, 리액터를 destroy할 때 stderr에 출력합니다(이슈 #166). |

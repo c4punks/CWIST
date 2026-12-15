@@ -82,6 +82,22 @@ int main(void) {
     assert(strstr(out, "[WARN]") != NULL);
     assert(strstr(out, "[") != NULL); /* timestamp bracket */
 
+    /* cwist_log_init reads CWIST_LOG_LEVEL. */
+    g_cwist_log_level = CWIST_LOG_LEVEL_NONE;
+    unsetenv("CWIST_LOG_LEVEL");
+    cwist_log_init();
+    assert(g_cwist_log_level == CWIST_LOG_LEVEL_NONE);
+    setenv("CWIST_LOG_LEVEL", "Info", 1);
+    cwist_log_init();
+    assert(g_cwist_log_level == CWIST_LOG_LEVEL_INFO);
+    setenv("CWIST_LOG_LEVEL", "bogus", 1);
+    cwist_log_init();
+    assert(g_cwist_log_level == CWIST_LOG_LEVEL_INFO);
+    setenv("CWIST_LOG_LEVEL", "error", 1);
+    cwist_log_init();
+    assert(g_cwist_log_level == CWIST_LOG_LEVEL_ERROR);
+    unsetenv("CWIST_LOG_LEVEL");
+
     /* Reset to default */
     g_cwist_log_level = CWIST_LOG_LEVEL_NONE;
 

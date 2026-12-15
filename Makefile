@@ -1588,7 +1588,7 @@ TEST_TARGETS = test_worker_affinity \
 
 FUZZ_TARGETS = fuzz_seq fuzz_http1 fuzz_http2 fuzz_http3 fuzz_websocket fuzz_proxy
 
-.PHONY: all test tsan-test $(TEST_TARGETS) fuzz $(FUZZ_TARGETS) install uninstall dist clean rebuild examples clean-examples micro-examples examples-check wasm-abi-layout wasm-sw-example wasm-sw-smoke wasm-sw-browser-test wasm-dist wasip2-smoke clean-wasip2 baremetal baremetal-smoke baremetal-size-gate clean-baremetal wit-check jco-transpile wit-bindings component-guest component-smoke clean-component api-baseline api-check env-check
+.PHONY: all test tsan-test $(TEST_TARGETS) fuzz $(FUZZ_TARGETS) install uninstall dist clean rebuild examples clean-examples micro-examples examples-check wasm-abi-layout wasm-sw-example wasm-sw-smoke wasm-sw-browser-test wasm-dist wasip2-smoke clean-wasip2 baremetal baremetal-smoke baremetal-size-gate clean-baremetal wit-check jco-transpile wit-bindings component-guest component-smoke clean-component api-baseline api-check env-check docs-check
 
 # Regenerate docs/api/v4.0-api-baseline.txt (the recorded v4.0 public API
 # symbol surface). See CONTRIBUTING.md "Releases and patch releases".
@@ -1604,6 +1604,12 @@ api-check:
 # docs/runtime-config.md (and its Korean mirror); see that page for statuses.
 env-check:
 	python3 scripts/ci/check_env_knobs.py
+
+# CI gate: every page under docs/ has a Korean edition with the same
+# structure, and the Korean pages contain no em dash or emoji; see
+# docs/maintaining.md "Docs language".
+docs-check:
+	python3 scripts/ci/check_docs_ko_parity.py
 
 # Run with e.g. `make fuzz FUZZ_RUNS=100000` or `make fuzz_http1 FUZZ_RUNS=50000`.
 # These targets use a dedicated clang/libFuzzer toolchain and are not part of
@@ -2368,10 +2374,16 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 # libusrsctp.a is installed with the other external archives when
 # CWIST_WEBRTC=1; list it in Libs so programs using the WebRTC API link.
 PC_WEBRTC_LIBS = $(if $(filter 1,$(CWIST_WEBRTC)),-lusrsctp,)
+# libpq and the MySQL/MariaDB client are linked into libcwist.a when they were
+# found at build time (CWIST_HAS_LIBPQ / CWIST_HAS_MYSQL); list them in Libs
+# so programs that reach the PostgreSQL or MySQL code link.
+PC_DB_LIBS = $(strip $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_PG))),$(LIBPQ_LIBS)) \
+             $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_MYSQL))),$(MYSQL_LIBS)))
 
 $(PC_FILE): cwist.pc.in
 	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' \
-	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' cwist.pc.in > $@
+	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' \
+	    -e 's|@DB_LIBS@ |$(if $(PC_DB_LIBS),$(PC_DB_LIBS) ,)|g' cwist.pc.in > $@
 
 uninstall:
 	@echo "Uninstalling cwist..."

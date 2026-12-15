@@ -27,7 +27,10 @@ typedef enum {
 extern cwist_macro_log_level_t g_cwist_log_level;
 
 /**
- * @brief Initialize the logging system (e.g., set level from environment).
+ * @brief Set g_cwist_log_level from the CWIST_LOG_LEVEL environment variable.
+ *
+ * Accepts none, debug, info, warn or error (case-insensitive). An unset or
+ * unrecognized value leaves the current level unchanged.
  */
 void cwist_log_init(void);
 
