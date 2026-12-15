@@ -80,6 +80,13 @@ struct cwist_grpc_session {
     const char *push_message;
     int eof;
     int cancelled;
+    /* Why the transport ended the call (deadline, bad frame), under mu. The
+     * transport never writes the handler's public stream fields: the
+     * handler copies this into stream.status on its own thread
+     * (grpc_stream_adopt_fail_locked), and the trailers always carry it. */
+    int fail_set;
+    cwist_grpc_status_t fail_status;
+    const char *fail_message;
     int trailers_sent;
     int headers_sent;      /* response HEADERS are delayed until first DATA/trailers (gRFC A6) */
     int decode_failed;
@@ -93,6 +100,38 @@ struct cwist_grpc_session {
 
 static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_status_t status,
                                        const char *message);
+
+/** @brief Cancel the call and record why, if no reason was recorded yet.
+ *
+ * Caller holds session->mu. Wakes blocked receivers.
+ *
+ * @param session Session to cancel.
+ * @param status Final gRPC status; CWIST_GRPC_OK records no reason.
+ * @param message Status message (static storage); may be NULL. */
+static void grpc_session_cancel_locked(cwist_grpc_session *session, cwist_grpc_status_t status,
+                                       const char *message) {
+    session->cancelled = 1;
+    __atomic_store_n(&session->stream.cancelled, 1, __ATOMIC_RELEASE);
+    if (status != CWIST_GRPC_OK && !session->fail_set) {
+        session->fail_set = 1;
+        session->fail_status = status;
+        session->fail_message = message;
+    }
+    pthread_cond_broadcast(&session->cond);
+}
+
+/** @brief Handler thread: copy the transport's failure into the stream.
+ *
+ * Caller holds session->mu and runs on the handler thread, which owns the
+ * public stream fields. A stream the handler already closed keeps its
+ * status.
+ *
+ * @param session Session whose stream is updated. */
+static void grpc_stream_adopt_fail_locked(cwist_grpc_session *session) {
+    if (!session->fail_set || session->stream.closed) return;
+    session->stream.status = session->fail_status;
+    session->stream.status_message = session->fail_message;
+}
 
 /** @brief Check whether a Content-Type header value selects gRPC.
  *
@@ -1048,9 +1087,13 @@ void cwist_grpc_stream_close(cwist_grpc_stream *stream, cwist_grpc_status_t stat
  * @param ms Retry delay hint in milliseconds. */
 void cwist_grpc_stream_set_retry_pushback(cwist_grpc_stream *stream, int32_t ms) {
     if (!stream) return;
+    cwist_grpc_session *session = stream->session;
+    /* The transport reads these when it sends the trailers itself. */
+    if (session) pthread_mutex_lock(&session->wmu);
     stream->retry_pushback_ms = ms;
     stream->retry_pushback_set = 1;
-    if (!stream->session && stream->res) {
+    if (session) pthread_mutex_unlock(&session->wmu);
+    if (!session && stream->res) {
         /* Buffered path: the HTTP/2 layer moves this header into the
          * trailers (Trailers-Only on error). */
         char buf[20];
@@ -1774,11 +1817,7 @@ static int grpc_session_decoded(void *ctx, const cwist_grpc_message *message) {
 static void grpc_session_fail(cwist_grpc_session *session, cwist_grpc_status_t status,
                               const char *message) {
     pthread_mutex_lock(&session->mu);
-    session->cancelled = 1;
-    __atomic_store_n(&session->stream.cancelled, 1, __ATOMIC_RELEASE);
-    session->stream.status = status;
-    session->stream.status_message = message;
-    pthread_cond_broadcast(&session->cond);
+    grpc_session_cancel_locked(session, status, message);
     pthread_mutex_unlock(&session->mu);
     grpc_session_send_trailers(session, status, message);
 }
@@ -1818,13 +1857,25 @@ static int grpc_session_send_headers_locked(cwist_grpc_session *session) {
  * @param message Final status message; may be NULL. */
 static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_status_t status,
                                        const char *message) {
+    /* The transport (deadline, bad frame) and the handler (close) may both
+     * end the call; only the first trailers go out. Once the transport has
+     * recorded a failure, both send that status, so the outcome does not
+     * depend on which thread gets there first. */
+    pthread_mutex_lock(&session->mu);
+    if (session->fail_set) {
+        status = session->fail_status;
+        message = session->fail_message;
+    }
+    pthread_mutex_unlock(&session->mu);
     char status_buf[16];
     snprintf(status_buf, sizeof(status_buf), "%d", (int)status);
-    char pushback_buf[20];
-    if (session->stream.retry_pushback_set)
-        snprintf(pushback_buf, sizeof(pushback_buf), "%d", (int)session->stream.retry_pushback_ms);
     char *encoded_message = message ? cwist_grpc_status_message_encode(message) : NULL;
     pthread_mutex_lock(&session->wmu);
+    /* Written by the handler under wmu (cwist_grpc_stream_set_retry_pushback). */
+    char pushback_buf[20];
+    int pushback_set = session->stream.retry_pushback_set;
+    if (pushback_set)
+        snprintf(pushback_buf, sizeof(pushback_buf), "%d", (int)session->stream.retry_pushback_ms);
     if (session->h2s && !__atomic_load_n(&session->trailers_sent, __ATOMIC_ACQUIRE)) {
         if (!session->headers_sent && status != CWIST_GRPC_OK) {
             /* Trailers-Only (PROTOCOL-HTTP2, gRFC A6): the whole response is
@@ -1837,7 +1888,7 @@ static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_s
             hdrs[count++] = (cwist_http2_header){"grpc-status", status_buf};
             if (encoded_message)
                 hdrs[count++] = (cwist_http2_header){"grpc-message", encoded_message};
-            if (session->stream.retry_pushback_set)
+            if (pushback_set)
                 hdrs[count++] = (cwist_http2_header){"grpc-retry-pushback-ms", pushback_buf};
             if (cwist_http2_stream_send_headers(session->h2s, 200, hdrs, count, 1) == 0)
                 session->headers_sent = 1;
@@ -1853,7 +1904,7 @@ static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_s
                 pairs[count].value = encoded_message;
                 count++;
             }
-            if (session->stream.retry_pushback_set) {
+            if (pushback_set) {
                 pairs[count].name = "grpc-retry-pushback-ms";
                 pairs[count].value = pushback_buf;
                 count++;
@@ -1904,6 +1955,9 @@ static int grpc_session_write_frame(void *ctx, const uint8_t *frame, size_t fram
 static void *grpc_session_thread(void *arg) {
     cwist_grpc_session *session = arg;
     session->handler(&session->stream, session->user_ctx);
+    pthread_mutex_lock(&session->mu);
+    if (session->cancelled) grpc_stream_adopt_fail_locked(session);
+    pthread_mutex_unlock(&session->mu);
     if (!session->stream.closed) {
         cwist_grpc_stream_close(&session->stream, session->stream.status,
                                 session->stream.status_message);
@@ -1958,6 +2012,7 @@ int cwist_grpc_stream_recv(cwist_grpc_stream *stream, cwist_grpc_message *out) {
             return 1;
         }
         if (session->cancelled) {
+            grpc_stream_adopt_fail_locked(session);
             pthread_mutex_unlock(&session->mu);
             return -1;
         }
@@ -1968,12 +2023,11 @@ int cwist_grpc_stream_recv(cwist_grpc_stream *stream, cwist_grpc_message *out) {
         if (stream->deadline_ms) {
             uint64_t now = grpc_now_ms();
             if (now >= stream->deadline_ms) {
-                session->cancelled = 1;
-                __atomic_store_n(&stream->cancelled, 1, __ATOMIC_RELEASE);
                 /* Report the real outcome so a handler that simply closes
                  * with stream->status still emits DEADLINE_EXCEEDED. */
-                stream->status = CWIST_GRPC_DEADLINE_EXCEEDED;
-                stream->status_message = "deadline exceeded";
+                grpc_session_cancel_locked(session, CWIST_GRPC_DEADLINE_EXCEEDED,
+                                           "deadline exceeded");
+                grpc_stream_adopt_fail_locked(session);
                 pthread_mutex_unlock(&session->mu);
                 return -1;
             }
@@ -2005,15 +2059,15 @@ int cwist_grpc_stream_cancelled(cwist_grpc_stream *stream) {
     if (!stream) return 0;
     /* Public field, also set by the poll/deadline path without the
      * handler's lock: always accessed atomically (#351). */
-    if (__atomic_load_n(&stream->cancelled, __ATOMIC_ACQUIRE)) return 1;
     if (stream->session) {
         cwist_grpc_session *session = stream->session;
         pthread_mutex_lock(&session->mu);
         int cancelled = session->cancelled;
+        if (cancelled) grpc_stream_adopt_fail_locked(session);
         pthread_mutex_unlock(&session->mu);
         return cancelled;
     }
-    return 0;
+    return __atomic_load_n(&stream->cancelled, __ATOMIC_ACQUIRE) ? 1 : 0;
 }
 
 /** @brief Milliseconds remaining until the stream deadline.
@@ -2238,9 +2292,7 @@ static int grpc_h2_on_poll(void *conn_ctx, void *stream_ctx) {
         !__atomic_load_n(&session->trailers_sent, __ATOMIC_ACQUIRE) &&
         grpc_now_ms() >= session->stream.deadline_ms) {
         pthread_mutex_lock(&session->mu);
-        session->cancelled = 1;
-        __atomic_store_n(&session->stream.cancelled, 1, __ATOMIC_RELEASE);
-        pthread_cond_broadcast(&session->cond);
+        grpc_session_cancel_locked(session, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
         pthread_mutex_unlock(&session->mu);
         grpc_session_send_trailers(session, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
     }
