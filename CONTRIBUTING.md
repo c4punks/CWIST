@@ -16,13 +16,20 @@ receives changes only as cherry-picked, already-reviewed commits from
 `dev`, so a PR opened against the wrong base cannot simply be retargeted.
 
 A CI workflow (`.github/workflows/redirect-main-prs-to-dev.yml`) will
-attempt this recreation automatically for any PR opened against `main`: it
+attempt this recreation automatically for a fork PR opened against `main`: it
 cherry-picks your commits onto a fresh branch off `dev`, opens a new PR
 there, and closes the original with a link to it, preserving your
 authorship. If your commits don't cherry-pick cleanly against `dev`'s
 current state, the bot labels the PR `needs-manual-dev-redirect` and asks
 a maintainer to sort it out by hand. Either way, this is a safety net for
 mistakes, not a substitute for branching from `dev` correctly.
+
+The workflow skips a PR whose head branch is in this repository. Such a
+PR is a maintainer's cherry-pick batch from `dev`, and it stays on `main`.
+
+The workflow runs only while a repository Actions policy allows the
+`pull_request_target` event for that file. If a maintainer removes the
+policy, no PR is redirected.
 
 ```sh
 git clone https://github.com/c4punks/CWIST.git
@@ -42,6 +49,9 @@ git checkout -b your-branch-name dev
   `tutorials/*/main.c` and compiles the code blocks in
   `docs/tutorial/cwist_tutorial.md` (nothing is run), and CI fails when they
   no longer build. Update the tutorials in the same PR.
+- If you change a page under `docs/`, update its Korean edition under
+  `docs/ko/` in the same PR and run `make docs-check`. See "Docs language"
+  below.
 - Match the existing commit style: `type(scope): short description`. See
   `git log` for examples (`fix(http2): ...`, `docs(gc): ...`,
   `chore(deps): ...`).
@@ -82,6 +92,20 @@ from 60.4 ms to 26.2 ms, zero errors on both sides" is a PR sentence.
 "This should improve tail latency under load" is not, until the runs
 exist.
 
+### Docs language
+
+English is the base language. Everything outside the Korean docs is English
+and plain ASCII. Every page under `docs/` has a Korean edition under
+`docs/ko/` that is a complete 1:1 translation of the English page, written
+in natural Korean with the terms Korean developers use. Change the English
+page first, then bring the Korean page to match in the same PR.
+
+The full rule, including what the Korean text must not contain, is in
+`docs/maintaining.md` "Docs language". CI runs
+`scripts/ci/check_docs_ko_parity.py` (`make docs-check`), which fails when
+a page pair differs in its set of files, headings, code blocks, or table
+rows, or when a Korean page contains an em dash or an emoji.
+
 ## AI assistance policy
 
 The early CWIST codebase was written by hand, quickly, with AI as an
@@ -112,7 +136,15 @@ taken. Ask in the issue or on Discord if it is unclear which happened.
 
 ## Releases and patch releases
 
+`docs/maintaining.md` holds the maintainer policies behind this section:
+release scope, dependency pins and `patches/`, WebTransport on `main`, the
+tagging and tarball steps, LTS patch branches, and the Homebrew tap. Read it
+before cutting a release.
+
 - Milestone releases (`vX.Y`) follow `ROADMAP.md`.
+- **Release scope:** every known open fix goes into the release. Nothing is
+  left out without the maintainer's explicit decision, and a deferral is
+  recorded in the issue and the release notes.
 - Patch releases (`vX.Y.Z`) are cut from `main`. `main` only receives
   reviewed changes cherry-picked from `dev`, so a patch release carries
   everything merged since the previous tag: bug fixes, and any experimental
@@ -128,6 +160,10 @@ taken. Ask in the issue or on Discord if it is unclear which happened.
   intentionally different and must remain so. Never cherry-pick or copy the
   `dev` lsquic revision into `main`, and never treat matching dependency
   revisions as a goal. Dependency changes stay on their originating branch.
+- **Dependency pins:** `main` and the LTS line pin official upstream
+  releases. A fix upstream lacks is carried under `patches/<dependency>/`
+  with the submodule left pristine. Any pin or patch change is called out in
+  the PR and in the release notes.
 - A release is tagged only when:
   - every CI workflow on the commit to be tagged has passed, and
   - the source archive builds and tests clean without Git metadata:

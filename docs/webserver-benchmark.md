@@ -16,12 +16,12 @@ framework-specific tuning is applied beyond what is documented here.
 | Warmup | `wrk -t12 -c400 -d10s http://127.0.0.1:$PORT/` | Discarded. Lets JIT-tiered runtimes (JVM) reach steady state. Applied identically to all four servers. |
 | Measurement | `wrk -t12 -c400 -d10s http://127.0.0.1:$PORT/` | Recorded: `Requests/sec`, avg `Latency`. |
 
-**CPU budget:** every server and the load generator see the full runner CPU set — no pinning, no per-runtime thread caps. Each runtime uses its own default/auto worker sizing (CWIST `CWIST_WORKERS=auto`, Tokio `available_parallelism`, Go `GOMAXPROCS=default`, Netty `ioWorkerCount=nproc`). This keeps the comparison fair: no framework gets a hand-tuned advantage the others do not get.
+**CPU budget:** every server and the load generator see the full runner CPU set - no pinning, no per-runtime thread caps. Each runtime uses its own default/auto worker sizing (CWIST `CWIST_WORKERS=auto`, Tokio `available_parallelism`, Go `GOMAXPROCS=default`, Netty `ioWorkerCount=nproc`). This keeps the comparison fair: no framework gets a hand-tuned advantage the others do not get.
 
 - Server startup wait is a readiness loop (`curl` poll, up to 90s for the JVM), not a fixed sleep.
 - **Peak RSS** is sampled from `ps -o rss=` immediately after the measured run.
 - **Context switches** (`nvcsw + nivcsw` from `ps`) are counted only over the measured
-  window — the counter baseline is taken *after* warmup.
+  window - the counter baseline is taken *after* warmup.
 
 ### Interpreting the context-switch column
 
@@ -30,7 +30,7 @@ the matrix; every other row multiplexes connections onto a small thread pool. Th
 difference shows up almost entirely in this column, and it is a property of the
 concurrency model, not of wasted work:
 
-- Classic pays one voluntary switch per request — a worker blocked in `recv` wakes when
+- Classic pays one voluntary switch per request - a worker blocked in `recv` wakes when
   its connection's request arrives. That is the floor for the blocking model; nothing in
   the serve path adds a second one (response sends use `MSG_DONTWAIT` with an inline
   poll fallback that fires only when the client is genuinely slow).
@@ -40,15 +40,15 @@ concurrency model, not of wasted work:
 This was attributed by re-running the workload under a throttled CPU quota and splitting
 per-thread voluntary/non-voluntary counters: nearly all classic switches are voluntary
 recv wakeups (the model floor), and pool scaling reaches one worker per connection
-without spawn failures. Low-context-switch operation is what C1M — the default
-profile — is for; classic trades that for its latency behavior at low concurrency (the
+without spawn failures. Low-context-switch operation is what C1M - the default
+profile - is for; classic trades that for its latency behavior at low concurrency (the
 tuned `wrk -t4 -c100` run).
 
 ### Tuned low-latency run
 
 CWIST and Spring Boot are each measured a second time under `wrk -t4 -c100 -d10s`
 (lower concurrency than the main `-t12 -c400` profile above), each in its own
-dedicated process — for Spring Boot this is a fresh boot replaying the same
+dedicated process - for Spring Boot this is a fresh boot replaying the same
 trained AOT cache used for its main run, so it isn't paying a second cold-start
 penalty CWIST doesn't pay either. This is CWIST's own published low-latency
 profile; giving Spring Boot the identical treatment keeps the "tuned" numbers
@@ -83,8 +83,8 @@ never measured at. Axum and Gin are not yet included in this second pass.
 The JVM is not a measure-once runtime: tiered JIT compilation, heap resizing, and class
 loading dominate short runs. The suite therefore fixes and *records* the following.
 
-The benchmarked stack is **Spring WebFlux on Reactor Netty** — Spring's reactive,
-event-loop server — rather than Spring MVC on the thread-per-request Tomcat servlet
+The benchmarked stack is **Spring WebFlux on Reactor Netty** - Spring's reactive,
+event-loop server - rather than Spring MVC on the thread-per-request Tomcat servlet
 container. Netty's event loop is the appropriate Java comparison point for the async
 CWIST (io_uring/epoll) and Axum (tokio) servers. On top of the event loop,
 **virtual threads are enabled** (`spring.threads.virtual.enabled=true`, Project Loom)
@@ -96,9 +96,9 @@ instead of a bounded platform-thread pool.
 | Java | Temurin **21** (`actions/setup-java`) |
 | Spring Boot | **3.2.3** (`spring-boot-starter-webflux`) |
 | Server | **Reactor Netty** (event loop, non-blocking I/O) |
-| Virtual threads | **enabled** — `spring.threads.virtual.enabled=true` (Project Loom) |
+| Virtual threads | **enabled** - `spring.threads.virtual.enabled=true` (Project Loom) |
 | JVM options | `-Xms512m -Xmx512m` (fixed heap, no resize noise during measurement) |
-| AOT cache | **CDS** — training run with `-XX:ArchiveClassesAtExit=app.jsa` (clean shutdown via SIGTERM), measured run replays `-XX:SharedArchiveFile=app.jsa` |
+| AOT cache | **CDS** - training run with `-XX:ArchiveClassesAtExit=app.jsa` (clean shutdown via SIGTERM), measured run replays `-XX:SharedArchiveFile=app.jsa` |
 | Warmup | 10s `wrk` run, discarded (see above) |
 | Port | `9093` |
 
@@ -140,13 +140,13 @@ the README benchmark summary.
 bar-chart trends SVG) plots each server's latency distribution as a density
 curve, so the *shape* of the tail is visible at a glance instead of only its
 P99.999 number. It compares the same five servers as the summary table above
-(`cwist`, `cwist_c1m`, `axum`, `gin`, `spring`) — the `_tuned` entries (different,
+(`cwist`, `cwist_c1m`, `axum`, `gin`, `spring`) - the `_tuned` entries (different,
 lower-concurrency load profile) and the opt-in experimental A/Bs
 (`cwist_c1m_arena1`, `cwist_sharded`) are excluded so the chart only ever compares
 runs made under the identical `wrk -t12 -c400 -d10s` profile.
 
 This is **reconstructed, not raw**: wrk only ever reports percentiles
-(min/p50/p75/p90/p99/p99.9/p99.99/p99.999/max — all now captured by the
+(min/p50/p75/p90/p99/p99.9/p99.99/p99.999/max - all now captured by the
 workflow's `parse_wrk()`, see `.github/workflows/bsd-kqueue-benchmarks.yml`),
 never the underlying per-request samples. `scripts/ci/benchmark.py`
 (`_inverse_cdf_samples`) linearly interpolates the inverse CDF between those
@@ -154,7 +154,7 @@ known percentile points to synthesize a representative sample set, then runs a
 standard Gaussian KDE (`_gaussian_kde`, Silverman's rule of thumb for
 bandwidth) over it. The x-axis uses `log1p(ms)` so a long tail (Gin, Spring
 Boot) doesn't compress the tighter CWIST/Axum curves into an unreadable spike
-at the left edge. Treat the curve shapes as representative, not exact — a
+at the left edge. Treat the curve shapes as representative, not exact - a
 server with sparser percentile data (an older history row missing the newer
 p75/p999/p9999/min/max fields) still renders, just with fewer anchor points to
 interpolate between.
@@ -164,10 +164,10 @@ interpolate between.
 - GitHub-hosted runners are shared, noisy **4-vCPU** machines; treat absolute numbers as
   trend data, not lab-grade measurements. Each entry records `runner_hw` (vCPU count and
   CPU model) precisely so that entries from different machines are never compared
-  directly — a full-core local machine serves the same profile at a large multiple of
+  directly - a full-core local machine serves the same profile at a large multiple of
   the CI runner's rate. A drop between entries with different `runner_hw` reflects the
   machine, not the code.
 - RSS for the JVM includes its reserved heap by design (`-Xms512m`); this is a real
   cost of the runtime model and is reported as-is.
-- The workload measures plain-text routing throughput only — no TLS, JSON
+- The workload measures plain-text routing throughput only - no TLS, JSON
   serialization, or database access.

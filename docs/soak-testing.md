@@ -28,9 +28,9 @@ actually runs.
 
 The workload mixes two connection patterns, interleaved per slice:
 
-1. **Keep-alive slice** — `wrk -t4 -c64 --latency` against `/`: sustained
+1. **Keep-alive slice** - `wrk -t4 -c64 --latency` against `/`: sustained
    load on reused connections (the steady-state case).
-2. **Churn slice** — `wrk` with `Connection: close` against `/health`:
+2. **Churn slice** - `wrk` with `Connection: close` against `/health`:
    constant connection open/close cycling (the leak-detector case; leaks in
    accept/close paths show up here first).
 
@@ -53,14 +53,14 @@ Durations: `DURATION=1800` (30 minutes) for the release candidate;
 All samples are taken over the whole process group (leader plus any
 prefork workers), read from `/proc`:
 
-- **RSS** — sum of `VmRSS` across the process group, sampled after the
+- **RSS** - sum of `VmRSS` across the process group, sampled after the
   warmup and at the end of every slice.
-- **Open file descriptors** — count of `/proc/<pid>/fd` entries across the
+- **Open file descriptors** - count of `/proc/<pid>/fd` entries across the
   process group, sampled with RSS.
-- **Request latency** — the 99th-percentile latency of the *first* measured
+- **Request latency** - the 99th-percentile latency of the *first* measured
   keep-alive slice is the baseline; the 99th percentile of the *last*
   keep-alive slice is compared against it.
-- **Error rate** — sum of `wrk` socket errors (connect/read/write/timeout)
+- **Error rate** - sum of `wrk` socket errors (connect/read/write/timeout)
   and non-2xx responses across all slices. Must be zero.
 
 ## PASS/FAIL criteria
@@ -83,9 +83,9 @@ quiet local tweak.
 
 ## Interpreting a failure
 
-- RSS climbing with flat fds: heap growth — run `bench_full_gc_tracking` or
+- RSS climbing with flat fds: heap growth - run `bench_full_gc_tracking` or
   ASAN/LSAN on the same workload.
-- Fd climbing with churn slices: connection leak in accept/close — compare
+- Fd climbing with churn slices: connection leak in accept/close - compare
   with the connection-registry and close-drain tests.
-- Latency drift with flat RSS/fds: queueing or timer degradation — see the
+- Latency drift with flat RSS/fds: queueing or timer degradation - see the
   tail-latency work in ROADMAP issue #293.

@@ -434,6 +434,24 @@ char *cwist_proxy_resolve_url(unsigned short port, const char *host, const char 
     return url;
 }
 
+/*
+ * Upstream for an authority-form CONNECT on @p port / @p host. A tunnel is a
+ * byte pipe to the whole upstream, so only a rule that already exposes the
+ * whole upstream qualifies: route prefix "/" and no target path prefix. A
+ * rule limited to a path prefix, or an origin with no "/" rule, gets 403;
+ * an unknown origin keeps 421.
+ */
+static char *proxy_resolve_connect_url(unsigned short port, const char *host, int *status_out) {
+    *status_out = CWIST_HTTP_BAD_REQUEST;
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    const proxy_rule *r = proxy_find_rule(port, host, "/", status_out);
+    if (r && (r->prefix_len != 1 || r->target_prefix[0] != '\0')) r = NULL;
+    if (!r && *status_out != CWIST_HTTP_MISDIRECTED_REQUEST) *status_out = CWIST_HTTP_FORBIDDEN;
+    char *url = r ? proxy_build_url(r, "/", NULL) : NULL;
+    pthread_mutex_unlock(&g_proxy_rules_mu);
+    return url;
+}
+
 /* --- Validation -------------------------------------------------------------- */
 
 static int proxy_hexval(char c) {
@@ -1982,7 +2000,8 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
 }
 
 /* Attempt a CONNECT tunnel passthrough for @p req. The upstream is resolved
- * strictly from the registered rule table (never from the client's target). */
+ * strictly from the registered rule table (never from the client's target),
+ * and only a rule that covers the whole upstream host may be tunnelled. */
 static void proxy_connect_passthrough(cwist_http_request *req, cwist_http_response *res) {
     const char *host = cwist_http_header_get(req->headers, "host");
     if (!host || !cwist_proxy_header_value_ok(host)) {
@@ -1996,49 +2015,42 @@ static void proxy_connect_passthrough(cwist_http_request *req, cwist_http_respon
         return;
     }
 
+    /* RFC 9110 section 9.3.6: the target is authority-form "host:port" only.
+     * Origin-form ("/x"), absolute-form and "*" are rejected, and the
+     * authority has to match Host. */
     const char *target = (req->path && req->path->data) ? req->path->data : "";
     const char *query =
         (req->query && req->query->data && req->query->size > 0) ? req->query->data : NULL;
-    const char *route_path = "/";
-    if (target[0] == '/') {
-        if (!cwist_proxy_path_is_safe(target) || !cwist_proxy_query_is_safe(query)) {
-            proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
-            return;
-        }
-        route_path = target;
+    size_t tlen = strlen(target);
+    if (tlen == 0 || target[0] == '/' || target[tlen - 1] == '/' || query != NULL ||
+        strstr(target, "://")) {
+        proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+        return;
+    }
+    char *ahost = NULL;
+    unsigned short aport = 0;
+    size_t alen = 0;
+    const char *abegin = NULL;
+    if (!proxy_parse_authority(target, false, NULL, &ahost, &aport, &alen, &abegin)) {
+        proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+        return;
+    }
+    bool has_port = false;
+    if (abegin[0] == '[') {
+        const char *close = memchr(abegin, ']', alen);
+        has_port = close && (size_t)(close - abegin) + 1 < alen && close[1] == ':';
     } else {
-        /* RFC 9110 section 9.3.6 authority-form "host:port", matching Host. */
-        size_t tlen = strlen(target);
-        if (tlen == 0 || target[tlen - 1] == '/' || query != NULL || strstr(target, "://")) {
-            proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
-            return;
-        }
-        char *ahost = NULL;
-        unsigned short aport = 0;
-        size_t alen = 0;
-        const char *abegin = NULL;
-        if (!proxy_parse_authority(target, false, NULL, &ahost, &aport, &alen, &abegin)) {
-            proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
-            return;
-        }
-        bool has_port = false;
-        if (abegin[0] == '[') {
-            const char *close = memchr(abegin, ']', alen);
-            has_port = close && (size_t)(close - abegin) + 1 < alen && close[1] == ':';
-        } else {
-            has_port = memchr(abegin, ':', alen) != NULL;
-        }
-        bool match = has_port && strcmp(ahost, hk) == 0 && aport == hport;
-        cwist_free(ahost);
-        if (!match) {
-            proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
-            return;
-        }
+        has_port = memchr(abegin, ':', alen) != NULL;
+    }
+    bool match = has_port && strcmp(ahost, hk) == 0 && aport == hport;
+    cwist_free(ahost);
+    if (!match) {
+        proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+        return;
     }
 
-    int miss = CWIST_HTTP_NOT_FOUND;
-    char *url =
-        cwist_proxy_resolve_url((unsigned short)req->app->port, host, route_path, query, &miss);
+    int miss = CWIST_HTTP_FORBIDDEN;
+    char *url = proxy_resolve_connect_url((unsigned short)req->app->port, host, &miss);
     if (!url) {
         char msg[48];
         snprintf(msg, sizeof(msg), "%d %s", miss, cwist_http_status_reason(miss));

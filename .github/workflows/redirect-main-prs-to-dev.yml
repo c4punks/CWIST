@@ -11,6 +11,15 @@ name: Redirect main-targeted PRs to dev
 #
 # This must live on the `main` branch: pull_request_target resolves the
 # workflow file from the PR's base branch, not from `dev` or the PR head.
+#
+# Only PRs from a fork are redirected. A PR whose head branch is in this
+# repository is a maintainer's own PR against `main` (the `rel/main-*`
+# cherry-pick batches from `dev`), and it must stay on `main`.
+#
+# GitHub blocks pull_request_target on public repositories by default since
+# 2026-12-02. This workflow runs only because the repository has an Actions
+# policy (Settings > Actions > Policies) that allows the event for this
+# file. If that policy is removed, every run ends with "Startup failure".
 on:
   pull_request_target:
     types: [opened, reopened]
@@ -30,6 +39,7 @@ jobs:
   redirect:
     if: >
       github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
       !contains(github.event.pull_request.labels.*.name, 'redirected-to-dev') &&
       !contains(github.event.pull_request.labels.*.name, 'needs-manual-dev-redirect')
     runs-on: ubuntu-24.04
