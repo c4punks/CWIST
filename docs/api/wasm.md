@@ -115,14 +115,14 @@ The archive grows 5x but the linked smoke binary 16x because the smoke test
 itself does the db round trip (which also pulls cJSON query-result building
 into the link). Measured consequence for consumers (2026-09-21): archive
 linking is per-object and no core WASM object references `cwist_db_*`, so a
-db-less app links ~64.8 KB — the pre-db size. Only apps that call
+db-less app links ~64.8 KB - the pre-db size. Only apps that call
 `cwist_db_*` pull in the ~1 MB amalgamation, and that is SQLite's reachable
 core: `-ffunction-sections` + `--gc-sections` recover ~300 B because emcc
 -O2 already performs cross-module DCE.
 
 **Decision (issue #93): no opt-out/split build.** The linked-size cost
 falls only on db users, where it is inherent to SQLite, and a split archive
-would not reduce it — while making db consumers link two archives. If the
+would not reduce it - while making db consumers link two archives. If the
 ~1 MB ever matters, the lever is `SQLITE_OMIT_*` feature omission, not
 packaging.
 
@@ -218,7 +218,7 @@ README.md for build and local serving instructions.
 
 - WASI 0.2 (`wasm32-wasip2`) is now supported and CI-gated; see
   `docs/api/wasi.md`. Cloudflare Workers and Fastly Compute are not yet
-  evaluated — everything here still assumes an Emscripten `Module` host.
+  evaluated - everything here still assumes an Emscripten `Module` host.
 - Published npm package / release artifact; today every consumer builds from
   source with `make wasm`.
 - WASM CI; `wasm-smoke` is a manual check, so run it before touching

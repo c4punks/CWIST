@@ -1588,7 +1588,7 @@ TEST_TARGETS = test_worker_affinity \
 
 FUZZ_TARGETS = fuzz_seq fuzz_http1 fuzz_http2 fuzz_http3 fuzz_websocket fuzz_proxy
 
-.PHONY: all test tsan-test $(TEST_TARGETS) fuzz $(FUZZ_TARGETS) install uninstall dist clean rebuild examples clean-examples micro-examples examples-check wasm-abi-layout wasm-sw-example wasm-sw-smoke wasm-sw-browser-test wasm-dist wasip2-smoke clean-wasip2 baremetal baremetal-smoke baremetal-size-gate clean-baremetal wit-check jco-transpile wit-bindings component-guest component-smoke clean-component api-baseline api-check env-check
+.PHONY: all test tsan-test $(TEST_TARGETS) fuzz $(FUZZ_TARGETS) install uninstall dist clean rebuild examples clean-examples micro-examples examples-check wasm-abi-layout wasm-sw-example wasm-sw-smoke wasm-sw-browser-test wasm-dist wasip2-smoke clean-wasip2 baremetal baremetal-smoke baremetal-size-gate clean-baremetal wit-check jco-transpile wit-bindings component-guest component-smoke clean-component api-baseline api-check env-check docs-check
 
 # Regenerate docs/api/v4.0-api-baseline.txt (the recorded v4.0 public API
 # symbol surface). See CONTRIBUTING.md "Releases and patch releases".
@@ -1604,6 +1604,12 @@ api-check:
 # docs/runtime-config.md (and its Korean mirror); see that page for statuses.
 env-check:
 	python3 scripts/ci/check_env_knobs.py
+
+# CI gate: every page under docs/ has a Korean edition with the same
+# structure, and the Korean pages contain no em dash or emoji; see
+# docs/maintaining.md "Docs language".
+docs-check:
+	python3 scripts/ci/check_docs_ko_parity.py
 
 # Run with e.g. `make fuzz FUZZ_RUNS=100000` or `make fuzz_http1 FUZZ_RUNS=50000`.
 # These targets use a dedicated clang/libFuzzer toolchain and are not part of

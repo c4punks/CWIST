@@ -2,15 +2,14 @@
 
 *헤더:* `<cwist/core/db/sql.h>`
 
-SQLite3 데이터베이스 작업을 위한 래퍼입니다.
+SQLite3 데이터베이스 작업을 감싼 래퍼입니다.
 
 ### `cwist_db_open`
 ```c
 cwist_error_t cwist_db_open(cwist_db **db, const char *path);
 ```
 SQLite 데이터베이스 파일에 연결합니다.
-연결은 잠금을 최대 5000 ms 기다립니다 (`sqlite3_busy_timeout`). `cwist_db_pool`과 같은
-값입니다. `cwist_db_exec()`와 `cwist_db_query()`는 연결 설정을 바꾸지 않습니다.
+이 연결은 `cwist_db_pool`과 마찬가지로 락을 최대 5000 ms까지 기다립니다(`sqlite3_busy_timeout`). `cwist_db_exec()`와 `cwist_db_query()`는 연결 설정을 바꾸지 않습니다.
 
 ### `cwist_db_open_memory`
 ```c
@@ -24,8 +23,8 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
 ```c
 cwist_error_t cwist_db_serialize(cwist_db *db, void **out, size_t *out_len);
 ```
-데이터베이스를 새로 할당한 이미지 버퍼에 직렬화합니다 (`cwist_free()`로 해제). blob으로 다시
-저장하거나 `cwist_db_open_memory()`에 넘기기에 알맞습니다.
+데이터베이스를 새로 할당한 이미지 버퍼에 직렬화합니다. 이 버퍼는 `cwist_free()`로 해제합니다.
+blob으로 다시 저장하거나 `cwist_db_open_memory()`에 넘길 때 쓰기 좋습니다.
 
 ### `cwist_db_exec`
 ```c
@@ -38,8 +37,8 @@ cwist_error_t cwist_db_exec(cwist_db *db, const char *sql);
 ```c
 cwist_error_t cwist_db_query(cwist_db *db, const char *sql, cJSON **result);
 ```
-SELECT 쿼리를 실행합니다. 성공하면 `result`에 객체들의 cJSON 배열이 채워지고, 검증이나
-SQLite 실행이 실패하면 `NULL`로 재설정됩니다. NULL이 아닌 값은 SQLite 타입과 상관없이 모두
+SELECT 쿼리를 실행합니다. 성공하면 `result`에 객체로 이루어진 cJSON 배열을 채우고, 검증이나
+SQLite 실행이 실패하면 `NULL`로 되돌립니다. NULL이 아닌 값은 SQLite 타입과 상관없이 모두
 JSON 문자열(`"id":1`이 아니라 `"id":"1"`)이고, NULL은 JSON `null`입니다. 숫자는 직접 변환하거나
 컬럼 타입을 유지하는 ORM을 쓰세요.
 
@@ -62,10 +61,10 @@ JSON 문자열(`"id":1`이 아니라 `"id":"1"`)이고, NULL은 JSON `null`입�
 ### `cwist_migration_t`
 ```c
 typedef struct cwist_migration_t {
-    int         version;   /* monotonically increasing integer */
-    const char *name;      /* human-readable label */
-    const char *up_sql;    /* forward SQL; multiple statements separated by ';' */
-    const char *down_sql;  /* rollback SQL; NULL means irreversible */
+    int         version;   /* 단조 증가하는 정수 */
+    const char *name;      /* 사람이 읽는 이름 */
+    const char *up_sql;    /* 적용 SQL. 여러 문장은 ';'로 구분 */
+    const char *down_sql;  /* 롤백 SQL. NULL이면 되돌릴 수 없음 */
 } cwist_migration_t;
 ```
 
@@ -73,16 +72,16 @@ typedef struct cwist_migration_t {
 ```c
 int cwist_migrate_up(sqlite3 *db, const cwist_migration_t *migrations, int count);
 ```
-현재 스키마 버전보다 높은 버전의 마이그레이션을 버전 오름차순으로 모두 적용합니다. 각 마이그레이션은 자체 트랜잭션 안에서 실행되며, 실패하면 트랜잭션을 롤백하고 에러 코드를 반환합니다. `migrations` 배열은 정렬되어 있지 않아도 됩니다.
+현재 스키마 버전보다 높은 버전의 마이그레이션을 버전 오름차순으로 모두 적용합니다. 마이그레이션마다 별도 트랜잭션 안에서 실행하며, 실패하면 트랜잭션을 롤백하고 에러 코드를 반환합니다. `migrations` 배열은 정렬되어 있지 않아도 됩니다.
 
 ### `cwist_migrate_down`
 ```c
 int cwist_migrate_down(sqlite3 *db, const cwist_migration_t *migrations, int count, int steps);
 ```
-가장 최근에 적용한 마이그레이션 `steps`개를 롤백합니다 (`0`을 넘기면 전부 롤백). `down_sql`이 `NULL`인 마이그레이션은 건너뜁니다. 각 롤백은 트랜잭션 안에서 실행됩니다.
+가장 최근에 적용한 마이그레이션 `steps`개를 롤백합니다. `0`을 넘기면 전부 롤백합니다. `down_sql`이 `NULL`인 마이그레이션은 건너뜁니다. 롤백은 하나씩 트랜잭션 안에서 실행합니다.
 
 ### `cwist_migrate_version`
 ```c
 int cwist_migrate_version(sqlite3 *db);
 ```
-지금까지 적용된 가장 높은 버전 번호를 반환합니다. 적용된 마이그레이션이 없으면 `0`, 에러면 `-1`입니다. 시작 시 조건부 마이그레이션 로직을 막는 데 유용합니다.
+지금까지 적용된 가장 높은 버전 번호를 반환합니다. 적용된 마이그레이션이 없으면 `0`, 에러면 `-1`입니다. 시작 시점에 조건부 마이그레이션 로직을 실행할지 판단할 때 유용합니다.

@@ -33,7 +33,7 @@ Churn (ab, 20k requests, 20k connections):
 
 ## Item results
 
-### 1.1 io_uring multishot accept — NEGATIVE (reverted)
+### 1.1 io_uring multishot accept - NEGATIVE (reverted)
 
 Implemented `cwist_reactor_arm_multishot_accept()` (IORING_OP_ACCEPT +
 IORING_ACCEPT_MULTISHOT, accepted fds delivered as CQEs, legacy POLL+accept4
@@ -52,20 +52,20 @@ reactor wakes and re-waits far more often than the legacy path, which drains
 many connections per single POLL wake with a tight accept4 loop. Also
 visible: io_uring_enter count *rises* (48k -> 54k per 20k requests). The
 issue anticipated this ("quirks around SO_REUSEPORT ordering and
-backpressure; needs a load-test gate") — the load-test gate failed, so the
+backpressure; needs a load-test gate") - the load-test gate failed, so the
 change was reverted, not committed.
 
 Implementation note for any retry: `IORING_OP_ACCEPT` is an *enum constant*,
-not a preprocessor macro — `#ifdef IORING_OP_ACCEPT` silently disables the
+not a preprocessor macro - `#ifdef IORING_OP_ACCEPT` silently disables the
 code. Guard on `__linux__` only.
 
-### 1.2 Larger SQE batches / fewer io_uring_enter — ALREADY IMPLEMENTED / BLOCKED
+### 1.2 Larger SQE batches / fewer io_uring_enter - ALREADY IMPLEMENTED / BLOCKED
 
 Already in place: re-arms and recvs are staged in a 1024-deep deferred SQE
 array and flushed with one `io_uring_enter` per dispatch round
 (`queue_deferred`/`flush_deferred`, src/sys/io/reactor.c:852-930); the
 remaining enters are completion waits (GETEVENTS), one per CQE batch, which
-is the epoll_wait(2) equivalent — no further batching is possible without
+is the epoll_wait(2) equivalent - no further batching is possible without
 busy-polling.
 
 The main reactor ring is deliberately created *without*
@@ -78,20 +78,20 @@ timer source and shutdown path first; deferred.
 The SQPOLL *probe* ring at startup (`[io_uring/SQPOLL] verified`) only
 proves the kernel supports SQPOLL; it is not the reactor's ring.
 
-### 1.3 Per-accept setsockopt removal — NEGATIVE (reverted)
+### 1.3 Per-accept setsockopt removal - NEGATIVE (reverted)
 
 TCP_NODELAY on accepted sockets *is* inherited from the listen socket on
 Linux 6.12 (verified with a probe program), so setting it once on the listen
 fd did halve per-connection setsockopt calls (40.1k -> 20.1k at churn).
-However the listen-socket TCP_NODELAY set itself — independent of
-inheritance, reproduced with per-accept NODELAY kept as well — regressed
+However the listen-socket TCP_NODELAY set itself - independent of
+inheritance, reproduced with per-accept NODELAY kept as well - regressed
 keep-alive throughput ~18% (c400: 372-385k -> 305-310k, three interleaved
 rounds). Setting TCP_NODELAY on the listening socket changes the
 listener/SYN-ACK path enough to cost real throughput; per-accept
 setsockopt stays. TCP_QUICKACK was left untouched throughout (it is
 load-bearing for the #307 TLS handshake stall fix on the HTTPS path).
 
-### 1.4 Time caching — ALREADY IMPLEMENTED
+### 1.4 Time caching - ALREADY IMPLEMENTED
 
 No `clock_gettime` syscalls appear in either profile: the hot paths use
 `cwist_fast_monotonic_sec()` (src/net/http/writer_fast.c:200) which uses
@@ -101,7 +101,7 @@ kernel. Nothing to cache.
 ## What the profile says to do instead (ranked)
 
 1. **Zero-syscall response write (serialization-adjacent, biggest count).**
-   `sendmsg` is exactly 1 per request — 1.19M calls in a 10 s c400 run, the
+   `sendmsg` is exactly 1 per request - 1.19M calls in a 10 s c400 run, the
    largest syscall count by two orders of magnitude. The SQPOLL send ring
    already exists (`cwist_io_uring_sqpoll_send`, src/sys/io/uring_sqpoll.c)
    and is only probed, never used. Wiring the coalesced `obuf` flush
