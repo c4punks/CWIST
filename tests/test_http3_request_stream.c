@@ -1,0 +1,394 @@
+/**
+ * @file test_http3_request_stream.c
+ * @brief HTTP/3 request stream handling in src/net/http/http3.c, driven
+ *        directly through its lsquic callbacks with the lsquic stream calls
+ *        replaced by a scripted stream.
+ *
+ * Covers:
+ *  - a trailer section (RFC 9114 section 4.1) is taken and the request is
+ *    served; a trailer section with a pseudo-header is H3_MESSAGE_ERROR
+ *    (#1605). lsquic fails every read, without setting errno, until the
+ *    application takes a queued header set.
+ *  - a stream that ends before its header section is reset with
+ *    H3_REQUEST_INCOMPLETE (RFC 9114 section 4.1) (#1605).
+ *  - CONNECT and extended CONNECT without end of stream are answered (501)
+ *    on their header section (#1606).
+ *  - an HTTP Datagram for an open POST stream aborts it with
+ *    H3_DATAGRAM_ERROR (RFC 9297 section 2); one for a request already
+ *    received is dropped (RFC 9297 section 2.1).
+ */
+#if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__NetBSD__) && \
+    !defined(__OpenBSD__) && !defined(__DragonFly__)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <lsquic.h>
+#include <lsxpack_header.h>
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
+/* --- Scripted stream ----------------------------------------------------
+ * One fake stream at a time. Header sets are handed out in order by
+ * lsquic_stream_get_hset(); like lsquic, a read fails (errno untouched)
+ * while a header set is queued after the first one was taken. */
+#define MOCK_MAX_HSETS 4
+
+static struct {
+    void *hsets[MOCK_MAX_HSETS];
+    int nhsets, next_hset;
+    const char *body;
+    size_t body_len, body_off;
+    int fin;        /* the body ends the stream */
+    int read_errno; /* when set, reads fail with it once the body is out */
+    uint64_t reset_code;
+    int reset, closed, wantwrite, wantread;
+} g_mock;
+
+static int g_mock_stream_obj, g_mock_conn_obj;
+static void *g_mock_conn_ctx;
+
+static void mock_reset_stream(void) {
+    memset(&g_mock, 0, sizeof(g_mock));
+    g_mock.wantread = 1;
+}
+
+static void *mock_get_hset(lsquic_stream_t *s) {
+    (void)s;
+    if (g_mock.next_hset >= g_mock.nhsets) return NULL;
+    return g_mock.hsets[g_mock.next_hset++];
+}
+
+static ssize_t mock_read(lsquic_stream_t *s, void *buf, size_t len) {
+    (void)s;
+    if (g_mock.next_hset == 0 && g_mock.nhsets > 0) {
+        errno = EWOULDBLOCK; /* headers not taken yet */
+        return -1;
+    }
+    if (g_mock.next_hset < g_mock.nhsets) return -1; /* "header set not claimed" */
+    if (g_mock.body_off < g_mock.body_len) {
+        size_t n = g_mock.body_len - g_mock.body_off;
+        if (n > len) n = len;
+        memcpy(buf, g_mock.body + g_mock.body_off, n);
+        g_mock.body_off += n;
+        return (ssize_t)n;
+    }
+    if (g_mock.read_errno) {
+        errno = g_mock.read_errno;
+        return -1;
+    }
+    if (g_mock.fin) return 0;
+    errno = EWOULDBLOCK;
+    return -1;
+}
+
+static int mock_stream_reset(lsquic_stream_t *s, uint64_t code) {
+    (void)s;
+    g_mock.reset = 1;
+    g_mock.reset_code = code;
+    return 0;
+}
+
+static int mock_close(lsquic_stream_t *s) {
+    (void)s;
+    g_mock.closed = 1;
+    return 0;
+}
+
+static int mock_wantread(lsquic_stream_t *s, int on) {
+    (void)s;
+    g_mock.wantread = on;
+    return 0;
+}
+
+static int mock_wantwrite(lsquic_stream_t *s, int on) {
+    (void)s;
+    g_mock.wantwrite = on;
+    return 0;
+}
+
+static int mock_shutdown(lsquic_stream_t *s, int how) {
+    (void)s;
+    (void)how;
+    return 0;
+}
+
+static lsquic_conn_t *mock_stream_conn(const lsquic_stream_t *s) {
+    (void)s;
+    return (lsquic_conn_t *)&g_mock_conn_obj;
+}
+
+static lsquic_conn_ctx_t *mock_conn_get_ctx(const lsquic_conn_t *c) {
+    (void)c;
+    return (lsquic_conn_ctx_t *)g_mock_conn_ctx;
+}
+
+static enum LSQUIC_CONN_STATUS mock_conn_status(lsquic_conn_t *c, char *buf, size_t sz) {
+    (void)c;
+    (void)buf;
+    (void)sz;
+    return LSCONN_ST_CONNECTED;
+}
+
+static void mock_set_ctx(lsquic_stream_t *s, lsquic_stream_ctx_t *ctx) {
+    (void)s;
+    (void)ctx;
+}
+
+#define lsquic_stream_get_hset mock_get_hset
+#define lsquic_stream_read mock_read
+#define lsquic_stream_reset mock_stream_reset
+#define lsquic_stream_close mock_close
+#define lsquic_stream_wantread mock_wantread
+#define lsquic_stream_wantwrite mock_wantwrite
+#define lsquic_stream_shutdown mock_shutdown
+#define lsquic_stream_conn mock_stream_conn
+#define lsquic_conn_get_ctx mock_conn_get_ctx
+#define lsquic_conn_status mock_conn_status
+#define lsquic_stream_set_ctx mock_set_ctx
+
+#include "../src/net/http/http3.c"
+
+static int g_failures;
+
+#define CHECK(cond, msg)                                              \
+    do {                                                              \
+        if (!(cond)) {                                                \
+            fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, \
+                    msg);                                             \
+            g_failures++;                                             \
+        }                                                             \
+    } while (0)
+
+static void report(int before, const char *name) {
+    printf("[%s] %s\n", g_failures == before ? "PASS" : "FAIL", name);
+}
+
+static int g_handler_calls;
+static char g_handler_body[64];
+
+static void test_handler(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
+    (void)user_ctx;
+    g_handler_calls++;
+    size_t n = req->body ? req->body->size : 0;
+    if (n >= sizeof(g_handler_body)) n = sizeof(g_handler_body) - 1;
+    if (n) memcpy(g_handler_body, req->body->data, n);
+    g_handler_body[n] = '\0';
+    res->status_code = CWIST_HTTP_OK;
+}
+
+/* Build a header set the way the QPACK decoder fills one. @p fields is
+ * name, value, ..., NULL. */
+static void *make_hset(const char *const *fields) {
+    lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
+    cwist_h3_hset_t *hs = (cwist_h3_hset_t *)cwist_h3_hsi_create(NULL, stream, 0);
+    if (!hs) return NULL;
+    for (size_t i = 0; fields[i]; i += 2) {
+        size_t nlen = strlen(fields[i]), vlen = strlen(fields[i + 1]);
+        struct lsxpack_header *x = cwist_h3_hsi_prepare(hs, NULL, nlen + vlen);
+        if (!x) break;
+        memcpy(hs->decode_buf + hs->decode_off, fields[i], nlen);
+        memcpy(hs->decode_buf + hs->decode_off + nlen, fields[i + 1], vlen);
+        lsxpack_header_set_offset2(x, hs->decode_buf + hs->decode_off, 0, nlen, nlen, vlen);
+        cwist_h3_hsi_process_header(hs, x);
+    }
+    cwist_h3_hsi_process_header(hs, NULL);
+    return hs;
+}
+
+static void queue_hset(const char *const *fields) {
+    g_mock.hsets[g_mock.nhsets++] = make_hset(fields);
+}
+
+static h3_stream_ctx_t *open_stream(cwist_http3_context *ctx) {
+    g_handler_calls = 0;
+    g_handler_body[0] = '\0';
+    return (h3_stream_ctx_t *)cwist_h3_on_new_stream(ctx, (lsquic_stream_t *)&g_mock_stream_obj);
+}
+
+static void close_stream(h3_stream_ctx_t *st) {
+    cwist_h3_on_close((lsquic_stream_t *)&g_mock_stream_obj, (lsquic_stream_ctx_t *)st);
+    /* Header sets the code under test never took. */
+    for (int i = g_mock.next_hset; i < g_mock.nhsets; i++) cwist_h3_hsi_discard(g_mock.hsets[i]);
+    g_mock.nhsets = g_mock.next_hset = 0;
+}
+
+static void on_read(h3_stream_ctx_t *st) {
+    /* lsquic leaves errno alone on the "header set not claimed" path; a
+     * stale EAGAIN from earlier work must not hide that failure. */
+    errno = EAGAIN;
+    cwist_h3_on_read((lsquic_stream_t *)&g_mock_stream_obj, (lsquic_stream_ctx_t *)st);
+}
+
+static const char *const k_post3[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                      ":authority", "localhost", "content-length", "3", NULL};
+static const char *const k_post[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                     ":authority", "localhost", NULL};
+
+static void test_trailers_served(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+    static const char *const trailers[] = {"x-checksum", "1", NULL};
+    mock_reset_stream();
+    queue_hset(k_post3);
+    queue_hset(trailers);
+    g_mock.body = "abc", g_mock.body_len = 3, g_mock.fin = 1;
+    h3_stream_ctx_t *st = open_stream(ctx);
+    CHECK(st != NULL, "stream context");
+    if (!st) return;
+    on_read(st);
+    CHECK(g_mock.next_hset == 2, "trailer section taken");
+    CHECK(g_handler_calls == 1, "request with trailers reaches the handler");
+    CHECK(strcmp(g_handler_body, "abc") == 0, "request body before the trailers kept");
+    CHECK(st->response_ready && g_mock.wantwrite, "response queued");
+    CHECK(!g_mock.reset && !g_mock.closed, "stream not reset");
+    close_stream(st);
+    report(f0, "request with trailers is served");
+}
+
+static void test_trailers_pseudo_header(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+    static const char *const trailers[] = {":path", "/x", NULL};
+    mock_reset_stream();
+    queue_hset(k_post3);
+    queue_hset(trailers);
+    g_mock.body = "abc", g_mock.body_len = 3, g_mock.fin = 1;
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(g_mock.reset && g_mock.reset_code == 0x10e,
+          "pseudo-header in trailers resets with H3_MESSAGE_ERROR");
+    CHECK(g_handler_calls == 0, "malformed request not dispatched");
+    close_stream(st);
+    report(f0, "pseudo-header in trailers is H3_MESSAGE_ERROR");
+}
+
+static void test_trailers_connection_field(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+    static const char *const trailers[] = {"connection", "close", NULL};
+    mock_reset_stream();
+    queue_hset(k_post3);
+    queue_hset(trailers);
+    g_mock.body = "abc", g_mock.body_len = 3, g_mock.fin = 1;
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(g_mock.reset && g_mock.reset_code == 0x10e,
+          "connection-specific field in trailers resets with H3_MESSAGE_ERROR");
+    CHECK(g_handler_calls == 0, "malformed request not dispatched");
+    close_stream(st);
+    report(f0, "connection-specific field in trailers is H3_MESSAGE_ERROR");
+}
+
+static void test_incomplete_request(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+    /* lsquic fails the read with EBADMSG at end of stream without HEADERS. */
+    mock_reset_stream();
+    g_mock.read_errno = EBADMSG;
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(g_mock.reset && g_mock.reset_code == 0x10d,
+          "stream ended before HEADERS resets with H3_REQUEST_INCOMPLETE");
+    close_stream(st);
+
+    /* Same when the read reports a clean end of stream. */
+    mock_reset_stream();
+    g_mock.fin = 1;
+    st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(g_mock.reset && g_mock.reset_code == 0x10d,
+          "FIN before HEADERS resets with H3_REQUEST_INCOMPLETE");
+    close_stream(st);
+    report(f0, "stream that ends before HEADERS is H3_REQUEST_INCOMPLETE");
+}
+
+static void check_connect_refused(cwist_http3_context *ctx, const char *const *fields,
+                                  const char *what) {
+    mock_reset_stream();
+    queue_hset(fields); /* no FIN, no body: the client keeps the stream open */
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(st->response_ready && st->res && st->res->status_code == CWIST_HTTP_NOT_IMPLEMENTED,
+          what);
+    CHECK(g_mock.wantwrite && !g_mock.wantread, "answer queued, reading stopped");
+    CHECK(g_handler_calls == 0, "CONNECT not dispatched to the request handler");
+    CHECK(!g_mock.reset, "CONNECT answered, not reset");
+    close_stream(st);
+}
+
+static void test_connect_answered(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+    static const char *const plain[] = {":method", "CONNECT", ":authority", "localhost:443", NULL};
+    static const char *const ws[] = {
+        ":method", "CONNECT", ":protocol", "websocket", ":scheme", "https", ":path", "/sync",
+        ":authority", "localhost", "sec-websocket-version", "13", NULL};
+    check_connect_refused(ctx, plain, "plain CONNECT without FIN answered 501");
+    check_connect_refused(ctx, ws, "extended CONNECT (websocket) without FIN answered 501");
+    report(f0, "CONNECT and extended CONNECT without FIN are answered 501");
+}
+
+static void test_datagram_on_request_stream(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+#ifdef CWIST_HAVE_LSQUIC_WT
+    lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
+    mock_reset_stream();
+    queue_hset(k_post); /* request still open: no FIN */
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(!g_mock.reset && !st->response_ready, "POST still open");
+    CHECK(cwist_h3_stream_if.on_http_dg_read != NULL, "request streams take HTTP Datagrams");
+    if (cwist_h3_stream_if.on_http_dg_read)
+        cwist_h3_stream_if.on_http_dg_read(stream, (lsquic_stream_ctx_t *)st, "x", 1);
+    CHECK(g_mock.reset && g_mock.reset_code == 0x33,
+          "datagram on an open POST stream resets it with H3_DATAGRAM_ERROR");
+    on_read(st);
+    CHECK(g_handler_calls == 0, "aborted request not dispatched");
+    close_stream(st);
+
+    /* Request fully received: the datagram is dropped. */
+    mock_reset_stream();
+    queue_hset(k_post);
+    g_mock.fin = 1;
+    st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(st->response_ready, "POST served");
+    if (cwist_h3_stream_if.on_http_dg_read)
+        cwist_h3_stream_if.on_http_dg_read(stream, (lsquic_stream_ctx_t *)st, "x", 1);
+    CHECK(!g_mock.reset, "datagram after the request is in is dropped");
+    close_stream(st);
+    report(f0, "HTTP Datagram on a POST stream is H3_DATAGRAM_ERROR");
+#else
+    (void)ctx;
+    (void)f0;
+    printf("[SKIP] HTTP Datagram case: lsquic without the HTTP Datagram stream callback\n");
+#endif
+}
+
+int main(void) {
+    cwist_http3_context ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.handler = test_handler;
+    h3_conn_ctx_t cc;
+    memset(&cc, 0, sizeof(cc));
+    cc.h3_ctx = &ctx;
+    g_mock_conn_ctx = &cc;
+
+    test_trailers_served(&ctx);
+    test_trailers_pseudo_header(&ctx);
+    test_trailers_connection_field(&ctx);
+    test_incomplete_request(&ctx);
+    test_connect_answered(&ctx);
+    test_datagram_on_request_stream(&ctx);
+
+    if (g_failures) {
+        fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    printf("All HTTP/3 request stream tests passed.\n");
+    return 0;
+}
