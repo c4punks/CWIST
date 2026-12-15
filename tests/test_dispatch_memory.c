@@ -107,6 +107,59 @@ static void test_path_normalization(void) {
     printf("test_dispatch_memory: path normalization OK\n");
 }
 
+static void empty_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "");
+}
+
+static void no_content_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_NO_CONTENT;
+}
+
+static size_t count_substr(const char *hay, const char *needle) {
+    size_t n = 0;
+    for (const char *p = strstr(hay, needle); p; p = strstr(p + 1, needle)) n++;
+    return n;
+}
+
+/* RFC 9110 section 8.3: route content the handler left untyped is labelled
+ * application/octet-stream; typed, empty and no-content answers are not. */
+static void test_default_content_type(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_app_get(app, "/hello", hello_handler);
+    cwist_app_post(app, "/json", json_handler);
+    cwist_app_get(app, "/empty", empty_handler);
+    cwist_app_get(app, "/none", no_content_handler);
+
+    static const char get_req[] = "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert_dispatches(app, get_req, sizeof(get_req) - 1, "HTTP/1.1 200 OK\r\n",
+                      "\r\nContent-Type: application/octet-stream\r\n", "hello-memory");
+    /* HEAD runs the GET route and must carry the same fields (section 9.3.2). */
+    static const char head_req[] = "HEAD /hello HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert_dispatches(app, head_req, sizeof(head_req) - 1, "HTTP/1.1 200 OK\r\n",
+                      "\r\nContent-Type: application/octet-stream\r\n", NULL);
+
+    static const char *const untyped[] = {
+        "POST /json HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n",
+        "GET /empty HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        "GET /none HTTP/1.1\r\nHost: localhost\r\n\r\n",
+    };
+    for (size_t i = 0; i < sizeof(untyped) / sizeof(untyped[0]); i++) {
+        char *res_buf = NULL;
+        size_t res_len = 0;
+        assert(cwist_app_dispatch_memory(app, untyped[i], strlen(untyped[i]), &res_buf,
+                                         &res_len) == 0);
+        assert(strstr(res_buf, "application/octet-stream") == NULL);
+        /* The handler's own type is the only one (i == 0). */
+        assert(count_substr(res_buf, "Content-Type:") == (i == 0 ? 1u : 0u));
+        cwist_free(res_buf);
+    }
+    cwist_app_destroy(app);
+    printf("test_dispatch_memory: default Content-Type OK\n");
+}
+
 int main(void) {
     cwist_app *app = cwist_app_create();
     assert(app != NULL);
@@ -143,6 +196,7 @@ int main(void) {
 
     cwist_app_destroy(app);
     test_path_normalization();
+    test_default_content_type();
     printf("test_dispatch_memory: OK\n");
     return 0;
 }
