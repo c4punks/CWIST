@@ -168,10 +168,77 @@ bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host)
     return alen == hlen && strncasecmp(auth, host, alen) == 0;
 }
 
+/* CWIST_WS_ALLOWED_ORIGINS: the process-wide allow-list for upgrades that
+ * carry no list of their own (app routes without cwist_app_ws_allow_origins(),
+ * graphql-ws, direct cwist_websocket_upgrade() calls). Read once. */
+static char **g_ws_env_origins;
+static size_t g_ws_env_origin_count;
+static bool g_ws_env_origins_set;
+static pthread_once_t g_ws_env_origins_once = PTHREAD_ONCE_INIT;
+
+static void ws_env_origins_load(void) {
+    const char *env = getenv("CWIST_WS_ALLOWED_ORIGINS");
+    if (!env || !*env) return;
+    size_t cap = 1;
+    for (const char *c = env; *c; c++)
+        if (*c == ',') cap++;
+    char **list = (char **)cwist_alloc_array(cap, sizeof(char *));
+    /* Out of memory: an empty list, which accepts no Origin, rather than
+     * falling back to a looser default. */
+    g_ws_env_origins_set = true;
+    if (!list) return;
+    size_t n = 0;
+    const char *p = env;
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        const char *e = comma ? comma : p + strlen(p);
+        const char *b = p;
+        while (b < e && (*b == ' ' || *b == '\t')) b++;
+        const char *t = e;
+        while (t > b && (t[-1] == ' ' || t[-1] == '\t')) t--;
+        if (t > b) {
+            char *item = (char *)cwist_alloc((size_t)(t - b) + 1);
+            if (item) {
+                memcpy(item, b, (size_t)(t - b));
+                item[t - b] = '\0';
+                list[n++] = item;
+            }
+        }
+        p = comma ? comma + 1 : e;
+    }
+    g_ws_env_origins = list;
+    g_ws_env_origin_count = n;
+}
+
+/* Origin check of one upgrade (RFC 6455 section 10.2).
+ *
+ * With a list (the caller's, else CWIST_WS_ALLOWED_ORIGINS): "*" accepts
+ * anything, otherwise the Origin must be present and match an entry.
+ *
+ * Without any list (the default): a request with an Origin must be
+ * same-origin, and a request without one is accepted. Browsers send Origin
+ * on every WebSocket handshake (RFC 6455 section 4.1, item 8), and a browser
+ * is how a foreign page reaches the server with the user's cookies, so the
+ * check stops cross-site WebSocket hijacking. Clients that send no Origin
+ * (CLI tools, server-to-server) are not browsers and attach no ambient
+ * credentials on a page's behalf; refusing them would break them without
+ * stopping any browser attack. */
 static bool ws_origin_allowed(const cwist_http_request *req, const char *const *allowed_origins,
                               size_t origin_count) {
-    if (!allowed_origins) return true;
     const char *origin = cwist_http_header_get(req->headers, "Origin");
+    if (!allowed_origins) {
+        pthread_once(&g_ws_env_origins_once, ws_env_origins_load);
+        if (!g_ws_env_origins_set) {
+            if (!origin) return true;
+            return cwist_ws_internal_origin_matches_host(
+                origin, cwist_http_header_get(req->headers, "Host"));
+        }
+        allowed_origins = (const char *const *)g_ws_env_origins;
+        origin_count = allowed_origins ? g_ws_env_origin_count : 0;
+    }
+    for (size_t i = 0; i < origin_count; i++)
+        if (allowed_origins[i] && strcmp(allowed_origins[i], CWIST_WS_ORIGIN_ANY) == 0)
+            return true;
     if (!origin) return false;
     for (size_t i = 0; i < origin_count; i++) {
         if (!allowed_origins[i]) continue;

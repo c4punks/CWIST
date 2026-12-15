@@ -45,6 +45,9 @@ typedef struct cwist_ws_frame {
  * the Upgrade/Connection/Sec-WebSocket-Accept headers on @p res, but does NOT
  * send anything. A version mismatch fills a 426 response instead.
  *
+ * The Origin check is the default one described at
+ * cwist_websocket_upgrade_response_ex() with a NULL list.
+ *
  * @param req Parsed upgrade request to validate.
  * @param res Response object to fill (must be empty).
  * @return true when the handshake is valid and @p res carries the 101 reply.
@@ -52,15 +55,31 @@ typedef struct cwist_ws_frame {
 bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_response *res);
 
 /**
- * @brief Validate an upgrade with an exact Origin allowlist.
- * @param allowed_origins Allowed scheme/host/port origins, or NULL to disable Origin checks.
- * @param origin_count Number of entries. A non-NULL empty list rejects every Origin.
+ * @brief Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).
+ *
+ * Entries are exact origins ("https://app.example.com"), "same-origin"
+ * (the Origin's host and port equal the request's Host), or "*" (any
+ * Origin, and a request without one). A list without "*" rejects a request
+ * that has no Origin; a rejected request gets 403.
+ *
+ * With a NULL list, CWIST_WS_ALLOWED_ORIGINS (the same entries,
+ * comma-separated) applies when it is set. When it is not set, a request
+ * with an Origin must be same-origin and a request without Origin is
+ * accepted: browsers always send Origin, and clients that do not (CLI
+ * tools, servers) attach no browser cookies on a foreign page's behalf.
+ *
+ * @param allowed_origins Allowed origins, or NULL for the default above.
+ * @param origin_count Number of entries. A non-NULL empty list rejects every request.
  */
 bool cwist_websocket_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
                                          const char *const *allowed_origins, size_t origin_count);
 
 /**
  * @brief Upgrade a standard HTTP request to a WebSocket connection.
+ *
+ * Applies the default Origin check (see cwist_websocket_upgrade_response_ex()
+ * with a NULL list) and sends 403 or 426 when the request is refused.
+ *
  * @return `NULL` if the handshake fails or the request is invalid, otherwise the upgraded context.
  */
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd);

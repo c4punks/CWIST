@@ -11,6 +11,7 @@ cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd)
 ```
 - 성공하면 `cwist_websocket` 컨텍스트를, 실패하면 `NULL`을 반환합니다.
 - 핸드셰이크를 자동으로 처리하고 `101 Switching Protocols` 응답을 보냅니다.
+- 아래의 기본 Origin 정책을 적용하고, 거부한 요청에는 403을 보냅니다.
 - **소유권:** 반환된 포인터는 호출자가 소유하며 `cwist_websocket_destroy`로 파괴해야 합니다.
 
 ### `cwist_websocket_upgrade_ex`
@@ -19,13 +20,45 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
                                             const char *const *allowed_origins,
                                             size_t origin_count);
 ```
-업그레이드할 때 Origin 허용 목록을 정확히 비교합니다. `allowed_origins`가 `NULL`이면 Origin
-검사를 하지 않습니다. Origin이 없거나 일치하지 않으면 403으로 거부합니다. 지원하지 않는
+업그레이드할 때 Origin 허용 목록을 적용합니다. 항목에는 정확한 origin, `"same-origin"`,
+`"*"`를 쓸 수 있으며 `"*"`는 모든 origin과 Origin이 없는 요청을 허용합니다. 목록이 있으면
+일치하지 않는 Origin은 403으로 거부하고, Origin이 없는 요청도 목록에 `"*"`가 없으면 403으로
+거부합니다. `allowed_origins`에 `NULL`을 넘기면 아래의 기본 정책을 적용합니다. 지원하지 않는
 WebSocket 버전은 모든 업그레이드에서 426과 `Sec-WebSocket-Version: 13`으로 거부합니다.
 `Upgrade`와 `Connection`은 쉼표로 구분된 토큰 목록을 대소문자 구분 없이 처리합니다.
 
 응답을 직접 구성할 때는 `cwist_websocket_upgrade_response_ex()`로 같은 검사를 적용할 수
 있습니다.
+
+### Origin 정책
+
+브라우저는 RFC 6455 section 4.1에 따라 모든 WebSocket 핸드셰이크의 `Origin` 헤더에 페이지의
+origin을 담아 보내고, 사이트의 쿠키도 함께 붙입니다. 따라서 아무 검사도 하지 않으면 다른 사이트의
+페이지가 사용자의 세션으로 WebSocket을 열 수 있습니다. 이를 cross-site WebSocket hijacking이라고
+하며 RFC 6455 section 10.2에서 다룹니다. 자체 목록이 없는 업그레이드는 모두 아래 규칙으로
+검사합니다. `cwist_websocket_upgrade()`, `cwist_websocket_upgrade_response()`, 목록에 `NULL`을
+넘긴 `_ex()` 함수, graphql-ws, `cwist_app_ws_allow_origins()`를 지정하지 않은 app 라우트가
+여기에 해당합니다.
+
+1. `CWIST_WS_ALLOWED_ORIGINS`가 설정되어 있으면 그 목록을 적용합니다. 항목 형식은 같고 쉼표로
+   구분하며, `*`는 모든 origin을 허용합니다.
+2. 설정되어 있지 않으면 `Origin`이 있는 핸드셰이크는 same-origin이어야 합니다. Origin의 호스트와
+   포트가 요청의 `Host`와 같아야 한다는 뜻이며, scheme의 기본 포트는 어느 쪽에서든 생략할 수
+   있습니다. 다른 origin과 `Origin: null`은 403을 받습니다.
+3. `Origin`이 없는 핸드셰이크는 받아들입니다.
+
+`Origin`이 없는 요청을 받아들이는 이유는 `Origin`이 브라우저를 위한 보호 장치이기 때문입니다.
+브라우저는 WebSocket 핸드셰이크에 이 헤더를 항상 보내고 페이지가 이를 없앨 수 없으므로, 위의
+공격에는 언제나 다른 사이트의 `Origin`이 붙어 있어 거부됩니다. `Origin`을 보내지 않는 CLI 도구나
+서버 간 클라이언트는 브라우저가 아니어서 페이지 대신 쿠키를 붙이는 일도 없습니다. 이런
+클라이언트를 거부해도 브라우저 공격은 하나도 막지 못하고 클라이언트만 동작하지 않게 됩니다. 이들은
+업그레이드 요청에서도 실행되는 미들웨어(`cwist_app_use()`)로 인증하세요.
+
+scheme은 비교하지 않습니다. TLS를 종료하는 프록시 뒤에서는 서버가 평문 요청을 받지만 브라우저의
+origin은 `https://`로 시작하므로, scheme까지 비교하면 이런 페이지가 모두 거부됩니다.
+
+이전처럼 모든 origin을 허용하려면 `CWIST_WS_ALLOWED_ORIGINS="*"`를 설정하거나 라우트에
+`{"*"}` 목록을 지정하세요.
 
 ### `cwist_websocket_receive`
 WebSocket 프레임 하나를 받습니다.
@@ -121,6 +154,9 @@ void cwist_websocket_async_close(cwist_websocket_async *ws);
 `cwist/graphql_ws.h`는 논블로킹 WebSocket 전송 위에서 `graphql-transport-ws` 서브 프로토콜을
 구현합니다. HTTP 업그레이드에는 `cwist_graphql_ws_upgrade()` 또는
 `cwist_graphql_ws_upgrade_response()`를 사용해 해당 서브 프로토콜을 요구하고 선택합니다.
+이 함수들은 위의 기본 Origin 정책을 적용합니다. 엔드포인트별 허용 목록을 쓰려면
+`cwist_graphql_ws_upgrade_ex()`나 `cwist_graphql_ws_upgrade_response_ex()`를 사용하며, 항목 형식은
+`cwist_app_ws_allow_origins()`와 같습니다.
 연결 후 5초 안에 `connection_init`이 오지 않으면 코드 4408로 닫습니다.
 `cwist_graphql_ws_attach_ex()`로 밀리초 단위의 다른 제한 시간을 지정하거나 0으로 끌 수
 있습니다.

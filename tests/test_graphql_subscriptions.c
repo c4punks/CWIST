@@ -309,6 +309,63 @@ static void test_upgrade_negotiation(void) {
     cwist_http_request_destroy(req);
     close(sv[0]);
     close(sv[1]);
+
+    /* Origin (follow-up to #1573): graphql-ws applies the WebSocket
+     * default, so a page on another origin gets 403, while a same-origin
+     * page and a client without Origin are accepted. */
+    static const struct {
+        const char *origin;
+        int status;
+    } cases[] = {{"https://evil.example", 403}, {"https://api.example", 101}, {NULL, 101}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        req = new_upgrade_request(true);
+        cwist_http_header_add(&req->headers, "Host", "api.example");
+        if (cases[i].origin) cwist_http_header_add(&req->headers, "Origin", cases[i].origin);
+        cwist_http_response *res = cwist_http_response_create();
+        bool ok = cwist_graphql_ws_upgrade_response(req, res);
+        assert(ok == (cases[i].status == 101));
+        assert((int)res->status_code == cases[i].status);
+        cwist_http_response_destroy(res);
+        cwist_http_request_destroy(req);
+    }
+    /* The endpoint's own list: exact entries, and "*" for any Origin. */
+    static const char *const listed[] = {"https://app.example"};
+    static const char *const any[] = {"*"};
+    req = new_upgrade_request(true);
+    cwist_http_header_add(&req->headers, "Host", "api.example");
+    cwist_http_header_add(&req->headers, "Origin", "https://app.example");
+    direct_res = cwist_http_response_create();
+    assert(cwist_graphql_ws_upgrade_response_ex(req, direct_res, listed, 1));
+    cwist_http_response_destroy(direct_res);
+    direct_res = cwist_http_response_create();
+    assert(!cwist_graphql_ws_upgrade_response_ex(req, direct_res, NULL, 0));
+    assert(direct_res->status_code == CWIST_HTTP_FORBIDDEN);
+    cwist_http_response_destroy(direct_res);
+    cwist_http_request_destroy(req);
+
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    req = new_upgrade_request(true);
+    cwist_http_header_add(&req->headers, "Origin", "https://evil.example");
+    assert(!cwist_graphql_ws_upgrade_ex(req, sv[0], listed, 1));
+    len = read(sv[1], response, sizeof(response) - 1);
+    assert(len > 0);
+    response[len] = '\0';
+    assert(strstr(response, "403 Forbidden"));
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
+
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    req = new_upgrade_request(true);
+    cwist_http_header_add(&req->headers, "Origin", "https://evil.example");
+    assert(cwist_graphql_ws_upgrade_ex(req, sv[0], any, 1));
+    len = read(sv[1], response, sizeof(response) - 1);
+    assert(len > 0);
+    response[len] = '\0';
+    assert(strstr(response, "101 Switching Protocols"));
+    cwist_http_request_destroy(req);
+    close(sv[0]);
+    close(sv[1]);
 }
 
 static void test_init_timeout(void) {

@@ -68,10 +68,16 @@ cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg
  *  request's Host header (the scheme's default port may be omitted). */
 #define CWIST_WS_ORIGIN_SAME "same-origin"
 
+/** Allow-list entry that accepts any Origin, and a request without one. */
+#define CWIST_WS_ORIGIN_ANY "*"
+
 /** How one upgrade is checked and negotiated. */
 typedef struct cwist_ws_upgrade_policy {
-    /** Accepted Origin values (exact match, or CWIST_WS_ORIGIN_SAME); NULL
-     *  accepts any Origin. A non-NULL list rejects a request without Origin. */
+    /** Accepted Origin values (exact match, CWIST_WS_ORIGIN_SAME or
+     *  CWIST_WS_ORIGIN_ANY). NULL applies CWIST_WS_ALLOWED_ORIGINS, or when
+     *  that is unset the default: same-origin, and a request without Origin
+     *  is accepted. A list without CWIST_WS_ORIGIN_ANY rejects a request
+     *  without Origin. */
     const char *const *allowed_origins;
     size_t origin_count;
     /** Never negotiate permessage-deflate. */

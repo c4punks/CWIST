@@ -93,7 +93,7 @@
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WS_ALLOWED_ORIGINS` | supported | 쉼표로 구분한 origin 또는 `same-origin` | 설정 안 함 | 자체 목록(`cwist_app_ws_allow_origins()`)이 없는 app WebSocket 라우트의 Origin 허용 목록. `Origin`이 없거나 다른 origin인 핸드셰이크는 403을 받습니다. 설정하지 않으면 모든 origin을 받습니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_ALLOWED_ORIGINS` | supported | 쉼표로 구분한 origin, `same-origin`, `*` | 설정 안 함 | 자체 목록이 없는 모든 WebSocket 업그레이드에 적용하는 Origin 허용 목록입니다. `cwist_app_ws_allow_origins()`를 지정하지 않은 app 라우트, graphql-ws, 그리고 `cwist_websocket_upgrade()`, `cwist_websocket_upgrade_response()`, 목록에 `NULL`을 넘긴 `_ex()` 함수가 대상입니다. 다른 origin에서 온 핸드셰이크는 403을 받고, `Origin`이 없는 핸드셰이크도 목록에 `*`가 없으면 403을 받습니다. `*`는 모든 origin을 허용합니다. 설정하지 않으면 `Origin`이 있는 핸드셰이크는 same-origin이어야 하며, 이는 호스트와 포트가 `Host`와 같다는 뜻입니다. `Origin`이 없는 핸드셰이크는 브라우저가 아닌 클라이언트이므로 받아들입니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | async(reactor) WebSocket을 닫기 전 유휴 시간. `0`이면 유휴 소켓을 닫지 않습니다. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | 0보다 큰 정수 | `16777226` | async WebSocket 연결별 미전송 대기 바이트 상한. 새 프레임은 이 상한을 넘는 대신 backpressure를 반환합니다. |
 | `CWIST_WS_MAX_INFLATED_BYTES` | tuning | 0보다 큰 정수 | `4194304` | permessage-deflate(RFC 7692) 메시지 하나의 압축 해제 후 최대 크기(blocking과 async 모두). 이보다 큰 메시지는 1009로 연결을 닫습니다. 압축되지 않은 메시지 상한도 함께 적용됩니다. 프로세스당 한 번 읽습니다. |
