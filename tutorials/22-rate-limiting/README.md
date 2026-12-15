@@ -18,13 +18,19 @@ make
 ## Worker processes
 
 The limiter keeps its buckets in the memory of one process. With
-`CWIST_WORKERS` unset, `cwist_app_listen()` forks one worker per online CPU,
-each with its own buckets, so a client can get up to the configured rate from
-every worker. To see `429` at exactly the configured rate, run a single worker:
+`CWIST_WORKERS` unset, `cwist_app_listen()` forks one worker per CPU available
+to the process (`CWIST_PROFILE=lowmem` sets two workers instead), each with its
+own buckets, so a client can get the configured allowance from every worker.
+To serve all requests from a single set of buckets, run one worker:
 
 ```bash
 CWIST_WORKERS=1 ./tut22
 ```
+
+Each bucket starts with `requests_per_minute` tokens and refills continuously
+at that rate, so the number of requests allowed in a given minute depends on
+their timing: a burst of 60 is allowed, and one more request about a second
+later is allowed too.
 
 For one limit shared across independent server processes, see the Redis-backed
 limiter in
