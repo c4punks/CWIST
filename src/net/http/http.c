@@ -5514,6 +5514,8 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
     bool te_seen = false;
     bool expect_100 = false, expect_bad = false;
     bool connection_close = false, connection_keep_alive = false;
+    const char *ctype_value = NULL; /* first Content-Type value, in raw_request */
+    size_t ctype_len = 0;
     const bool is_http11 = req->version->data && req->version->size == 8 &&
                            memcmp(req->version->data, "HTTP/1.1", 8) == 0;
 
@@ -5616,6 +5618,19 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                             req->content_length = len;
                         }
                     }
+                }
+            } else if (key_len == 12 && (k0 == 'C' || k0 == 'c')) {
+                if (strncasecmp(line_start, "Content-Type", 12) == 0) {
+                    /* RFC 9110 sections 5.3 and 8.3: Content-Type is a
+                     * singleton field. Two lines with different values give
+                     * the application, and any upstream the request is
+                     * forwarded to, two ways to read the content; identical
+                     * repeats are harmless and still accepted. */
+                    if (ctype_value &&
+                        (ctype_len != val_len || memcmp(ctype_value, val_start, val_len) != 0))
+                        goto malformed_request;
+                    ctype_value = val_start;
+                    ctype_len = val_len;
                 }
             } else if (key_len == 4 && (k0 == 'H' || k0 == 'h')) {
                 if (strncasecmp(line_start, "Host", 4) == 0) {
