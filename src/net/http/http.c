@@ -2931,6 +2931,103 @@ void cwist_http_response_set_body_ptr_managed(cwist_http_response *res, const vo
     res->ptr_body_cleanup_ctx = ctx;
 }
 
+/* --- Field accessors (stable ABI surface for language bindings) --- */
+
+static const char *http_sstring_view(const cwist_sstring *str, size_t *out_len) {
+    if (!str || !str->data) {
+        if (out_len) *out_len = 0;
+        return NULL;
+    }
+    if (out_len) *out_len = str->size;
+    return str->data;
+}
+
+cwist_http_method_t cwist_http_request_method(const cwist_http_request *req) {
+    return req ? req->method : CWIST_HTTP_UNKNOWN;
+}
+
+const char *cwist_http_request_path(const cwist_http_request *req, size_t *out_len) {
+    return http_sstring_view(req ? req->path : NULL, out_len);
+}
+
+const char *cwist_http_request_query(const cwist_http_request *req, size_t *out_len) {
+    const char *q = http_sstring_view(req ? req->query : NULL, out_len);
+    if (q && q[0] == '\0') q = NULL;
+    return q;
+}
+
+const char *cwist_http_request_version(const cwist_http_request *req, size_t *out_len) {
+    return http_sstring_view(req ? req->version : NULL, out_len);
+}
+
+const char *cwist_http_request_body(const cwist_http_request *req, size_t *out_len) {
+    const char *b = http_sstring_view(req ? req->body : NULL, out_len);
+    if (!b && req && req->body) b = "";
+    return b;
+}
+
+const char *cwist_http_request_header(const cwist_http_request *req, const char *name) {
+    if (!req || !name) return NULL;
+    return cwist_http_header_get(req->headers, name);
+}
+
+size_t cwist_http_request_foreach_header(const cwist_http_request *req,
+                                         cwist_http_header_visit_fn fn, void *ctx) {
+    if (!req || !fn) return 0;
+    size_t n = 0;
+    for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
+        if (!h->key || !h->key->data) continue;
+        const char *v = (h->value && h->value->data) ? h->value->data : "";
+        size_t vlen = (h->value && h->value->data) ? h->value->size : 0;
+        n++;
+        if (fn(ctx, h->key->data, h->key->size, v, vlen) != 0) break;
+    }
+    return n;
+}
+
+const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name) {
+    if (!req || !name || !req->query_params) return NULL;
+    return cwist_query_map_get(req->query_params, name);
+}
+
+const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name) {
+    if (!req || !name || !req->path_params) return NULL;
+    return cwist_query_map_get(req->path_params, name);
+}
+
+cwist_http_status_t cwist_http_response_status(const cwist_http_response *res) {
+    return res ? res->status_code : (cwist_http_status_t)0;
+}
+
+void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status) {
+    if (res) res->status_code = status;
+}
+
+int cwist_http_response_set_body(cwist_http_response *res, const void *data, size_t len) {
+    if (!res || !res->body || (!data && len > 0)) return -1;
+    /* Copy first: data may point into the current (zero-copy) body. */
+    cwist_error_t err = cwist_sstring_assign_len(res->body, data ? (const char *)data : "", len);
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    if (!ok) return -1;
+    cwist_http_response_release_file_stream(res);
+    cwist_http_response_release_ptr_body(res);
+    return 0;
+}
+
+const void *cwist_http_response_body(const cwist_http_response *res, size_t *out_len) {
+    if (res && res->is_ptr_body) {
+        if (out_len) *out_len = res->ptr_body_len;
+        return res->ptr_body ? res->ptr_body : "";
+    }
+    return http_sstring_view(res ? res->body : NULL, out_len);
+}
+
+const char *cwist_http_response_header(const cwist_http_response *res, const char *name) {
+    if (!res || !name) return NULL;
+    return cwist_http_header_get(res->headers, name);
+}
+
 /**
  * @brief Set the Alt-Svc header value for HTTP/3 upgrade advertisement.
  * @param res Response object to modify.

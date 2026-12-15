@@ -82,6 +82,60 @@ char *cwist_http_header_get(cwist_http_header_node *head, const char *key);
 키로 헤더 값을 가져옵니다. 없으면 `NULL`을 반환합니다.
 헤더 조회는 대소문자를 구분하지 않습니다 (`Host`와 `host`는 같습니다).
 
+### 요청과 응답 필드 접근 함수
+자주 쓰는 요청 필드와 응답 필드를 다루는 함수입니다. C 밖의 코드, 특히 언어 바인딩은 이 함수들을
+써서 `cwist_http_request`와 `cwist_http_response`를 불투명 타입으로 다룰 수 있으므로 구조체
+레이아웃에 의존하지 않게 됩니다.
+
+```c
+cwist_http_method_t cwist_http_request_method(const cwist_http_request *req);
+const char *cwist_http_request_path(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_query(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_version(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_body(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_header(const cwist_http_request *req, const char *name);
+size_t cwist_http_request_foreach_header(const cwist_http_request *req,
+                                         cwist_http_header_visit_fn fn, void *ctx);
+const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name);
+const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
+
+cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
+void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status);
+int cwist_http_response_set_body(cwist_http_response *res, const void *data, size_t len);
+const void *cwist_http_response_body(const cwist_http_response *res, size_t *out_len);
+const char *cwist_http_response_header(const cwist_http_response *res, const char *name);
+
+typedef int (*cwist_http_header_visit_fn)(void *ctx, const char *name, size_t name_len,
+                                          const char *value, size_t value_len);
+```
+
+- 반환되는 포인터는 빌려 쓰는 포인터입니다. 해당 필드가 바뀌거나 요청 또는 응답이 파괴될 때까지만
+  유효합니다.
+- `out_len`에는 NULL을 넘겨도 됩니다. 문자열은 NUL로 끝나며, 길이 값은 본문 안에 NUL 바이트가
+  있어도 정확한 크기를 알려 줍니다. 필드가 없으면 NULL과 길이 0을 돌려줍니다.
+  `cwist_http_request_query()`는 쿼리가 비어 있을 때도 NULL을 반환하고,
+  `cwist_http_request_body()`는 본문이 비어 있으면 `""`를 반환합니다.
+- 헤더 조회는 대소문자를 구분하지 않으며 처음 일치하는 값을 돌려줍니다.
+  `cwist_http_request_foreach_header()`는 목록 순서대로 헤더를 순회하다가 콜백이 0이 아닌 값을
+  반환하면 멈추고, 순회한 헤더 수를 반환합니다.
+- `cwist_http_request_path_param()`은 `:param` 라우트가 요청을 처리하는 동안에만 값을 찾습니다.
+- `cwist_http_response_set_body()`는 바이트를 복사합니다. 제로 카피 본문이 있으면 정리 훅을
+  실행한 뒤 교체하고, 대기 중인 `cwist_http_response_send_file()` 스트림도 취소합니다. 교체될
+  본문에서 복사해 와도 됩니다. 성공하면 `0`을 반환하고, `res`가 NULL이거나 `len`이 0이 아닌데
+  `data`가 NULL이거나 메모리가 부족하면 `-1`을 반환합니다. 실패한 경우 본문은 바뀌지 않습니다.
+- `cwist_http_response_body()`는 제로 카피 본문이 있으면 그것을, 없으면 버퍼에 담긴 본문을
+  반환합니다. 파일 스트림이나 프로듀서 스트림의 내용은 포함하지 않습니다.
+
+```c
+static void echo(void *ctx, cwist_http_request *req, cwist_http_response *res) {
+    size_t len;
+    const char *body = cwist_http_request_body(req, &len);
+    (void)ctx;
+    cwist_http_response_set_status(res, CWIST_HTTP_OK);
+    cwist_http_response_set_body(res, body, len);
+}
+```
+
 ## 서버 코어
 
 ### Keep-alive 처리
