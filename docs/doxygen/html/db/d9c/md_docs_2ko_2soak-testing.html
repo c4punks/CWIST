@@ -108,9 +108,9 @@ $(document).ready(function(){initNavTree('db/d9c/md_docs_2ko_2soak-testing.html'
   <div class="headertitle"><div class="title">soak 테스트</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md812"></a> soak 테스트는 짧은 벤치마크가 놓치는 성능 저하를 잡아냅니다. 부하가 오래 이어질 때 나타나는 메모리 누수, 파일 디스크립터 증가, 요청 지연 시간 드리프트가 여기에 해당합니다. 이런 회귀를 사용자가 릴리스 뒤에 발견하는 것이 아니라 <b>v4.0을 내기 전에</b> 찾아내려고 이 테스트를 둡니다. v4.0 종료 기준 가운데 하나이기도 합니다(ROADMAP.md, "CWIST v4.0 Readiness").</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md820"></a> soak 테스트는 짧은 벤치마크가 놓치는 성능 저하를 잡아냅니다. 부하가 오래 이어질 때 나타나는 메모리 누수, 파일 디스크립터 증가, 요청 지연 시간 드리프트가 여기에 해당합니다. 이런 회귀를 사용자가 릴리스 뒤에 발견하는 것이 아니라 <b>v4.0을 내기 전에</b> 찾아내려고 이 테스트를 둡니다. v4.0 종료 기준 가운데 하나이기도 합니다(ROADMAP.md, "CWIST v4.0 Readiness").</p>
 <p>이 문서의 내용을 실제로 실행하는 진입점은 <code>scripts/ci/soak.sh</code>입니다. 릴리스 후보 실행은 이 스크립트를 기본 실행 시간으로 돌리는 것이고, 빠른 스모크 실행은 <code>DURATION=60 scripts/ci/soak.sh</code>입니다.</p>
-<h1><a class="anchor" id="autotoc_md813"></a>
+<h1><a class="anchor" id="autotoc_md821"></a>
 환경</h1>
 <ul>
 <li>Linux x86_64.</li>
@@ -118,7 +118,7 @@ $(document).ready(function(){initNavTree('db/d9c/md_docs_2ko_2soak-testing.html'
 <li>도구: <code>wrk</code>(부하 생성기), <code>curl</code>, <code>awk</code>, <code>/proc</code>(측정).</li>
 <li>조용한 머신에서 실행합니다. <code>wrk</code>와 서버가 쓰는 코어를 다른 작업이 차지하면 안 됩니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md814"></a>
+<h1><a class="anchor" id="autotoc_md822"></a>
 벤치 서버와 부하 구성</h1>
 <p>벤치 서버는 <code>example/simple-server/simple-server</code>입니다. 이 서버는 고수준 앱 API, 동적 HTML 조립, 라우팅(<code>/</code>, <code>/health</code>, <code>POST /echo</code>)을 실행하므로, 오래 실행되는 CWIST 앱이 실제로 타는 할당 경로를 다룹니다.</p>
 <p>부하는 두 가지 연결 패턴을 섞으며, 슬라이스마다 번갈아 실행합니다.</p>
@@ -129,7 +129,7 @@ $(document).ready(function(){initNavTree('db/d9c/md_docs_2ko_2soak-testing.html'
 <p>측정을 시작하기 전에 워밍업 슬라이스(<code>min(30s, DURATION/10)</code>, 결과는 버림)를 실행합니다. 그래야 TLS 컨텍스트나 워커 풀 같은 시작 시점의 할당이 증가분으로 잡히지 않습니다.</p>
 <p>릴리스 후보 설정은 여기에 더해 <b>HTTPS를 켠</b> 상태로 실행합니다. 같은 앱 앞에서 TLS를 종료하거나, <code>BASE_HTTPS</code>로 스크립트에 HTTPS 기본 URL을 지정해 모든 슬라이스를 TLS 위에서 한 번 더 실행하면 됩니다. 또한 <b>DB 풀과 websocket</b> 코드 경로를 연결한 벤치 앱이 있으면 그 경로도 거칩니다. 이런 경로는 앱마다 적은 비용으로 추가할 수 있지만, 다른 준비 없이 도는 기본 실행에는 들어 있지 않습니다.</p>
 <p>실행 시간은 릴리스 후보가 <code>DURATION=1800</code>(30분), 스모크 실행이 <code>DURATION=60</code>입니다. 스크립트의 기본값은 600초(10분)입니다.</p>
-<h1><a class="anchor" id="autotoc_md815"></a>
+<h1><a class="anchor" id="autotoc_md823"></a>
 측정 항목</h1>
 <p>모든 샘플은 프로세스 그룹 전체(리더와 모든 prefork 워커)를 대상으로 <code>/proc</code>에서 읽습니다.</p>
 <ul>
@@ -138,7 +138,7 @@ $(document).ready(function(){initNavTree('db/d9c/md_docs_2ko_2soak-testing.html'
 <li><b>요청 지연 시간</b>: 측정한 <em>첫</em> keep-alive 슬라이스의 99번째 백분위 지연 시간이 기준선입니다. <em>마지막</em> keep-alive 슬라이스의 99번째 백분위를 이 기준선과 비교합니다.</li>
 <li><b>에러율</b>: 모든 슬라이스에서 <code>wrk</code>가 보고한 소켓 에러(connect, read, write, timeout)와 2xx가 아닌 응답의 합계입니다. 0이어야 합니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md816"></a>
+<h1><a class="anchor" id="autotoc_md824"></a>
 PASS와 FAIL 기준</h1>
 <p>다음 중 하나라도 해당하면 실행은 **FAIL**입니다.</p>
 <ul>
@@ -148,7 +148,7 @@ PASS와 FAIL 기준</h1>
 <li>어느 슬라이스든 소켓 에러 수나 2xx가 아닌 응답 수가 0이 아니었거나, 실행이 끝나기 전에 서버 프로세스가 종료했습니다.</li>
 </ul>
 <p>그렇지 않으면 실행은 **PASS**입니다. 모든 임계값은 <code>scripts/ci/soak.sh</code>에서 환경 변수 (<code>RSS_GROWTH_PCT</code>, <code>FD_GROWTH_ABS</code>, <code>LAT_DRIFT_PCT</code>)로 덮어쓸 수 있습니다. 그래서 타당한 기준 변경은 로컬에서 몰래 고치는 것이 아니라 리뷰를 거치는 코드 변경이 됩니다.</p>
-<h1><a class="anchor" id="autotoc_md817"></a>
+<h1><a class="anchor" id="autotoc_md825"></a>
 실패 해석</h1>
 <ul>
 <li>fd는 그대로인데 RSS가 계속 오르면 힙이 커지는 것입니다. 같은 부하로 <code>bench_full_gc_tracking</code>이나 ASAN과 LSAN을 실행하세요.</li>

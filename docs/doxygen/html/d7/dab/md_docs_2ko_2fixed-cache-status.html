@@ -108,15 +108,15 @@ $(document).ready(function(){initNavTree('d7/dab/md_docs_2ko_2fixed-cache-status
   <div class="headertitle"><div class="title">FIXED 엔드포인트 캐싱: 현재 동작</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md681"></a> <b>상태:</b> 확정. <code>CWIST_ENDPOINT_FIXED</code>는 캐싱하지 않는 힌트이며, 이제 문서에도 그렇게 적혀 있습니다. ADR-0001에서 제안한 옵트인 캐시 <code>CWIST_ENDPOINT_PUBLIC_FIXED</code>는 2026-09-14에 릴리스됐다가, BDR 커서 fast path(#194)가 이를 대체하면서 2026-09-21에 제거됐습니다. 비트 정의는 남아 있지만 아무 동작도 하지 않습니다. <b>관련:</b> <a href="https://github.com/c4punks/CWIST/issues/25">이슈 #25</a> (종료됨), <a class="el" href="../../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html">ADR-0001</a> (대체됨).</p>
-<h1><a class="anchor" id="autotoc_md682"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md689"></a> <b>상태:</b> 확정. <code>CWIST_ENDPOINT_FIXED</code>는 캐싱하지 않는 힌트이며, 이제 문서에도 그렇게 적혀 있습니다. ADR-0001에서 제안한 옵트인 캐시 <code>CWIST_ENDPOINT_PUBLIC_FIXED</code>는 2026-09-14에 릴리스됐다가, BDR 커서 fast path(#194)가 이를 대체하면서 2026-09-21에 제거됐습니다. 비트 정의는 남아 있지만 아무 동작도 하지 않습니다. <b>관련:</b> <a href="https://github.com/c4punks/CWIST/issues/25">이슈 #25</a> (종료됨), <a class="el" href="../../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html">ADR-0001</a> (대체됨).</p>
+<h1><a class="anchor" id="autotoc_md690"></a>
 지금 런타임이 실제로 하는 일</h1>
 <p><code>CWIST_ENDPOINT_FIXED</code>는 <b>현재 리비전에서 자동 응답 캐시를 켜지 않습니다</b>. classic 모드와 C1M 모드 모두에서 FIXED 라우트로 들어오는 요청은 전부 일반 라우팅을 거쳐 핸들러로 디스패치됩니다. <code><a class="el" href="../../de/d66/endpoint__opts_8h.html" title="Endpoint-level behavior flags for CWIST apps.">endpoint_opts.h</a></code>와 <code><a class="el" href="../../df/d72/api_2app_8md.html">docs/api/app.md</a></code>는 이 동작을 설명합니다. 예전의 "첫 히트 이후 응답을 RAM에
 캐시한다"는 문구는 의도했던 계약을 설명한 것이며, 런타임은 그 계약을 한 번도 지킨 적이 없습니다.</p>
-<h1><a class="anchor" id="autotoc_md683"></a>
+<h1><a class="anchor" id="autotoc_md691"></a>
 근거</h1>
 <p>공개 TCP로 관찰한 결과입니다(이슈 #25 참고). FIXED 요청 16개가 핸들러를 16번 호출했습니다. keep-alive 요청 여덟 개와 새 연결 여덟 개였습니다. DYNAMIC 대조군과 별도로 미리 넣어 둔 캐시 응답을 함께 두었고, 지연 시간 기반 적응형 학습은 꺼 둔 상태였습니다. 이 결과는 캐시가 꼬리 지연 시간에 얼마나 기여하는지와 상관없이, 캐시가 아예 채워지지도 쓰이지도 않는다는 점(채우기 실패)을 입증합니다.</p>
-<h1><a class="anchor" id="autotoc_md684"></a>
+<h1><a class="anchor" id="autotoc_md692"></a>
 학습 블록을 단순히 옮기지 않는 이유</h1>
 <p>채우기 실패는 순서와 관련된 결함 두 가지로 설명됩니다. 공통 서빙 함수는 라우팅이 엔드포인트 옵션을 지정하기 전에 그 옵션을 읽고, C1M 분기는 학습 블록에 도달하기 전에 반환합니다. 그 블록만 옮기는 것은 안전하지 않습니다.</p>
 <ul>
@@ -126,7 +126,7 @@ $(document).ready(function(){initNavTree('d7/dab/md_docs_2ko_2fixed-cache-status
 <li>일반 전송 경로는 전송 후 학습이 관리형 포인터 본문을 읽기 전에 그 본문을 해제할 수 있습니다.</li>
 <li>문자열화 헬퍼가 NUL로 끝나지 않는 헤더 구간을 C 문자열로 취급했습니다. 이 문제는 PR #84에서 따로 고쳤지만, 그렇다고 캐시 재생이 안전해지지는 않습니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md685"></a>
+<h1><a class="anchor" id="autotoc_md693"></a>
 권장 처리 방법</h1>
 <ul>
 <li>FIXED 라우트는 일반 디스패치로 취급하세요. 자동 캐시 히트에 의존하지 말고, HTTP 재생을 기대하고 와이어 전체를 담은 BDR blob을 미리 넣어 두지도 마세요.</li>

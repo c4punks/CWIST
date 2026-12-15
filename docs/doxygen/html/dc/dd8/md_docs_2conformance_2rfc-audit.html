@@ -108,10 +108,10 @@ $(document).ready(function(){initNavTree('dc/dd8/md_docs_2conformance_2rfc-audit
   <div class="headertitle"><div class="title">RFC conformance audit</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md279"></a> Clause-by-clause review behind the v4.4 release gate (#1363, #1373). Each row is a requirement (MUST unless marked SHOULD or MAY), how CWIST meets it, and how it is checked. The automated suites run on every push in <code>scripts/ci/conformance.sh</code>; "code" marks requirements checked by reading the implementation.</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md283"></a> Clause-by-clause review behind the v4.4 release gate (#1363, #1373). Each row is a requirement (MUST unless marked SHOULD or MAY), how CWIST meets it, and how it is checked. The automated suites run on every push in <code>scripts/ci/conformance.sh</code>; "code" marks requirements checked by reading the implementation.</p>
 <p>Status: <b>ok</b> = conforms; <b>fixed</b> = conformed only after the named change; <b>n/a</b> = feature not offered.</p>
 <p>Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.</p>
-<h1><a class="anchor" id="autotoc_md280"></a>
+<h1><a class="anchor" id="autotoc_md284"></a>
 HTTP semantics and HTTP/1.1 (RFC 9110, 9111, 9112)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -179,7 +179,7 @@ HTTP semantics and HTTP/1.1 (RFC 9110, 9111, 9112)</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">9111   </td><td class="markdownTableBodyNone">Validators, freshness on static files and assets   </td><td class="markdownTableBodyNone">ok   </td><td class="markdownTableBodyNone">REDbot   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md281"></a>
+<h1><a class="anchor" id="autotoc_md285"></a>
 HTTP/2 (RFC 9113) and HPACK (RFC 7541)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -229,7 +229,7 @@ HTTP/2 (RFC 9113) and HPACK (RFC 7541)</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone">7541 4.2, 6.3   </td><td class="markdownTableBodyNone">Encoder sends a table size update after the peer lowers SETTINGS_HEADER_TABLE_SIZE   </td><td class="markdownTableBodyNone"><b>fixed</b> (this audit)   </td><td class="markdownTableBodyNone">h2probe   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md282"></a>
+<h1><a class="anchor" id="autotoc_md286"></a>
 HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)</h1>
 <p>The QUIC transport and QPACK are lsquic's (c4punks fork). The clauses below were checked with h3spec 0.1.15 (86 cases, none pending) and by reading the CWIST layer in <code><a class="el" href="../../de/daf/http3_8c.html" title="lsquic/BoringSSL-based HTTP/3 server for CWIST.">src/net/http/http3.c</a></code>.</p>
 <table class="markdownTable">
@@ -280,7 +280,7 @@ HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone">RFC 9297 2.1   </td><td class="markdownTableBodyNone">Datagram for a stream not opened yet dropped or buffered; beyond the stream limit H3_ID_ERROR (SHOULD)   </td><td class="markdownTableBodyNone">open: lsquic closes the connection with H3_DATAGRAM_ERROR (expected failures h3wt-03, h3wt-04)   </td><td class="markdownTableBodyNone">cwist-conformance   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md283"></a>
+<h1><a class="anchor" id="autotoc_md287"></a>
 WebSocket (RFC 6455)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">

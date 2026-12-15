@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['후속_0',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
+  ['효과_0',['측정한 효과',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md636',1,'']]]
 ];

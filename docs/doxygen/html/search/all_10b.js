@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['필수_20게이트_0',['durable 큐 필수 게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'']]]
+  ['플랫폼_20지원_20범위_0',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md657',1,'']]],
+  ['플러시와_20회수_1',['7. 명시적 플러시와 회수',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md703',1,'']]]
 ];

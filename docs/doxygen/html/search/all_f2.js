@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['큰_20sqe_20배치와_20io_5furing_5fenter_20줄이기_3a_20이미_20구현됨_20나머지는_20보류_0',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md744',1,'']]]
+  ['크기에_20미치는_20영향_0',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md587',1,'']]],
+  ['크기_20값_20다듬기_1',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md804',1,'']]],
+  ['크기_20산정_2',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md683',1,'']]]
 ];

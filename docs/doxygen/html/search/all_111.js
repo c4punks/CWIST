@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['핫_20리로드는_20세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
+  ['합성수_20차수_3a_20macneish_20곱_0',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md796',1,'']]],
+  ['합성_1',['방법 B: React + WebAssembly (WASM)로 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1004',1,'']]]
 ];

@@ -1,8 +1,9 @@
 var searchData=
 [
-  ['쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md580',1,'']]],
-  ['쿠키_20쓰기_1',['쿠키 쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md424',1,'']]],
-  ['쿠키_20읽기_2',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md421',1,'']]],
-  ['쿠키_20저장소_3',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md418',1,'']]],
-  ['쿠키_20api_4',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
+  ['코드가_20만들지_20않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md797',1,'']]],
+  ['코드네임_20순서_20규격_1',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['코드에서_20쓰는_20구성법_2',['2. 코드에서 쓰는 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md793',1,'']]],
+  ['코드_3',['반환 코드',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md533',1,'']]],
+  ['코어_4',['서버 코어',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md473',1,'']]],
+  ['코어_20api_5',['HTTP 코어 API',['../db/ddd/md_docs_2ko_2api_2http.html',1,'']]]
 ];

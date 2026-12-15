@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['첫_20번호_20매기기_0',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md844',1,'']]],
-  ['첫_20서버_20띄우기_1',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md984',1,'']]]
+  ['처리_0',['처리',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md374',1,'에러 처리'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md415',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md785',1,'7. 에러 처리'],['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md474',1,'Keep-alive 처리']]],
+  ['처리_20방법_1',['권장 처리 방법',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md693',1,'']]]
 ];

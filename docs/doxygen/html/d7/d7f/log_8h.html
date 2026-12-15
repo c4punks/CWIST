@@ -180,7 +180,7 @@ Enumerations</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
 <tr class="memitem:a1a3e29f6a2e073656c97fad56d95fbf5" id="r_a1a3e29f6a2e073656c97fad56d95fbf5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/d7f/log_8h.html#a1a3e29f6a2e073656c97fad56d95fbf5">cwist_log_init</a> (void)</td></tr>
-<tr class="memdesc:a1a3e29f6a2e073656c97fad56d95fbf5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Initialize the logging system (e.g., set level from environment).  <br /></td></tr>
+<tr class="memdesc:a1a3e29f6a2e073656c97fad56d95fbf5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set g_cwist_log_level from the CWIST_LOG_LEVEL environment variable.  <br /></td></tr>
 <tr class="separator:a1a3e29f6a2e073656c97fad56d95fbf5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6a8a73975b3972d6c35329d5a4e32ff7" id="r_a6a8a73975b3972d6c35329d5a4e32ff7"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/d7f/log_8h.html#a6a8a73975b3972d6c35329d5a4e32ff7">cwist_log_write</a> (<a class="el" href="../../d7/d7f/log_8h.html#a68b665b06cf4ef236c1f63de7b1109e4">cwist_macro_log_level_t</a> level, const char *fmt,...)</td></tr>
 <tr class="memdesc:a6a8a73975b3972d6c35329d5a4e32ff7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Write a log message to stderr.  <br /></td></tr>
@@ -234,13 +234,13 @@ Variables</h2></td></tr>
 <div class="line">            cwist_log_write((level), fmt, ##__VA_ARGS__);                               \</div>
 <div class="line">        }                                                                               \</div>
 <div class="line">    } <span class="keywordflow">while</span> (0)</div>
-<div class="ttc" id="alog_8h_html_a19f676a79542cdbfd92630689bc3dda2"><div class="ttname"><a href="../../d7/d7f/log_8h.html#a19f676a79542cdbfd92630689bc3dda2">g_cwist_log_level</a></div><div class="ttdeci">cwist_macro_log_level_t g_cwist_log_level</div><div class="ttdoc">Global active log level. Set this to control output verbosity.</div><div class="ttdef"><b>Definition</b> <a href="../../d7/df8/log_8c_source.html#l00012">log.c:12</a></div></div>
+<div class="ttc" id="alog_8h_html_a19f676a79542cdbfd92630689bc3dda2"><div class="ttname"><a href="../../d7/d7f/log_8h.html#a19f676a79542cdbfd92630689bc3dda2">g_cwist_log_level</a></div><div class="ttdeci">cwist_macro_log_level_t g_cwist_log_level</div><div class="ttdoc">Global active log level. Set this to control output verbosity.</div><div class="ttdef"><b>Definition</b> <a href="../../d7/df8/log_8c_source.html#l00014">log.c:14</a></div></div>
 <div class="ttc" id="alog_8h_html_a68b665b06cf4ef236c1f63de7b1109e4ae9bb7ff42b8507d880c047065923c36e"><div class="ttname"><a href="../../d7/d7f/log_8h.html#a68b665b06cf4ef236c1f63de7b1109e4ae9bb7ff42b8507d880c047065923c36e">CWIST_LOG_LEVEL_NONE</a></div><div class="ttdeci">@ CWIST_LOG_LEVEL_NONE</div><div class="ttdef"><b>Definition</b> <a href="../../d7/d7f/log_8h_source.html#l00019">log.h:19</a></div></div>
 </div><!-- fragment -->
 <p>Main logging macro. </p>
 <p>Expands to a level check followed by a function call only when the global level is at or above the requested level. Arguments are NOT evaluated when the level is below threshold. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00048">48</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00051">51</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
 
 </div>
 </div>
@@ -270,7 +270,7 @@ Variables</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00058">58</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00061">61</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
 
 </div>
 </div>
@@ -300,7 +300,7 @@ Variables</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00057">57</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00060">60</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
 
 </div>
 </div>
@@ -330,7 +330,7 @@ Variables</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00055">55</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00058">58</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
 
 </div>
 </div>
@@ -360,7 +360,7 @@ Variables</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00056">56</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d7f/log_8h_source.html#l00059">59</a> of file <a class="el" href="../../d7/d7f/log_8h_source.html">log.h</a>.</p>
 
 </div>
 </div>
@@ -405,7 +405,14 @@ Variables</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Initialize the logging system (e.g., set level from environment). </p>
+<p>Set g_cwist_log_level from the CWIST_LOG_LEVEL environment variable. </p>
+<p>Accepts none, debug, info, warn or error (case-insensitive). An unset or unrecognized value leaves the current level unchanged.</p>
+<p>Set g_cwist_log_level from the CWIST_LOG_LEVEL environment variable.</p>
+<p>Accepts none, debug, info, warn or error (case-insensitive). An unset or unrecognized value leaves the current level unchanged. The header declared this function before it had a definition, so a call failed to link. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d7/df8/log_8c_source.html#l00023">23</a> of file <a class="el" href="../../d7/df8/log_8c_source.html">log.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d7/d7f/log_8h_source.html#l00020">CWIST_LOG_LEVEL_DEBUG</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00023">CWIST_LOG_LEVEL_ERROR</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00021">CWIST_LOG_LEVEL_INFO</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00019">CWIST_LOG_LEVEL_NONE</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00022">CWIST_LOG_LEVEL_WARN</a>, and <a class="el" href="../../d7/df8/log_8c_source.html#l00014">g_cwist_log_level</a>.</p>
 
 </div>
 </div>
@@ -459,7 +466,7 @@ Variables</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/df8/log_8c_source.html#l00025">25</a> of file <a class="el" href="../../d7/df8/log_8c_source.html">log.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/df8/log_8c_source.html#l00053">53</a> of file <a class="el" href="../../d7/df8/log_8c_source.html">log.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d7f/log_8h_source.html#l00020">CWIST_LOG_LEVEL_DEBUG</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00023">CWIST_LOG_LEVEL_ERROR</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00021">CWIST_LOG_LEVEL_INFO</a>, and <a class="el" href="../../d7/d7f/log_8h_source.html#l00022">CWIST_LOG_LEVEL_WARN</a>.</p>
 
@@ -488,7 +495,9 @@ Variables</h2></td></tr>
 
 <p>Global active log level. Set this to control output verbosity. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/df8/log_8c_source.html#l00012">12</a> of file <a class="el" href="../../d7/df8/log_8c_source.html">log.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/df8/log_8c_source.html#l00014">14</a> of file <a class="el" href="../../d7/df8/log_8c_source.html">log.c</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d7/df8/log_8c_source.html#l00023">cwist_log_init()</a>.</p>
 
 </div>
 </div>

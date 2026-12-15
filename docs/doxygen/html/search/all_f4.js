@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['키_20교환_0',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md990',1,'']]],
-  ['키_20stek_20를_20바꾸지_20않는다_1',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
+  ['클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md422',1,'']]],
+  ['클라이언트_20사이드_20합성_1',['방법 B: React + WebAssembly (WASM)로 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1004',1,'']]]
 ];

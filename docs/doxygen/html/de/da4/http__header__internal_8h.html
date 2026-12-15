@@ -360,7 +360,7 @@ Functions</h2></td></tr>
 
 <p>Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05200">5200</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05297">5297</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -413,7 +413,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05754">5754</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05851">5851</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -469,7 +469,7 @@ Functions</h2></td></tr>
 
 <p>Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06111">6111</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06208">6208</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00042">CWIST_HTTP_READ_BUFFER_SIZE</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
 
@@ -511,11 +511,11 @@ Functions</h2></td></tr>
 <p>Body bytes to write after the head: the unsent part of a producer stream's framed stream_buf, else the pointer body, else body.</p>
 <p>A producer stream (#1552) has its framed chunks in stream_buf, not in body (stream_begin() emptied that): the view is whatever stream_buf holds past stream_flushed. Otherwise it is the pointer body or body. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05807">5807</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05904">5904</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00214">cwist_http_response::is_ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00215">cwist_http_response::ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00216">cwist_http_response::ptr_body_len</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00233">cwist_http_response::stream_buf</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00234">cwist_http_response::stream_flushed</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04341">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05768">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04463">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02500">cwist_https_send_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04438">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05865">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03688">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04560">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04798">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02500">cwist_https_send_response()</a>.</p>
 
 </div>
 </div>
@@ -590,11 +590,11 @@ Functions</h2></td></tr>
 <p>Append the terminating chunk to a producer stream the handler did not end, so a socket or TLS send path can write it as one buffered chunked body (#1552). Turns keep-alive off when that fails.</p>
 <p>The socket and TLS servers send a stream as one buffered chunked body, so the terminating chunk must be in stream_buf first. When it cannot be appended, keep-alive is turned off so the truncated body is delimited by the close instead of desynchronizing the next response. </p><dl class="section return"><dt>Returns</dt><dd>false when the terminator could not be appended. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05836">5836</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05933">5933</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l05938">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l06035">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04341">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05768">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04463">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02500">cwist_https_send_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04438">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05865">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03688">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04560">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04798">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02500">cwist_https_send_response()</a>.</p>
 
 </div>
 </div>
@@ -640,11 +640,11 @@ Functions</h2></td></tr>
 <p>Writes into <code>buf</code> when the block fits; otherwise builds it in a heap buffer returned through <code>heap_out</code> (the caller frees it with cwist_free) and returns its length. A block larger than 256 KiB, or one that cannot be serialized at all, is replaced by a 500 header block with Connection: close written into <code>buf</code>, framed for the body the response still carries.</p>
 <dl class="section return"><dt>Returns</dt><dd>Header length; the bytes are at *heap_out when it is non-NULL, else at <code>buf</code>. 0 only when even the 500 block does not fit. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03281">3281</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03378">3378</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00242">cwist_http_response::alt_svc</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00056">CWIST_LOG_WARN</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03230">HTTP_RESPONSE_HEADER_HEAP_MAX</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00242">cwist_http_response::alt_svc</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00059">CWIST_LOG_WARN</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03327">HTTP_RESPONSE_HEADER_HEAP_MAX</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03680">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02500">cwist_https_send_response()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02583">cwist_https_send_response_head()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l03688">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04798">cwist_http_send_response_coalesced()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03777">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02500">cwist_https_send_response()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02583">cwist_https_send_response_head()</a>.</p>
 
 </div>
 </div>
