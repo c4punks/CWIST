@@ -18,7 +18,7 @@ make
 ## Worker processes
 
 The limiter keeps its buckets in the memory of one process. With
-`CWIST_WORKERS` unset, `cwist_app_listen()` forks one worker per CPU
+`CWIST_WORKERS` unset, `cwist_app_listen()` starts one worker process per CPU
 (`CWIST_PROFILE=lowmem` sets two workers instead; see
 [docs/runtime-config.md](../../docs/runtime-config.md) for how CPUs are
 counted), each with its own buckets, so a client can get the configured
