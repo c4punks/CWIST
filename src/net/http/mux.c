@@ -4,6 +4,7 @@
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
 #include "path_decode.h"
+#include "http_header_internal.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -596,6 +597,8 @@ static bool mux_method_not_allowed(cwist_mux_router *router, const char *path,
     }
     cwist_error_dispose(&err);
     res->status_code = CWIST_HTTP_METHOD_NOT_ALLOWED;
+    /* RFC 9110 section 8.3: content SHOULD come with Content-Type. */
+    cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
     cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
                                      sizeof("405 Method Not Allowed") - 1);
     return true;
