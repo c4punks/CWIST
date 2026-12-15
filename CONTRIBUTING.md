@@ -27,6 +27,10 @@ mistakes, not a substitute for branching from `dev` correctly.
 The workflow skips a PR whose head branch is in this repository. Such a
 PR is a maintainer's cherry-pick batch from `dev`, and it stays on `main`.
 
+The workflow runs only while a repository Actions policy allows the
+`pull_request_target` event for that file. If a maintainer removes the
+policy, no PR is redirected.
+
 ```sh
 git clone https://github.com/c4punks/CWIST.git
 cd cwist
