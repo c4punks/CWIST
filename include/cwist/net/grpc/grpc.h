@@ -124,10 +124,18 @@ void cwist_grpc_stream_set_writer(cwist_grpc_stream *stream,
  * RST_STREAM, deadline expiry, or transport error).  On the buffered
  * (in-process) path this pops from the pre-decoded message array.
  * @p out->data stays valid until the next recv on the same stream.
+ * When the server ended the call (deadline expiry, a malformed or
+ * oversized message), a return of -1 also sets stream->status and
+ * stream->status_message to that outcome, so the handler may close with
+ * them. The trailers carry that outcome whatever status the handler
+ * passes to cwist_grpc_stream_close().
  */
 int cwist_grpc_stream_recv(cwist_grpc_stream *stream, cwist_grpc_message *out);
 
-/** Non-zero when the call was cancelled or the deadline expired. */
+/** Non-zero when the call was cancelled or the deadline expired. Like
+ *  cwist_grpc_stream_recv(), it sets stream->status and
+ *  stream->status_message when the server ended the call. The stream
+ *  fields belong to the handler thread: call both from the handler. */
 int cwist_grpc_stream_cancelled(cwist_grpc_stream *stream);
 
 /** Remaining deadline in milliseconds; UINT64_MAX when no grpc-timeout was set. */
