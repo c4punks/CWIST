@@ -43,9 +43,12 @@ a list of its own (`cwist_websocket_upgrade()`, `cwist_websocket_upgrade_respons
 
 1. `CWIST_WS_ALLOWED_ORIGINS` set: that list applies, with the same entries
    (comma-separated). `*` accepts any origin.
-2. Otherwise a handshake with `Origin` must be same-origin: the Origin's host
-   and port equal the request's `Host` (a scheme's default port may be
-   omitted on either side). Other origins, and `Origin: null`, get 403.
+2. Otherwise a handshake with `Origin` must be same-origin (RFC 6454
+   section 5). The Origin's scheme must be the request's own: `https` when
+   the connection is TLS, `http` otherwise. Its host and port must equal the
+   request's `Host`, where an omitted port on either side is the scheme's
+   default (80 for `http`, 443 for `https`). Other origins, and
+   `Origin: null`, get 403.
 3. A handshake without `Origin` is accepted.
 
 Why requests without `Origin` are accepted: `Origin` is a browser control.
@@ -56,9 +59,14 @@ clients); they attach no cookies on a page's behalf, and refusing them would
 break them without stopping any browser attack. Authenticate those clients
 with middleware (`cwist_app_use()`), which runs on the upgrade request.
 
-The scheme is not compared: behind a TLS-terminating proxy the server sees a
-plain request while the browser's origin is `https://`, and comparing schemes
-would refuse every such page.
+Behind a TLS-terminating proxy the server sees a plain request, while the
+browser's origin is `https://`, so the default refuses those pages. CWIST has
+no trusted-proxy setting and never takes the scheme from `X-Forwarded-Proto`
+or `Forwarded`: any client can send those headers. Such a deployment must
+list its origin, with `cwist_app_ws_allow_origins()` or
+`CWIST_WS_ALLOWED_ORIGINS` (for example `https://app.example.com`).
+
+The `"same-origin"` list entry is checked the same way, scheme included.
 
 To accept any origin as before, set `CWIST_WS_ALLOWED_ORIGINS="*"` or give the
 route the list `{"*"}`.

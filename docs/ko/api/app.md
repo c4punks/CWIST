@@ -148,7 +148,7 @@ bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *co
                                 size_t count);
 ```
 
-브라우저는 모든 WebSocket 핸드셰이크에 페이지의 origin을 보내고 사이트의 쿠키를 붙이므로, 쿠키를 신뢰하는 라우트는 자기 페이지만 받아야 합니다(RFC 6455 section 10.2). 항목에는 `"https://app.example.com"`처럼 정확한 origin을 쓰거나, 호스트와 포트가 요청의 `Host`와 같은 `Origin`을 허용하는 `"same-origin"`, 모든 origin과 `Origin`이 없는 핸드셰이크를 허용하는 `"*"`를 씁니다. 목록이 있으면 다른 origin에서 온 핸드셰이크는 403을 받고, `Origin`이 없는 핸드셰이크도 목록에 `"*"`가 없으면 403을 받습니다. 목록이 없는 라우트는 `CWIST_WS_ALLOWED_ORIGINS`가 설정되어 있으면 그 값을 쓰며, 항목 형식은 같고 쉼표로 구분합니다. 둘 다 없으면 기본 정책에 따라 `Origin`이 있는 핸드셰이크는 same-origin이어야 하고 `Origin`이 없는 핸드셰이크는 받아들입니다. 자세한 내용은 [websocket.md](websocket.md)의 "Origin 정책"을 보세요. 라우트를 등록한 뒤에 호출하고, `NULL, 0`을 넘기면 목록이 지워집니다.
+브라우저는 모든 WebSocket 핸드셰이크에 페이지의 origin을 보내고 사이트의 쿠키를 붙이므로, 쿠키를 신뢰하는 라우트는 자기 페이지만 받아야 합니다(RFC 6455 section 10.2). 항목에는 `"https://app.example.com"`처럼 정확한 origin을 쓰거나, scheme이 요청과 같고 호스트와 포트가 요청의 `Host`와 같은 `Origin`을 허용하는 `"same-origin"`, 모든 origin과 `Origin`이 없는 핸드셰이크를 허용하는 `"*"`를 씁니다. 목록이 있으면 다른 origin에서 온 핸드셰이크는 403을 받고, `Origin`이 없는 핸드셰이크도 목록에 `"*"`가 없으면 403을 받습니다. 목록이 없는 라우트는 `CWIST_WS_ALLOWED_ORIGINS`가 설정되어 있으면 그 값을 쓰며, 항목 형식은 같고 쉼표로 구분합니다. 둘 다 없으면 기본 정책에 따라 `Origin`이 있는 핸드셰이크는 same-origin이어야 하고 `Origin`이 없는 핸드셰이크는 받아들입니다. 자세한 내용은 [websocket.md](websocket.md)의 "Origin 정책"을 보세요. 라우트를 등록한 뒤에 호출하고, `NULL, 0`을 넘기면 목록이 지워집니다.
 
 핸들러는 업그레이드 요청(경로, 쿼리, 헤더)을 `cwist_websocket_request(ws)`로, async 라우트에서는 `cwist_websocket_async_request(ws)`로 읽습니다.
 

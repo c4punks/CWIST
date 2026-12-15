@@ -65,7 +65,8 @@ void cwist_ws_internal_finish_fd(int fd);
  */
 cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg);
 
-/** Allow-list entry that accepts an Origin whose host and port equal the
+/** Allow-list entry that accepts an Origin whose scheme is the request's
+ *  own (https on TLS, http otherwise) and whose host and port equal the
  *  request's Host header (the scheme's default port may be omitted). */
 #define CWIST_WS_ORIGIN_SAME "same-origin"
 
@@ -83,11 +84,15 @@ typedef struct cwist_ws_upgrade_policy {
     size_t origin_count;
     /** Never negotiate permessage-deflate. */
     bool no_deflate;
+    /** The request arrived over TLS even if req->https_conn was already
+     *  handed over (the scheme for the same-origin check). */
+    bool tls;
 } cwist_ws_upgrade_policy;
 
-/** True when @p origin (scheme://host[:port]) names the same host and port
- *  as the Host header value @p host. */
-bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host);
+/** True when @p origin (scheme://host[:port]) has the request's scheme
+ *  (https when @p tls, else http) and names the same host and port as the
+ *  Host header value @p host. */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host, bool tls);
 
 /**
  * @brief cwist_websocket_upgrade_response_ex() that hands the deflate

@@ -58,7 +58,9 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
  * @brief Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).
  *
  * Entries are exact origins ("https://app.example.com"), "same-origin"
- * (the Origin's host and port equal the request's Host), or "*" (any
+ * (the Origin's scheme is the request's own, https on a TLS connection and
+ * http otherwise, and its host and port equal the request's Host, with the
+ * scheme's default port when omitted), or "*" (any
  * Origin, and a request without one). A list without "*" rejects a request
  * that has no Origin; a rejected request gets 403.
  *
@@ -67,6 +69,8 @@ bool cwist_websocket_upgrade_response(cwist_http_request *req, cwist_http_respon
  * with an Origin must be same-origin and a request without Origin is
  * accepted: browsers always send Origin, and clients that do not (CLI
  * tools, servers) attach no browser cookies on a foreign page's behalf.
+ * X-Forwarded-Proto and Forwarded are not trusted, so behind a
+ * TLS-terminating proxy the page's https origin must be listed.
  *
  * @param allowed_origins Allowed origins, or NULL for the default above.
  * @param origin_count Number of entries. A non-NULL empty list rejects every request.

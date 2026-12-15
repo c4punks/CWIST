@@ -316,7 +316,10 @@ static void test_upgrade_negotiation(void) {
     static const struct {
         const char *origin;
         int status;
-    } cases[] = {{"https://evil.example", 403}, {"https://api.example", 101}, {NULL, 101}};
+    } cases[] = {{"https://evil.example", 403},
+                 {"http://api.example", 101},
+                 {"https://api.example", 403}, /* plain request: scheme differs */
+                 {NULL, 101}};
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         req = new_upgrade_request(true);
         cwist_http_header_add(&req->headers, "Host", "api.example");

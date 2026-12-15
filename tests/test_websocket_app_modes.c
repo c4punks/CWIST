@@ -441,18 +441,27 @@ static void check_policy(int c1m, int tls) {
         assert(upgrade_with(&c, port, tls, paths[1], "Origin: https://good.example\r\n", NULL,
                             0) == 101);
         echo_and_close(&c);
-        /* same-origin: Origin host equals Host ("x"). */
-        assert(upgrade_with(&c, port, tls, paths[1], "Origin: http://x\r\n", NULL, 0) == 101);
+        /* same-origin: the request's scheme (https over TLS), and Origin
+         * host equals Host ("x"). */
+        const char *same = tls ? "Origin: https://x\r\n" : "Origin: http://x\r\n";
+        const char *same_port = tls ? "Origin: https://x:443\r\n" : "Origin: http://x:80\r\n";
+        const char *other_scheme = tls ? "Origin: http://x\r\n" : "Origin: https://x\r\n";
+        assert(upgrade_with(&c, port, tls, paths[1], same, NULL, 0) == 101);
         echo_and_close(&c);
+        assert(upgrade_status(port, tls, paths[1], other_scheme) == 403);
         /* No list and no CWIST_WS_ALLOWED_ORIGINS: a browser upgrade from
          * another origin is refused, a same-origin one and one without
          * Origin (not a browser) are accepted. */
         assert(upgrade_status(port, tls, paths[0], "Origin: https://evil.example\r\n") == 403);
         assert(upgrade_status(port, tls, paths[0], "Origin: http://x:8080\r\n") == 403);
         assert(upgrade_status(port, tls, paths[0], "Origin: null\r\n") == 403);
-        assert(upgrade_with(&c, port, tls, paths[0], "Origin: http://x\r\n", NULL, 0) == 101);
+        /* The scheme counts: http:// on a TLS endpoint and https:// on a
+         * plain one are other origins. */
+        assert(upgrade_status(port, tls, paths[0], other_scheme) == 403);
+        assert(upgrade_with(&c, port, tls, paths[0], same, NULL, 0) == 101);
         echo_and_close(&c);
-        assert(upgrade_with(&c, port, tls, paths[0], "Origin: https://x\r\n", NULL, 0) == 101);
+        /* The scheme's default port may be written out. */
+        assert(upgrade_with(&c, port, tls, paths[0], same_port, NULL, 0) == 101);
         echo_and_close(&c);
         assert(upgrade_with(&c, port, tls, paths[0], NULL, NULL, 0) == 101);
         echo_and_close(&c);

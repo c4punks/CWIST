@@ -78,7 +78,12 @@ cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *ht
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return NULL;
     ws_deflate_negotiation neg;
-    bool ok = cwist_ws_internal_upgrade_response(req, res, policy, &neg);
+    /* The caller may already have taken req->https_conn: the scheme is
+     * https all the same. */
+    cwist_ws_upgrade_policy tls_policy = {0};
+    if (policy) tls_policy = *policy;
+    tls_policy.tls = true;
+    bool ok = cwist_ws_internal_upgrade_response(req, res, &tls_policy, &neg);
     if (!ok && res->status_code != CWIST_HTTP_UPGRADE_REQUIRED &&
         res->status_code != CWIST_HTTP_FORBIDDEN) {
         cwist_http_response_destroy(res);

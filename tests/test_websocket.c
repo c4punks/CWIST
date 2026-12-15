@@ -1572,9 +1572,14 @@ static void blocking_timeouts_child(void) {
 
 /* Status of upgrade_response for a request with @p host and @p origin
  * (either may be NULL): 101, 403 or another failure status. */
-static int origin_status(const char *host, const char *origin, const char *const *list,
-                         size_t count, bool use_list) {
+/* Stands in for the HTTPS connection of a TLS request; only its presence
+ * is read. */
+static int g_fake_tls_conn;
+
+static int origin_status_on(bool tls, const char *host, const char *origin,
+                            const char *const *list, size_t count, bool use_list) {
     cwist_http_request *req = new_handshake_request();
+    if (tls) req->https_conn = &g_fake_tls_conn;
     if (host) cwist_http_header_add(&req->headers, "Host", host);
     if (origin) cwist_http_header_add(&req->headers, "Origin", origin);
     cwist_http_response *res = cwist_http_response_create();
@@ -1583,18 +1588,47 @@ static int origin_status(const char *host, const char *origin, const char *const
     int status = ok ? 101 : (int)res->status_code;
     assert(!ok || res->status_code == 101);
     cwist_http_response_destroy(res);
+    req->https_conn = NULL;
     cwist_http_request_destroy(req);
     return status;
+}
+
+/* A plain (http) request. */
+static int origin_status(const char *host, const char *origin, const char *const *list,
+                         size_t count, bool use_list) {
+    return origin_status_on(false, host, origin, list, count, use_list);
 }
 
 /* Default Origin policy for upgrades without a list (follow-up to #1573):
  * same-origin for browsers, Origin-less clients accepted, "*" accepts all. */
 static void test_default_origin_policy(void) {
     assert(origin_status("app.example", "https://evil.example", NULL, 0, false) == 403);
-    assert(origin_status("app.example", "https://app.example", NULL, 0, false) == 101);
     assert(origin_status("app.example", "http://app.example", NULL, 0, false) == 101);
-    assert(origin_status("app.example:8443", "https://app.example:8443", NULL, 0, false) == 101);
-    assert(origin_status("app.example:8443", "https://app.example", NULL, 0, false) == 403);
+    assert(origin_status("app.example:8080", "http://app.example:8080", NULL, 0, false) == 101);
+    assert(origin_status("app.example:8080", "http://app.example", NULL, 0, false) == 403);
+    /* The scheme is the request's own: https only over TLS. */
+    assert(origin_status("app.example", "https://app.example", NULL, 0, false) == 403);
+    assert(origin_status_on(true, "app.example", "https://app.example", NULL, 0, false) == 101);
+    assert(origin_status_on(true, "app.example", "http://app.example", NULL, 0, false) == 403);
+    assert(origin_status_on(true, "app.example:8443", "https://app.example:8443", NULL, 0,
+                            false) == 101);
+    assert(origin_status_on(true, "app.example:8443", "http://app.example:8443", NULL, 0,
+                            false) == 403);
+    /* Default ports follow the scheme on either side. */
+    assert(origin_status("app.example:80", "http://app.example", NULL, 0, false) == 101);
+    assert(origin_status("app.example", "http://app.example:80", NULL, 0, false) == 101);
+    assert(origin_status("app.example:443", "http://app.example", NULL, 0, false) == 403);
+    assert(origin_status_on(true, "app.example:443", "https://app.example", NULL, 0, false) ==
+           101);
+    assert(origin_status_on(true, "app.example", "https://app.example:443", NULL, 0, false) ==
+           101);
+    assert(origin_status_on(true, "app.example:80", "https://app.example", NULL, 0, false) ==
+           403);
+    /* "*" and no Origin do not depend on the scheme. */
+    static const char *const any_list[] = {"*"};
+    assert(origin_status_on(true, "app.example", "http://evil.example", any_list, 1, true) ==
+           101);
+    assert(origin_status_on(true, "app.example", NULL, NULL, 0, false) == 101);
     assert(origin_status("app.example", "null", NULL, 0, false) == 403);
     assert(origin_status(NULL, "https://app.example", NULL, 0, false) == 403);
     assert(origin_status("app.example", NULL, NULL, 0, false) == 101);
@@ -1639,7 +1673,8 @@ static void origin_env_list_child(void) {
     setenv("CWIST_WS_ALLOWED_ORIGINS", " https://ok.example , same-origin", 1);
     assert(origin_status("app.example", "https://evil.example", NULL, 0, false) == 403);
     assert(origin_status("app.example", "https://ok.example", NULL, 0, false) == 101);
-    assert(origin_status("app.example", "https://app.example", NULL, 0, false) == 101);
+    assert(origin_status("app.example", "http://app.example", NULL, 0, false) == 101);
+    assert(origin_status("app.example", "https://app.example", NULL, 0, false) == 403);
     /* An explicit list keeps rejecting a request without Origin. */
     assert(origin_status("app.example", NULL, NULL, 0, false) == 403);
 }

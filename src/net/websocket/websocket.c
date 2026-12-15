@@ -138,10 +138,11 @@ static size_t ws_authority_len(const char *authority, size_t len, bool https) {
     return len;
 }
 
-/* "same-origin" allow-list entry: the Origin's host and port equal the
- * request's Host (RFC 6454 section 4, with the scheme's default port
- * omitted on either side). */
-bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host) {
+/* Same-origin check (RFC 6454 section 5): the Origin's scheme is the
+ * request's own (https on a TLS connection, http otherwise), and its host
+ * and port equal the request's Host, with the scheme's default port
+ * (80, 443) omitted on either side. */
+bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host, bool tls) {
     if (!origin || !host) return false;
     bool https;
     const char *auth;
@@ -154,6 +155,7 @@ bool cwist_ws_internal_origin_matches_host(const char *origin, const char *host)
     } else {
         return false; /* "null" and non-HTTP origins never match */
     }
+    if (https != tls) return false;
     size_t alen = strlen(auth);
     if (alen == 0 || memchr(auth, '/', alen) || memchr(auth, '@', alen)) return false;
     size_t hlen = strlen(host);
@@ -224,14 +226,14 @@ static void ws_env_origins_load(void) {
  * credentials on a page's behalf; refusing them would break them without
  * stopping any browser attack. */
 static bool ws_origin_allowed(const cwist_http_request *req, const char *const *allowed_origins,
-                              size_t origin_count) {
+                              size_t origin_count, bool tls) {
     const char *origin = cwist_http_header_get(req->headers, "Origin");
     if (!allowed_origins) {
         pthread_once(&g_ws_env_origins_once, ws_env_origins_load);
         if (!g_ws_env_origins_set) {
             if (!origin) return true;
             return cwist_ws_internal_origin_matches_host(
-                origin, cwist_http_header_get(req->headers, "Host"));
+                origin, cwist_http_header_get(req->headers, "Host"), tls);
         }
         allowed_origins = (const char *const *)g_ws_env_origins;
         origin_count = allowed_origins ? g_ws_env_origin_count : 0;
@@ -244,7 +246,7 @@ static bool ws_origin_allowed(const cwist_http_request *req, const char *const *
         if (!allowed_origins[i]) continue;
         if (strcmp(allowed_origins[i], CWIST_WS_ORIGIN_SAME) == 0) {
             if (cwist_ws_internal_origin_matches_host(
-                    origin, cwist_http_header_get(req->headers, "Host")))
+                    origin, cwist_http_header_get(req->headers, "Host"), tls))
                 return true;
         } else if (strcmp(origin, allowed_origins[i]) == 0) {
             return true;
@@ -296,7 +298,11 @@ static bool ws_upgrade_response_common(cwist_http_request *req, cwist_http_respo
         cwist_http_header_add(&res->headers, "Connection", "Upgrade");
         return ws_reject(res, CWIST_HTTP_UPGRADE_REQUIRED, "WebSocket Upgrade Required");
     }
-    if (!ws_origin_allowed(req, allowed_origins, origin_count))
+    /* The request's scheme: https on a TLS connection. A TLS-terminating
+     * proxy in front makes the request plain; CWIST has no trusted-proxy
+     * setting, so X-Forwarded-Proto and Forwarded are never consulted. */
+    bool tls = req->https_conn != NULL || (policy && policy->tls);
+    if (!ws_origin_allowed(req, allowed_origins, origin_count, tls))
         return ws_reject(res, CWIST_HTTP_FORBIDDEN, "WebSocket Origin Forbidden");
 
     char combined_key[512];

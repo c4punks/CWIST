@@ -42,9 +42,11 @@ origin을 담아 보내고, 사이트의 쿠키도 함께 붙입니다. 따라�
 
 1. `CWIST_WS_ALLOWED_ORIGINS`가 설정되어 있으면 그 목록을 적용합니다. 항목 형식은 같고 쉼표로
    구분하며, `*`는 모든 origin을 허용합니다.
-2. 설정되어 있지 않으면 `Origin`이 있는 핸드셰이크는 same-origin이어야 합니다. Origin의 호스트와
-   포트가 요청의 `Host`와 같아야 한다는 뜻이며, scheme의 기본 포트는 어느 쪽에서든 생략할 수
-   있습니다. 다른 origin과 `Origin: null`은 403을 받습니다.
+2. 설정되어 있지 않으면 `Origin`이 있는 핸드셰이크는 RFC 6454 section 5의 same-origin이어야
+   합니다. Origin의 scheme은 요청 자신의 scheme과 같아야 하며, 연결이 TLS이면 `https`, 아니면
+   `http`입니다. 호스트와 포트는 요청의 `Host`와 같아야 하고, 어느 쪽이든 포트를 생략하면 그
+   scheme의 기본 포트인 `http`의 80, `https`의 443으로 봅니다. 다른 origin과 `Origin: null`은
+   403을 받습니다.
 3. `Origin`이 없는 핸드셰이크는 받아들입니다.
 
 `Origin`이 없는 요청을 받아들이는 이유는 `Origin`이 브라우저를 위한 보호 장치이기 때문입니다.
@@ -54,8 +56,13 @@ origin을 담아 보내고, 사이트의 쿠키도 함께 붙입니다. 따라�
 클라이언트를 거부해도 브라우저 공격은 하나도 막지 못하고 클라이언트만 동작하지 않게 됩니다. 이들은
 업그레이드 요청에서도 실행되는 미들웨어(`cwist_app_use()`)로 인증하세요.
 
-scheme은 비교하지 않습니다. TLS를 종료하는 프록시 뒤에서는 서버가 평문 요청을 받지만 브라우저의
-origin은 `https://`로 시작하므로, scheme까지 비교하면 이런 페이지가 모두 거부됩니다.
+TLS를 종료하는 프록시 뒤에서는 서버가 평문 요청을 받지만 브라우저의 origin은 `https://`로
+시작하므로, 기본 정책은 이런 페이지를 거부합니다. CWIST에는 신뢰할 프록시를 지정하는 설정이 없고,
+어떤 클라이언트든 보낼 수 있는 `X-Forwarded-Proto`나 `Forwarded` 헤더에서 scheme을 가져오지
+않습니다. 이렇게 배포한다면 `cwist_app_ws_allow_origins()`나 `CWIST_WS_ALLOWED_ORIGINS`에
+`https://app.example.com`과 같이 자기 origin을 등록해야 합니다.
+
+목록 항목 `"same-origin"`도 scheme을 포함해 같은 방식으로 검사합니다.
 
 이전처럼 모든 origin을 허용하려면 `CWIST_WS_ALLOWED_ORIGINS="*"`를 설정하거나 라우트에
 `{"*"}` 목록을 지정하세요.
