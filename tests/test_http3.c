@@ -965,18 +965,29 @@ int main(void) {
         printf("[PASS] HTTP/3 concurrent off-thread datagram sends are safe (%u/%d arrived).\n",
                dc.dgrams_thr, DGRAM_SENDERS * DGRAM_PER_SENDER);
 
+        raw_rq_close(&dc);
+
         /* The queue is bounded per connection (1024 datagrams); further
-         * sends fail instead of growing it. */
+         * sends fail instead of growing it. The flood runs on a fresh
+         * connection: datagrams from the senders above can still be queued
+         * on dc (lsquic sends them only as fast as this client acks, which
+         * under load can take longer than the drain loop), and each one
+         * left would take a slot. The handler runs on the engine thread,
+         * so nothing drains the new connection's queue while it floods. */
+        static raw_rq_client_t fc;
+        g_raw_datagrams = 1;
+        raw_rq_open(&fc, ntohs(addr.sin_port));
+        g_raw_datagrams = 0;
         const char *flood_fields[] = {":method", "GET", ":scheme", "https", ":path",
                                       "/datagram-flood", ":authority", "localhost"};
         raw_req_t flood = {.fields = flood_fields, .nfields = 4, .fin = 1};
         atomic_store(&g_flood_ok, -1);
-        raw_rq_send(&dc, &flood);
+        raw_rq_send(&fc, &flood);
         assert(raw_rq_status(&flood) == 200);
         assert(atomic_load(&g_flood_ok) == 1024);
         printf("[PASS] HTTP/3 outgoing datagram queue is bounded.\n");
 
-        raw_rq_close(&dc);
+        raw_rq_close(&fc);
     }
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
     assert(pthread_join(tid, NULL) == 0);
