@@ -117,6 +117,29 @@ g->greeting = "hello";
 cwist_app_get_ex(app, "/greet", greet, g, cwist_free);
 ```
 
+### `cwist_app_route_ex`
+The general form of route registration. It takes a context like the `_ex`
+functions, endpoint flags like the `_opt` functions and a name for
+`cwist_url_for()` like the `_named` functions, so all three can be combined
+in one call.
+
+```c
+cwist_error_t cwist_app_route_ex(cwist_app *app, cwist_http_method_t method, const char *path,
+                                 const char *name, cwist_endpoint_opt_t opts,
+                                 cwist_handler_ex_func handler, void *user_ctx,
+                                 cwist_handler_ctx_destroy_func destroy);
+```
+
+`name` may be NULL and is copied. `opts` 0 means `CWIST_ENDPOINT_DEFAULT`.
+`method` must be a real method; `CWIST_HTTP_UNKNOWN` and out-of-range values
+fail. Ownership of `user_ctx` follows the rules of `cwist_app_get_ex()`
+above, including the release on failure.
+
+```c
+cwist_app_route_ex(app, CWIST_HTTP_GET, "/users/:id", "user", CWIST_ENDPOINT_DEFAULT,
+                   show_user, db, NULL);
+```
+
 ### `cwist_app_dispatch_memory`
 Runs the full router/middleware/handler pipeline on a raw HTTP/1.x request held
 in a memory buffer - no socket, thread, or event loop involved. The response is
@@ -144,6 +167,30 @@ void cwist_app_ws(cwist_app *app, const char *path, cwist_ws_handler_func handle
 Routes without parameters are stored in a hash table for O(1) lookups while parameterized patterns fall back to sequential matching.
 
 Middleware registered with `cwist_app_use()` runs on the upgrade request of a WebSocket route (`cwist_app_ws`, `cwist_app_ws_opt`, `cwist_app_ws_async`) before the upgrade, so an auth or rate-limit middleware that answers without calling `next` stops the upgrade with its own response.
+
+### `cwist_app_ws_ex` / `cwist_app_ws_opt_ex`
+Register a WebSocket route whose handler also receives a context pointer.
+They behave like `cwist_app_ws()` and `cwist_app_ws_opt()`; the handler is
+called as `handler(user_ctx, ws)`.
+
+```c
+typedef void (*cwist_ws_handler_ex_func)(void *user_ctx, cwist_websocket *ws);
+
+cwist_error_t cwist_app_ws_ex(cwist_app *app, const char *path, cwist_ws_handler_ex_func handler,
+                              void *user_ctx, cwist_handler_ctx_destroy_func destroy);
+cwist_error_t cwist_app_ws_opt_ex(cwist_app *app, const char *path,
+                                  cwist_ws_handler_ex_func handler, cwist_endpoint_opt_t opts,
+                                  void *user_ctx, cwist_handler_ctx_destroy_func destroy);
+```
+
+Ownership of `user_ctx` follows the rules of `cwist_app_get_ex()`. Both
+return INT16 `-1` (after releasing the context) when an argument is NULL,
+the route cannot be allocated, or WebSocket support is compiled out
+(`CWIST_WS=0`). `cwist_app_ws_allow_origins()` and
+`cwist_app_ws_set_deflate()` work on these routes too. In C1M mode the
+handler runs on its own thread and can outlive `cwist_app_destroy()`, as a
+`cwist_app_ws()` handler can, so stop the server and let the WebSocket
+handlers return before destroying the app.
 
 ### `cwist_app_ws_allow_origins`
 Restricts the `Origin` header values a WebSocket route accepts.
@@ -208,6 +255,37 @@ Registers a global error handler for status codes >= 400 (e.g., 404 Not Found).
 ```c
 void cwist_app_set_error_handler(cwist_app *app, cwist_error_handler_func handler);
 ```
+
+### `cwist_app_set_error_handler_ex` / `cwist_app_register_error_handler_ex`
+Install the global error handler, or the handler for one status code, with a
+context pointer.
+
+```c
+typedef void (*cwist_error_handler_ex_func)(void *user_ctx, cwist_http_request *req,
+                                            cwist_http_response *res,
+                                            cwist_http_status_t status);
+
+cwist_error_t cwist_app_set_error_handler_ex(cwist_app *app, cwist_error_handler_ex_func handler,
+                                             void *user_ctx,
+                                             cwist_handler_ctx_destroy_func destroy);
+cwist_error_t cwist_app_register_error_handler_ex(cwist_app *app, cwist_http_status_t status,
+                                                  cwist_error_handler_ex_func handler,
+                                                  void *user_ctx,
+                                                  cwist_handler_ctx_destroy_func destroy);
+```
+
+The framework calls the error handler for the errors it generates itself:
+400 for an unusable request target, 404 and 405. A handler for the status
+code wins over the global handler. Each call replaces the handler installed
+before in the same slot, by the plain or the `_ex` function, and releases a
+replaced context with its destructor (unless the same non-NULL context is
+installed again). `cwist_app_set_error_handler_ex(app, NULL, NULL, NULL)`
+removes the context-carrying global handler.
+
+Ownership of `user_ctx` follows the rules of `cwist_app_get_ex()`: the
+destructor runs once, when the app is destroyed, when the handler is
+replaced, or right away when the call fails (INT16 `-1`). Multiport sub-apps
+share the context without owning it.
 
 ### Unused Variables
 Use the `CWIST_UNUSED()` macro to suppress compiler warnings for unused handler parameters.

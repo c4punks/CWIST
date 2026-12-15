@@ -120,6 +120,7 @@ test_metrics
 test_migrate
 test_multiport
 test_route_ctx
+test_binding_api
 test_middleware_ctx
 test_builtin_mw_chain
 test_proto_desc

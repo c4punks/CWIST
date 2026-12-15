@@ -114,6 +114,28 @@ g->greeting = "hello";
 cwist_app_get_ex(app, "/greet", greet, g, cwist_free);
 ```
 
+### `cwist_app_route_ex`
+라우트 등록의 일반형입니다. `_ex` 함수처럼 컨텍스트를, `_opt` 함수처럼 엔드포인트 플래그를,
+`_named` 함수처럼 `cwist_url_for()`에 쓸 이름을 받기 때문에 세 가지를 한 번의 호출로 함께 지정할 수
+있습니다.
+
+```c
+cwist_error_t cwist_app_route_ex(cwist_app *app, cwist_http_method_t method, const char *path,
+                                 const char *name, cwist_endpoint_opt_t opts,
+                                 cwist_handler_ex_func handler, void *user_ctx,
+                                 cwist_handler_ctx_destroy_func destroy);
+```
+
+`name`은 NULL이어도 되고, 넘기면 복사해서 저장합니다. `opts`가 0이면 `CWIST_ENDPOINT_DEFAULT`로
+처리합니다. `method`는 실제 메서드여야 하며 `CWIST_HTTP_UNKNOWN`이나 범위를 벗어난 값을 넘기면
+등록에 실패합니다. `user_ctx`의 소유권은 실패 시 해제를 포함해 위의 `cwist_app_get_ex()` 규칙을
+그대로 따릅니다.
+
+```c
+cwist_app_route_ex(app, CWIST_HTTP_GET, "/users/:id", "user", CWIST_ENDPOINT_DEFAULT,
+                   show_user, db, NULL);
+```
+
 ### `cwist_app_dispatch_memory`
 메모리 버퍼에 담긴 원시 HTTP/1.x 요청으로 라우터, 미들웨어, 핸들러 파이프라인 전체를 실행합니다.
 소켓, 스레드, 이벤트 루프는 쓰지 않습니다. 응답은 상태 줄, 헤더, 본문 순서로 새로 할당한 버퍼에
@@ -140,6 +162,27 @@ void cwist_app_ws(cwist_app *app, const char *path, cwist_ws_handler_func handle
 파라미터가 없는 라우트는 해시 테이블에 저장해 O(1)로 조회하고, 파라미터가 있는 패턴은 순차 매칭으로 처리합니다.
 
 `cwist_app_use()`로 등록한 미들웨어는 WebSocket 라우트(`cwist_app_ws`, `cwist_app_ws_opt`, `cwist_app_ws_async`)의 업그레이드 요청에서도 업그레이드 전에 실행됩니다. 따라서 인증이나 속도 제한 미들웨어가 `next`를 호출하지 않고 응답하면 그 응답으로 업그레이드가 중단됩니다.
+
+### `cwist_app_ws_ex` / `cwist_app_ws_opt_ex`
+핸들러가 컨텍스트 포인터도 함께 받는 WebSocket 라우트를 등록합니다. 동작은 `cwist_app_ws()`,
+`cwist_app_ws_opt()`와 같고, 핸들러는 `handler(user_ctx, ws)` 형태로 호출됩니다.
+
+```c
+typedef void (*cwist_ws_handler_ex_func)(void *user_ctx, cwist_websocket *ws);
+
+cwist_error_t cwist_app_ws_ex(cwist_app *app, const char *path, cwist_ws_handler_ex_func handler,
+                              void *user_ctx, cwist_handler_ctx_destroy_func destroy);
+cwist_error_t cwist_app_ws_opt_ex(cwist_app *app, const char *path,
+                                  cwist_ws_handler_ex_func handler, cwist_endpoint_opt_t opts,
+                                  void *user_ctx, cwist_handler_ctx_destroy_func destroy);
+```
+
+`user_ctx`의 소유권은 `cwist_app_get_ex()` 규칙을 따릅니다. 인자가 NULL이거나, 라우트를 할당하지
+못했거나, WebSocket 지원을 빼고 빌드한 경우(`CWIST_WS=0`)에는 컨텍스트를 해제한 뒤 INT16 `-1`을
+반환합니다. 이렇게 등록한 라우트에도 `cwist_app_ws_allow_origins()`와 `cwist_app_ws_set_deflate()`를
+쓸 수 있습니다. C1M 모드에서는 핸들러가 별도 스레드에서 실행되므로 `cwist_app_ws()` 핸들러와
+마찬가지로 `cwist_app_destroy()` 이후에도 실행 중일 수 있습니다. 앱을 파괴하기 전에 서버를 멈추고
+WebSocket 핸들러가 모두 반환되도록 하세요.
 
 ### `cwist_app_ws_allow_origins`
 WebSocket 라우트가 받아들이는 `Origin` 헤더 값을 제한합니다.
@@ -204,6 +247,34 @@ cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const cha
 ```c
 void cwist_app_set_error_handler(cwist_app *app, cwist_error_handler_func handler);
 ```
+
+### `cwist_app_set_error_handler_ex` / `cwist_app_register_error_handler_ex`
+전역 에러 핸들러나 특정 상태 코드의 에러 핸들러를 컨텍스트 포인터와 함께 등록합니다.
+
+```c
+typedef void (*cwist_error_handler_ex_func)(void *user_ctx, cwist_http_request *req,
+                                            cwist_http_response *res,
+                                            cwist_http_status_t status);
+
+cwist_error_t cwist_app_set_error_handler_ex(cwist_app *app, cwist_error_handler_ex_func handler,
+                                             void *user_ctx,
+                                             cwist_handler_ctx_destroy_func destroy);
+cwist_error_t cwist_app_register_error_handler_ex(cwist_app *app, cwist_http_status_t status,
+                                                  cwist_error_handler_ex_func handler,
+                                                  void *user_ctx,
+                                                  cwist_handler_ctx_destroy_func destroy);
+```
+
+프레임워크는 직접 만들어 내는 에러, 즉 쓸 수 없는 요청 대상에 대한 400과 404, 405에서 에러 핸들러를
+호출합니다. 상태 코드별 핸들러가 전역 핸들러보다 먼저 적용됩니다. 같은 자리에 이미 등록된 핸들러가
+있으면 일반 함수로 등록했든 `_ex` 함수로 등록했든 새 핸들러로 바뀌고, 교체된 컨텍스트는 소멸자로
+해제됩니다. 단, NULL이 아닌 같은 컨텍스트를 다시 등록하면 해제하지 않습니다.
+`cwist_app_set_error_handler_ex(app, NULL, NULL, NULL)`을 호출하면 컨텍스트를 받는 전역 핸들러가
+제거됩니다.
+
+`user_ctx`의 소유권은 `cwist_app_get_ex()` 규칙을 따릅니다. 소멸자는 앱이 파괴될 때, 핸들러가
+교체될 때, 호출이 실패했을 때(INT16 `-1`) 중 한 번만 실행됩니다. 멀티포트 서브 앱은 컨텍스트를
+소유하지 않고 공유합니다.
 
 ### 사용하지 않는 변수
 핸들러에서 쓰지 않는 파라미터 때문에 나오는 컴파일러 경고는 `CWIST_UNUSED()` 매크로로 없앱니다.

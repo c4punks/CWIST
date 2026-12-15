@@ -83,6 +83,63 @@ char *cwist_http_header_get(cwist_http_header_node *head, const char *key);
 Retrieves the value of a header by key. Returns `NULL` if not found.
 Header lookup is case-insensitive (`Host` and `host` are equivalent).
 
+### Request and response field accessors
+Functions for the commonly used request and response fields. Code outside C,
+language bindings in particular, can use them to treat `cwist_http_request`
+and `cwist_http_response` as opaque, so it does not depend on their layout.
+
+```c
+cwist_http_method_t cwist_http_request_method(const cwist_http_request *req);
+const char *cwist_http_request_path(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_query(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_version(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_body(const cwist_http_request *req, size_t *out_len);
+const char *cwist_http_request_header(const cwist_http_request *req, const char *name);
+size_t cwist_http_request_foreach_header(const cwist_http_request *req,
+                                         cwist_http_header_visit_fn fn, void *ctx);
+const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name);
+const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
+
+cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
+void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status);
+int cwist_http_response_set_body(cwist_http_response *res, const void *data, size_t len);
+const void *cwist_http_response_body(const cwist_http_response *res, size_t *out_len);
+const char *cwist_http_response_header(const cwist_http_response *res, const char *name);
+
+typedef int (*cwist_http_header_visit_fn)(void *ctx, const char *name, size_t name_len,
+                                          const char *value, size_t value_len);
+```
+
+- Returned pointers are borrowed. They stay valid until the field changes or
+  the request or response is destroyed.
+- `out_len` may be NULL. Strings are NUL terminated, and the length also
+  covers a body that contains NUL bytes. A missing field returns NULL with
+  length 0; `cwist_http_request_query()` also returns NULL for an empty query,
+  while `cwist_http_request_body()` returns `""` for an empty body.
+- Header lookups are case-insensitive and return the first match.
+  `cwist_http_request_foreach_header()` visits the headers in list order,
+  stops when the callback returns nonzero, and returns how many it visited.
+- `cwist_http_request_path_param()` only finds values while a `:param` route
+  handles the request.
+- `cwist_http_response_set_body()` copies the bytes. It replaces a zero-copy
+  body (running its cleanup hook) and a pending `cwist_http_response_send_file()`
+  stream, and may copy from the body it replaces. It returns `0`, or `-1` when
+  `res` is NULL, `data` is NULL with a nonzero `len`, or memory runs out (the
+  body is then unchanged).
+- `cwist_http_response_body()` returns the zero-copy body when one is set and
+  the buffered body otherwise. A file stream or producer stream is not part of
+  it.
+
+```c
+static void echo(void *ctx, cwist_http_request *req, cwist_http_response *res) {
+    size_t len;
+    const char *body = cwist_http_request_body(req, &len);
+    (void)ctx;
+    cwist_http_response_set_status(res, CWIST_HTTP_OK);
+    cwist_http_response_set_body(res, body, len);
+}
+```
+
 ## Server Core
 
 ### Keep-alive handling

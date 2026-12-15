@@ -140,4 +140,5 @@
 |------|------|----|--------|------|
 | `CWIST_ASYNC_DEBUG` | diagnostic | 설정 | 미설정 | C1M async 경로와 리액터에서 드물게 일어나는 실패(rearm, submit, SQ 가득 참)를 stderr에 기록합니다. 정상 동작 중에는 아무것도 출력하지 않습니다. |
 | `CWIST_ASYNC_STRICT` | diagnostic | `1` | 미설정 | deferred 응답을 잘못 사용하면 경고를 한 번 출력하는 대신 abort합니다(코어 덤프를 남김). |
+| `CWIST_LOG_LEVEL` | diagnostic | `none`, `debug`, `info`, `warn`, `error` | 미설정 | `cwist_log_init()`만 읽습니다. CWIST 내부 `CWIST_LOG_*` 메시지의 레벨을 설정합니다. 설정하지 않았거나 알 수 없는 값이면 레벨을 그대로 둡니다(기본값은 `none`). |
 | `CWIST_LATENCY_PROBE` | diagnostic | `1` | 미설정 | 리액터별로 arm부터 디스패치까지의 시간과 콜백 시간 히스토그램을 기록하고, 리액터를 destroy할 때 stderr에 출력합니다(이슈 #166). |

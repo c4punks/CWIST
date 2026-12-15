@@ -5,7 +5,6 @@ cwist_app_enable_metrics
 cwist_app_get_db
 cwist_app_get_redis_pool
 cwist_app_http_handler
-cwist_app_register_error_handler
 cwist_app_static_with_cache
 cwist_app_use_db
 cwist_app_use_ech
@@ -63,7 +62,6 @@ cwist_https_server_loop
 cwist_io_uring_sqpoll_send
 cwist_is_ram_critical
 cwist_job_id
-cwist_log_init
 cwist_log_write
 cwist_malloc_shim
 cwist_metric_observe
