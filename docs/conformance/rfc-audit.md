@@ -23,6 +23,7 @@ changes.
 | 9112 2.2 | Whitespace between start-line and first field: reject or ignore | ok (400) | h1probe |
 | 9112 2.2 | Bare CR in a field value: reject or replace | ok | h1probe |
 | 9112 3 | Request-line syntax; invalid version → 400 | ok | h1probe |
+| 9112 3 | Invalid request-target (raw non-ASCII, backslash) gets 400 (SHOULD) | ok | test_http, cwist-conformance h1-60, h1-75 |
 | 9110 2.5, 15.6.6 | HTTP/1.x processed as 1.1; other majors refused (505 is optional) | ok; **LTS** answers 400, having no 505 parse error in its API | h1probe |
 | 9112 3.2 | Exactly one valid Host in HTTP/1.1 | ok | h1probe |
 | 9112 3.2.2 | absolute-form target overrides Host | ok | h1probe |
