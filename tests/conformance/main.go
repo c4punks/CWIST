@@ -8,9 +8,11 @@
 //
 //	cwist-conformance [-v] SUITE HOST:PORT
 //
-// SUITE is h1, ws, h2 or h3. h1, ws and h2 speak cleartext TCP (h2 uses prior
-// knowledge); h3 speaks QUIC to the same port number over UDP and does not
-// verify the server certificate.
+// SUITE is h1, ws, h2, h3 or h3wt. h1, ws and h2 speak cleartext TCP (h2
+// uses prior knowledge); h3 and h3wt speak QUIC to the same port number over
+// UDP and do not verify the server certificate. h3wt expects a server
+// started with CONFORMANCE_H3_WT (a WebTransport handler, so extended
+// CONNECT and HTTP datagrams are on).
 //
 // A case marked as an expected failure (xfail) records a known CWIST
 // deviation with the reason. It does not fail the run while it keeps

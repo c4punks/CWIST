@@ -46,6 +46,11 @@ func h3Dial(target string) (*h3Conn, error) { return h3DialSettings(target, nil)
 // h3DialSettings dials with settings (identifier, value pairs, already
 // varint-encoded) as the payload of our SETTINGS frame.
 func h3DialSettings(target string, settings []byte) (*h3Conn, error) {
+	return h3DialCtrl(target, h3Frame(h3FrameSettings, settings))
+}
+
+// h3DialCtrl dials and writes ctrl (frames) after the control stream type.
+func h3DialCtrl(target string, ctrlFrames []byte) (*h3Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, err := quic.DialAddr(ctx, target, &tls.Config{
@@ -64,7 +69,7 @@ func h3DialSettings(target string, settings []byte) (*h3Conn, error) {
 	}
 	c.ctrl = ctrl
 	b := quicvarint.Append(nil, 0x00)
-	b = append(b, h3Frame(h3FrameSettings, settings)...)
+	b = append(b, ctrlFrames...)
 	if _, err := ctrl.Write(b); err != nil {
 		conn.CloseWithError(0, "")
 		return nil, err

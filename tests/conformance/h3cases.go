@@ -2,8 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
+
+	"github.com/quic-go/quic-go"
 
 	"github.com/quic-go/quic-go/quicvarint"
 )
@@ -316,6 +321,7 @@ func init() {
 				return nil
 			}},
 	)
+	register("h3", h3Should...)
 }
 
 func h3SettingsError(t string, id, v uint64) error {
@@ -332,4 +338,217 @@ func h3SettingsError(t string, id, v uint64) error {
 		return fmt.Errorf("connection closed with 0x%x, expected H3_SETTINGS_ERROR (0x109)", code)
 	}
 	return nil
+}
+
+// h3ConnError opens a connection with ctrl frames on our control stream,
+// optionally writes reqStream on a request stream, and wants the server to
+// close the connection with code.
+func h3ConnError(t string, ctrl []byte, reqStream []byte, code uint64) error {
+	c, err := h3DialCtrl(t, ctrl)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if reqStream != nil {
+		go c.Request(reqStream, false)
+	}
+	got, err := c.connCloseCode(3e9)
+	if err != nil {
+		return err
+	}
+	if got != code {
+		return fmt.Errorf("connection closed with 0x%x, expected 0x%x", got, code)
+	}
+	return nil
+}
+
+func settingsFrame(pairs ...uint64) []byte {
+	var b []byte
+	for _, v := range pairs {
+		b = quicvarint.Append(b, v)
+	}
+	return h3Frame(h3FrameSettings, b)
+}
+
+const (
+	h3FrameCancelPush     = 0x03
+	h3FrameMaxPushID      = 0x0d
+	h3FramePriorityUpdate = 0xf0700
+	h3FramePriorityPush   = 0xf0701
+	h3IDError             = 0x108
+	h3MissingSettings     = 0x10a
+	h3FrameError          = 0x106
+	rfc9218               = "RFC 9218 section 7.2"
+)
+
+// More cases from the same sources, including the SHOULD-level ones.
+var h3Should = []Case{
+	{ID: "h3-31", Source: aioquic + " _validate_settings (GREASE), " + h3conf + " PLAN.md", RFC: "RFC 9114 section 7.2.4.1",
+		Name:  "server SETTINGS include a reserved (GREASE) setting (SHOULD)",
+		XFail: "lsquic's SETTINGS writer sends no reserved setting identifier (0x1f * N + 0x21)",
+		Run: func(t string) error {
+			c, err := h3Dial(t)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			s, err := c.Settings()
+			if err != nil {
+				return err
+			}
+			for id := range s {
+				if id >= 0x21 && (id-0x21)%0x1f == 0 {
+					return nil
+				}
+			}
+			return fmt.Errorf("no reserved setting in %v", s)
+		}},
+	{ID: "h3-32", Source: aioquic + " test_handle_control_frame_max_push_id_reduced", RFC: "RFC 9114 section 7.2.7",
+		Name: "MAX_PUSH_ID lower than before is H3_ID_ERROR", Run: func(t string) error {
+			ctrl := append(settingsFrame(), h3Frame(h3FrameMaxPushID, quicvarint.Append(nil, 5))...)
+			ctrl = append(ctrl, h3Frame(h3FrameMaxPushID, quicvarint.Append(nil, 2))...)
+			return h3ConnError(t, ctrl, nil, h3IDError)
+		}},
+	{ID: "h3-33", Source: aioquic + " test_handle_control_frame_cancel_push", RFC: "RFC 9114 section 7.2.3",
+		Name: "CANCEL_PUSH for a push ID never promised is H3_ID_ERROR", Run: func(t string) error {
+			ctrl := append(settingsFrame(), h3Frame(h3FrameCancelPush, quicvarint.Append(nil, 0))...)
+			return h3ConnError(t, ctrl, nil, h3IDError)
+		}},
+	{ID: "h3-34", Source: h3conf + " PLAN.md (Priorities)", RFC: rfc9218,
+		Name: "PRIORITY_UPDATE on a request stream is H3_FRAME_UNEXPECTED", Run: func(t string) error {
+			pu := h3Frame(h3FramePriorityUpdate, append(quicvarint.Append(nil, 0), []byte("u=1")...))
+			req := append(h3HeadersFrame(h3Req("POST", "/")), pu...)
+			return h3ConnError(t, settingsFrame(), req, h3FrameUnexpected)
+		}},
+	{ID: "h3-35", Source: h3conf + " PLAN.md (Priorities)", RFC: rfc9218,
+		Name: "PRIORITY_UPDATE naming a stream that is not a request stream is H3_ID_ERROR", Run: func(t string) error {
+			ctrl := append(settingsFrame(), h3Frame(h3FramePriorityUpdate, append(quicvarint.Append(nil, 2), []byte("u=1")...))...)
+			return h3ConnError(t, ctrl, nil, h3IDError)
+		}},
+	{ID: "h3-36", Source: h3conf + " PLAN.md (Priorities)", RFC: rfc9218,
+		Name: "PRIORITY_UPDATE for a push ID never promised is H3_ID_ERROR", Run: func(t string) error {
+			ctrl := append(settingsFrame(), h3Frame(h3FramePriorityPush, append(quicvarint.Append(nil, 0), []byte("u=1")...))...)
+			return h3ConnError(t, ctrl, nil, h3IDError)
+		}},
+	{ID: "h3-37", Source: h3conf + " PLAN.md (Priorities)", RFC: rfc9218,
+		Name: "PRIORITY_UPDATE for a stream beyond the stream limit is H3_ID_ERROR (SHOULD)", Run: func(t string) error {
+			ctrl := append(settingsFrame(), h3Frame(h3FramePriorityUpdate, append(quicvarint.Append(nil, 4*100000), []byte("u=1")...))...)
+			return h3ConnError(t, ctrl, nil, h3IDError)
+		}},
+	{ID: "h3-38", Source: aioquic + " test_handle_request_frame_truncated", RFC: "RFC 9114 section 7.1",
+		Name:  "DATA frame cut short by the end of the stream is H3_FRAME_ERROR",
+		XFail: "a DATA frame header announcing 5 bytes followed by 3 bytes and FIN is answered 200 and the connection stays open; RFC 9114 section 7.1 makes a truncated last frame a connection error of type H3_FRAME_ERROR",
+		Run: func(t string) error {
+			req := append(h3HeadersFrame(h3Req("POST", "/")), quicvarint.Append(quicvarint.Append(nil, h3FrameData), 5)...)
+			req = append(req, "abc"...)
+			c, err := h3Dial(t)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			r := c.Request(req, true)
+			code, err := c.connCloseCode(3e9)
+			if err != nil {
+				return fmt.Errorf("%s; %v", r, err)
+			}
+			if code != h3FrameError {
+				return fmt.Errorf("connection closed with 0x%x, expected H3_FRAME_ERROR (0x106)", code)
+			}
+			return nil
+		}},
+	{ID: "h3-39", Source: h3conf + " h3semantics (control stream), " + aioquic + " test_handle_control_frame_unknown_before_settings", RFC: "RFC 9114 sections 9 and 6.2.1",
+		Name: "unknown frame before SETTINGS on the control stream is H3_MISSING_SETTINGS (SHOULD)", Run: func(t string) error {
+			return h3ConnError(t, append(append([]byte{}, grease...), settingsFrame()...), nil, h3MissingSettings)
+		}},
+	{ID: "h3-40", Source: h3conf + " h3semantics (16 concurrent requests)", RFC: "RFC 9114 section 6.1",
+		Name: "at least 100 request streams are permitted at a time (SHOULD)", Run: func(t string) error {
+			c, err := h3Dial(t)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			for i := 0; i < 100; i++ {
+				if _, err := c.conn.OpenStream(); err != nil {
+					return fmt.Errorf("stream %d could not be opened: %v", i+1, err)
+				}
+			}
+			return nil
+		}},
+	{ID: "h3-41", Source: h3conf + " PLAN.md (MAX_FIELD_SECTION_SIZE)", RFC: "RFC 9114 section 4.2.2",
+		Name:  "response header section stays within the client's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)",
+		XFail: "with SETTINGS_MAX_FIELD_SECTION_SIZE=60 from the client, GET / is answered with a 90-byte header section (:status, content-length, date)",
+		Run: func(t string) error {
+			c, err := h3DialSettings(t, quicvarint.Append(quicvarint.Append(nil, 0x06), 60))
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			r := c.Request(h3HeadersFrame(h3Req("GET", "/")), true)
+			size := 0
+			for _, f := range r.Fields {
+				size += len(f.name) + len(f.value) + 32
+			}
+			if r.Status != 0 && size > 60 {
+				return fmt.Errorf("response header section of %d bytes, the client allowed 60", size)
+			}
+			return nil
+		}},
+	{ID: "h3-42", Source: h3conf + " h3attack (cancellation storm), " + aioquic + " streams_are_closed_after_reset", RFC: "RFC 9114 section 4.1.1",
+		Name: "requests the client cancels do not stop the connection from serving", Run: func(t string) error {
+			c, err := h3Dial(t)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			for i := 0; i < 20; i++ {
+				str, err := c.conn.OpenStreamSync(context.Background())
+				if err != nil {
+					return err
+				}
+				_, _ = str.Write(h3HeadersFrame(h3Req("POST", "/")))
+				str.CancelWrite(0x10c) // H3_REQUEST_CANCELLED
+				str.CancelRead(0x10c)
+			}
+			if r := c.Request(h3HeadersFrame(h3Req("GET", "/")), true); r.Status != 200 {
+				return fmt.Errorf("GET after 20 cancelled requests: %s", r)
+			}
+			return nil
+		}},
+	{ID: "h3-43", Source: aioquic + " test_h3.py (early response, stop sending)", RFC: "RFC 9114 section 4.1.1",
+		Name: "STOP_SENDING after an early response uses H3_NO_ERROR (SHOULD)", Run: func(t string) error {
+			c, err := h3Dial(t)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5e9)
+			defer cancel()
+			str, err := c.conn.OpenStreamSync(ctx)
+			if err != nil {
+				return err
+			}
+			_ = str.SetDeadline(time.Now().Add(5 * time.Second))
+			// Over CWIST_HTTP_MAX_BODY_SIZE: answered (413) before the body.
+			if _, err := str.Write(h3HeadersFrame(h3Req("POST", "/", field{"content-length", "999999999999"}))); err != nil {
+				return err
+			}
+			r := readH3Response(str)
+			if r.Status == 0 {
+				return fmt.Errorf("no early response: %s", r)
+			}
+			chunk := h3Frame(h3FrameData, make([]byte, 1024))
+			for i := 0; i < 200; i++ {
+				if _, err := str.Write(chunk); err != nil {
+					var se *quic.StreamError
+					if errors.As(err, &se) && se.Remote {
+						if se.ErrorCode != h3NoError {
+							return fmt.Errorf("STOP_SENDING with 0x%x, expected H3_NO_ERROR (0x100)", uint64(se.ErrorCode))
+						}
+						return nil
+					}
+					return nil
+				}
+			}
+			return nil // reading was not aborted: allowed (MAY)
+		}},
 }
