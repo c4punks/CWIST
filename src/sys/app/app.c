@@ -3678,6 +3678,53 @@ static void static_http3_route_bridge(void *user_ctx, cwist_http_request *req,
     (void)cwist_async_dispatch_take(res);
 }
 
+/* Live socket sink for producer streams on HTTP/1 (#1590): each
+ * cwist_http_response_stream_write() goes to the client as it is made
+ * instead of collecting the whole body in stream_buf until the handler
+ * returns. The first call carries the head. Over TLS the bytes go through
+ * the connection's SSL object. */
+typedef struct {
+    int fd;
+    cwist_http_async_conn_t *aconn; /* C1M connection, or NULL (classic) */
+    void *tls;                      /* cwist_https_connection, or NULL */
+    bool head_only;                 /* HEAD: write the head, drop the body */
+    bool head_written;
+} app_stream_sink_t;
+
+static int app_stream_sink_write(void *ctx, const char *data, size_t len) {
+    app_stream_sink_t *sink = (app_stream_sink_t *)ctx;
+    bool is_head = !sink->head_written;
+    sink->head_written = true;
+    if (!is_head && sink->head_only) return 0;
+    /* Responses coalesced for earlier pipelined requests go out first. */
+    if (sink->aconn && sink->aconn->olen > 0 &&
+        cwist_http_coalesce_flush_blocking(sink->fd, sink->aconn) != 0)
+        return -1;
+#ifndef __wasi__
+    if (sink->tls)
+        return cwist_https_write_raw((cwist_https_connection *)sink->tls, data, len) == 0 ? 0 : -1;
+#endif
+    return cwist_http_write_raw(sink->fd, data, len) == 0 ? 0 : -1;
+}
+
+/* Finish a producer stream that went out through @p sink while the handler
+ * ran: write the terminator (or the head when nothing was written) and
+ * detach the sink. Returns true when the response was streamed, so the
+ * caller must not send it again; *keep_out says whether the connection may
+ * carry another request. */
+static bool app_stream_sink_finish(cwist_http_request *req, cwist_http_response *res,
+                                   bool *keep_out) {
+    if (res->stream_sink != app_stream_sink_write) return false;
+    bool streamed = res->stream_mode && !req->upgraded;
+    if (streamed && !res->stream_ended) (void)cwist_http_response_stream_end(res);
+    res->stream_sink = NULL;
+    res->stream_sink_ctx = NULL;
+    if (!streamed) return false;
+    *keep_out = req->keep_alive && res->keep_alive && !res->stream_failed && res->stream_ended &&
+                atomic_load(&g_cwist_running);
+    return true;
+}
+
 #ifndef __wasi__
 /* TLS connection handlers: BoringSSL is not linked on WASI, and the only
  * call sites (cwist_app_listen's SSL branch, multiport) are compiled out
@@ -3728,13 +3775,29 @@ static void static_ssl_http1_handler(cwist_https_connection *conn, void *ctx) {
             cwist_http_request_destroy(req);
             return;
         }
+        app_stream_sink_t stream_sink = {.fd = conn->fd,
+                                         .tls = conn,
+                                         .head_only = req->method == CWIST_HTTP_HEAD};
+        res->stream_sink = app_stream_sink_write;
+        res->stream_sink_ctx = &stream_sink;
         internal_route_handler(app, req, res);
 
         /* Deferred-response handoff: ownership of req/res and conn moved to cwist_async */
         cwist_async *deferred = cwist_async_dispatch_take(res);
         if (deferred) {
+            /* The sink context lives on this stack frame. */
+            res->stream_sink = NULL;
+            res->stream_sink_ctx = NULL;
             cwist_async_dispatch_ack(deferred);
             return;
+        }
+
+        bool stream_keep = false;
+        if (app_stream_sink_finish(req, res, &stream_keep)) {
+            cwist_http_response_destroy(res);
+            cwist_http_request_destroy(req);
+            if (!stream_keep) return;
+            continue;
         }
 
         /* A WebSocket ran on this connection (wss): it is finished, and no
@@ -4033,29 +4096,6 @@ static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_en
  * @brief Route and respond to one fully parsed HTTP/1.1 request.
  * Shared by the blocking keep-alive loop and the event-driven async path.
  */
-/* Live socket sink for producer streams on cleartext HTTP/1 (#1590): each
- * cwist_http_response_stream_write() goes to the client as it is made
- * instead of collecting the whole body in stream_buf until the handler
- * returns. The first call carries the head. */
-typedef struct {
-    int fd;
-    cwist_http_async_conn_t *aconn; /* C1M connection, or NULL (classic) */
-    bool head_only;                 /* HEAD: write the head, drop the body */
-    bool head_written;
-} app_stream_sink_t;
-
-static int app_stream_sink_write(void *ctx, const char *data, size_t len) {
-    app_stream_sink_t *sink = (app_stream_sink_t *)ctx;
-    bool is_head = !sink->head_written;
-    sink->head_written = true;
-    if (!is_head && sink->head_only) return 0;
-    /* Responses coalesced for earlier pipelined requests go out first. */
-    if (sink->aconn && sink->aconn->olen > 0 &&
-        cwist_http_coalesce_flush_blocking(sink->fd, sink->aconn) != 0)
-        return -1;
-    return cwist_http_write_raw(sink->fd, data, len) == 0 ? 0 : -1;
-}
-
 typedef enum {
     APP_SERVE_CLOSE = 0, /* Close the connection. */
     APP_SERVE_KEEPALIVE, /* Connection stays open. */
@@ -4136,14 +4176,12 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
         clock_gettime(CLOCK_MONOTONIC, &start);
     }
 
-    /* Cleartext HTTP/1 only: TLS bytes must go through the SSL object. */
     app_stream_sink_t stream_sink = {.fd = client_fd,
                                      .aconn = (cwist_http_async_conn_t *)req->async_conn,
+                                     .tls = req->https_conn,
                                      .head_only = req->method == CWIST_HTTP_HEAD};
-    if (!req->https_conn) {
-        res->stream_sink = app_stream_sink_write;
-        res->stream_sink_ctx = &stream_sink;
-    }
+    res->stream_sink = app_stream_sink_write;
+    res->stream_sink_ctx = &stream_sink;
 
     internal_route_handler(app, req, res);
 
@@ -4185,14 +4223,9 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
     /* A producer stream went out through the sink while the handler ran:
      * finish it (terminator, or the head when nothing was written) and do
      * not send the response again. */
-    if (res->stream_sink == app_stream_sink_write) {
-        bool streamed = res->stream_mode && !req->upgraded;
-        if (streamed && !res->stream_ended) (void)cwist_http_response_stream_end(res);
-        res->stream_sink = NULL;
-        res->stream_sink_ctx = NULL;
-        if (streamed) {
-            bool keep = req->keep_alive && res->keep_alive && !res->stream_failed &&
-                        res->stream_ended && atomic_load(&g_cwist_running);
+    {
+        bool keep = false;
+        if (app_stream_sink_finish(req, res, &keep)) {
             cwist_http_response_destroy(res);
             cwist_http_request_destroy(req);
             return keep ? APP_SERVE_KEEPALIVE : APP_SERVE_CLOSE;

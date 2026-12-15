@@ -94,4 +94,11 @@ bool cwist_https_yield(struct cwist_https_connection *conn);
  */
 int cwist_http_write_raw(int client_fd, const void *buf, size_t len);
 
+/**
+ * @brief Write @p len bytes over an HTTPS/1 connection's SSL object, retrying
+ *        WANT_READ/WANT_WRITE. Used by the live producer-stream sink (#1590).
+ * @return 0 on success, -1 on failure.
+ */
+int cwist_https_write_raw(struct cwist_https_connection *conn, const void *buf, size_t len);
+
 #endif
