@@ -2,7 +2,7 @@
 
 Status: **supported opt-in** (`src/core/mem/gc.c`,
 `include/cwist/core/mem/gc.h`). `cwist_full_gc(true)` is a real, callable
-toggle today, not a future one — see Tutorial 30
+toggle today, not a future one - see Tutorial 30
 (`tutorials/30-graceful-shutdown/`) for a minimal example. All six design
 sections below, including section 5 (transparent `malloc` interception),
 are implemented and tested. This document remains the design contract for
@@ -27,7 +27,7 @@ default), the current explicit model runs unchanged at zero cost.
 
 ## Design
 
-### 1. `cwist_full_gc(bool)` — the global toggle
+### 1. `cwist_full_gc(bool)` - the global toggle
 
 ```c
 cwist_full_gc(true);   /* enable automatic reclamation */
@@ -79,17 +79,17 @@ The engine is libttak's epoch GC (`ttak_epoch_gc`, see
 **Registration owns the block.** `cwist_reg_ptr` / `cwist_reg_ptr_sized`
 hand ownership of the registered pointer to the context, and the context
 releases it with `cwist_free` at `cwist_gc_shutdown`. Register only pointers
-that `cwist_free` can release — that is, pointers from CWIST's allocator
+that `cwist_free` can release - that is, pointers from CWIST's allocator
 (`cwist_alloc` and family). An explicit `cwist_free` stays correct: it
 detaches the pointer from the context first (automatically) and then frees
 it, exactly the "explicit free unregisters early" rule below. This matters
 because libttak's own destroy-time pass frees whatever is left in its tree
 with `ttak_mem_free`, which validates ttak block headers and aborts on a
-headerless `cwist_alloc` block — the wrapper's registry is what keeps the
+headerless `cwist_alloc` block - the wrapper's registry is what keeps the
 two free paths from meeting. Pointers allocated directly from libttak
 (`ttak_mem_alloc_safe`) are the opposite case: they keep libttak's teardown
-semantics and must be registered with the raw context instead —
-`ttak_epoch_gc_register(cwist_gc_raw(gc), ptr, size)` — so libttak frees
+semantics and must be registered with the raw context instead -
+`ttak_epoch_gc_register(cwist_gc_raw(gc), ptr, size)` - so libttak frees
 them at destroy (see `example/rps-showcase`). Never register the same
 pointer through both paths.
 
@@ -116,14 +116,14 @@ pointer through both paths.
 For stack-scoped handles, CWIST provides pseudo-RAII guards:
 
 - GCC/Clang `__attribute__((cleanup))` scoped guards that run the matching
-  teardown when the variable leaves scope — C's practical equivalent of
+  teardown when the variable leaves scope - C's practical equivalent of
   RAII.
 - Raw borrowing of LibTTAK RAII primitives where the cleanup-attribute trick
   is unavailable.
 
 ### 5. Transparent `malloc` interception
 
-Users will habitually write `malloc`, not `cwist_alloc` — depending on
+Users will habitually write `malloc`, not `cwist_alloc` - depending on
 finger discipline is how leak-free claims fail. `<cwist/core/mem/intercept.h>`
 makes the two spellings equivalent, opt-in per translation unit:
 
@@ -142,13 +142,13 @@ static void handle(cwist_http_request *req, cwist_http_response *res) {
 ```
 
 - **cJSON's own internal allocations** are separately redirected onto
-  `cwist_alloc` via `cJSON_InitHooks` (`src/core/mem/alloc.c`) — this was
+  `cwist_alloc` via `cJSON_InitHooks` (`src/core/mem/alloc.c`) - this was
   already true before the shim below existed and needs no opt-in.
 - **A handler's own `malloc`/`calloc`/`realloc`/`free`** are redirected by
   `cwist_malloc_shim`/`cwist_calloc_shim`/`cwist_realloc_shim`/`cwist_free_shim`
   (`src/core/mem/alloc.c`) once the translation unit defines
   `CWIST_INTERCEPT_MALLOC` before including the header. `malloc`/`calloc`
-  keep their real semantics (uninitialized vs. zeroed memory respectively —
+  keep their real semantics (uninitialized vs. zeroed memory respectively -
   neither becomes `cwist_alloc`'s always-zeroed behavior) and register with
   the pending-sweep list only when `cwist_full_gc_enabled()`; `realloc`
   preserves or drops tracking based on whether the incoming pointer was
@@ -162,30 +162,30 @@ inside vendored dependencies (BoringSSL, lsquic, cnats, sqlite3) that never
 see CWIST's headers and have no reason to expect a non-libc allocator
 underneath them. This is not a hypothetical risk: BoringSSL calls
 `OPENSSL_cleanse()` to zero secret key material on free, on the assumption
-of plain heap semantics — redirecting its allocations into the
+of plain heap semantics - redirecting its allocations into the
 epoch-deferred GC arena would mean cleanse-then-free no longer reliably
 erases the memory before it becomes reclaimable, a security regression,
 not a performance footnote. A header-scoped `#define` only ever takes
 effect in a translation unit that explicitly opts in, and vendored
 dependencies structurally never do (they don't include CWIST headers at
-all) — this excludes them by construction. The header also pulls in
+all) - this excludes them by construction. The header also pulls in
 `<stdlib.h>` before defining the macros, specifically so a later
 `#include <stdlib.h>` (this translation unit's own, or transitively via
 another header) is a no-op against its own include guard instead of
 re-declaring `malloc`/`calloc`/`realloc`/`free` through the now-active
-macros — which reliably fails to compile otherwise.
+macros - which reliably fails to compile otherwise.
 
 **Reclaim cadence** reuses the existing `cwist_gc_scope_track`/
 `cwist_gc_scope_flush` pipeline unchanged (per-thread tracking, thread-exit
 TLS sweep as the last resort, explicit flush at natural completion points
-such as the per-job flush already wired into `src/sys/io/io_queue.c`) — the
+such as the per-job flush already wired into `src/sys/io/io_queue.c`) - the
 same mechanism `cwist_alloc()` already uses, not a separate policy. A
 policy that reclaimed only at thread exit would be close to a no-op for
 the C1M reactor's intentionally long-lived worker threads, exactly the
 deployment model this feature is meant to help most.
 
 **Cross-thread handoff** reuses the existing `cwist_gc_scope_disown()`
-escape hatch (see below and `tests/test_full_gc_ownership_handoff.c`) — a
+escape hatch (see below and `tests/test_full_gc_ownership_handoff.c`) - a
 pointer that legitimately needs to outlive its allocating scope (cached in
 a connection pool, handed to a background job) calls this once at the
 handoff point and becomes the new owner's responsibility. No separate API

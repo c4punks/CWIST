@@ -79,7 +79,7 @@ The ramp is TLS-handshake-bound, not server-bound: ~2,900 full P-256
 handshakes/s across the 8 clients while 12 cores are shared with the
 server, so opening 1M connections takes ~340 s (C100K: 18 s). Every
 client reported 125000 ok in both keep-alive rounds. The server holds
-~4.9 KB per open TLS connection — the same parked-connection cost as
+~4.9 KB per open TLS connection - the same parked-connection cost as
 C100K. The whole client fleet resident-uses ~7 GiB thanks to BoringSSL
 honoring `SSL_MODE_RELEASE_BUFFERS` (the OpenSSL build idles at ~4.2 GiB
 per 125K-connection client; see below).
@@ -132,7 +132,7 @@ were found by failing at each of them in turn:
 - **Ephemeral port range.** A fresh network namespace starts from kernel
   defaults: `ip_local_port_range` is 32768-60999. With three destination
   addresses per client that caps a client at exactly 3 x 28232 = 84696
-  connections — every further `connect()` fails with EADDRNOTAVAIL, and
+  connections - every further `connect()` fails with EADDRNOTAVAIL, and
   the client burns the rest of its ramp deadline retrying. The script
   widens the range to 1024-65535 itself (written via `/proc/sys`, because
   `sysctl(8)` lives in `/usr/sbin`, off a bare `unshare` PATH).
@@ -145,11 +145,11 @@ were found by failing at each of them in turn:
   destination address is part of the 4-tuple.
 - **SIGPIPE in the load client.** When the server closes any connection
   under extreme load, the client's next request write raises SIGPIPE and
-  the default action kills the whole client — observed as silent deaths
+  the default action kills the whole client - observed as silent deaths
   (exit 141, empty log) at 500k+ connections. `c100k_https_client` now
   ignores SIGPIPE so the failed write is counted as a round failure.
 - **Client fleet memory.** An idle TLS connection costs the server ~5 KB
-  but the *client* keeps two 16 KiB buffers per connection — unless the
+  but the *client* keeps two 16 KiB buffers per connection - unless the
   TLS stack honors `SSL_MODE_RELEASE_BUFFERS`. BoringSSL (what the repo
   vendors and the server uses) does; system OpenSSL does not, inflating
   an idle 125K-connection client from ~0.9 GiB to ~4.2 GiB. For 8x125K
