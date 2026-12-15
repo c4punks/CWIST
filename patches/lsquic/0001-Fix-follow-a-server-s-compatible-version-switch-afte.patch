@@ -22,8 +22,8 @@ another offered version would make the client discard the real ones.
 ---
 CWIST patch header
 Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
-Upstream status: not submitted yet; the upstream PR link goes here once
-  it is filed.
+Upstream status: submitted as https://github.com/litespeedtech/lsquic/pull/762,
+  not merged yet.
 Why CWIST needs it: with compatible version negotiation (RFC 9368) a
   server may answer in the Original Version first and switch to the
   Negotiated Version afterwards.  Without this patch the CWIST HTTP/3
