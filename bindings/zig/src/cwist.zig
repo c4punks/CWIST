@@ -638,6 +638,15 @@ pub const WebSocket = struct {
         }
     }
 
+    /// The upgrade request (method, path, query, headers, path parameters;
+    /// no body), copied by CWIST at the upgrade and valid while the handler
+    /// runs. Read-only.
+    pub fn request(self: *WebSocket) ?Request {
+        const raw = c.cwist_websocket_request(self.raw);
+        if (raw == null) return null;
+        return .{ .raw = @constCast(raw) };
+    }
+
     pub fn sendText(self: *WebSocket, text: []const u8) Error!void {
         if (c.cwist_websocket_send(self.raw, c.CWIST_WS_FRAME_TEXT, text.ptr, text.len) < 0) return error.Config;
     }

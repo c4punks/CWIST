@@ -217,6 +217,9 @@ const Prefix = struct {
 };
 
 fn echo(prefix: *Prefix, ws: *cwist.WebSocket) void {
+    // The upgrade request is readable inside the handler.
+    const req = ws.request() orelse return;
+    if (!std.mem.eql(u8, req.path(), "/ws")) return;
     while (ws.recv()) |msg| {
         defer msg.deinit();
         switch (msg.kind()) {

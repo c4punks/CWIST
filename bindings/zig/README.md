@@ -13,7 +13,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
-  * WebSocket routes (`websocket`, `WebSocket.recv`/`sendText`/`sendBinary`,
+  * WebSocket routes (`websocket`, `WebSocket.recv`/`sendText`/`sendBinary`/`request`,
     `wsAllowOrigins`, `wsDeflate`)
   * Static files (`staticDir`) and listener setup (`useHttps`, `useHttps2`,
     `useHttps3`, `useHttp2`, `useHttp3`)
