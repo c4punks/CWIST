@@ -557,11 +557,18 @@ void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t 
  * cwist_app_use() runs on the upgrade request before this check.
  *
  * Each entry is an exact origin such as "https://app.example.com" or
- * "http://localhost:5173", or "same-origin", which accepts an Origin whose
- * host and port equal the request's Host header. With a list set, a
- * handshake without an Origin header, or with one not on the list, gets
- * 403. Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same entries,
- * comma-separated) when it is set, and otherwise accept any Origin.
+ * "http://localhost:5173", "same-origin", which accepts an Origin with the
+ * request's scheme (https on TLS, http otherwise) whose host and port equal
+ * the request's Host header (a default port may be omitted), or "*", which
+ * accepts any Origin and a handshake without one. With a list set, a handshake without
+ * an Origin header, or with one not on the list, gets 403 (unless the list
+ * has "*"). Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same
+ * entries, comma-separated) when it is set. When neither is set, a
+ * handshake with an Origin must be same-origin and one without Origin is
+ * accepted: browsers always send Origin, while clients that send none
+ * (CLI tools, servers) carry no browser cookies for a foreign page.
+ * X-Forwarded-Proto is not trusted: behind a TLS-terminating proxy the
+ * request is plain, so list the page's https origin explicitly.
  *
  * The strings are copied. Call after the route was registered with
  * cwist_app_ws(), cwist_app_ws_opt() or cwist_app_ws_async(); pass NULL and
