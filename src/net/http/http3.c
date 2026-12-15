@@ -2047,6 +2047,8 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
 /* RFC 9114 Section 8.1 */
 #define H3_REQUEST_INCOMPLETE 0x10d
 #define H3_MESSAGE_ERROR 0x10e
+/* RFC 9297 Section 5.2 */
+#define H3_DATAGRAM_ERROR 0x33
 
 /**
  * @brief Reject a malformed request (RFC 9114 Sections 4.1.2, 4.2, 4.3).
@@ -3715,6 +3717,33 @@ static void cwist_h3_on_datagram(lsquic_conn_t *conn, const void *buf, size_t le
     }
 }
 
+#ifdef CWIST_HAVE_LSQUIC_WT
+/**
+ * @brief on_http_dg_read for a stream that set no HTTP Datagram handler.
+ *
+ * lsquic calls this for an HTTP Datagram (RFC 9297) whose Quarter Stream ID
+ * names an open request stream without one: neither a WebTransport session
+ * nor the datagram channel, so an ordinary request (GET, POST, ...) whose
+ * method defines no datagram semantics. RFC 9297 section 2 has the receiver
+ * abort that stream with H3_DATAGRAM_ERROR. Once the whole request is in
+ * (the receive side is done) the datagram is dropped instead (RFC 9297
+ * section 2.1).
+ */
+static void cwist_h3_on_http_dg_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h,
+                                     const void *buf, size_t len) {
+    (void)buf;
+    (void)len;
+    h3_stream_ctx_t *st = (h3_stream_ctx_t *)st_h;
+    /* Before the header section the method is not known yet: drop (RFC
+     * 9297 section 2.1 allows dropping instead of buffering). */
+    if (!st || !st->headers_done || st->malformed || st->response_ready || st->pending) return;
+    h3_body_release(st);
+    st->malformed = 1;
+    st->headers_done = 1;
+    lsquic_stream_reset(stream, H3_DATAGRAM_ERROR);
+}
+#endif
+
 #ifdef CWIST_WT_SESSION_API
 
 /**
@@ -3918,6 +3947,9 @@ static const struct lsquic_stream_if cwist_h3_stream_if = {
     .on_close = cwist_h3_on_close,
     .on_dg_write = cwist_h3_on_dg_write,
     .on_datagram = cwist_h3_on_datagram,
+#ifdef CWIST_HAVE_LSQUIC_WT
+    .on_http_dg_read = cwist_h3_on_http_dg_read,
+#endif
 };
 
 /* ------------------------------------------------------------------ */

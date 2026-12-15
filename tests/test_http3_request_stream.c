@@ -13,6 +13,9 @@
  *    H3_REQUEST_INCOMPLETE (RFC 9114 section 4.1) (#1605).
  *  - CONNECT and extended CONNECT without end of stream are answered (501)
  *    on their header section (#1606).
+ *  - an HTTP Datagram for an open POST stream aborts it with
+ *    H3_DATAGRAM_ERROR (RFC 9297 section 2); one for a request already
+ *    received is dropped (RFC 9297 section 2.1).
  */
 #if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__NetBSD__) && \
     !defined(__OpenBSD__) && !defined(__DragonFly__)
@@ -220,6 +223,8 @@ static void on_read(h3_stream_ctx_t *st) {
 
 static const char *const k_post3[] = {":method", "POST", ":scheme", "https", ":path", "/",
                                       ":authority", "localhost", "content-length", "3", NULL};
+static const char *const k_post[] = {":method", "POST", ":scheme", "https", ":path", "/",
+                                     ":authority", "localhost", NULL};
 
 static void test_trailers_served(cwist_http3_context *ctx) {
     int f0 = g_failures;
@@ -325,6 +330,45 @@ static void test_connect_answered(cwist_http3_context *ctx) {
     report(f0, "CONNECT and extended CONNECT without FIN are answered 501");
 }
 
+static void test_datagram_on_request_stream(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+#ifdef CWIST_HAVE_LSQUIC_WT
+    lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
+    mock_reset_stream();
+    queue_hset(k_post); /* request still open: no FIN */
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(!g_mock.reset && !st->response_ready, "POST still open");
+    CHECK(cwist_h3_stream_if.on_http_dg_read != NULL, "request streams take HTTP Datagrams");
+    if (cwist_h3_stream_if.on_http_dg_read)
+        cwist_h3_stream_if.on_http_dg_read(stream, (lsquic_stream_ctx_t *)st, "x", 1);
+    CHECK(g_mock.reset && g_mock.reset_code == 0x33,
+          "datagram on an open POST stream resets it with H3_DATAGRAM_ERROR");
+    on_read(st);
+    CHECK(g_handler_calls == 0, "aborted request not dispatched");
+    close_stream(st);
+
+    /* Request fully received: the datagram is dropped. */
+    mock_reset_stream();
+    queue_hset(k_post);
+    g_mock.fin = 1;
+    st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(st->response_ready, "POST served");
+    if (cwist_h3_stream_if.on_http_dg_read)
+        cwist_h3_stream_if.on_http_dg_read(stream, (lsquic_stream_ctx_t *)st, "x", 1);
+    CHECK(!g_mock.reset, "datagram after the request is in is dropped");
+    close_stream(st);
+    report(f0, "HTTP Datagram on a POST stream is H3_DATAGRAM_ERROR");
+#else
+    (void)ctx;
+    (void)f0;
+    printf("[SKIP] HTTP Datagram case: lsquic without the HTTP Datagram stream callback\n");
+#endif
+}
+
 int main(void) {
     cwist_http3_context ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -339,6 +383,7 @@ int main(void) {
     test_trailers_connection_field(&ctx);
     test_incomplete_request(&ctx);
     test_connect_answered(&ctx);
+    test_datagram_on_request_stream(&ctx);
 
     if (g_failures) {
         fprintf(stderr, "%d check(s) failed\n", g_failures);

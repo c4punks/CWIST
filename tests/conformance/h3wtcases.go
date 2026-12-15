@@ -158,8 +158,7 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3wt-07", Source: h3conf + " PLAN.md (GET + datagram), " + aioquic + " (datagram on a request stream)", RFC: "RFC 9297 section 2",
-			Name:  "datagram on a POST request stream aborts it with H3_DATAGRAM_ERROR",
-			XFail: "a datagram associated with an open POST stream (no datagram semantics) does not abort the stream: no reset within 5 s; RFC 9297 section 2 says the request stream MUST be aborted with H3_DATAGRAM_ERROR",
+			Name: "datagram on a POST request stream aborts it with H3_DATAGRAM_ERROR",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
