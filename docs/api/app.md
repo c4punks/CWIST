@@ -199,7 +199,9 @@ bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *co
                                 size_t count);
 ```
 
-A browser sends the page's origin with every WebSocket handshake and attaches the site's cookies, so a route that trusts cookies should accept only its own pages (RFC 6455 section 10.2). Entries are exact origins (`"https://app.example.com"`) or `"same-origin"`, which accepts an `Origin` whose host and port equal the request's `Host`. With a list set, a handshake without `Origin` or with another origin gets 403. Routes without a list use `CWIST_WS_ALLOWED_ORIGINS` (same entries, comma-separated) when it is set, and otherwise accept any origin. Call it after registering the route; `NULL, 0` drops the list.
+A browser sends the page's origin with every WebSocket handshake and attaches the site's cookies, so a route that trusts cookies should accept only its own pages (RFC 6455 section 10.2). Entries are exact origins (`"https://app.example.com"`), `"same-origin"`, which accepts an `Origin` with the request's scheme (`https` on TLS, `http` otherwise) whose host and port equal the request's `Host`, or `"*"`, which accepts any origin and a handshake without one. With a list set, a handshake with another origin gets 403, and so does one without `Origin` unless the list has `"*"`. Routes without a list use `CWIST_WS_ALLOWED_ORIGINS` (same entries, comma-separated) when it is set. When neither is set, the default applies: a handshake with an `Origin` must be same-origin, and one without `Origin` is accepted (see "Origin policy" in [websocket.md](websocket.md)). Call it after registering the route; `NULL, 0` drops the list.
+
+The handler reads the upgrade request (path, query, headers) with `cwist_websocket_request(ws)`, or `cwist_websocket_async_request(ws)` on an async route.
 
 ```c
 static const char *const origins[] = {"https://app.example.com", "same-origin"};
