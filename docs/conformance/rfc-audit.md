@@ -102,6 +102,7 @@ CWIST layer in `src/net/http/http3.c`.
 | 9368 | Compatible version negotiation (client) | **fixed** (#1360, lsquic) | test_proxy (HTTP/3) |
 | 9114 4.1 | Trailer section taken and checked; pseudo-header or connection-specific field in trailers is H3_MESSAGE_ERROR; DATA after trailers H3_FRAME_UNEXPECTED | **fixed** (#1605) | cwist-conformance h3-22, h3-23, h3-26; test_http3_request_stream |
 | 9114 4.1 | Stream that ends before its header section aborted with H3_REQUEST_INCOMPLETE (SHOULD) | **fixed** (#1605) | cwist-conformance h3-25; test_http3_request_stream |
+| 9114 4.4, RFC 9220 3 | CONNECT and extended CONNECT nothing handles answered 501 on the header section, without waiting for FIN | **fixed** (#1606) | cwist-conformance h3-18, h3-19; test_http3_request_stream |
 
 ## WebSocket (RFC 6455)
 

@@ -159,15 +159,13 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-18", Source: wptWS + " ws_h3_handshake.py, aioquic test_h3.py (extended CONNECT not enabled)", RFC: "RFC 9220 section 3",
-			Name:  "extended CONNECT for websocket is answered without waiting for the end of the stream",
-			XFail: "CWIST does not send SETTINGS_ENABLE_CONNECT_PROTOCOL here and has no WebSocket over HTTP/3, but it queues the request until the stream ends (FIN), which a WebSocket client never sends; the client waits until the idle timeout",
+			Name: "extended CONNECT for websocket is answered without waiting for the end of the stream",
 			Run: func(t string) error {
 				return h3Prompt(t, []field{{":method", "CONNECT"}, {":protocol", "websocket"}, {":scheme", "https"},
 					{":path", "/sync"}, {":authority", "localhost"}, {"sec-websocket-version", "13"}})
 			}},
 		Case{ID: "h3-19", Source: h3conf + " PLAN.md (valid CONNECT), " + wptWT + " (CONNECT on a non-proxy)", RFC: "RFC 9114 section 4.4",
-			Name:  "plain CONNECT to a server that is not a proxy is answered without waiting for the end of the stream",
-			XFail: "CWIST queues a plain CONNECT until the stream ends (FIN), which a tunnel client never sends",
+			Name: "plain CONNECT to a server that is not a proxy is answered without waiting for the end of the stream",
 			Run: func(t string) error {
 				return h3Prompt(t, []field{{":method", "CONNECT"}, {":authority", "localhost:443"}})
 			}},

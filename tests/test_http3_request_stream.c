@@ -11,6 +11,8 @@
  *    application takes a queued header set.
  *  - a stream that ends before its header section is reset with
  *    H3_REQUEST_INCOMPLETE (RFC 9114 section 4.1) (#1605).
+ *  - CONNECT and extended CONNECT without end of stream are answered (501)
+ *    on their header section (#1606).
  */
 #if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__NetBSD__) && \
     !defined(__OpenBSD__) && !defined(__DragonFly__)
@@ -297,6 +299,32 @@ static void test_incomplete_request(cwist_http3_context *ctx) {
     report(f0, "stream that ends before HEADERS is H3_REQUEST_INCOMPLETE");
 }
 
+static void check_connect_refused(cwist_http3_context *ctx, const char *const *fields,
+                                  const char *what) {
+    mock_reset_stream();
+    queue_hset(fields); /* no FIN, no body: the client keeps the stream open */
+    h3_stream_ctx_t *st = open_stream(ctx);
+    if (!st) return;
+    on_read(st);
+    CHECK(st->response_ready && st->res && st->res->status_code == CWIST_HTTP_NOT_IMPLEMENTED,
+          what);
+    CHECK(g_mock.wantwrite && !g_mock.wantread, "answer queued, reading stopped");
+    CHECK(g_handler_calls == 0, "CONNECT not dispatched to the request handler");
+    CHECK(!g_mock.reset, "CONNECT answered, not reset");
+    close_stream(st);
+}
+
+static void test_connect_answered(cwist_http3_context *ctx) {
+    int f0 = g_failures;
+    static const char *const plain[] = {":method", "CONNECT", ":authority", "localhost:443", NULL};
+    static const char *const ws[] = {
+        ":method", "CONNECT", ":protocol", "websocket", ":scheme", "https", ":path", "/sync",
+        ":authority", "localhost", "sec-websocket-version", "13", NULL};
+    check_connect_refused(ctx, plain, "plain CONNECT without FIN answered 501");
+    check_connect_refused(ctx, ws, "extended CONNECT (websocket) without FIN answered 501");
+    report(f0, "CONNECT and extended CONNECT without FIN are answered 501");
+}
+
 int main(void) {
     cwist_http3_context ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -310,6 +338,7 @@ int main(void) {
     test_trailers_pseudo_header(&ctx);
     test_trailers_connection_field(&ctx);
     test_incomplete_request(&ctx);
+    test_connect_answered(&ctx);
 
     if (g_failures) {
         fprintf(stderr, "%d check(s) failed\n", g_failures);
