@@ -1924,12 +1924,26 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
         }
         return 0;
     }
+    if (strcmp(name, ":scheme") == 0) {
+        /* RFC 9114 section 4.1.2: an invalid pseudo-header value makes the
+         * request malformed; :scheme is a URI scheme, RFC 3986 section 3.1:
+         * ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ). */
+        if (value_len == 0 || !isalpha((unsigned char)value[0])) return -1;
+        for (size_t i = 1; i < value_len; i++) {
+            unsigned char c = (unsigned char)value[i];
+            if (!isalnum(c) && c != '+' && c != '-' && c != '.') return -1;
+        }
+        return 0;
+    }
     if (name[0] == ':') return 0;
     if (strcmp(name, "connection") == 0 || strcmp(name, "keep-alive") == 0 ||
         strcmp(name, "proxy-connection") == 0 || strcmp(name, "transfer-encoding") == 0 ||
         strcmp(name, "upgrade") == 0)
         return -1;
-    if (strcmp(name, "te") == 0 && (value_len != 8 || memcmp(value, "trailers", 8) != 0)) return -1;
+    /* RFC 9114 section 4.2: te may only carry "trailers", a keyword and so
+     * case-insensitive (RFC 9110 section 10.1.4, RFC 5234 section 2.3). */
+    if (strcmp(name, "te") == 0 && (value_len != 8 || strncasecmp(value, "trailers", 8) != 0))
+        return -1;
     if (strcmp(name, "expect") == 0 &&
         (value_len != 12 || strncasecmp(value, "100-continue", 12) != 0)) {
         st->expectation_failed = 1;
