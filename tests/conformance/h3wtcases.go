@@ -101,7 +101,7 @@ func init() {
 			}},
 		Case{ID: "h3wt-04", Source: aioquic + " test_handle_datagram_before_headers (beyond limits)", RFC: "RFC 9297 section 2.1",
 			Name:  "datagram for a stream beyond the stream limit is H3_ID_ERROR (SHOULD)",
-			XFail: "a datagram with Quarter Stream ID 2^40 closes the connection with H3_DATAGRAM_ERROR (0x33) instead of H3_ID_ERROR (0x108)",
+			XFail: "a datagram with Quarter Stream ID 2^40 closes the connection with H3_DATAGRAM_ERROR (0x33) instead of H3_ID_ERROR (0x108); the code comes from lsquic's HTTP Datagram dispatch",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
