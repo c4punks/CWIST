@@ -142,9 +142,11 @@ static void async_accept_cb(int fd, void *ctx) {
 #if defined(__linux__)
     while ((client_fd = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK)) >= 0) {
 #else
-    struct sockaddr_in addr;
-    socklen_t len = sizeof(addr);
-    while ((client_fd = accept(fd, (struct sockaddr *)&addr, &len)) >= 0) {
+    /* The peer address is not used. Passing a buffer here was a stack
+     * overflow: the listener is dual-stack (AF_INET6), so accept() set len
+     * to sizeof(struct sockaddr_in6), and the next accept() of the same
+     * burst wrote that many bytes into a struct sockaddr_in. */
+    while ((client_fd = accept(fd, NULL, NULL)) >= 0) {
 #endif
         g_accept_backoff_logged = false;
         /* The fd number may have been a closed socket's: reset its epoll
