@@ -1101,6 +1101,24 @@ static void test_request_target_octets(void) {
     printf("Passed request-target octets.\n");
 }
 
+/* tests/conformance/h1cases.go h1-70. */
+static void test_duplicate_content_type(void) {
+    printf("Testing duplicate Content-Type...\n");
+    /* RFC 9110 sections 5.3 and 8.3: two different Content-Type lines. */
+    expect_parse_rejection("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n"
+                           "Content-Type: text/plain\r\nContent-Type: text/html\r\n\r\nhello",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("POST / HTTP/1.1\r\nHost: h\r\ncontent-type: a/b\r\n"
+                           "Content-Length: 0\r\nCONTENT-TYPE: a/b; x=1\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    cwist_http_request *ok =
+        expect_parse_success("POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n"
+                             "Content-Type: text/plain\r\nContent-Type: text/plain \r\n\r\nhello");
+    assert(strcmp(cwist_http_header_get(ok->headers, "Content-Type"), "text/plain") == 0);
+    cwist_http_request_destroy(ok);
+    printf("Passed duplicate Content-Type.\n");
+}
+
 int main() {
     test_inflight_release_clamps();
     test_methods();
@@ -1127,6 +1145,7 @@ int main() {
     test_chunked_16kib_and_nb_incremental();
     test_nb_header_scan_resumes();
     test_request_target_octets();
+    test_duplicate_content_type();
     printf("All HTTP tests passed!\n");
     return 0;
 }
