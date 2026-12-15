@@ -410,8 +410,7 @@ func init() {
 				return checkStatus(ex, []int{200, 405, 501}, false)
 			}},
 		Case{ID: "h1-79", Source: probe + " COMP-CONTENT-TYPE", RFC: "RFC 9110 section 8.3",
-			Name:  "a 2xx with content carries Content-Type (SHOULD)",
-			XFail: "the conformance server's GET / handler sets no Content-Type and CWIST adds no default for application responses",
+			Name: "a 2xx with content carries Content-Type (SHOULD)",
 			Run: func(t string) error {
 				return wantHeader(t, "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 200, "content-type")
 			}},

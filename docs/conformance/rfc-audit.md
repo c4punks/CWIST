@@ -36,6 +36,7 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 | 9112 9.3 | HTTP/1.0 closes unless keep-alive; pipelined responses in order | ok | h1probe |
 | 9112 9.6 | Connection: close ends the connection after the response | ok | h1probe |
 | 9110 5.3, 8.3 | Content-Type is a singleton: two different values get 400 | ok | test_http, cwist-conformance h1-70 |
+| 9110 8.3 | Content SHOULD carry Content-Type; untyped route content gets application/octet-stream | ok | test_dispatch_memory, cwist-conformance h1-79 |
 | 9110 6.6.1 | Date on every response from a server with a clock | ok | h1probe, REDbot |
 | 9110 8.6 | No Content-Length in 1xx and 204 | ok | h1probe, code |
 | 9110 9.3.2 | HEAD: same fields as GET, no content | ok | h1probe, REDbot |
