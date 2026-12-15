@@ -456,7 +456,7 @@ with its default and v4 support status, is in
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CWIST_WORKERS` | one per CPU (Linux: CPUs in the process affinity mask; other systems: system CPU count) | Worker processes to fork before entering the event loop (positive integer or `auto`). |
+| `CWIST_WORKERS` | one per CPU | Worker processes to fork before entering the event loop (positive integer or `auto`). |
 | `CWIST_C1M_MODE` | `true` | `1` selects the CWIST reactor, `0` the Classic pool. |
 | `CWIST_HTTP_BATCH` | `16` | Pipelined HTTP/1.1 requests dispatched per event-loop turn (clamped to `[1, 1024]`). |
 | `CWIST_HTTP_YIELD_BATCH` | `16` | Dispatch yield granularity within a batch before re-posting the connection. |
