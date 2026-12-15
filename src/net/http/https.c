@@ -423,6 +423,44 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     pthread_mutex_unlock(&g_https_pool.mutex);
 }
 
+/* The pool context of the cleartext connections this pool serves (h2c,
+ * #1584). It marks them for teardown, which must not count them as TLS
+ * connections; nothing reads it as a TLS context. */
+static cwist_https_context g_https_cleartext_ctx;
+
+bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
+                                 void (*handler)(cwist_https_connection *, void *),
+                                 void *user_ctx) {
+    if (fd < 0 || !handler || !g_https_pool_initialized) return false;
+    cwist_https_connection *conn = (cwist_https_connection *)cwist_alloc(sizeof(*conn));
+    if (!conn) return false;
+    memset(conn, 0, sizeof(*conn));
+    conn->fd = fd;
+    conn->negotiated_http2 = true;
+    conn->negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2;
+    conn->pool_ctx = &g_https_cleartext_ctx;
+    if (replay && replay_len > 0) {
+        /* Bytes the accept path already read (the preface and whatever
+         * followed it); the HTTP/2 layer reads them before the socket. */
+        conn->read_buf = (char *)cwist_alloc(replay_len);
+        if (!conn->read_buf) {
+            cwist_free(conn);
+            return false;
+        }
+        memcpy(conn->read_buf, replay, replay_len);
+        conn->buf_len = replay_len;
+    }
+    if (cwist_full_gc_enabled()) {
+        /* Same handoff as https_wrap_established: the registry, not this
+         * thread's sweep list, owns the connection from here. */
+        cwist_gc_scope_disown(conn);
+        cwist_gc_scope_disown(conn->read_buf);
+        cwist_conn_registry_track(conn, https_close_conn_cb);
+    }
+    https_pool_submit_conn(conn, &g_https_cleartext_ctx, handler, user_ctx);
+    return true;
+}
+
 /**
  * @brief Shut down the global HTTPS thread pool: signal workers to exit,
  *        join them, close any connections still queued, and destroy the
@@ -791,8 +829,9 @@ bool cwist_https_yield(cwist_https_connection *conn) {
 }
 
 bool cwist_https_conn_idle(cwist_https_connection *conn) {
-    if (!conn || !conn->ssl || conn->buf_len > 0) return false;
-    if (SSL_pending(conn->ssl) > 0) return false;
+    if (!conn || conn->fd < 0 || conn->buf_len > 0) return false;
+    /* A cleartext connection (h2c) has no TLS buffer, only the socket. */
+    if (conn->ssl && SSL_pending(conn->ssl) > 0) return false;
     struct pollfd pfd = {.fd = conn->fd, .events = POLLIN};
     return poll(&pfd, 1, 0) == 0;
 }
@@ -2019,8 +2058,10 @@ static void https_connection_teardown(cwist_https_connection *conn) {
     if (conn) {
         /* Balances the increment at wrap time; teardown is the single exit
          * point for every established connection (public close and the
-         * full-GC registry sweep alike). */
-        atomic_fetch_sub_explicit(&g_tls_connections_active, 1, memory_order_relaxed);
+         * full-GC registry sweep alike). Cleartext h2c connections were
+         * never counted. */
+        if (conn->pool_ctx != &g_https_cleartext_ctx)
+            atomic_fetch_sub_explicit(&g_tls_connections_active, 1, memory_order_relaxed);
         if (conn->proto_state && conn->proto_state_free) {
             conn->proto_state_free(conn->proto_state);
             conn->proto_state = NULL;

@@ -170,6 +170,20 @@ bool cwist_async_h3_end(void);
 struct cwist_https_connection;
 bool cwist_https_yield(struct cwist_https_connection *conn);
 
+/**
+ * @brief Serve a cleartext HTTP/2 (h2c) connection on the HTTPS pool (#1584).
+ *
+ * The pool serves it as it serves TLS HTTP/2: a pool thread runs @p handler
+ * while the session is busy, and an idle session parks and costs no thread.
+ * @p replay holds bytes already read from @p fd (the connection preface and
+ * whatever followed it); they are copied.
+ * @return true when the pool took @p fd (it closes it); false when the pool is
+ *         not running or memory ran out, and the caller still owns @p fd.
+ */
+bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
+                                 void (*handler)(struct cwist_https_connection *, void *),
+                                 void *user_ctx);
+
 bool cwist_http_pool_submit_https_async(struct cwist_https_connection *https_conn,
                                         cwist_async_handler_t handler, void *ctx);
 bool cwist_https_reactor_handoff(struct cwist_https_connection *conn,

@@ -1490,7 +1490,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2 \
                test_http2_prebuffer \
                test_http2_lifecycle \
-               test_http2_h2c_evict \
+               test_http2_h2c_pool \
                test_http3 \
                test_http3_defer \
                test_http3_client_datagram \
@@ -2108,9 +2108,9 @@ test_http2_lifecycle: $(LIB_NAME) tests/test_http2_lifecycle.c
 	$(CC) $(CFLAGS) -o test_http2_lifecycle tests/test_http2_lifecycle.c $(LIB_NAME) $(LIBS)
 	./test_http2_lifecycle
 
-test_http2_h2c_evict: $(LIB_NAME) tests/test_http2_h2c_evict.c
-	$(CC) $(CFLAGS) -o test_http2_h2c_evict tests/test_http2_h2c_evict.c $(LIB_NAME) $(LIBS)
-	./test_http2_h2c_evict
+test_http2_h2c_pool: $(LIB_NAME) tests/test_http2_h2c_pool.c
+	$(CC) $(CFLAGS) -o test_http2_h2c_pool tests/test_http2_h2c_pool.c $(LIB_NAME) $(LIBS)
+	./test_http2_h2c_pool
 
 # Server for the protocol conformance runs (scripts/ci/conformance.sh): h2c,
 # HTTP/3 and WebSocket echo in one process; build-only, not part of `make test`.

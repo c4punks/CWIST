@@ -58,8 +58,8 @@
 |------|------|----|--------|------|
 | `CWIST_HTTPS_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `30000` | HTTPS 연결을 닫기 전 유휴 시간. |
 | `CWIST_HTTPS_WRITE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTPS 응답 하나를 모두 쓰는 데 허용하는 전체 시간. 30초 동안 전송 진전이 없거나 애플리케이션 또는 풀이 종료되면 쓰기를 중단합니다. |
-| `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`–`2048` | `256` | 프로세스마다 HTTPS 워커 풀의 상한입니다. 풀은 HTTP 스레드 수로 시작하고, 대기 중인 TLS 연결이 쉬는 스레드보다 많아지면 스레드를 하나 더 띄웁니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. |
-| `CWIST_HTTPS_PARK` | tuning | `0`/`false`면 끔 | 켜짐 | 유휴 TLS 연결이 풀 스레드를 붙잡지 않고 reactor에 대기합니다. |
+| `CWIST_HTTPS_MAX_THREADS` | tuning | 정수, `1`–`2048` | `256` | 프로세스마다 HTTPS 워커 풀의 상한입니다. 풀은 HTTP 스레드 수로 시작하고, 대기 중인 연결이 쉬는 스레드보다 많아지면 스레드를 하나 더 띄웁니다. 그래서 멈춘 연결 하나가 다른 연결을 막지 못합니다. 이 풀은 TLS 연결과 평문 HTTP/2(h2c) 연결을 처리합니다. |
+| `CWIST_HTTPS_PARK` | tuning | `0`/`false`면 끔 | 켜짐 | 유휴 TLS 연결과 h2c 연결이 풀 스레드를 붙잡지 않고 reactor에 대기합니다. |
 | `CWIST_HTTPS_REACTOR` | tuning | `0`/`false`면 끔 | 켜짐 | 핸드셰이크가 끝난 HTTP/1.1 TLS 연결을 C1M reactor에서 처리합니다. HTTP/2는 기존 HTTPS 풀을 사용하며, 끄면 HTTP/1.1도 기존 풀 경로로 돌아갑니다. |
 | `CWIST_HTTPS_HS_SHARDS` | tuning | `1`–`16` | CPU 코어 수, `4`–`16`으로 제한 | 핸드셰이크 샤드 수. 연결 폭주 튜닝용. |
 | `CWIST_HTTPS_HANDSHAKE_MAX_MS` | supported | 밀리초 > 0 | `90000`(스톨 예산의 2배) | 디스패치 시점부터 재는 총 TLS 핸드셰이크 예산. 클라이언트가 계속 진행하는 동안 스톨 타임아웃은 갱신될 수 있지만 이 상한을 넘지는 못하므로, 스톨 구간마다 1바이터를 흘려보내는 상대가 연결을 무한히 붙잡을 수 없습니다. |
@@ -73,7 +73,7 @@
 | `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | 밀리초, 0보다 큼 | `60000` | 요청 스트림이 본문의 다음 부분(또는 다음 CONTINUATION 프레임의 헤더 블록)을 기다릴 수 있는 시간. 넘기면 CANCEL로 스트림을 리셋합니다(헤더 블록이 멈추면 연결을 닫습니다). HTTP/1 본문 유휴 타임아웃에 해당합니다. |
 | `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. 이를 넘기게 하는 DATA를 받은 스트림은 REFUSED_STREAM으로 리셋합니다(클라이언트는 다시 시도할 수 있습니다). 스트림이 끝나면 그 바이트는 풀립니다. |
 | `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | 밀리초, 0 이상 | `2000` | GOAWAY를 보낸 뒤 연결을 닫기까지의 시간. 클라이언트가 이미 시작한 스트림을 끝내고, GOAWAY와 엇갈린 요청은 깔끔하게 거절되게 합니다. 이 시간이 끝날 때 GOAWAY가 알린 스트림이 아직 진행 중이면, 클라이언트가 `CWIST_HTTP2_STREAM_TIMEOUT_MS` 안에 진행을 보이는 동안 그 스트림이 끝날 때까지 연결을 유지합니다(종료 중에는 이 시간이 끝난 뒤 최대 `CWIST_DRAIN_TIMEOUT`까지). |
-| `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 스트림 사이에서 자리를 내주기 전까지 스레드를 잡고 있는 시간. TLS 연결은 HTTPS 풀 스레드를 기다리는 연결 뒤로 대기열에 다시 들어가고, 평문 h2c 연결은 CPU를 양보합니다. `0`이면 끕니다. |
+| `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 스트림 사이에서 자리를 내주기 전까지 스레드를 잡고 있는 시간. HTTPS 풀이 처리하는 연결(TLS 또는 h2c)은 풀 스레드를 기다리는 연결 뒤로 대기열에 다시 들어가고, 전용 스레드에서 도는 연결은 CPU를 양보합니다. `0`이면 끕니다. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | 0보다 큰 정수 | `100` | 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 스트림 리셋 수(rapid reset 방어, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 그 리셋 예산이 다시 차는 속도. |
 | `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | ENHANCE_YOUR_CALM으로 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수(제어 프레임 폭주 방어, CVE-2019-9515 / CVE-2019-9518). 서버가 DATA 프레임을 하나 보낼 때마다 한 개씩 늘어납니다. |
