@@ -5642,9 +5642,13 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         line_start = line_end + 2;
     }
 
-    /* RFC 9112 section 3.2: HTTP/1.1 requests must carry exactly one valid Host. */
+    /* RFC 9112 section 3.2: HTTP/1.1 requests must carry exactly one valid Host.
+     * An empty value is valid syntax (uri-host may be an empty reg-name); it
+     * is refused for origin-form, which then has no authority, but with an
+     * absolute-form target section 3.2.2 has the server ignore Host and use
+     * the target's authority instead. */
     if ((is_http11 && !has_host) ||
-        (has_host && (host_dup || host_empty || host_bad)))
+        (has_host && (host_dup || (host_empty && !absolute_authority) || host_bad)))
         goto malformed_request;
     if (cl_bad) goto malformed_request;
     if (cl_seen && cl_value > CWIST_HTTP_MAX_BODY_SIZE) {
