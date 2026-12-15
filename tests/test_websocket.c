@@ -225,6 +225,36 @@ static void test_handshake_protocol_errors(void) {
     cwist_http_response_destroy(res);
     cwist_http_request_destroy(req);
 
+    /* RFC 6455 sections 11.3.1 and 11.3.5: a second Sec-WebSocket-Key or
+     * Sec-WebSocket-Version makes the handshake invalid (section 4.2.1);
+     * the server must not answer 101 for whichever copy it reads. Ported
+     * from websockets/ws websocket-server.test.js ("Sec-WebSocket-Key
+     * header is invalid", "Sec-WebSocket-Version header is invalid"). */
+    req = new_handshake_request();
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "AQIDBAUGBwgJCgsMDQ4PEA==");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    assert(cwist_http_header_get(res->headers, "Sec-WebSocket-Accept") == NULL);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
     static const char *allowed[] = {"https://api.example", "https://app.example"};
     req = new_handshake_request();
     cwist_http_header_add(&req->headers, "Origin", "https://app.example");
@@ -1084,6 +1114,11 @@ static void test_protocol_errors_close(void) {
         uint16_t code;
     } cases[] = {
         {"oversize data frame", {0x82, 0xFF, 0, 0, 0, 0, 0x01, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1009},
+        /* RFC 6455 section 5.2: the most significant bit of a 64-bit length
+         * MUST be 0; a protocol error (1002), not a size one. Ported from
+         * websockets/ws receiver.test.js (payload length > 2^53 - 1). */
+        {"64-bit length with the top bit set",
+         {0x82, 0xFF, 0x80, 0, 0, 0, 0, 0, 0, 0x01, 1, 2, 3, 4}, 14, 1002},
         {"control frame 126B", {0x89, 0xFE, 0x00, 0x7E, 1, 2, 3, 4}, 8, 1002},
         {"fragmented PING", {0x09, 0x80, 1, 2, 3, 4}, 6, 1002},
         {"continuation without start (FIN=1)", {0x80, 0x80, 1, 2, 3, 4}, 6, 1002},

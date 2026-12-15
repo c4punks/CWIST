@@ -455,6 +455,25 @@ void test_host_header_rules() {
                            CWIST_HTTP_PARSE_MALFORMED, 400);
     /* Empty Host value -> 400 */
     expect_parse_rejection("GET / HTTP/1.1\r\nHost:\r\n\r\n", CWIST_HTTP_PARSE_MALFORMED, 400);
+    /* RFC 9112 section 3.2.2: with an absolute-form target the server MUST
+     * ignore Host and use the target's authority, so an empty Host (valid
+     * syntax) does not make the request invalid. Ported from Http11Probe
+     * COMP-HOST-EMPTY-ABSOLUTE-FORM. */
+    {
+        static const char *const empty_host_abs[] = {
+            "GET http://a.example/x HTTP/1.1\r\nHost:\r\n\r\n",
+            "GET http://a.example/x HTTP/1.1\r\nHost: \r\n\r\n",
+        };
+        for (size_t i = 0; i < sizeof(empty_host_abs) / sizeof(empty_host_abs[0]); i++) {
+            cwist_http_request *abs_req = expect_parse_success(empty_host_abs[i]);
+            const char *h = cwist_http_header_get(abs_req->headers, "Host");
+            assert(h && strcmp(h, "a.example") == 0);
+            cwist_http_request_destroy(abs_req);
+        }
+        /* Two Host lines stay invalid even with an absolute-form target. */
+        expect_parse_rejection("GET http://a.example/x HTTP/1.1\r\nHost:\r\nHost: b\r\n\r\n",
+                               CWIST_HTTP_PARSE_MALFORMED, 400);
+    }
     /* #1590: an empty port is valid (RFC 3986 section 3.2.3, port = *DIGIT). */
     cwist_http_request *empty_port = expect_parse_success("GET / HTTP/1.1\r\nHost: example.com:\r\n\r\n");
     cwist_http_request_destroy(empty_port);

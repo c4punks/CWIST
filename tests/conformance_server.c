@@ -6,7 +6,10 @@
  * One process serves HTTP/1.1 and h2c on TCP (h2spec); with
  * CONFORMANCE_TLS_CERT and CONFORMANCE_TLS_KEY set, HTTP/1.1 and h2 over TLS
  * instead. CONFORMANCE_HTTP3 adds HTTP/3 on UDP with an ephemeral
- * certificate (h3spec). WebSocket echo for Autobahn TestSuite:
+ * certificate (h3spec); CONFORMANCE_H3_WT also registers a WebTransport
+ * session handler, which turns on extended CONNECT and HTTP datagrams
+ * (RFC 9297) for the cwist-conformance h3wt cases. WebSocket echo for
+ * Autobahn TestSuite:
  * /sync through the blocking API (cwist_app_ws), /async through the reactor
  * API (cwist_app_ws_async). Both echo every text and binary message.
  */
@@ -63,6 +66,15 @@ static void async_echo(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     cwist_websocket_frame_destroy(frame);
 }
 
+#ifdef CWIST_WEBTRANSPORT_SERVER
+/* Accept every WebTransport session and do nothing with it. */
+static void wt_session(cwist_http_request *req, cwist_http_response *res, void *session) {
+    (void)req;
+    (void)session;
+    res->status_code = 200;
+}
+#endif
+
 int main(int argc, char **argv) {
     int port = (argc > 1) ? atoi(argv[1]) : 8080;
     cwist_app *app = cwist_app_create();
@@ -87,6 +99,14 @@ int main(int argc, char **argv) {
         }
         /* Accept 0-RTT so h3spec can check the 0-RTT error cases. */
         cwist_http3_set_early_data(app->h3_ctx, true);
+        if (getenv("CONFORMANCE_H3_WT")) {
+#ifdef CWIST_WEBTRANSPORT_SERVER
+            cwist_app_use_webtransport(app, wt_session);
+#else
+            fprintf(stderr, "CONFORMANCE_H3_WT needs a WebTransport server build\n");
+            return 1;
+#endif
+        }
     }
     /* Static files for the HTTP semantics checks (REDbot). */
     const char *static_dir = getenv("CONFORMANCE_STATIC_DIR");

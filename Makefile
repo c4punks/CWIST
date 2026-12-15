@@ -2117,6 +2117,20 @@ test_http2_h2c_evict: $(LIB_NAME) tests/test_http2_h2c_evict.c
 conformance-server: $(LIB_NAME) tests/conformance_server.c
 	$(CC) $(CFLAGS) -o conformance-server tests/conformance_server.c $(LIB_NAME) $(LIBS)
 
+# Wire-level cases ported from external suites (Http11Probe, cispa
+# http-conformance, websockets/ws, Envoy, Kestrel, HTTP3ConformanceTests,
+# aioquic, wpt) into one Go program, tests/conformance; needs Go. `make
+# conformance-ported` builds both and runs it against conformance-server.
+GO ?= go
+CWIST_CONFORMANCE_SRCS := $(wildcard tests/conformance/*.go) tests/conformance/go.mod tests/conformance/go.sum
+cwist-conformance: $(CWIST_CONFORMANCE_SRCS)
+	cd tests/conformance && $(GO) build -o ../../cwist-conformance .
+
+conformance-ported: conformance-server cwist-conformance
+	scripts/ci/conformance.sh ported
+
+.PHONY: conformance-ported
+
 ifeq ($(CWIST_HTTP3),1)
 test_http3: $(LIB_NAME) tests/test_http3.c
 	$(CC) $(CFLAGS) -o test_http3 tests/test_http3.c $(LIB_NAME) $(LIBS)
@@ -2389,7 +2403,7 @@ clean:
 	@echo "Cleaning up build artifacts..."
 	rm -f $(OBJS) $(LIB_NAME) $(PC_FILE)
 	rm -rf include/cwist/vendor
-	rm -f $(TEST_TARGETS) http3_migration_server
+	rm -f $(TEST_TARGETS) http3_migration_server conformance-server cwist-conformance
 	rm -rf $(TUTORIALS_BUILD_DIR)
 	rm -f $(CJSON_DIR)/cJSON.o $(CJSON_LIB)
 	rm -rf $(URIPARSER_BUILD_DIR)
