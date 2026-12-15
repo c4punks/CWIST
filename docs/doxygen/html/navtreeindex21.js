@@ -1,5 +1,9 @@
 var NAVTREEINDEX21 =
 {
+"dd/d68/structcwist__http__request.html#a6cdd82d14bdd230ee18ca75a6fe04bb6":[98,0,48,11],
+"dd/d68/structcwist__http__request.html#a747dd16054b62bfb37a209af22349812":[98,0,48,0],
+"dd/d68/structcwist__http__request.html#a7ae8498045aa64de63dc00cee14b074d":[98,0,48,23],
+"dd/d68/structcwist__http__request.html#a7b1638bf9bf448d8e1b9834839df655c":[98,0,48,28],
 "dd/d68/structcwist__http__request.html#a91ec3900626efc7889a2a2ff2d52adf1":[98,0,48,3],
 "dd/d68/structcwist__http__request.html#a93bc1facc9f75e9d2e243ea9f82b5669":[98,0,48,26],
 "dd/d68/structcwist__http__request.html#a998d09d0c1226ea371439ddbdd8e5e22":[98,0,48,1],
@@ -245,9 +249,5 @@ var NAVTREEINDEX21 =
 "de/d49/cookie_8c.html#aa93670e23e2f4421dd33059449e7f40f":[99,0,2,2,3,6,1],
 "de/d49/cookie_8c.html#aba587adb658090bcc0cc8ae7840aa4c3":[99,0,2,2,3,6,7],
 "de/d49/cookie_8c.html#acd8160f24191b2ab6349a3948fc8f4dd":[99,0,2,2,3,6,3],
-"de/d49/cookie_8c.html#af0cbca640a3104b61278dd2d9a6b91d0":[99,0,2,2,3,6,2],
-"de/d49/cookie_8c.html#afdcb10d812fd677194c8a6a96742ece1":[99,0,2,2,3,6,4],
-"de/d49/cookie_8c.html#affe5d5d5278e31c936fb16a3777edfc1":[99,0,2,2,3,6,6],
-"de/d49/cookie_8c_source.html":[99,0,2,2,3,6],
-"de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html":[24]
+"de/d49/cookie_8c.html#af0cbca640a3104b61278dd2d9a6b91d0":[99,0,2,2,3,6,2]
 };

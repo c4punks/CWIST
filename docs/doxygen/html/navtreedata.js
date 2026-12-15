@@ -1146,14 +1146,14 @@ var NAVTREEINDEX =
 "da/dc2/bind_8h.html#ac8a487d8a1e6f89c59edb8dccee027cd",
 "db/d4d/md_docs_2c1m-file-limits.html#autotoc_md268",
 "db/ddd/md_docs_2ko_2api_2http.html#autotoc_md454",
-"dc/da0/proxy_8c.html#a8bd1900b49ac25e18ee8f1dc9acab3ec",
-"dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md564",
-"dd/d68/structcwist__http__request.html#a91ec3900626efc7889a2a2ff2d52adf1",
-"de/d51/md_docs_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md290",
-"df/d10/md_docs_2ko_2tutorials_2webtransport-server.html",
-"df/d6d/ssl_8h.html#adb2ce1f01a284261394ebe69ecc0dcfa",
-"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md897",
-"globals_type_o.html"
+"dc/da0/proxy_8c.html#a87b244b3ad1694cfa9bc9ed696f2683e",
+"dd/d41/md_docs_2ko_2api_2wasm-component.html",
+"dd/d68/structcwist__http__request.html#a6cdd82d14bdd230ee18ca75a6fe04bb6",
+"de/d49/cookie_8c.html#afdcb10d812fd677194c8a6a96742ece1",
+"de/df7/flash_8h.html#a91c592fe6997115126994e431c235ec9",
+"df/d6d/ssl_8h.html#ac6962b9a95e802b7e1200dd6ee1e470d",
+"df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3",
+"globals_type_e.html"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronisation';

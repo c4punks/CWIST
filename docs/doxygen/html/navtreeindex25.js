@@ -1,5 +1,9 @@
 var NAVTREEINDEX25 =
 {
+"df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3":[98,0,80,1],
+"df/dd0/structcwist__proxy__config.html#affdde68fa29ae9cb9b8d21e63b538654":[98,0,80,6],
+"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html":[90],
+"df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md896":[90,0],
 "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md897":[90,1],
 "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md898":[90,2],
 "df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md899":[90,3],
@@ -174,8 +178,8 @@ var NAVTREEINDEX25 =
 "functions_vars_v.html":[98,2,2,21],
 "functions_vars_w.html":[98,2,2,22],
 "functions_w.html":[98,2,0,23],
-"globals.html":[99,1,0,0],
 "globals.html":[99,1,0],
+"globals.html":[99,1,0,0],
 "globals_a.html":[99,1,0,1],
 "globals_b.html":[99,1,0,2],
 "globals_c.html":[99,1,0,3],
@@ -214,8 +218,9 @@ var NAVTREEINDEX25 =
 "globals_eval_h.html":[99,1,5,5],
 "globals_eval_j.html":[99,1,5,6],
 "globals_eval_l.html":[99,1,5,7],
-"globals_eval_q.html":[99,1,5,8],
-"globals_eval_t.html":[99,1,5,9],
+"globals_eval_p.html":[99,1,5,8],
+"globals_eval_q.html":[99,1,5,9],
+"globals_eval_t.html":[99,1,5,10],
 "globals_f.html":[99,1,0,6],
 "globals_func.html":[99,1,1],
 "globals_func.html":[99,1,1,0],
@@ -244,10 +249,5 @@ var NAVTREEINDEX25 =
 "globals_type.html":[99,1,3,0],
 "globals_type.html":[99,1,3],
 "globals_type_b.html":[99,1,3,1],
-"globals_type_c.html":[99,1,3,2],
-"globals_type_e.html":[99,1,3,3],
-"globals_type_g.html":[99,1,3,4],
-"globals_type_h.html":[99,1,3,5],
-"globals_type_j.html":[99,1,3,6],
-"globals_type_n.html":[99,1,3,7]
+"globals_type_c.html":[99,1,3,2]
 };
