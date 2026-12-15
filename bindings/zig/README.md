@@ -49,7 +49,9 @@ static files with 304, WebSocket echo and the Origin policy, HTTPS through
 `zig build api-coverage` compiles `src/coverage.zig` against the translated
 module: every baseline function must be a function in `cwist.c`, or be listed
 in `api-unbound.txt`; a listed function that is translated fails too, so the
-list only shrinks. `scripts/ci/check_binding_coverage.py zig` checks the same
+list only shrinks. Functions that `bindings/platform-only.txt` (shared with
+the D and Rust gates) marks as declared on one OS only must be translated on
+that OS and absent elsewhere. `scripts/ci/check_binding_coverage.py zig` checks the same
 thing from the header list without a compiler. Both run in `zig.yml`. The step
 reads `docs/api/` and works only inside the CWIST repository.
 

@@ -64,6 +64,7 @@ pub fn build(b: *std.Build) void {
     const files = b.addWriteFiles();
     _ = files.addCopyFile(b.path("../../docs/api/v4.0-api-baseline.txt"), "baseline.txt");
     _ = files.addCopyFile(b.path("api-unbound.txt"), "unbound.txt");
+    _ = files.addCopyFile(b.path("../platform-only.txt"), "platform-only.txt");
     const coverage = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = files.add("coverage.zig", @embedFile("src/coverage.zig")),
         .target = target,
