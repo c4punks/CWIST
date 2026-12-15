@@ -45,7 +45,7 @@ from pathlib import Path
 BASELINE = Path("docs/api/v4.0-api-baseline.txt")
 BLOCKLIST = Path("bindings/rust/cwist-sys/blocklist.txt")
 UNWRAPPED = Path("bindings/rust/cwist/api-unwrapped.txt")
-PLATFORM_ONLY = Path("bindings/rust/cwist-sys/platform-only.txt")
+PLATFORM_ONLY = Path("bindings/platform-only.txt")
 OS_NAMES = {"linux": "linux", "darwin": "macos"}
 WRAPPER_SRC = Path("bindings/rust/cwist/src")
 
