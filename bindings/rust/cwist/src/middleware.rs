@@ -117,11 +117,35 @@ pub fn metrics() -> BuiltinMiddleware {
     BuiltinMiddleware::from_static(unsafe { sys::cwist_mw_metrics() })
 }
 
-/// CORS middleware: adds permissive headers and short-circuits OPTIONS
-/// preflight with 204 No Content.
+/// Same-origin-only CORS middleware.
+///
+/// It adds no `Access-Control-Allow-Origin` header, so browsers keep
+/// cross-origin requests blocked; it exists for compatibility with the C
+/// entry point `cwist_mw_cors`. To allow cross-origin requests use
+/// [`cors_allow_origin`].
 pub fn cors() -> BuiltinMiddleware {
     // SAFETY: cwist_mw_cors returns a static function pointer.
     BuiltinMiddleware::from_static(unsafe { sys::cwist_mw_cors() })
+}
+
+/// CORS middleware that allows one exact origin (for example
+/// `"https://app.example"`), or every origin with `"*"`.
+///
+/// Requests whose `Origin` matches receive the CORS headers, and a matching
+/// `OPTIONS` preflight is answered with `204 No Content`. Middleware runs for
+/// routed requests only, so the path needs an `OPTIONS` route (for example
+/// `app.route_with(Method::Options, path, ..)`); without one CWIST answers
+/// the preflight with `405` before the middleware runs. Other origins get
+/// no CORS headers and continue through the chain. CWIST copies the origin
+/// and keeps at most eight distinct origins per process; past that this
+/// returns [`Error::Middleware`]. An origin containing a NUL byte returns
+/// [`Error::InteriorNul`].
+pub fn cors_allow_origin(origin: &str) -> Result<BuiltinMiddleware, Error> {
+    let origin = CString::new(origin).map_err(|_| Error::InteriorNul("CORS origin"))?;
+    // SAFETY: the origin is live for the call and CWIST copies it; the
+    // factory returns a static function pointer or NULL.
+    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_cors_allow_origin(origin.as_ptr()) })
+        .ok_or(Error::Middleware)
 }
 
 /// JWT bearer-token authentication middleware.
@@ -186,16 +210,21 @@ pub fn otel_trace(
     queue_cap: usize,
     batch_size: usize,
 ) -> Result<BuiltinMiddleware, Error> {
-    let endpoint = endpoint.map(|s| CString::new(s).map_err(|_| Error::InteriorNul("OTLP endpoint")))
+    let endpoint = endpoint
+        .map(|s| CString::new(s).map_err(|_| Error::InteriorNul("OTLP endpoint")))
         .transpose()?;
-    let service_name = service_name.map(|s| CString::new(s).map_err(|_| Error::InteriorNul("service name")))
+    let service_name = service_name
+        .map(|s| CString::new(s).map_err(|_| Error::InteriorNul("service name")))
         .transpose()?;
     let cfg = sys::cwist_otel_cfg_t {
         endpoint: endpoint.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
-        service_name: service_name.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+        service_name: service_name
+            .as_ref()
+            .map_or(std::ptr::null(), |s| s.as_ptr()),
         queue_cap,
         batch_size,
     };
     // SAFETY: all strings are live for the call and CWIST copies them.
-    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_otel_trace(&cfg) }).ok_or(Error::Middleware)
+    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_otel_trace(&cfg) })
+        .ok_or(Error::Middleware)
 }

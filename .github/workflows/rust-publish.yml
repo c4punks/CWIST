@@ -39,6 +39,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          # The tags give cwist.pc its version (Makefile VERSION, from git
+          # describe); without them it falls back to an old release number
+          # that cwist-sys's minimum version check rejects.
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Install build dependencies
         run: |
@@ -77,6 +82,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          # The tags give cwist.pc its version (Makefile VERSION, from git
+          # describe); without them it falls back to an old release number
+          # that cwist-sys's minimum version check rejects.
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Install build dependencies
         run: |

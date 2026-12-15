@@ -5,56 +5,32 @@
 use std::env;
 use std::path::PathBuf;
 
-/// Functions bound in this crate: the surface the safe wrapper planned for
-/// v3.8 needs (app lifecycle, routing with a user context, in-memory
-/// dispatch, request/response strings and headers, error values).
-const FUNCTIONS: &[&str] = &[
-    "cwist_app_(create|destroy|listen|listen_ex|use|use_ex|dispatch_memory)",
-    // Graceful shutdown of a running server (sys/app/shutdown.h).
-    "cwist_shutdown_(request|reset)",
-    "cwist_app_(get|post|put|delete|patch)(_ex)?",
-    "cwist_http_header_(add|get|remove)",
-    "cwist_http_response_(create|destroy)",
-    "cwist_http_method_to_string",
-    // Compression backends for cwist_mw_compress (sys/app/compress.h).
-    "cwist_compress_register_backend",
-    "cwist_compress_backend_(gzip|deflate|brotli|zstd)",
-    "cwist_sstring_(create|destroy|assign|assign_len|append|append_len|borrow)",
-    // SQLite wrapper (core/db/sql.h). cJSON_PrintUnformatted/cJSON_Delete/
-    // cJSON_free turn cwist_db_query results into JSON text; CWIST installs
-    // cJSON hooks (constructor in core/mem/alloc.c), so the printed buffer
-    // must be released through the hook-aware cJSON_free, not raw libc free.
-    "cwist_db_(open|open_memory|serialize|close|exec|query)",
-    "cJSON_(PrintUnformatted|Delete|free)",
-    // Background job scheduler / delayed task queue (sys/job/scheduler.h).
-    "cwist_scheduler_(create|destroy|submit|schedule|pending_count|cancel_pending)",
-    "cwist_scheduler_drop_cb",
-    // SipHash-2-4 and its random seed (core/siphash/siphash.h).
+/// Every public `cwist_*` function, type and variable the headers in
+/// `wrapper.h` declare is bound, except the symbols listed in
+/// `blocklist.txt` (one per line, `#` starts a comment). The blocklist is
+/// also read by `scripts/ci/check_rust_binding_coverage.py`, which fails CI
+/// when a function of the public API baseline is neither bound here nor
+/// listed there.
+const BLOCKLIST: &str = include_str!("blocklist.txt");
+
+/// Non-`cwist_` symbols the bindings expose on purpose.
+///
+/// * cJSON: `cwist_db_query` and other JSON-returning calls hand out cJSON
+///   trees. CWIST installs cJSON allocation hooks (constructor in
+///   core/mem/alloc.c), so printed buffers go to the hook-aware `cJSON_free`.
+/// * SQLite: `cwist_db` exposes its `sqlite3 *conn` (core/db/sql.h) and
+///   CWIST links the bundled SQLite amalgamation. Prepared statements with
+///   bound parameters go through these calls; CWIST has no parameter API of
+///   its own for SQLite.
+/// * `siphash24` (core/siphash/siphash.h) and `make_error`
+///   (sys/err/cwist_err.h) are public helpers without the prefix.
+const EXTRA_FUNCTIONS: &[&str] = &[
+    "cJSON_.*",
+    "sqlite3_(prepare_v2|finalize|reset|clear_bindings|step|errmsg|errcode|changes|last_insert_rowid)",
+    "sqlite3_bind_(int64|double|text|blob|null|parameter_count|parameter_index)",
+    "sqlite3_column_(count|name|type|int64|double|text|blob|bytes)",
     "siphash24",
-    "cwist_generate_hash_seed",
-    // Request-scoped bump allocator (core/mem/arena.h).
-    "cwist_arena_(create|alloc|owns|destroy)",
-    "cwist_query_map_get",
-    "cwist_async_(defer|retain|release|set_timeout|respond|respond_with|abort)",
-    "cwist_mw_(request_id|access_log|rate_limit_ip|rate_limit_reset|metrics|cors|jwt_auth|compress|jwt_get_claims)",
-    // Signs tokens for the JWT middleware (security/jwt/jwt.h).
-    "cwist_jwt_sign",
-    // Asymmetric algorithms (ES256, Ed25519); kid is an optional header claim.
-    "cwist_jwt_(sign_es256|verify_es256|sign_ed25519|verify_ed25519)",
-    "cwist_jwt_(verify|claims_get|claims_destroy)",
-    "cwist_db_transfer_sqlite_to_socket",
-    "cwist_orm_(open_socket|close_socket|exec|query_typed|result_free|result_column_index|result_cell)",
-    "cwist_app_(enable_openapi|reload_tls)",
-    "cwist_openapi_annotate",
-    "cwist_mw_(otel_trace|otel_get_trace_id)",
-    "cwist_alloc",
-    "cwist_free",
     "make_error",
-    "cwist_error_dispose",
-    // static inline helpers are invisible to bindgen; these are their exported
-    // out-of-line forms (scripts/ci/check_inline_exports.py).
-    "cwist_error_is_ok_extern",
-    "cwist_endpoint_has_extern",
 ];
 
 /// Handle types used only through pointers. Keeping them opaque keeps their
@@ -63,9 +39,9 @@ const FUNCTIONS: &[&str] = &[
 const OPAQUE: &[&str] = &[
     "cwist_app",
     "cwist_query_map",
-    "cwist_db",
     "cJSON",
     "sqlite3",
+    "sqlite3_stmt",
     "cwist_async",
     "cwist_compress_backend",
     "cwist_scheduler_t",
@@ -74,11 +50,33 @@ const OPAQUE: &[&str] = &[
     "cwist_orm_t",
 ];
 
+/// Lowest supported libcwist, and the first major version that is not.
+const MIN_VERSION: &str = "4.4.12";
+const MAX_VERSION_EXCLUSIVE: &str = "5";
+
+/// Committed copy of the generated bindings, used where no libcwist is
+/// installed: docs.rs builds (`DOCS_RS`) and `CWIST_SYS_PREGENERATED=1`.
+/// Regenerate with `CWIST_SYS_WRITE_PREGENERATED=1 cargo build -p cwist-sys`.
+const PREGENERATED: &str = "src/bindings_pregenerated.rs";
+
+fn blocklist() -> impl Iterator<Item = &'static str> {
+    BLOCKLIST
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or("").trim())
+        .filter(|name| !name.is_empty())
+}
+
 /// System libraries `cwist.pc` names as plain `-l` flags. Their own pkg-config
 /// files supply the directory when it is not a default one (Homebrew), the
 /// same way the CWIST Makefile finds them.
-const SYSTEM_DEPS: &[&str] =
-    &["libzstd", "libbrotlienc", "libbrotlicommon", "libbrotlidec", "libcurl", "libnghttp2"];
+const SYSTEM_DEPS: &[&str] = &[
+    "libzstd",
+    "libbrotlienc",
+    "libbrotlicommon",
+    "libbrotlidec",
+    "libcurl",
+    "libnghttp2",
+];
 
 /// Emits the link search paths and libraries from `cwist.pc`. Archives found
 /// in CWIST's own directories (`libdir` and `depsdir`: libcwist and its
@@ -119,9 +117,17 @@ fn emit_link_flags(cwist: &pkg_config::Library) {
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .collect();
-    let own = if own.is_empty() { cwist.link_paths.clone() } else { own };
+    let own = if own.is_empty() {
+        cwist.link_paths.clone()
+    } else {
+        own
+    };
     for lib in &cwist.libs {
-        let lib = if apple && lib == "stdc++" { "c++" } else { lib.as_str() };
+        let lib = if apple && lib == "stdc++" {
+            "c++"
+        } else {
+            lib.as_str()
+        };
         let archive = format!("lib{lib}.a");
         let kind = if own.iter().any(|dir| dir.join(&archive).is_file()) {
             "static"
@@ -132,19 +138,79 @@ fn emit_link_flags(cwist: &pkg_config::Library) {
     }
 }
 
+fn builder(cwist: Option<&pkg_config::Library>, layout_tests: bool) -> bindgen::Builder {
+    let mut builder = bindgen::Builder::default()
+        .header("wrapper.h")
+        // C enums become integer constants, never Rust enums: a value the
+        // C side adds later must not be undefined behaviour in Rust.
+        .default_enum_style(bindgen::EnumVariation::Consts)
+        .prepend_enum_name(false)
+        .layout_tests(layout_tests)
+        // Some system stdatomic.h headers define _Atomic as a type-qualifier
+        // macro that does not accept parenthesised types. Treat _Atomic(T) as
+        // _Atomic T so CWIST atomic pointer fields parse on every host.
+        .clang_arg("-D_Atomic=_Atomic")
+        .allowlist_function("cwist_.*")
+        .allowlist_type("cwist_.*")
+        .allowlist_var(
+            "(CWIST|cwist)_.*|g_cwist_.*|SQLITE_(OK|ROW|DONE|INTEGER|FLOAT|TEXT|BLOB|NULL)",
+        );
+    for f in EXTRA_FUNCTIONS {
+        builder = builder.allowlist_function(f);
+    }
+    for name in blocklist() {
+        builder = builder
+            .blocklist_function(name)
+            .blocklist_type(name)
+            .blocklist_var(name);
+    }
+    for t in OPAQUE {
+        // opaque_type() only changes how a type is emitted; it must also be
+        // allowlisted, or fields that point to it have nothing to refer to.
+        builder = builder.allowlist_type(t).opaque_type(t);
+    }
+    if let Some(cwist) = cwist {
+        for dir in &cwist.include_paths {
+            builder = builder.clang_arg(format!("-I{}", dir.display()));
+        }
+        for (name, value) in &cwist.defines {
+            builder = builder.clang_arg(match value {
+                Some(v) => format!("-D{name}={v}"),
+                None => format!("-D{name}"),
+            });
+        }
+    }
+    builder
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=wrapper.h");
+    println!("cargo:rerun-if-changed=blocklist.txt");
+    println!("cargo:rerun-if-changed={PREGENERATED}");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
+    println!("cargo:rerun-if-env-changed=DOCS_RS");
+    println!("cargo:rerun-if-env-changed=CWIST_SYS_PREGENERATED");
+    println!("cargo:rerun-if-env-changed=CWIST_SYS_WRITE_PREGENERATED");
+
+    let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set by cargo"));
+
+    // docs.rs has no libcwist: document the committed bindings, link nothing.
+    if env::var_os("DOCS_RS").is_some() || env::var_os("CWIST_SYS_PREGENERATED").is_some() {
+        std::fs::copy(PREGENERATED, out.join("bindings.rs"))
+            .expect("cwist-sys: could not copy the pre-generated bindings");
+        return;
+    }
 
     let cwist = pkg_config::Config::new()
-        .atleast_version("4.3.8")
+        .range_version(MIN_VERSION..MAX_VERSION_EXCLUSIVE)
         .statik(true)
         // Link lines are emitted below, so the C++ runtime can be adjusted.
         .cargo_metadata(false)
         .probe("cwist")
         .unwrap_or_else(|err| {
             panic!(
-                "cwist-sys: libcwist 4.3.8 or newer was not found through pkg-config ({err}).\n\
+                "cwist-sys: libcwist >= {MIN_VERSION}, < {MAX_VERSION_EXCLUSIVE} was not found \
+                 through pkg-config ({err}).\n\
                  Build and install CWIST first, for example:\n    \
                  make && make install PREFIX=$HOME/.local\n\
                  then set PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig"
@@ -153,50 +219,22 @@ fn main() {
 
     emit_link_flags(&cwist);
 
-    let mut builder = bindgen::Builder::default()
-        .header("wrapper.h")
+    let bindings = builder(Some(&cwist), true)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
-        // C enums become integer constants, never Rust enums: a value the
-        // C side adds later must not be undefined behaviour in Rust.
-        .default_enum_style(bindgen::EnumVariation::Consts)
-        .prepend_enum_name(false)
-        // Some system stdatomic.h headers define _Atomic as a type-qualifier
-        // macro that does not accept parenthesised types. Treat _Atomic(T) as
-        // _Atomic T so CWIST atomic pointer fields parse on every host.
-        .clang_arg("-D_Atomic=_Atomic")
-        .allowlist_var("CWIST_.*")
-        // Seconds cwist_app_listen*() waits for connections to drain after a
-        // shutdown request.
-        .allowlist_var("g_cwist_drain_timeout_sec")
-        .allowlist_type("cwist_(http_request|http_response|http_header_node|sstring|error_t|http_status_t|jwt_claims)")
-        .allowlist_type("cwist_handler(_ex)?_func|cwist_handler_ctx_destroy_func")
-        .allowlist_type("cwist_middleware(_func|_func_ex|_ctx_destroy_func)")
-        .allowlist_type("cwist_log_format_t")
-        .allowlist_type("cwist_job_func")
-        .allowlist_type("cwist_(orm_result|orm_result_t|orm_value|orm_value_t|orm_value_type_t|openapi_meta_t|otel_cfg_t)");
-    for f in FUNCTIONS {
-        builder = builder.allowlist_function(f);
-    }
-    for t in OPAQUE {
-        // opaque_type() only changes how a type is emitted; it must also be
-        // allowlisted, or fields that point to it have nothing to refer to.
-        builder = builder.allowlist_type(t).opaque_type(t);
-    }
-    for dir in &cwist.include_paths {
-        builder = builder.clang_arg(format!("-I{}", dir.display()));
-    }
-    for (name, value) in &cwist.defines {
-        builder = builder.clang_arg(match value {
-            Some(v) => format!("-D{name}={v}"),
-            None => format!("-D{name}"),
-        });
-    }
-
-    let bindings = builder
         .generate()
         .expect("cwist-sys: bindgen could not generate bindings from wrapper.h");
-    let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set by cargo"));
     bindings
         .write_to_file(out.join("bindings.rs"))
         .expect("cwist-sys: could not write bindings.rs");
+
+    if env::var_os("CWIST_SYS_WRITE_PREGENERATED").is_some() {
+        // Layout tests are left out: they hold for one target only, and the
+        // pre-generated copy is used where no C compiler checked them.
+        let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
+        builder(Some(&cwist), false)
+            .generate()
+            .expect("cwist-sys: bindgen could not generate bindings from wrapper.h")
+            .write_to_file(manifest.join(PREGENERATED))
+            .expect("cwist-sys: could not write the pre-generated bindings");
+    }
 }
