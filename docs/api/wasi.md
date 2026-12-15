@@ -17,11 +17,11 @@ sharply, so CWIST feature-gates on what the sysroot actually provides
 |---|---|---|
 | socket runtime gate | `CWIST_WASI_NO_SOCKETS` | `CWIST_WASI_SOCKETS` |
 | sockets | placeholder `sys/socket.h` | full `wasi:sockets` surface |
-| discriminator | — | `<netdb.h>` (preview1 lacks it) |
+| discriminator | - | `<netdb.h>` (preview1 lacks it) |
 | fork / signals / rlimits / threads | no | no |
 | `getpid` | no | `libwasi-emulated-getpid` |
-| `sendmsg(2)` | — | absent: coalesce to `send()` |
-| UDP / TLS | — | UDP optional; TLS not linked (cleartext) |
+| `sendmsg(2)` | - | absent: coalesce to `send()` |
+| UDP / TLS | - | UDP optional; TLS not linked (cleartext) |
 
 Guards that exclude fork/signals/rlimits/threads stay on plain `__wasi__`;
 guards around the socket server runtime key off `CWIST_WASI_(NO_)SOCKETS`.
@@ -32,12 +32,12 @@ For a complete build, deployment, and restart walkthrough, see the
 [Wasmtime appliance guide](../deployment/wasmtime-appliance.md). It also
 explains the example's network and persistence limitations.
 
-`make wasip2-smoke` builds `libcwist_wasip2.a` — `WASM_SRCS` plus
+`make wasip2-smoke` builds `libcwist_wasip2.a` - `WASM_SRCS` plus
 `src/sys/wasi/compat.c`, `metrics.c`, `writer_fast.c`, `async.c`,
 `src/core/log/log.c`, `src/sys/sys_info.c`, and the libttak units the
 serving path pulls in (`net/lattice.c`, `net/mols_control.c`,
 `shared/shared.c`, `timing/deadline.c`, `mem/epoch.c`, `mem/mem.c`,
-`mem/fastpath.c`, `mem/owner.c`, `mem/abstract.c`) — then runs
+`mem/fastpath.c`, `mem/owner.c`, `mem/abstract.c`) - then runs
 `tests/wasip2_smoke.c` under:
 
 ```
@@ -72,7 +72,7 @@ CWIST-side quirk handling for wasip2:
   time are plain-C stubs in `src/sys/wasi/compat.c`; the metrics and
   writer-fast stubs in that file are preview1-only since the real units
   join the wasip2 build.
-- The request-serving call chain peaks near 96KB of stack — over wasm-ld's
+- The request-serving call chain peaks near 96KB of stack - over wasm-ld's
   64KB default, and the overflow silently corrupts linear memory rather
   than trapping. Link wasip2 binaries with a larger stack
   (`-Wl,-z,stack-size=…`, `WASIP2_STACK_BYTES` in the Makefile).
@@ -121,4 +121,4 @@ WASI SMOKE PASS
 ```
 
 (The 404 rc=-1 with no response buffer is the pre-existing contract on the
-Emscripten target too — a missing route is not a dispatch failure.)
+Emscripten target too - a missing route is not a dispatch failure.)
