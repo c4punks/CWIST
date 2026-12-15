@@ -99,7 +99,7 @@ func init() {
 			}},
 		Case{ID: "h3wt-04", Source: aioquic + " test_handle_datagram_before_headers (beyond limits)", RFC: "RFC 9297 section 2.1",
 			Name:  "datagram for a stream beyond the stream limit is H3_ID_ERROR (SHOULD)",
-			XFail: "a datagram with Quarter Stream ID 2^40 closes the connection with H3_DATAGRAM_ERROR (0x33) instead of H3_ID_ERROR (0x108); the code comes from lsquic's HTTP Datagram dispatch",
+			XFail: "a datagram with Quarter Stream ID 2^40 closes the connection with H3_DATAGRAM_ERROR (0x33) instead of H3_ID_ERROR (0x108)",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
@@ -161,7 +161,8 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3wt-07", Source: h3conf + " PLAN.md (GET + datagram), " + aioquic + " (datagram on a request stream)", RFC: "RFC 9297 section 2",
-			Name: "datagram on a POST request stream aborts it with H3_DATAGRAM_ERROR",
+			Name:  "datagram on a POST request stream aborts it with H3_DATAGRAM_ERROR",
+			XFail: "needs upstream lsquic change: lsquic 4.13.0 (main's pin, with patches/lsquic) has no HTTP Datagram callbacks, so the datagram never reaches the request stream; dev's lsquic pin has them",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
