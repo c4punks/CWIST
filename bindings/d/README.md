@@ -1,0 +1,104 @@
+# CWIST for D
+
+D bindings for CWIST, in two layers:
+
+- `cwist.c`: the complete C API. `source/cwist/c.c` includes every canonical
+  CWIST header and the D compiler translates it with ImportC, so declarations,
+  struct layouts and constants always come from the installed headers. Nothing
+  is hand-written, so nothing can drift.
+- `cwist`: an idiomatic layer (`public import`s `cwist.c`): an RAII `App`,
+  handlers and middleware as delegates, `Request`/`Response` views built on
+  the C accessor functions, WebSocket routes, error handlers, HTTPS, static
+  files and the in-memory dispatcher.
+
+## Requirements
+
+- LDC 1.36+ or DMD 2.106+ (ImportC with the automatic C preprocessor). CI uses
+  LDC 1.43.0 on Linux x86-64 and macOS arm64.
+- CWIST 4.x installed with `make install`, found by `pkg-config` (set
+  `PKG_CONFIG_PATH` to `<prefix>/lib/pkgconfig`). The package runs
+  `tools/cwist-flags.sh` before building; it writes the preprocessor flags
+  and the static link line from `pkg-config --static cwist` into
+  `.dub/cwist/`.
+
+```sh
+make && make install PREFIX=$HOME/.local
+export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
+cd example/d-hello && dub run --compiler=ldc2
+```
+
+## Example
+
+```d
+import cwist;
+
+void main()
+{
+    auto app = App.create();
+    app.use((Request req, Response res, Next next) {
+        res.header("X-Powered-By", "CWIST D");
+        next();
+    });
+    app.get("/users/:id", (Request req, Response res) {
+        res.send(200, "text/plain", "user " ~ req.pathParam("id"));
+    });
+    app.ws("/echo", (WebSocket ws) {
+        Frame f;
+        while (ws.receive(f))
+            ws.sendText(f.text);
+    });
+    app.onError(404, (Request req, Response res, int status) {
+        res.send(status, "text/plain", "nothing at " ~ req.path);
+    });
+    app.listen(8080);
+}
+```
+
+## What the idiomatic layer covers
+
+| Area | API |
+|---|---|
+| App and routes | `App.create`, `get`/`post`/`put`/`delete_`/`patch`, `route` (method, endpoint options, route name), `dispatch`, `listen`, `shutdown()` |
+| Request | `method`, `path`, `query`, `httpVersion`, `body`, `header`, `headers` (foreach), `queryParam`, `pathParam` |
+| Response | `status`, `body`, `header`, `send` |
+| Middleware | `use` with `Next` |
+| Error handlers | `onError(handler)`, `onError(status, handler)` |
+| WebSocket | `ws`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary` |
+| TLS | `useHttps` |
+| Static files | `staticDir` (with optional Cache-Control) |
+
+Every other area (HTTP/2 and HTTP/3, SSE, sessions and CSRF, JWT, cookies,
+multipart, databases and the ORM, Redis, NATS, gRPC, templates, the test
+client, the HTTP client, metrics, and the rest) is available through the raw
+`cwist.c` declarations only; there is no idiomatic wrapper for it yet. Each
+`App`, `Request`, `Response` and `WebSocket` exposes `ptr()` for calling the
+raw API.
+
+## Ownership and threads
+
+- `App` owns the C app and is not copyable. Each handler delegate is kept in a
+  GC-rooted box passed to CWIST as the route's context; CWIST releases the
+  root when the route is replaced or the app is destroyed, so captured state
+  lives exactly as long as the route.
+- `Request`, `Response` and `WebSocket` are borrowed views, valid during the
+  call only. Slices they return point into C memory; `.idup` what must outlive
+  the call.
+- CWIST calls handlers on its own threads. Each trampoline registers the
+  thread with the D runtime for the call (`thread_attachThis`) and removes it
+  afterwards, so handlers may allocate from the GC.
+- A `Throwable` escaping a handler or middleware is caught and answered with
+  500; it never unwinds into C.
+- `listen` runs one worker on the C1M reactor and returns after `shutdown()`
+  (or SIGTERM/SIGINT). CWIST keeps server state per process: run one server
+  at a time.
+
+## Tests and API coverage
+
+- `dub test`: unit tests through the in-memory dispatcher.
+- `cd tests && dub run`: real-socket tests (HTTP/1.1 routes, middleware,
+  error handlers, static files with ETag/304, WebSocket, HTTPS through curl).
+  Building it also runs a compile-time check that every function in
+  `docs/api/v4.0-api-baseline.txt` is declared in `cwist.c`, except those in
+  `api-unbound.txt` (bare-metal port functions). The list may only shrink.
+- `scripts/ci/check_binding_coverage.py d` runs the same check without a D
+  compiler on every PR.

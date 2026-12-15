@@ -40,6 +40,8 @@ jobs:
         run: |
           git submodule update --init --depth 1 lib/lsquic
           python3 scripts/ci/check_lsquic_patches.py
+      - name: Check the language bindings reach every public API function (ratchet)
+        run: python3 scripts/ci/check_binding_coverage.py d
       - name: Check every docs page has a structurally identical Korean edition
         run: python3 scripts/ci/check_docs_ko_parity.py
       - name: Raw-allocator baseline gate (cwist audit --gate)

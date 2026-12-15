@@ -1,0 +1,105 @@
+name: "D bindings"
+
+# bindings/d: build and install CWIST, translate its installed headers with
+# ImportC, check that every function of the API baseline is declared,
+# run the unit tests and the real-socket tests, and serve real requests with
+# example/d-hello. Linux and macOS, on one pinned LDC release checked
+# against its published SHA-256 (issue #36).
+
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+    branches: [main, master, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LDC_VERSION: 1.43.0
+
+jobs:
+  d:
+    name: d (${{ matrix.os }})
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            ldc_platform: linux-x86_64
+            ldc_sha256: 35805db60f47fd1a162b2035da84d96beec37e6d1e7b1edf60498a90acfaedce
+          - os: macos-15
+            ldc_platform: osx-arm64
+            ldc_sha256: 5e332349c784d4e0b1c4622284803880f89d97ef1ef97c6b25aa4d6b094c5fed
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update
+          sudo apt-get install -y cmake pkg-config \
+            libcurl4-openssl-dev libnghttp2-dev libbrotli-dev libzstd-dev
+
+      - name: Install build dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake pkg-config curl nghttp2 brotli zstd
+
+      - name: Install LDC ${{ env.LDC_VERSION }}
+        shell: bash
+        run: |
+          name="ldc2-$LDC_VERSION-${{ matrix.ldc_platform }}"
+          curl -sSfL -o "$RUNNER_TEMP/ldc.tar.xz" "https://github.com/ldc-developers/ldc/releases/download/v$LDC_VERSION/$name.tar.xz"
+          echo "${{ matrix.ldc_sha256 }}  $RUNNER_TEMP/ldc.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/ldc.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+
+      - name: Build and install CWIST
+        shell: bash
+        env:
+          PERF_STACK_FLAGS: ${{ runner.os == 'macOS' && '-O2 -g -pipe' || '' }}
+          PKG_CONFIG_PATH: ${{ runner.os == 'macOS' && '/opt/homebrew/opt/curl/lib/pkgconfig' || '' }}
+        run: |
+          if [ -z "$PERF_STACK_FLAGS" ]; then unset PERF_STACK_FLAGS; fi
+          jobs=$(getconf _NPROCESSORS_ONLN)
+          make -j"$jobs"
+          make install PREFIX="$RUNNER_TEMP/cwist"
+
+      - name: dub test (unit tests)
+        shell: bash
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/cwist/lib/pkgconfig"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/opt/homebrew/opt/curl/lib/pkgconfig"
+          fi
+          ldc2 --version | head -1
+          cd bindings/d
+          dub test --compiler=ldc2
+
+      # Building the test program also runs the compile-time API coverage
+      # check (tests/source/coverage.d).
+      - name: API coverage and real-socket tests
+        shell: bash
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/cwist/lib/pkgconfig"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/opt/homebrew/opt/curl/lib/pkgconfig"
+          fi
+          cd bindings/d/tests
+          dub run --compiler=ldc2
+
+      - name: example/d-hello serves requests
+        shell: bash
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/cwist/lib/pkgconfig"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/opt/homebrew/opt/curl/lib/pkgconfig"
+          fi
+          (cd example/d-hello && dub build --compiler=ldc2)
+          bash scripts/ci/hello_smoke.sh example/d-hello/d-hello "CWIST D"
