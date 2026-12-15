@@ -6,7 +6,7 @@ CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
 NGHTTP2_CFLAGS := $(shell pkg-config --cflags libnghttp2 2>/dev/null)
 BROTLI_CFLAGS := $(shell pkg-config --cflags libbrotlienc libbrotlicommon libbrotlidec 2>/dev/null)
 
-INCLUDE_PATHS = -I./include -I./lib -I./lib/libttak/include -I./lib/cjson -I./lib/sqlite3 -I./lib/uriparser/include -I./lib/cnats/src -I./lib/boringssl/include -I./lib/lsquic/include -I./lib/multipart-parser-c $(CURL_CFLAGS) $(NGHTTP2_CFLAGS) $(BROTLI_CFLAGS)
+INCLUDE_PATHS = -I./include -I./lib -I./lib/libttak/include -I./lib/cjson -I./lib/sqlite3 -I./lib/uriparser/include -I./lib/cnats/src -I./lib/boringssl/include -I./$(LSQUIC_SRC_DIR)/include -I./lib/multipart-parser-c $(CURL_CFLAGS) $(NGHTTP2_CFLAGS) $(BROTLI_CFLAGS)
 COMMON_DEFINES = -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -D_REENTRANT -DSQLITE_ENABLE_DESERIALIZE
 COMMON_WARNINGS = -std=c17 -Wall -pthread -fPIC
 COMMON_CFLAGS = $(INCLUDE_PATHS) $(COMMON_WARNINGS) $(COMMON_DEFINES)
@@ -109,9 +109,23 @@ BORINGSSL_BUILD_DIR = $(BORINGSSL_DIR)/build
 BORINGSSL_SSL_LIB = $(BORINGSSL_BUILD_DIR)/libssl.a
 BORINGSSL_CRYPTO_LIB = $(BORINGSSL_BUILD_DIR)/libcrypto.a
 
+# lib/lsquic is the official upstream release, unmodified.  Fixes CWIST
+# needs that upstream has not released yet are kept as patches under
+# patches/lsquic/ (see patches/README.md).  The build exports the submodule
+# into $(LSQUIC_SRC_DIR), applies the patches there, and builds and compiles
+# against that copy, so lib/lsquic itself is never modified.
 LSQUIC_DIR = lib/lsquic
-LSQUIC_BUILD_DIR = $(LSQUIC_DIR)/build
+LSQUIC_PATCH_DIR = patches/lsquic
+LSQUIC_PATCHES := $(sort $(wildcard $(LSQUIC_PATCH_DIR)/*.patch))
+LSQUIC_WORK_DIR = build/lsquic
+LSQUIC_SRC_DIR = $(LSQUIC_WORK_DIR)/src
+LSQUIC_BUILD_DIR = $(LSQUIC_WORK_DIR)/build
 LSQUIC_LIB = $(LSQUIC_BUILD_DIR)/src/liblsquic/liblsquic.a
+LSQUIC_REV := $(if $(wildcard $(LSQUIC_DIR)/.git),$(shell git -C $(LSQUIC_DIR) rev-parse HEAD 2>/dev/null))
+LSQUIC_PATCHES_SUM := $(if $(LSQUIC_PATCHES),$(firstword $(shell cat $(LSQUIC_PATCHES) | cksum)),none)
+LSQUIC_KEY := $(or $(LSQUIC_REV),unversioned)-$(LSQUIC_PATCHES_SUM)
+LSQUIC_SRC_STAMP := $(LSQUIC_SRC_DIR)/.cwist_patched_$(LSQUIC_KEY)
+LSQUIC_STAMP := $(LSQUIC_BUILD_DIR)/.lsquic_built_$(LSQUIC_KEY)
 
 USRSCTP_DIR = lib/usrsctp
 USRSCTP_BUILD_DIR = $(USRSCTP_DIR)/build
@@ -768,8 +782,9 @@ $(SQLITE_DIR)/sqlite3.c:
 	@rm $(SQLITE_DIR)/$(SQLITE_ZIP)
 	@echo "SQLite Ready."
 
-# Ensure lsquic submodule is checked out before compiling objects that need its headers
-$(OBJS): | lib/lsquic/include/lsquic.h
+# Ensure the patched lsquic source (and so its headers) exists before
+# compiling objects that include lsquic.h
+$(OBJS): | $(LSQUIC_SRC_STAMP)
 
 ifeq ($(CWIST_WEBRTC),1)
 $(OBJS): | $(USRSCTP_DIR)/usrsctplib/usrsctp.h
@@ -844,17 +859,46 @@ $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB): $(BORINGSSL_STAMP)
 # public structs (e.g. struct lsquic_stream_if) change layout between
 # revisions, and an archive left over from a previous pin, linked against
 # the current headers, reads callbacks from the wrong offsets (the HTTP/3
-# thread then jumps to garbage when a peer closes a connection). The stamp
-# is keyed on the submodule commit so moving the pin forces a rebuild.
-LSQUIC_REV := $(if $(wildcard $(LSQUIC_DIR)/.git),$(shell git -C $(LSQUIC_DIR) rev-parse HEAD 2>/dev/null))
-LSQUIC_STAMP = $(LSQUIC_BUILD_DIR)/.lsquic_built_$(or $(LSQUIC_REV),unversioned)
+# thread then jumps to garbage when a peer closes a connection). The stamps
+# (set next to LSQUIC_DIR above) are keyed on the submodule commit and on
+# the patch set, so moving the pin or changing a patch re-exports the
+# source and rebuilds the archive.
+
+# Export lib/lsquic (with its nested submodules, without .git) into a fresh
+# $(LSQUIC_SRC_DIR) and apply patches/lsquic/*.patch in order.  The copy is
+# recreated from scratch whenever the key changes, so applying is
+# idempotent.  A patch that does not apply stops the build.
+$(LSQUIC_SRC_STAMP): $(LSQUIC_PATCHES) | lib/lsquic/include/lsquic.h
+	@echo "Preparing lsquic source in $(LSQUIC_SRC_DIR) ($(words $(LSQUIC_PATCHES)) patches)..."
+	@rm -rf $(LSQUIC_SRC_DIR) $(LSQUIC_SRC_DIR).tmp
+	@mkdir -p $(LSQUIC_SRC_DIR).tmp
+	@(cd $(LSQUIC_DIR) && tar cf - --exclude=.git --exclude=./build .) \
+	    | (cd $(LSQUIC_SRC_DIR).tmp && tar xf -)
+	@set -e; for p in $(abspath $(LSQUIC_PATCHES)); do \
+	    echo "  applying $${p##*/}"; \
+	    if ! (cd $(LSQUIC_SRC_DIR).tmp && \
+	          export GIT_CEILING_DIRECTORIES="$(abspath $(LSQUIC_WORK_DIR))" && \
+	          if command -v git >/dev/null 2>&1; then \
+	              git apply --check "$$p" && git apply "$$p"; \
+	          else \
+	              patch -p1 -N -s --dry-run < "$$p" && patch -p1 -N -s < "$$p"; \
+	          fi); then \
+	        echo "error: $$p does not apply to $(LSQUIC_DIR) at $(or $(LSQUIC_REV),the bundled source)." >&2; \
+	        echo "error: refresh the patch for the new pin, or delete it if upstream now has the fix (see patches/README.md)." >&2; \
+	        rm -rf $(LSQUIC_SRC_DIR).tmp; \
+	        exit 1; \
+	    fi; \
+	done
+	@mv $(LSQUIC_SRC_DIR).tmp $(LSQUIC_SRC_DIR)
+	@touch $@
 
 $(LSQUIC_LIB): $(LSQUIC_STAMP)
 
-$(LSQUIC_STAMP): $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB)
+$(LSQUIC_STAMP): $(LSQUIC_SRC_STAMP) $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB)
 	@echo "Building lsquic..."
+	@rm -rf $(LSQUIC_BUILD_DIR)
 	@mkdir -p $(LSQUIC_BUILD_DIR)
-	cmake -S $(LSQUIC_DIR) -B $(LSQUIC_BUILD_DIR) \
+	cmake -S $(LSQUIC_SRC_DIR) -B $(LSQUIC_BUILD_DIR) \
 		-DCMAKE_C_COMPILER=$(CC) \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_C_FLAGS="-Wno-unused-function" \
@@ -1543,7 +1587,7 @@ install: $(LIB_NAME) $(PC_FILE)
 	install -m 644 $(CJSON_DIR)/cJSON.h $(INSTALL_VENDOR_INCLUDEDIR)/cjson/
 	cp -R $(LIBTTAK_DIR)/include/ttak/. $(INSTALL_VENDOR_INCLUDEDIR)/ttak/
 	cp -R $(BORINGSSL_DIR)/include/openssl/. $(INSTALL_VENDOR_INCLUDEDIR)/openssl/
-	install -m 644 $(LSQUIC_DIR)/include/lsquic.h $(INSTALL_VENDOR_INCLUDEDIR)/lsquic/
+	install -m 644 $(LSQUIC_SRC_DIR)/include/lsquic.h $(INSTALL_VENDOR_INCLUDEDIR)/lsquic/
 	cp -R $(URIPARSER_DIR)/include/uriparser/. $(INSTALL_VENDOR_INCLUDEDIR)/uriparser/
 	install -m 644 $(SQLITE_DIR)/sqlite3.h $(SQLITE_DIR)/sqlite3ext.h $(INSTALL_VENDOR_INCLUDEDIR)/
 	find $(INSTALL_VENDOR_INCLUDEDIR) -type d -exec chmod 755 {} \;
@@ -1618,7 +1662,7 @@ clean:
 	rm -rf $(URIPARSER_BUILD_DIR)
 	@rm -rf $(CNATS_DIR)/build
 	@rm -rf $(BORINGSSL_BUILD_DIR)
-	@rm -rf $(LSQUIC_BUILD_DIR)
+	@rm -rf $(LSQUIC_WORK_DIR)
 	-@$(MAKE) -C $(LIBTTAK_DIR) clean || true
 
 rebuild: clean all

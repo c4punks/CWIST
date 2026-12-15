@@ -127,13 +127,13 @@ make -j"$(nproc)" libcwist.a > /tmp/https_gates_build.log 2>&1 || {
 
 CWIST_LIBS="libcwist.a lib/cnats/build/lib/libnats_static.a lib/libttak/lib/libttak.a \
   lib/cjson/libcjson.a lib/uriparser/build/liburiparser.a \
-  lib/lsquic/build/src/liblsquic/liblsquic.a lib/boringssl/build/libssl.a \
+  build/lsquic/build/src/liblsquic/liblsquic.a lib/boringssl/build/libssl.a \
   lib/boringssl/build/libcrypto.a -lcurl -lnghttp2 -lbrotlienc -lbrotlicommon \
   -lbrotlidec -pthread -ldl -lm -lstdc++ -lz -lzstd"
 
 gcc -O2 -I./include -I./lib -I./lib/libttak/include -I./lib/cjson -I./lib/sqlite3 \
   -I./lib/uriparser/include -I./lib/cnats/src -I./lib/boringssl/include \
-  -I./lib/lsquic/include -I./lib/multipart-parser-c \
+  -I./build/lsquic/src/include -I./lib/multipart-parser-c \
   -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -D_REENTRANT -DSQLITE_ENABLE_DESERIALIZE \
   -o /tmp/https_gates_server /tmp/https_gates_server.c $CWIST_LIBS
 
