@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['크기에_20주는_20영향_0',['cwist_db가 번들 크기에 주는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md577',1,'']]],
-  ['크기_1',['메모리 크기',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md658',1,'']]],
-  ['크기_20정제_2',['4. 반복적인 크기 정제',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md730',1,'']]]
+  ['종료_0',['WASI preview1 (지원 종료)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md559',1,'']]],
+  ['종료_20스윕_1',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md691',1,'']]],
+  ['종류_2',['Opcode 종류',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md593',1,'']]],
+  ['종류_20감지_3',['종류 감지',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md557',1,'']]]
 ];

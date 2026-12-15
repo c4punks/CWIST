@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['레퍼런스_0',['레퍼런스',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md698',1,'3. API 레퍼런스'],['../d3/d19/md_docs_2ko_2REFERENCE.html',1,'CWIST 라이브러리 레퍼런스'],['../d3/d38/md_docs_2ko_2api-quickref.html',1,'CWIST API 레퍼런스']]]
+  ['되는_20wrk_20체크아웃에서_20빌드하기_0',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md755',1,'']]],
+  ['되돌림_1',['되돌림',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md743',1,'1.1 io_uring multishot accept: 부정적 (되돌림)'],['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md745',1,'1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)']]]
 ];

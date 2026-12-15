@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['풀의_20버스트_20기아_2025_20후속_0',['Classic 풀의 버스트 기아 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]],
-  ['풀이_1',['3. 계수 행렬과 선형 연립방정식 풀이',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md729',1,'']]],
-  ['풀_2',['Classic 스레드 풀',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md736',1,'']]]
+  ['카운트_0',['공유 세션 (침습형 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md388',1,'']]],
+  ['카피_20뷰_3a_20cwist_20wasm_20typedarray_20h_1',['제로 카피 뷰: cwist/wasm/typedarray.h',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md577',1,'']]]
 ];

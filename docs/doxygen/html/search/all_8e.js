@@ -1,8 +1,5 @@
 var searchData=
 [
-  ['아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md625',1,'']]],
-  ['아닌_20것과_20참고_20사항_1',['목표가 아닌 것과 참고 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md680',1,'']]],
-  ['아닌_20것_2',['목표가 아닌 것',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md570',1,'']]],
-  ['아레나_3',['아레나',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md385',1,'']]],
-  ['아직_20다루지_20않는_20것_4',['(아직) 다루지 않는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md581',1,'']]]
+  ['생성하기_0',['2. openapi.json 생성하기',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md830',1,'']]],
+  ['생성_1',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md584',1,'']]]
 ];

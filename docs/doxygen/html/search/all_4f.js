@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['때까지의_20권장_20처리_0',['계약이 복원될 때까지의 권장 처리',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md668',1,'']]]
+  ['더_20큰_20sqe_20배치와_20io_5furing_5fenter_20줄이기_3a_20이미_20구현됨_20나머지는_20보류_0',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md744',1,'']]]
 ];

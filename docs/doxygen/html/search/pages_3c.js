@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['빌더_20api_0',['JSON 빌더 API',['../d8/d3f/md_docs_2ko_2api_2json.html',1,'']]],
-  ['빌드_20에셋_1',['릴리스 사전 빌드 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]]
+  ['배치_20드레인의_20협력적_20큐잉_20이슈_2025_0',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
+  ['배포하기_1',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]]
 ];

@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['작업_20깨우기_20회귀_2025_0',['io_uring 게시 작업 깨우기 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]],
-  ['작업_20중심_20가이드_1',['2. 작업 중심 가이드',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md697',1,'']]]
+  ['와이어_20응답이_20아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md635',1,'']]],
+  ['와_20hpack_20rfc_207541_1',['HTTP/2 (RFC 9113)와 HPACK (RFC 7541)',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html#autotoc_md621',1,'']]]
 ];

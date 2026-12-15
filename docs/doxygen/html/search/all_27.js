@@ -1,7 +1,6 @@
 var searchData=
 [
-  ['가능한_20예제_0',['4. 실행 가능한 예제',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md699',1,'']]],
-  ['가능한_20예제_3a_20service_20worker_20앱_1',['실행 가능한 예제: Service Worker 앱',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md580',1,'']]],
-  ['가로채기_2',['5. 투명한 malloc 가로채기',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md676',1,'']]],
-  ['가이드_3',['2. 작업 중심 가이드',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md697',1,'']]]
+  ['감사_0',['RFC 적합성 감사',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html',1,'']]],
+  ['감사_20로컬_2012코어_20ryzen_205600x_1',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
+  ['감지_2',['종류 감지',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md557',1,'']]]
 ];

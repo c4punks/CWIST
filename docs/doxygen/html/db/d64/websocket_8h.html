@@ -295,7 +295,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01149">1149</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01346">1346</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 </div>
 </div>
@@ -324,7 +324,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01160">1160</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01357">1357</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00728">cwist_ws_internal_upgrade()</a>.</p>
 
 </div>
 </div>
@@ -353,9 +355,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01073">1073</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01270">1270</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01105">cwist_websocket_receive_sequenced()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01302">cwist_websocket_receive_sequenced()</a>.</p>
 
 </div>
 </div>
@@ -380,9 +382,9 @@ Functions</h2></td></tr>
 <p>Receive a frame. Blocks until a frame is received or connection closed.</p>
 <dl class="section return"><dt>Returns</dt><dd><code>NULL</code> on error or if the connection was closed. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00662">662</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00859">859</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01105">cwist_websocket_receive_sequenced()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01302">cwist_websocket_receive_sequenced()</a>.</p>
 
 </div>
 </div>
@@ -438,9 +440,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, or -1 when the socket write fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00976">976</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l01173">1173</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01149">cwist_websocket_close()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00662">cwist_websocket_receive()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l01083">cwist_websocket_send_sequenced()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l01346">cwist_websocket_close()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00859">cwist_websocket_receive()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l01280">cwist_websocket_send_sequenced()</a>.</p>
 
 </div>
 </div>
@@ -473,9 +475,10 @@ Functions</h2></td></tr>
 <p>Upgrade an HTTP request to WebSocket. </p>
 <dl class="section return"><dt>Returns</dt><dd>NULL if the handshake fails or the request is not a valid WebSocket upgrade.</dd></dl>
 <p>Upgrade an HTTP request to WebSocket.</p>
+<p>Applies the default Origin check (see <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h.html#a8239320b8475074c8155fb0a237a32c2" title="Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).">cwist_websocket_upgrade_response_ex()</a> with a NULL list) and sends 403 or 426 when the request is refused.</p>
 <dl class="section return"><dt>Returns</dt><dd><code>NULL</code> if the handshake fails or the request is invalid, otherwise the upgraded context. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00565">565</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de6/websocket_8c_source.html#l00762">762</a> of file <a class="el" href="../../d4/de6/websocket_8c_source.html">websocket.c</a>.</p>
 
 </div>
 </div>

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['쿼리와_20uri_20api_0',['쿼리와 URI API',['../dd/da8/md_docs_2ko_2api_2query.html',1,'']]]
+  ['웨이크업_20회귀_2025_0',['io_uring post 작업 웨이크업 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]]
 ];

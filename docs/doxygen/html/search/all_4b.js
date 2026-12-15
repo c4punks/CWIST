@@ -1,8 +1,6 @@
 var searchData=
 [
-  ['동기_0',['동기',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md670',1,'']]],
-  ['동시성과_20스레드_20안전성_1',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md410',1,'']]],
-  ['동작_2',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]],
-  ['동작_20회귀_20테스트_3',['동작 회귀 테스트',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md684',1,'']]],
-  ['동적_20css_20합성기_20wasm_20및_20ssr_4',['10. 동적 CSS 합성기 (WASM 및 SSR)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md907',1,'']]]
+  ['다듬기_0',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md796',1,'']]],
+  ['다루지_20않는_20것_1',['아직 다루지 않는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md583',1,'']]],
+  ['다시_20실행하기_2',['다시 실행하기',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md652',1,'']]]
 ];

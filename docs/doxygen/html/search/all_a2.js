@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['외부_20상태_0',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md600',1,'']]],
-  ['외부_20시그널링과_20임베딩_1',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md497',1,'']]],
-  ['외삽_2',['5. 단일 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md731',1,'']]]
+  ['알고리즘_20참고_20문헌_0',['Mux 알고리즘 참고 문헌',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'']]],
+  ['알려진_20성능_20주의_20사항_1',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md698',1,'']]],
+  ['알려진_20제한_20사항_2',['알려진 제한 사항',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md856',1,'']]],
+  ['알립니다_3',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md714',1,'']]]
 ];

@@ -1,9 +1,12 @@
 var searchData=
 [
-  ['런타임이_20실제로_20하는_20일_0',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md665',1,'']]],
-  ['런타임_20계약_1',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md656',1,'']]],
-  ['런타임_20관문_20wasi_200_202_2',['브라우저 런타임 관문 (WASI 0.2)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md568',1,'']]],
-  ['런타임_20설정_3',['런타임 설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'']]],
-  ['런타임_20실험적_4',['라이브 메시지 런타임(실험적)',['../d2/daa/md_docs_2ko_2api_2livemsg.html',1,'']]],
-  ['런타임_20knob_20쌍_20덮기_5',['4. CWIST에서의 사용: 테스트에서 런타임 knob 쌍 덮기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md725',1,'']]]
+  ['동기_0',['동기',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md687',1,'']]],
+  ['동시성과_20스레드_20안전성_1',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md412',1,'']]],
+  ['동시_20연결_206000개_2',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md737',1,'']]],
+  ['동작하는_20cwist_3',['WASM 컴포넌트 모델에서 동작하는 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]],
+  ['동작하는_20cwist_20레거시_20emscripten_4',['WASM에서 동작하는 CWIST (레거시 Emscripten)',['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'']]],
+  ['동작_5',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]],
+  ['동작_20요약_6',['동작 요약',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md696',1,'']]],
+  ['동작_20회귀_20테스트_7',['동작 회귀 테스트',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md701',1,'']]],
+  ['동적_20css_20composer_20wasm과_20ssr_8',['10. 동적 CSS Composer (WASM과 SSR)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md994',1,'']]]
 ];

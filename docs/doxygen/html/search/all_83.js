@@ -1,8 +1,8 @@
 var searchData=
 [
-  ['세션과_20쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md578',1,'']]],
-  ['세션_20매니저_1',['세션 매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md384',1,'']]],
-  ['세션_20침습적_20참조_20카운트_2',['공유 세션 (침습적 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md386',1,'']]],
-  ['세션_20프로토콜_20설계하기_3',['2. 세션 프로토콜 설계하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md763',1,'']]],
-  ['세션_20핸들러_20설정하기_4',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md762',1,'']]]
+  ['부정적_20되돌림_0',['부정적 되돌림',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md743',1,'1.1 io_uring multishot accept: 부정적 (되돌림)'],['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md745',1,'1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)']]],
+  ['부하와_20churn_20부하_203라운드_20교차_20실행_1',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md736',1,'']]],
+  ['부하_20구성_2',['벤치 서버와 부하 구성',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md814',1,'']]],
+  ['부하_20프로파일_3',['부하 프로파일',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md846',1,'']]],
+  ['부하_203라운드_20교차_20실행_4',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md736',1,'']]]
 ];

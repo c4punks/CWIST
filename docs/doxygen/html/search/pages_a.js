@@ -10,8 +10,8 @@ var searchData=
   ['fragments_20and_20assets_7',['HTML Components, Scoped CSS, Fragments and Assets',['../d8/d83/md_docs_2api_2html.html',1,'']]],
   ['framework_20app_20api_8',['Framework &amp; App API',['../de/d19/md_docs_2api_2app.html',1,'']]],
   ['framing_9',['HTTP/1.1 pipeline fairness and framing',['../d2/dc2/md_docs_2http-reactor-fairness.html',1,'']]],
-  ['full_20gc에서의_20연기된_20http_20소유권_10',['full GC에서의 연기된 HTTP 소유권',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html',1,'']]],
+  ['full_20gc에서_20deferred_20http의_20소유권_10',['full GC에서 deferred HTTP의 소유권',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html',1,'']]],
   ['full_20gc_11',['Deferred HTTP ownership under full GC',['../df/dc5/md_docs_2async-gc-ownership.html',1,'']]],
   ['full_20gc_3a_20automatic_20resource_20reclamation_20in_20cwist_12',['Full GC: Automatic Resource Reclamation in CWIST',['../d9/dd1/md_docs_2GC.html',1,'']]],
-  ['full_20gc_3a_20cwist의_20자동_20자원_20회수_13',['Full GC: CWIST의 자동 자원 회수',['../d1/dde/md_docs_2ko_2GC.html',1,'']]]
+  ['full_20gc_3a_20cwist의_20자동_20리소스_20회수_13',['Full GC: CWIST의 자동 리소스 회수',['../d1/dde/md_docs_2ko_2GC.html',1,'']]]
 ];

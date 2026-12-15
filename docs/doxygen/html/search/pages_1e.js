@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['게시_20작업_20깨우기_20회귀_2025_0',['io_uring 게시 작업 깨우기 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]],
-  ['게이트_1',['영속 큐 필수 게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'']]]
+  ['감사_0',['RFC 적합성 감사',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html',1,'']]],
+  ['감사_20로컬_2012코어_20ryzen_205600x_1',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['폐기됨_0',['WASI preview1 (폐기됨)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md557',1,'']]]
+  ['최소_20서버_0',['최소 서버',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md495',1,'']]]
 ];

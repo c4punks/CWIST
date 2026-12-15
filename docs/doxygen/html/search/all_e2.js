@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['편의_20매크로_0',['편의 매크로',['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md543',1,'']]]
+  ['청크_20단위로_20생성_0',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md584',1,'']]]
 ];

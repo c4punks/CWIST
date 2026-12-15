@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['종료_20정리_0',['3. 스레드/프로세스 종료 정리',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md674',1,'']]],
-  ['종류_1',['Opcode 종류',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md589',1,'']]],
-  ['종류_20감지_2',['종류 감지',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md555',1,'']]]
+  ['원시_20및_20보정_20지연_20시간_20히스토그램_0',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]],
+  ['원인과_20변경_1',['원인과 변경',['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md615',1,'']]],
+  ['원인_2',['원인',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html#autotoc_md759',1,'범위와 원인'],['../db/dc4/md_docs_2ko_2c1m-file-limits.html#autotoc_md610',1,'원인']]],
+  ['원칙_3',['1. 원칙',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md839',1,'']]]
 ];

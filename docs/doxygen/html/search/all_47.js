@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['덧붙이기_20복사_0',['덧붙이기 / 복사',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md376',1,'']]]
+  ['너머로_20확장하기_0',['단일 호스트에서 게이트 너머로 확장하기',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md730',1,'']]]
 ];

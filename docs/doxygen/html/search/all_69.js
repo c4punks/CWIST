@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['배경_0',['배경',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md615',1,'배경'],['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md622',1,'배경']]],
-  ['배포하기_1',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]],
-  ['배포_20검증_2',['배포 검증',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md648',1,'']]]
+  ['매기기_0',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md844',1,'']]],
+  ['매니저_1',['매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md389',1,'매니저'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md386',1,'세션 매니저']]],
+  ['매크로_2',['매크로',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md419',1,'테스트 단언 매크로'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md545',1,'편의 매크로']]]
 ];

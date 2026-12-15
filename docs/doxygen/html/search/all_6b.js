@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['버려도_20되는_20wrk_20체크아웃에서_20빌드하기_0',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md688',1,'']]],
-  ['버스트_20기아_2025_20후속_1',['Classic 풀의 버스트 기아 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]],
-  ['버전의_20첫_20상승_2',['6. 메이저 버전의 첫 상승',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md772',1,'']]]
+  ['명시적인_20공개_20fixed_20계약으로_20http_20응답_20캐싱_20복원하기_0',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['명시적_20플러시와_20회수_1',['7. 명시적 플러시와 회수',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md695',1,'']]],
+  ['명시하기_2',['4. 호환성 변경을 명시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md637',1,'']]]
 ];

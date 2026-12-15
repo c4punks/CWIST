@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['선택적_20wrk_20원시_20보정_20지연_20히스토그램_0',['선택적 wrk 원시/보정 지연 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]],
-  ['선형_20연립방정식_20풀이_1',['3. 계수 행렬과 선형 연립방정식 풀이',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md729',1,'']]],
-  ['선형_20외삽_2',['5. 단일 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md731',1,'']]]
+  ['보기_0',['함께 보기',['../dc/d79/md_docs_2ko_2API.html#autotoc_md392',1,'']]],
+  ['보류_1',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md744',1,'']]],
+  ['보안_20정책_20요약_2',['보안 정책 요약',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md991',1,'']]],
+  ['보안_20헤더_3',['보안 헤더',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md471',1,'']]],
+  ['보정_20지연_20시간_20히스토그램_4',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]]
 ];

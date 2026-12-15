@@ -1,9 +1,8 @@
 var searchData=
 [
-  ['서버_0',['서버',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md493',1,'최소 서버'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md706',1,'2. HTTP 서버'],['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md556',1,'WASI 0.2 소켓 서버']]],
-  ['서버_20띄우기_1',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md897',1,'']]],
-  ['서버_20만들기_2',['CWIST로 WebTransport 서버 만들기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html',1,'']]],
-  ['서버_20모드_3',['프로세스와 서버 모드',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md735',1,'']]],
-  ['서버_20벤치마크_20측정_20방법_4',['웹 서버 벤치마크 측정 방법',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]],
-  ['서버_20코어_5',['서버 코어',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md463',1,'']]]
+  ['변경은_20반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md714',1,'']]],
+  ['변경을_20명시하기_1',['4. 호환성 변경을 명시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md637',1,'']]],
+  ['변경_2',['변경',['../db/dc4/md_docs_2ko_2c1m-file-limits.html#autotoc_md611',1,'변경'],['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md615',1,'원인과 변경']]],
+  ['변수에_20쓰는_20의사_20raii_3',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md692',1,'']]],
+  ['변수_4',['사용하지 않는 변수',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md411',1,'']]]
 ];

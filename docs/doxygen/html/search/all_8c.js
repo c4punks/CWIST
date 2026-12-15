@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['쌍_0',['3. 역사적 표: Gusuryak 9차 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md724',1,'']]],
-  ['쌍_20덮기_1',['4. CWIST에서의 사용: 테스트에서 런타임 knob 쌍 덮기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md725',1,'']]]
+  ['산정_0',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md675',1,'']]]
 ];

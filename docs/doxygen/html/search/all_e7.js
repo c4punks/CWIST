@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['푸시_20백프레셔_0',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md496',1,'']]]
+  ['침습형_20참조_20카운트_0',['공유 세션 (침습형 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md388',1,'']]]
 ];

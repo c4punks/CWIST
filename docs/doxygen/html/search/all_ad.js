@@ -1,7 +1,6 @@
 var searchData=
 [
-  ['이름을_20바꾼_20이유_0',['이름을 바꾼 이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md732',1,'']]],
-  ['이슈_2025_1',['C1M 리액터 묶음 비우기에서의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
-  ['이유_2',['이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md732',1,'이름을 바꾼 이유'],['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md561',1,'이유'],['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md667',1,'학습 블록을 그냥 옮기지 않는 이유']]],
-  ['이_20수정이_20해결하지_20않는_20것_3',['이 수정이 해결하지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md619',1,'']]]
+  ['엔드포인트_20캐싱_3a_20현재_20동작_0',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]],
+  ['엔진과_20정적_20파일_20제공_1',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md993',1,'']]],
+  ['엔진_3a_20libttak_20에포크_20gc_2',['2. 회수 엔진: libttak 에포크 GC',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md690',1,'']]]
 ];

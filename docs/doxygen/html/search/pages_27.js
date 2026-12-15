@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['런타임_20설정_0',['런타임 설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'']]],
-  ['런타임_20실험적_1',['라이브 메시지 런타임(실험적)',['../d2/daa/md_docs_2ko_2api_2livemsg.html',1,'']]]
+  ['동작하는_20cwist_0',['WASM 컴포넌트 모델에서 동작하는 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]],
+  ['동작하는_20cwist_20레거시_20emscripten_1',['WASM에서 동작하는 CWIST (레거시 Emscripten)',['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'']]],
+  ['동작_2',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]]
 ];

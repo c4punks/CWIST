@@ -122,11 +122,13 @@ Public Attributes</h2></td></tr>
 <tr class="separator:af932be14c3c799c724bfbabb73b69c6c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ac422728ba10d5bd4a79ebaa8cfbb242c" id="r_ac422728ba10d5bd4a79ebaa8cfbb242c"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html#ac422728ba10d5bd4a79ebaa8cfbb242c">no_deflate</a></td></tr>
 <tr class="separator:ac422728ba10d5bd4a79ebaa8cfbb242c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a13891d0a9cfedc44fa76276fe862c465" id="r_a13891d0a9cfedc44fa76276fe862c465"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/d2d/structcwist__ws__upgrade__policy.html#a13891d0a9cfedc44fa76276fe862c465">tls</a></td></tr>
+<tr class="separator:a13891d0a9cfedc44fa76276fe862c465"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>How one upgrade is checked and negotiated. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00072">72</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00077">77</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
 <a id="a18a619f7c5ff66e2b7b73fb981eeaeb1" name="a18a619f7c5ff66e2b7b73fb981eeaeb1"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a18a619f7c5ff66e2b7b73fb981eeaeb1">&#9670;&#160;</a></span>allowed_origins</h2>
@@ -139,11 +141,11 @@ Public Attributes</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
-<p>Accepted Origin values (exact match, or CWIST_WS_ORIGIN_SAME); NULL accepts any Origin. A non-NULL list rejects a request without Origin. </p>
+<p>Accepted Origin values (exact match, CWIST_WS_ORIGIN_SAME or CWIST_WS_ORIGIN_ANY). NULL applies CWIST_WS_ALLOWED_ORIGINS, or when that is unset the default: same-origin, and a request without Origin is accepted. A list without CWIST_WS_ORIGIN_ANY rejects a request without Origin. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00075">75</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00083">83</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00528">cwist_websocket_upgrade_ex()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00283">cwist_websocket_upgrade_response_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de6/websocket_8c_source.html#l00720">cwist_websocket_upgrade_ex()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00356">cwist_websocket_upgrade_response_ex()</a>.</p>
 
 </div>
 </div>
@@ -160,7 +162,7 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Never negotiate permessage-deflate. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00078">78</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00086">86</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
 
 </div>
 </div>
@@ -176,7 +178,26 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00076">76</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00084">84</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+
+</div>
+</div>
+<a id="a13891d0a9cfedc44fa76276fe862c465" name="a13891d0a9cfedc44fa76276fe862c465"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a13891d0a9cfedc44fa76276fe862c465">&#9670;&#160;</a></span>tls</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_ws_upgrade_policy::tls</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>The request arrived over TLS even if req-&gt;https_conn was already handed over (the scheme for the same-origin check). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00089">89</a> of file <a class="el" href="../../d3/de4/ws__tls_8h_source.html">ws_tls.h</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">cwist_ws_internal_upgrade_tls()</a>.</p>
 
 </div>
 </div>

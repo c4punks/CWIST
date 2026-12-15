@@ -180,14 +180,14 @@ $(document).ready(function(){initNavTree('da/d44/uring__sqpoll_8c_source.html','
 <div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>                                uint64_t user_data) {</div>
 <div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span>    <span class="keywordflow">if</span> (!r || !r-&gt;active || len &gt; UINT32_MAX) <span class="keywordflow">return</span> <span class="keyword">false</span>;</div>
 <div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span> </div>
-<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>    uint32_t tail = atomic_load_explicit(r-&gt;sq_tail, memory_order_relaxed);</div>
-<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span>    uint32_t <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af">head</a> = atomic_load_explicit(r-&gt;sq_head, memory_order_acquire);</div>
+<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>    uint32_t <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a> = atomic_load_explicit(r-&gt;sq_tail, memory_order_relaxed);</div>
+<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span>    uint32_t <a class="code hl_variable" href="../../d2/db0/http2_8c.html#ad232c732d8925d57e1aba34a430486fb">head</a> = atomic_load_explicit(r-&gt;sq_head, memory_order_acquire);</div>
 <div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span> </div>
-<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>    <span class="keywordflow">if</span> (tail - <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af">head</a> &gt;= r-&gt;entries) {</div>
+<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>    <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a> - <a class="code hl_variable" href="../../d2/db0/http2_8c.html#ad232c732d8925d57e1aba34a430486fb">head</a> &gt;= r-&gt;entries) {</div>
 <div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>        <span class="keywordflow">return</span> <span class="keyword">false</span>;</div>
 <div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span>    }</div>
 <div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span> </div>
-<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>    uint32_t idx = tail &amp; (*r-&gt;sq_ring_mask);</div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>    uint32_t idx = <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a> &amp; (*r-&gt;sq_ring_mask);</div>
 <div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span>    <span class="keyword">struct </span>io_uring_sqe *sqe = &amp;r-&gt;sqes[idx];</div>
 <div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span> </div>
 <div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>    memset(sqe, 0, <span class="keyword">sizeof</span>(*sqe));</div>
@@ -199,7 +199,7 @@ $(document).ready(function(){initNavTree('da/d44/uring__sqpoll_8c_source.html','
 <div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span>    sqe-&gt;user_data = user_data;</div>
 <div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span> </div>
 <div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>    r-&gt;sq_array[idx] = idx;</div>
-<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>    atomic_store_explicit(r-&gt;sq_tail, tail + 1, memory_order_release);</div>
+<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>    atomic_store_explicit(r-&gt;sq_tail, <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a> + 1, memory_order_release);</div>
 <div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span>    <span class="keywordflow">return</span> <span class="keyword">true</span>;</div>
 <div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>}</div>
 <div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span> </div>
@@ -217,7 +217,8 @@ $(document).ready(function(){initNavTree('da/d44/uring__sqpoll_8c_source.html','
 <div class="line"><a id="l00145" name="l00145"></a><span class="lineno">  145</span>    memset(r, 0, <span class="keyword">sizeof</span>(*r));</div>
 <div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span>}</div>
 <div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span><span class="preprocessor">#endif</span></div>
-<div class="ttc" id="aotel_8c_html_a75844ce74940ef333d11ae090e07c9af"><div class="ttname"><a href="../../d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af">head</a></div><div class="ttdeci">size_t head</div><div class="ttdef"><b>Definition</b> <a href="../../d3/db2/otel_8c_source.html#l00061">otel.c:61</a></div></div>
+<div class="ttc" id="ahttp2_8c_html_a49006eba638a52946ded9f99e14e0030"><div class="ttname"><a href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a></div><div class="ttdeci">h2_job * tail</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00734">http2.c:734</a></div></div>
+<div class="ttc" id="ahttp2_8c_html_ad232c732d8925d57e1aba34a430486fb"><div class="ttname"><a href="../../d2/db0/http2_8c.html#ad232c732d8925d57e1aba34a430486fb">head</a></div><div class="ttdeci">h2_job * head</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00733">http2.c:733</a></div></div>
 <div class="ttc" id="auring__sqpoll_8h_html"><div class="ttname"><a href="../../d1/dd9/uring__sqpoll_8h.html">uring_sqpoll.h</a></div><div class="ttdoc">Zero-syscall I/O engine powered by Linux io_uring SQPOLL.</div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->

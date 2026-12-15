@@ -1,5 +1,8 @@
 var searchData=
 [
-  ['양방향_20통신_0',['8. 웹소켓 연동 (실시간 양방향 통신)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md905',1,'']]],
-  ['양자내성_20하이브리드_20키_20교환_1',['7. PQC TLS (양자내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md903',1,'']]]
+  ['수정으로_20해결되지_20않는_20것_0',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md629',1,'']]],
+  ['수정은_20patches_20에_20둡니다_1',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md713',1,'']]],
+  ['수정_2',['수정',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md627',1,'']]],
+  ['수칙_3',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md654',1,'']]],
+  ['수_20있습니다_4',['dev에는 실험적인 포크를 둘 수 있습니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md715',1,'']]]
 ];

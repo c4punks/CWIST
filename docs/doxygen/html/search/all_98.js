@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['에러_20처리_0',['에러 처리',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md368',1,'에러 처리'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md407',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md711',1,'7. 에러 처리']]],
-  ['에셋_1',['릴리스 사전 빌드 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]],
-  ['에포크_20gc_2',['2. 회수 엔진: libttak 에포크 GC',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md673',1,'']]]
+  ['순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md738',1,'']]],
+  ['순서_1',['순서',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md602',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md662',1,'핸드오프 순서']]],
+  ['순서_20규격_2',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['순서_20기본_3',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md840',1,'']]],
+  ['순열_4',['2. 직교 라틴방진 순열',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md794',1,'']]]
 ];

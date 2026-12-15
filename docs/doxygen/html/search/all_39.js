@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['권장_20처리_0',['계약이 복원될 때까지의 권장 처리',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md668',1,'']]]
+  ['교차_20실행_0',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md736',1,'']]],
+  ['교체_20가능한_20tls_20백엔드_20cwist_5ftls_1',['교체 가능한 TLS 백엔드 (CWIST_TLS)',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html',1,'']]],
+  ['교환_2',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md990',1,'']]]
 ];

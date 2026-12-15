@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['임베딩_0',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md497',1,'']]]
+  ['영향_0',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md579',1,'']]]
 ];

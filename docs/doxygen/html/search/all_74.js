@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['분리하기_0',['2. 산출물과 상태 분리하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md639',1,'']]],
-  ['분포_20차트_1',['지연 분포 차트',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md782',1,'']]]
+  ['밖에_20export한_20inline_20헬퍼_0',['그 밖에 export한 inline 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md373',1,'']]]
 ];

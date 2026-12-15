@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['띄우기_0',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md897',1,'']]]
+  ['덧붙이기와_20복사_0',['덧붙이기와 복사',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md378',1,'']]]
 ];
