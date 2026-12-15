@@ -272,13 +272,13 @@ static void ws_async_terminate(cwist_websocket_async *ws) {
             return;
         }
     } else {
-        bool parked = ws->park_head != NULL || ws->write_armed;
-        if (ws->read_armed || parked) {
+        if (ws->read_armed || ws->write_armed) {
+            /* shutdown() wakes every armed slot. Each one clears its flag
+             * and the last one tears the connection down; a slot is never
+             * canceled here, because a readiness that beat the cancel is
+             * still delivered and both slots would then free the
+             * connection. */
             ws->closing = true;
-            if (ws->read_armed && parked) {
-                cwist_reactor_del(ws->reactor, ws->fd);
-                ws->write_armed = false;
-            }
             shutdown(ws->fd, SHUT_RDWR);
             return;
         }
@@ -782,7 +782,8 @@ static void ws_async_write_ready(int fd, void *ctx) {
     ws->write_armed = false;
 
     if (ws->closing) {
-        ws_async_teardown(ws);
+        /* The read slot, when still armed, wakes too and tears down. */
+        if (!ws->read_armed) ws_async_teardown(ws);
         return;
     }
     if (ws_async_idle_reap(ws)) return;
@@ -1284,10 +1285,10 @@ static void ws_async_read_ready(int fd, void *ctx) {
     ws->read_armed = false;
 
     /* Deferred termination (sweep reap / async_close with slots pending):
-     * shutdown() already signalled the peer; this woken slot is the only one
-     * left, so it performs the real teardown. */
+     * shutdown() already signalled the peer. The last woken slot performs
+     * the real teardown; with the write slot still armed, that one does. */
     if (ws->closing) {
-        ws_async_teardown(ws);
+        if (!ws->write_armed) ws_async_teardown(ws);
         return;
     }
 
