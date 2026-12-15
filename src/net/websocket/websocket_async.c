@@ -1562,7 +1562,11 @@ static cwist_websocket_async *ws_async_attach_common(
         return NULL;
     }
 
-    /* Once the slot is added, only the reactor thread may mutate ws. */
+    /* No callback runs from here until the slot is armed. Clear in_turn
+     * before the sweep can see ws: once it is linked and the slot is added,
+     * only the reactor thread may touch ws, and attach may run on another
+     * thread. */
+    ws->in_turn = false;
     ws_async_sweep_link(ws, reactor);
     ws->read_armed = true;
 
@@ -1570,12 +1574,13 @@ static cwist_websocket_async *ws_async_attach_common(
     if (!cwist_reactor_add(reactor, fd, ws_async_read_ready, &slot, sizeof(slot))) {
         ws->read_armed = false;
         ws_async_sweep_unlink(ws);
+        /* A Close from on_close must not arm the timer: ws is freed below. */
+        ws->in_turn = true;
         if (opened && on_close) on_close(ws, user_data);
         ws_async_close_transport(fd, tls, tls_ops);
         ws_async_free(ws);
         return NULL;
     }
-    ws->in_turn = false;
     return ws;
 }
 
