@@ -19,7 +19,7 @@ intended contract that the runtime never delivered.
 ## Evidence
 
 Public TCP observation (see issue #25): 16 FIXED requests invoked the
-handler 16 times — eight keep-alive requests and eight fresh connections —
+handler 16 times - eight keep-alive requests and eight fresh connections -
 with a DYNAMIC control and independently preseeded cache responses, and
 adaptive latency-based learning suppressed. This establishes that the
 cache is not populated/used at all (a population failure), independent of
