@@ -5452,6 +5452,11 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                                             (size_t)(path_end - (query_sep + 1)));
             req->query_params = cwist_query_map_create_in_arena(req->arena);
             if (req->query_params) {
+                /* Intended behavior (#753, #1590): any %00 in the query fails
+                 * the whole request with 400, even in a parameter the handler
+                 * never reads. Dropping or flagging only that pair would let
+                 * this server and an upstream that receives the raw query
+                 * (reverse proxy) disagree about what the request carries. */
                 if (cwist_query_map_parse_checked(req->query_params, req->query->data) != 0) {
                     cwist_http_request_destroy(req);
                     if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
