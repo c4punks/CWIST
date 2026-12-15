@@ -2,14 +2,20 @@
  * @file test_static_disk.c
  * @brief Static files the RAM cache does not hold are served from disk
  *        (#1576), and the startup scan does not follow directory symlinks
- *        (#1580).
+ *        (#1580). The cache evicts least recently used files to admit new
+ *        ones, and a hot reload that no longer fits drops the stale copy
+ *        (#1576).
  */
 #include <cwist/sys/app/app.h>
+#include <cwist/sys/app/shutdown.h>
+#include <pthread.h>
 #include <arpa/inet.h>
 #include <assert.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +29,7 @@
 #define BIG_SIZE (64 * 1024)
 
 static char g_root[128];
+static int g_port = TEST_PORT;
 
 static void write_file(const char *name, size_t size, char seed) {
     char path[256];
@@ -39,7 +46,7 @@ static int connect_server(void) {
     for (int attempt = 0; attempt < 50; attempt++) {
         int fd = socket(AF_INET, SOCK_STREAM, 0);
         assert(fd >= 0);
-        struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(TEST_PORT)};
+        struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)g_port)};
         inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
         if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
             struct timeval tv = {.tv_sec = 5};
@@ -81,6 +88,120 @@ static const char *body_of(const char *resp) {
 
 static void check_body(const char *body, size_t len, size_t offset, char seed) {
     for (size_t i = 0; i < len; i++) assert(body[i] == seed + (char)((offset + i) % 23));
+}
+
+/* --- LRU eviction and hot reload, with the server in this process so the
+ * test can look at app->mem_manager (#1576). --- */
+
+#define LRU_FILE 3000
+#define LRU_BUDGET 8192
+
+typedef struct {
+    cwist_app *app;
+    int result;
+} lru_server_t;
+
+static void *lru_server_thread(void *arg) {
+    lru_server_t *s = arg;
+    g_cwist_drain_timeout_sec = 1;
+    s->result = cwist_app_listen_ex(s->app, g_port, 1, -1);
+    return NULL;
+}
+
+/* The cache is created on the server thread. A request handler, which runs
+ * after that, publishes it; the TCP round trip alone gives no ordering that
+ * ThreadSanitizer can see. */
+static cwist_fix_server_mem *_Atomic g_mem;
+
+static void publish_mem_handler(cwist_http_request *req, cwist_http_response *res) {
+    atomic_store_explicit(&g_mem, req->app->mem_manager, memory_order_release);
+    res->status_code = CWIST_HTTP_OK;
+    cwist_sstring_assign(res->body, "ok");
+}
+
+static bool cache_holds(cwist_app *app, const char *name) {
+    (void)app;
+    cwist_fix_server_mem *mem = atomic_load_explicit(&g_mem, memory_order_acquire);
+    assert(mem != NULL);
+    bool found = false;
+    pthread_mutex_lock(&mem->lock);
+    for (size_t i = 0; i < mem->file_count && !found; i++) {
+        const char *slash = strrchr(mem->files[i].fs_path, '/');
+        found = slash && strcmp(slash + 1, name) == 0;
+    }
+    assert(mem->current_used <= mem->total_capacity);
+    pthread_mutex_unlock(&mem->lock);
+    return found;
+}
+
+static void fetch_ok(const char *name, size_t size, char seed) {
+    static char buf[32 * 1024];
+    char path[64];
+    snprintf(path, sizeof(path), "/s/%s", name);
+    size_t got = fetch("GET", path, NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+    const char *body = body_of(buf);
+    assert((size_t)(buf + got - body) == size);
+    check_body(body, size, 0, seed);
+}
+
+static void test_lru_and_reload(void) {
+    snprintf(g_root, sizeof(g_root), "/tmp/cwist-static-lru-XXXXXX");
+    assert(mkdtemp(g_root) != NULL);
+    g_port = TEST_PORT + 1;
+
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_app_set_max_memspace(app, LRU_BUDGET);
+    cwist_app_static(app, "/s", g_root);
+    cwist_app_get(app, "/mem", publish_mem_handler);
+    lru_server_t srv = {.app = app, .result = -1};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, lru_server_thread, &srv) == 0);
+    static char sync_buf[1024];
+    fetch("GET", "/mem", NULL, sync_buf, sizeof(sync_buf));
+    assert(strncmp(sync_buf, "HTTP/1.1 200 ", 13) == 0);
+
+    /* Files added after startup; two fit in the budget, three do not. */
+    write_file("f1.txt", LRU_FILE, 'a');
+    write_file("f2.txt", LRU_FILE, 'f');
+    write_file("f3.txt", LRU_FILE, 'K');
+    fetch_ok("f1.txt", LRU_FILE, 'a');
+    fetch_ok("f2.txt", LRU_FILE, 'f');
+    assert(cache_holds(app, "f1.txt") && cache_holds(app, "f2.txt"));
+    fetch_ok("f1.txt", LRU_FILE, 'a'); /* f2 is now the least recently used */
+
+    /* Before the fix a full cache never admitted another file. */
+    fetch_ok("f3.txt", LRU_FILE, 'K');
+    assert(cache_holds(app, "f3.txt"));
+    assert(cache_holds(app, "f1.txt"));
+    assert(!cache_holds(app, "f2.txt"));
+    fetch_ok("f2.txt", LRU_FILE, 'f'); /* evicted files still serve */
+
+    /* A cached file that grows past the budget: the old reload kept serving
+     * the stale copy forever; now the entry is dropped and the new contents
+     * stream from disk. Wait out the watcher (2 s interval). */
+    assert(cache_holds(app, "f3.txt"));
+    struct timespec pause = {.tv_sec = 1, .tv_nsec = 100 * 1000000L};
+    nanosleep(&pause, NULL); /* a different mtime second */
+    write_file("f3.txt", 3 * LRU_FILE, 'P');
+    for (int i = 0; i < 60 && cache_holds(app, "f3.txt"); i++) {
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    assert(!cache_holds(app, "f3.txt"));
+    fetch_ok("f3.txt", 3 * LRU_FILE, 'P');
+
+    cwist_shutdown_request();
+    pthread_join(tid, NULL);
+    assert(srv.result == 0);
+    cwist_app_destroy(app);
+    cwist_shutdown_reset();
+
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
+    assert(system(cmd) == 0);
+    puts("Static cache LRU and reload tests passed.");
 }
 
 int main(void) {
@@ -165,6 +286,7 @@ int main(void) {
     char cmd[256];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     assert(system(cmd) == 0);
+    test_lru_and_reload();
     puts("All static disk-fallback tests passed.");
     return 0;
 }

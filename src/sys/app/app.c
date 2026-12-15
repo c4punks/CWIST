@@ -159,6 +159,27 @@ static inline uint64_t cwist_mem_now(void) {
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
 /* The static-file memory cache rides on libttak's mem tree and a watcher
  * thread; WASM hosts get neither (cwist_prepare_static() always declines). */
+/* Private state behind the public cwist_fix_server_mem (#1576). The public
+ * struct is the first member, so app->mem_manager still points at it and
+ * its layout is unchanged. last_use[i] is the LRU stamp of files[i]; both
+ * arrays move together. All of it is guarded by mem->lock. */
+typedef struct {
+    cwist_fix_server_mem pub;
+    uint64_t *last_use;
+    uint64_t use_clock;
+} cwist_static_cache_t;
+
+static inline cwist_static_cache_t *cwist_static_cache_of(cwist_fix_server_mem *mem) {
+    return (cwist_static_cache_t *)mem;
+}
+
+/** Mark files[idx] as just used. Called under mem->lock. */
+static void cwist_mem_touch(cwist_fix_server_mem *mem, const cwist_file_t *file) {
+    cwist_static_cache_t *c = cwist_static_cache_of(mem);
+    size_t idx = (size_t)(file - mem->files);
+    if (c->last_use && idx < mem->file_count) c->last_use[idx] = ++c->use_clock;
+}
+
 /**
  * @brief Check whether the static-file memory cache can admit a payload after reclamation.
  * @param mem Static-file memory manager.
@@ -189,8 +210,12 @@ static bool cwist_mem_has_capacity(cwist_fix_server_mem *mem, size_t incoming, s
  */
 static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem, const char *fs_path) {
     if (!mem || !fs_path) return NULL;
+    cwist_static_cache_t *c = cwist_static_cache_of(mem);
     if (mem->file_count >= mem->files_capacity) {
         size_t new_cap = mem->files_capacity == 0 ? 16 : mem->files_capacity * 2;
+        uint64_t *new_use = cwist_realloc(c->last_use, new_cap * sizeof(*new_use));
+        if (!new_use) return NULL;
+        c->last_use = new_use;
         cwist_file_t *new_files = cwist_realloc(mem->files, new_cap * sizeof(cwist_file_t));
         if (!new_files) {
             return NULL;
@@ -203,18 +228,24 @@ static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem, const char
     if (pos < mem->file_count) {
         memmove(&mem->files[pos + 1], &mem->files[pos],
                 (mem->file_count - pos) * sizeof(*mem->files));
+        memmove(&c->last_use[pos + 1], &c->last_use[pos],
+                (mem->file_count - pos) * sizeof(*c->last_use));
     }
     cwist_file_t *entry = &mem->files[pos];
     memset(entry, 0, sizeof(*entry));
+    c->last_use[pos] = ++c->use_clock;
     mem->file_count++;
     return entry;
 }
 
 static void cwist_mem_cancel_claim(cwist_fix_server_mem *mem, cwist_file_t *entry) {
+    cwist_static_cache_t *c = cwist_static_cache_of(mem);
     size_t pos = (size_t)(entry - mem->files);
     if (pos + 1 < mem->file_count) {
         memmove(&mem->files[pos], &mem->files[pos + 1],
                 (mem->file_count - pos - 1) * sizeof(*mem->files));
+        memmove(&c->last_use[pos], &c->last_use[pos + 1],
+                (mem->file_count - pos - 1) * sizeof(*c->last_use));
     }
     mem->file_count--;
 }
@@ -291,6 +322,103 @@ static void cwist_mem_release_node_delayed(cwist_fix_server_mem *mem, ttak_mem_n
 }
 
 /**
+ * @brief Drop one entry from the cache (#1576).
+ *
+ * Responses that still borrow the payload hold a reference on its node, so
+ * the buffer is retired after the grace period like a hot-reloaded one.
+ * Called under mem->lock.
+ */
+static void cwist_mem_evict(cwist_fix_server_mem *mem, cwist_file_t *entry) {
+    if (mem->current_used >= entry->size)
+        mem->current_used -= entry->size;
+    else
+        mem->current_used = 0;
+    if (entry->node) cwist_mem_release_node_delayed(mem, entry->node);
+    cwist_free(entry->path);
+    cwist_free(entry->fs_path);
+    cwist_mem_cancel_claim(mem, entry);
+}
+
+/**
+ * @brief Evict least recently used entries until @p incoming bytes fit.
+ * @return true when they fit (possibly without evicting anything).
+ * Called under mem->lock.
+ */
+static bool cwist_mem_make_room(cwist_fix_server_mem *mem, size_t incoming) {
+    if (mem->total_capacity != 0 && incoming > mem->total_capacity) return false;
+    cwist_static_cache_t *c = cwist_static_cache_of(mem);
+    while (!cwist_mem_has_capacity(mem, incoming, 0) && mem->file_count > 0 && c->last_use) {
+        size_t victim = 0;
+        for (size_t i = 1; i < mem->file_count; i++) {
+            if (c->last_use[i] < c->last_use[victim]) victim = i;
+        }
+        cwist_mem_evict(mem, &mem->files[victim]);
+    }
+    return cwist_mem_has_capacity(mem, incoming, 0);
+}
+
+/**
+ * @brief Read a whole regular file into a libttak buffer, without any lock.
+ * @return The buffer (at least one byte), or NULL on allocation failure or a
+ *         short read (the file changed underneath).
+ */
+static void *cwist_mem_read_fd(int fd, size_t size) {
+    void *buffer =
+        ttak_mem_alloc_safe(size ? size : 1, __TTAK_UNSAFE_MEM_FOREVER__, cwist_mem_now(), true,
+                            false, true, true, TTAK_MEM_DEFAULT);
+    if (!buffer) return NULL;
+    size_t off = 0;
+    while (off < size) {
+        ssize_t n = pread(fd, (char *)buffer + off, size - off, (off_t)off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            ttak_mem_free(buffer);
+            return NULL;
+        }
+        off += (size_t)n;
+    }
+    return buffer;
+}
+
+static bool cwist_mem_attach_entry(cwist_fix_server_mem *mem, cwist_file_t *entry,
+                                   const char *fs_path, const struct stat *st, void *data,
+                                   ttak_mem_node_t *node);
+
+/**
+ * @brief Admit a buffer read by cwist_mem_read_fd() as the entry for
+ *        @p fs_path, evicting least recently used entries to make room.
+ *        Consumes @p buffer on every path. Called under mem->lock.
+ * @return The new entry, or NULL when it does not fit or memory ran out.
+ */
+static cwist_file_t *cwist_mem_adopt(cwist_fix_server_mem *mem, const char *fs_path,
+                                     const struct stat *st, void *buffer) {
+    size_t size = (size_t)st->st_size;
+    if (!cwist_mem_make_room(mem, size)) {
+        ttak_mem_free(buffer);
+        return NULL;
+    }
+    ttak_mem_node_t *node = ttak_mem_tree_add(&mem->file_tree, buffer, size ? size : 1,
+                                              __TTAK_UNSAFE_MEM_FOREVER__, true);
+    if (!node) {
+        ttak_mem_free(buffer);
+        return NULL;
+    }
+    cwist_file_t *entry = cwist_mem_claim_entry(mem, fs_path);
+    if (!entry) {
+        ttak_mem_tree_remove(&mem->file_tree, node);
+        ttak_mem_free(buffer);
+        return NULL;
+    }
+    if (!cwist_mem_attach_entry(mem, entry, fs_path, st, buffer, node)) {
+        /* attach_entry already removed the node from the tree. */
+        ttak_mem_free(buffer);
+        cwist_mem_cancel_claim(mem, entry);
+        return NULL;
+    }
+    return entry;
+}
+
+/**
  * @brief Populate a registry entry with a freshly loaded static-file payload.
  * @param mem Static-file memory manager.
  * @param entry Registry entry to fill.
@@ -363,75 +491,6 @@ static bool cwist_mem_register_file(cwist_fix_server_mem *mem, const char *fs_pa
     return true;
 }
 
-/**
- * @brief Reload a cached static file after detecting a modification on disk.
- * @param mem Static-file memory manager.
- * @param entry Existing cache entry to refresh.
- * @param st Updated stat information for the file.
- * @return true when the file was refreshed successfully.
- */
-static bool cwist_mem_refresh_file(cwist_fix_server_mem *mem, cwist_file_t *entry,
-                                   const struct stat *st) {
-    if (!mem || !entry || !st) return false;
-    char root[PATH_MAX];
-    int root_len = snprintf(root, sizeof(root), "%s", entry->fs_path);
-    char *slash = root_len > 0 ? strrchr(root, '/') : NULL;
-    if (root_len < 0 || root_len >= (int)sizeof(root) || !slash) return false;
-    if (slash == root) {
-        slash[1] = '\0';
-    } else {
-        *slash = '\0';
-    }
-    int fd = cwist_file_open_confined(root, entry->fs_path);
-    if (fd < 0) return false;
-    struct stat verified;
-    if (fstat(fd, &verified) != 0 || !S_ISREG(verified.st_mode)) {
-        close(fd);
-        return false;
-    }
-    FILE *opened = fdopen(fd, "rb");
-    if (!opened) {
-        close(fd);
-        return false;
-    }
-    st = &verified;
-    size_t reclaimable = entry->size;
-    if (!cwist_mem_has_capacity(mem, st->st_size, reclaimable)) {
-        fprintf(stderr, "[StaticMem] OOM reloading %s (%zu bytes)\n", entry->fs_path,
-                (size_t)st->st_size);
-        fclose(opened);
-        return false;
-    }
-
-    void *data = NULL;
-    ttak_mem_node_t *node = NULL;
-    if (!cwist_mem_create_payload(mem, entry->fs_path, st->st_size, opened, &data, &node)) {
-        return false;
-    }
-
-    ttak_mem_node_t *old_node = entry->node;
-    size_t old_size = entry->size;
-
-    entry->data = data;
-    entry->node = node;
-    entry->size = st->st_size;
-    entry->last_mod = st->st_mtime;
-    snprintf(entry->etag, sizeof(entry->etag), "\"%lx-%lx\"", (unsigned long)st->st_mtime,
-             (unsigned long)st->st_size);
-    cwist_http_format_date(st->st_mtime, entry->last_mod_hdr, sizeof(entry->last_mod_hdr));
-
-    if (mem->current_used >= old_size) {
-        mem->current_used -= old_size;
-    } else {
-        mem->current_used = 0;
-    }
-    mem->current_used += st->st_size;
-
-    if (old_node) {
-        cwist_mem_release_node_delayed(mem, old_node);
-    }
-    return true;
-}
 #endif /* __EMSCRIPTEN__ */
 
 typedef struct cwist_route_entry {
@@ -1006,7 +1065,9 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
 static void cwist_mem_init(cwist_app *app) {
     if (!app || !app->static_dirs) return;
 
-    app->mem_manager = cwist_alloc(sizeof(cwist_fix_server_mem));
+    cwist_static_cache_t *cache = cwist_alloc(sizeof(*cache));
+    if (cache) memset(cache, 0, sizeof(*cache));
+    app->mem_manager = cache ? &cache->pub : NULL;
     if (!app->mem_manager) {
         /* The server keeps running (#341), but static files are only ever
          * served from this cache: without it cwist_static_handler() answers
@@ -1052,6 +1113,64 @@ static void cwist_mem_init(cwist_app *app) {
            app->mem_manager->file_count);
 }
 
+static cwist_file_t *cwist_mem_get_file(cwist_fix_server_mem *mem, const char *fs_path);
+
+/**
+ * @brief Reload a cached static file after detecting a modification on disk.
+ *
+ * The file is read without mem->lock. The entry is then replaced only if it
+ * still describes the version the watcher saw (@p old_mod, @p old_size). A
+ * new version the cache cannot hold (too large, or no room even after
+ * eviction) drops the entry, so requests stream the current file from disk
+ * instead of being served the stale copy (#1576).
+ * @param mem Static-file memory manager.
+ * @param fs_path Canonical path of the cached file.
+ * @param old_mod Modification time recorded in the entry.
+ * @param old_size Size recorded in the entry.
+ * @return true when the entry now holds the new contents.
+ */
+/* noinline: inlined into cwist_mem_watcher(), GCC with -fsanitize=address
+ * reports a false -Wstringop-overflow on the watcher_running load. */
+__attribute__((noinline)) static bool cwist_mem_refresh_file(cwist_fix_server_mem *mem,
+                                                             const char *fs_path, time_t old_mod,
+                                                             size_t old_size) {
+    if (!mem || !fs_path) return false;
+    char root[PATH_MAX];
+    int root_len = snprintf(root, sizeof(root), "%s", fs_path);
+    char *slash = root_len > 0 ? strrchr(root, '/') : NULL;
+    if (root_len < 0 || root_len >= (int)sizeof(root) || !slash) return false;
+    if (slash == root) {
+        slash[1] = '\0';
+    } else {
+        *slash = '\0';
+    }
+    struct stat st;
+    void *data = NULL;
+    int fd = cwist_file_open_confined(root, fs_path);
+    if (fd >= 0) {
+        if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+            (size_t)st.st_size <= cwist_static_cache_file_max())
+            data = cwist_mem_read_fd(fd, (size_t)st.st_size);
+        close(fd);
+    }
+
+    bool refreshed = false;
+    pthread_mutex_lock(&mem->lock);
+    cwist_file_t *entry = cwist_mem_get_file(mem, fs_path);
+    if (entry && entry->last_mod == old_mod && entry->size == old_size) {
+        /* Drop the stale copy first, so its bytes count as free room. */
+        cwist_mem_evict(mem, entry);
+        if (data) {
+            refreshed = cwist_mem_adopt(mem, fs_path, &st, data) != NULL;
+            data = NULL;
+        }
+        if (!refreshed)
+            fprintf(stderr, "[StaticMem] %s changed and is now served from disk\n", fs_path);
+    }
+    pthread_mutex_unlock(&mem->lock);
+    if (data) ttak_mem_free(data);
+    return refreshed;
+}
 static void *cwist_mem_watcher(void *arg) {
     cwist_app *app = (cwist_app *)arg;
     cwist_fix_server_mem *mem = app->mem_manager;
@@ -1061,21 +1180,33 @@ static void *cwist_mem_watcher(void *arg) {
     while (__atomic_load_n(&mem->watcher_running, __ATOMIC_ACQUIRE)) {
         usleep(mem->check_interval_ms * 1000);
 
-        pthread_mutex_lock(&mem->lock);
-        for (size_t i = 0; i < mem->file_count; i++) {
-            cwist_file_t *f = &mem->files[i];
+        /* One entry at a time: the stat and the re-read happen without
+         * mem->lock, so a large reload does not stall static requests
+         * (#1576). Entries added or evicted meanwhile may be skipped or seen
+         * twice in this pass; the next pass catches up. */
+        for (size_t i = 0;; i++) {
+            char path[PATH_MAX];
+            time_t old_mod;
+            size_t old_size;
+            pthread_mutex_lock(&mem->lock);
+            if (i >= mem->file_count) {
+                pthread_mutex_unlock(&mem->lock);
+                break;
+            }
+            int pn = snprintf(path, sizeof(path), "%s", mem->files[i].fs_path);
+            old_mod = mem->files[i].last_mod;
+            old_size = mem->files[i].size;
+            pthread_mutex_unlock(&mem->lock);
+            if (pn < 0 || (size_t)pn >= sizeof(path)) continue;
             struct stat st;
-            if (stat(f->fs_path, &st) == 0) {
-                /* Any change counts: a deploy or rollback that restores an
-                 * older mtime (rsync -t, tar, git checkout) must reload too. */
-                if (st.st_mtime != f->last_mod || (size_t)st.st_size != f->size) {
-                    if (cwist_mem_refresh_file(mem, f, &st)) {
-                        printf("[Hot Reload] Updated: %s\n", f->fs_path);
-                    }
-                }
+            if (stat(path, &st) != 0) continue;
+            /* Any change counts: a deploy or rollback that restores an older
+             * mtime (rsync -t, tar, git checkout) must reload too. */
+            if (st.st_mtime == old_mod && (size_t)st.st_size == old_size) continue;
+            if (cwist_mem_refresh_file(mem, path, old_mod, old_size)) {
+                printf("[Hot Reload] Updated: %s\n", path);
             }
         }
-        pthread_mutex_unlock(&mem->lock);
     }
     return NULL;
 }
@@ -1232,23 +1363,37 @@ static bool cwist_static_src_open(cwist_fix_server_mem *mem, const char *canonic
     if (mem) {
         pthread_mutex_lock(&mem->lock);
         cwist_file_t *file = cwist_mem_get_file(mem, canonical);
-        if (!file && (size_t)st.st_size <= cwist_static_cache_file_max() &&
-            cwist_mem_has_capacity(mem, (size_t)st.st_size, 0)) {
-            /* Admission reads the file under the lock; the size limit above
-             * bounds how long that holds every other static request. */
-            int dup_fd = dup(fd);
-            FILE *opened = dup_fd >= 0 ? fdopen(dup_fd, "rb") : NULL;
-            if (!opened && dup_fd >= 0) close(dup_fd);
-            if (opened && cwist_mem_register_file(mem, canonical, &st, opened))
-                file = cwist_mem_get_file(mem, canonical);
-        }
+        bool admit = !file && (size_t)st.st_size <= cwist_static_cache_file_max() &&
+                     (mem->total_capacity == 0 || (size_t)st.st_size <= mem->total_capacity);
         if (file) {
+            cwist_mem_touch(mem, file);
             cwist_static_src_from_entry(src, file);
             pthread_mutex_unlock(&mem->lock);
             close(fd);
             return true;
         }
         pthread_mutex_unlock(&mem->lock);
+        /* Admission reads the file without the lock (#1576), then evicts
+         * least recently used entries until it fits. */
+        void *data = admit ? cwist_mem_read_fd(fd, (size_t)st.st_size) : NULL;
+        if (data) {
+            pthread_mutex_lock(&mem->lock);
+            file = cwist_mem_get_file(mem, canonical);
+            if (!file) {
+                file = cwist_mem_adopt(mem, canonical, &st, data);
+                data = NULL;
+            }
+            if (file) {
+                cwist_mem_touch(mem, file);
+                cwist_static_src_from_entry(src, file);
+            }
+            pthread_mutex_unlock(&mem->lock);
+            if (data) ttak_mem_free(data); /* another request admitted it first */
+            if (file) {
+                close(fd);
+                return true;
+            }
+        }
     }
     /* Not cached (too large, over the cache budget, or no cache): stream the
      * confined descriptor from disk (#1576). */
@@ -1320,6 +1465,7 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
         if (file) {
             snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
+            cwist_mem_touch(mem, file);
             cwist_static_src_from_entry(&src, file);
             found = true;
         }
@@ -1874,7 +2020,9 @@ void cwist_app_destroy(cwist_app *app) {
         }
         cwist_free(app->mem_manager->files);
         ttak_mem_tree_destroy(&app->mem_manager->file_tree);
-        cwist_free(app->mem_manager);
+        cwist_static_cache_t *cache = cwist_static_cache_of(app->mem_manager);
+        cwist_free(cache->last_use);
+        cwist_free(cache);
     }
 #endif /* __EMSCRIPTEN__ */
 
