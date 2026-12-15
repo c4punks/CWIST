@@ -14,3 +14,18 @@ cmake ..
 make
 ./tut22
 ```
+
+## Worker processes
+
+The limiter keeps its buckets in the memory of one process. With
+`CWIST_WORKERS` unset, `cwist_app_listen()` forks one worker per online CPU,
+each with its own buckets, so a client can get up to the configured rate from
+every worker. To see `429` at exactly the configured rate, run a single worker:
+
+```bash
+CWIST_WORKERS=1 ./tut22
+```
+
+For one limit shared across independent server processes, see the Redis-backed
+limiter in
+[docs/api/middleware.md](../../docs/api/middleware.md).
