@@ -22,6 +22,7 @@
 #include "../http/async_internal.h"
 #include "../http/curl_global.h"
 #include "../http/tls_info.h"
+#include "../websocket/ws_utils.h"
 #include "../../sys/app/app_route_internal.h"
 
 #include <arpa/inet.h>
@@ -29,6 +30,7 @@
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -38,6 +40,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #define PROXY_DEFAULT_CONNECT_TIMEOUT_MS 5000
@@ -1531,6 +1534,380 @@ static size_t proxy_ws_build_request(cwist_http_request *req, const char *target
     return len;
 }
 
+/* --- Upstream WebSocket handshake response (#1604) ----------------------------
+ *
+ * The relay must not join the two streams until the upstream has accepted the
+ * upgrade: otherwise a non-101 answer leaves the client with a raw pipe to the
+ * upstream, and every later request on the connection skips the rule table,
+ * the path and header checks and X-Forwarded-For. The proxy therefore reads
+ * the upstream response head itself, bounded in size and in time
+ * (cwist_proxy.timeout_ms), and only a 101 that passes the RFC 6455
+ * section 4.1 checks starts the relay. */
+
+#define PROXY_WS_HEAD_MAX ((size_t)16 << 10)
+#define PROXY_WS_READ_CHUNK ((size_t)16 << 10)
+#define PROXY_WS_GUID "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+typedef struct proxy_up_reader {
+    CURL *curl;
+    curl_socket_t fd;
+    struct timespec deadline;
+    char *buf;
+    size_t len;
+    size_t cap;
+} proxy_up_reader;
+
+enum { PROXY_UP_EOF = 0, PROXY_UP_ERROR = -1, PROXY_UP_TIMEOUT = -2 };
+
+static int proxy_ms_until(const struct timespec *deadline) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    long long ms = (long long)(deadline->tv_sec - now.tv_sec) * 1000 +
+                   (deadline->tv_nsec - now.tv_nsec) / 1000000;
+    if (ms <= 0) return 0;
+    return ms > INT_MAX ? INT_MAX : (int)ms;
+}
+
+/* Receive more upstream bytes into @p r->buf, which never grows past @p max
+ * bytes. Returns the byte count, PROXY_UP_EOF, PROXY_UP_TIMEOUT, or
+ * PROXY_UP_ERROR (also when @p max is already reached). */
+static long proxy_up_read_more(proxy_up_reader *r, size_t max) {
+    if (r->len >= max) return PROXY_UP_ERROR;
+    if (r->cap == r->len) {
+        size_t need = max - r->len > PROXY_WS_READ_CHUNK ? r->len + PROXY_WS_READ_CHUNK : max;
+        size_t cap = cwist_proxy_body_grow(r->cap, need, max);
+        if (cap <= r->len) return PROXY_UP_ERROR;
+        char *grown = (char *)cwist_realloc(r->buf, cap);
+        if (!grown) return PROXY_UP_ERROR;
+        r->buf = grown;
+        r->cap = cap;
+    }
+    for (;;) {
+        size_t n = 0;
+        CURLcode cc = curl_easy_recv(r->curl, r->buf + r->len, r->cap - r->len, &n);
+        if (cc == CURLE_OK) {
+            if (n == 0) return PROXY_UP_EOF;
+            r->len += n;
+            return (long)n;
+        }
+        if (cc != CURLE_AGAIN) return PROXY_UP_ERROR;
+        int ms = proxy_ms_until(&r->deadline);
+        if (ms == 0) return PROXY_UP_TIMEOUT;
+        struct pollfd p = {.fd = r->fd, .events = POLLIN};
+        int pr = poll(&p, 1, ms);
+        if (pr == 0) return PROXY_UP_TIMEOUT;
+        if (pr < 0 && errno != EINTR) return PROXY_UP_ERROR;
+    }
+}
+
+/* Offset just past the CRLFCRLF that ends the head at the start of @p buf,
+ * or 0 when it has not arrived yet. */
+static size_t proxy_head_end(const char *buf, size_t len) {
+    for (size_t i = 3; i < len; i++) {
+        if (buf[i] == '\n' && buf[i - 1] == '\r' && buf[i - 2] == '\n' && buf[i - 3] == '\r')
+            return i + 1;
+    }
+    return 0;
+}
+
+/* Parse the response head @p buf[0, @p head_len) (ending in CRLFCRLF) into
+ * its status code and a validated header list. Returns the status, or -1 on
+ * a malformed head (RFC 9112 sections 4 and 5; obs-fold is rejected). */
+static int proxy_parse_up_head(const char *buf, size_t head_len,
+                               cwist_http_header_node **headers) {
+    *headers = NULL;
+    if (head_len < 16 || memchr(buf, '\0', head_len) || memcmp(buf, "HTTP/1.", 7) != 0 || (buf[7] != '0' && buf[7] != '1') ||
+        buf[8] != ' ')
+        return -1;
+    int status = 0;
+    for (int i = 9; i < 12; i++) {
+        if (buf[i] < '0' || buf[i] > '9') return -1;
+        status = status * 10 + (buf[i] - '0');
+    }
+    if (status < 100 || (buf[12] != ' ' && buf[12] != '\r')) return -1;
+
+    const char *end = buf + head_len - 2; /* the final empty line */
+    const char *p = memchr(buf, '\n', head_len);
+    if (!p) return -1;
+    p++;
+    size_t count = 0;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl || nl == p || nl[-1] != '\r') goto bad;
+        const char *le = nl - 1;
+        if (p[0] == ' ' || p[0] == '\t' || ++count > 200) goto bad;
+        const char *colon = memchr(p, ':', (size_t)(le - p));
+        if (!colon || colon == p || (size_t)(colon - p) >= 256) goto bad;
+        char name[256];
+        memcpy(name, p, (size_t)(colon - p));
+        name[colon - p] = '\0';
+        const char *v = colon + 1;
+        const char *ve = le;
+        while (v < ve && (*v == ' ' || *v == '\t')) v++;
+        while (ve > v && (ve[-1] == ' ' || ve[-1] == '\t')) ve--;
+        char *value = proxy_strndup(v, (size_t)(ve - v));
+        if (!value) goto bad;
+        bool ok = cwist_proxy_header_name_ok(name) && cwist_proxy_header_value_ok(value);
+        if (ok) cwist_http_header_add(headers, name, value);
+        cwist_free(value);
+        if (!ok) goto bad;
+        p = nl + 1;
+    }
+    return status;
+bad:
+    cwist_http_header_free_all(*headers);
+    *headers = NULL;
+    return -1;
+}
+
+/* RFC 6455 section 4.1: the 101 must carry Upgrade: websocket, the
+ * "upgrade" connection option, and the Sec-WebSocket-Accept derived from the
+ * key the client sent. */
+static bool proxy_ws_101_valid(cwist_http_header_node *up_headers, const char *client_key) {
+    const char *upgrade = cwist_http_header_get(up_headers, "upgrade");
+    if (!upgrade || strcasecmp(upgrade, "websocket") != 0) return false;
+    proxy_conn_tokens tokens;
+    if (!proxy_collect_connection_tokens(up_headers, &tokens) ||
+        !proxy_in_tokens(&tokens, "upgrade"))
+        return false;
+    const char *accept = NULL;
+    for (cwist_http_header_node *h = up_headers; h; h = h->next) {
+        if (strcasecmp(h->key->data, "sec-websocket-accept") != 0) continue;
+        if (accept) return false; /* repeated */
+        accept = h->value->data;
+    }
+    if (!accept) return false;
+
+    char combined[64 + sizeof(PROXY_WS_GUID)];
+    int w = snprintf(combined, sizeof(combined), "%s%s", client_key, PROXY_WS_GUID);
+    if (w < 0 || (size_t)w >= sizeof(combined)) return false;
+    uint8_t hash[20];
+    sha1((const uint8_t *)combined, (size_t)w, hash);
+    size_t expected_len = 0;
+    char *expected = base64_encode(hash, sizeof(hash), &expected_len);
+    if (!expected) return false;
+    bool ok = strcmp(expected, accept) == 0;
+    cwist_free(expected);
+    return ok;
+}
+
+/* Read the body of a non-101 handshake answer framed by @p headers (RFC 9112
+ * section 6.3), starting at @p r->buf + @p off. On success the body sits at
+ * @p r->buf + @p off and its length is stored in @p *body_len. Returns 0, or
+ * PROXY_UP_TIMEOUT / PROXY_UP_ERROR. */
+static int proxy_ws_read_body(proxy_up_reader *r, size_t off, int status,
+                              cwist_http_header_node *headers, size_t *body_len) {
+    *body_len = 0;
+    if (CWIST_HTTP_STATUS_FORBIDS_BODY(status)) return 0;
+    size_t limit = g_proxy_cfg.max_response_bytes;
+    size_t max = off > SIZE_MAX - limit ? SIZE_MAX : off + limit;
+
+    const char *te = NULL;
+    bool have_clen = false;
+    size_t clen = 0;
+    for (cwist_http_header_node *h = headers; h; h = h->next) {
+        if (strcasecmp(h->key->data, "transfer-encoding") == 0) {
+            if (te) return PROXY_UP_ERROR;
+            te = h->value->data;
+        } else if (strcasecmp(h->key->data, "content-length") == 0) {
+            size_t v = 0;
+            if (!proxy_parse_clen(h->value->data, &v) || (have_clen && v != clen))
+                return PROXY_UP_ERROR;
+            have_clen = true;
+            clen = v;
+        }
+    }
+    if (te) {
+        /* Only "chunked" as the final coding is delimited; anything else
+         * runs to the end of the connection (RFC 9112 section 6.3). */
+        size_t tl = strlen(te);
+        while (tl > 0 && (te[tl - 1] == ' ' || te[tl - 1] == '\t')) tl--;
+        bool chunked = tl >= 7 && strncasecmp(te + tl - 7, "chunked", 7) == 0 &&
+                       (tl == 7 || te[tl - 8] == ',' || te[tl - 8] == ' ' || te[tl - 8] == '\t');
+        if (chunked) {
+            /* Decode in place: the output never overtakes the input. */
+            size_t in = off, out = off;
+            for (;;) {
+                const char *nl = r->len > in ? memchr(r->buf + in, '\n', r->len - in) : NULL;
+                if (!nl) {
+                    long n = proxy_up_read_more(r, max);
+                    if (n <= 0) return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
+                    continue;
+                }
+                size_t line_end = (size_t)(nl - r->buf) + 1;
+                if (nl == r->buf + in || nl[-1] != '\r') return PROXY_UP_ERROR;
+                size_t size = 0, i = in, digits = 0;
+                for (; i < line_end - 2; i++, digits++) {
+                    int d = proxy_hexval(r->buf[i]);
+                    if (d < 0) break;
+                    if (size > (limit >> 4)) return PROXY_UP_ERROR;
+                    size = (size << 4) | (size_t)d;
+                }
+                if (digits == 0 || (i < line_end - 2 && r->buf[i] != ';' && r->buf[i] != ' ' &&
+                                    r->buf[i] != '\t'))
+                    return PROXY_UP_ERROR;
+                if (size == 0) {
+                    /* Trailer section: skip to the empty line. */
+                    size_t t = line_end;
+                    for (;;) {
+                        const char *tn =
+                            r->len > t ? memchr(r->buf + t, '\n', r->len - t) : NULL;
+                        if (!tn) {
+                            long n = proxy_up_read_more(r, max);
+                            if (n <= 0)
+                                return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
+                            continue;
+                        }
+                        size_t tl_end = (size_t)(tn - r->buf) + 1;
+                        if (tl_end - t == 2 && r->buf[t] == '\r') break;
+                        t = tl_end;
+                    }
+                    *body_len = out - off;
+                    return 0;
+                }
+                if (size > limit - (out - off)) return PROXY_UP_ERROR;
+                while (r->len < line_end + size + 2) {
+                    long n = proxy_up_read_more(r, max);
+                    if (n <= 0) return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
+                }
+                if (r->buf[line_end + size] != '\r' || r->buf[line_end + size + 1] != '\n')
+                    return PROXY_UP_ERROR;
+                memmove(r->buf + out, r->buf + line_end, size);
+                out += size;
+                in = line_end + size + 2;
+            }
+        }
+    } else if (have_clen) {
+        if (clen > limit) return PROXY_UP_ERROR;
+        while (r->len - off < clen) {
+            long n = proxy_up_read_more(r, max);
+            if (n <= 0) return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
+        }
+        *body_len = clen;
+        return 0;
+    }
+    /* Close-delimited. */
+    for (;;) {
+        long n = proxy_up_read_more(r, max);
+        if (n == PROXY_UP_EOF) break;
+        if (n < 0) return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
+    }
+    *body_len = r->len - off;
+    return 0;
+}
+
+/* Wait for the upstream's answer to the replayed upgrade request and act on
+ * it. A valid 101 goes to the client together with any bytes the upstream
+ * sent after it, and then the relay starts. Any other final answer is
+ * passed to the client as an ordinary response with Connection: close, and
+ * the upstream connection is closed. No client byte reaches the upstream
+ * before the 101 has been checked. Takes over @p curl and the tunnel slot. */
+static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_response *res,
+                                      CURL *curl, curl_socket_t up_fd, const char *client_key) {
+    proxy_up_reader r = {.curl = curl, .fd = up_fd, .buf = NULL, .len = 0, .cap = 0};
+    clock_gettime(CLOCK_MONOTONIC, &r.deadline);
+    r.deadline.tv_sec += g_proxy_cfg.timeout_ms / 1000;
+    r.deadline.tv_nsec += (long)(g_proxy_cfg.timeout_ms % 1000) * 1000000L;
+    if (r.deadline.tv_nsec >= 1000000000L) {
+        r.deadline.tv_sec++;
+        r.deadline.tv_nsec -= 1000000000L;
+    }
+
+    cwist_http_header_node *hdrs = NULL;
+    int fail_status = CWIST_HTTP_BAD_GATEWAY;
+    size_t head_len = 0;
+    size_t interim = 0;
+    int status;
+    for (;;) {
+        while ((head_len = proxy_head_end(r.buf, r.len)) == 0) {
+            long n = proxy_up_read_more(&r, PROXY_WS_HEAD_MAX - interim);
+            if (n <= 0) {
+                if (n == PROXY_UP_TIMEOUT) fail_status = CWIST_HTTP_GATEWAY_TIMEOUT;
+                goto fail;
+            }
+        }
+        status = proxy_parse_up_head(r.buf, head_len, &hdrs);
+        if (status < 0) goto fail;
+        if (status == 101 || status >= 200) break;
+        /* Interim 1xx (RFC 9110 section 15.2): drop it, keep reading. */
+        cwist_http_header_free_all(hdrs);
+        hdrs = NULL;
+        interim += head_len;
+        memmove(r.buf, r.buf + head_len, r.len - head_len);
+        r.len -= head_len;
+    }
+
+    if (status == 101) {
+        bool valid = proxy_ws_101_valid(hdrs, client_key);
+        cwist_http_header_free_all(hdrs);
+        hdrs = NULL;
+        if (!valid) goto fail;
+        /* Responses to earlier pipelined requests still sit in the C1M
+         * coalesce buffer; they go out before the 101. */
+        cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+        bool sent = !(aconn && aconn->olen > 0 &&
+                      cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) &&
+                    proxy_fd_write_all(req->client_fd, r.buf, r.len);
+        cwist_free(r.buf);
+        if (!sent) {
+            /* Part of the 101 may be on the wire: close, do not answer again. */
+            curl_easy_cleanup(curl);
+            cwist_curl_global_release();
+            proxy_tunnel_fail(req, res, true, 0, NULL);
+            return;
+        }
+        proxy_tunnel_start(req, res, curl, up_fd, true);
+        return;
+    }
+
+    size_t body_len = 0;
+    int rc = proxy_ws_read_body(&r, head_len, status, hdrs, &body_len);
+    if (rc != 0) {
+        if (rc == PROXY_UP_TIMEOUT) fail_status = CWIST_HTTP_GATEWAY_TIMEOUT;
+        goto fail;
+    }
+    proxy_conn_tokens tokens;
+    if (!proxy_collect_connection_tokens(hdrs, &tokens)) goto fail;
+
+    curl_easy_cleanup(curl);
+    cwist_curl_global_release();
+    proxy_tunnel_unreserve();
+    req->keep_alive = false;
+    res->keep_alive = false;
+
+    cwist_http_header_free_all(res->headers);
+    res->headers = NULL;
+    res->status_code = (cwist_http_status_t)status;
+    for (cwist_http_header_node *h = hdrs; h; h = h->next) {
+        const char *k = h->key->data;
+        if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_tokens(&tokens, k)) continue;
+        if (strcasecmp(k, "alt-svc") == 0 || strcasecmp(k, "content-length") == 0) continue;
+        cwist_http_header_add(&res->headers, k, h->value->data);
+    }
+    cwist_http_header_free_all(hdrs);
+    cwist_http_header_add(&res->headers, "Via", "1.1 cwist");
+    proxy_apply_alt_svc(res, (unsigned short)req->app->port, false);
+    if (body_len > 0) {
+        memmove(r.buf, r.buf + head_len, body_len);
+        cwist_gc_scope_disown(r.buf);
+        cwist_http_response_set_body_ptr_managed(res, r.buf, body_len, proxy_body_free_cb, NULL);
+    } else {
+        cwist_free(r.buf);
+    }
+    return;
+
+fail:
+    cwist_http_header_free_all(hdrs);
+    cwist_free(r.buf);
+    curl_easy_cleanup(curl);
+    cwist_curl_global_release();
+    req->keep_alive = false;
+    res->keep_alive = false;
+    proxy_tunnel_fail(req, res, false, fail_status,
+                      fail_status == CWIST_HTTP_GATEWAY_TIMEOUT ? "504 Gateway Timeout"
+                                                                : "502 Bad Gateway");
+}
+
 /* Attempt a WebSocket passthrough for @p req. On success the client fd is
  * handed to a relay thread, @p req->ws_async_handoff is set, and the caller
  * must not touch the fd or @p res. On failure @p res carries an error status
@@ -1544,6 +1921,13 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
     }
     const char *host = cwist_http_header_get(req->headers, "host");
     if (host && !cwist_proxy_header_value_ok(host)) {
+        proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+        return;
+    }
+    /* RFC 6455 section 4.1: the upstream's 101 is checked against this key,
+     * so an upgrade without one cannot be passed through. */
+    const char *client_key = cwist_http_header_get(req->headers, "sec-websocket-key");
+    if (!client_key || !client_key[0] || strlen(client_key) > 64) {
         proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
         return;
     }
@@ -1594,9 +1978,7 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
         proxy_tunnel_fail(req, res, false, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
         return;
     }
-    /* The upstream's 101 arrives through the relay: nothing went to the
-     * client yet. */
-    proxy_tunnel_start(req, res, curl, up_fd, false);
+    proxy_ws_finish_handshake(req, res, curl, up_fd, client_key);
 }
 
 /* Attempt a CONNECT tunnel passthrough for @p req. The upstream is resolved
