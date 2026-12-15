@@ -3667,6 +3667,8 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
             cwist_sstring_borrow(res->version, req->version->data, req->version->size);
         if (req->method == CWIST_HTTP_UNKNOWN) {
             res->status_code = CWIST_HTTP_NOT_IMPLEMENTED;
+            /* RFC 9110 section 8.3: content SHOULD come with Content-Type. */
+            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
             cwist_sstring_assign(res->body, "Method Not Implemented");
             return;
         }
@@ -3787,6 +3789,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         if (eh) {
             eh(req, res, CWIST_HTTP_METHOD_NOT_ALLOWED);
         } else {
+            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
             cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
                                              sizeof("405 Method Not Allowed") - 1);
         }
@@ -3798,6 +3801,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         eh(req, res, CWIST_HTTP_NOT_FOUND);
     } else {
         res->status_code = CWIST_HTTP_NOT_FOUND;
+        cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
         cwist_sstring_assign(res->body, "404 Not Found");
     }
 }
