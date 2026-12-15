@@ -114,6 +114,17 @@ impl WebSocket<'_> {
         }
     }
 
+    /// The upgrade request (method, path, query, headers, path
+    /// parameters; no body), copied by CWIST at the upgrade and valid while
+    /// the handler runs.
+    pub fn request(&self) -> Option<Request<'_>> {
+        // SAFETY: the connection is live for the handler call.
+        let raw = unsafe { sys::cwist_websocket_request(self.raw.as_ptr()) };
+        // SAFETY: CWIST keeps the copy alive until the connection is
+        // destroyed, after the handler returns, and nothing modifies it.
+        NonNull::new(raw.cast_mut()).map(|raw| unsafe { Request::from_raw(raw) })
+    }
+
     /// Sends a text message.
     pub fn send_text(&mut self, text: &str) -> Result<(), Error> {
         self.send(sys::CWIST_WS_FRAME_TEXT, text.as_bytes())

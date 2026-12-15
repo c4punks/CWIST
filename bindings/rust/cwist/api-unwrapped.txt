@@ -188,7 +188,9 @@ cwist_graphql_ws_create  # raw only: cwist/net/graphql/graphql_ws.h
 cwist_graphql_ws_destroy  # raw only: cwist/net/graphql/graphql_ws.h
 cwist_graphql_ws_set_max_operations  # raw only: cwist/net/graphql/graphql_ws.h
 cwist_graphql_ws_upgrade  # raw only: cwist/net/graphql/graphql_ws.h
+cwist_graphql_ws_upgrade_ex  # raw only: cwist/net/graphql/graphql_ws.h
 cwist_graphql_ws_upgrade_response  # raw only: cwist/net/graphql/graphql_ws.h
+cwist_graphql_ws_upgrade_response_ex  # raw only: cwist/net/graphql/graphql_ws.h
 cwist_grpc_call_await_headers  # raw only: cwist/net/grpc/grpc_client.h
 cwist_grpc_call_cancel  # raw only: cwist/net/grpc/grpc_client.h
 cwist_grpc_call_committed  # raw only: cwist/net/grpc/grpc_client.h
@@ -773,6 +775,7 @@ cwist_webrtc_ctx_set_close_handler  # raw only: cwist/net/webrtc.h
 cwist_webrtc_ctx_set_message_handler  # raw only: cwist/net/webrtc.h
 cwist_webrtc_handle_offer  # raw only: cwist/net/webrtc.h
 cwist_websocket_async_close  # raw only: cwist/net/websocket/websocket_async.h
+cwist_websocket_async_request  # raw only: callback-shaped WebSocket (cwist_app_ws_async) is not wrapped
 cwist_websocket_async_send  # raw only: cwist/net/websocket/websocket_async.h
 cwist_websocket_close  # raw only: cwist/net/websocket/websocket.h
 cwist_websocket_destroy  # raw only: cwist/net/websocket/websocket.h

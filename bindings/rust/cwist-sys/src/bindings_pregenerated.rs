@@ -1633,7 +1633,7 @@ extern "C" {
     pub static mut g_cwist_log_level: cwist_macro_log_level_t;
 }
 extern "C" {
-    #[doc = " @brief Initialize the logging system (e.g., set level from environment)."]
+    #[doc = " @brief Set g_cwist_log_level from the CWIST_LOG_LEVEL environment variable.\n\n Accepts none, debug, info, warn or error (case-insensitive). An unset or\n unrecognized value leaves the current level unchanged."]
     pub fn cwist_log_init();
 }
 extern "C" {
@@ -4235,17 +4235,35 @@ extern "C" {
     ) -> bool;
 }
 extern "C" {
-    #[doc = " Validate and answer an upgrade, requiring and selecting graphql-transport-ws."]
+    #[doc = " Validate and answer an upgrade, requiring and selecting graphql-transport-ws.\n  The Origin check is the WebSocket default: CWIST_WS_ALLOWED_ORIGINS when\n  set, else same-origin (a request without Origin is accepted); see\n  cwist_websocket_upgrade_response_ex(). A refused Origin gets 403."]
     pub fn cwist_graphql_ws_upgrade_response(
         req: *mut cwist_http_request,
         res: *mut cwist_http_response,
     ) -> bool;
 }
 extern "C" {
-    #[doc = " Upgrade a socket and negotiate graphql-transport-ws. Attach it to a reactor next."]
+    #[doc = " cwist_graphql_ws_upgrade_response() with the endpoint's own Origin\n  allow-list, same entries and meaning as cwist_app_ws_allow_origins();\n  NULL applies the default."]
+    pub fn cwist_graphql_ws_upgrade_response_ex(
+        req: *mut cwist_http_request,
+        res: *mut cwist_http_response,
+        allowed_origins: *const *const ::std::os::raw::c_char,
+        origin_count: usize,
+    ) -> bool;
+}
+extern "C" {
+    #[doc = " Upgrade a socket and negotiate graphql-transport-ws. Attach it to a reactor next.\n  Origin is checked as in cwist_graphql_ws_upgrade_response()."]
     pub fn cwist_graphql_ws_upgrade(
         req: *mut cwist_http_request,
         client_fd: ::std::os::raw::c_int,
+    ) -> bool;
+}
+extern "C" {
+    #[doc = " cwist_graphql_ws_upgrade() with the endpoint's own Origin allow-list\n  (see cwist_graphql_ws_upgrade_response_ex())."]
+    pub fn cwist_graphql_ws_upgrade_ex(
+        req: *mut cwist_http_request,
+        client_fd: ::std::os::raw::c_int,
+        allowed_origins: *const *const ::std::os::raw::c_char,
+        origin_count: usize,
     ) -> bool;
 }
 extern "C" {
@@ -4960,14 +4978,14 @@ extern "C" {
     );
 }
 extern "C" {
-    #[doc = " Blocking receive for streaming handlers on the HTTP/2 transport path.\n Returns 1 and fills @p out when a message arrived, 0 on client\n half-close (END_STREAM), and -1 when the call was cancelled (client\n RST_STREAM, deadline expiry, or transport error).  On the buffered\n (in-process) path this pops from the pre-decoded message array.\n @p out->data stays valid until the next recv on the same stream."]
+    #[doc = " Blocking receive for streaming handlers on the HTTP/2 transport path.\n Returns 1 and fills @p out when a message arrived, 0 on client\n half-close (END_STREAM), and -1 when the call was cancelled (client\n RST_STREAM, deadline expiry, or transport error).  On the buffered\n (in-process) path this pops from the pre-decoded message array.\n @p out->data stays valid until the next recv on the same stream.\n When the server ended the call (deadline expiry, a malformed or\n oversized message), a return of -1 also sets stream->status and\n stream->status_message to that outcome, so the handler may close with\n them. The trailers carry that outcome whatever status the handler\n passes to cwist_grpc_stream_close()."]
     pub fn cwist_grpc_stream_recv(
         stream: *mut cwist_grpc_stream,
         out: *mut cwist_grpc_message,
     ) -> ::std::os::raw::c_int;
 }
 extern "C" {
-    #[doc = " Non-zero when the call was cancelled or the deadline expired."]
+    #[doc = " Non-zero when the call was cancelled or the deadline expired. Like\n  cwist_grpc_stream_recv(), it sets stream->status and\n  stream->status_message when the server ended the call. The stream\n  fields belong to the handler thread: call both from the handler."]
     pub fn cwist_grpc_stream_cancelled(stream: *mut cwist_grpc_stream) -> ::std::os::raw::c_int;
 }
 extern "C" {
@@ -5670,14 +5688,14 @@ pub struct cwist_ws_frame {
     pub payload_len: usize,
 }
 extern "C" {
-    #[doc = " @brief Validate the upgrade request and fill a 101 Switching Protocols response.\n\n Computes the Sec-WebSocket-Accept key (sha1 + base64), sets status 101 and\n the Upgrade/Connection/Sec-WebSocket-Accept headers on @p res, but does NOT\n send anything. A version mismatch fills a 426 response instead.\n\n @param req Parsed upgrade request to validate.\n @param res Response object to fill (must be empty).\n @return true when the handshake is valid and @p res carries the 101 reply."]
+    #[doc = " @brief Validate the upgrade request and fill a 101 Switching Protocols response.\n\n Computes the Sec-WebSocket-Accept key (sha1 + base64), sets status 101 and\n the Upgrade/Connection/Sec-WebSocket-Accept headers on @p res, but does NOT\n send anything. A version mismatch fills a 426 response instead.\n\n The Origin check is the default one described at\n cwist_websocket_upgrade_response_ex() with a NULL list.\n\n @param req Parsed upgrade request to validate.\n @param res Response object to fill (must be empty).\n @return true when the handshake is valid and @p res carries the 101 reply."]
     pub fn cwist_websocket_upgrade_response(
         req: *mut cwist_http_request,
         res: *mut cwist_http_response,
     ) -> bool;
 }
 extern "C" {
-    #[doc = " @brief Validate an upgrade with an exact Origin allowlist.\n @param allowed_origins Allowed scheme/host/port origins, or NULL to disable Origin checks.\n @param origin_count Number of entries. A non-NULL empty list rejects every Origin."]
+    #[doc = " @brief Validate an upgrade with an Origin allow-list (RFC 6455 section 10.2).\n\n Entries are exact origins (\"https://app.example.com\"), \"same-origin\"\n (the Origin's scheme is the request's own, https on a TLS connection and\n http otherwise, and its host and port equal the request's Host, with the\n scheme's default port when omitted), or \"*\" (any\n Origin, and a request without one). A list without \"*\" rejects a request\n that has no Origin; a rejected request gets 403.\n\n With a NULL list, CWIST_WS_ALLOWED_ORIGINS (the same entries,\n comma-separated) applies when it is set. When it is not set, a request\n with an Origin must be same-origin and a request without Origin is\n accepted: browsers always send Origin, and clients that do not (CLI\n tools, servers) attach no browser cookies on a foreign page's behalf.\n X-Forwarded-Proto and Forwarded are not trusted, so behind a\n TLS-terminating proxy the page's https origin must be listed.\n\n @param allowed_origins Allowed origins, or NULL for the default above.\n @param origin_count Number of entries. A non-NULL empty list rejects every request."]
     pub fn cwist_websocket_upgrade_response_ex(
         req: *mut cwist_http_request,
         res: *mut cwist_http_response,
@@ -5686,7 +5704,7 @@ extern "C" {
     ) -> bool;
 }
 extern "C" {
-    #[doc = " @brief Upgrade a standard HTTP request to a WebSocket connection.\n @return `NULL` if the handshake fails or the request is invalid, otherwise the upgraded context."]
+    #[doc = " @brief Upgrade a standard HTTP request to a WebSocket connection.\n\n Applies the default Origin check (see cwist_websocket_upgrade_response_ex()\n with a NULL list) and sends 403 or 426 when the request is refused.\n\n @return `NULL` if the handshake fails or the request is invalid, otherwise the upgraded context."]
     pub fn cwist_websocket_upgrade(
         req: *mut cwist_http_request,
         client_fd: ::std::os::raw::c_int,
@@ -5700,6 +5718,10 @@ extern "C" {
         allowed_origins: *const *const ::std::os::raw::c_char,
         origin_count: usize,
     ) -> *mut cwist_websocket;
+}
+extern "C" {
+    #[doc = " @brief The upgrade request this connection was created from.\n\n A copy made at the upgrade, valid until cwist_websocket_destroy() (for a\n cwist_app_ws() handler: until the handler returns). It holds the method,\n path, raw query, version, headers, parsed query and path parameters, and\n the app and db pointers; it has no body and no socket (client_fd is -1).\n Read headers with cwist_http_header_get(req->headers, name). Do not\n modify or free it.\n\n @param ws Connection returned by a cwist_websocket_upgrade*() call or\n           passed to a cwist_app_ws() handler.\n @return The request, or NULL when @p ws is NULL or was not created by an\n         upgrade."]
+    pub fn cwist_websocket_request(ws: *const cwist_websocket) -> *const cwist_http_request;
 }
 extern "C" {
     #[doc = " @brief Receive a frame, blocking until data arrives or the socket closes.\n @return `NULL` on error or if the connection was closed."]
@@ -5789,6 +5811,12 @@ extern "C" {
 extern "C" {
     #[doc = " @brief Initiate the close handshake without blocking.\n\n Queues a CLOSE frame and schedules connection cleanup.  Must be callable\n from inside the on_message callback (i.e. from the reactor thread); the\n connection state is released once the current reactor turn unwinds.\n\n @param ws Connection to close. NULL is ignored."]
     pub fn cwist_websocket_async_close(ws: *mut cwist_websocket_async);
+}
+extern "C" {
+    #[doc = " @brief The upgrade request this async connection was created from.\n\n A copy made at the upgrade, valid for the connection's lifetime: from\n on_open until on_close returns, including every on_message call. Same\n contents as cwist_websocket_request(). Read it on the reactor thread, like\n the rest of the connection. Do not modify or free it.\n\n @param ws Async connection.\n @return The request, or NULL when @p ws is NULL or was attached without\n         one (for example by cwist_graphql_ws_attach())."]
+    pub fn cwist_websocket_async_request(
+        ws: *const cwist_websocket_async,
+    ) -> *const cwist_http_request;
 }
 #[doc = " @brief Function pointer type for HTTP route handlers.\n @param req Pointer to the HTTP request object.\n @param res Pointer to the HTTP response object."]
 pub type cwist_handler_func = ::std::option::Option<
@@ -6256,7 +6284,7 @@ extern "C" {
     );
 }
 extern "C" {
-    #[doc = " @brief Restrict the Origin header values a WebSocket route accepts.\n\n A browser sends the page's origin with every WebSocket handshake and\n attaches the site's cookies, so a route that trusts cookies should accept\n only its own pages (RFC 6455 section 10.2). Middleware registered with\n cwist_app_use() runs on the upgrade request before this check.\n\n Each entry is an exact origin such as \"https://app.example.com\" or\n \"http://localhost:5173\", or \"same-origin\", which accepts an Origin whose\n host and port equal the request's Host header. With a list set, a\n handshake without an Origin header, or with one not on the list, gets\n 403. Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same entries,\n comma-separated) when it is set, and otherwise accept any Origin.\n\n The strings are copied. Call after the route was registered with\n cwist_app_ws(), cwist_app_ws_opt() or cwist_app_ws_async(); pass NULL and\n 0 to drop the route's list again.\n\n @return true when the route exists and the list was stored."]
+    #[doc = " @brief Restrict the Origin header values a WebSocket route accepts.\n\n A browser sends the page's origin with every WebSocket handshake and\n attaches the site's cookies, so a route that trusts cookies should accept\n only its own pages (RFC 6455 section 10.2). Middleware registered with\n cwist_app_use() runs on the upgrade request before this check.\n\n Each entry is an exact origin such as \"https://app.example.com\" or\n \"http://localhost:5173\", \"same-origin\", which accepts an Origin with the\n request's scheme (https on TLS, http otherwise) whose host and port equal\n the request's Host header (a default port may be omitted), or \"*\", which\n accepts any Origin and a handshake without one. With a list set, a handshake without\n an Origin header, or with one not on the list, gets 403 (unless the list\n has \"*\"). Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same\n entries, comma-separated) when it is set. When neither is set, a\n handshake with an Origin must be same-origin and one without Origin is\n accepted: browsers always send Origin, while clients that send none\n (CLI tools, servers) carry no browser cookies for a foreign page.\n X-Forwarded-Proto is not trusted: behind a TLS-terminating proxy the\n request is plain, so list the page's https origin explicitly.\n\n The strings are copied. Call after the route was registered with\n cwist_app_ws(), cwist_app_ws_opt() or cwist_app_ws_async(); pass NULL and\n 0 to drop the route's list again.\n\n @return true when the route exists and the list was stored."]
     pub fn cwist_app_ws_allow_origins(
         app: *mut cwist_app,
         path: *const ::std::os::raw::c_char,

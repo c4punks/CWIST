@@ -158,6 +158,8 @@ fn websocket_echo_with_closure_state() {
     let _srv = serve(port, false, |app| {
         let prefix = String::from("rs:");
         app.websocket("/ws", move |ws| {
+            let path = ws.request().and_then(|r| r.path().map(str::to_owned));
+            assert_eq!(path.as_deref(), Some("/ws"));
             while let Some(msg) = ws.recv() {
                 match msg {
                     Message::Text(t) => ws.send_text(&format!("{prefix}{t}")).unwrap(),
