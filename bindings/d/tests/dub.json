@@ -1,0 +1,16 @@
+{
+  "name": "cwist-d-tests",
+  "description": "Real-socket tests for the CWIST D binding",
+  "license": "MIT",
+  "targetType": "executable",
+  "dependencies": {
+    "cwist": {
+      "path": ".."
+    }
+  },
+  "stringImportPaths": [
+    "../../../docs/api",
+    "..",
+    "../.."
+  ]
+}

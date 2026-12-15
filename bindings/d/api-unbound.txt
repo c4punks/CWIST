@@ -1,0 +1,12 @@
+# Baseline functions the D binding does not reach, with the reason.
+# May only shrink: scripts/ci/check_binding_coverage.py d fails on a stale entry.
+cwist_lwip_active_connections: baremetal-port
+cwist_lwip_close: baremetal-port
+cwist_lwip_config_init: baremetal-port
+cwist_lwip_get_connection_info: baremetal-port
+cwist_lwip_get_server_stats: baremetal-port
+cwist_lwip_listen: baremetal-port
+cwist_lwip_tls_create: baremetal-port
+cwist_lwip_tls_destroy: baremetal-port
+cwist_port_entropy: baremetal-port
+cwist_port_monotonic_ns: baremetal-port
