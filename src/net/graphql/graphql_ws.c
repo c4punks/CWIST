@@ -67,6 +67,12 @@ static bool gql_ws_subprotocol_offered(const char *value) {
 }
 
 bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_response *res) {
+    return cwist_graphql_ws_upgrade_response_ex(req, res, NULL, 0);
+}
+
+bool cwist_graphql_ws_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
+                                          const char *const *allowed_origins,
+                                          size_t origin_count) {
     if (!req || !res) return false;
     const char *offered = cwist_http_header_get(req->headers, "Sec-WebSocket-Protocol");
     if (!gql_ws_subprotocol_offered(offered)) {
@@ -75,7 +81,8 @@ bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_respo
         cwist_sstring_assign(res->body, "graphql-transport-ws subprotocol required");
         return false;
     }
-    if (!cwist_websocket_upgrade_response(req, res)) return false;
+    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count))
+        return false;
     cwist_error_t err =
         cwist_http_header_add(&res->headers, "Sec-WebSocket-Protocol", "graphql-transport-ws");
     if (!cwist_error_is_ok(&err)) {
@@ -90,10 +97,15 @@ bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_respo
 }
 
 bool cwist_graphql_ws_upgrade(cwist_http_request *req, int client_fd) {
+    return cwist_graphql_ws_upgrade_ex(req, client_fd, NULL, 0);
+}
+
+bool cwist_graphql_ws_upgrade_ex(cwist_http_request *req, int client_fd,
+                                 const char *const *allowed_origins, size_t origin_count) {
     if (!req || client_fd < 0) return false;
     cwist_http_response *res = cwist_http_response_create();
     if (!res) return false;
-    bool ok = cwist_graphql_ws_upgrade_response(req, res);
+    bool ok = cwist_graphql_ws_upgrade_response_ex(req, res, allowed_origins, origin_count);
     if (!ok) {
         if (res->status_code != CWIST_HTTP_OK) cwist_http_send_response(client_fd, res);
         cwist_http_response_destroy(res);
