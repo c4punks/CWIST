@@ -194,3 +194,7 @@ libcwist_baremetal.a
 example/stm32f769/build/
 .mbedtls-test/
 
+
+# Conformance runs (scripts/ci/conformance.sh)
+conformance-server
+cwist-conformance
