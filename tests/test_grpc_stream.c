@@ -426,6 +426,12 @@ static void test_deadline(cwist_app *app, live_state *st) {
     assert(frame_payload_contains(&f, "4")); /* DEADLINE_EXCEEDED */
 
     stop_server(cfd, &ctx, tid);
+    /* The transport sends the trailers when the deadline fires; the handler
+     * thread sees the cancellation on its own schedule. */
+    for (int i = 0; i < 200 && !atomic_load(&st->cancelled_seen); i++) {
+        struct timespec ts = {0, 10000000};
+        nanosleep(&ts, NULL);
+    }
     assert(atomic_load(&st->cancelled_seen) == 1);
 }
 
