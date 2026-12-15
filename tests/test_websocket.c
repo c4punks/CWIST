@@ -225,6 +225,36 @@ static void test_handshake_protocol_errors(void) {
     cwist_http_response_destroy(res);
     cwist_http_request_destroy(req);
 
+    /* RFC 6455 sections 11.3.1 and 11.3.5: a second Sec-WebSocket-Key or
+     * Sec-WebSocket-Version makes the handshake invalid (section 4.2.1);
+     * the server must not answer 101 for whichever copy it reads. Ported
+     * from websockets/ws websocket-server.test.js ("Sec-WebSocket-Key
+     * header is invalid", "Sec-WebSocket-Version header is invalid"). */
+    req = new_handshake_request();
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "AQIDBAUGBwgJCgsMDQ4PEA==");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    assert(cwist_http_header_get(res->headers, "Sec-WebSocket-Accept") == NULL);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    req = new_handshake_request();
+    cwist_http_header_add(&req->headers, "Sec-WebSocket-Version", "13");
+    res = cwist_http_response_create();
+    assert(!cwist_websocket_upgrade_response(req, res));
+    assert(res->status_code != 101);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
     static const char *allowed[] = {"https://api.example", "https://app.example"};
     req = new_handshake_request();
     cwist_http_header_add(&req->headers, "Origin", "https://app.example");
