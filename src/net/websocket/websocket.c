@@ -679,7 +679,10 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
             payload_len = ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) |
                           ((uint64_t)p[3] << 32) | ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
                           ((uint64_t)p[6] << 8) | ((uint64_t)p[7]);
-            if (payload_len < 65536) return ws_fail_protocol(ws);
+            /* RFC 6455 section 5.2: the most significant bit of a 64-bit
+             * length MUST be 0; that is a protocol error (1002), checked
+             * before the size limit would answer 1009. */
+            if (payload_len < 65536 || (payload_len >> 63)) return ws_fail_protocol(ws);
         }
 
         /* Reject frames that would force a huge allocation before any payload
