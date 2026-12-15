@@ -35,8 +35,8 @@ failing case.
 ---
 CWIST patch header
 Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
-Upstream status: not submitted yet; the upstream PR link goes here once
-  it is filed.  The parts of the original fix that upstream released in
+Upstream status: submitted as https://github.com/litespeedtech/lsquic/pull/764,
+  not merged yet.  The parts of the original fix that upstream released in
   4.13.0 are not in this patch: PROTOCOL_VIOLATION for a frame not
   allowed at its encryption level (upstream #697) and the bounds on
   HTTP/3 control-stream integers (upstream #747).  #747 does not reject
