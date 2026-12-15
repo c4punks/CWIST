@@ -16,8 +16,11 @@ fn request(method: &str, target: &str, extra: &str, body: &str) -> Vec<u8> {
 }
 
 fn get(app: &App, target: &str) -> String {
-    String::from_utf8(app.dispatch(&request("GET", target, "", "")).expect("dispatch"))
-        .expect("UTF-8 response")
+    String::from_utf8(
+        app.dispatch(&request("GET", target, "", ""))
+            .expect("dispatch"),
+    )
+    .expect("UTF-8 response")
 }
 
 fn status_line(response: &str) -> &str {
@@ -25,7 +28,10 @@ fn status_line(response: &str) -> &str {
 }
 
 fn body(response: &str) -> &str {
-    response.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("")
+    response
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b)
+        .unwrap_or("")
 }
 
 /// Counts how many times the value it is moved into is dropped.
@@ -47,7 +53,8 @@ fn routes_read_the_request_and_write_the_response() {
         let client = req.header("x-client").unwrap_or("none");
         res.set_status(200);
         res.add_header("X-Route", "users").expect("header");
-        res.set_body(format!("user {id} as {fmt} from {client}")).expect("body");
+        res.set_body(format!("user {id} as {fmt} from {client}"))
+            .expect("body");
     })
     .expect("register GET");
     app.post("/echo", |req, res| {
@@ -59,14 +66,20 @@ fn routes_read_the_request_and_write_the_response() {
     .expect("register POST");
 
     let raw = app
-        .dispatch(&request("GET", "/users/42?fmt=json", "X-Client: rust\r\n", ""))
+        .dispatch(&request(
+            "GET",
+            "/users/42?fmt=json",
+            "X-Client: rust\r\n",
+            "",
+        ))
         .expect("dispatch");
     let res = String::from_utf8(raw).unwrap();
     assert!(status_line(&res).starts_with("HTTP/1.1 200"), "{res}");
     assert!(res.contains("X-Route: users\r\n"), "{res}");
     assert_eq!(body(&res), "user 42 as json from rust");
 
-    let res = String::from_utf8(app.dispatch(&request("POST", "/echo", "", "ping")).unwrap()).unwrap();
+    let res =
+        String::from_utf8(app.dispatch(&request("POST", "/echo", "", "ping")).unwrap()).unwrap();
     assert!(status_line(&res).starts_with("HTTP/1.1 201"), "{res}");
     assert_eq!(body(&res), "ping");
 
@@ -76,9 +89,12 @@ fn routes_read_the_request_and_write_the_response() {
 #[test]
 fn every_method_routes_to_its_own_handler() {
     let mut app = App::new().unwrap();
-    app.put("/r", |_, res| res.set_body("put").unwrap()).unwrap();
-    app.delete("/r", |_, res| res.set_body("delete").unwrap()).unwrap();
-    app.patch("/r", |_, res| res.set_body("patch").unwrap()).unwrap();
+    app.put("/r", |_, res| res.set_body("put").unwrap())
+        .unwrap();
+    app.delete("/r", |_, res| res.set_body("delete").unwrap())
+        .unwrap();
+    app.patch("/r", |_, res| res.set_body("patch").unwrap())
+        .unwrap();
     for method in ["PUT", "DELETE", "PATCH"] {
         let res = String::from_utf8(app.dispatch(&request(method, "/r", "", "")).unwrap()).unwrap();
         assert_eq!(body(&res), method.to_lowercase(), "{method}: {res}");
@@ -103,7 +119,11 @@ fn handlers_are_dropped_exactly_once_when_the_app_is_dropped() {
         }
         get(&app, "/a");
         get(&app, "/b/1");
-        assert_eq!(drops.load(Ordering::SeqCst), 0, "dropped while the app is alive");
+        assert_eq!(
+            drops.load(Ordering::SeqCst),
+            0,
+            "dropped while the app is alive"
+        );
     }
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(drops.load(Ordering::SeqCst), 2);
@@ -151,8 +171,14 @@ fn a_rejected_registration_drops_the_handler_once() {
 fn cwist_rejects_header_injection_through_add_header() {
     let mut app = App::new().unwrap();
     app.get("/h", |_, res| {
-        assert_eq!(res.add_header("X-Bad", "a\r\nSet-Cookie: x=1"), Err(Error::Header));
-        assert_eq!(res.add_header("X-Nul", "a\0b"), Err(Error::InteriorNul("header value")));
+        assert_eq!(
+            res.add_header("X-Bad", "a\r\nSet-Cookie: x=1"),
+            Err(Error::Header)
+        );
+        assert_eq!(
+            res.add_header("X-Nul", "a\0b"),
+            Err(Error::InteriorNul("header value"))
+        );
         res.add_header("X-Good", "fine").unwrap();
         res.set_body("done").unwrap();
     })
@@ -170,7 +196,8 @@ fn a_panicking_handler_becomes_a_500_and_the_app_keeps_serving() {
         panic!("handler failure");
     })
     .unwrap();
-    app.get("/fine", |_, res| res.set_body("still here").unwrap()).unwrap();
+    app.get("/fine", |_, res| res.set_body("still here").unwrap())
+        .unwrap();
 
     let res = get(&app, "/boom");
     assert!(status_line(&res).starts_with("HTTP/1.1 500"), "{res}");
@@ -214,7 +241,11 @@ fn a_panicking_payload_does_not_abort_request_dispatch() {
         // An unwind from an extern "C" callback aborts the process. Isolate
         // the request so a regression fails this test, not the entire suite.
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "a_panicking_payload_does_not_abort_request_dispatch", "--nocapture"])
+            .args([
+                "--exact",
+                "a_panicking_payload_does_not_abort_request_dispatch",
+                "--nocapture",
+            ])
             .env(CHILD, "1")
             .output()
             .expect("run panic payload child");
@@ -234,7 +265,8 @@ fn a_panicking_payload_does_not_abort_request_dispatch() {
         std::panic::panic_any(PanicOnDrop);
     })
     .unwrap();
-    app.get("/fine", |_, res| res.set_body("still here").unwrap()).unwrap();
+    app.get("/fine", |_, res| res.set_body("still here").unwrap())
+        .unwrap();
 
     for _ in 0..2 {
         let res = get(&app, "/boom");
@@ -255,8 +287,13 @@ fn dispatch_reports_a_malformed_request() {
 /// Dispatches `GET target` with `extra` header lines; returns the head as text
 /// and the body as bytes (it may be compressed).
 fn get_raw(app: &App, target: &str, extra: &str) -> (String, Vec<u8>) {
-    let raw = app.dispatch(&request("GET", target, extra, "")).expect("dispatch");
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("header end");
+    let raw = app
+        .dispatch(&request("GET", target, extra, ""))
+        .expect("dispatch");
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("header end");
     let head = String::from_utf8(raw[..split].to_vec()).expect("UTF-8 head");
     (head, raw[split + 4..].to_vec())
 }
@@ -270,8 +307,10 @@ fn builtin_compress_encodes_what_the_client_accepts() {
     let mut app = App::new().unwrap();
     let _ = app.use_builtin_middleware(cwist::middleware::compress(64));
     let big = text.clone();
-    app.get("/big", move |_req, res| res.set_body(&big).unwrap()).unwrap();
-    app.get("/small", |_req, res| res.set_body("tiny").unwrap()).unwrap();
+    app.get("/big", move |_req, res| res.set_body(&big).unwrap())
+        .unwrap();
+    app.get("/small", |_req, res| res.set_body("tiny").unwrap())
+        .unwrap();
 
     let (head, body) = get_raw(&app, "/big", "Accept-Encoding: gzip, deflate, br\r\n");
     assert!(head.contains("Content-Encoding: gzip\r\n"), "{head}");
@@ -298,7 +337,7 @@ fn middleware_reads_the_request_and_edits_the_response_around_next() {
         assert_eq!(req.method(), Method::Get);
         let client = req.header("x-client").unwrap_or("none").to_owned();
         res.add_header("X-Before", &client).expect("header");
-        next();
+        next.run(req, res);
         // The response is serialized after the whole chain returns, so
         // changes made after next are sent too.
         assert_eq!(res.status(), 200);
@@ -313,7 +352,9 @@ fn middleware_reads_the_request_and_edits_the_response_around_next() {
     })
     .unwrap();
 
-    let raw = app.dispatch(&request("GET", "/r", "X-Client: rust\r\n", "")).unwrap();
+    let raw = app
+        .dispatch(&request("GET", "/r", "X-Client: rust\r\n", ""))
+        .unwrap();
     let res = String::from_utf8(raw).unwrap();
     assert!(status_line(&res).starts_with("HTTP/1.1 202"), "{res}");
     assert!(res.contains("X-Before: rust\r\n"), "{res}");
@@ -332,7 +373,7 @@ fn middleware_can_short_circuit_the_chain() {
             res.set_body("forbidden").unwrap();
             return;
         }
-        next();
+        next.run(req, res);
     })
     .unwrap();
     for path in ["/blocked", "/open"] {
@@ -347,7 +388,11 @@ fn middleware_can_short_circuit_the_chain() {
     let res = get(&app, "/blocked");
     assert!(status_line(&res).starts_with("HTTP/1.1 403"), "{res}");
     assert_eq!(body(&res), "forbidden");
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "the handler ran behind a short-circuit");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "the handler ran behind a short-circuit"
+    );
 
     let res = get(&app, "/open");
     assert_eq!(body(&res), "handler");
@@ -360,9 +405,9 @@ fn middleware_runs_in_registration_order() {
     let mut app = App::new().unwrap();
     for (before, after) in [("a", "A"), ("b", "B")] {
         let trace = Arc::clone(&trace);
-        app.use_middleware(move |_req, _res, next| {
+        app.use_middleware(move |req, res, next| {
             trace.lock().unwrap().push(before);
-            next();
+            next.run(req, res);
             trace.lock().unwrap().push(after);
         })
         .unwrap();
@@ -375,9 +420,9 @@ fn middleware_runs_in_registration_order() {
     .unwrap();
     // Middleware registered after a route still runs for it.
     let late_trace = Arc::clone(&trace);
-    app.use_middleware(move |_req, _res, next| {
+    app.use_middleware(move |req, res, next| {
         late_trace.lock().unwrap().push("c");
-        next();
+        next.run(req, res);
     })
     .unwrap();
 
@@ -389,9 +434,9 @@ fn middleware_runs_in_registration_order() {
 fn next_runs_the_rest_of_the_chain_only_once() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut app = App::new().unwrap();
-    app.use_middleware(|_req, _res, next| {
-        next();
-        next();
+    // Next::run consumes the Next, so a second run does not compile.
+    app.use_middleware(|req, res, next| {
+        next.run(req, res);
     })
     .unwrap();
     let handler_calls = Arc::clone(&calls);
@@ -412,15 +457,19 @@ fn middleware_is_dropped_exactly_once_when_the_app_is_dropped() {
         let mut app = App::new().unwrap();
         for _ in 0..2 {
             let guard = DropCounter(Arc::clone(&drops));
-            app.use_middleware(move |_req, _res, next| {
+            app.use_middleware(move |req, res, next| {
                 let _keep = &guard;
-                next();
+                next.run(req, res);
             })
             .unwrap();
         }
         get(&app, "/");
         get(&app, "/");
-        assert_eq!(drops.load(Ordering::SeqCst), 0, "dropped while the app is alive");
+        assert_eq!(
+            drops.load(Ordering::SeqCst),
+            0,
+            "dropped while the app is alive"
+        );
     }
     assert_eq!(drops.load(Ordering::SeqCst), 2);
 }
@@ -503,8 +552,8 @@ fn a_panicking_middleware_becomes_a_500_and_the_route_is_not_reached() {
 fn a_panic_after_next_replaces_the_response_with_a_500() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut app = App::new().unwrap();
-    app.use_middleware(|_req, _res, next| {
-        next();
+    app.use_middleware(|req, res, next| {
+        next.run(req, res);
         panic!("after next");
     })
     .unwrap();
@@ -555,11 +604,15 @@ fn sign_jwt(payload: &str, secret: &str) -> String {
 
 /// An app with `builtin`, then a Rust middleware that marks the response
 /// after `next`, then a Rust route counting its calls.
-fn app_with_builtin(builtin: cwist::middleware::BuiltinMiddleware, calls: &Arc<AtomicUsize>) -> App {
+fn app_with_builtin(
+    builtin: cwist::middleware::BuiltinMiddleware,
+    calls: &Arc<AtomicUsize>,
+) -> App {
     let mut app = App::new().unwrap();
-    app.use_builtin_middleware(builtin).expect("register built-in middleware");
-    app.use_middleware(|_req, res, next| {
-        next();
+    app.use_builtin_middleware(builtin)
+        .expect("register built-in middleware");
+    app.use_middleware(|req, res, next| {
+        next.run(req, res);
         res.add_header("X-After", "yes").unwrap();
     })
     .unwrap();
@@ -592,19 +645,28 @@ fn builtin_rate_limit_runs_the_rest_of_the_chain() {
 fn builtin_jwt_auth_guards_rust_routes() {
     const SECRET: &str = "rust-builtin-jwt-secret";
     let calls = Arc::new(AtomicUsize::new(0));
-    let app = app_with_builtin(cwist::middleware::jwt_auth(SECRET).expect("jwt middleware"), &calls);
+    let app = app_with_builtin(
+        cwist::middleware::jwt_auth(SECRET).expect("jwt middleware"),
+        &calls,
+    );
 
     let res = get(&app, "/r");
     assert!(status_line(&res).starts_with("HTTP/1.1 401"), "{res}");
     assert!(!res.contains("X-After"), "{res}");
 
-    let bearer = format!("Authorization: Bearer {}\r\n", sign_jwt("{\"sub\":\"alice\"}", "wrong"));
+    let bearer = format!(
+        "Authorization: Bearer {}\r\n",
+        sign_jwt("{\"sub\":\"alice\"}", "wrong")
+    );
     let res = String::from_utf8(app.dispatch(&request("GET", "/r", &bearer, "")).unwrap()).unwrap();
     assert!(status_line(&res).starts_with("HTTP/1.1 401"), "{res}");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
     // A valid token continues through the chain to the Rust route.
-    let bearer = format!("Authorization: Bearer {}\r\n", sign_jwt("{\"sub\":\"alice\"}", SECRET));
+    let bearer = format!(
+        "Authorization: Bearer {}\r\n",
+        sign_jwt("{\"sub\":\"alice\"}", SECRET)
+    );
     let res = String::from_utf8(app.dispatch(&request("GET", "/r", &bearer, "")).unwrap()).unwrap();
     assert!(status_line(&res).starts_with("HTTP/1.1 200"), "{res}");
     assert!(res.contains("X-After: yes\r\n"), "{res}");
@@ -625,7 +687,8 @@ fn a_jwt_secret_with_a_nul_byte_is_an_error_not_a_panic() {
 #[test]
 fn openapi_serves_live_routes_and_annotations() {
     let mut app = App::new().unwrap();
-    app.get("/users/:id", |_, res| res.set_body("user").unwrap()).unwrap();
+    app.get("/users/:id", |_, res| res.set_body("user").unwrap())
+        .unwrap();
     app.enable_openapi(
         None,
         OpenApiMeta {
@@ -636,7 +699,8 @@ fn openapi_serves_live_routes_and_annotations() {
         },
     )
     .unwrap();
-    app.openapi_annotate("GET", "/users/:id", Some("Fetch a user"), Some("users")).unwrap();
+    app.openapi_annotate("GET", "/users/:id", Some("Fetch a user"), Some("users"))
+        .unwrap();
 
     let res = get(&app, "/openapi.json");
     assert!(status_line(&res).starts_with("HTTP/1.1 200"), "{res}");
@@ -651,7 +715,10 @@ fn openapi_serves_live_routes_and_annotations() {
 fn tls_reload_rejects_an_invalid_certificate_pair() {
     let mut app = App::new().unwrap();
     assert_eq!(
-        app.reload_tls("/definitely/missing-cert.pem", "/definitely/missing-key.pem"),
+        app.reload_tls(
+            "/definitely/missing-cert.pem",
+            "/definitely/missing-key.pem"
+        ),
         Err(Error::TlsReload)
     );
 }

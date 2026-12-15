@@ -17,7 +17,9 @@ static SERIAL: Mutex<()> = Mutex::new(());
 
 /// Takes the serial lock and makes shutdowns skip the drain wait.
 fn serial() -> MutexGuard<'static, ()> {
-    let guard = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let guard = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     // SAFETY: only these tests touch the drain timeout; they hold SERIAL and
     // no server is running between tests, so nothing reads it concurrently.
     unsafe { cwist_sys::g_cwist_drain_timeout_sec = 0 };
@@ -25,7 +27,11 @@ fn serial() -> MutexGuard<'static, ()> {
 }
 
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 /// Counts how many times the value it is moved into is dropped.
@@ -46,7 +52,8 @@ where
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut app = App::new().expect("app");
-        app.get("/ping", |_, res| res.set_body("pong").unwrap()).unwrap();
+        app.get("/ping", |_, res| res.set_body("pong").unwrap())
+            .unwrap();
         setup(&mut app);
         let _ = tx.send(app.listen(port));
     });
@@ -58,11 +65,18 @@ where
 fn http_get(port: u16, path: &str) -> Option<(u16, String)> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").ok()?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
     let mut response = String::new();
     stream.read_to_string(&mut response).ok()?;
     let status = response.split(' ').nth(1)?.parse().ok()?;
-    let body = response.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
+    let body = response
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
     Some((status, body))
 }
 
@@ -78,7 +92,8 @@ fn wait_until_up(port: u16) -> bool {
 }
 
 fn finished(rx: &mpsc::Receiver<Result<(), Error>>) -> Result<(), Error> {
-    rx.recv_timeout(Duration::from_secs(15)).expect("listen did not return after shutdown")
+    rx.recv_timeout(Duration::from_secs(15))
+        .expect("listen did not return after shutdown")
 }
 
 #[test]
@@ -99,13 +114,20 @@ fn listen_serves_until_shutdown_is_requested() {
     assert!(wait_until_up(port), "server did not come up");
     assert_eq!(http_get(port, "/users/7"), Some((200, "user 7".to_owned())));
     assert_eq!(http_get(port, "/missing").map(|(s, _)| s), Some(404));
-    assert_eq!(drops.load(Ordering::SeqCst), 0, "handler dropped while serving");
+    assert_eq!(
+        drops.load(Ordering::SeqCst),
+        0,
+        "handler dropped while serving"
+    );
 
     cwist::shutdown();
     assert_eq!(finished(&done), Ok(()));
     // listen consumed the app: every handler is dropped once it returns.
     assert_eq!(drops.load(Ordering::SeqCst), 1);
-    assert!(http_get(port, "/ping").is_none(), "still serving after shutdown");
+    assert!(
+        http_get(port, "/ping").is_none(),
+        "still serving after shutdown"
+    );
 }
 
 #[test]
@@ -173,7 +195,9 @@ fn a_shutdown_requested_before_listen_makes_it_return_at_once() {
 /// Opens a connection and sends `GET path` without waiting for the answer.
 fn start_get(port: u16, path: &str) -> TcpStream {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
     write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
     stream
 }
@@ -193,9 +217,13 @@ fn completing_after_the_server_stopped_closes_the_connection() {
 
     assert!(wait_until_up(port));
     let mut answered = start_get(port, "/defer");
-    let first = rx.recv_timeout(Duration::from_secs(5)).expect("first handle");
+    let first = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("first handle");
     let mut dropped = start_get(port, "/defer");
-    let second = rx.recv_timeout(Duration::from_secs(5)).expect("second handle");
+    let second = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("second handle");
 
     // Both exchanges are still pending when the server stops, and listen
     // returns having destroyed the app and the reactors they were parked on.
@@ -233,7 +261,9 @@ fn listening_on_a_busy_port_is_an_error() {
 /// One GET accepting gzip over a fresh connection: (head, body bytes).
 fn get_accepting_gzip(port: u16, path: &str) -> (String, Vec<u8>) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
     write!(
         stream,
         "GET {path} HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
@@ -241,7 +271,10 @@ fn get_accepting_gzip(port: u16, path: &str) -> (String, Vec<u8>) {
     .unwrap();
     let mut raw = Vec::new();
     stream.read_to_end(&mut raw).unwrap();
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("header end");
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("header end");
     let head = String::from_utf8(raw[..split].to_vec()).expect("UTF-8 head");
     (head, raw[split + 4..].to_vec())
 }
@@ -269,7 +302,10 @@ fn compression_leaves_a_deferred_response_alone() {
             assert!(rx.recv_timeout(Duration::from_secs(5)).expect("respond"));
         })
         .unwrap();
-        app.get("/plain", move |_req, res| res.set_body(&plain_body_text).unwrap()).unwrap();
+        app.get("/plain", move |_req, res| {
+            res.set_body(&plain_body_text).unwrap()
+        })
+        .unwrap();
     });
 
     assert!(wait_until_up(port));
@@ -280,10 +316,16 @@ fn compression_leaves_a_deferred_response_alone() {
     assert_eq!(finished(&done), Ok(()));
 
     // The same middleware compresses an ordinary response...
-    assert!(plain_head.contains("Content-Encoding: gzip\r\n"), "{plain_head}");
+    assert!(
+        plain_head.contains("Content-Encoding: gzip\r\n"),
+        "{plain_head}"
+    );
     // ...but not one the async completion owns.
     assert!(deferred_head.starts_with("HTTP/1.1 200"), "{deferred_head}");
-    assert!(!deferred_head.contains("Content-Encoding"), "{deferred_head}");
+    assert!(
+        !deferred_head.contains("Content-Encoding"),
+        "{deferred_head}"
+    );
     assert_eq!(deferred_body, body.as_bytes());
 }
 
@@ -312,7 +354,9 @@ fn async_handler_completes_from_another_thread() {
     )
     .unwrap();
 
-    let defer = rx.recv_timeout(Duration::from_secs(5)).expect("receive async handle");
+    let defer = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("receive async handle");
     assert!(defer.respond(200, "text/plain", "deferred body"));
 
     let mut response = String::new();
@@ -327,8 +371,14 @@ fn async_handler_completes_from_another_thread() {
 /// Sends one GET and returns the raw response, for checks on headers.
 fn raw_get(port: u16, path: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     response
@@ -352,9 +402,15 @@ fn dropping_an_unanswered_async_response_answers_500() {
     });
 
     assert!(wait_until_up(port));
-    assert_eq!(http_get(port, "/drop"), Some((500, "Internal Server Error".to_owned())));
+    assert_eq!(
+        http_get(port, "/drop"),
+        Some((500, "Internal Server Error".to_owned()))
+    );
     // A panic unwinds through the handle's Drop: still one 500, not a hang.
-    assert_eq!(http_get(port, "/panic"), Some((500, "Internal Server Error".to_owned())));
+    assert_eq!(
+        http_get(port, "/panic"),
+        Some((500, "Internal Server Error".to_owned()))
+    );
     // The server is unaffected.
     assert_eq!(http_get(port, "/ping"), Some((200, "pong".to_owned())));
 
@@ -371,14 +427,17 @@ fn a_deferred_response_is_read_only_for_the_handler_and_middleware() {
     let middleware_seen = Arc::clone(&seen);
     let done = serve(port, move |app| {
         let _ = app.use_middleware(move |req, res, next| {
-            next();
+            next.run(req, res);
             // Middleware is app-wide; only record the deferred route, not
             // the /ping readiness probe.
             if req.path() != Some("/defer") {
                 return;
             }
             let late = res.add_header("X-Late", "1");
-            middleware_seen.lock().unwrap().push(format!("middleware {late:?}"));
+            middleware_seen
+                .lock()
+                .unwrap()
+                .push(format!("middleware {late:?}"));
         });
         app.get("/defer", move |req, res| {
             let handle = cwist::AsyncResponse::defer(req, res).expect("defer");
@@ -442,14 +501,18 @@ fn completing_after_a_timeout_returns_false() {
 
     // The timeout already answered and released the completion's reference;
     // the handle's own reference keeps it valid, and the late answers lose.
-    let handle = rx.recv_timeout(Duration::from_secs(5)).expect("receive async handle");
+    let handle = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("receive async handle");
     let mut owned = cwist::OwnedResponse::new().unwrap();
     owned.set_status(200);
     owned.set_body("too late").unwrap();
     assert!(!handle.respond_with(owned));
 
     assert_eq!(http_get(port, "/slow").map(|(s, _)| s), Some(504));
-    let handle = rx.recv_timeout(Duration::from_secs(5)).expect("receive async handle");
+    let handle = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("receive async handle");
     drop(handle);
 
     assert_eq!(http_get(port, "/ping"), Some((200, "pong".to_owned())));
@@ -462,8 +525,10 @@ fn builtin_rate_limit_answers_429_over_tcp() {
     let _serial = serial();
     let port = free_port();
     let done = serve(port, |app| {
-        app.use_builtin_middleware(cwist::middleware::rate_limit_ip(2)).unwrap();
-        app.get("/limited", |_req, res| res.set_body("ok").unwrap()).unwrap();
+        app.use_builtin_middleware(cwist::middleware::rate_limit_ip(2))
+            .unwrap();
+        app.get("/limited", |_req, res| res.set_body("ok").unwrap())
+            .unwrap();
     });
 
     assert!(wait_until_up(port));

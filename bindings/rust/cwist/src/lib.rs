@@ -46,28 +46,32 @@ mod db;
 mod error;
 mod http;
 mod jwt;
-mod orm;
 mod openapi;
+mod orm;
+mod routes;
 mod scheduler;
 mod server;
 mod siphash;
 mod sstring;
 mod support;
+mod tls;
 
 mod arena;
 
 pub mod middleware;
 
-pub use app::App;
+pub use app::{App, Next};
 pub use arena::Arena;
 pub use async_response::AsyncResponse;
-pub use db::Db;
+pub use db::{Db, Row, Value};
 pub use error::Error;
-pub use http::{Method, OwnedResponse, Request, Response};
+pub use http::{Method, OwnedRequest, OwnedResponse, Request, Response};
+pub use jwt::{sign, sign_ed25519, sign_es256, verify, verify_ed25519, verify_es256, Claims};
 pub use openapi::OpenApiMeta;
 pub use orm::{Orm, OrmResult, OrmValue};
+pub use routes::{EndpointOpts, Message, WebSocket};
 pub use scheduler::Scheduler;
 pub use server::shutdown;
 pub use siphash::Key;
 pub use sstring::SString;
-pub use jwt::{sign, sign_ed25519, sign_es256, verify, verify_ed25519, verify_es256, Claims};
+pub use tls::TlsStats;

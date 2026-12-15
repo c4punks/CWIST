@@ -48,6 +48,11 @@ pub enum Error {
     /// `cwist_jwt_verify()` rejected the token: it is malformed, its
     /// HMAC-SHA256 signature does not match, or it has expired.
     InvalidToken,
+    /// A CWIST call reported failure. The value names the operation, for
+    /// example `"cwist_app_use_https"`.
+    Call(&'static str),
+    /// A string CWIST returned is not valid UTF-8.
+    Utf8,
 }
 
 impl fmt::Display for Error {
@@ -68,6 +73,8 @@ impl fmt::Display for Error {
             Error::TlsReload => f.write_str("could not reload the TLS certificate and key"),
             Error::JwtSign => f.write_str("CWIST could not sign the token"),
             Error::InvalidToken => f.write_str("the JWT token is invalid or expired"),
+            Error::Call(op) => write!(f, "{op} failed"),
+            Error::Utf8 => f.write_str("CWIST returned a string that is not valid UTF-8"),
         }
     }
 }
