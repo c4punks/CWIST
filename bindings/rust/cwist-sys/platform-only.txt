@@ -1,7 +1,0 @@
-# Baseline functions whose header wrapper.h includes on one OS only,
-# `name  os  # reason`. os is linux or macos (as Python's sys.platform
-# names them: linux, darwin). check_rust_binding_coverage.py requires them
-# to be bound on that OS and not bound elsewhere.
-cwist_io_uring_destroy_sqpoll  linux  # io_uring is Linux-only (cwist/sys/io/uring_sqpoll.h)
-cwist_io_uring_init_sqpoll  linux  # io_uring is Linux-only (cwist/sys/io/uring_sqpoll.h)
-cwist_io_uring_sqpoll_send  linux  # io_uring is Linux-only (cwist/sys/io/uring_sqpoll.h)
