@@ -1385,6 +1385,31 @@ int main(void) {
     }
     printf("[PASS] HTTP/3 request field names must be tokens.\n");
 
+    /* RFC 9114 section 4.1.2: an invalid :scheme value (not ALPHA *( ALPHA /
+     * DIGIT / "+" / "-" / "." ), RFC 3986 section 3.1) makes the request
+     * malformed. Ported from aioquic tests/test_h3.py
+     * test_validate_request_headers. */
+    static const char *const bad_schemes[] = {"", "ht tp", "1x", "h_s"};
+    for (size_t i = 0; i < sizeof(bad_schemes) / sizeof(bad_schemes[0]); i++) {
+        const char *fields[] = {":method", "GET", ":scheme", bad_schemes[i], ":path", "/",
+                                ":authority", "localhost"};
+        raw_req_t rq = {.fields = fields, .nfields = 4, .fin = 1};
+        g_handler_called = 0;
+        raw_rq_send(&rqc, &rq);
+        assert(rq.reset && !rq.timed_out);
+        assert(g_handler_called == 0);
+    }
+    /* te carries the "trailers" keyword, which is case-insensitive (RFC 9110
+     * section 10.1.4); aioquic test_validate_request_headers. */
+    {
+        const char *fields[] = {":method", "GET", ":scheme", "web+x.1-a", ":path", "/",
+                                ":authority", "localhost", "te", "Trailers"};
+        raw_req_t rq = {.fields = fields, .nfields = 5, .fin = 1};
+        raw_rq_send(&rqc, &rq);
+        assert(raw_rq_status(&rq) == 200);
+    }
+    printf("[PASS] HTTP/3 :scheme must be a URI scheme; te: Trailers is accepted.\n");
+
     /* Issue #1589: a declared content-length over the cap gets 413 as soon
      * as the header block is in, without buffering the body first (no FIN
      * is sent here, so the old FIN-time check never answered). */
