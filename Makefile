@@ -1493,6 +1493,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2_h2c_evict \
                test_http3 \
                test_http3_defer \
+               test_http3_request_stream \
                test_http3_client_datagram \
                test_http3_datagram_channel \
                test_http3_client_latency \
@@ -2136,6 +2137,12 @@ test_http3: $(LIB_NAME) tests/test_http3.c
 	$(CC) $(CFLAGS) -o test_http3 tests/test_http3.c $(LIB_NAME) $(LIBS)
 	./test_http3
 
+# Includes src/net/http/http3.c with the lsquic stream calls replaced by a
+# scripted stream, like fuzz_http3.
+test_http3_request_stream: $(LIB_NAME) tests/test_http3_request_stream.c src/net/http/http3.c
+	$(CC) $(CFLAGS) -o $@ tests/test_http3_request_stream.c $(LIB_NAME) $(LIBS)
+	./$@
+
 test_http3_defer: $(LIB_NAME) tests/test_http3_defer.c
 	$(CC) $(CFLAGS) -o test_http3_defer tests/test_http3_defer.c $(LIB_NAME) $(LIBS)
 	./test_http3_defer
@@ -2150,7 +2157,7 @@ test_http3_client_latency: $(LIB_NAME) tests/test_http3_client_latency.c
 	./$@
 else
 # CWIST_HTTP3=0: the module and its tests are compiled out.
-test_http3 test_http3_client_datagram test_http3_client_latency:
+test_http3 test_http3_request_stream test_http3_client_datagram test_http3_client_latency:
 	@echo "CWIST_HTTP3=0: skipping $@"
 endif
 
