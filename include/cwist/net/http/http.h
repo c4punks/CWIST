@@ -232,7 +232,7 @@ typedef struct cwist_http_response {
     bool stream_failed;        ///< A live sink rejected a chunk/head.
     cwist_sstring *stream_buf; ///< Framed chunk payload (hex\r\ndata\r\n...).
     size_t stream_flushed;     ///< stream_buf prefix already pushed to stream_sink.
-    int (*stream_sink)(void *ctx, const char *data, size_t len); ///< Live sink (streaming dispatch only).
+    int (*stream_sink)(void *ctx, const char *data, size_t len); ///< Live sink (streaming dispatch, HTTP/1 sockets).
     void *stream_sink_ctx;
     bool stream_head_sent;     ///< Head serialized and pushed to the sink.
 
