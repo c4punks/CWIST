@@ -23,7 +23,7 @@
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WORKERS` | supported | 양의 정수 또는 `auto` | 프로세스가 사용할 수 있는 CPU당 하나 | 이벤트 루프에 들어가기 전에 fork하는 워커 프로세스 수. |
+| `CWIST_WORKERS` | supported | 양의 정수 또는 `auto` | CPU당 하나 (Linux: 프로세스 affinity 마스크에 포함된 CPU 수, 그 외 시스템: 시스템 CPU 수) | 이벤트 루프에 들어가기 전에 fork하는 워커 프로세스 수. |
 | `CWIST_C1M_MODE` | supported | `0` 또는 `false`면 끔 | `1` | `1`이면 CWIST 리액터(C1M)로 서비스하고, `0`이면 classic 스레드 풀을 선택합니다. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | 환경에서 설정하지 않은 다른 변수를 채워 주는 프리셋입니다(명시한 값이 우선). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: 여기에 `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`를 추가. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. 알 수 없는 값이면 경고를 내고 `default`를 씁니다. |
 | `CWIST_DRAIN_TIMEOUT` | supported | 초, `0`~`3600` | `5` | 종료할 때 앱을 destroy하기 전에 처리 중인 요청을 기다리는 시간. 범위를 벗어난 값은 stderr에 알리고 무시합니다. |

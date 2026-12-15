@@ -24,7 +24,7 @@ Each variable has one status. The status says what v4 promises about it.
 
 | Variable | Status | Values | Default | Effect |
 |----------|--------|--------|---------|--------|
-| `CWIST_WORKERS` | supported | positive integer or `auto` | one per CPU available to the process | Worker processes forked before the event loop. |
+| `CWIST_WORKERS` | supported | positive integer or `auto` | one per CPU (Linux: CPUs in the process affinity mask; other systems: system CPU count) | Worker processes forked before the event loop. |
 | `CWIST_C1M_MODE` | supported | `0` or `false` disables | `1` | `1` serves on the CWIST reactor (C1M); `0` selects the classic thread pool. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | Preset that fills in other variables the environment leaves unset (explicit values win). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: adds `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. An unknown value warns and uses `default`. |
 | `CWIST_DRAIN_TIMEOUT` | supported | seconds, `0`–`3600` | `5` | How long shutdown waits for in-flight requests before the app is destroyed. Out of range values are reported on stderr and ignored. |
