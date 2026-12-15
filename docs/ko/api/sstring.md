@@ -14,7 +14,7 @@ cwist_sstring *cwist_sstring_create(void);
 ```c
 cwist_error_t cwist_sstring_assign_len(cwist_sstring *str, const char *data, size_t len);
 ```
-바이너리 안전 대입입니다. 정확히 `len`바이트를 복사하고 (편의를 위해 끝에 NUL을 덧붙임), 덕분에 HTTP 핸들러가 `\0`이 들어 있는 POST 본문도 저장할 수 있습니다.
+바이너리 안전 대입입니다. 정확히 `len`바이트를 복사하고 편의상 끝에 NUL을 덧붙입니다. 그래서 HTTP 핸들러가 `\0`이 들어 있는 POST 본문도 저장할 수 있습니다.
 
 ### `cwist_sstring_append`
 ```c
@@ -26,7 +26,7 @@ cwist_error_t cwist_sstring_append(cwist_sstring *str, const char *suffix);
 ```c
 cwist_error_t cwist_sstring_append_len(cwist_sstring *str, const char *data, size_t len);
 ```
-바이너리 안전 덧붙이기입니다. HTTP 응답 직렬화기가 정확한 `Content-Length` 바이트를 스트리밍할 때 사용합니다.
+바이너리 안전 덧붙이기입니다. HTTP 응답 시리얼라이저가 정확한 `Content-Length` 바이트를 스트리밍할 때 사용합니다.
 
 ### `cwist_sstring_assign`
 ```c
@@ -46,7 +46,7 @@ cwist_error_t cwist_sstring_trim(cwist_sstring *str);
 ```c
 int cwist_sstring_compare(cwist_sstring *str, const char *compare_to);
 ```
-문자열 내용을 NUL로 끝나는 C 문자열과 비교합니다. 같으면 0, `str`이 `compare_to`보다 앞서면 음수, 뒤면 양수를 반환합니다 (`strcmp`와 같은 의미).
+문자열 내용을 NUL로 끝나는 C 문자열과 비교합니다. 같으면 0, `str`이 `compare_to`보다 앞서면 음수, 뒤에 오면 양수를 반환합니다. `strcmp`와 같은 의미입니다.
 
 ### `cwist_sstring_destroy`
 ```c
