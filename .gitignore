@@ -176,3 +176,7 @@ c100k_https_client
 c100k_server.log
 c100k_client.log
 webtransport_echo_server
+
+# Conformance runs (scripts/ci/conformance.sh)
+conformance-server
+cwist-conformance
