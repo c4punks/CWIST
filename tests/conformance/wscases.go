@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -398,6 +399,32 @@ func init() {
 				}
 				if c := closeCode(fs); c != 1000 {
 					return fmt.Errorf("close code %d, expected 1000", c)
+				}
+				return nil
+			})),
+		wsCase("ws-27", wsSrc+" websocket.test.js (close event is raised when server closes connection)", "RFC 6455 section 7.1.1",
+			"after the closing handshake the server closes the TCP connection first (SHOULD)", both(func(t, p string) error {
+				conn, r, rest, err := wsHandshake(t, wsRequest(p, ""))
+				if err != nil {
+					return err
+				}
+				defer conn.Close()
+				if r.Status != 101 {
+					return fmt.Errorf("status %d", r.Status)
+				}
+				if _, err := conn.Write(close1000); err != nil {
+					return err
+				}
+				fs, err := wsReadFrames(conn, rest)
+				if c := closeCode(fs); c != 1000 {
+					return fmt.Errorf("close code %d, expected 1000", c)
+				}
+				if err == nil { // stopped at the Close frame: wait for EOF
+					_, err = readUntil(conn, 3*time.Second, func([]byte) bool { return false })
+				}
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() {
+					return fmt.Errorf("the server kept the TCP connection open after the Close exchange")
 				}
 				return nil
 			})),
