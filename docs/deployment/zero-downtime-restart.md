@@ -1,7 +1,7 @@
 # Zero-downtime restart via socket handoff
 
-A CWIST server can be replaced by a new process — a new binary, a new
-configuration, a new version — without dropping the listener. The new process
+A CWIST server can be replaced by a new process - a new binary, a new
+configuration, a new version - without dropping the listener. The new process
 binds the same port while the old one is still serving, the old one is then
 signalled to drain, and clients never see the port refuse a connection.
 
@@ -15,8 +15,8 @@ never need to trust each other beyond sharing a port.
   the other BSDs support it as well; where the option does not exist CWIST
   compiles it out and a second bind fails with `EADDRINUSE` as before.
 - Both processes must set `SO_REUSEPORT`. CWIST sets it by default on every
-  listen socket (TCP and the HTTP/3 UDP socket), so two CWIST processes — or
-  two generations of the same binary — always qualify.
+  listen socket (TCP and the HTTP/3 UDP socket), so two CWIST processes - or
+  two generations of the same binary - always qualify.
 - `CWIST_REUSEPORT` controls the behavior. It defaults to on; setting it to
   `0` or `false` restores the classic "second bind fails" behavior, which some
   deployments prefer as a guard against accidentally starting two instances.
@@ -31,8 +31,8 @@ never need to trust each other beyond sharing a port.
 2. Send `SIGTERM` (or `SIGINT`) to the old process. CWIST's graceful shutdown
    closes the old listening sockets at once, so from that moment every new
    connection hashes onto the new process only.
-3. The old process finishes in-flight requests — up to `CWIST_DRAIN_TIMEOUT`
-   seconds, default 5, exiting early once nothing is in flight — and exits.
+3. The old process finishes in-flight requests - up to `CWIST_DRAIN_TIMEOUT`
+   seconds, default 5, exiting early once nothing is in flight - and exits.
    Idle keep-alive connections it still holds are closed gracefully (FIN), so
    clients with the usual "retry on a stale keep-alive connection" logic
    reconnect onto the new process without a failed request.
@@ -84,7 +84,7 @@ them; the client's QUIC stack treats that as path loss and recovers by
 retransmitting, and falls back to a fresh connection (or TLS session resumption
 against the new process) in the worst case. In practice: TCP handoffs are
 lossless, HTTP/3 handoffs are lossless at the request level but a small share
-of QUIC connections may reset and reconnect. Plan HTTP/3 deploys accordingly —
+of QUIC connections may reset and reconnect. Plan HTTP/3 deploys accordingly -
 drain longer, and prefer clients that tolerate a connection retry.
 
 ## Verifying a deploy
