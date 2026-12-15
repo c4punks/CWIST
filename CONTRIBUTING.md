@@ -16,13 +16,16 @@ receives changes only as cherry-picked, already-reviewed commits from
 `dev`, so a PR opened against the wrong base cannot simply be retargeted.
 
 A CI workflow (`.github/workflows/redirect-main-prs-to-dev.yml`) will
-attempt this recreation automatically for any PR opened against `main`: it
+attempt this recreation automatically for a fork PR opened against `main`: it
 cherry-picks your commits onto a fresh branch off `dev`, opens a new PR
 there, and closes the original with a link to it, preserving your
 authorship. If your commits don't cherry-pick cleanly against `dev`'s
 current state, the bot labels the PR `needs-manual-dev-redirect` and asks
 a maintainer to sort it out by hand. Either way, this is a safety net for
 mistakes, not a substitute for branching from `dev` correctly.
+
+The workflow skips a PR whose head branch is in this repository. Such a
+PR is a maintainer's cherry-pick batch from `dev`, and it stays on `main`.
 
 ```sh
 git clone https://github.com/c4punks/CWIST.git
