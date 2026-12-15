@@ -39,6 +39,10 @@
  * the response on the worker before handing it to the connection thread.
  * WebSocket upgrades and CONNECT tunnels pass through as raw byte relays on
  * cleartext HTTP/1.1 fronts (and return 501 on TLS/HTTP-2/HTTP-3 fronts).
+ * A CONNECT target must be authority-form "host:port" matching Host
+ * (RFC 9110 section 9.3.6), and a tunnel is opened only when the matching
+ * rule covers the whole upstream: origin route "/" mapped to target route
+ * "/". A rule limited to a path prefix answers 403 without dialing.
  * A WebSocket relay starts only after the upstream answered 101 with a
  * Sec-WebSocket-Accept matching the client's key (RFC 6455 section 4.1);
  * any other answer reaches the client as a normal response and the
