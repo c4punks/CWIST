@@ -23,7 +23,7 @@
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WORKERS` | supported | 양의 정수 또는 `auto` | CPU당 하나 (Linux: 프로세스 affinity 마스크에 포함된 CPU 수, 그 외 시스템: 시스템 CPU 수) | 이벤트 루프에 들어가기 전에 fork하는 워커 프로세스 수. |
+| `CWIST_WORKERS` | supported | 양의 정수 또는 `auto` | CPU당 하나 | 이벤트 루프에 들어가기 전에 fork하는 워커 프로세스 수. |
 | `CWIST_C1M_MODE` | supported | `0` 또는 `false`면 끔 | `1` | `1`이면 CWIST 리액터(C1M)로 서비스하고, `0`이면 classic 스레드 풀을 선택합니다. |
 | `CWIST_PROFILE` | supported | `default`, `performance`, `lowmem`, `lowlat` | `default` | 환경에서 설정하지 않은 다른 변수를 채워 주는 프리셋입니다(명시한 값이 우선). `default`: `CWIST_C1M_MODE=1`, `CWIST_REACTOR_DRAIN_CHUNK=8`. `performance`: 여기에 `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_HTTP_BATCH=64`를 추가. `lowmem`: `CWIST_C1M_MODE=1`, `CWIST_MALLOC_ARENA_MAX=1`, `CWIST_WORKERS=2`. `lowlat`: `CWIST_C1M_MODE=0`. 알 수 없는 값이면 경고를 내고 `default`를 씁니다. |
 | `CWIST_DRAIN_TIMEOUT` | supported | 초, `0`~`3600` | `5` | 종료할 때 앱을 destroy하기 전에 처리 중인 요청을 기다리는 시간. 범위를 벗어난 값은 stderr에 알리고 무시합니다. |
@@ -31,6 +31,9 @@
 | `CWIST_FD_LIMIT_TARGET` | supported | 0보다 큰 정수 | `1050000` | 서버가 시작할 때 스스로 올리는 열린 파일 소프트 한도(하드 한도까지만). [C1M 파일 한도](c1m-file-limits.md)를 참고하세요. |
 | `CWIST_MALLOC_ARENA_MAX` | tuning | 0 이상의 정수 | 미설정(glibc 기본값) | glibc 전용: `mallopt(M_ARENA_MAX)`. `1`로 두면 할당자 동시성을 조금 내주는 대신 RSS가 크게 줄어듭니다. |
 | `CWIST_MALLOC_TRIM_IDLE_SEC` | tuning | 초, `0`~`86400` | `30` | glibc 전용(다른 환경에서는 아무 동작도 하지 않음): 이벤트 없는 리액터 유휴 시간이 누적으로 이 값에 이르면, 리액터가 이벤트가 0개인 웨이크업에서 `malloc_trim(0)`을 호출해 아레나 상단의 빈 메모리를 OS에 돌려줍니다. 유휴 웨이크업에서만 실행하므로 핫 패스에는 비용이 없습니다. 부하 라운드 한 번 뒤에 워커당 중앙값 약 1.2 MiB를 돌려준 것으로 측정됐습니다. `0`이면 trim을 끕니다. |
+
+`CWIST_WORKERS`의 CPU 수는 Linux에서는 프로세스 affinity 마스크에 포함된 CPU 수이고,
+그 외 시스템에서는 시스템 CPU 수입니다.
 
 ## Classic 스레드 풀
 
