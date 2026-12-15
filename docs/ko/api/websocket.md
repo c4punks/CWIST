@@ -60,6 +60,26 @@ origin은 `https://`로 시작하므로, scheme까지 비교하면 이런 페이
 이전처럼 모든 origin을 허용하려면 `CWIST_WS_ALLOWED_ORIGINS="*"`를 설정하거나 라우트에
 `{"*"}` 목록을 지정하세요.
 
+### `cwist_websocket_request`
+```c
+const cwist_http_request *cwist_websocket_request(const cwist_websocket *ws);
+```
+연결을 만든 업그레이드 요청을 반환합니다. 핸들러는 이 요청에서 경로, 쿼리, 헤더를 읽을 수 있으며
+토큰이나 쿠키 확인에 쓸 수 있습니다. 업그레이드할 때 만든 복사본이고 연결이 해제될 때까지
+유효합니다. `cwist_app_ws` 핸들러라면 핸들러가 반환할 때까지입니다. 본문과 소켓은 들어 있지 않으며
+`client_fd`는 -1입니다. 반환값을 수정하거나 해제하지 마세요.
+
+```c
+void chat_handler(cwist_websocket *ws) {
+    const cwist_http_request *req = cwist_websocket_request(ws);
+    const char *token = cwist_http_header_get(req->headers, "Authorization");
+    /* ... */
+}
+```
+
+async 연결에서는 `cwist_websocket_async_request(ws)`가 같은 역할을 합니다. 반환값은 `on_open`부터
+`on_close`가 반환할 때까지 리액터 스레드에서 유효합니다.
+
 ### `cwist_websocket_receive`
 WebSocket 프레임 하나를 받습니다.
 ```c

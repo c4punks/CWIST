@@ -451,6 +451,121 @@ static const cwist_ws_tls_ops *ws_tls_of(const cwist_websocket *ws, void **tls) 
     return ops;
 }
 
+/* --- Upgrade request of a blocking connection ------------------------------
+ * cwist_websocket's layout is frozen, so the copy of the upgrade request a
+ * handler reads through cwist_websocket_request() is kept in a table keyed
+ * by the connection, like the TLS bindings above. */
+typedef struct ws_req_binding {
+    const cwist_websocket *ws;
+    cwist_http_request *req;
+    struct ws_req_binding *next;
+} ws_req_binding;
+
+static ws_req_binding *g_ws_req[WS_TLS_BUCKETS];
+static pthread_mutex_t g_ws_req_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uint g_ws_req_count;
+
+bool cwist_ws_internal_bind_request(const cwist_websocket *ws, cwist_http_request *req) {
+    ws_req_binding *b = ws && req ? (ws_req_binding *)cwist_alloc(sizeof(*b)) : NULL;
+    if (!b) {
+        cwist_http_request_destroy(req);
+        return false;
+    }
+    b->ws = ws;
+    b->req = req;
+    unsigned i = ws_tls_bucket(ws);
+    pthread_mutex_lock(&g_ws_req_lock);
+    b->next = g_ws_req[i];
+    g_ws_req[i] = b;
+    atomic_fetch_add(&g_ws_req_count, 1);
+    pthread_mutex_unlock(&g_ws_req_lock);
+    return true;
+}
+
+static void ws_request_unbind(const cwist_websocket *ws) {
+    if (atomic_load(&g_ws_req_count) == 0) return;
+    unsigned i = ws_tls_bucket(ws);
+    ws_req_binding *found = NULL;
+    pthread_mutex_lock(&g_ws_req_lock);
+    for (ws_req_binding **pp = &g_ws_req[i]; *pp; pp = &(*pp)->next) {
+        if ((*pp)->ws == ws) {
+            found = *pp;
+            *pp = found->next;
+            atomic_fetch_sub(&g_ws_req_count, 1);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ws_req_lock);
+    if (found) {
+        cwist_http_request_destroy(found->req);
+        cwist_free(found);
+    }
+}
+
+const cwist_http_request *cwist_websocket_request(const cwist_websocket *ws) {
+    if (!ws || atomic_load(&g_ws_req_count) == 0) return NULL;
+    unsigned i = ws_tls_bucket(ws);
+    const cwist_http_request *req = NULL;
+    pthread_mutex_lock(&g_ws_req_lock);
+    for (ws_req_binding *b = g_ws_req[i]; b; b = b->next) {
+        if (b->ws == ws) {
+            req = b->req;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_ws_req_lock);
+    return req;
+}
+
+static bool ws_copy_sstring(cwist_sstring **dst, const cwist_sstring *src) {
+    *dst = cwist_sstring_create();
+    if (!*dst) return false;
+    if (!src || !src->data || src->size == 0) return true;
+    return ws_output_ok(cwist_sstring_assign_len(*dst, src->data, src->size));
+}
+
+static void ws_copy_param(const char *key, const char *value, void *ctx) {
+    cwist_query_map_set((cwist_query_map *)ctx, key, value);
+}
+
+static bool ws_copy_params(cwist_query_map **dst, cwist_query_map *src) {
+    if (!src) return true;
+    *dst = cwist_query_map_create();
+    if (!*dst) return false;
+    cwist_query_map_foreach(src, ws_copy_param, *dst);
+    return true;
+}
+
+cwist_http_request *cwist_ws_internal_request_copy(const cwist_http_request *req) {
+    if (!req) return NULL;
+    /* Heap only, no arena: the copy lives as long as the connection and may
+     * be released on another thread than the one that made it. */
+    cwist_http_request *c = (cwist_http_request *)cwist_alloc(sizeof(*c));
+    if (!c) return NULL;
+    memset(c, 0, sizeof(*c));
+    c->method = req->method;
+    c->client_fd = -1;
+    c->app = req->app;
+    c->db = req->db;
+    c->upgraded = true;
+    c->stream_id = req->stream_id;
+    c->endpoint_opts = req->endpoint_opts;
+    bool ok = ws_copy_sstring(&c->path, req->path) && ws_copy_sstring(&c->query, req->query) &&
+              ws_copy_sstring(&c->version, req->version) && ws_copy_sstring(&c->body, NULL) &&
+              ws_copy_params(&c->query_params, req->query_params) &&
+              ws_copy_params(&c->path_params, req->path_params);
+    for (const cwist_http_header_node *h = req->headers; ok && h; h = h->next) {
+        if (!h->key || !h->key->data || !h->value) continue;
+        ok = ws_output_ok(cwist_http_header_add(&c->headers, h->key->data,
+                                                h->value->data ? h->value->data : ""));
+    }
+    if (!ok) {
+        cwist_http_request_destroy(c);
+        return NULL;
+    }
+    return c;
+}
+
 /* --- Blocking timeouts and keepalive (#1577) ------------------------------
  * A blocking connection used to wait in recv()/send() for ever, so a silent
  * or vanished peer held its handler thread for good. Reads now give up after
@@ -626,7 +741,12 @@ cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_f
     if (err.error.err_i16 != 0) return NULL;
 
     req->upgraded = true;
-    return cwist_ws_internal_new(client_fd, &neg);
+    cwist_websocket *ws = cwist_ws_internal_new(client_fd, &neg);
+    if (ws && !cwist_ws_internal_bind_request(ws, cwist_ws_internal_request_copy(req))) {
+        cwist_websocket_destroy(ws);
+        return NULL;
+    }
+    return ws;
 }
 
 cwist_websocket *cwist_websocket_upgrade(cwist_http_request *req, int client_fd) {
@@ -1228,6 +1348,7 @@ void cwist_websocket_destroy(cwist_websocket *ws) {
     if (ws) {
         ws_deflate_unbind(ws);
         ws_tls_unbind(ws);
+        ws_request_unbind(ws);
         cwist_free(ws->frag_buf);
         cwist_free(ws);
     }

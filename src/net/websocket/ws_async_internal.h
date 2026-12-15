@@ -62,11 +62,13 @@ void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code);
 /** Called after connection state is ready and before initial bytes are parsed. */
 typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
 
-/** Attach with open notification and a lower per-message receive limit. */
+/** Attach with open notification and a lower per-message receive limit.
+ *  @p req, when not NULL, is copied and served by
+ *  cwist_websocket_async_request() for the connection's lifetime. */
 cwist_websocket_async *cwist_websocket_async_attach_full(
     int fd, cwist_reactor_t *reactor, cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open,
     cwist_ws_on_close_t on_close, void *user_data, const uint8_t *initial, size_t initial_len,
-    size_t max_message_bytes);
+    size_t max_message_bytes, const cwist_http_request *req);
 
 struct cwist_ws_async_tls_ops;
 
@@ -80,7 +82,8 @@ struct cwist_ws_async_tls_ops;
 cwist_websocket_async *cwist_websocket_async_attach_tls(
     int fd, void *tls, const struct cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
-    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes);
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req);
 
 /** Test diagnostics: write the state of every idle sweep (dead flag, queued
  *  posts, linked connections, oldest activity and the current second) to

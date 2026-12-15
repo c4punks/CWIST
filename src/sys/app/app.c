@@ -3697,12 +3697,12 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                           route->ws_async_on_message, route->ws_async_on_open,
                           route->ws_async_on_close, route->ws_async_user_data,
                           (const uint8_t *)aconn->rbuf, aconn->len,
-                          route->ws_async_max_message_bytes)
+                          route->ws_async_max_message_bytes, req)
                     : cwist_websocket_async_attach_full(
                           req->client_fd, aconn->reactor, route->ws_async_on_message,
                           route->ws_async_on_open, route->ws_async_on_close,
                           route->ws_async_user_data, (const uint8_t *)aconn->rbuf,
-                          aconn->len, route->ws_async_max_message_bytes);
+                          aconn->len, route->ws_async_max_message_bytes, req);
             if (attached) {
                 /* Bytes already read past the upgrade request were
                  * copied into the WS stash by attach.  The HTTP layer

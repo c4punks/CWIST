@@ -92,6 +92,23 @@ cwist_websocket *cwist_websocket_upgrade_ex(cwist_http_request *req, int client_
                                             size_t origin_count);
 
 /**
+ * @brief The upgrade request this connection was created from.
+ *
+ * A copy made at the upgrade, valid until cwist_websocket_destroy() (for a
+ * cwist_app_ws() handler: until the handler returns). It holds the method,
+ * path, raw query, version, headers, parsed query and path parameters, and
+ * the app and db pointers; it has no body and no socket (client_fd is -1).
+ * Read headers with cwist_http_header_get(req->headers, name). Do not
+ * modify or free it.
+ *
+ * @param ws Connection returned by a cwist_websocket_upgrade*() call or
+ *           passed to a cwist_app_ws() handler.
+ * @return The request, or NULL when @p ws is NULL or was not created by an
+ *         upgrade.
+ */
+const cwist_http_request *cwist_websocket_request(const cwist_websocket *ws);
+
+/**
  * @brief Receive a frame, blocking until data arrives or the socket closes.
  * @return `NULL` on error or if the connection was closed.
  */

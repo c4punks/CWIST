@@ -1644,12 +1644,41 @@ static void origin_env_list_child(void) {
     assert(origin_status("app.example", NULL, NULL, 0, false) == 403);
 }
 
+/* cwist_websocket_request(): the upgrade request stays readable after the
+ * caller released its own copy, until the connection is destroyed. */
+static void test_websocket_request_accessor(void) {
+    assert(cwist_websocket_request(NULL) == NULL);
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    cwist_http_request *req = new_handshake_request();
+    cwist_sstring_assign(req->path, "/chat");
+    cwist_sstring_assign(req->query, "room=9");
+    req->query_params = cwist_query_map_create();
+    cwist_query_map_set(req->query_params, "room", "9");
+    cwist_http_header_add(&req->headers, "X-Token", "t0k");
+    cwist_websocket *ws = cwist_websocket_upgrade(req, sv[0]);
+    assert(ws != NULL);
+    cwist_http_request_destroy(req);
+    const cwist_http_request *seen = cwist_websocket_request(ws);
+    assert(seen != NULL && seen != req);
+    assert(strcmp(seen->path->data, "/chat") == 0);
+    assert(strcmp(seen->query->data, "room=9") == 0);
+    assert(strcmp(cwist_query_map_get(seen->query_params, "room"), "9") == 0);
+    assert(strcmp(cwist_http_header_get(seen->headers, "X-Token"), "t0k") == 0);
+    assert(seen->method == CWIST_HTTP_GET && seen->client_fd == -1);
+    cwist_websocket_destroy(ws);
+    close(sv[0]);
+    close(sv[1]);
+    printf("cwist_websocket_request tests passed.\n");
+}
+
 int main() {
     run_forked(deflate_env_off_child);
     run_forked(blocking_timeouts_child);
     run_forked(origin_env_any_child);
     run_forked(origin_env_list_child);
     test_default_origin_policy();
+    test_websocket_request_accessor();
     test_handshake_key_generation();
     test_handshake_rejects_bad_version();
     test_handshake_validation();

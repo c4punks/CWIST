@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (859) ==
+== functions (861) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -848,12 +848,14 @@ cwist_webrtc_ctx_set_close_handler
 cwist_webrtc_ctx_set_message_handler
 cwist_webrtc_handle_offer
 cwist_websocket_async_close
+cwist_websocket_async_request
 cwist_websocket_async_send
 cwist_websocket_close
 cwist_websocket_destroy
 cwist_websocket_frame_destroy
 cwist_websocket_receive
 cwist_websocket_receive_sequenced
+cwist_websocket_request
 cwist_websocket_send
 cwist_websocket_send_fragments
 cwist_websocket_send_sequenced
@@ -865,7 +867,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (860) ==
+== function signatures (862) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1710,12 +1712,14 @@ cwist_webrtc_ctx_set_close_handler: void (cwist_webrtc_ctx *, cwist_webrtc_close
 cwist_webrtc_ctx_set_message_handler: void (cwist_webrtc_ctx *, cwist_webrtc_message_cb, void *)
 cwist_webrtc_handle_offer: int (cwist_webrtc_ctx *, const char *, char *, size_t)
 cwist_websocket_async_close: void (cwist_websocket_async *)
+cwist_websocket_async_request: const cwist_http_request * (const cwist_websocket_async *)
 cwist_websocket_async_send: int (cwist_websocket_async *, cwist_ws_opcode_t, const uint8_t *, size_t)
 cwist_websocket_close: void (cwist_websocket *)
 cwist_websocket_destroy: void (cwist_websocket *)
 cwist_websocket_frame_destroy: void (cwist_ws_frame *)
 cwist_websocket_receive: cwist_ws_frame * (cwist_websocket *)
 cwist_websocket_receive_sequenced: uint8_t * (cwist_websocket *, size_t *)
+cwist_websocket_request: const cwist_http_request * (const cwist_websocket *)
 cwist_websocket_send: int (cwist_websocket *, cwist_ws_opcode_t, const uint8_t *, size_t)
 cwist_websocket_send_fragments: int (cwist_websocket *, cwist_ws_opcode_t, const cwist_ws_fragment *, size_t)
 cwist_websocket_send_sequenced: int (cwist_websocket *, const uint8_t *, size_t, uint16_t)

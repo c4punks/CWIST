@@ -134,6 +134,19 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
 cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
                                                const cwist_ws_upgrade_policy *policy);
 
+/**
+ * @brief Copy what a handler may read from the upgrade request: method,
+ * path, raw query, version, headers, parsed query and path parameters, and
+ * the app and db pointers. The copy owns no socket (client_fd is -1) and
+ * is released with cwist_http_request_destroy().
+ * @return The copy, or NULL on allocation failure.
+ */
+cwist_http_request *cwist_ws_internal_request_copy(const cwist_http_request *req);
+
+/** Keep @p req (owned from here on, also on failure) as the upgrade request
+ *  of @p ws until cwist_websocket_destroy(). */
+bool cwist_ws_internal_bind_request(const cwist_websocket *ws, cwist_http_request *req);
+
 /** The non-blocking TLS I/O functions for @p https_conn's async path. */
 const cwist_ws_async_tls_ops *cwist_ws_internal_async_tls_ops(void);
 

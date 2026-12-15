@@ -94,7 +94,8 @@ cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *ht
     req->upgraded = true;
     cwist_websocket *ws = cwist_ws_internal_new(conn->fd, &neg);
     if (!ws) return NULL;
-    if (!cwist_ws_internal_bind_tls(ws, conn, &g_ws_tls_blocking_ops)) {
+    if (!cwist_ws_internal_bind_tls(ws, conn, &g_ws_tls_blocking_ops) ||
+        !cwist_ws_internal_bind_request(ws, cwist_ws_internal_request_copy(req))) {
         cwist_websocket_destroy(ws);
         return NULL;
     }

@@ -63,6 +63,27 @@ would refuse every such page.
 To accept any origin as before, set `CWIST_WS_ALLOWED_ORIGINS="*"` or give the
 route the list `{"*"}`.
 
+### `cwist_websocket_request`
+```c
+const cwist_http_request *cwist_websocket_request(const cwist_websocket *ws);
+```
+Returns the upgrade request the connection was created from, so a handler
+can read its path, query and headers (for example a token or cookie). It is a
+copy made at the upgrade, valid until the connection is destroyed (for a
+`cwist_app_ws` handler: until the handler returns). It has no body and no
+socket (`client_fd` is -1). Do not modify or free it.
+
+```c
+void chat_handler(cwist_websocket *ws) {
+    const cwist_http_request *req = cwist_websocket_request(ws);
+    const char *token = cwist_http_header_get(req->headers, "Authorization");
+    /* ... */
+}
+```
+
+`cwist_websocket_async_request(ws)` is the same for an async connection; it
+is valid from `on_open` until `on_close` returns, on the reactor thread.
+
 ### `cwist_websocket_receive`
 Receives a single WebSocket frame.
 ```c

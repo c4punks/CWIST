@@ -104,6 +104,8 @@ struct cwist_websocket_async {
     uint32_t park_deadline_sec;
 
     uint32_t last_active_sec; /* Monotonic timestamp of last frame activity (idle reaping). */
+    /* Copy of the upgrade request (cwist_websocket_async_request()), or NULL. */
+    cwist_http_request *request;
     ws_async_sweep_t *sweep;  /* Owning idle-sweep context (NULL when reaping is disabled). */
     struct cwist_websocket_async *sweep_next; /* Intrusive sweep list link. */
     bool closed;              /* CLOSE handshake initiated (send side). */
@@ -206,6 +208,16 @@ static void ws_async_close_transport(int fd, void *tls, const cwist_ws_async_tls
         cwist_ws_internal_close_fd(fd);
 }
 
+/* Release the buffers and the struct; the transport is already closed. */
+static void ws_async_free(cwist_websocket_async *ws) {
+    cwist_free(ws->stash);
+    cwist_free(ws->frag_buf);
+    ws_async_park_clear(ws);
+    ws_deflate_destroy(ws->deflate);
+    cwist_http_request_destroy(ws->request);
+    cwist_free(ws);
+}
+
 static void ws_async_teardown(cwist_websocket_async *ws) {
     /* Protocol layers (e.g. graphql-ws) release per-connection state here;
      * runs before any memory is freed and exactly once per connection. */
@@ -215,11 +227,7 @@ static void ws_async_teardown(cwist_websocket_async *ws) {
         ws->fd = -1;
         ws->tls = NULL;
     }
-    cwist_free(ws->stash);
-    cwist_free(ws->frag_buf);
-    ws_async_park_clear(ws);
-    ws_deflate_destroy(ws->deflate);
-    cwist_free(ws);
+    ws_async_free(ws);
 }
 
 /**
@@ -1370,7 +1378,8 @@ static void ws_async_read_ready(int fd, void *ctx) {
 static cwist_websocket_async *ws_async_attach_common(
     int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
-    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req) {
     /* Take the permessage-deflate decision the upgrade response parked for
      * this fd first, so no failure path below can leave it behind (#1507). */
     ws_deflate_negotiation neg;
@@ -1407,6 +1416,7 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->parked_bytes = 0;
     ws->park_deadline_sec = 0;
     ws->last_active_sec = cwist_fast_monotonic_sec();
+    ws->request = NULL;
     ws->sweep = NULL;
     ws->sweep_next = NULL;
     ws->closed = false;
@@ -1418,13 +1428,21 @@ static cwist_websocket_async *ws_async_attach_common(
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
-    /* Build the codec for the decision taken above before any frame can be
-     * delivered. */
+    /* Build the codec for the decision taken above, and keep the upgrade
+     * request, before any callback can run. */
     if (have_neg && neg.enabled) {
         ws->deflate = ws_deflate_create(&neg);
         if (!ws->deflate) {
             ws_async_close_transport(fd, tls, tls_ops);
             cwist_free(ws);
+            return NULL;
+        }
+    }
+    if (req) {
+        ws->request = cwist_ws_internal_request_copy(req);
+        if (!ws->request) {
+            ws_async_close_transport(fd, tls, tls_ops);
+            ws_async_free(ws);
             return NULL;
         }
     }
@@ -1459,11 +1477,7 @@ static cwist_websocket_async *ws_async_attach_common(
             tls_ops->close(tls);
         else
             close(fd);
-        cwist_free(ws->stash);
-        cwist_free(ws->frag_buf);
-        ws_async_park_clear(ws);
-        ws_deflate_destroy(ws->deflate);
-        cwist_free(ws);
+        ws_async_free(ws);
         return NULL;
     }
 
@@ -1477,11 +1491,7 @@ static cwist_websocket_async *ws_async_attach_common(
         ws_async_sweep_unlink(ws);
         if (opened && on_close) on_close(ws, user_data);
         ws_async_close_transport(fd, tls, tls_ops);
-        cwist_free(ws->stash);
-        cwist_free(ws->frag_buf);
-        ws_async_park_clear(ws);
-        ws_deflate_destroy(ws->deflate);
-        cwist_free(ws);
+        ws_async_free(ws);
         return NULL;
     }
     return ws;
@@ -1490,17 +1500,23 @@ static cwist_websocket_async *ws_async_attach_common(
 cwist_websocket_async *cwist_websocket_async_attach_full(
     int fd, cwist_reactor_t *reactor, cwist_ws_on_message_t on_message,
     cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close, void *user_data,
-    const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req) {
     return ws_async_attach_common(fd, NULL, NULL, reactor, on_message, on_open, on_close,
-                                  user_data, initial, initial_len, max_message_bytes);
+                                  user_data, initial, initial_len, max_message_bytes, req);
 }
 
 cwist_websocket_async *cwist_websocket_async_attach_tls(
     int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
-    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req) {
     return ws_async_attach_common(fd, tls, tls_ops, reactor, on_message, on_open, on_close,
-                                  user_data, initial, initial_len, max_message_bytes);
+                                  user_data, initial, initial_len, max_message_bytes, req);
+}
+
+const cwist_http_request *cwist_websocket_async_request(const cwist_websocket_async *ws) {
+    return ws ? ws->request : NULL;
 }
 
 cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *reactor,
@@ -1509,7 +1525,7 @@ cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *
                                                        void *user_data, const uint8_t *initial,
                                                        size_t initial_len) {
     return cwist_websocket_async_attach_full(fd, reactor, on_message, NULL, on_close, user_data,
-                                             initial, initial_len, 0);
+                                             initial, initial_len, 0, NULL);
 }
 
 void cwist_websocket_async_debug_sweeps(FILE *out) {
