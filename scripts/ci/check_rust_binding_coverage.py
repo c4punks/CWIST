@@ -45,6 +45,8 @@ from pathlib import Path
 BASELINE = Path("docs/api/v4.0-api-baseline.txt")
 BLOCKLIST = Path("bindings/rust/cwist-sys/blocklist.txt")
 UNWRAPPED = Path("bindings/rust/cwist/api-unwrapped.txt")
+PLATFORM_ONLY = Path("bindings/rust/cwist-sys/platform-only.txt")
+OS_NAMES = {"linux": "linux", "darwin": "macos"}
 WRAPPER_SRC = Path("bindings/rust/cwist/src")
 
 
@@ -77,6 +79,22 @@ def parse_list(text: str, need_reason: bool) -> tuple[dict[str, str], list[str]]
     return entries, errors
 
 
+def parse_platform_only(text: str) -> tuple[dict[str, str], list[str]]:
+    """Returns ({name: os}, errors) for `name  os  # reason` lines."""
+    entries: dict[str, str] = {}
+    errors: list[str] = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 2 or parts[1] not in OS_NAMES.values() or "#" not in raw:
+            errors.append(f"line {lineno}: expected `name  linux|macos  # reason`: {raw!r}")
+            continue
+        entries[parts[0]] = parts[1]
+    return entries, errors
+
+
 def wrapped_functions(src: Path) -> set[str]:
     names: set[str] = set()
     for path in sorted(src.rglob("*.rs")):
@@ -97,15 +115,27 @@ def git_show(root: Path, ref: str, path: Path) -> str | None:
         return None
 
 
-def check(root: Path, bindings: str | None, base_ref: str | None) -> list[str]:
+def check(root: Path, bindings: str | None, base_ref: str | None,
+          target_os: str | None = None) -> list[str]:
     errors: list[str] = []
     baseline = public_functions((root / BASELINE).read_text())
 
     blocked, errs = parse_list((root / BLOCKLIST).read_text(), need_reason=False)
     errors += [f"{BLOCKLIST}: {e}" for e in errs]
+    platform_path = root / PLATFORM_ONLY
+    platform_only, errs = (parse_platform_only(platform_path.read_text())
+                           if platform_path.exists() else ({}, []))
+    errors += [f"{PLATFORM_ONLY}: {e}" for e in errs]
+    if target_os is None:
+        target_os = OS_NAMES.get(sys.platform, sys.platform)
     if bindings is not None:
         bound = bound_functions(bindings)
-        for name in sorted(baseline - bound - set(blocked)):
+        # Functions of another OS are excused here, and must not be bound.
+        elsewhere = {n for n, os_name in platform_only.items() if os_name != target_os}
+        for name in sorted(elsewhere & bound):
+            errors.append(f"cwist-sys: {name} is {platform_only[name]}-only in {PLATFORM_ONLY} "
+                          f"but bound on {target_os}; fix the entry")
+        for name in sorted(baseline - bound - set(blocked) - elsewhere):
             errors.append(f"cwist-sys: {name} is in the API baseline but not bound "
                           f"(bindgen could not translate it?); fix it or list it in {BLOCKLIST}")
         for name in sorted(set(blocked) & bound):
@@ -142,6 +172,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--base-ref", help="git ref whose api-unwrapped.txt this one may only shrink from")
     ap.add_argument("--print-unwrapped", action="store_true",
                     help="print baseline functions the wrapper does not call, and exit")
+    ap.add_argument("--target-os", choices=sorted(OS_NAMES.values()),
+                    help="OS the bindings were generated for (default: this host)")
     ap.add_argument("root", nargs="?", default=".")
     args = ap.parse_args(argv)
     root = Path(args.root)
@@ -153,7 +185,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     bindings = Path(args.bindings).read_text() if args.bindings else None
-    errors = check(root, bindings, args.base_ref)
+    errors = check(root, bindings, args.base_ref, args.target_os)
     for e in errors:
         print(e, file=sys.stderr)
     if errors:

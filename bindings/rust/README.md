@@ -62,7 +62,9 @@ change.
 
 `scripts/ci/check_rust_binding_coverage.py` runs in `rust.yml` after the
 build. Every baseline function must appear in the generated `bindings.rs` or
-in `blocklist.txt`, and be called by the safe wrapper or be listed in
+in `blocklist.txt` (or, for a function whose header is included on one OS
+only, be listed in `cwist-sys/platform-only.txt` and checked on that OS), and
+be called by the safe wrapper or be listed in
 `cwist/api-unwrapped.txt` with a reason. A listed function that becomes
 wrapped fails until its entry is removed, and on pull requests a new entry for
 a function that already existed fails: the list only shrinks.
