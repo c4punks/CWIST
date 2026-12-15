@@ -29,10 +29,67 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
         .imports = &.{.{ .name = "c", .module = translate.createModule() }},
     });
+    linkCwist(b, mod, target, flags);
+
+    const tests = b.addTest(.{ .root_module = mod });
+    const test_step = b.step("test", "Run the binding tests against libcwist");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+
+    // Socket tests: a client built on libc calls (src/test_sys.h).
+    const test_sys = b.addTranslateC(.{
+        .root_source_file = b.path("src/test_sys.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const socket_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/socket_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "cwist", .module = mod },
+            .{ .name = "sys", .module = test_sys.createModule() },
+        },
+    }) });
+    const run_socket = b.addRunArtifact(socket_tests);
+    // The tests find the example TLS certificate relative to this directory.
+    run_socket.setCwd(b.path("."));
+    test_step.dependOn(&run_socket.step);
+
+    // API coverage: every function in docs/api/v4.0-api-baseline.txt must be
+    // a function in the translated module `c`, or be listed in
+    // api-unbound.txt. This checks what translate-c really produced; the
+    // repository's scripts/ci/check_binding_coverage.py checks the header
+    // list without a compiler. Only available inside the CWIST repository.
+    const files = b.addWriteFiles();
+    _ = files.addCopyFile(b.path("../../docs/api/v4.0-api-baseline.txt"), "baseline.txt");
+    _ = files.addCopyFile(b.path("api-unbound.txt"), "unbound.txt");
+    const coverage = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = files.add("coverage.zig", @embedFile("src/coverage.zig")),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "c", .module = translate.createModule() },
+            .{ .name = "c_atomic", .module = b.createModule(.{
+                .root_source_file = b.path("src/c_atomic.zig"),
+                .target = target,
+                .optimize = optimize,
+            }) },
+        },
+    }) });
+    // Linking checks that libcwist exports every function too.
+    linkCwist(b, coverage.root_module, target, flags);
+    const coverage_step = b.step("api-coverage", "Check that every baseline C function is translated");
+    coverage_step.dependOn(&b.addRunArtifact(coverage).step);
+}
+
+/// Links libcwist and its dependencies from the `cwist.pc` flags. -lc, -lm,
+/// -lpthread and -ldl map to Zig's own libc handling; everything else is
+/// searched in the -L directories first, so libcwist and its bundled
+/// dependencies link statically.
+fn linkCwist(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget, flags: Flags) void {
     for (flags.lib_dirs.items) |dir| mod.addLibraryPath(b.graph.cwdRelativePath(dir));
-    // -lc, -lm, -lpthread and -ldl map to Zig's own libc handling; everything
-    // else is searched in the -L directories first, so libcwist and its
-    // bundled dependencies link statically.
     for (flags.libs.items) |lib| {
         if (std.mem.eql(u8, lib, "stdc++")) {
             linkCxxRuntime(b, mod, target);
@@ -40,10 +97,6 @@ pub fn build(b: *std.Build) void {
             mod.linkSystemLibrary(lib, .{ .use_pkg_config = .no });
         }
     }
-
-    const tests = b.addTest(.{ .root_module = mod });
-    const test_step = b.step("test", "Run the binding tests against libcwist");
-    test_step.dependOn(&b.addRunArtifact(tests).step);
 }
 
 /// Links the C++ runtime libcwist's bundled C++ code (BoringSSL) was built

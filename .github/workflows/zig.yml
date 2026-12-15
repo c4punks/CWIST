@@ -87,6 +87,20 @@ jobs:
           cd bindings/zig
           zig build test --summary all
 
+      # Shrink-only API coverage: every baseline function is translated into
+      # cwist.c or listed in bindings/zig/api-unbound.txt.
+      - name: API coverage gate
+        shell: bash
+        run: |
+          python3 scripts/ci/check_binding_coverage.py zig
+          python3 scripts/ci/test_check_binding_coverage.py
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/cwist/lib/pkgconfig"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/opt/homebrew/opt/curl/lib/pkgconfig"
+          fi
+          cd bindings/zig
+          zig build api-coverage --summary all
+
       - name: example/zig-hello serves requests
         shell: bash
         run: |

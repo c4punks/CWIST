@@ -4,8 +4,19 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
 
 * The C API is translated from the installed CWIST headers at build time
   (`b.addTranslateC`, see `src/cwist.h`) and available as `cwist.c`.
+  `src/cwist.h` includes every canonical header (all of
+  `include/cwist/<area>/`, plus `openapi.h` and `livemsg.h`; not the WASM,
+  WASI or bare-metal port headers), so `cwist.c` has 903 of the 913
+  functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
+  other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` adds a Zig layer on top:
-  * `App` with `get`/`post`/`put`/`delete`/`patch` routes
+  * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
+    (any method, endpoint options, route name, owned context)
+  * Error handlers (`onError`, `onStatus`)
+  * WebSocket routes (`websocket`, `WebSocket.recv`/`sendText`/`sendBinary`,
+    `wsAllowOrigins`, `wsDeflate`)
+  * Static files (`staticDir`) and listener setup (`useHttps`, `useHttps2`,
+    `useHttps3`, `useHttp2`, `useHttp3`)
   * Custom middleware (`useMiddleware`) and built-in middleware (`useBuiltinMiddleware`)
   * `Request`, `Response`, and `OwnedResponse`
   * Deferred async responses (`AsyncResponse.defer`, `respond`, `respondWith`, `abort`, `setTimeout`)
@@ -27,6 +38,20 @@ make && make install PREFIX=$HOME/.local
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 cd bindings/zig && zig build test
 ```
+
+`zig build test` runs the in-memory tests in `src/cwist.zig` and the
+real-socket tests in `src/socket_test.zig` (HTTP routes, error handlers,
+static files with 304, WebSocket echo and the Origin policy, HTTPS through
+`curl`). The HTTPS test needs `curl`.
+
+## API coverage gate
+
+`zig build api-coverage` compiles `src/coverage.zig` against the translated
+module: every baseline function must be a function in `cwist.c`, or be listed
+in `api-unbound.txt`; a listed function that is translated fails too, so the
+list only shrinks. `scripts/ci/check_binding_coverage.py zig` checks the same
+thing from the header list without a compiler. Both run in `zig.yml`. The step
+reads `docs/api/` and works only inside the CWIST repository.
 
 `build.zig` links libcwist and its bundled dependencies statically from the
 `cwist.pc` link directories; `-lstdc++` maps to Zig's own libc++. On macOS,
@@ -54,42 +79,35 @@ Everything else is accessible through the raw C translation at `cwist.c`
 
 | Symbol | Description |
 |---|---|
-| `Error` | Error set mirroring `CWIST_ERROR_*` |
+| `Error` | Error set of the wrapper (route, middleware, header, body, dispatch, listen, deferred, config failures) |
 | `Method` | HTTP method enum |
 | `LogFormat` | Access-log format enum |
 | `middleware.requestId` | Request-ID header injection |
 | `middleware.accessLog` | Structured access logging |
 | `middleware.rateLimitIp` | Per-IP request rate limiting |
 | `middleware.metrics` | Prometheus metrics endpoint |
-| `middleware.cors` | CORS preflight and headers |
+| `middleware.cors` | Same-origin only: emits no CORS headers |
+| `middleware.corsAllowOrigin` | CORS headers and 204 preflights for one exact origin (or `*`) |
 | `middleware.jwtAuth` | HMAC-SHA256 JWT bearer authentication |
 | `middleware.compress` | Response compression |
 | `Request` | Borrowed view of one HTTP request |
 | `Response` | Borrowed view of one HTTP response |
 | `OwnedResponse` | Heap-allocated response for out-of-handler use |
 | `AsyncResponse` | Deferred response across threads |
-| `App` | Server lifecycle, route and middleware registration |
+| `App` | Server lifecycle, routes (`routeWith`, `RouteOptions`), middleware, error handlers, WebSocket routes, static files, HTTPS/HTTP2/HTTP3 setup |
+| `WebSocket`, `Message` | Blocking WebSocket connection and received messages |
 | `shutdown` | Graceful shutdown from any thread |
 
 ## Raw-only (not yet wrapped)
 
-The features below are available through the raw C translation (`cwist.c`)
-but have no Zig safe wrapper. A future PR may add one for each.
-
-| CWIST feature | C header |
-|---|---|
-| Database / ORM (`cwist_db_*`, `cwist_orm_*`) | `cwist/sys/app/db.h`, `cwist/core/db/orm.h` |
-| Scheduler (`cwist_scheduler_*`) | `cwist/sys/app/scheduler.h` |
-| JWT asymmetric algorithms (`cwist_jwt_*`) | `cwist/core/security/jwt.h` |
-| Redis client (`cwist_redis_*`) | `cwist/sys/app/redis.h` |
-| SipHash (`cwist_siphash*`) | `cwist/core/crypto/siphash.h` |
-| Short string (`cwist_sstring_*`) | `cwist/core/util/sstring.h` |
-| Arena allocator (`cwist_arena_*`) | `cwist/core/mem/arena.h` |
-| WebSocket (`cwist_websocket_*`) | `cwist/net/ws/websocket.h` |
-| TLS socket configuration (`cwist_app_set_tls_groups`, `cwist_app_ws_opt`) | `cwist/sys/app/app.h` |
-| HTTP/3 and WebTransport | `cwist/net/http3/http3.h` |
-| gRPC | `cwist/net/grpc/grpc.h` |
-| Multiport listen (`cwist_app_multiport`) | `cwist/sys/app/app.h` |
+Every other baseline function is reachable through `cwist.c` without a Zig
+wrapper: for example SQLite and the ORM (`cwist/core/db/`), sessions, cookies,
+CSRF, multipart and SSE (`cwist/net/http/`), gRPC and protobuf
+(`cwist/net/grpc/`), Redis and NATS (`cwist/net/redis/`, `cwist/net/nats/`),
+the HTTP and test clients, templates, metrics, logging and configuration,
+the scheduler, SipHash and the arena. Include paths are those of
+`include/cwist/` in the repository; `src/cwist.h` lists them. WebTransport is
+declared but has no wrapper and none is planned.
 
 ## Raw access
 
@@ -107,7 +125,7 @@ fn handler(ctx: void, req: cwist.Request, res: cwist.Response) void {
     cwist.c.cwist_logger_info(log, "request received");
     cwist.c.cwist_logger_destroy(log);
 
-    res.setStatus(200) catch {};
+    res.setStatus(200);
     res.setBody("ok") catch {};
 }
 ```
@@ -117,20 +135,30 @@ in the C headers; Zig does not manage their lifetimes automatically.
 
 ## Handlers, lifetimes and threads
 
-* A handler is `fn (Context, cwist.Request, cwist.Response) void`. `Context`
-  is a pointer, or `void` with `{}` at registration; CWIST hands it back on
-  every request. It is borrowed: it must outlive the app.
+* A handler is `fn (Context, cwist.Request, cwist.Response) void` or `!void`;
+  an error answers 500. `Context` is a pointer, or `void` with `{}` at
+  registration; CWIST hands it back on every request. It is borrowed and must
+  outlive the app, except with the registrations that take a `deinit_fn`
+  (`routeWith`, `onError`, `onStatus`, `websocket`): pass a function and the
+  app owns the context and calls it exactly once (app destroyed, registration
+  replaced, or registration failed); pass `null` to borrow.
 * `Request` and `Response` are views of CWIST's objects for one handler call.
   Slices from `Request` point into CWIST's memory and must not be kept after
   the handler returns.
 * Custom middleware signature is `fn (Context, cwist.Request, cwist.Response, *cwist.Next) void`.
   Calling `next.call()` advances the chain to the next middleware or final handler.
-* `AsyncResponse.defer(req, res)` hands response ownership to an asynchronous handle
-  that can be completed across threads with `respond`, `respondWith`, or `abort`.
+* `AsyncResponse.defer(req, res)` returns a heap handle, `*AsyncResponse`,
+  that can be completed across threads with `respond`, `respondWith`, or
+  `abort`. Copies of the pointer share one state: the first completion wins
+  and later ones return false. Call `deinit` exactly once; it answers 500 if
+  the exchange is still pending. (0.2.0 changed this from a copyable value,
+  where completing two copies released the C handle twice.)
+* `middleware.jwtAuth(secret)` copies the secret into memory that lives for
+  the rest of the process, because CWIST keeps the pointer.
 * CWIST runs handlers on several worker threads at once, so a context must
   be safe to use from any thread.
-* A handler returns nothing, so no error crosses into C, and a panic aborts
-  the process (Zig does not unwind).
+* No Zig error crosses into C, and a panic aborts the process (Zig does not
+  unwind).
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.

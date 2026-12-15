@@ -19,14 +19,24 @@
 //! Threads: CWIST runs handlers on its worker threads, several at once, so a
 //! handler's context must be safe to use from any thread.
 //!
-//! Errors: a handler returns nothing; CWIST answers with whatever it set on
-//! the response. A panic in a handler aborts the process (Zig does not
-//! unwind), so nothing can escape into C.
+//! Errors: a handler returns `void` or `!void`. When it returns an error,
+//! the response becomes 500 Internal Server Error. A panic in a handler
+//! aborts the process (Zig does not unwind), so nothing can escape into C.
+//!
+//! Contexts: `context` is a pointer (or `{}`) that CWIST passes back to the
+//! handler. It is borrowed and must outlive the app, unless the registration
+//! takes a `deinit_fn`: then the app owns it and calls `deinit_fn(context)`
+//! exactly once, when the app is destroyed, when the registration is replaced,
+//! or when it fails.
 
 const std = @import("std");
 
 /// The raw C API, for anything this module does not wrap yet.
 pub const c = @import("c");
+
+/// The C functions with `_Atomic` parameters, which translate-c leaves out
+/// of `c` (see src/c_atomic.zig).
+pub const c_atomic = @import("c_atomic.zig");
 
 pub const Error = error{
     /// `cwist_app_create()` failed (out of memory).
@@ -46,10 +56,38 @@ pub const Error = error{
     Listen,
     /// The response was deferred to an `AsyncResponse` and can no longer be modified.
     Deferred,
+    /// CWIST rejected a configuration call: a TLS certificate or key that
+    /// cannot be loaded, a static directory, a WebSocket policy for a path
+    /// that is not a WebSocket route, or an out-of-memory copy.
+    Config,
 };
 
 /// HTTP request method.
-pub const Method = enum { get, post, put, delete, patch, head, options, connect, unknown };
+pub const Method = enum {
+    get,
+    post,
+    put,
+    delete,
+    patch,
+    head,
+    options,
+    connect,
+    unknown,
+
+    fn toC(self: Method) ?c.cwist_http_method_t {
+        return switch (self) {
+            .get => c.CWIST_HTTP_GET,
+            .post => c.CWIST_HTTP_POST,
+            .put => c.CWIST_HTTP_PUT,
+            .delete => c.CWIST_HTTP_DELETE,
+            .patch => c.CWIST_HTTP_PATCH,
+            .head => c.CWIST_HTTP_HEAD,
+            .options => c.CWIST_HTTP_OPTIONS,
+            .connect => c.CWIST_HTTP_CONNECT,
+            .unknown => null,
+        };
+    }
+};
 
 /// Access-log output format.
 pub const LogFormat = enum {
@@ -73,7 +111,21 @@ pub const BuiltinMiddleware = struct {
 
 /// Built-in middleware factories.
 pub const middleware = struct {
-    var backends_registered: bool = false;
+    /// 0: not registered, 1: a thread is registering, 2: registered.
+    var backends_state: std.atomic.Value(u8) = .init(0);
+
+    fn registerBackendsOnce() void {
+        if (backends_state.load(.acquire) == 2) return;
+        if (backends_state.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null) {
+            c.cwist_compress_register_backend(c.cwist_compress_backend_gzip());
+            c.cwist_compress_register_backend(c.cwist_compress_backend_deflate());
+            c.cwist_compress_register_backend(c.cwist_compress_backend_brotli());
+            c.cwist_compress_register_backend(c.cwist_compress_backend_zstd());
+            backends_state.store(2, .release);
+            return;
+        }
+        while (backends_state.load(.acquire) != 2) std.atomic.spinLoopHint();
+    }
 
     /// Request ID middleware (sets X-Request-Id header).
     pub fn requestId(header_name: ?[:0]const u8) BuiltinMiddleware {
@@ -109,21 +161,26 @@ pub const middleware = struct {
     }
 
     /// JWT bearer-token authentication middleware.
+    ///
+    /// CWIST keeps the secret pointer for the rest of the process, so the
+    /// secret is copied into memory that is never freed; the caller's slice
+    /// only has to live for this call. One copy per call: create the
+    /// middleware once, not per request.
     pub fn jwtAuth(secret: [:0]const u8) Error!BuiltinMiddleware {
-        const func = c.cwist_mw_jwt_auth(secret.ptr);
-        if (func == null) return error.Middleware;
+        const owned = std.heap.page_allocator.dupeSentinel(u8, secret, 0) catch return error.Middleware;
+        const func = c.cwist_mw_jwt_auth(owned.ptr);
+        if (func == null) {
+            std.heap.page_allocator.free(owned);
+            return error.Middleware;
+        }
         return .{ .func = func };
     }
 
     /// Response compression middleware. Registers backend compression algorithms.
+    /// The backends are registered once per process, also when several
+    /// threads call this at the same time.
     pub fn compress(min_body_size: usize) BuiltinMiddleware {
-        if (!backends_registered) {
-            c.cwist_compress_register_backend(c.cwist_compress_backend_gzip());
-            c.cwist_compress_register_backend(c.cwist_compress_backend_deflate());
-            c.cwist_compress_register_backend(c.cwist_compress_backend_brotli());
-            c.cwist_compress_register_backend(c.cwist_compress_backend_zstd());
-            backends_registered = true;
-        }
+        registerBackendsOnce();
         return .{ .func = c.cwist_mw_compress(min_body_size) };
     }
 };
@@ -197,6 +254,39 @@ pub const Request = struct {
     /// The request body.
     pub fn body(self: Request) []const u8 {
         return sstringBytes(self.raw.body);
+    }
+
+    /// The raw query string without the `?`, or null when there is none.
+    pub fn queryString(self: Request) ?[]const u8 {
+        var len: usize = 0;
+        const p = c.cwist_http_request_query(self.raw, &len);
+        if (p == null) return null;
+        return p[0..len];
+    }
+
+    /// The protocol version, e.g. "HTTP/1.1".
+    pub fn version(self: Request) []const u8 {
+        var len: usize = 0;
+        const p = c.cwist_http_request_version(self.raw, &len);
+        if (p == null) return "";
+        return p[0..len];
+    }
+
+    /// Calls `visit(context, name, value)` for each request header in
+    /// arrival order until it returns false. Returns the number visited.
+    pub fn eachHeader(
+        self: Request,
+        context: anytype,
+        comptime visit: fn (@TypeOf(context), []const u8, []const u8) bool,
+    ) usize {
+        const Context = @TypeOf(context);
+        const Visitor = struct {
+            fn call(ctx: ?*anyopaque, name: [*c]const u8, name_len: usize, value: [*c]const u8, value_len: usize) callconv(.c) c_int {
+                const typed: Context = if (Context == void) {} else @ptrCast(@alignCast(ctx.?));
+                return if (visit(typed, name[0..name_len], value[0..value_len])) 0 else 1;
+            }
+        };
+        return c.cwist_http_request_foreach_header(self.raw, &Visitor.call, ctxPtr(context));
     }
 
     /// The value of a request header (case-insensitive name), if present.
@@ -298,32 +388,43 @@ pub const OwnedResponse = struct {
 
 /// A deferred HTTP response handle obtained inside a route handler.
 /// Can be sent to background threads or event loops to be completed asynchronously.
+///
+/// The handle lives on the heap and is shared through `*AsyncResponse`, so
+/// copying the pointer never duplicates the C reference: the first
+/// `respond`, `respondWith` or `abort` wins (also across threads) and later
+/// calls return false. Call `deinit` exactly once when done with the handle;
+/// it answers 500 if the exchange was never completed.
 pub const AsyncResponse = struct {
-    raw: ?*c.cwist_async,
+    raw: std.atomic.Value(?*c.cwist_async),
+
+    const allocator = std.heap.c_allocator;
 
     /// Defers the response for the current request.
     /// Returns null if already deferred, during in-memory dispatch, or if allocation fails.
-    pub fn @"defer"(req: Request, res: Response) ?AsyncResponse {
+    pub fn @"defer"(req: Request, res: Response) ?*AsyncResponse {
         if (in_memory_dispatch) return null;
+        const self = allocator.create(AsyncResponse) catch return null;
         const handle = c.cwist_async_defer(req.raw, res.raw);
-        if (handle == null) return null;
+        if (handle == null) {
+            allocator.destroy(self);
+            return null;
+        }
         _ = c.cwist_async_retain(handle);
-        return .{ .raw = handle.? };
+        self.* = .{ .raw = .init(handle) };
+        return self;
     }
 
     fn take(self: *AsyncResponse) ?*c.cwist_async {
-        const raw = self.raw orelse return null;
-        self.raw = null;
-        return raw;
+        return self.raw.swap(null, .acq_rel);
     }
 
     /// Sets a timeout in milliseconds. If still pending upon expiry, answers with 504.
-    pub fn setTimeout(self: AsyncResponse, ms: u64) void {
-        if (self.raw) |raw| c.cwist_async_set_timeout(raw, ms);
+    pub fn setTimeout(self: *AsyncResponse, ms: u64) void {
+        if (self.raw.load(.acquire)) |raw| c.cwist_async_set_timeout(raw, ms);
     }
 
     /// Completes the exchange with a status code, content-type and body.
-    /// Consumes the handle and returns true if this was the first completion call to win.
+    /// Returns true if this was the first completion call to win.
     pub fn respond(self: *AsyncResponse, status_code: u16, content_type: [:0]const u8, body_bytes: []const u8) bool {
         const raw = self.take() orelse return false;
         const ok = c.cwist_async_respond(
@@ -338,7 +439,8 @@ pub const AsyncResponse = struct {
     }
 
     /// Completes the exchange with a caller-constructed `OwnedResponse`.
-    /// Consumes the handle. On success CWIST takes ownership of the response.
+    /// On success CWIST takes ownership of the response; otherwise it is
+    /// destroyed here. Either way `res` must not be used afterwards.
     pub fn respondWith(self: *AsyncResponse, res: *OwnedResponse) bool {
         const raw = self.take() orelse {
             res.deinit();
@@ -354,7 +456,6 @@ pub const AsyncResponse = struct {
     }
 
     /// Completes the exchange with an error status and closes the connection.
-    /// Consumes the handle.
     pub fn abort(self: *AsyncResponse, status_code: u16) bool {
         const raw = self.take() orelse return false;
         const ok = c.cwist_async_abort(raw, status_code);
@@ -362,12 +463,13 @@ pub const AsyncResponse = struct {
         return ok;
     }
 
-    /// Drops the handle without explicit completion, responding with 500.
-    /// Does nothing after the handle has been completed.
+    /// Answers 500 if the exchange is still pending, then frees the handle.
     pub fn deinit(self: *AsyncResponse) void {
-        const raw = self.take() orelse return;
-        _ = c.cwist_async_abort(raw, c.CWIST_HTTP_INTERNAL_ERROR);
-        c.cwist_async_release(raw);
+        if (self.take()) |raw| {
+            _ = c.cwist_async_abort(raw, c.CWIST_HTTP_INTERNAL_ERROR);
+            c.cwist_async_release(raw);
+        }
+        allocator.destroy(self);
     }
 };
 
@@ -381,11 +483,8 @@ const RegisterFn = *const fn (
 
 /// The C entry point for a route: turns CWIST's user context back into the
 /// handler's context and calls it.
-fn Trampoline(comptime Context: type, comptime handler: fn (Context, Request, Response) void) type {
-    switch (@typeInfo(Context)) {
-        .void, .pointer => {},
-        else => @compileError("a route context must be a pointer or void, not " ++ @typeName(Context)),
-    }
+fn Trampoline(comptime Context: type, comptime handler: anytype) type {
+    checkContext(Context);
     return struct {
         fn call(
             user_ctx: ?*anyopaque,
@@ -394,9 +493,52 @@ fn Trampoline(comptime Context: type, comptime handler: fn (Context, Request, Re
         ) callconv(.c) void {
             if (req == null or res == null) return;
             const context: Context = if (Context == void) {} else @ptrCast(@alignCast(user_ctx.?));
-            handler(context, .{ .raw = req }, .{ .raw = res });
+            const response: Response = .{ .raw = res };
+            finish(response, handler(context, .{ .raw = req }, response));
         }
     };
+}
+
+fn checkContext(comptime Context: type) void {
+    switch (@typeInfo(Context)) {
+        .void, .pointer => {},
+        else => @compileError("a context must be a pointer or void, not " ++ @typeName(Context)),
+    }
+}
+
+/// The C user context for a Zig context.
+fn ctxPtr(context: anytype) ?*anyopaque {
+    const Context = @TypeOf(context);
+    if (Context == void) return null;
+    return @ptrCast(@constCast(context));
+}
+
+/// Turns a handler's `void` or `!void` result into the response: an error
+/// becomes 500 Internal Server Error.
+fn finish(res: Response, result: anytype) void {
+    switch (@typeInfo(@TypeOf(result))) {
+        .void => {},
+        .error_union => {
+            result catch {
+                if (res.isDeferred()) return;
+                res.setStatus(500);
+                res.setBody("Internal Server Error") catch {};
+            };
+        },
+        else => @compileError("a handler must return void or !void"),
+    }
+}
+
+/// The C destructor for an owned context: calls `deinit_fn(context)`.
+/// `deinit_fn` is null for a borrowed context, which has no destructor.
+fn Destructor(comptime Context: type, comptime deinit_fn: anytype) c.cwist_handler_ctx_destroy_func {
+    if (@TypeOf(deinit_fn) == @TypeOf(null)) return null;
+    if (Context == void) @compileError("a void context has nothing to deinit");
+    return &struct {
+        fn call(user_ctx: ?*anyopaque) callconv(.c) void {
+            if (user_ctx) |p| deinit_fn(@as(Context, @ptrCast(@alignCast(p))));
+        }
+    }.call;
 }
 
 /// The C entry point for extended middleware: wraps next into a `Next` struct and calls handler.
@@ -423,6 +565,87 @@ fn MiddlewareTrampoline(comptime Context: type, comptime mw_fn: fn (Context, Req
         }
     };
 }
+
+/// Endpoint options and name for `App.routeWith`.
+pub const RouteOptions = struct {
+    /// The route name for `cwist_url_for`, or null.
+    name: ?[:0]const u8 = null,
+    /// The response does not depend on the request (`CWIST_ENDPOINT_FIXED`).
+    fixed: bool = false,
+    /// The endpoint streams a file (`CWIST_ENDPOINT_FILE`).
+    file: bool = false,
+
+    fn toC(self: RouteOptions) c.cwist_endpoint_opt_t {
+        var v: c.cwist_endpoint_opt_t = c.CWIST_DYNAMIC;
+        if (self.fixed) v |= c.CWIST_ENDPOINT_FIXED;
+        if (self.file) v |= c.CWIST_ENDPOINT_FILE;
+        return v;
+    }
+};
+
+fn ErrorTrampoline(comptime Context: type, comptime handler: anytype) type {
+    checkContext(Context);
+    return struct {
+        fn call(
+            user_ctx: ?*anyopaque,
+            req: [*c]c.cwist_http_request,
+            res: [*c]c.cwist_http_response,
+            status_code: c.cwist_http_status_t,
+        ) callconv(.c) void {
+            if (req == null or res == null) return;
+            const context: Context = if (Context == void) {} else @ptrCast(@alignCast(user_ctx.?));
+            const response: Response = .{ .raw = res };
+            finish(response, handler(context, Request{ .raw = req }, response, @as(u16, @intCast(status_code))));
+        }
+    };
+}
+
+/// A WebSocket message received by `WebSocket.recv`; call `deinit`.
+pub const Message = struct {
+    raw: *c.cwist_ws_frame,
+
+    pub const Kind = enum { text, binary };
+
+    pub fn kind(self: Message) Kind {
+        return if (self.raw.opcode == c.CWIST_WS_FRAME_TEXT) .text else .binary;
+    }
+
+    /// The message bytes, valid until `deinit`.
+    pub fn data(self: Message) []const u8 {
+        if (self.raw.payload == null or self.raw.payload_len == 0) return "";
+        return self.raw.payload[0..self.raw.payload_len];
+    }
+
+    pub fn deinit(self: Message) void {
+        c.cwist_websocket_frame_destroy(self.raw);
+    }
+};
+
+/// An upgraded WebSocket connection, valid for one handler call. CWIST
+/// closes it when the handler returns.
+pub const WebSocket = struct {
+    raw: *c.cwist_websocket,
+
+    /// Blocks for the next text or binary message (CWIST answers pings and
+    /// handles close). Null when the peer closed or the connection failed.
+    pub fn recv(self: *WebSocket) ?Message {
+        while (true) {
+            const frame = c.cwist_websocket_receive(self.raw);
+            if (frame == null) return null;
+            const op = frame.*.opcode;
+            if (op == c.CWIST_WS_FRAME_TEXT or op == c.CWIST_WS_FRAME_BINARY) return .{ .raw = frame };
+            c.cwist_websocket_frame_destroy(frame);
+        }
+    }
+
+    pub fn sendText(self: *WebSocket, text: []const u8) Error!void {
+        if (c.cwist_websocket_send(self.raw, c.CWIST_WS_FRAME_TEXT, text.ptr, text.len) < 0) return error.Config;
+    }
+
+    pub fn sendBinary(self: *WebSocket, bytes: []const u8) Error!void {
+        if (c.cwist_websocket_send(self.raw, c.CWIST_WS_FRAME_BINARY, bytes.ptr, bytes.len) < 0) return error.Config;
+    }
+};
 
 /// A CWIST application: routes plus the C app object that serves them.
 ///
@@ -451,12 +674,11 @@ pub const App = struct {
         comptime mw_fn: fn (@TypeOf(context), Request, Response, *Next) void,
     ) Error!void {
         const Context = @TypeOf(context);
-        const user_ctx: ?*anyopaque = if (Context == void) null else @ptrCast(@constCast(context));
         const err = c.cwist_app_use_ex(
             self.raw,
             null,
             &MiddlewareTrampoline(Context, mw_fn).call,
-            user_ctx,
+            ctxPtr(context),
             null,
         );
         if (!consume(err)) return error.Middleware;
@@ -477,7 +699,7 @@ pub const App = struct {
         self: *App,
         path: [:0]const u8,
         context: anytype,
-        comptime handler: fn (@TypeOf(context), Request, Response) void,
+        comptime handler: anytype,
     ) Error!void {
         return self.route(c.cwist_app_get_ex, path, context, handler);
     }
@@ -487,7 +709,7 @@ pub const App = struct {
         self: *App,
         path: [:0]const u8,
         context: anytype,
-        comptime handler: fn (@TypeOf(context), Request, Response) void,
+        comptime handler: anytype,
     ) Error!void {
         return self.route(c.cwist_app_post_ex, path, context, handler);
     }
@@ -497,7 +719,7 @@ pub const App = struct {
         self: *App,
         path: [:0]const u8,
         context: anytype,
-        comptime handler: fn (@TypeOf(context), Request, Response) void,
+        comptime handler: anytype,
     ) Error!void {
         return self.route(c.cwist_app_put_ex, path, context, handler);
     }
@@ -507,7 +729,7 @@ pub const App = struct {
         self: *App,
         path: [:0]const u8,
         context: anytype,
-        comptime handler: fn (@TypeOf(context), Request, Response) void,
+        comptime handler: anytype,
     ) Error!void {
         return self.route(c.cwist_app_delete_ex, path, context, handler);
     }
@@ -517,7 +739,7 @@ pub const App = struct {
         self: *App,
         path: [:0]const u8,
         context: anytype,
-        comptime handler: fn (@TypeOf(context), Request, Response) void,
+        comptime handler: anytype,
     ) Error!void {
         return self.route(c.cwist_app_patch_ex, path, context, handler);
     }
@@ -527,13 +749,144 @@ pub const App = struct {
         register: RegisterFn,
         path: [:0]const u8,
         context: anytype,
-        comptime handler: fn (@TypeOf(context), Request, Response) void,
+        comptime handler: anytype,
     ) Error!void {
         const Context = @TypeOf(context);
-        const user_ctx: ?*anyopaque = if (Context == void) null else @ptrCast(@constCast(context));
         // No destructor: the context is borrowed and stays the caller's.
-        const err = register(self.raw, path.ptr, &Trampoline(Context, handler).call, user_ctx, null);
+        const err = register(self.raw, path.ptr, &Trampoline(Context, handler).call, ctxPtr(context), null);
         if (!consume(err)) return error.Route;
+    }
+
+    /// Registers a route for any method with endpoint options and an
+    /// optional name (for `cwist_url_for`). `handler` is
+    /// `fn (@TypeOf(context), Request, Response) void` (or `!void`).
+    /// `deinit_fn` is `null` for a borrowed context, or a function that
+    /// takes the context: then the app owns the context (see the module
+    /// docs).
+    pub fn routeWith(
+        self: *App,
+        method: Method,
+        path: [:0]const u8,
+        options: RouteOptions,
+        context: anytype,
+        comptime handler: anytype,
+        comptime deinit_fn: anytype,
+    ) Error!void {
+        const Context = @TypeOf(context);
+        const destroy = Destructor(Context, deinit_fn);
+        const c_method = method.toC() orelse {
+            if (destroy) |d| d(ctxPtr(context));
+            return error.Route;
+        };
+        const err = c.cwist_app_route_ex(
+            self.raw,
+            c_method,
+            path.ptr,
+            if (options.name) |n| n.ptr else null,
+            options.toC(),
+            &Trampoline(Context, handler).call,
+            ctxPtr(context),
+            destroy,
+        );
+        if (!consume(err)) return error.Route;
+    }
+
+    /// Installs the global error handler, called for the errors CWIST
+    /// generates itself (400, 404, 405) when no per-status handler matches.
+    /// `handler` is `fn (@TypeOf(context), Request, Response, status: u16) void`.
+    /// Replaces the previous global handler. `deinit_fn` as in `routeWith`.
+    pub fn onError(self: *App, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+        const Context = @TypeOf(context);
+        const err = c.cwist_app_set_error_handler_ex(
+            self.raw,
+            &ErrorTrampoline(Context, handler).call,
+            ctxPtr(context),
+            Destructor(Context, deinit_fn),
+        );
+        if (!consume(err)) return error.Config;
+    }
+
+    /// Installs the error handler for one status code; it wins over `onError`.
+    pub fn onStatus(self: *App, status_code: u16, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+        const Context = @TypeOf(context);
+        const err = c.cwist_app_register_error_handler_ex(
+            self.raw,
+            status_code,
+            &ErrorTrampoline(Context, handler).call,
+            ctxPtr(context),
+            Destructor(Context, deinit_fn),
+        );
+        if (!consume(err)) return error.Config;
+    }
+
+    /// Registers a blocking WebSocket route. Middleware runs on the upgrade
+    /// request first; after the 101 the handler,
+    /// `fn (@TypeOf(context), *WebSocket) void`, owns the connection until
+    /// it returns, on a thread of its own. `deinit_fn` as in `routeWith`.
+    pub fn websocket(self: *App, path: [:0]const u8, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+        const Context = @TypeOf(context);
+        checkContext(Context);
+        const Tramp = struct {
+            fn call(user_ctx: ?*anyopaque, ws: [*c]c.cwist_websocket) callconv(.c) void {
+                if (ws == null) return;
+                const typed: Context = if (Context == void) {} else @ptrCast(@alignCast(user_ctx.?));
+                var conn: WebSocket = .{ .raw = ws };
+                handler(typed, &conn);
+            }
+        };
+        const err = c.cwist_app_ws_opt_ex(self.raw, path.ptr, &Tramp.call, 0, ctxPtr(context), Destructor(Context, deinit_fn));
+        if (!consume(err)) return error.Route;
+    }
+
+    /// Restricts the `Origin` values a WebSocket route accepts: exact
+    /// origins or "same-origin" (RFC 6455 section 10.2). An empty list
+    /// removes the restriction. At most 32 origins.
+    pub fn wsAllowOrigins(self: *App, path: [:0]const u8, origins: []const [:0]const u8) Error!void {
+        var ptrs: [32][*c]const u8 = undefined;
+        if (origins.len > ptrs.len) return error.Config;
+        for (origins, 0..) |o, i| ptrs[i] = o.ptr;
+        const list: [*c]const [*c]const u8 = if (origins.len == 0) null else &ptrs;
+        if (!c.cwist_app_ws_allow_origins(self.raw, path.ptr, list, origins.len)) return error.Config;
+    }
+
+    /// Turns RFC 7692 permessage-deflate on or off for one WebSocket route.
+    pub fn wsDeflate(self: *App, path: [:0]const u8, enabled: bool) Error!void {
+        if (!c.cwist_app_ws_set_deflate(self.raw, path.ptr, enabled)) return error.Config;
+    }
+
+    /// Serves the files under `directory` at `url_prefix`, with ETag,
+    /// Last-Modified, 304 answers and an optional Cache-Control value.
+    pub fn staticDir(self: *App, url_prefix: [:0]const u8, directory: [:0]const u8, cache_control: ?[:0]const u8) Error!void {
+        const err = if (cache_control) |cc|
+            c.cwist_app_static_with_cache(self.raw, url_prefix.ptr, directory.ptr, cc.ptr)
+        else
+            c.cwist_app_static(self.raw, url_prefix.ptr, directory.ptr);
+        if (!consume(err)) return error.Config;
+    }
+
+    /// Serves HTTPS (HTTP/1.1 over TLS) with the PEM certificate and key.
+    pub fn useHttps(self: *App, cert_path: [:0]const u8, key_path: [:0]const u8) Error!void {
+        if (!consume(c.cwist_app_use_https(self.raw, cert_path.ptr, key_path.ptr))) return error.Config;
+    }
+
+    /// Offers HTTP/2 over TLS (ALPN h2) on an HTTPS app.
+    pub fn useHttps2(self: *App, enabled: bool) Error!void {
+        if (!consume(c.cwist_app_use_https2(self.raw, enabled))) return error.Config;
+    }
+
+    /// Serves HTTP/3 over QUIC next to HTTPS (needs `useHttps`).
+    pub fn useHttps3(self: *App, enabled: bool) Error!void {
+        if (!consume(c.cwist_app_use_https3(self.raw, enabled))) return error.Config;
+    }
+
+    /// Accepts cleartext HTTP/2 (prior knowledge and h2c upgrade).
+    pub fn useHttp2(self: *App, enabled: bool) Error!void {
+        if (!consume(c.cwist_app_use_http2(self.raw, enabled))) return error.Config;
+    }
+
+    /// Enables HTTP/3; see the C documentation of `cwist_app_use_http3`.
+    pub fn useHttp3(self: *App, enabled: bool) Error!void {
+        if (!consume(c.cwist_app_use_http3(self.raw, enabled))) return error.Config;
     }
 
     /// Runs one raw HTTP/1.x request through the router and handlers in
@@ -798,7 +1151,7 @@ test "AsyncResponse defer behavior in dispatch" {
     try testing.expectEqualStrings("in-memory dispatch refused defer", bodyOf(out));
 }
 
-fn newTestAsync() ?AsyncResponse {
+fn newTestAsync() ?*AsyncResponse {
     const req = c.cwist_http_request_create();
     if (req == null) return null;
     const res = c.cwist_http_response_create();
@@ -816,15 +1169,108 @@ fn newTestAsync() ?AsyncResponse {
     }
     _ = c.cwist_async_retain(raw);
     c.cwist_async_dispatch_ack(raw);
-    return .{ .raw = raw.? };
+    const self = AsyncResponse.allocator.create(AsyncResponse) catch return null;
+    self.* = .{ .raw = .init(raw) };
+    return self;
 }
 
 test "AsyncResponse completion consumes the handle" {
     const maybe_async = newTestAsync();
     try testing.expect(maybe_async != null);
-    var async = maybe_async.?;
+    const async = maybe_async.?;
+    // A copy of the handle pointer shares the state: only one completion wins.
+    const copy = async;
     try testing.expect(async.respond(200, "text/plain", "ok"));
-    try testing.expect(!async.respond(200, "text/plain", "again"));
-    try testing.expect(!async.abort(500));
+    try testing.expect(!copy.respond(200, "text/plain", "again"));
+    try testing.expect(!copy.abort(500));
     async.deinit();
+}
+
+test "jwtAuth copies the secret" {
+    // 32 bytes: RFC 7518 section 3.2 asks for at least 256 bits for HS256.
+    const secret = "0123456789abcdef0123456789abcdef";
+    var buf: [48:0]u8 = undefined;
+    @memcpy(buf[0..secret.len], secret);
+    buf[secret.len] = 0;
+    const mw = try middleware.jwtAuth(buf[0..secret.len :0]);
+    @memset(&buf, 'x');
+    var app = try App.init();
+    defer app.deinit();
+    try app.useBuiltinMiddleware(mw);
+    try app.get("/p", {}, testRouteHandler);
+    const out = try app.dispatch(testing.allocator, testRequest("GET /p", "", ""));
+    defer testing.allocator.free(out);
+    try testing.expect(std.mem.startsWith(u8, out, "HTTP/1.1 401"));
+}
+
+const Owned = struct {
+    freed: *u32,
+    fn deinit(self: *Owned) void {
+        self.freed.* += 1;
+    }
+};
+
+fn ownedHandler(_: *Owned, _: Request, res: Response) !void {
+    res.setBody("owned") catch {};
+    return error.Boom;
+}
+
+fn statusHandler(_: void, req: Request, res: Response, status_code: u16) void {
+    res.setStatus(status_code);
+    var buf: [64]u8 = undefined;
+    res.setBody(std.fmt.bufPrint(&buf, "{d} at {s}", .{ status_code, req.path() }) catch "?") catch {};
+}
+
+test "routeWith owns its context, error handlers and !void handlers" {
+    var freed: u32 = 0;
+    var owned: Owned = .{ .freed = &freed };
+    {
+        var app = try App.init();
+        defer app.deinit();
+        try app.routeWith(.get, "/err", .{ .name = "err" }, &owned, ownedHandler, Owned.deinit);
+        try app.onStatus(404, {}, statusHandler, null);
+        const err_out = try app.dispatch(testing.allocator, testRequest("GET /err", "", ""));
+        defer testing.allocator.free(err_out);
+        try testing.expect(std.mem.startsWith(u8, err_out, "HTTP/1.1 500"));
+        const nf = try app.dispatch(testing.allocator, testRequest("GET /nope", "", ""));
+        defer testing.allocator.free(nf);
+        try testing.expectEqualStrings("404 at /nope", bodyOf(nf));
+        try testing.expectEqual(@as(u32, 0), freed);
+    }
+    try testing.expectEqual(@as(u32, 1), freed);
+    // A rejected registration still releases an owned context.
+    var app = try App.init();
+    defer app.deinit();
+    try testing.expectError(error.Route, app.routeWith(.unknown, "/x", .{}, &owned, ownedHandler, Owned.deinit));
+    try testing.expectEqual(@as(u32, 2), freed);
+}
+
+fn headerCounter(count: *usize, name: []const u8, _: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(name, "x-a")) count.* += 1;
+    return true;
+}
+
+fn accessorHandler(_: void, req: Request, res: Response) void {
+    var n: usize = 0;
+    _ = req.eachHeader(&n, headerCounter);
+    var buf: [96]u8 = undefined;
+    res.setBody(std.fmt.bufPrint(&buf, "{s}|{s}|{d}", .{ req.version(), req.queryString() orelse "-", n }) catch "?") catch {};
+}
+
+test "request accessors" {
+    var app = try App.init();
+    defer app.deinit();
+    try app.get("/acc", {}, accessorHandler);
+    const out = try app.dispatch(testing.allocator, testRequest("GET /acc?a=1&b=2", "X-A: 1\r\nX-A: 2\r\n", ""));
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings("HTTP/1.1|a=1&b=2|2", bodyOf(out));
+}
+
+test "functions with _Atomic parameters are declared by hand" {
+    var guard: c_atomic.cwist_release_guard_t = .init(true);
+    c_atomic.cwist_release_guard_init(&guard);
+    try testing.expect(c_atomic.cwist_release_guard_acquire(&guard));
+    try testing.expect(!c_atomic.cwist_release_guard_acquire(&guard));
+    const loads = [_]std.atomic.Value(u32){ .init(5), .init(0) };
+    try testing.expect(c_atomic.cwist_sched_p2c_select_worker(&loads, 2) < 2);
 }
