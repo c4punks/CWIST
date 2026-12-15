@@ -11,7 +11,10 @@ static inline int cwist_http_origin_target_is_valid(const char *path, size_t len
     if (path[0] != '/' && !(len == 1 && path[0] == '*')) return 0;
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)path[i];
-        if (c <= 0x20 || c == 0x7f || c == '#') return 0;
+        /* The same octet rule as the HTTP/1 request-line (RFC 9112
+         * section 3): raw octets above 0x7e and the backslash are outside
+         * the URI grammar (RFC 3986 sections 2 and 3.3). */
+        if (c <= 0x20 || c >= 0x7f || c == '#' || c == '\\') return 0;
         if (c == '%') {
             if (i + 2 >= len) return 0;
             unsigned char hi = (unsigned char)path[i + 1];
