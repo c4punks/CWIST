@@ -5426,10 +5426,14 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
          * the reverse proxy could be routed differently here and upstream.
          * Other printable octets outside the grammar ("|", "{", "^", ...)
          * are still accepted: common clients send them unencoded in
-         * queries. */
+         * queries. A "%" must start a pct-encoded triplet (RFC 3986
+         * section 2.1), as the HTTP/2 and HTTP/3 :path check requires. */
         for (size_t i = 0; i < target_len; i++) {
             unsigned char c = (unsigned char)path_start[i];
             if (c < 0x20 || c >= 0x7f || c == '\\') goto malformed_request;
+            if (c == '%' && (i + 2 >= target_len || !isxdigit((unsigned char)path_start[i + 1]) ||
+                             !isxdigit((unsigned char)path_start[i + 2])))
+                goto malformed_request;
         }
         if (path_start[0] != '/' && !(target_len == 1 && path_start[0] == '*' &&
                                       req->method == CWIST_HTTP_OPTIONS) &&
