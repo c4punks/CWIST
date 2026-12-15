@@ -75,6 +75,20 @@ int cwist_websocket_async_send(cwist_websocket_async *ws, cwist_ws_opcode_t opco
  */
 void cwist_websocket_async_close(cwist_websocket_async *ws);
 
+/**
+ * @brief The upgrade request this async connection was created from.
+ *
+ * A copy made at the upgrade, valid for the connection's lifetime: from
+ * on_open until on_close returns, including every on_message call. Same
+ * contents as cwist_websocket_request(). Read it on the reactor thread, like
+ * the rest of the connection. Do not modify or free it.
+ *
+ * @param ws Async connection.
+ * @return The request, or NULL when @p ws is NULL or was attached without
+ *         one (for example by cwist_graphql_ws_attach()).
+ */
+const cwist_http_request *cwist_websocket_async_request(const cwist_websocket_async *ws);
+
 #ifdef __cplusplus
 }
 #endif

@@ -15,6 +15,13 @@
  * 401 stops the upgrade), and a route's Origin allow-list (or
  * CWIST_WS_ALLOWED_ORIGINS) answers 403 to other origins. #1587: a route
  * with deflate turned off never negotiates permessage-deflate.
+ *
+ * Follow-ups to #1573: without any list a browser upgrade from another
+ * origin gets 403 while same-origin and Origin-less upgrades are accepted,
+ * and "*" (per route or in CWIST_WS_ALLOWED_ORIGINS) accepts any Origin.
+ * Handlers read the upgrade request (path, query, headers) through
+ * cwist_websocket_request() and cwist_websocket_async_request() after the
+ * HTTP layer released it.
  */
 
 #include <cwist/app.h>
@@ -75,6 +82,38 @@ static void async_echo(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     cwist_websocket_frame_destroy(frame);
 }
 
+/* "path|query|X-Token|room" from the upgrade request a handler sees. */
+static size_t request_info(const cwist_http_request *req, char *out, size_t cap) {
+    if (!req) return (size_t)snprintf(out, cap, "no request");
+    const char *room = req->query_params ? cwist_query_map_get(req->query_params, "room") : NULL;
+    const char *token = cwist_http_header_get(req->headers, "X-Token");
+    int n = snprintf(out, cap, "%s|%s|%s|%s", req->path && req->path->data ? req->path->data : "",
+                     req->query && req->query->data ? req->query->data : "",
+                     token ? token : "-", room ? room : "-");
+    return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+}
+
+/* Sends what it read from the upgrade request, then echoes. */
+static void request_handler(cwist_websocket *ws) {
+    char info[256];
+    size_t n = request_info(cwist_websocket_request(ws), info, sizeof(info));
+    cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)info, n);
+    echo_handler(ws);
+}
+
+/* Answers "req" with what it read from the upgrade request, echoes the rest. */
+static void async_request(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    if (frame->opcode == CWIST_WS_FRAME_TEXT && frame->payload_len == 3 &&
+        memcmp(frame->payload, "req", 3) == 0) {
+        char info[256];
+        size_t n = request_info(cwist_websocket_async_request(ws), info, sizeof(info));
+        cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)info, n);
+        cwist_websocket_frame_destroy(frame);
+        return;
+    }
+    async_echo(ws, frame, user_data);
+}
+
 /* Stands in for an auth middleware: "X-Deny" gets 401 and no upgrade. */
 static void deny_middleware(cwist_http_request *req, cwist_http_response *res,
                             cwist_handler_func next) {
@@ -104,6 +143,14 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
     if (!cwist_app_ws_allow_origins(app, "/ws-origin", origins, 2) ||
         !cwist_app_ws_allow_origins(app, "/async-origin", origins, 2))
         _exit(4);
+    static const char *const any[] = {"*"};
+    cwist_app_ws(app, "/ws-any", echo_handler);
+    cwist_app_ws_async(app, "/async-any", async_echo, NULL);
+    if (!cwist_app_ws_allow_origins(app, "/ws-any", any, 1) ||
+        !cwist_app_ws_allow_origins(app, "/async-any", any, 1))
+        _exit(7);
+    cwist_app_ws(app, "/ws-req", request_handler);
+    cwist_app_ws_async(app, "/async-req", async_request, NULL);
     cwist_app_ws(app, "/ws-plain", echo_handler);
     cwist_app_ws_async(app, "/async-plain", async_echo, NULL);
     if (!cwist_app_ws_set_deflate(app, "/ws-plain", false) ||
@@ -394,12 +441,52 @@ static void check_policy(int c1m, int tls) {
         assert(upgrade_with(&c, port, tls, paths[1], "Origin: https://good.example\r\n", NULL,
                             0) == 101);
         echo_and_close(&c);
-        /* same-origin: Origin host equals Host ("x"). */
-        assert(upgrade_with(&c, port, tls, paths[1], "Origin: http://x\r\n", NULL, 0) == 101);
+        /* same-origin: the request's scheme (https over TLS), and Origin
+         * host equals Host ("x"). */
+        const char *same = tls ? "Origin: https://x\r\n" : "Origin: http://x\r\n";
+        const char *same_port = tls ? "Origin: https://x:443\r\n" : "Origin: http://x:80\r\n";
+        const char *other_scheme = tls ? "Origin: http://x\r\n" : "Origin: https://x\r\n";
+        assert(upgrade_with(&c, port, tls, paths[1], same, NULL, 0) == 101);
         echo_and_close(&c);
-        /* A route without a list still accepts any Origin. */
-        assert(upgrade_with(&c, port, tls, paths[0], "Origin: https://evil.example\r\n", NULL,
+        assert(upgrade_status(port, tls, paths[1], other_scheme) == 403);
+        /* No list and no CWIST_WS_ALLOWED_ORIGINS: a browser upgrade from
+         * another origin is refused, a same-origin one and one without
+         * Origin (not a browser) are accepted. */
+        assert(upgrade_status(port, tls, paths[0], "Origin: https://evil.example\r\n") == 403);
+        assert(upgrade_status(port, tls, paths[0], "Origin: http://x:8080\r\n") == 403);
+        assert(upgrade_status(port, tls, paths[0], "Origin: null\r\n") == 403);
+        /* The scheme counts: http:// on a TLS endpoint and https:// on a
+         * plain one are other origins. */
+        assert(upgrade_status(port, tls, paths[0], other_scheme) == 403);
+        assert(upgrade_with(&c, port, tls, paths[0], same, NULL, 0) == 101);
+        echo_and_close(&c);
+        /* The scheme's default port may be written out. */
+        assert(upgrade_with(&c, port, tls, paths[0], same_port, NULL, 0) == 101);
+        echo_and_close(&c);
+        assert(upgrade_with(&c, port, tls, paths[0], NULL, NULL, 0) == 101);
+        echo_and_close(&c);
+        /* "*" in the route's list accepts any Origin, and none. */
+        const char *any_path = k ? "/async-any" : "/ws-any";
+        assert(upgrade_with(&c, port, tls, any_path, "Origin: https://evil.example\r\n", NULL,
                             0) == 101);
+        echo_and_close(&c);
+        assert(upgrade_with(&c, port, tls, any_path, NULL, NULL, 0) == 101);
+        echo_and_close(&c);
+        /* The handler reads the upgrade request after the HTTP layer let
+         * go of it. */
+        assert(upgrade_with(&c, port, tls, k ? "/async-req?room=7" : "/ws-req?room=7",
+                            "X-Token: abc\r\n", NULL, 0) == 101);
+        uint8_t h0, info[128];
+        size_t info_len;
+        if (k) send_frame(&c, 0x81, "req", 3);
+        read_frame(&c, &h0, info, &info_len);
+        info[info_len] = '\0';
+        char want[64];
+        snprintf(want, sizeof(want), "%s|room=7|abc|7", k ? "/async-req" : "/ws-req");
+        if (h0 != 0x81 || strcmp((const char *)info, want) != 0) {
+            fprintf(stderr, "request seen by the handler: \"%s\", want \"%s\"\n", info, want);
+            abort();
+        }
         echo_and_close(&c);
         /* Deflate on by default, off on the -plain route. */
         char head[1024];
@@ -428,6 +515,18 @@ static void check_policy(int c1m, int tls) {
         /* The route's own list wins over the environment. */
         assert(upgrade_status(port, tls, k ? "/async-origin" : "/ws-origin",
                               "Origin: https://env.example\r\n") == 403);
+    }
+    stop_server(child);
+
+    /* CWIST_WS_ALLOWED_ORIGINS="*" restores accepting any Origin. */
+    child = start_server(&port, c1m, tls, "*");
+    for (int k = 0; k < (c1m ? 2 : 1); k++) {
+        client_t c;
+        assert(upgrade_with(&c, port, tls, k ? "/async" : "/ws",
+                            "Origin: https://evil.example\r\n", NULL, 0) == 101);
+        echo_and_close(&c);
+        assert(upgrade_status(port, tls, k ? "/async-origin" : "/ws-origin",
+                              "Origin: https://evil.example\r\n") == 403);
     }
     stop_server(child);
     printf("%s mode over %s: middleware, Origin allow-list and deflate switch: ok\n",

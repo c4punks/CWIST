@@ -3650,56 +3650,15 @@ static bool app_path_served_as_file(cwist_app *app, cwist_http_request *req) {
 static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS";
 
 #ifdef CWIST_WS
-/* Upgrade policy for @p route: its own Origin list, else
- * CWIST_WS_ALLOWED_ORIGINS, else any Origin; and its deflate switch. */
-static char **g_app_ws_env_origins;
-static size_t g_app_ws_env_origin_count;
-static pthread_once_t g_app_ws_env_once = PTHREAD_ONCE_INIT;
-
-static void app_ws_env_origins_load(void) {
-    const char *env = getenv("CWIST_WS_ALLOWED_ORIGINS");
-    if (!env || !*env) return;
-    size_t cap = 1;
-    for (const char *c = env; *c; c++)
-        if (*c == ',') cap++;
-    char **list = (char **)cwist_alloc_array(cap, sizeof(char *));
-    if (!list) return;
-    size_t n = 0;
-    const char *p = env;
-    while (*p) {
-        const char *comma = strchr(p, ',');
-        const char *e = comma ? comma : p + strlen(p);
-        const char *b = p;
-        while (b < e && (*b == ' ' || *b == '\t')) b++;
-        const char *t = e;
-        while (t > b && (t[-1] == ' ' || t[-1] == '\t')) t--;
-        if (t > b) {
-            char *item = (char *)cwist_alloc((size_t)(t - b) + 1);
-            if (item) {
-                memcpy(item, b, (size_t)(t - b));
-                item[t - b] = '\0';
-                list[n++] = item;
-            }
-        }
-        p = comma ? comma + 1 : e;
-    }
-    /* A set but empty list still restricts: it accepts no Origin. */
-    g_app_ws_env_origins = list;
-    g_app_ws_env_origin_count = n;
-}
-
+/* Upgrade policy for @p route: its own Origin list, else none, which the
+ * WebSocket layer resolves to CWIST_WS_ALLOWED_ORIGINS or the same-origin
+ * default; and its deflate switch. */
 static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_policy *out) {
     memset(out, 0, sizeof(*out));
     const cwist_ws_route_policy *p = route->ws_policy;
     if (p && p->has_origins) {
         out->allowed_origins = (const char *const *)p->origins;
         out->origin_count = p->origin_count;
-    } else {
-        pthread_once(&g_app_ws_env_once, app_ws_env_origins_load);
-        if (g_app_ws_env_origins) {
-            out->allowed_origins = (const char *const *)g_app_ws_env_origins;
-            out->origin_count = g_app_ws_env_origin_count;
-        }
     }
     out->no_deflate = p && p->no_deflate;
 }
@@ -3738,12 +3697,12 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                           route->ws_async_on_message, route->ws_async_on_open,
                           route->ws_async_on_close, route->ws_async_user_data,
                           (const uint8_t *)aconn->rbuf, aconn->len,
-                          route->ws_async_max_message_bytes)
+                          route->ws_async_max_message_bytes, req)
                     : cwist_websocket_async_attach_full(
                           req->client_fd, aconn->reactor, route->ws_async_on_message,
                           route->ws_async_on_open, route->ws_async_on_close,
                           route->ws_async_user_data, (const uint8_t *)aconn->rbuf,
-                          aconn->len, route->ws_async_max_message_bytes);
+                          aconn->len, route->ws_async_max_message_bytes, req);
             if (attached) {
                 /* Bytes already read past the upgrade request were
                  * copied into the WS stash by attach.  The HTTP layer

@@ -92,14 +92,14 @@
 
 | 변수 | 상태 | 값 | 기본값 | 효과 |
 |------|------|----|--------|------|
-| `CWIST_WS_ALLOWED_ORIGINS` | supported | 쉼표로 구분한 origin 목록 또는 `same-origin` | 미설정 | 자체 목록(`cwist_app_ws_allow_origins()`)이 없는 앱 WebSocket 라우트에 적용하는 Origin 허용 목록. `Origin`이 없거나 목록에 없는 origin으로 온 핸드셰이크는 403을 받습니다. 설정하지 않으면 모든 origin을 받습니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_ALLOWED_ORIGINS` | supported | 쉼표로 구분한 origin 목록, `same-origin` 또는 `*` | 미설정 | 자체 목록이 없는 모든 WebSocket 업그레이드에 적용하는 Origin 허용 목록. `cwist_app_ws_allow_origins()`를 호출하지 않은 앱 라우트, graphql-ws, `cwist_websocket_upgrade()`와 `_response()`, `NULL`을 넘긴 `_ex()`가 대상입니다. 목록에 없는 origin으로 온 핸드셰이크는 403을 받습니다. `Origin`이 없는 핸드셰이크도 목록에 `*`가 없으면 403을 받습니다. `*`는 모든 origin을 받습니다. 설정하지 않으면 `Origin`이 있는 핸드셰이크는 same-origin이어야 하고, 브라우저가 아닌 클라이언트가 보내는 `Origin` 없는 핸드셰이크는 받습니다. same-origin은 스킴이 요청의 스킴과 같고 호스트와 포트가 `Host`와 같다는 뜻입니다. 요청의 스킴은 TLS이면 `https`, 아니면 `http`이며, 포트를 생략하면 스킴의 기본 포트로 봅니다. `X-Forwarded-Proto`는 신뢰하지 않으므로, TLS를 종료하는 프록시 뒤에서는 페이지의 origin을 여기나 `cwist_app_ws_allow_origins()`에 명시하세요. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | async(리액터) WebSocket을 닫기까지의 유휴 시간. `0`이면 유휴 소켓을 닫지 않습니다. |
 | `CWIST_WS_ASYNC_MAX_PARKED_BYTES` | tuning | 0보다 큰 정수 | `16777226` | async WebSocket 연결 하나의 큐에 쌓아 둘 수 있는 미전송 바이트의 최댓값. 이 한도를 넘게 되면 큐를 더 키우지 않고 새 프레임에 백프레셔를 반환합니다. |
 | `CWIST_WS_MAX_INFLATED_BYTES` | tuning | 0보다 큰 정수 | `4194304` | permessage-deflate(RFC 7692) 메시지 하나의 압축 해제 후 최대 크기. blocking과 async 모두에 적용합니다. 더 큰 메시지가 오면 1009로 연결을 닫습니다. 비압축 메시지 한도도 함께 적용됩니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_DEFLATE` | supported | `0`, `false`, `off`, `no`면 끔 | 켜짐 | 모든 WebSocket 업그레이드에 적용하는 permessage-deflate(RFC 7692). 끄면 제안을 거절하고 메시지를 압축하지 않습니다. 라우트 하나만 끄려면 `cwist_app_ws_set_deflate()`를 씁니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_DEFLATE_MIN_BYTES` | tuning | 0 이상의 정수 | `128` | permessage-deflate를 협상한 상태에서, 이보다 짧은 메시지와 압축해도 작아지지 않는 메시지는 압축하지 않고(RSV1 해제) 보냅니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | blocking WebSocket(`cwist_websocket_receive()`, `cwist_app_ws()`): 상대방에게서 한 바이트도 받지 못한 채 읽기가 기다리는 시간. 지나면 Close 1001을 보내고 NULL을 반환합니다. `0`이면 무한정 기다립니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | blocking WebSocket: 읽기가 기다리는 동안 이 시간만큼 트래픽이 없으면 Ping을 보냅니다. 살아 있는 상대방이 Pong으로 답하므로 연결이 유휴 타임아웃 안에 머뭅니다. Pong은 내부에서 소비하며 핸들러에 반환하지 않습니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | keepalive Ping. blocking WebSocket: 읽기가 기다리는 동안 이 시간만큼 트래픽이 없으면 Ping을 보냅니다. async(리액터) WebSocket: 이 시간 동안 아무것도 받지 못한 연결에 유휴 스윕이 약 1.5 간격 안에 Ping을 보냅니다. 살아 있는 상대방이 Pong으로 답하므로 연결이 유휴 타임아웃 안에 머뭅니다. Pong은 내부에서 소비하며 핸들러나 `on_message`에 반환하지 않습니다. Ping 자체는 활동으로 집계하지 않으므로, 응답하지 않는 상대방은 그대로 유휴 타임아웃으로 닫힙니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_SEND_TIMEOUT_SEC` | supported | 초, 0 이상 | `30` | TCP 위의 blocking WebSocket: 이 시간 동안 진행이 없는 전송은 실패하고, 연결을 닫힌 것으로 표시합니다. `0`이면 무한정 기다립니다. wss 전송에는 HTTPS 쓰기 한도를 적용합니다. 프로세스당 한 번 읽습니다. |
 
 ## 리액터
