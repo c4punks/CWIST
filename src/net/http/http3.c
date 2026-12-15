@@ -2073,6 +2073,30 @@ static void h3_reject_incomplete_request(lsquic_stream_t *stream, h3_stream_ctx_
 }
 
 /**
+ * @brief Answer 501 to a CONNECT or extended CONNECT (RFC 9220) that no
+ *        handler takes over.
+ *
+ * CWIST is not a proxy (RFC 9114 section 4.4) and has no handler for the
+ * :protocol in question, so the request is refused on its header section
+ * instead of waiting for the end of the stream, which a tunnel or a
+ * WebSocket client never sends. The request never reaches the handler.
+ */
+static void h3_reject_connect(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
+    h3_body_release(st);
+    st->malformed = 1;
+    if (!st->res) st->res = cwist_http_response_create();
+    if (!st->res) {
+        lsquic_stream_close(stream);
+        return;
+    }
+    h3_json_error(st->res, CWIST_HTTP_NOT_IMPLEMENTED, "{\"error\":\"CONNECT not supported\"}");
+    st->response_ready = 1;
+    lsquic_stream_wantread(stream, 0);
+    lsquic_stream_shutdown(stream, 0);
+    lsquic_stream_wantwrite(stream, 1);
+}
+
+/**
  * @brief Answer 413 for a request body over CWIST_HTTP_MAX_BODY_SIZE (RFC
  *        9110 section 15.5.14) and stop reading it; the request never
  *        reaches the handler.
@@ -2934,6 +2958,12 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
         }
     }
 #endif
+    /* A CONNECT nothing above took over: refuse it now, since the stream
+     * may never end (RFC 9114 section 4.4, RFC 9220 section 3). */
+    if (st->headers_done && st->is_connect && !st->response_ready) {
+        h3_reject_connect(stream, st);
+        return;
+    }
 
     if (st->headers_done && st->has_content_length &&
         st->req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
