@@ -40,6 +40,8 @@ jobs:
         run: |
           git submodule update --init --depth 1 lib/lsquic
           python3 scripts/ci/check_lsquic_patches.py
+      - name: Check every docs page has a structurally identical Korean edition
+        run: python3 scripts/ci/check_docs_ko_parity.py
       - name: Raw-allocator baseline gate (cwist audit --gate)
         run: |
           chmod +x tools/cli/cwist
