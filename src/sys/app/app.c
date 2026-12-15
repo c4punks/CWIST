@@ -4228,6 +4228,7 @@ static int app_parse_error_status(cwist_http_parse_error_t perr) {
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: return 431;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: return 501;
         case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: return 505;
+        case CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: return 501;
         default: return 0;
     }
 }

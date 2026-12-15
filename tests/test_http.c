@@ -1274,6 +1274,56 @@ static void test_duplicate_content_type(void) {
     printf("Passed duplicate Content-Type.\n");
 }
 
+/* tests/conformance/h1cases.go h1-61. */
+static void test_overlong_method(void) {
+    printf("Testing overlong method...\n");
+    /* RFC 9112 section 3: a method longer than any implemented gets 501
+     * before the head is complete, not 431 at the header limit. The writer
+     * shuts down, so a receiver that waits for more ends with EOF instead. */
+    static const struct {
+        const char *raw;
+        cwist_http_parse_error_t err;
+    } heads[] = {
+        {"PROPFINDX", CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED},
+        {"\r\n\r\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED},
+        {"OPTIONS / HTTP/1.1\r\nHost: h\r\n", CWIST_HTTP_PARSE_EOF},
+        {"CONNECT", CWIST_HTTP_PARSE_EOF},
+        {"GE@AAAAAAAAAAAA", CWIST_HTTP_PARSE_EOF},
+    };
+    for (size_t i = 0; i < sizeof(heads) / sizeof(heads[0]); i++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        size_t len = strlen(heads[i].raw);
+        assert(write(sv[1], heads[i].raw, len) == (ssize_t)len);
+        shutdown(sv[1], SHUT_WR);
+        char buf[4096] = {0};
+        size_t buf_len = 0;
+        cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+        assert(cwist_http_receive_request(sv[0], buf, sizeof(buf), &buf_len, &perr) == NULL);
+        assert(perr == heads[i].err);
+        close(sv[0]);
+        close(sv[1]);
+    }
+    /* The nonblocking receiver answers the same way. */
+    cwist_http_async_conn_t conn = {0};
+    conn.fd = -1;
+    conn.cap = CWIST_HTTP_READ_BUFFER_SIZE;
+    conn.rbuf = cwist_alloc(conn.cap);
+    assert(conn.rbuf != NULL);
+    cwist_http_request *req = NULL;
+    cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+    memcpy(conn.rbuf, "OPTIONS", 7);
+    conn.len = 7;
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_NEED_MORE);
+    conn.rbuf[conn.len++] = 'X';
+    conn.rbuf[conn.len] = '\0';
+    assert(cwist_http_receive_request_nb(&conn, &req, &perr) == CWIST_RECV_FATAL);
+    assert(req == NULL && perr == CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED);
+    cwist_free(conn.rbuf);
+    printf("Passed overlong method.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1303,6 +1353,7 @@ int main() {
     test_nb_header_scan_resumes();
     test_request_target_octets();
     test_duplicate_content_type();
+    test_overlong_method();
     printf("All HTTP tests passed!\n");
     return 0;
 }

@@ -5088,6 +5088,21 @@ static bool http_is_token_char(unsigned char c) {
     return c != 0 && (isalnum(c) || strchr("!#$%&'*+-.^_`|~", c) != NULL);
 }
 
+/* Longest method CWIST implements: "OPTIONS" and "CONNECT". Every other
+ * method is answered 501 before routing (internal_route_handler). */
+#define HTTP_MAX_METHOD_LEN 7
+
+bool cwist_http_method_overlong(const char *buf, size_t len) {
+    if (!buf) return false;
+    size_t i = 0;
+    while (i + 1 < len && buf[i] == '\r' && buf[i + 1] == '\n') i += 2;
+    if (len - i <= HTTP_MAX_METHOD_LEN) return false;
+    for (size_t n = 0; n <= HTTP_MAX_METHOD_LEN; n++) {
+        if (!http_is_token_char((unsigned char)buf[i + n])) return false;
+    }
+    return true;
+}
+
 static bool http_ipv4_is_valid(const char *s, size_t len) {
     size_t pos = 0;
     for (unsigned part = 0; part < 4; part++) {
@@ -6252,6 +6267,12 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
             if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
             return NULL;
         }
+        /* RFC 9112 section 3: a method longer than any implemented gets
+         * 501, without first reading up to the header limit. */
+        if (cwist_http_method_overlong(read_buf, total_received)) {
+            if (err_out) *err_out = CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED;
+            return NULL;
+        }
         if (total_received >= buf_size - 1) {
             /* Fat Cookie/Authorization combinations can legitimately push a
              * header block past the read buffer; without this trail the drop
@@ -6613,6 +6634,13 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             if (http_has_bare_lf_from(conn->rbuf, conn->len, lf_from)) {
                 if (st) http_nb_state_free(st);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
+                return CWIST_RECV_FATAL;
+            }
+            /* RFC 9112 section 3: 501 for a method longer than any
+             * implemented, before the header limit is reached. */
+            if (cwist_http_method_overlong(conn->rbuf + lead, conn->len - lead)) {
+                if (st) http_nb_state_free(st);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED;
                 return CWIST_RECV_FATAL;
             }
             if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {

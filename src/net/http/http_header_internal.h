@@ -106,4 +106,15 @@ void cwist_http_response_body_view(const cwist_http_response *res, const void **
  */
 bool cwist_http_response_stream_finalize(cwist_http_response *res);
 
+/**
+ * @brief Whether a request head that has not been fully received already
+ *        starts with a method longer than any CWIST implements.
+ *
+ * Leading empty lines are skipped (RFC 9112 section 2.2). True when the
+ * first HTTP_MAX_METHOD_LEN + 1 octets of the request-line are all tchar:
+ * no implemented method fits, so RFC 9112 section 3 has the server answer
+ * 501 instead of reading on until the header limit (431).
+ */
+bool cwist_http_method_overlong(const char *buf, size_t len);
+
 #endif

@@ -2143,6 +2143,13 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
             }
         }
 
+        /* RFC 9112 section 3: 501 for a method longer than any
+         * implemented, before the header limit is reached. */
+        if (cwist_http_method_overlong(conn->read_buf, total_received)) {
+            *perr = CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED;
+            return NULL;
+        }
+
         if (total_received >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
             *perr = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
             return NULL;
@@ -2430,6 +2437,7 @@ static void https_send_parse_error(cwist_https_connection *conn, cwist_http_pars
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: status = 431; break;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: status = 501; break;
         case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: status = 505; break;
+        case CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: status = 501; break;
         default: return;
     }
     if (!conn->ssl) return;
