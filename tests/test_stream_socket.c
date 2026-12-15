@@ -259,6 +259,48 @@ static void run_tls(int port) {
     check_responses(buf);
 }
 
+/* #1590 item 1 over TLS: the same live check through the SSL object. Before
+ * the TLS sink the chunks sat in stream_buf until the handler returned. */
+static void run_live_tls(int port) {
+    atomic_store(&g_live_seen, 0);
+    SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+    assert(cctx != NULL);
+    SSL_CTX_set_verify(cctx, SSL_VERIFY_NONE, NULL);
+    int fd = connect_port(port);
+    assert(fd >= 0);
+    struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    SSL *ssl = SSL_new(cctx);
+    assert(ssl != NULL);
+    assert(SSL_set_fd(ssl, fd) == 1);
+    assert(SSL_connect(ssl) == 1);
+    static const char req[] = "GET /live HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert(SSL_write(ssl, req, (int)(sizeof(req) - 1)) == (int)(sizeof(req) - 1));
+    char buf[4096];
+    size_t total = 0;
+    buf[0] = '\0';
+    while (total < sizeof(buf) - 1 && !strstr(buf, "5\r\nfirst\r\n")) {
+        int n = SSL_read(ssl, buf + total, (int)(sizeof(buf) - 1 - total));
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+    }
+    assert(strstr(buf, "5\r\nfirst\r\n") != NULL);
+    atomic_store(&g_live_seen, 1);
+    while (total < sizeof(buf) - 1 && !strstr(buf, "0\r\n\r\n")) {
+        int n = SSL_read(ssl, buf + total, (int)(sizeof(buf) - 1 - total));
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+    }
+    SSL_shutdown(ssl);
+    SSL_free(ssl);
+    close(fd);
+    SSL_CTX_free(cctx);
+    const char *cursor = buf;
+    expect_chunked(&cursor, "5\r\nfirst\r\n6\r\nsecond\r\n0\r\n\r\n", "/live");
+}
+
 static void run_mode(int c1m, bool tls) {
     printf("Testing producer stream over %s %s...\n", c1m ? "C1M" : "classic",
            tls ? "HTTPS" : "HTTP");
@@ -280,6 +322,7 @@ static void run_mode(int c1m, bool tls) {
     wait_for_port(port);
     if (tls) {
         run_tls(port);
+        run_live_tls(port);
     } else {
         run_plain(port);
         run_live(port);
