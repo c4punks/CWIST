@@ -95,7 +95,6 @@ cwist_https_server_loop
 cwist_io_uring_sqpoll_send
 cwist_is_ram_critical
 cwist_job_id
-cwist_log_init
 cwist_log_write
 cwist_lwip_tls_create
 cwist_lwip_tls_destroy
