@@ -2,7 +2,9 @@
  * Compile-time API coverage check: every function of the C API baseline
  * (docs/api/v4.0-api-baseline.txt) must exist in the ImportC module
  * `cwist.c`, unless ../api-unbound.txt lists it. A listed function that does
- * exist fails too, so the list can only shrink. This catches declarations
+ * exist fails too, so the list can only shrink. Functions that
+ * ../../platform-only.txt marks as declared on one OS only must exist on that
+ * OS and be absent on the others. This catches declarations
  * ImportC drops, which the toolchain-free scripts/ci/check_binding_coverage.py
  * cannot see.
  */
@@ -48,7 +50,41 @@ private string[] unbound(string text)
     return out_;
 }
 
+/// `name  os  # reason` lines of platform-only.txt, as [name, os] pairs.
+private string[2][] platformOnly(string text)
+{
+    import std.array : split;
+    import std.string : indexOf, lineSplitter, strip;
+
+    string[2][] out_;
+    foreach (line; text.lineSplitter)
+    {
+        auto hash = line.indexOf('#');
+        auto fields = (hash < 0 ? line : line[0 .. hash]).strip.split;
+        if (fields.length == 2)
+            out_ ~= [fields[0], fields[1]];
+    }
+    return out_;
+}
+
+version (linux)
+    private enum hostOs = "linux";
+else version (OSX)
+    private enum hostOs = "macos";
+else
+    private enum hostOs = "other";
+
 private enum baselineText = import("v4.0-api-baseline.txt");
+private enum platformNames = platformOnly(import("platform-only.txt"));
+
+/// The OS a platform-only function belongs to, or null.
+private string onlyOn(string name)
+{
+    foreach (p; platformNames)
+        if (p[0] == name)
+            return p[1];
+    return null;
+}
 private enum unboundNames = unbound(import("api-unbound.txt"));
 private enum functions = section(baselineText, "functions") ~ section(baselineText, "experimental functions");
 
@@ -62,7 +98,10 @@ private bool listed(string name)
 
 static foreach (name; functions)
 {
-    static if (listed(name))
+    static if (onlyOn(name) !is null && onlyOn(name) != hostOs)
+        static assert(!__traits(hasMember, cwist.c, name),
+                name ~ " is " ~ onlyOn(name) ~ "-only in bindings/platform-only.txt but declared on " ~ hostOs);
+    else static if (listed(name))
         static assert(!__traits(hasMember, cwist.c, name),
                 name ~ " is reachable now: remove it from bindings/d/api-unbound.txt");
     else
@@ -74,7 +113,7 @@ static foreach (name; functions)
 enum boundCount = () {
     size_t n;
     foreach (name; functions)
-        if (!listed(name))
+        if (!listed(name) && (onlyOn(name) is null || onlyOn(name) == hostOs))
             n++;
     return n;
 }();
