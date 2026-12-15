@@ -149,7 +149,7 @@ Subscription fields are registered on an endpoint with
 `cwist_graphql_ws_add_subscription()`; the resolver returns an event source
 (`cwist_graphql_event_source_create()` + `cwist_graphql_event_source_add_topic()`).
 Application code fans events out through the in-process, thread-safe topic
-broker `cwist_graphql_publish(topic, payload)` — delivery to the wire happens
+broker `cwist_graphql_publish(topic, payload)` - delivery to the wire happens
 on the owning reactor thread, so publish may be called from any thread.
 
 ```c
