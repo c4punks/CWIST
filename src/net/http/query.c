@@ -303,6 +303,10 @@ static char *url_decode_in_place(char *src) {
  * @param map Destination map that receives decoded keys and values.
  * @param raw_query Raw query substring without the leading question mark.
  * @return 0 on success, -1 if an encoded NUL or allocation failure was encountered.
+ *
+ * An encoded NUL fails the whole query on purpose (#753, #1590), not only the
+ * pair that carries it: the HTTP parser answers 400, so this server never
+ * sees a different query than an upstream that receives the raw one.
  */
 int cwist_query_map_parse_checked(cwist_query_map *map, const char *raw_query) {
     if (!map || !raw_query || raw_query[0] == '\0') return 0;
