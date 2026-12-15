@@ -184,7 +184,9 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-21", Source: aioquic + " test_content_length_does_not_match_when_headers_end_stream", RFC: "RFC 9114 section 4.1.2",
-			Name: "content-length 5 with no content is malformed", Run: func(t string) error {
+			Name:  "content-length 5 with no content is malformed",
+			XFail: "main pins lsquic to upstream master (3d6976292), which closes the connection with H3_MESSAGE_ERROR instead of resetting the stream; dev's lsquic pin fixes this (e744d98, df27de1)",
+			Run: func(t string) error {
 				return h3ExpectMalformed(t, h3HeadersFrame(h3Req("POST", "/", field{"content-length", "5"})))
 			}},
 
@@ -289,11 +291,15 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-28", Source: aioquic + " test_validate_settings_h3_datagram_invalid_value", RFC: "RFC 9297 section 2.1.1",
-			Name: "SETTINGS_H3_DATAGRAM=2 is H3_SETTINGS_ERROR", Run: func(t string) error {
+			Name:  "SETTINGS_H3_DATAGRAM=2 is H3_SETTINGS_ERROR",
+			XFail: "main pins lsquic to upstream master (3d6976292), which does not validate the SETTINGS_H3_DATAGRAM value; dev's lsquic pin (HTTP Datagram support) does",
+			Run: func(t string) error {
 				return h3SettingsError(t, h3SettingsH3Datagram, 2)
 			}},
 		Case{ID: "h3-29", Source: aioquic + " test_validate_settings_enable_connect_protocol_invalid_value", RFC: "RFC 8441 section 3, RFC 9220 section 3",
-			Name: "SETTINGS_ENABLE_CONNECT_PROTOCOL=2 is H3_SETTINGS_ERROR", Run: func(t string) error {
+			Name:  "SETTINGS_ENABLE_CONNECT_PROTOCOL=2 is H3_SETTINGS_ERROR",
+			XFail: "main pins lsquic to upstream master (3d6976292), which does not validate the SETTINGS_ENABLE_CONNECT_PROTOCOL value; dev's lsquic pin does",
+			Run: func(t string) error {
 				return h3SettingsError(t, h3SettingsExtConn, 2)
 			}},
 		Case{ID: "h3-30", Source: aioquic + " test_handle_control_frame_goaway_invalid_id", RFC: "RFC 9114 section 5.2",

@@ -85,8 +85,7 @@ func init() {
 				return c.stillServes()
 			}},
 		Case{ID: "h3wt-03", Source: aioquic + " test_handle_datagram_before_headers", RFC: "RFC 9297 section 2.1",
-			Name:  "datagram for a stream not yet created is dropped or buffered",
-			XFail: "a datagram with Quarter Stream ID 25 (stream 100, within the stream limit, not opened yet) makes the server close the connection; RFC 9297 section 2.1 says the receiver SHALL drop or buffer it",
+			Name: "datagram for a stream not yet created is dropped or buffered",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
@@ -120,7 +119,9 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3wt-05", Source: aioquic + " test_handle_datagram_truncated", RFC: "RFC 9297 section 2.1",
-			Name: "datagram too short for a Quarter Stream ID is H3_DATAGRAM_ERROR", Run: func(t string) error {
+			Name:  "datagram too short for a Quarter Stream ID is H3_DATAGRAM_ERROR",
+			XFail: "main pins lsquic to upstream master (3d6976292), which has no RFC 9297 HTTP Datagram handling and ignores the datagram; dev's lsquic pin has it",
+			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
 					return err
@@ -139,7 +140,9 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3wt-06", Source: aioquic + " test_handle_datagram_quarter_stream_id_too_large", RFC: "RFC 9297 section 2.1",
-			Name: "Quarter Stream ID above 2^60-1 is H3_DATAGRAM_ERROR", Run: func(t string) error {
+			Name:  "Quarter Stream ID above 2^60-1 is H3_DATAGRAM_ERROR",
+			XFail: "main pins lsquic to upstream master (3d6976292), which has no RFC 9297 HTTP Datagram handling and ignores the datagram; dev's lsquic pin has it",
+			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
 					return err
@@ -193,7 +196,8 @@ func init() {
 				return c.stillServes()
 			}},
 		Case{ID: "h3wt-09", Source: wptWT + " capsule.py test_final_invalid", RFC: "RFC 9297 section 3.3",
-			Name: "truncated capsule at the end of the CONNECT stream is a malformed message (H3_MESSAGE_ERROR)",
+			Name:  "truncated capsule at the end of the CONNECT stream is a malformed message (H3_MESSAGE_ERROR)",
+			XFail: "main pins lsquic to upstream master (3d6976292), which does not parse capsules on the CONNECT stream and resets it with 0x0; dev's lsquic pin does (fc95288)",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {
