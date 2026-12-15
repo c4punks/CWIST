@@ -3462,6 +3462,27 @@ static void cwist_route_ex_handler(cwist_http_request *req, cwist_http_response 
     if (route && route->handler_ex) route->handler_ex(route->user_ctx, req, res);
 }
 
+/* RFC 9110 section 8.3: content SHOULD come with Content-Type, and without
+ * one a recipient MAY assume application/octet-stream. Label a route
+ * response the application left untyped with that type, so recipients are
+ * told what they could otherwise only guess. Only buffered content of a
+ * known, non-zero length counts: a HEAD answer keeps the GET body until it
+ * is written, so both carry the same fields (section 9.3.2); 1xx, 204, 205
+ * and 304 carry no content; streamed and deferred responses are left alone
+ * (their head may already be out). Proxied responses do not pass through
+ * here, so an upstream's missing Content-Type is forwarded as it is. */
+static void app_default_content_type(cwist_http_response *res) {
+    if (!res || cwist_async_res_deferred(res) || res->stream_mode ||
+        CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code))
+        return;
+    size_t len = res->use_file_stream ? res->file_stream_len
+                 : res->is_ptr_body   ? res->ptr_body_len
+                 : res->body          ? res->body->size
+                                      : 0;
+    if (len == 0 || cwist_http_header_get(res->headers, "Content-Type")) return;
+    (void)cwist_http_response_header_add_borrowed(res, "Content-Type", "application/octet-stream");
+}
+
 static void execute_route(cwist_app *app, cwist_http_request *req, cwist_http_response *res,
                           cwist_route_entry *route) {
     if (route->handler_ex) {
@@ -3469,6 +3490,7 @@ static void execute_route(cwist_app *app, cwist_http_request *req, cwist_http_re
     } else {
         execute_chain(app, req, res, route->handler, NULL);
     }
+    app_default_content_type(res);
 }
 
 /**
