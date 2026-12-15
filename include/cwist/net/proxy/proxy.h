@@ -39,6 +39,10 @@
  * the response on the worker before handing it to the connection thread.
  * WebSocket upgrades and CONNECT tunnels pass through as raw byte relays on
  * cleartext HTTP/1.1 fronts (and return 501 on TLS/HTTP-2/HTTP-3 fronts).
+ * A WebSocket relay starts only after the upstream answered 101 with a
+ * Sec-WebSocket-Accept matching the client's key (RFC 6455 section 4.1);
+ * any other answer reaches the client as a normal response and the
+ * connection is closed.
  * Raw TCP and UDP rules provide transport-level forwarding for protocols such
  * as Redis, NATS, Memcached, DNS, NTP and Syslog.
  */
@@ -80,7 +84,8 @@ typedef struct cwist_proxy_config {
     bool preserve_host;
     /** Upstream connect timeout in milliseconds (default 5000). */
     int connect_timeout_ms;
-    /** Whole upstream exchange timeout in milliseconds (default 30000). */
+    /** Whole upstream exchange timeout in milliseconds (default 30000). Also
+     *  bounds the wait for the upstream's answer to a WebSocket upgrade. */
     int timeout_ms;
     /** Largest upstream response body accepted, in bytes (default 64 MiB). */
     size_t max_response_bytes;

@@ -400,6 +400,7 @@ SRCS = src/core/sstring/sstring.c \
        src/net/http/http_client_file.c \
        src/net/proxy/proxy.c \
        src/net/proxy/transport.c \
+       src/net/websocket/ws_utils.c \
        src/net/http/https.c \
        src/net/http/https_upgrade_hook.c \
        src/net/http/tls_chain.c \
@@ -1081,7 +1082,6 @@ ifeq ($(CWIST_WS),1)
             src/net/websocket/websocket_async.c \
             src/net/websocket/ws_tls.c \
             src/net/websocket/ws_deflate.c \
-            src/net/websocket/ws_utils.c \
             src/net/graphql/graphql_ws.c
 endif
 
