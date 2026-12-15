@@ -25,5 +25,8 @@ var searchData=
   ['proxy_5ftransport_5fidle_5ftimeout_5fms_22',['PROXY_TRANSPORT_IDLE_TIMEOUT_MS',['../d2/d62/transport_8c.html#a1ab73799e65c5082e7fd897e1ba3715c',1,'transport.c']]],
   ['proxy_5ftransport_5fpoll_5fms_23',['PROXY_TRANSPORT_POLL_MS',['../d2/d62/transport_8c.html#a25ffc7df20850a96907720d2cf86312b',1,'transport.c']]],
   ['proxy_5fudp_5fmax_5fdgram_24',['PROXY_UDP_MAX_DGRAM',['../d2/d62/transport_8c.html#a84156430fbd5da09674529bdb15d30d1',1,'transport.c']]],
-  ['proxy_5fudp_5fmax_5fsessions_25',['PROXY_UDP_MAX_SESSIONS',['../d2/d62/transport_8c.html#ac1a2251d9b7a3d5ef88957bd0a5d1ce8',1,'transport.c']]]
+  ['proxy_5fudp_5fmax_5fsessions_25',['PROXY_UDP_MAX_SESSIONS',['../d2/d62/transport_8c.html#ac1a2251d9b7a3d5ef88957bd0a5d1ce8',1,'transport.c']]],
+  ['proxy_5fws_5fguid_26',['PROXY_WS_GUID',['../dc/da0/proxy_8c.html#a9816a671c18f611ffa0e6505f0d1e472',1,'proxy.c']]],
+  ['proxy_5fws_5fhead_5fmax_27',['PROXY_WS_HEAD_MAX',['../dc/da0/proxy_8c.html#a83b02aa7fd9c9ec51a88468c0231d1d4',1,'proxy.c']]],
+  ['proxy_5fws_5fread_5fchunk_28',['PROXY_WS_READ_CHUNK',['../dc/da0/proxy_8c.html#ac087e5d155bbc7c1b8a728a8010569b6',1,'proxy.c']]]
 ];

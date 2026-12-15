@@ -811,14 +811,14 @@ var NAVTREEINDEX =
 "da/da7/structcwist__job__queue__opts.html#a18f1d660490e43551580eae83a280083",
 "db/d2e/backend__mbedtls_8c.html#ab588170acdeb23acef109df4a5b271a5",
 "db/dcc/error_8c.html#acebd12423b82bb0e4580503397972ac0",
-"dc/da0/proxy_8c.html#a8bd1900b49ac25e18ee8f1dc9acab3ec",
-"dd/d43/http_8c.html#a1dd409ba636d610c94b01f96676e99a1",
-"dd/d6c/scheduler_8c_source.html",
-"de/d53/mysql_8h_source.html",
-"df/d28/md_docs_2performance_2https-pool-dynamic-queue.html#autotoc_md494",
-"df/d7f/app_8c.html#a10a9f44f6730a845f5caa2443a7b53e2a7c8925666f7ac5ee97911bc9e2cb425d",
-"dir_08d03fbea0d88b70d0e7714b9455d31c.html",
-"index.html#autotoc_md5"
+"dc/da0/proxy_8c.html#a87b244b3ad1694cfa9bc9ed696f2683e",
+"dd/d43/http_8c.html#a0f1bacde122dc416b1761428b66871d5",
+"dd/d6c/scheduler_8c.html#ac55dd12761ee804a6a7c49d2782d9b47",
+"de/d53/mysql_8h.html#aad8d7150d7fb0cf4419ab88ac8bc08b2",
+"df/d22/md_docs_2references_2latin__square__references.html#autotoc_md550",
+"df/d7f/app_8c.html#a05f9a10f4d2ab307c211dd56d54fe7c3",
+"dir_02ab18fb2aa5eb69827b91507825008a.html",
+"index.html#autotoc_md26"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronisation';

@@ -202,19 +202,21 @@ This graph shows which files directly or indirectly include this file:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../db/dcf/http__header__internal_8h__dep__incl.png" border="0" usemap="#asrc_2net_2http_2http__header__internal_8hdep" alt=""/></div>
 <map name="asrc_2net_2http_2http__header__internal_8hdep" id="asrc_2net_2http_2http__header__internal_8hdep">
-<area shape="rect" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="403,5,582,45"/>
+<area shape="rect" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="489,5,667,45"/>
 <area shape="rect" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="5,93,143,119"/>
-<area shape="poly" title=" " alt="" coords="390,49,136,96,135,91,389,43"/>
+<area shape="poly" title=" " alt="" coords="475,45,143,97,142,91,474,40"/>
 <area shape="rect" href="../../d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="167,93,312,119"/>
-<area shape="poly" title=" " alt="" coords="420,52,277,96,276,91,418,47"/>
+<area shape="poly" title=" " alt="" coords="484,51,289,96,288,91,483,46"/>
 <area shape="rect" href="../../de/daf/http3_8c.html" title="lsquic/BoringSSL&#45;based HTTP/3 server for CWIST." alt="" coords="336,93,481,119"/>
-<area shape="poly" title=" " alt="" coords="464,57,423,95,419,91,461,53"/>
+<area shape="poly" title=" " alt="" coords="526,53,435,96,433,91,524,49"/>
 <area shape="rect" href="../../d2/db2/https_8c.html" title="OpenSSL&#45;backed HTTPS accept, receive, send, and server&#45;loop helpers." alt="" coords="506,93,650,119"/>
-<area shape="poly" title=" " alt="" coords="525,53,567,91,563,95,522,57"/>
-<area shape="rect" href="../../df/d7f/app_8c.html" title=" " alt="" coords="675,93,809,119"/>
-<area shape="poly" title=" " alt="" coords="566,47,706,91,705,96,565,52"/>
-<area shape="rect" href="../../d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="834,93,986,119"/>
-<area shape="poly" title=" " alt="" coords="596,43,849,91,848,96,595,49"/>
+<area shape="poly" title=" " alt="" coords="581,59,581,93,575,93,575,59"/>
+<area shape="rect" href="../../dd/d49/mux_8c.html" title="Fixed&#45;bucket HTTP route dispatch using a lightweight path signature." alt="" coords="675,93,815,119"/>
+<area shape="poly" title=" " alt="" coords="631,49,721,91,719,96,629,54"/>
+<area shape="rect" href="../../df/d7f/app_8c.html" title=" " alt="" coords="839,93,973,119"/>
+<area shape="poly" title=" " alt="" coords="670,46,859,91,857,96,669,51"/>
+<area shape="rect" href="../../d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="998,93,1150,119"/>
+<area shape="poly" title=" " alt="" coords="681,40,1002,91,1001,96,681,46"/>
 </map>
 </div>
 </div>
@@ -411,7 +413,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05745">5745</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05754">5754</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -467,7 +469,7 @@ Functions</h2></td></tr>
 
 <p>Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06102">6102</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06111">6111</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00042">CWIST_HTTP_READ_BUFFER_SIZE</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
 
@@ -509,11 +511,11 @@ Functions</h2></td></tr>
 <p>Body bytes to write after the head: the unsent part of a producer stream's framed stream_buf, else the pointer body, else body.</p>
 <p>A producer stream (#1552) has its framed chunks in stream_buf, not in body (stream_begin() emptied that): the view is whatever stream_buf holds past stream_flushed. Otherwise it is the pointer body or body. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05798">5798</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05807">5807</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00214">cwist_http_response::is_ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00215">cwist_http_response::ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00216">cwist_http_response::ptr_body_len</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00233">cwist_http_response::stream_buf</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00234">cwist_http_response::stream_flushed</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04341">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05759">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04463">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02458">cwist_https_send_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04341">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05768">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04463">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02458">cwist_https_send_response()</a>.</p>
 
 </div>
 </div>
@@ -588,11 +590,11 @@ Functions</h2></td></tr>
 <p>Append the terminating chunk to a producer stream the handler did not end, so a socket or TLS send path can write it as one buffered chunked body (#1552). Turns keep-alive off when that fails.</p>
 <p>The socket and TLS servers send a stream as one buffered chunked body, so the terminating chunk must be in stream_buf first. When it cannot be appended, keep-alive is turned off so the truncated body is delimited by the close instead of desynchronizing the next response. </p><dl class="section return"><dt>Returns</dt><dd>false when the terminator could not be appended. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05827">5827</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05836">5836</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l05929">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l05938">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00231">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00230">cwist_http_response::stream_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04341">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05759">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04463">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02458">cwist_https_send_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04341">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05768">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03591">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04463">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04701">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02458">cwist_https_send_response()</a>.</p>
 
 </div>
 </div>

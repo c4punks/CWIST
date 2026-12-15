@@ -12,7 +12,7 @@ var searchData=
   ['session_2eh_9',['session.h',['../da/d46/session_8h.html',1,'']]],
   ['session_5finternal_2eh_10',['session_internal.h',['../d5/da0/session__internal_8h.html',1,'']]],
   ['session_5fmanager_2ec_11',['session_manager.c',['../d4/db3/session__manager_8c.html',1,'']]],
-  ['session_5fmanager_2eh_12',['session_manager.h',['../d5/d63/sys_2session_2session__manager_8h.html',1,'(Global Namespace)'],['../d7/d95/session__manager_8h.html',1,'(Global Namespace)']]],
+  ['session_5fmanager_2eh_12',['session_manager.h',['../d7/d95/session__manager_8h.html',1,'(Global Namespace)'],['../d5/d63/sys_2session_2session__manager_8h.html',1,'(Global Namespace)']]],
   ['sha256_2eh_13',['sha256.h',['../d5/de3/sha256_8h.html',1,'']]],
   ['shutdown_2ec_14',['shutdown.c',['../d3/db2/shutdown_8c.html',1,'']]],
   ['shutdown_2eh_15',['shutdown.h',['../da/d39/shutdown_8h.html',1,'']]],

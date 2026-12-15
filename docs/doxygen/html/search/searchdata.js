@@ -7,7 +7,7 @@ var indexSectionsWithContent =
   4: "abcdefghijklmnopqrstuvw",
   5: "abceghjnopqrstw",
   6: "acfgjlqt",
-  7: "acefghjlqt",
+  7: "acefghjlpqt",
   8: "_abcdeghijklmnopqrstuw",
   9: "01235abcdefghijklmnopqrstuvwz개라런레만메문서설실웹참쿠튜"
 };
