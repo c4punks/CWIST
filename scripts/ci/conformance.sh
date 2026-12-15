@@ -16,7 +16,8 @@
 #   ported  cwist-conformance (tests/conformance, Go): cases ported from
 #       external suites CI cannot run as they are (Http11Probe, cispa
 #       http-conformance, websockets/ws, Envoy, Kestrel,
-#       HTTP3ConformanceTests, aioquic, wpt), over h1, ws, h2c and h3.
+#       HTTP3ConformanceTests, aioquic, wpt), over h1, ws, h2c, h3 and
+#       h3 with a WebTransport handler (h3wt).
 #       Not in the default set: it needs Go (make cwist-conformance).
 #
 # Usage: scripts/ci/conformance.sh [h1|h2|ws|h3|ported ...]   (default: h1 h2 ws h3)
@@ -203,11 +204,11 @@ run_h3() {
 }
 
 # run_ported: the Go cases. One server for HTTP/1.1, WebSocket and h2c, one
-# for HTTP/3; cwist-conformance prints every failing case with its RFC
+# for HTTP/3 and one for HTTP/3 with WebTransport; cwist-conformance prints every failing case with its RFC
 # section and source suite, and fails on an unexpected pass of a case marked
 # as a known failure too.
 run_ported() {
-    local tcp=$((PORT_BASE + 9)) h3=$((PORT_BASE + 10)) status=0
+    local tcp=$((PORT_BASE + 9)) h3=$((PORT_BASE + 10)) h3wt=$((PORT_BASE + 11)) status=0
     local dir="$WORKDIR/static-ported"
     mkdir -p "$dir"
     printf 'hello static\n' >"$dir/a.txt"
@@ -218,6 +219,9 @@ run_ported() {
     done
     start_server "$h3" CONFORMANCE_HTTP3=1
     ./cwist-conformance h3 "127.0.0.1:$h3" || status=1
+    # With a WebTransport handler: extended CONNECT and HTTP datagrams.
+    start_server "$h3wt" CONFORMANCE_HTTP3=1 CONFORMANCE_H3_WT=1
+    ./cwist-conformance h3wt "127.0.0.1:$h3wt" || status=1
     return $status
 }
 
