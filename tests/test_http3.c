@@ -133,6 +133,23 @@ static void raw_process_io(raw_h3_client_t *cl, int timeout_ms) {
     lsquic_engine_process_conns(cl->engine);
 }
 
+static uint64_t test_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+/* Pump @p cl's I/O for up to @p ms of wall-clock time, or until *@p done is
+ * nonzero (NULL: the whole time). Returns the milliseconds spent. A loop
+ * that counts raw_process_io() calls is no clock: the call returns at once
+ * whenever the client engine has a tick due, so under load 200 calls can
+ * pass in well under a millisecond, before the server thread has run. */
+static uint64_t raw_process_io_for(raw_h3_client_t *cl, int ms, const volatile unsigned *done) {
+    uint64_t t0 = test_mono_ms();
+    while ((!done || *done == 0) && test_mono_ms() - t0 < (uint64_t)ms) raw_process_io(cl, 10);
+    return test_mono_ms() - t0;
+}
+
 /* --- Raw request helper ------------------------------------------------
  * Sends a hand-built header block that the cwist client would refuse to
  * produce (bad :method, hundreds of fields, ...) on a raw lsquic
@@ -823,7 +840,8 @@ int main(void) {
         raw_req_t first = {.fields = get_fields, .nfields = 4, .fin = 1};
         raw_rq_send(&zc, &first);
         assert(raw_rq_status(&first) == 200);
-        for (int i = 0; i < 200 && g_resume_len == 0; i++) raw_process_io(&zc.base, 10);
+        for (uint64_t t0 = test_mono_ms(); g_resume_len == 0 && test_mono_ms() - t0 < 2000;)
+            raw_process_io(&zc.base, 10);
         assert(g_resume_len > 0);
         raw_rq_close(&zc);
 
@@ -940,9 +958,13 @@ int main(void) {
         static unsigned char oversized[65536];
         assert(cwist_http3_send_datagram(conn, oversized, sizeof(oversized)) == 0);
         assert(cwist_http3_send_datagram(conn, "off", 3) == 0);
-        for (int i = 0; i < 200 && dc.dgrams_off == 0; i++) raw_process_io(&dc.base, 10);
+        /* Within 2 s of wall-clock time, also under load: the loop thread
+         * arms the connection as soon as the send wakes it. */
+        uint64_t off_ms = raw_process_io_for(&dc.base, 2000, &dc.dgrams_off);
         assert(dc.dgrams_off == 1 && dc.dgrams_other == 0);
-        printf("[PASS] HTTP/3 datagrams sent off the engine thread are delivered.\n");
+        assert(off_ms < 2000);
+        printf("[PASS] HTTP/3 datagrams sent off the engine thread are delivered (%llu ms).\n",
+               (unsigned long long)off_ms);
 
         /* Several threads send at once while the engine thread serves
          * requests on the same connection (run under TSan/ASan). */
@@ -959,7 +981,7 @@ int main(void) {
         }
         for (int i = 0; i < DGRAM_SENDERS; i++) assert(pthread_join(senders[i], NULL) == 0);
         assert(atomic_load(&g_sender_fail) == 0);
-        for (int i = 0; i < 100; i++) raw_process_io(&dc.base, 10);
+        (void)raw_process_io_for(&dc.base, 1000, NULL);
         /* Datagrams are unreliable, but on loopback most arrive. */
         assert(dc.dgrams_thr > 0 && dc.dgrams_thr <= DGRAM_SENDERS * DGRAM_PER_SENDER);
         printf("[PASS] HTTP/3 concurrent off-thread datagram sends are safe (%u/%d arrived).\n",
