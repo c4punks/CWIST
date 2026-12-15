@@ -1,0 +1,630 @@
+From 1d1f9efd77433ea5d507cfe5071afdcb6292398b Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:36:39 +0900
+Subject: [PATCH 3/3] Fix: use the error codes RFC 9000, 9001 and 9114 require
+
+h3spec 0.1.15 found these against an lsquic server:
+
+- A frame handler that failed without choosing an error closed the
+  connection with INTERNAL_ERROR.  A frame that cannot be parsed is a
+  FRAME_ENCODING_ERROR (RFC 9000 Section 12.4); the server's CRYPTO
+  handler now says so as well.  Handlers that fail for other reasons
+  (allocation failure, TLS rejecting the data) now set INTERNAL_ERROR
+  themselves, so they keep that code.
+- The mini connection held a CRYPTO frame 100 MB past the read offset.
+  More than 16 KB ahead is now CRYPTO_BUFFER_EXCEEDED (Section 7.5).
+- A client TLS message in a 1-RTT CRYPTO frame (KeyUpdate) was ignored.
+  QUIC clients send none after Finished, so it is now unexpected_message,
+  0x10a (RFC 9001 Sections 4.4 and 6).
+- A repeated setting identifier is now H3_SETTINGS_ERROR and a second
+  SETTINGS frame is H3_FRAME_UNEXPECTED (RFC 9114 Section 7.2.4).  The
+  reader remembers the first 64 identifiers; a frame with more is not
+  rejected, as the RFC sets no limit.
+- A GOAWAY whose value went up was accepted; it is now H3_ID_ERROR
+  (Section 5.2).
+- GOAWAY, CANCEL_PUSH and MAX_PUSH_ID carry one integer of at most
+  eight bytes.  A frame announcing a longer payload is now
+  H3_EXCESSIVE_LOAD as soon as its header is read (Section 7.1 lets an
+  endpoint use it for a frame over its size limit); before, the reader
+  bounded the integer to the payload but waited for the rest of the
+  frame.
+
+test_hcsi_reader no longer starts with the SETTINGS flag set, so the
+SETTINGS rules are exercised, and it checks the error code of every
+failing case.
+---
+CWIST patch header
+Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
+Upstream status: not submitted yet; the upstream PR link goes here once
+  it is filed.  The parts of the original fix that upstream released in
+  4.13.0 are not in this patch: PROTOCOL_VIOLATION for a frame not
+  allowed at its encryption level (upstream #697) and the bounds on
+  HTTP/3 control-stream integers (upstream #747).  #747 does not reject
+  an over-long GOAWAY, CANCEL_PUSH or MAX_PUSH_ID frame until its payload
+  arrives, so that check stays in this patch.
+Why CWIST needs it: h3spec, run by CWIST's conformance tests, checks
+  these error codes against the CWIST HTTP/3 server.
+Remove when: an lsquic release that CWIST pins sends these error codes
+  (h3spec passes without this patch).  If upstream releases only some of
+  them, refresh this patch to the rest.
+
+ src/liblsquic/lsquic_full_conn_ietf.c |  34 ++++-
+ src/liblsquic/lsquic_hcsi_reader.c    |  59 +++++++++
+ src/liblsquic/lsquic_hcsi_reader.h    |   9 ++
+ src/liblsquic/lsquic_mini_conn_ietf.c |  14 +++
+ src/liblsquic/lsquic_mini_conn_ietf.h |   4 +
+ tests/test_hcsi_reader.c              | 171 +++++++++++++++++++++++++-
+ 6 files changed, 282 insertions(+), 9 deletions(-)
+
+diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
+index aacfd95..4da9ae0 100644
+--- a/src/liblsquic/lsquic_full_conn_ietf.c
++++ b/src/liblsquic/lsquic_full_conn_ietf.c
+@@ -5682,11 +5682,26 @@ process_crypto_frame_server (struct ietf_full_conn *conn,
+     parsed_len = conn->ifc_conn.cn_pf->pf_parse_crypto_frame(p, len,
+                                                                 &stream_frame);
+     if (parsed_len < 0)
++    {
++        ABORT_QUIETLY(0, TEC_FRAME_ENCODING_ERROR,
++                                            "cannot decode CRYPTO frame");
+         return 0;
++    }
+ 
+     enc_level = lsquic_packet_in_enc_level(packet_in);
+     EV_LOG_CRYPTO_FRAME_IN(LSQUIC_LOG_CONN_ID, &stream_frame, enc_level);
+     LSQ_DEBUG("Got CRYPTO frame for enc level #%u", enc_level);
++    /* A client sends no TLS message after its Finished: QUIC has no
++     * post-handshake client authentication (RFC 9001 Section 4.4) and
++     * forbids KeyUpdate (Section 6).  TLS treats such a message as
++     * unexpected_message.
++     */
++    if (enc_level == ENC_LEV_APP && DF_SIZE(&stream_frame) > 0)
++    {
++        ABORT_QUIETLY(0, 0x100 + 10 /* unexpected_message */,
++            "client sent a TLS message in a 1-RTT CRYPTO frame");
++        return 0;
++    }
+     if (!(conn->ifc_flags & IFC_PROC_CRYPTO))
+     {
+         LSQ_DEBUG("discard %d-byte CRYPTO frame: handshake has been confirmed",
+@@ -5706,7 +5721,10 @@ process_crypto_frame_server (struct ietf_full_conn *conn,
+                     stream_frame.data_frame.df_data,
+                     stream_frame.data_frame.df_size))
+     {
+-        LSQ_DEBUG("feeding CRYPTO frame to enc session failed");
++        /* Set the error here: parse_regular_packet() treats a handler that
++         * fails without one as a frame it could not parse.
++         */
++        ABORT_ERROR("feeding CRYPTO frame to enc session failed");
+         return 0;
+     }
+ 
+@@ -5744,7 +5762,7 @@ process_crypto_frame_client (struct ietf_full_conn *conn,
+     stream_frame = lsquic_malo_get(conn->ifc_pub.mm->malo.stream_frame);
+     if (!stream_frame)
+     {
+-        LSQ_WARN("could not allocate stream frame: %s", strerror(errno));
++        ABORT_WARN("could not allocate stream frame: %s", strerror(errno));
+         return 0;
+     }
+ 
+@@ -5838,7 +5856,7 @@ process_stream_frame (struct ietf_full_conn *conn,
+     stream_frame = lsquic_malo_get(conn->ifc_pub.mm->malo.stream_frame);
+     if (!stream_frame)
+     {
+-        LSQ_WARN("could not allocate stream frame: %s", strerror(errno));
++        ABORT_WARN("could not allocate stream frame: %s", strerror(errno));
+         return 0;
+     }
+ 
+@@ -7111,7 +7129,15 @@ parse_regular_packet (struct ietf_full_conn *conn,
+                 p += len;
+             else
+             {
+-                ABORT_ERROR("Error parsing frame");
++                /* A frame handler that failed without choosing an error
++                 * could not parse its frame: RFC 9000 Section 12.4 makes a
++                 * malformed frame a FRAME_ENCODING_ERROR.
++                 */
++                if (!(conn->ifc_flags & IFC_ERROR))
++                    ABORT_QUIETLY(0, TEC_FRAME_ENCODING_ERROR,
++                                                    "cannot parse frame");
++                else
++                    ABORT_ERROR("Error parsing frame");
+                 break;
+             }
+         }
+diff --git a/src/liblsquic/lsquic_hcsi_reader.c b/src/liblsquic/lsquic_hcsi_reader.c
+index 06b6dd0..762a5e9 100644
+--- a/src/liblsquic/lsquic_hcsi_reader.c
++++ b/src/liblsquic/lsquic_hcsi_reader.c
+@@ -73,6 +73,13 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+             switch (reader->hr_frame_type)
+             {
+             case HQFT_SETTINGS:
++                if (reader->hr_flag & HR_FLAG_RCVD_SETTING)
++                {
++                    /* RFC 9114 Section 7.2.4 */
++                    reader->hr_cb->on_frame_error(reader->hr_ctx,
++                        HEC_FRAME_UNEXPECTED, reader->hr_frame_type);
++                    return -1;
++                }
+                 reader->hr_flag |= HR_FLAG_RCVD_SETTING;
+                 if (reader->hr_frame_length)
+                     reader->hr_state = HR_READ_SETTING_BEGIN;
+@@ -85,6 +92,22 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+             case HQFT_GOAWAY:
+             case HQFT_CANCEL_PUSH:
+             case HQFT_MAX_PUSH_ID:
++                /* The payload is one variable-length integer, at most eight
++                 * bytes.  Reject a longer frame now instead of waiting for
++                 * (and holding the stream on) payload that cannot be valid:
++                 * RFC 9114 Section 7.1 lets an endpoint treat a frame over
++                 * its size limit as H3_EXCESSIVE_LOAD.
++                 */
++                if (reader->hr_frame_length > 8)
++                {
++                    reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1,
++                        HEC_EXCESSIVE_LOAD, "%"PRIu64"-byte frame of type "
++                        "0x%"PRIX64" on control stream is too long",
++                        reader->hr_frame_length, reader->hr_frame_type);
++                    reader->hr_state = HR_ERROR;
++                    return -1;
++                }
++                /* fall-through */
+             case HQFT_PRIORITY_UPDATE_PUSH:
+             case HQFT_PRIORITY_UPDATE_STREAM:
+                 if (reader->hr_frame_length == 0)
+@@ -143,6 +166,19 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                 switch (reader->hr_frame_type)
+                 {
+                 case HQFT_GOAWAY:
++                    if ((reader->hr_flag & HR_FLAG_RCVD_GOAWAY)
++                        && reader->hr_u.vint_state.val > reader->hr_last_goaway)
++                    {
++                        reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn,
++                            1, HEC_ID_ERROR, "GOAWAY value %"PRIu64" is "
++                            "larger than the previous one, %"PRIu64,
++                            reader->hr_u.vint_state.val,
++                            reader->hr_last_goaway);
++                        reader->hr_state = HR_ERROR;
++                        return -1;
++                    }
++                    reader->hr_flag |= HR_FLAG_RCVD_GOAWAY;
++                    reader->hr_last_goaway = reader->hr_u.vint_state.val;
+                     reader->hr_cb->on_goaway(reader->hr_ctx,
+                                                 reader->hr_u.vint_state.val);
+                     break;
+@@ -217,6 +253,29 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                     goto bad_frame_length;
+                 break;
+             }
++            {
++                /* RFC 9114 Section 7.2.4: the same identifier MUST NOT occur
++                 * twice; a receiver MAY treat it as H3_SETTINGS_ERROR.  Only
++                 * the first HR_MAX_SETTINGS identifiers are remembered: past
++                 * that, duplicates are not detected, but the frame is not
++                 * rejected, as a peer may send any number of settings.
++                 */
++                unsigned i;
++                for (i = 0; i < reader->hr_n_settings; ++i)
++                    if (reader->hr_setting_ids[i]
++                                        == reader->hr_u.vint2_state.vr2s_one)
++                    {
++                        reader->hr_conn->cn_if->ci_abort_error(
++                            reader->hr_conn, 1, HEC_SETTINGS_ERROR,
++                            "setting 0x%"PRIX64" is repeated",
++                            reader->hr_u.vint2_state.vr2s_one);
++                        reader->hr_state = HR_ERROR;
++                        return -1;
++                    }
++                if (reader->hr_n_settings < HR_MAX_SETTINGS)
++                    reader->hr_setting_ids[reader->hr_n_settings++]
++                                        = reader->hr_u.vint2_state.vr2s_one;
++            }
+             reader->hr_cb->on_setting(reader->hr_ctx,
+                     reader->hr_u.vint2_state.vr2s_one,
+                     reader->hr_u.vint2_state.vr2s_two);
+diff --git a/src/liblsquic/lsquic_hcsi_reader.h b/src/liblsquic/lsquic_hcsi_reader.h
+index ed400b7..b845ccb 100644
+--- a/src/liblsquic/lsquic_hcsi_reader.h
++++ b/src/liblsquic/lsquic_hcsi_reader.h
+@@ -38,7 +38,16 @@ struct hcsi_reader
+     }                               hr_state:8;
+     enum {
+         HR_FLAG_RCVD_SETTING = 1,
++        HR_FLAG_RCVD_GOAWAY  = 2,
+     }                               hr_flag:8;
++    /* Identifiers seen in the SETTINGS frame: a repeated one is an error
++     * (RFC 9114 Section 7.2.4).
++     */
++#define HR_MAX_SETTINGS 64
++    unsigned                        hr_n_settings;
++    uint64_t                        hr_setting_ids[HR_MAX_SETTINGS];
++    /* The last GOAWAY value: a peer MUST NOT increase it (Section 5.2). */
++    uint64_t                        hr_last_goaway;
+     unsigned                        hr_nread;  /* Buffered priority bytes */
+     struct lsquic_conn             *hr_conn;
+     uint64_t                        hr_frame_type;
+diff --git a/src/liblsquic/lsquic_mini_conn_ietf.c b/src/liblsquic/lsquic_mini_conn_ietf.c
+index a756328..76537aa 100644
+--- a/src/liblsquic/lsquic_mini_conn_ietf.c
++++ b/src/liblsquic/lsquic_mini_conn_ietf.c
+@@ -1137,6 +1137,20 @@ imico_process_crypto_frame (IMICO_PROC_FRAME_ARGS)
+         LSQ_DEBUG("Got CRYPTO frame for enc level #%u", enc_level);
+     else if (conn->imc_streams[enc_level].mcs_read_off < DF_OFF(&stream_frame))
+     {
++        /* CRYPTO data is outside flow control; RFC 9000 Section 7.5 lets an
++         * endpoint limit what it holds ahead of the read offset, and the
++         * error for exceeding that is CRYPTO_BUFFER_EXCEEDED.
++         */
++        if (DF_END(&stream_frame) - conn->imc_streams[enc_level].mcs_read_off
++                                                > IMICO_MAX_CRYPTO_AHEAD)
++        {
++            ietf_mini_conn_ci_abort_error(&conn->imc_conn, 0,
++                TEC_CRYPTO_BUFFER_EXCEEDED, "CRYPTO frame on level #%u ends "
++                "%"PRIu64" bytes past the read offset", enc_level,
++                DF_END(&stream_frame)
++                                - conn->imc_streams[enc_level].mcs_read_off);
++            return 0;
++        }
+         LSQ_DEBUG("Can't read CRYPTO frame on enc level #%u at offset %"PRIu64
+             " yet -- stash", enc_level, DF_OFF(&stream_frame));
+         if (0 == imico_stash_stream_frame(conn, enc_level, packet_in,
+diff --git a/src/liblsquic/lsquic_mini_conn_ietf.h b/src/liblsquic/lsquic_mini_conn_ietf.h
+index fb37a37..dc4916c 100644
+--- a/src/liblsquic/lsquic_mini_conn_ietf.h
++++ b/src/liblsquic/lsquic_mini_conn_ietf.h
+@@ -128,6 +128,10 @@ struct ietf_mini_conn
+  " constant during the life of the connection.
+  */
+ #define IMICO_MAX_BUFFERED_CRYPTO (6u * 1024u)
++/* How far past the read offset a CRYPTO frame may end; the full connection
++ * buffers 16 KB per level.
++ */
++#define IMICO_MAX_CRYPTO_AHEAD (16u * 1024u)
+ 
+ struct lsquic_conn *
+ lsquic_mini_conn_ietf_new (struct lsquic_engine_public *,
+diff --git a/tests/test_hcsi_reader.c b/tests/test_hcsi_reader.c
+index 7e1f291..8a4f86d 100644
+--- a/tests/test_hcsi_reader.c
++++ b/tests/test_hcsi_reader.c
+@@ -28,6 +28,10 @@ struct test
+ 
+     int             retval;
+     char            output[0x1000];
++    /* With retval -1: the error passed to ci_abort_error, or 0 when the
++     * reader reports the error through on_frame_error instead.
++     */
++    unsigned        abort_code;
+ };
+ 
+ 
+@@ -44,6 +48,7 @@ static const struct test tests[] =
+         6,
+         0,
+         "on_cancel_push: 1193029\n",
++        0,
+     },
+ 
+     {
+@@ -57,6 +62,7 @@ static const struct test tests[] =
+         4,
+         0,
+         "on_max_push_id: 291\n",
++        0,
+     },
+ 
+     {
+@@ -69,6 +75,7 @@ static const struct test tests[] =
+         2,
+         0,
+         "have SETTINGS frame\n",
++        0,
+     },
+ 
+     {   /* Frame contents do not match frame length */
+@@ -82,6 +89,7 @@ static const struct test tests[] =
+         4,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+     {   /* A required varint is missing */
+@@ -94,6 +102,7 @@ static const struct test tests[] =
+         2,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+     {   /* Incomplete push ID at the end of the frame and input */
+@@ -107,6 +116,7 @@ static const struct test tests[] =
+         3,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+     {   /* A SETTINGS identifier needs a value in the same frame */
+@@ -120,6 +130,7 @@ static const struct test tests[] =
+         3,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+     {
+@@ -139,6 +150,7 @@ static const struct test tests[] =
+         "on_setting: 0x1235=0x0\n"
+         "have SETTINGS frame\n"
+         ,
++        0,
+     },
+ 
+     {
+@@ -158,6 +170,7 @@ static const struct test tests[] =
+         "on_priority_update: stream=0x1234, [ABCDE]\n"
+         "on_max_push_id: 291\n"
+         ,
++        0,
+     },
+ 
+     {
+@@ -173,6 +186,7 @@ static const struct test tests[] =
+         0,
+         "on_priority_update: push=0x8, [PQRST]\n"
+         ,
++        0,
+     },
+ 
+     {
+@@ -190,6 +204,7 @@ static const struct test tests[] =
+         26,
+         0,
+         "",
++        0,
+     },
+ 
+     {
+@@ -216,6 +231,104 @@ static const struct test tests[] =
+         57,
+         0,
+         "on_max_push_id: 291\n",
++        0,
++    },
++
++    {   /* SETTINGS frame ends in the middle of a parameter */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_SETTINGS,
++            0x01,
++            0x01,
++        },
++        3,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
++    {   /* The same identifier twice */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_SETTINGS,
++            0x06,
++            0x40, 0x40, 0x00,
++            0x40, 0x40, 0x00,
++        },
++        8,
++        -1,
++        "on_setting: 0x40=0x0\n",
++        HEC_SETTINGS_ERROR,
++    },
++
++    {   /* A second SETTINGS frame */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_SETTINGS,
++            0x00,
++            HQFT_SETTINGS,
++            0x00,
++        },
++        4,
++        -1,
++        "have SETTINGS frame\n"
++        "on_frame_error: 4\n",
++        0,
++    },
++
++    {   /* GOAWAY may stay or go down */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_GOAWAY,
++            0x01,
++            0x04,
++            HQFT_GOAWAY,
++            0x01,
++            0x04,
++            HQFT_GOAWAY,
++            0x01,
++            0x00,
++        },
++        9,
++        0,
++        "on_goaway: 4\n"
++        "on_goaway: 4\n"
++        "on_goaway: 0\n",
++        0,
++    },
++
++    {   /* ... but not go up */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_GOAWAY,
++            0x01,
++            0x00,
++            HQFT_GOAWAY,
++            0x01,
++            0x04,
++        },
++        6,
++        -1,
++        "on_goaway: 0\n",
++        HEC_ID_ERROR,
++    },
++
++    {   /* A one-integer frame announcing a 1 GiB payload is not buffered */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_GOAWAY,
++            0xC0, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
++        },
++        9,
++        -1,
++        "",
++        HEC_EXCESSIVE_LOAD,
+     },
+ 
+     /* PRIORITY_UPDATE frame length is smaller than its element ID */
+@@ -233,6 +346,7 @@ static const struct test tests[] =
+         11,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+     /* Zero-length PRIORITY_UPDATE frame at the end of input */
+@@ -246,6 +360,7 @@ static const struct test tests[] =
+         5,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+     /* 8-byte element ID in a 1-byte PRIORITY_UPDATE: GOAWAY must not be
+@@ -265,6 +380,7 @@ static const struct test tests[] =
+         9,
+         -1,
+         "",
++        HEC_FRAME_ERROR,
+     },
+ 
+ };
+@@ -336,11 +452,14 @@ static const struct hcsi_callbacks callbacks =
+ };
+ 
+ 
++static unsigned s_abort_code;
++
+ static void
+ abort_error (struct lsquic_conn *conn, int is_app, unsigned error_code,
+                                                     const char *format, ...)
+ {
+-    assert(is_app && error_code == HEC_FRAME_ERROR);
++    assert(is_app);
++    s_abort_code = error_code;
+ }
+ 
+ 
+@@ -349,8 +468,42 @@ static const struct conn_iface conn_iface = {
+ };
+ 
+ 
++static void
++run_test_as_is (const struct test *test);
++
++/* Output of the SETTINGS frame run_test() puts in front, if any. */
++static const char *s_prefix_output = "";
++
++/* A control stream starts with SETTINGS, and only one is allowed: put an
++ * empty one in front of a test that starts with another frame.
++ */
+ static void
+ run_test (const struct test *test)
++{
++    struct test with_settings;
++
++    if (test->input_sz > 0 && test->input[0] == HQFT_SETTINGS)
++    {
++        s_prefix_output = "";
++        run_test_as_is(test);
++        return;
++    }
++    with_settings = *test;
++    with_settings.input[0] = HQFT_SETTINGS;
++    with_settings.input[1] = 0x00;
++    memcpy(with_settings.input + 2, test->input, test->input_sz);
++    with_settings.input_sz = test->input_sz + 2;
++    assert(strlen(test->output) + sizeof("have SETTINGS frame\n")
++                                            <= sizeof(with_settings.output));
++    strcpy(with_settings.output, "have SETTINGS frame\n");
++    strcat(with_settings.output, test->output);
++    s_prefix_output = "have SETTINGS frame\n";
++    run_test_as_is(&with_settings);
++}
++
++
++static void
++run_test_as_is (const struct test *test)
+ {
+     struct hcsi_reader reader;
+     size_t read_sz, out_sz, toread;
+@@ -365,7 +518,7 @@ run_test (const struct test *test)
+     {
+         out_f = open_memstream(&output, &out_sz);
+         lsquic_hcsi_reader_init(&reader, &lconn, &callbacks, out_f);
+-        reader.hr_flag |= HR_FLAG_RCVD_SETTING;
++        s_abort_code = 0;
+ 
+         p = test->input;
+         do
+@@ -381,11 +534,13 @@ run_test (const struct test *test)
+         while (p < test->input + test->input_sz);
+ 
+         assert(s == test->retval);
++        if (test->retval != 0)
++            assert(s_abort_code == test->abort_code);
+ 
+         fclose(out_f);
+         if (test->retval == 0 && read_sz < test->input_sz
+                                     && (test->flags & TEST_NUL_OUT_LEST_FULL))
+-            assert(0 == strcmp(output, ""));
++            assert(0 == strcmp(output, s_prefix_output));
+         else
+             assert(0 == strcmp(test->output, output));
+         free(output);
+@@ -402,15 +557,21 @@ main (void)
+         run_test(test);
+ 
+     memset(&coalesced_test, 0, sizeof(coalesced_test));
++    coalesced_test.input[0] = HQFT_SETTINGS;
++    coalesced_test.input[1] = 0x00;
++    coalesced_test.input_sz = 2;
++    strcpy(coalesced_test.output, "have SETTINGS frame\n");
+     for (test = tests; test < tests + sizeof(tests) / sizeof(tests[0]); ++test)
+-        if (test->retval == 0 && !(test->flags & TEST_NUL_OUT_LEST_FULL))
++        if (test->retval == 0 && !(test->flags & TEST_NUL_OUT_LEST_FULL)
++                && test->input[0] != HQFT_SETTINGS)
+         {
+             memcpy(coalesced_test.input + coalesced_test.input_sz,
+                     test->input, test->input_sz);
+             coalesced_test.input_sz += test->input_sz;
+             strcat(coalesced_test.output, test->output);
+         }
+-    run_test(&coalesced_test);
++    s_prefix_output = "";
++    run_test_as_is(&coalesced_test);
+ 
+     return 0;
+ }
+-- 
+2.47.3
+

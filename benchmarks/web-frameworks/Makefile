@@ -2,7 +2,7 @@ CC = gcc
 CFLAGS = -O2 -Wall -Wextra -I../../include
 LDFLAGS = -L../../ \
           -L../../lib/boringssl/build \
-          -L../../lib/lsquic/build/src/liblsquic \
+          -L../../build/lsquic/build/src/liblsquic \
           -L../../lib/libttak/lib \
           -L../../lib/cnats/build/lib \
           -L../../lib/cjson \
