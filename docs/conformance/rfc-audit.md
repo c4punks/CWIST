@@ -41,6 +41,7 @@ Audited 2026-12-01 on dev. Re-audit a row whenever its code changes.
 | 9110 9.3.2 | HEAD: same fields as GET, no content | ok | h1probe, REDbot |
 | 9110 9.3.7 | OPTIONS * | ok (#1356) | h1probe |
 | 9110 10.1.1 | Expect: 100-continue (1.1 only); other expectations → 417 | ok (#1349) | h1probe |
+| 9110 7.8 | Upgrade with Expect: 100-continue: 100 before 101 | ok | test_http, cwist-conformance h1-59 |
 | 9110 13.1, 13.2.2 | Preconditions in order; If-Match/If-Unmodified-Since → 412; If-None-Match beats If-Modified-Since; weak compare for If-None-Match; invalid dates ignored | ok (#1350) | code, REDbot, manual |
 | 9110 13.1.5 | If-Range uses strong comparison | ok | manual |
 | 9110 14.2 | Unknown range unit ignored; unsatisfiable → 416 with `Content-Range: bytes */len` | ok | manual, REDbot |

@@ -117,4 +117,17 @@ bool cwist_http_response_stream_finalize(cwist_http_response *res);
  */
 bool cwist_http_method_overlong(const char *buf, size_t len);
 
+/**
+ * @brief Whether an HTTP/1.1 request with Expect: 100-continue is owed an
+ *        interim 100 now.
+ *
+ * True while content is still held back (RFC 9110 section 10.1.1), and
+ * whenever the request also carries Upgrade, since RFC 9110 section 7.8
+ * requires the 100 before any 101.
+ *
+ * @param req Parsed request head.
+ * @param body_received Content octets already buffered after the head.
+ */
+bool cwist_http_expect_continue_due(const cwist_http_request *req, size_t body_received);
+
 #endif

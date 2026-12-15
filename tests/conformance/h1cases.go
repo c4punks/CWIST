@@ -502,8 +502,7 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h1-59", Source: cispa + " continue_before_upgrade", RFC: "RFC 9110 section 7.8",
-			Name:  "100 (Continue) before 101 when Expect and Upgrade are both present",
-			XFail: "CWIST answers 101 directly when the request has no content; RFC 9110 section 10.1.1 lets a server skip 100 when the framing shows no content, section 7.8 says 100 MUST precede 101",
+			Name: "100 (Continue) before 101 when Expect and Upgrade are both present",
 			Run: func(t string) error {
 				raw := "GET /sync HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" + wsKV +
 					"Expect: 100-continue\r\n\r\n"

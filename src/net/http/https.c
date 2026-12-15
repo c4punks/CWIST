@@ -2216,11 +2216,7 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
 
     /* RFC 9110 section 10.1.1: the parser accepted Expect: 100-continue;
      * answer it before waiting for a body the client is holding back. */
-    if (req->expect_100_seen &&
-        ((size_t)req->content_length > body_received ||
-         (req->te_chunked_seen && req->content_length == 0))) {
-        https_send_continue(conn);
-    }
+    if (cwist_http_expect_continue_due(req, body_received)) https_send_continue(conn);
 
     if (req->content_length > 0) {
         if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
