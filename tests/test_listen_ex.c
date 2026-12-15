@@ -199,6 +199,61 @@ static void test_serve_and_stop(int c1m) {
     }
 }
 
+/* Several connections pending at once: the C1M acceptor takes them in one
+ * callback. On kqueue it once kept the address length that the first
+ * accept() returned for the dual-stack listener (sizeof(sockaddr_in6)) and
+ * overflowed a sockaddr_in on the stack with the next one. */
+static void test_accept_burst(void) {
+    int before = g_failures;
+    int port = pick_free_port();
+    CHECK(port > 0, "no free port");
+    if (port <= 0) return;
+    pid_t pid = fork();
+    if (pid == 0) run_server(port, 1, 1, 0);
+    CHECK(pid > 0, "fork failed");
+    if (pid <= 0) return;
+    if (wait_until_up(pid, port) != 0) {
+        CHECK(0, "burst: server did not come up");
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+        return;
+    }
+    enum { BURST = 48 };
+    int fds[BURST];
+    for (int round = 0; round < 4; round++) {
+        /* Connect all of them before sending anything, so they wait in the
+         * backlog together. */
+        for (int i = 0; i < BURST; i++) {
+            fds[i] = socket(AF_INET, SOCK_STREAM, 0);
+            struct timeval tv = {5, 0};
+            setsockopt(fds[i], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+            addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            if (fds[i] < 0 || connect(fds[i], (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+                CHECK(0, "burst round %d: connect %d failed", round, i);
+            }
+        }
+        static const char req[] = "GET /pid HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        for (int i = 0; i < BURST; i++) {
+            if (fds[i] >= 0) (void)send(fds[i], req, sizeof(req) - 1, 0);
+        }
+        int ok = 0;
+        for (int i = 0; i < BURST; i++) {
+            char buf[256] = {0};
+            if (fds[i] >= 0 && recv(fds[i], buf, sizeof(buf) - 1, 0) > 0 &&
+                strncmp(buf, "HTTP/1.1 200", 12) == 0) {
+                ok++;
+            }
+            if (fds[i] >= 0) close(fds[i]);
+        }
+        CHECK(ok == BURST, "burst round %d: %d of %d requests answered", round, ok, BURST);
+    }
+    char body[64] = {0};
+    CHECK(http_get(port, "/stop", body, sizeof(body)) == 200, "burst: /stop failed");
+    CHECK(wait_exit(pid) == 0, "burst: server did not exit cleanly");
+    if (g_failures == before) printf("Passed C1M accept of a connection burst\n");
+}
+
 static void test_request_before_listen(void) {
     int before = g_failures;
     int port = pick_free_port();
@@ -217,6 +272,7 @@ int main(void) {
     test_serve_and_stop(1);
     test_serve_and_stop(0);
     test_request_before_listen();
+    test_accept_burst();
     if (g_failures) {
         fprintf(stderr, "test_listen_ex: %d failure(s)\n", g_failures);
         return 1;
