@@ -5390,9 +5390,18 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         const char *path_end = sp2;
         size_t target_len = (size_t)(path_end - path_start);
         if (target_len == 0 || memchr(path_start, '#', target_len)) goto malformed_request;
+        /* RFC 9112 section 3: an invalid request-line SHOULD get 400.
+         * Octets above 0x7e and the backslash are outside the URI grammar
+         * (RFC 3986 sections 2 and 3.3). Some servers read a backslash as
+         * a path separator, and recipients differ on whether raw non-ASCII
+         * octets are encoded, passed on or refused, so a request behind
+         * the reverse proxy could be routed differently here and upstream.
+         * Other printable octets outside the grammar ("|", "{", "^", ...)
+         * are still accepted: common clients send them unencoded in
+         * queries. */
         for (size_t i = 0; i < target_len; i++) {
             unsigned char c = (unsigned char)path_start[i];
-            if (c < 0x20 || c == 0x7f) goto malformed_request;
+            if (c < 0x20 || c >= 0x7f || c == '\\') goto malformed_request;
         }
         if (path_start[0] != '/' && !(target_len == 1 && path_start[0] == '*' &&
                                       req->method == CWIST_HTTP_OPTIONS) &&

@@ -1236,6 +1236,26 @@ static void test_nb_header_scan_resumes(void) {
     printf("Passed async header scan resume.\n");
 }
 
+/* tests/conformance/h1cases.go h1-60, h1-75. */
+static void test_request_target_octets(void) {
+    printf("Testing request-target octets...\n");
+    /* RFC 9112 section 3, RFC 3986 section 2: raw non-ASCII and the
+     * backslash are not URI characters, in the path or the query. */
+    expect_parse_rejection("GET /caf\xc3\xa9 HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("GET /path\\file HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("GET /p?a=\\b HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    expect_parse_rejection("GET http://h/\x80 HTTP/1.1\r\nHost: h\r\n\r\n",
+                           CWIST_HTTP_PARSE_MALFORMED, 400);
+    /* The percent-encoded forms and unencoded "|{}" in a query still pass. */
+    cwist_http_request *ok = expect_parse_success(
+        "GET /caf%C3%A9/a%5Cb?q=%7C|{x} HTTP/1.1\r\nHost: h\r\n\r\n");
+    cwist_http_request_destroy(ok);
+    printf("Passed request-target octets.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1263,6 +1283,7 @@ int main() {
     test_null_pointer_body();
     test_chunked_16kib_and_nb_incremental();
     test_nb_header_scan_resumes();
+    test_request_target_octets();
     printf("All HTTP tests passed!\n");
     return 0;
 }
