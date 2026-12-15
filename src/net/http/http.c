@@ -4745,6 +4745,19 @@ cwist_sstring *cwist_http_stringify_response(cwist_http_response *res) {
     return s;
 }
 
+bool cwist_http_expect_continue_due(const cwist_http_request *req, size_t body_received) {
+    if (!req || !req->expect_100_seen) return false;
+    /* RFC 9110 section 10.1.1: the client is holding back content. */
+    if ((size_t)req->content_length > body_received ||
+        (req->te_chunked_seen && req->content_length == 0))
+        return true;
+    /* RFC 9110 section 7.8: with Upgrade and Expect: 100-continue, the 100
+     * MUST precede a 101. Whether the upgrade is taken is only known once
+     * the route runs, and section 10.1.1 lets a server send 100 even when
+     * the framing shows no content, so send it whenever Upgrade is there. */
+    return cwist_http_header_get(req->headers, "Upgrade") != NULL;
+}
+
 static bool http_is_token_char(unsigned char c) {
     return c != 0 && (isalnum(c) || strchr("!#$%&'*+-.^_`|~", c) != NULL);
 }
@@ -5934,12 +5947,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
     /* RFC 9110 section 10.1.1: the parser already validated that any Expect value is
      * exactly "100-continue"; answer it before waiting on the body. Flags were
      * recorded during the header pass — no second walk needed. */
-    const bool te = req->te_chunked_seen;
-    const bool expect = req->expect_100_seen;
-    if (expect &&
-        ((size_t)req->content_length > body_received || (te && req->content_length == 0))) {
-        http_send_100_continue(client_fd);
-    }
+    if (cwist_http_expect_continue_due(req, body_received)) http_send_100_continue(client_fd);
 
     // 2. Read body based on Content-Length or Transfer-Encoding
     if (req->content_length > 0) {
@@ -6018,7 +6026,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
     } else {
         /* A surviving Transfer-Encoding header was validated by the parser as
          * chunked-only with chunked final, so presence alone selects framing. */
-        if (te) {
+        if (req->te_chunked_seen) {
             if (body_received > 0) {
                 memmove(read_buf, header_end + 4, body_received);
             }
@@ -6240,11 +6248,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
 
         /* RFC 9110 section 10.1.1: answer a validated Expect: 100-continue once, before
          * the stash accumulates the full body. Flags come from the header pass. */
-        const bool te = req->te_chunked_seen;
-        const bool expect = req->expect_100_seen;
         size_t body_received = conn->len - header_len;
-        if (expect && !conn->expect_continue_sent &&
-            ((size_t)req->content_length > body_received || (te && req->content_length == 0))) {
+        if (!conn->expect_continue_sent && cwist_http_expect_continue_due(req, body_received)) {
             /* Buffered coalesced responses must drain first: the client holds
              * the body until this interim reply arrives. */
             cwist_http_coalesce_flush_blocking(conn->fd, conn);

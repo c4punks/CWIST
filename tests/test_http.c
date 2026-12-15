@@ -1119,6 +1119,59 @@ static void test_duplicate_content_type(void) {
     printf("Passed duplicate Content-Type.\n");
 }
 
+/* tests/conformance/h1cases.go h1-59. */
+static void test_expect_continue_with_upgrade(void) {
+    printf("Testing Expect: 100-continue with Upgrade...\n");
+    /* RFC 9110 section 7.8: with Upgrade and Expect: 100-continue, the 100
+     * goes out even though the request has no content, so it precedes any
+     * 101. Without Upgrade, a request with no content still gets none. */
+    static const char *const upgrade_heads[] = {
+        "GET /ws HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+        "Expect: 100-continue\r\n\r\n",
+        "GET /ws HTTP/1.1\r\nHost: h\r\nExpect: 100-continue\r\n\r\n",
+    };
+    for (int async = 0; async < 2; async++) {
+        for (size_t i = 0; i < 2; i++) {
+            int sv[2];
+            assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+            size_t len = strlen(upgrade_heads[i]);
+            cwist_http_request *r = NULL;
+            cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+            if (async) {
+                cwist_http_async_conn_t ac = {0};
+                ac.fd = sv[0];
+                ac.cap = CWIST_HTTP_READ_BUFFER_SIZE;
+                ac.rbuf = cwist_alloc(ac.cap);
+                assert(ac.rbuf != NULL);
+                memcpy(ac.rbuf, upgrade_heads[i], len);
+                ac.len = len;
+                ac.rbuf[ac.len] = '\0';
+                assert(cwist_http_receive_request_nb(&ac, &r, &perr) == CWIST_RECV_OK);
+                cwist_free(ac.rbuf);
+            } else {
+                assert(write(sv[1], upgrade_heads[i], len) == (ssize_t)len);
+                char buf[4096] = {0};
+                size_t buf_len = 0;
+                r = cwist_http_receive_request(sv[0], buf, sizeof(buf), &buf_len, &perr);
+            }
+            assert(r != NULL && perr == CWIST_HTTP_PARSE_OK && r->expect_100_seen);
+            cwist_http_request_destroy(r);
+            char rbuf[128];
+            ssize_t n = recv(sv[1], rbuf, sizeof(rbuf) - 1, MSG_DONTWAIT);
+            if (i == 0) {
+                assert(n == (ssize_t)strlen("HTTP/1.1 100 Continue\r\n\r\n"));
+                rbuf[n] = '\0';
+                assert(strcmp(rbuf, "HTTP/1.1 100 Continue\r\n\r\n") == 0);
+            } else {
+                assert(n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+            }
+            close(sv[0]);
+            close(sv[1]);
+        }
+    }
+    printf("Passed Expect: 100-continue with Upgrade.\n");
+}
+
 int main() {
     test_inflight_release_clamps();
     test_methods();
@@ -1146,6 +1199,7 @@ int main() {
     test_nb_header_scan_resumes();
     test_request_target_octets();
     test_duplicate_content_type();
+    test_expect_continue_with_upgrade();
     printf("All HTTP tests passed!\n");
     return 0;
 }
