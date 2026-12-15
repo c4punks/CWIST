@@ -179,6 +179,10 @@ callback; `NULL` is ignored. Called on the reactor thread outside a callback
 frame is written, whether or not the idle sweep runs
 (`CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC=0`).
 
+An async connection that received nothing for `CWIST_WS_PING_INTERVAL_SEC`
+(default 60) gets a keepalive Ping. The peer's Pong counts as activity for
+`CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` and is not passed to `on_message`.
+
 ## GraphQL subscriptions (graphql-ws)
 
 > Supported since v3.8. The feature is opt-in only and changes no existing

@@ -19,6 +19,7 @@
 #include "ws_deflate.h"
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/types.h>
 
 /** recv result: nothing arrived within the wait. */
@@ -133,6 +134,14 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
  */
 cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *https_conn,
                                                const cwist_ws_upgrade_policy *policy);
+
+/** Payload of the keepalive Ping both paths send; the matching Pong is
+ *  consumed and never handed to the application. */
+#define CWIST_WS_KEEPALIVE_PAYLOAD "cwist-keepalive"
+#define CWIST_WS_KEEPALIVE_PAYLOAD_LEN (sizeof(CWIST_WS_KEEPALIVE_PAYLOAD) - 1)
+
+/** CWIST_WS_PING_INTERVAL_SEC in seconds (0: no keepalive Ping). */
+uint32_t cwist_ws_internal_ping_interval_sec(void);
 
 /**
  * @brief Copy what a handler may read from the upgrade request: method,

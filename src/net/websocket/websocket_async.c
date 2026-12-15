@@ -104,6 +104,7 @@ struct cwist_websocket_async {
     uint32_t park_deadline_sec;
 
     uint32_t last_active_sec; /* Monotonic timestamp of last frame activity (idle reaping). */
+    uint32_t last_ping_sec;   /* When the sweep last sent a keepalive Ping (0: never). */
     /* Copy of the upgrade request (cwist_websocket_async_request()), or NULL. */
     cwist_http_request *request;
     /* Ends a connection whose Close went out outside a read turn; armed on
@@ -117,10 +118,13 @@ struct cwist_websocket_async {
     bool read_armed;          /* A one-shot read slot is registered. */
     bool write_armed;         /* A one-shot write slot is registered. */
     bool in_turn;             /* A read turn or the attach is running: it tears down itself. */
+    bool ping_failed;         /* The keepalive Ping could not be queued. */
 };
 
 static void ws_async_read_ready(int fd, void *ctx);
 static void ws_async_write_ready(int fd, void *ctx);
+static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opcode,
+                                const uint8_t *data, size_t len);
 
 /* One watchdog thread per reactor drives the idle sweep; see the comment
  * above ws_async_sweep_get.  Connections link into their reactor's sweep
@@ -436,14 +440,18 @@ static bool ws_async_idle_reap(cwist_websocket_async *ws) {
 /**
  * @brief Compute the watchdog sweep cadence.
  *
- * Half the idle timeout, clamped to [1, 60]s, so a silent connection is
- * reaped within roughly timeout + interval.
+ * Half the shorter of the idle timeout and the keepalive Ping interval
+ * (each when enabled), clamped to [1, 60]s, so a silent connection is reaped
+ * within roughly timeout + interval and pinged within 1.5 Ping intervals.
  *
- * @param timeout_sec Idle timeout in seconds.
+ * @param timeout_sec Idle timeout in seconds (0: disabled).
+ * @param ping_sec Keepalive Ping interval in seconds (0: disabled).
  * @return Sweep interval in seconds.
  */
-static uint32_t ws_async_sweep_interval(uint32_t timeout_sec) {
-    uint32_t interval = timeout_sec / 2;
+static uint32_t ws_async_sweep_interval(uint32_t timeout_sec, uint32_t ping_sec) {
+    uint32_t base = timeout_sec;
+    if (ping_sec > 0 && (base == 0 || ping_sec < base)) base = ping_sec;
+    uint32_t interval = base / 2;
     if (interval < 1) interval = 1;
     if (interval > 60) interval = 60;
     return interval;
@@ -498,17 +506,48 @@ static bool ws_async_close_drained(const cwist_websocket_async *ws) {
     return ws->closed && !ws->closing && ws->park_head == NULL && !ws->write_armed;
 }
 
+/* Keepalive Ping (#1577 follow-up): the async counterpart of the Ping the
+ * blocking path sends while a read waits. A connection that received
+ * nothing, and was not pinged, for CWIST_WS_PING_INTERVAL_SEC gets a Ping;
+ * a live peer's Pong is traffic and keeps it inside the idle timeout, and
+ * the Pong is consumed instead of reaching on_message. The Ping itself is
+ * not activity: a peer that never answers is still reaped. */
+static void ws_async_keepalive(cwist_websocket_async *ws, uint32_t now, uint32_t ping_sec) {
+    if (ws->closed || ws->closing || ws->terminate_pending || ws->ping_failed) return;
+    uint32_t since = ws->last_active_sec;
+    if (ws->last_ping_sec > since) since = ws->last_ping_sec;
+    if (now <= since || now - since < ping_sec) return;
+    uint32_t last_active = ws->last_active_sec;
+    int rc = ws_async_queue_frame(ws, CWIST_WS_FRAME_PING,
+                                  (const uint8_t *)CWIST_WS_KEEPALIVE_PAYLOAD,
+                                  CWIST_WS_KEEPALIVE_PAYLOAD_LEN);
+    ws->last_active_sec = last_active;
+    ws->last_ping_sec = now;
+    /* A full queue (rc 1) skips this Ping; the parked-write deadline deals
+     * with a peer that stopped reading. */
+    if (rc < 0) ws->ping_failed = true;
+}
+
 static void ws_async_sweep_post_cb(void *ctx) {
     ws_async_sweep_t *sweep = (ws_async_sweep_t *)ctx;
 
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
+    uint32_t ping_sec = cwist_ws_internal_ping_interval_sec();
     uint32_t now = cwist_fast_monotonic_sec();
+    if (ping_sec > 0) {
+        /* Queueing a frame never touches the sweep list, so this walk can
+         * hold the lock; a failure is reaped by the loop below. */
+        pthread_mutex_lock(&sweep->lock);
+        for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next)
+            ws_async_keepalive(ws, now, ping_sec);
+        pthread_mutex_unlock(&sweep->lock);
+    }
     for (;;) {
         pthread_mutex_lock(&sweep->lock);
         cwist_websocket_async *victim = NULL;
         for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
             if ((timeout_sec > 0 && ws_async_idle_expired(ws, now, timeout_sec)) ||
-                ws_async_close_drained(ws)) {
+                ws->ping_failed || ws_async_close_drained(ws)) {
                 victim = ws;
                 break;
             }
@@ -597,7 +636,8 @@ out:
  */
 static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reactor) {
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
-    if (timeout_sec == 0) return;
+    uint32_t ping_sec = cwist_ws_internal_ping_interval_sec();
+    if (timeout_sec == 0 && ping_sec == 0) return;
 
     pthread_mutex_lock(&g_ws_sweeps_lock);
     for (ws_async_sweep_t *s = g_ws_sweeps; s; s = s->next) {
@@ -620,7 +660,7 @@ static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reac
         return;
     }
     sweep->reactor = reactor;
-    sweep->interval_sec = ws_async_sweep_interval(timeout_sec);
+    sweep->interval_sec = ws_async_sweep_interval(timeout_sec, ping_sec);
     sweep->head = ws;
     sweep->dead = false;
     sweep->posts = 0;
@@ -1151,6 +1191,13 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
          * nothing else is sent (section 5.5.1). */
         ws_async_queue_frame(ws, CWIST_WS_FRAME_PONG, payload, payload_len);
     }
+    if (opcode == CWIST_WS_FRAME_PONG && payload_len == CWIST_WS_KEEPALIVE_PAYLOAD_LEN &&
+        memcmp(payload, CWIST_WS_KEEPALIVE_PAYLOAD, CWIST_WS_KEEPALIVE_PAYLOAD_LEN) == 0) {
+        /* The answer to our keepalive Ping: on_message never sees it, as on
+         * the blocking path. Receiving it already counted as activity. */
+        cwist_free(payload);
+        return 0;
+    }
 
     cwist_ws_frame *frame = (cwist_ws_frame *)cwist_alloc(sizeof(cwist_ws_frame));
     if (!frame) {
@@ -1446,9 +1493,11 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->parked_bytes = 0;
     ws->park_deadline_sec = 0;
     ws->last_active_sec = cwist_fast_monotonic_sec();
+    ws->last_ping_sec = 0;
     ws->request = NULL;
     cwist_reactor_timer_init(&ws->close_timer, ws_async_close_timer_cb, ws);
     ws->in_turn = true; /* until attach returns */
+    ws->ping_failed = false;
     ws->sweep = NULL;
     ws->sweep_next = NULL;
     ws->closed = false;

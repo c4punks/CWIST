@@ -100,7 +100,7 @@
 | `CWIST_WS_DEFLATE` | supported | `0`, `false`, `off`, `no`는 끔 | 켬 | 모든 WebSocket 업그레이드의 permessage-deflate(RFC 7692). 끄면 제안을 거절하고 메시지를 압축하지 않습니다. 라우트 하나만 끄려면 `cwist_app_ws_set_deflate()`를 쓰세요. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_DEFLATE_MIN_BYTES` | tuning | 0 이상의 정수 | `128` | permessage-deflate가 협상된 연결에서 이보다 짧은 메시지와 압축해도 작아지지 않는 메시지는 압축하지 않고(RSV1 0) 보냅니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_IDLE_TIMEOUT_SEC` | supported | 초, 0 이상 | `300` | blocking WebSocket(`cwist_websocket_receive()`, `cwist_app_ws()`): 상대에게서 1바이트도 받지 못한 채 읽기가 기다리는 시간. 지나면 Close 1001을 보내고 NULL을 반환합니다. `0`이면 무기한 기다립니다. 프로세스당 한 번 읽습니다. |
-| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | blocking WebSocket: 읽기가 기다리는 동안 이 시간 동안 트래픽이 없으면 Ping을 보내므로, 살아 있는 상대의 Pong이 연결을 유휴 제한 안에 유지합니다. 이 Pong은 소비되어 핸들러에 전달되지 않습니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
+| `CWIST_WS_PING_INTERVAL_SEC` | supported | 초, 0 이상 | `60` | keepalive Ping 간격입니다. blocking WebSocket은 읽기를 기다리는 동안 이 시간만큼 트래픽이 없으면 Ping을 보냅니다. async(reactor) WebSocket은 이 시간 동안 아무것도 받지 못한 연결에 유휴 연결 정리 작업이 Ping을 보내며, 늦어도 간격의 1.5배 안에 나갑니다. 살아 있는 상대가 보낸 Pong 덕분에 연결은 유휴 제한에 걸리지 않고, 이 Pong은 내부에서 처리되어 핸들러나 `on_message`로 전달되지 않습니다. 보낸 Ping은 활동으로 치지 않으므로 응답하지 않는 상대는 유휴 제한에 따라 닫힙니다. `0`이면 Ping을 보내지 않습니다. 프로세스당 한 번 읽습니다. |
 | `CWIST_WS_SEND_TIMEOUT_SEC` | supported | 초, 0 이상 | `30` | TCP 위의 blocking WebSocket: 이 시간 동안 진행이 없는 전송은 실패하고 연결을 닫힌 것으로 표시합니다. `0`이면 무기한 기다립니다. wss 전송은 HTTPS 쓰기 제한을 따릅니다. 프로세스당 한 번 읽습니다. |
 
 ## Reactor

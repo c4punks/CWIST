@@ -574,8 +574,8 @@ cwist_http_request *cwist_ws_internal_request_copy(const cwist_http_request *req
  * Ping goes out every CWIST_WS_PING_INTERVAL_SEC so a live peer (whose Pong
  * counts as traffic) is never idle. */
 
-#define WS_KEEPALIVE_PAYLOAD "cwist-keepalive"
-#define WS_KEEPALIVE_PAYLOAD_LEN (sizeof(WS_KEEPALIVE_PAYLOAD) - 1)
+#define WS_KEEPALIVE_PAYLOAD CWIST_WS_KEEPALIVE_PAYLOAD
+#define WS_KEEPALIVE_PAYLOAD_LEN CWIST_WS_KEEPALIVE_PAYLOAD_LEN
 
 static int ws_env_seconds(const char *env, int dflt) {
     if (!env || !*env) return dflt;
@@ -600,6 +600,10 @@ static int ws_env_seconds(const char *env, int dflt) {
 WS_TIMEOUT_KNOB(ws_idle_timeout_ms, getenv("CWIST_WS_IDLE_TIMEOUT_SEC"), 300)
 WS_TIMEOUT_KNOB(ws_ping_interval_ms, getenv("CWIST_WS_PING_INTERVAL_SEC"), 60)
 WS_TIMEOUT_KNOB(ws_send_timeout_ms, getenv("CWIST_WS_SEND_TIMEOUT_SEC"), 30)
+
+uint32_t cwist_ws_internal_ping_interval_sec(void) {
+    return (uint32_t)(ws_ping_interval_ms() / 1000);
+}
 
 static int64_t ws_now_ms(void) {
     struct timespec ts;

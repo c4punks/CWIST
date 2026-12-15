@@ -169,6 +169,10 @@ void cwist_websocket_async_close(cwist_websocket_async *ws);
 즉시 연결이 끝납니다. `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC=0`으로 유휴 연결 정리를 꺼 두었을 때도
 마찬가지입니다.
 
+async 연결이 `CWIST_WS_PING_INTERVAL_SEC`(기본값 60) 동안 아무것도 받지 못하면 keepalive Ping을
+보냅니다. 상대의 Pong은 `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` 기준의 활동으로 치며 `on_message`로는
+전달되지 않습니다.
+
 ## GraphQL 구독 (graphql-ws)
 
 > v3.8부터 지원합니다. 이 기능은 명시적으로 켰을 때만 동작하며, 사용하지 않으면 기존 동작을

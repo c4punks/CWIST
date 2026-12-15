@@ -913,10 +913,102 @@ static void run_close_no_sweep_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
+/* Read one server frame, or report EOF: 1 frame, 0 EOF. */
+static int read_frame_or_eof(int fd, uint8_t *opcode, uint8_t *payload, size_t *len) {
+    struct pollfd pfd = {.fd = fd, .events = POLLIN};
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    uint8_t b0;
+    ssize_t n = read(fd, &b0, 1);
+    if (n == 0) return 0;
+    assert(n == 1);
+    uint8_t b1;
+    assert(read(fd, &b1, 1) == 1);
+    assert((b1 & 0x80) == 0 && (b1 & 0x7F) < 126);
+    *opcode = b0 & 0x0F;
+    *len = b1 & 0x7F;
+    size_t got = 0;
+    while (got < *len) {
+        ssize_t r = read(fd, payload + got, *len - got);
+        assert(r > 0);
+        got += (size_t)r;
+    }
+    return 1;
+}
+
+static double mono_sec(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* Keepalive Ping on the async path (#1577 follow-up): CWIST_WS_PING_INTERVAL_SEC
+ * applies as on the blocking path. A peer that answers stays connected past
+ * the idle timeout and its Pong never reaches on_message; a peer that never
+ * answers is still reaped, because our Ping is not activity. */
+static void run_keepalive_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "4", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "1", 1);
+    static const char ka[] = "cwist-keepalive";
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int a[2], b[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, a) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, b) == 0);
+    assert(cwist_websocket_async_attach_ex(a[0], reactor, on_message, NULL, NULL, NULL, 0));
+    assert(cwist_websocket_async_attach_ex(b[0], reactor, on_message, NULL, NULL, NULL, 0));
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Answer every Ping on A for 7 s, longer than the 4 s idle timeout. */
+    uint8_t opcode, payload[128];
+    size_t len;
+    int pings = 0;
+    double start = mono_sec();
+    while (mono_sec() - start < 7.0) {
+        if (read_frame_or_eof(a[1], &opcode, payload, &len) == 0) {
+            fprintf(stderr, "keepalive: connection closed after %.1f s\n", mono_sec() - start);
+            abort();
+        }
+        assert(opcode == CWIST_WS_FRAME_PING);
+        assert(len == sizeof(ka) - 1 && memcmp(payload, ka, len) == 0);
+        pings++;
+        write_masked(a[1], 0x8A, payload, len);
+    }
+    assert(pings >= 3);
+    /* The Pongs were consumed: the next delivery is this text message. */
+    write_masked(a[1], 0x81, (const uint8_t *)"after", 5);
+    recorded_msg_t msg;
+    wait_for_message(&msg);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 5 && memcmp(msg.payload, "after", 5) == 0);
+    printf("keepalive: %d Pings answered, connection kept, Pongs not delivered: ok\n", pings);
+
+    /* B never answered: it got Pings and was reaped by the idle timeout. */
+    int b_pings = 0;
+    while (read_frame_or_eof(b[1], &opcode, payload, &len) == 1) {
+        assert(opcode == CWIST_WS_FRAME_PING);
+        b_pings++;
+    }
+    assert(b_pings >= 1);
+    close(b[1]);
+    printf("keepalive: silent peer pinged %d times and reaped: ok\n", b_pings);
+
+    const uint8_t code[2] = {0x03, 0xE8};
+    write_masked(a[1], 0x88, code, 2);
+    while (read_frame_or_eof(a[1], &opcode, payload, &len) == 1) {
+    }
+    close(a[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
 static void test_server_close_first(void) {
     run_in_child(run_close_reply_child);
     run_in_child(run_close_teardown_child);
     run_in_child(run_close_no_sweep_child);
+    run_in_child(run_keepalive_child);
     printf("server-initiated close (#1586) test passed\n");
 }
 
