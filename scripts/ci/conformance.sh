@@ -12,8 +12,13 @@
 #       and the blocking route in classic mode,
 #       each over plain TCP and over TLS (wss)
 #   h3  h3spec against HTTP/3                    (RFC 9000, 9001, 9114, 9204)
+#   ported  cwist-conformance (tests/conformance, Go): cases ported from
+#       external suites CI cannot run as they are (Http11Probe, cispa
+#       http-conformance, websockets/ws, Envoy, Kestrel,
+#       HTTP3ConformanceTests, aioquic, wpt), over h1, ws, h2c and h3.
+#       Not in the default set: it needs Go (make cwist-conformance).
 #
-# Usage: scripts/ci/conformance.sh [h1|h2|ws|h3 ...]   (default: all)
+# Usage: scripts/ci/conformance.sh [h1|h2|ws|h3|ported ...]   (default: h1 h2 ws h3)
 #
 # Tools: REDBOT (default redbot), H2SPEC (default h2spec), H3SPEC (default
 # h3spec) and AUTOBAHN_IMAGE (default crossbario/autobahn-testsuite, run with
@@ -239,6 +244,25 @@ run_h3() {
     fi
 }
 
+# run_ported: the Go cases. One server for HTTP/1.1, WebSocket and h2c, one
+# for HTTP/3; cwist-conformance prints every failing case with its RFC
+# section and source suite, and fails on an unexpected pass of a case marked
+# as a known failure too.
+run_ported() {
+    local tcp=$((PORT_BASE + 9)) h3=$((PORT_BASE + 10)) status=0
+    local dir="$WORKDIR/static-ported"
+    mkdir -p "$dir"
+    printf 'hello static\n' >"$dir/a.txt"
+    make cwist-conformance >/dev/null
+    start_server "$tcp" CONFORMANCE_STATIC_DIR="$dir"
+    for suite in h1 ws h2; do
+        ./cwist-conformance "$suite" "127.0.0.1:$tcp" || status=1
+    done
+    start_server "$h3" CONFORMANCE_HTTP3=1
+    ./cwist-conformance h3 "127.0.0.1:$h3" || status=1
+    return $status
+}
+
 make conformance-server >/dev/null
 
 suites=("$@")
@@ -250,6 +274,7 @@ for suite in "${suites[@]}"; do
         h2) run_h2 || status=1 ;;
         ws) run_ws || status=1 ;;
         h3) run_h3 || status=1 ;;
+        ported) run_ported || status=1 ;;
         *) echo "unknown suite: $suite" >&2; exit 2 ;;
     esac
 done
