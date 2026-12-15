@@ -18,9 +18,11 @@ make
 ## Worker processes
 
 The limiter keeps its buckets in the memory of one process. With
-`CWIST_WORKERS` unset, `cwist_app_listen()` forks one worker per CPU available
-to the process (`CWIST_PROFILE=lowmem` sets two workers instead), each with its
-own buckets, so a client can get the configured allowance from every worker.
+`CWIST_WORKERS` unset, `cwist_app_listen()` forks one worker per CPU
+(`CWIST_PROFILE=lowmem` sets two workers instead; see
+[docs/runtime-config.md](../../docs/runtime-config.md) for how CPUs are
+counted), each with its own buckets, so a client can get the configured
+allowance from every worker.
 To serve all requests from a single set of buckets, run one worker:
 
 ```bash
