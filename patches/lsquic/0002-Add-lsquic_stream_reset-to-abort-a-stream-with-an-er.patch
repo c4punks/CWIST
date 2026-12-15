@@ -1,0 +1,110 @@
+From 4c086e45438a51e467aa8c2f0572ff5adade8ca9 Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:36:39 +0900
+Subject: [PATCH 2/3] Add lsquic_stream_reset() to abort a stream with an error
+ code
+
+An HTTP/3 server must reject a malformed request with a stream error of
+type H3_MESSAGE_ERROR (RFC 9114 Section 4.1.2).  The API had no way to
+reset a stream with a chosen code: lsquic_stream_close() resets an
+unfinished stream with code 0 and sends STOP_SENDING with H3_NO_ERROR.
+
+lsquic_stream_reset() sends RESET_STREAM and, for a stream the peer can
+still write, STOP_SENDING, both with the given code, and closes the
+stream.
+---
+CWIST patch header
+Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
+Upstream status: submitted as https://github.com/litespeedtech/lsquic/pull/763,
+  not merged yet.
+Why CWIST needs it: src/net/http/http3.c rejects a malformed request
+  with H3_MESSAGE_ERROR (RFC 9114 section 4.1.2) through
+  lsquic_stream_reset().  The upstream API has no other way to reset a
+  stream with a chosen application error code.
+Remove when: an lsquic release that CWIST pins has lsquic_stream_reset()
+  or an equivalent call; switch http3.c to it in the same change.
+
+ include/lsquic.h                      | 14 ++++++++++++++
+ src/liblsquic/lsquic_full_conn_ietf.c |  3 ++-
+ src/liblsquic/lsquic_stream.c         | 12 ++++++++++++
+ src/liblsquic/lsquic_stream.h         |  2 ++
+ 4 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/include/lsquic.h b/include/lsquic.h
+index f1838af..c7aaf00 100644
+--- a/include/lsquic.h
++++ b/include/lsquic.h
+@@ -1873,6 +1873,20 @@ int lsquic_stream_shutdown(lsquic_stream_t *s, int how);
+ 
+ int lsquic_stream_close(lsquic_stream_t *s);
+ 
++/**
++ * Abort the stream with an application error code: send RESET_STREAM and,
++ * for a stream the peer can still write, STOP_SENDING, both carrying
++ * @param error_code, then close the stream.  An HTTP/3 server uses this to
++ * reject a malformed request with H3_MESSAGE_ERROR (RFC 9114 Section 4.1.2).
++ *
++ * Data written but not yet sent is discarded.  Once the stream has sent its
++ * FIN or a reset, only the read side is shut down.
++ *
++ * @return 0 on success, -1 if the stream is already closed.
++ */
++int
++lsquic_stream_reset (lsquic_stream_t *s, uint64_t error_code);
++
+ /**
+  * Return true if peer has not ACKed all data written to the stream.  This
+  * includes both packetized and buffered data.
+diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
+index ad70964..aacfd95 100644
+--- a/src/liblsquic/lsquic_full_conn_ietf.c
++++ b/src/liblsquic/lsquic_full_conn_ietf.c
+@@ -2546,7 +2546,8 @@ static int
+ generate_stop_sending_frame (struct ietf_full_conn *conn,
+                                                 struct lsquic_stream *stream)
+ {
+-    if (0 == generate_stop_sending_frame_by_id(conn, stream->id, HEC_NO_ERROR))
++    if (0 == generate_stop_sending_frame_by_id(conn, stream->id,
++                    stream->sm_ss_code ? stream->sm_ss_code : HEC_NO_ERROR))
+     {
+         lsquic_stream_ss_frame_sent(stream);
+         return 1;
+diff --git a/src/liblsquic/lsquic_stream.c b/src/liblsquic/lsquic_stream.c
+index 3ca7405..fdfd4b8 100644
+--- a/src/liblsquic/lsquic_stream.c
++++ b/src/liblsquic/lsquic_stream.c
+@@ -4390,6 +4390,18 @@ lsquic_stream_set_max_send_off (lsquic_stream_t *stream, uint64_t offset)
+ }
+ 
+ 
++int
++lsquic_stream_reset (struct lsquic_stream *stream, uint64_t error_code)
++{
++    if (stream->stream_flags & STREAM_U_READ_DONE
++                            && stream->stream_flags & STREAM_U_WRITE_DONE)
++        return -1;
++    stream->sm_ss_code = error_code;
++    lsquic_stream_maybe_reset(stream, error_code, 1);
++    return 0;
++}
++
++
+ void
+ lsquic_stream_maybe_reset (struct lsquic_stream *stream, uint64_t error_code,
+                            int do_close)
+diff --git a/src/liblsquic/lsquic_stream.h b/src/liblsquic/lsquic_stream.h
+index 720d399..aa8acd3 100644
+--- a/src/liblsquic/lsquic_stream.h
++++ b/src/liblsquic/lsquic_stream.h
+@@ -277,6 +277,8 @@ struct lsquic_stream
+     uint64_t                        max_send_off;
+     uint64_t                        sm_last_recv_off;
+     uint64_t                        error_code;
++    /* Error code for STOP_SENDING; 0 means H3_NO_ERROR. */
++    uint64_t                        sm_ss_code;
+ 
+     /* From the network, we get frames, which we keep on a list ordered
+      * by offset.
+-- 
+2.47.3
+
