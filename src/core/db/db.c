@@ -127,6 +127,14 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
         return err;
     }
     memcpy(image, buf, len);
+    /* An image serialized from a WAL-mode database carries file format
+     * versions 2 (header bytes 18, 19); an in-memory database cannot open
+     * it (SQLITE_CANTOPEN). It holds only checkpointed pages, so mark the
+     * private copy as a rollback-journal image. */
+    if (len >= 20 && image[18] == 2 && image[19] == 2) {
+        image[18] = 1;
+        image[19] = 1;
+    }
 
     unsigned flags = SQLITE_DESERIALIZE_FREEONCLOSE |
                      (readonly ? SQLITE_DESERIALIZE_READONLY : SQLITE_DESERIALIZE_RESIZEABLE);

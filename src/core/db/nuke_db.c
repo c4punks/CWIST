@@ -512,7 +512,10 @@ unsigned char *cwist_nuke_serialize(sqlite3_int64 *out_size) {
     *out_size = 0;
 
     pthread_mutex_lock(&g_nuke_lock);
-    sqlite3 *src = g_nuke.is_disk_mode ? g_nuke.disk_db : g_nuke.mem_db;
+    /* Writes go to the disk handle (cwist_nuke_get_db()); the memory mirror
+     * is only as new as the last sync. Serialize the handle that has every
+     * committed write. */
+    sqlite3 *src = g_nuke.disk_db ? g_nuke.disk_db : g_nuke.mem_db;
     if (!src) {
         pthread_mutex_unlock(&g_nuke_lock);
         return NULL;
@@ -538,6 +541,16 @@ int cwist_nuke_deserialize(unsigned char *data, sqlite3_int64 data_len) {
     if (g_nuke.is_disk_mode || !g_nuke.mem_db) {
         pthread_mutex_unlock(&g_nuke_lock);
         return -1;
+    }
+
+    /* An image serialized from a WAL-mode database (what cwist_nuke_serialize()
+     * returns) has file format versions 2 in header bytes 18 and 19. An
+     * in-memory database cannot use WAL, so reading such an image fails with
+     * SQLITE_CANTOPEN. The image holds only checkpointed pages; mark it as a
+     * rollback-journal image. */
+    if (data_len >= 20 && data[18] == 2 && data[19] == 2) {
+        data[18] = 1;
+        data[19] = 1;
     }
 
     /* SQLITE_DESERIALIZE_FREEONCLOSE: SQLite will free the buffer when the
