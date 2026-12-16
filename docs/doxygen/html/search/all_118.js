@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['헤더_0',['보안 헤더',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md479',1,'']]],
-  ['헤더_20헬퍼_1',['헤더 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md387',1,'']]]
+  ['행렬과_20연립일차방정식_20솔버_0',['3. 계수 행렬과 연립일차방정식 솔버',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md833',1,'']]]
 ];

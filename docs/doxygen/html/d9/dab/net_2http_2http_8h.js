@@ -63,7 +63,8 @@ var net_2http_2http_8h =
       [ "CWIST_HTTP_PARSE_BODY_TOO_LARGE", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5a4eaf47b7218c3f94a4e29f517bfb6bc8", null ],
       [ "CWIST_HTTP_PARSE_TE_UNSUPPORTED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5ab87778fc6b4d39c0fcce8fa755f687b7", null ],
       [ "CWIST_HTTP_PARSE_EXPECT_FAILED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5ad5e0723d95196e6664c020a50acf9752", null ],
-      [ "CWIST_HTTP_PARSE_VERSION_UNSUPPORTED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5a048becffca7417a63671c47d1b0ce7c7", null ]
+      [ "CWIST_HTTP_PARSE_VERSION_UNSUPPORTED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5a048becffca7417a63671c47d1b0ce7c7", null ],
+      [ "CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED", "d9/dab/net_2http_2http_8h.html#a7b89ebd31ac20f8653defb495727bbe5afa442483cabc2aec30d6f9bdd50acd30", null ]
     ] ],
     [ "cwist_http_status_t", "d9/dab/net_2http_2http_8h.html#a99b5ad0e71431205a397a336983f4f4d", [
       [ "CWIST_HTTP_CONTINUE", "d9/dab/net_2http_2http_8h.html#a99b5ad0e71431205a397a336983f4f4da6fc0de5b951397f798f55ed82ba1a969", null ],
@@ -166,9 +167,11 @@ var net_2http_2http_8h =
     [ "cwist_http_pool_submit_async", "d9/dab/net_2http_2http_8h.html#ac828cd57f234a70c5c2ab0f2b37c0582", null ],
     [ "cwist_http_receive_request", "d9/dab/net_2http_2http_8h.html#a0d582b995b805e28d989c8a27b9eec2b", null ],
     [ "cwist_http_receive_request_nb", "d9/dab/net_2http_2http_8h.html#a95f102e9f7cb03e3f3fbe7742452096d", null ],
+    [ "cwist_http_request_app", "d9/dab/net_2http_2http_8h.html#ad6b96ff731e837e0d05e6273d2846a8b", null ],
     [ "cwist_http_request_body", "d9/dab/net_2http_2http_8h.html#a7dcc0d07bebdb9d32415d2417a699afb", null ],
     [ "cwist_http_request_client_ip", "d9/dab/net_2http_2http_8h.html#a57ce1b9bf93d4a920794ac046b79bc14", null ],
     [ "cwist_http_request_create", "d9/dab/net_2http_2http_8h.html#afe92033adc5b6922f589f9c5125b2666", null ],
+    [ "cwist_http_request_db", "d9/dab/net_2http_2http_8h.html#adcd53c88071ca9b6cbf542dc25ad0260", null ],
     [ "cwist_http_request_destroy", "d9/dab/net_2http_2http_8h.html#aa3fb04b2c1647163832969e3ee5ac9f1", null ],
     [ "cwist_http_request_foreach_header", "d9/dab/net_2http_2http_8h.html#a10106552acb04553e4cfda7b5d0e87d6", null ],
     [ "cwist_http_request_header", "d9/dab/net_2http_2http_8h.html#a7020dee03470e06429210c5d4945e026", null ],

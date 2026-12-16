@@ -1,5 +1,9 @@
 var searchData=
 [
-  ['레거시_20emscripten_0',['WASM에서 동작하는 CWIST (레거시 Emscripten)',['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'']]],
-  ['레퍼런스_1',['레퍼런스',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md773',1,'3. API 레퍼런스'],['../d3/d19/md_docs_2ko_2REFERENCE.html',1,'CWIST 라이브러리 레퍼런스'],['../d3/d38/md_docs_2ko_2api-quickref.html',1,'CWIST API 레퍼런스']]]
+  ['런타임이_20실제로_20하는_20일_0',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md720',1,'']]],
+  ['런타임_20게이트_20wasi_200_202_1',['브라우저 런타임 게이트 (WASI 0.2)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md603',1,'']]],
+  ['런타임_20계약_2',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md711',1,'']]],
+  ['런타임_20설정값_20쌍_20커버하기_3',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md829',1,'']]],
+  ['런타임_20설정_4',['런타임 설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'']]],
+  ['런타임_20실험적_5',['라이브 메시지 런타임(실험적)',['../d2/daa/md_docs_2ko_2api_2livemsg.html',1,'']]]
 ];

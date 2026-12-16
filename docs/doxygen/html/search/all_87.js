@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['블로그_20만들기_0',['CWIST로 CRUD 블로그 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html',1,'']]],
-  ['블록을_20단순히_20옮기지_20않는_20이유_1',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md692',1,'']]]
+  ['브라우저_20런타임_20게이트_20wasi_200_202_0',['브라우저 런타임 게이트 (WASI 0.2)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md603',1,'']]],
+  ['브랜치_20정책_1',['릴리스 브랜치 정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md686',1,'']]]
 ];

@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['렌더링하기_0',['WASM에서 같은 뷰 렌더링하기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md460',1,'']]],
-  ['렌더링_20ssr_1',['방법 A: 100% 서버 사이드 렌더링 (SSR)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1003',1,'']]]
+  ['레거시_20emscripten_0',['WASM에서 동작하는 CWIST (레거시 Emscripten)',['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'']]],
+  ['레퍼런스_1',['레퍼런스',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md803',1,'3. API 레퍼런스'],['../d3/d19/md_docs_2ko_2REFERENCE.html',1,'CWIST 라이브러리 레퍼런스'],['../d3/d38/md_docs_2ko_2api-quickref.html',1,'CWIST API 레퍼런스']]]
 ];

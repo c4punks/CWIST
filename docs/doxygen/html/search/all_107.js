@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['표기_0',['4. 표기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md850',1,'']]],
-  ['표현을_20캐시하기_1',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md643',1,'']]],
-  ['표_3a_20gusuryak의_20차수_209_20쌍_2',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md798',1,'']]]
+  ['포크를_20둘_20수_20있습니다_0',['dev에는 실험적인 포크를 둘 수 있습니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md753',1,'']]],
+  ['포트_20공간_1',['루프백 포트 공간',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md763',1,'']]],
+  ['포트_20훅과_20런타임_20계약_2',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md711',1,'']]]
 ];

@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['어노테이션_20달기_0',['1. 라우트에 어노테이션 달기',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md836',1,'']]],
-  ['어노테이션_20태그_1',['어노테이션 태그',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md837',1,'']]]
+  ['양방향_20통신_0',['8. WebSocket 연동 (실시간 양방향 통신)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1030',1,'']]],
+  ['양자_20내성_20하이브리드_20키_20교환_1',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1028',1,'']]]
 ];

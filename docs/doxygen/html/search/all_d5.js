@@ -1,11 +1,11 @@
 var searchData=
 [
-  ['제거_3a_20부정적_20되돌림_0',['1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md753',1,'']]],
-  ['제공하기_1',['3. UI 제공하기',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md839',1,'']]],
-  ['제공_2',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1001',1,'']]],
-  ['제로_20카피_20뷰_3a_20cwist_20wasm_20typedarray_20h_3',['제로 카피 뷰: cwist/wasm/typedarray.h',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md585',1,'']]],
-  ['제한되는_20기능_4',['CWIST_TLS=mbedtls에서 제한되는 기능',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md760',1,'']]],
-  ['제한_5',['Redis 기반 공유 속도 제한',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md517',1,'']]],
-  ['제한_20미들웨어_6',['속도 제한 미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md516',1,'']]],
-  ['제한_20사항_7',['제한 사항',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md864',1,'알려진 제한 사항'],['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md688',1,'제한 사항']]]
+  ['정상_20부하와_20churn_20부하_203라운드_20교차_20실행_0',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md774',1,'']]],
+  ['정의하기_1',['2. 라우트 정의하기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md858',1,'']]],
+  ['정의_2',['1. 정의',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md822',1,'']]],
+  ['정적_20링과_20확장_20가능한_20링_20비교_3',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]],
+  ['정적_20에셋_4',['정적 에셋',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md428',1,'']]],
+  ['정적_20파일_20제공_5',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1031',1,'']]],
+  ['정책_6',['정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md686',1,'릴리스 브랜치 정책'],['../d4/df1/md_docs_2ko_2maintaining.html',1,'메인테이너 정책'],['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md622',1,'Origin 정책']]],
+  ['정책_20요약_7',['보안 정책 요약',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1029',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['훅과_20런타임_20계약_0',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md681',1,'']]]
+  ['후속_0',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
 ];

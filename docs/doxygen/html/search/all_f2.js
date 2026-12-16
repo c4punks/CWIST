@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['크기에_20미치는_20영향_0',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md587',1,'']]],
-  ['크기_20값_20다듬기_1',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md804',1,'']]],
-  ['크기_20산정_2',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md683',1,'']]]
+  ['큐잉_20이슈_2025_0',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
+  ['큐_20소유권_1',['큐 소유권',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md645',1,'스케줄러와 IO 큐 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md643',1,'HTTP/2 큐 소유권']]],
+  ['큐_20필수_20게이트_2',['durable 큐 필수 게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'']]],
+  ['큐_3a_20정적_20링과_20확장_20가능한_20링_20비교_3',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]]
 ];

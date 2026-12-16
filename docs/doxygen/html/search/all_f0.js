@@ -1,5 +1,8 @@
 var searchData=
 [
-  ['쿼리와_20uri_20api_0',['쿼리와 URI API',['../dd/da8/md_docs_2ko_2api_2query.html',1,'']]],
-  ['쿼리_20파싱_1',['4. 쿼리 파싱',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md782',1,'']]]
+  ['쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md613',1,'']]],
+  ['쿠키_20쓰기_1',['쿠키 쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md450',1,'']]],
+  ['쿠키_20읽기_2',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md447',1,'']]],
+  ['쿠키_20저장소_3',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md444',1,'']]],
+  ['쿠키_20api_4',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
 ];
