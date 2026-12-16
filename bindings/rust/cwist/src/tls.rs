@@ -134,8 +134,10 @@ impl App {
         Ok(())
     }
 
-    /// Enables TLS Encrypted Client Hello with the ECH key at `ech_key`;
-    /// `ech_dir` is where CWIST writes the public ECHConfigList for DNS.
+    /// Asks for TLS Encrypted Client Hello. The call fails unless the TLS
+    /// library CWIST was built with has ECH: no supported TLS backend
+    /// implements it today, so on those this always returns an error and
+    /// neither path is read or written.
     pub fn use_ech(&mut self, ech_key: &str, ech_dir: &str) -> Result<(), Error> {
         let key = cstr(ech_key, "ECH key path")?;
         let dir = cstr(ech_dir, "ECH directory")?;

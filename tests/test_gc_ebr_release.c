@@ -107,6 +107,22 @@ int main(void) {
         cwist_gc_pipeline_tick();
     }
 
+    /* Under full GC the block from cwist_ebr_alloc() is tracked by the
+     * allocating thread.  cwist_ebr_free() retires it, so it must also leave
+     * that thread's pending set; otherwise the scope flush (or the thread
+     * exit sweep) retires it a second time and it is freed twice. */
+    cwist_full_gc(true);
+    size_t pending_before = cwist_gc_scope_pending_count();
+    void *tracked = cwist_ebr_alloc(64);
+    assert(tracked != NULL);
+    assert(cwist_gc_scope_pending_count() == pending_before + 1);
+    cwist_ebr_free(tracked);
+    assert(cwist_gc_scope_pending_count() == pending_before);
+    cwist_gc_scope_flush();
+    for (int i = 0; i < 16; i++) {
+        cwist_gc_pipeline_tick();
+    }
+
     printf("test_gc_ebr_release: ok (released=%d)\n", atomic_load(&release_count));
     return 0;
 }

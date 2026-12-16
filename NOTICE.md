@@ -7,7 +7,7 @@ license file.
 
 | Component | Path | License | Notes |
 |-----------|------|---------|-------|
-| BoringSSL | `lib/boringssl` | Apache-2.0 | TLS 1.3, ECH, hybrid PQC KEM |
+| BoringSSL | `lib/boringssl` | Apache-2.0 | TLS 1.3, hybrid PQC KEM |
 | lsquic | `lib/lsquic` | MIT | QUIC / HTTP/3 engine; some proto-quic-derived parts are BSD-3-Clause (Chromium Authors, see `LICENSE.chrome`) |
 | libttak | `lib/libttak` | BSD-3-Clause | Memory/epoch/token-bucket utilities |
 | SQLite | `lib/sqlite3` | Public Domain | Embedded database; author disclaims copyright |

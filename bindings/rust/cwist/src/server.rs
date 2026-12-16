@@ -33,3 +33,32 @@ pub fn shutdown() {
     // the listening sockets, each at most once.
     unsafe { sys::cwist_shutdown_request() };
 }
+
+/// Counters of the HTTP/1 connection layer, process-wide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionStats {
+    /// Connections the reactor server has accepted and not yet released.
+    pub inflight: i64,
+    /// Pipelined continuations dropped (and their connections closed)
+    /// because the reactor post queue was full. Monotonic.
+    pub continuations_shed: i64,
+    /// Whether `TCP_CORK` response coalescing is active
+    /// (`CWIST_USE_TCP_CORK=1`, Linux only).
+    pub tcp_cork: bool,
+}
+
+impl ConnectionStats {
+    /// Reads the current values.
+    // c_long is i64 here but not on every target.
+    #[allow(clippy::useless_conversion)]
+    pub fn read() -> ConnectionStats {
+        // SAFETY: the three calls only read process-wide atomics.
+        unsafe {
+            ConnectionStats {
+                inflight: sys::cwist_http_inflight_count().into(),
+                continuations_shed: sys::cwist_http_continuation_shed_count().into(),
+                tcp_cork: sys::cwist_tcp_cork_enabled(),
+            }
+        }
+    }
+}

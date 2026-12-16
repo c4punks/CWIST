@@ -88,6 +88,41 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res);
 void cwist_session_invalidate(cwist_session_t *session);
 
 /**
+ * @brief Take the session of a request away from the request.
+ *
+ * cwist_session_start() stores the session in the request, and
+ * cwist_http_request_destroy() destroys it with the request. This call
+ * clears that link and returns the session, so a caller that needs the
+ * session for longer than the request (a language binding whose session
+ * object the handler may keep, or a job that finishes after the response)
+ * owns it instead.
+ *
+ * Ownership: the caller owns the returned session and must release it with
+ * cwist_session_destroy(), exactly once.
+ *
+ * What changes for the request: it has no session afterwards. The session
+ * middleware commits only the session the request still holds, so it writes
+ * no cookie for a detached one; call cwist_session_commit() with the
+ * response yourself, before the response is sent, if the changes must reach
+ * the client. The flash helpers work through the request's session and do
+ * nothing for the rest of this request. A second cwist_session_start() on
+ * the request creates a new, independent session.
+ *
+ * Lifetime: the session keeps a pointer to the app that started it (the
+ * signing secret and cookie settings are read by cwist_session_commit()),
+ * so it must be destroyed before cwist_app_destroy(). It does not refer to
+ * the request any more.
+ *
+ * Thread safety: call it on the thread that is handling the request. A
+ * session is not synchronized: after the detach it may be used from another
+ * thread, by one thread at a time.
+ *
+ * @param req Request whose session to take.
+ * @return The session, or NULL when @p req is NULL or has no session.
+ */
+cwist_session_t *cwist_session_detach(cwist_http_request *req);
+
+/**
  * @brief Destroy a session handle and its data.
  */
 void cwist_session_destroy(cwist_session_t *session);

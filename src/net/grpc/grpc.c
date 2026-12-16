@@ -29,7 +29,9 @@ typedef struct cwist_grpc_route {
     cwist_grpc_stream_handler_func stream_handler;
     void *user_ctx;
     struct cwist_grpc_route *next;
-    cwist_grpc_release_func release; /* set by unregister; runs when refs drop to 0 */
+    /* Set by the _ex registrations or by unregister; runs with user_ctx when
+     * refs drops to 0, so never under a call that still uses the context. */
+    cwist_grpc_release_func release;
     atomic_int refs;                 /* 1 while registered + 1 per in-flight call */
 } cwist_grpc_route;
 
@@ -1287,6 +1289,9 @@ static char *grpc_health_service_copy(const cwist_grpc_message *message, int *al
 
 /** @brief Resolve and encode a HealthCheckResponse for a Check request.
  *
+ * A service name with no recorded status fails the call with NOT_FOUND, as
+ * grpc.health.v1 specifies for Check.
+ *
  * @param res Response to fill.
  * @param reg Shared health registry.
  * @param message Decoded HealthCheckRequest; the service field selects the
@@ -1302,6 +1307,13 @@ static void grpc_health_reply(cwist_http_response *res, cwist_grpc_health_regist
     pthread_mutex_lock(&reg->mu);
     int status = grpc_health_status_locked(reg, service);
     pthread_mutex_unlock(&reg->mu);
+    if (status == 3) {
+        /* grpc.health.v1: Check fails with NOT_FOUND for an unknown service.
+         * SERVICE_UNKNOWN is a Watch-only status. */
+        cwist_grpc_set_error(res, CWIST_GRPC_NOT_FOUND, "unknown service");
+        cwist_free(service);
+        return;
+    }
     cwist_pb_writer writer;
     cwist_pb_writer_init(&writer);
     if (cwist_pb_write_uint64_field(&writer, 1, (uint64_t)status) != 0)
@@ -1625,35 +1637,50 @@ int cwist_app_grpc_reflection(cwist_app *app) {
  * @param builtin 0 for application methods; 1/2 health Check/Watch (user_ctx
  *        is the shared registry, which the route then references); 3
  *        reflection.
+ * @param release Optional hook for @p user_ctx of an application method:
+ *        runs when the method is unregistered or replaced, when the app's
+ *        routes are destroyed, or before returning when this call fails.
  * @retval 0 Route registered or replaced.
  * @retval -1 NULL/empty arguments, allocation failure, or an attempt to
  *         replace a route of a different kind (e.g. a built-in). */
-static int grpc_register_route(cwist_app *app, const char *service, const char *method,
-                               int streaming, cwist_grpc_unary_handler_func unary_handler,
-                               cwist_grpc_stream_handler_func stream_handler, void *user_ctx,
-                               int builtin) {
-    if (!app || !service || !method) return -1;
-    if ((!streaming && !unary_handler) || (streaming && !stream_handler)) return -1;
+static int grpc_register_route_ex(cwist_app *app, const char *service, const char *method,
+                                  int streaming, cwist_grpc_unary_handler_func unary_handler,
+                                  cwist_grpc_stream_handler_func stream_handler, void *user_ctx,
+                                  int builtin, cwist_grpc_release_func release) {
+    /* The context this call hands over is released on failure, unless the
+     * registered method already owns that same context (see below). */
+    int release_new = release != NULL;
+    cwist_grpc_route *replaced = NULL;
+    char *path = NULL;
+    int rc = -1;
+    if (!app || !service || !method) goto done;
+    if ((!streaming && !unary_handler) || (streaming && !stream_handler)) goto done;
     size_t service_len = strlen(service);
     size_t method_len = strlen(method);
-    if (service_len == 0 || method_len == 0) return -1;
+    if (service_len == 0 || method_len == 0) goto done;
 
     size_t path_len = service_len + method_len + 3;
-    char *path = (char *)cwist_alloc(path_len);
-    if (!path) return -1;
+    path = (char *)cwist_alloc(path_len);
+    if (!path) goto done;
     snprintf(path, path_len, "/%s/%s", service, method);
 
     cwist_handler_func dispatch = streaming ? grpc_dispatch_stream : grpc_dispatch_unary;
-    int rc = -1;
     pthread_rwlock_wrlock(&grpc_routes_lock);
     cwist_grpc_route *existing = grpc_find_route(app, path);
-    if (existing) {
-        /* A built-in owns its context; it must be unregistered, not overwritten. */
-        if (existing->builtin != builtin || !cwist_app_post_checked(app, path, dispatch)) goto out;
+    int same_ctx = existing && !existing->builtin && user_ctx && existing->user_ctx == user_ctx;
+    if (existing && existing->release && same_ctx) release_new = 0;
+    /* A built-in owns its context; it must be unregistered, not overwritten. */
+    if (existing && existing->builtin != builtin) goto out;
+    if (existing && (!existing->release || same_ctx)) {
+        if (!cwist_app_post_checked(app, path, dispatch)) goto out;
+        /* Nothing to release, or the same context again: rewrite in place.
+         * Calls in flight pin this route, so a release hook set here still
+         * waits for them. */
         existing->streaming = streaming;
         existing->handler = unary_handler;
         existing->stream_handler = stream_handler;
         existing->user_ctx = user_ctx;
+        existing->release = release;
         rc = 0;
         goto out;
     }
@@ -1667,6 +1694,7 @@ static int grpc_register_route(cwist_app *app, const char *service, const char *
     route->handler = unary_handler;
     route->stream_handler = stream_handler;
     route->user_ctx = user_ctx;
+    route->release = release;
     atomic_store(&route->refs, 1);
     if (!cwist_app_post_checked(app, path, dispatch)) {
         cwist_free(route);
@@ -1676,14 +1704,28 @@ static int grpc_register_route(cwist_app *app, const char *service, const char *
         cwist_grpc_health_registry *reg = user_ctx;
         atomic_fetch_add(&reg->refs, 1);
     }
+    /* The method owned a different context: the old route leaves the table
+     * and its release hook runs once the calls that pinned it are done. */
+    if (existing) replaced = grpc_unlink_route_locked(app, path);
     route->next = (cwist_grpc_route *)app->grpc_routes;
     app->grpc_routes = route;
     path = NULL; /* owned by the route */
     rc = 0;
 out:
     pthread_rwlock_unlock(&grpc_routes_lock);
+done:
     cwist_free(path);
+    grpc_route_release(replaced);
+    if (rc != 0 && release_new) release(user_ctx);
     return rc;
+}
+
+static int grpc_register_route(cwist_app *app, const char *service, const char *method,
+                               int streaming, cwist_grpc_unary_handler_func unary_handler,
+                               cwist_grpc_stream_handler_func stream_handler, void *user_ctx,
+                               int builtin) {
+    return grpc_register_route_ex(app, service, method, streaming, unary_handler, stream_handler,
+                                  user_ctx, builtin, NULL);
 }
 
 /** @brief Register a unary gRPC method on an app.
@@ -1700,6 +1742,12 @@ int cwist_app_grpc_unary(cwist_app *app, const char *service, const char *method
     return grpc_register_route(app, service, method, 0, handler, NULL, user_ctx, 0);
 }
 
+int cwist_app_grpc_unary_ex(cwist_app *app, const char *service, const char *method,
+                            cwist_grpc_unary_handler_func handler, void *user_ctx,
+                            cwist_grpc_release_func release) {
+    return grpc_register_route_ex(app, service, method, 0, handler, NULL, user_ctx, 0, release);
+}
+
 /** @brief Register a client-streaming gRPC method on an app.
  *
  * @param app Application to register on.
@@ -1712,6 +1760,12 @@ int cwist_app_grpc_unary(cwist_app *app, const char *service, const char *method
 int cwist_app_grpc_stream(cwist_app *app, const char *service, const char *method,
                           cwist_grpc_stream_handler_func handler, void *user_ctx) {
     return grpc_register_route(app, service, method, 1, NULL, handler, user_ctx, 0);
+}
+
+int cwist_app_grpc_stream_ex(cwist_app *app, const char *service, const char *method,
+                             cwist_grpc_stream_handler_func handler, void *user_ctx,
+                             cwist_grpc_release_func release) {
+    return grpc_register_route_ex(app, service, method, 1, NULL, handler, user_ctx, 0, release);
 }
 
 /** @brief Free all gRPC routes and per-route resources on an app.
@@ -1754,7 +1808,8 @@ int cwist_app_grpc_unregister(cwist_app *app, const char *service, const char *m
         reg->shutdown = 1;
         pthread_cond_broadcast(&reg->cond);
         pthread_mutex_unlock(&reg->mu);
-    } else if (route && !route->builtin) {
+    } else if (route && !route->builtin && release) {
+        /* Replaces a hook given at registration: exactly one of them runs. */
         route->release = release;
     }
     pthread_rwlock_unlock(&grpc_routes_lock);

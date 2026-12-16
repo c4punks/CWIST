@@ -132,6 +132,14 @@ static void run_case(int mode) {
         assert(rc == 1 && msg.len == 1 && msg.data[0] == 'x');
     } else {
         assert(rc != 1);
+        /* A connection error fails the call. It must not look like a clean
+         * end of stream with status OK: the response headers had arrived,
+         * so OK is what the status still held. */
+        const char *status_message = NULL;
+        cwist_grpc_status_t status = cwist_grpc_call_finish(call, &status_message);
+        assert(rc == -1);
+        assert(status == CWIST_GRPC_UNAVAILABLE);
+        if (mode == 1) assert(cwist_grpc_client_dead(client));
     }
     cwist_grpc_call_destroy(call);
     cwist_grpc_client_close(client);

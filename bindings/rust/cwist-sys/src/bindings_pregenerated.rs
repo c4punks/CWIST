@@ -185,12 +185,20 @@ pub struct sqlite3 {
     _unused: [u8; 0],
 }
 pub type sqlite_int64 = ::std::os::raw::c_longlong;
+pub type sqlite_uint64 = ::std::os::raw::c_ulonglong;
 pub type sqlite3_int64 = sqlite_int64;
+pub type sqlite3_uint64 = sqlite_uint64;
 extern "C" {
     pub fn sqlite3_last_insert_rowid(arg1: *mut sqlite3) -> sqlite3_int64;
 }
 extern "C" {
     pub fn sqlite3_changes(arg1: *mut sqlite3) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    pub fn sqlite3_malloc64(arg1: sqlite3_uint64) -> *mut ::std::os::raw::c_void;
+}
+extern "C" {
+    pub fn sqlite3_free(arg1: *mut ::std::os::raw::c_void);
 }
 extern "C" {
     pub fn sqlite3_errcode(db: *mut sqlite3) -> ::std::os::raw::c_int;
@@ -969,7 +977,7 @@ pub struct cwist_schema {
 }
 #[doc = " @brief A complete schema: array of field descriptors + count."]
 pub type cwist_schema_t = cwist_schema;
-#[doc = " @brief Optional deep-recovery callback (e.g. backed by an LLM).\n\n Called only when L1 and L2 both fail to produce valid JSON.\n Must return a heap-allocated (plain `malloc`) JSON string, or NULL on\n failure.  The caller will free the returned string with `free()`.\n The callback MUST use the standard C `malloc` allocator (not cwist_alloc)\n so that the framework can release it with `free()`.\n\n @param broken_json  The damaged input string.\n @param schema       Schema hint (may be NULL).\n @param userdata     Opaque pointer from cwist_heal_config_t.\n @return Heap-allocated recovered JSON string, or NULL."]
+#[doc = " @brief Optional deep-recovery callback (e.g. backed by an LLM).\n\n Called only when L1 and L2 both fail to produce valid JSON. Its result\n has confidence 0.7, so it is returned only when\n cwist_heal_config_t::threshold is set to 0.7 or less.\n Must return a heap-allocated (plain `malloc`) JSON string, or NULL on\n failure.  The caller will free the returned string with `free()`.\n The callback MUST use the standard C `malloc` allocator (not cwist_alloc)\n so that the framework can release it with `free()`.\n\n @param broken_json  The damaged input string.\n @param schema       Schema hint (may be NULL).\n @param userdata     Opaque pointer from cwist_heal_config_t.\n @return Heap-allocated recovered JSON string, or NULL."]
 pub type cwist_sllm_heal_fn = ::std::option::Option<
     unsafe extern "C" fn(
         broken_json: *const ::std::os::raw::c_char,
@@ -981,7 +989,7 @@ pub type cwist_sllm_heal_fn = ::std::option::Option<
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct cwist_heal_config {
-    #[doc = "< Min confidence (0.0–1.0) to accept recovery. Default: 0.8."]
+    #[doc = " Min confidence (0.0 to 1.0) to accept recovery; 0 or less selects the\n default, 0.8. The confidence is fixed per level: 1.0 for input that\n parses as is (with or without L2 renames), 0.9 for an L1 repair and\n 0.7 for an L3 callback result. An L3 result is therefore rejected\n under the default: set a threshold of 0.7 or less to accept what\n sllm_fn returns."]
     pub threshold: f64,
     #[doc = "< Schema for L2 alignment (may be NULL)."]
     pub schema: *const cwist_schema_t,
@@ -1010,14 +1018,14 @@ pub struct cwist_heal_result {
 #[doc = " @brief Result of a healing attempt."]
 pub type cwist_heal_result_t = cwist_heal_result;
 extern "C" {
-    #[doc = " @brief Attempt to heal a potentially broken JSON string.\n\n Tries L1 → L2 → L3 in order, stopping at the first successful parse whose\n confidence meets the threshold.  If the input is already valid JSON it is\n returned verbatim (healed=false), though L2 alignment is still applied when\n a schema is provided.\n\n @param input  Raw (possibly broken) JSON string.\n @param cfg    Healing configuration (may be NULL for defaults).\n @return       Heap-allocated result; caller must call cwist_heal_result_free()."]
+    #[doc = " @brief Attempt to heal a potentially broken JSON string.\n\n Tries L1 → L2 → L3 in order, stopping at the first successful parse whose\n confidence meets the threshold.  If the input is already valid JSON it is\n returned verbatim (healed=false), though L2 alignment is still applied when\n a schema is provided.\n\n A recovery whose confidence is below the threshold leaves @c json NULL\n while @c level, @c healed, @c confidence and @c log still describe it.\n With the default threshold that is every L3 result (confidence 0.7); see\n cwist_heal_config_t::threshold.\n\n @param input  Raw (possibly broken) JSON string.\n @param cfg    Healing configuration (may be NULL for defaults).\n @return       Heap-allocated result; caller must call cwist_heal_result_free()."]
     pub fn cwist_json_heal(
         input: *const ::std::os::raw::c_char,
         cfg: *const cwist_heal_config_t,
     ) -> cwist_heal_result_t;
 }
 extern "C" {
-    #[doc = " @brief Apply L2 schema alignment to an already-parsed cJSON object in place.\n\n Renames aliased / fuzzy-matched field names to their canonical forms and\n coerces mismatched types (e.g. `\"123\"` → `123` for an INT field).\n\n @param obj     cJSON object to modify in place.\n @param schema  Schema descriptor.\n @param log     Optional output buffer for change description.\n @param log_sz  Size of log buffer.\n @return        Number of fields modified, or -1 on error."]
+    #[doc = " @brief Apply L2 schema alignment to an already-parsed cJSON object in place.\n\n Renames aliased / fuzzy-matched field names to their canonical forms and\n coerces mismatched types (e.g. `\"123\"` → `123` for an INT field).\n\n @param obj     cJSON object to modify in place.\n @param schema  Schema descriptor.\n @param log     Optional output buffer for the change description; it is\n                written from its start and need not be initialized.\n @param log_sz  Size of log buffer.\n @return        Number of fields modified, or -1 on error."]
     pub fn cwist_json_schema_align(
         obj: *mut cJSON,
         schema: *const cwist_schema_t,
@@ -1191,6 +1199,9 @@ extern "C" {
         sql: *const ::std::os::raw::c_char,
         result: *mut *mut cJSON,
     ) -> cwist_error_t;
+}
+extern "C" {
+    pub fn free(__ptr: *mut ::std::os::raw::c_void);
 }
 #[doc = " @struct cwist_sstring"]
 #[repr(C)]
@@ -2126,11 +2137,11 @@ extern "C" {
     pub fn cwist_orm_use_dialect(orm: *mut cwist_orm_t, dialect: cwist_orm_dialect_t);
 }
 extern "C" {
-    #[doc = " @brief Commit the current transaction.\n\n Has no effect when immediate commit is enabled.\n\n @param orm Active ORM session.\n @return cwist_error_t with err_i16 == 0 on success, or\n         CWIST_ERROR_IO on socket failure."]
+    #[doc = " @brief Commit the current transaction.\n\n Sends @c COMMIT to the worker. The database rejects it when no\n transaction is open, and the call then fails. That includes a session\n with immediate commit enabled after a write inside the transaction: the\n write has already committed and closed it.\n\n @param orm Active ORM session.\n @return cwist_error_t with err_i16 == 0 on success,\n         CWIST_ERROR_INVALID_PARAM when @p orm is NULL, CWIST_ERROR_IO on\n         socket failure, or CWIST_ERROR_PROTOCOL when the database rejects\n         the statement (no transaction is open)."]
     pub fn cwist_orm_commit(orm: *mut cwist_orm_t) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Roll back the current transaction.\n\n Has no effect when immediate commit is enabled.\n\n @param orm Active ORM session.\n @return cwist_error_t with err_i16 == 0 on success, or\n         CWIST_ERROR_IO on socket failure."]
+    #[doc = " @brief Roll back the current transaction.\n\n Sends @c ROLLBACK to the worker. The database rejects it when no\n transaction is open, and the call then fails. With immediate commit\n enabled, a write inside the transaction has already committed and\n closed it, so nothing is left to roll back.\n\n @param orm Active ORM session.\n @return cwist_error_t with err_i16 == 0 on success,\n         CWIST_ERROR_INVALID_PARAM when @p orm is NULL, CWIST_ERROR_IO on\n         socket failure, or CWIST_ERROR_PROTOCOL when the database rejects\n         the statement (no transaction is open)."]
     pub fn cwist_orm_rollback(orm: *mut cwist_orm_t) -> cwist_error_t;
 }
 extern "C" {
@@ -3013,6 +3024,10 @@ extern "C" {
 extern "C" {
     pub fn cwist_reactor_stop(reactor: *mut cwist_reactor_t);
 }
+extern "C" {
+    #[doc = " @brief Keep a reactor running when the process-wide shutdown flag clears.\n\n By default cwist_reactor_run() returns for either of two reasons:\n cwist_reactor_stop() was called on the reactor, or the global running\n flag (g_cwist_running in cwist/sys/app/shutdown.h, cleared by SIGTERM,\n SIGINT and cwist_shutdown_request()) went to zero. The second is right\n for a reactor that should die with the server and wrong for one that\n still has work to finish: its run loop returns with connections attached\n and their close callbacks never run.\n\n After this call the reactor ignores the global flag and\n cwist_reactor_run() returns only on cwist_reactor_stop(). The C1M HTTP\n workers use it to finish in-flight responses during the shutdown drain. A\n reactor created by application or binding code needs it for the same\n reason, to follow the teardown order below.\n\n Call it before cwist_reactor_run(), from the thread that sets the reactor\n up: it writes a plain flag that the run loop reads without\n synchronization. It cannot be undone. Nothing is owned or retained.\n\n Teardown order for a reactor with attached connections. A reactor only\n maps descriptors to one-shot callbacks; it does not know which\n connections are attached to it, so there is no call that closes them all,\n and cwist_reactor_destroy() neither closes descriptors nor runs any\n close callback. Whoever attaches connections (for example with\n cwist_graphql_ws_attach()) tears them down, in this order:\n\n 1. Stop attaching new connections.\n 2. End every attached connection while the reactor is still running, so\n    that its close callback runs on the run thread and releases its\n    state: close it from the run thread (a posted task or a timer may\n    call cwist_websocket_async_close()), or let the peer close it.\n 3. Once the last close callback has returned, call cwist_reactor_stop().\n    It may be called from any thread; the run loop notices within one\n    poll wait (100 ms at most).\n 4. Join the thread that called cwist_reactor_run().\n 5. Call cwist_reactor_destroy(), then release what the connections\n    referred to (a cwist_graphql_ws_t with cwist_graphql_ws_destroy()).\n\n Destroying a reactor that still has connections attached leaks their\n state and descriptors, and their close callbacks never run. For async\n WebSocket connections it is also a use after free: unless both\n CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC and CWIST_WS_PING_INTERVAL_SEC are 0, a\n watchdog thread keeps posting the idle sweep to the reactor for as long\n as one of its connections exists.\n\n @param reactor Reactor to configure; NULL is ignored."]
+    pub fn cwist_reactor_ignore_global_shutdown(reactor: *mut cwist_reactor_t);
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct cwist_reactor_post {
@@ -3198,6 +3213,7 @@ pub const CWIST_HTTP_PARSE_BODY_TOO_LARGE: cwist_http_parse_error_t = 4;
 pub const CWIST_HTTP_PARSE_TE_UNSUPPORTED: cwist_http_parse_error_t = 5;
 pub const CWIST_HTTP_PARSE_EXPECT_FAILED: cwist_http_parse_error_t = 6;
 pub const CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: cwist_http_parse_error_t = 7;
+pub const CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: cwist_http_parse_error_t = 8;
 #[doc = " @brief Failure reason reported by the request receive APIs.\n Distinguishes protocol errors (which deserve an error response before\n close) from an orderly client disconnect (close quietly)."]
 pub type cwist_http_parse_error_t = ::std::os::raw::c_uint;
 #[doc = " @brief Linked list node for request/response headers."]
@@ -3600,6 +3616,14 @@ extern "C" {
     ) -> *const ::std::os::raw::c_char;
 }
 extern "C" {
+    #[doc = " @brief The application that is serving @p req.\n\n Borrowed: the app owns itself and outlives every request it dispatches,\n so the pointer is valid for as long as the request is. The caller must\n not destroy it. Reading it is safe from the thread that handles the\n request; what may be done with the app from there is what the app's own\n functions allow while it is listening.\n\n @return The app, or NULL when @p req is NULL or was not dispatched by an\n         app (one served by cwist_http_server_loop(), or built by hand)."]
+    pub fn cwist_http_request_app(req: *const cwist_http_request) -> *mut cwist_app;
+}
+extern "C" {
+    #[doc = " @brief The app's shared database handle, as the request carries it.\n\n It is the handle cwist_app_get_db() returns for the request's app, copied\n into the request when it is dispatched. Borrowed: the app owns the\n handle, the caller must not close it, and it stays valid until the app\n closes its database (cwist_app_destroy()). The handle is shared by every\n request of the process, so a handler that uses it shares one connection\n with the handlers running on other threads. A connection pool attached with\n cwist_app_use_db_pool() is not reachable through the request; use\n cwist_app_get_db_pool() with cwist_http_request_app().\n\n @return The handle, or NULL when @p req is NULL, was not dispatched by an\n         app, or the app has no database (cwist_app_use_db() or\n         cwist_app_use_nuke_db() was not called)."]
+    pub fn cwist_http_request_db(req: *const cwist_http_request) -> *mut cwist_db;
+}
+extern "C" {
     #[doc = " @brief Response status code; 0 when @p res is NULL."]
     pub fn cwist_http_response_status(res: *const cwist_http_response) -> cwist_http_status_t;
 }
@@ -3913,9 +3937,9 @@ pub const CWIST_BIND_RULE_REGEX: cwist_bind_rule_type = 5;
 pub const CWIST_BIND_RULE_EMAIL: cwist_bind_rule_type = 6;
 #[doc = "< User-supplied predicate."]
 pub const CWIST_BIND_RULE_CUSTOM: cwist_bind_rule_type = 7;
-#[doc = " @brief Supported validation constraint types."]
+#[doc = " @brief Supported validation constraint types.\n\n Only CWIST_BIND_RULE_REQUIRED tests presence. When the key is absent\n from the payload, or is JSON null, every other rule is skipped and the\n target is written as zero (an empty string, 0, false or NULL). The other\n rules run on any value that is sent, including an empty string."]
 pub type cwist_bind_rule_type = ::std::os::raw::c_uint;
-#[doc = " @brief Supported validation constraint types."]
+#[doc = " @brief Supported validation constraint types.\n\n Only CWIST_BIND_RULE_REQUIRED tests presence. When the key is absent\n from the payload, or is JSON null, every other rule is skipped and the\n target is written as zero (an empty string, 0, false or NULL). The other\n rules run on any value that is sent, including an empty string."]
 pub use self::cwist_bind_rule_type as cwist_bind_rule_type_t;
 #[doc = " @brief Single validation rule attached to a field."]
 #[repr(C)]
@@ -3986,9 +4010,9 @@ pub struct cwist_bind_field {
     pub target_offset: usize,
     #[doc = "< sizeof(destination) for bounds checking."]
     pub target_size: usize,
-    #[doc = "< Rule array; a type == -1 sentinel is required."]
+    #[doc = " Rule array ending in a type == -1 sentinel, as CWIST_BIND_RULES\n builds it, or NULL for no rules. At most 31 rules before the sentinel\n are read."]
     pub rules: *const cwist_bind_rule_t,
-    #[doc = "< Optional iteration bound; the sentinel is still required."]
+    #[doc = " Optional bound on how many entries of @c rules are read, sentinel\n included; 0 (what CWIST_BIND_FIELD leaves) reads up to the sentinel.\n It does not replace the sentinel: for N rules pass N + 1. A smaller\n value stops before the sentinel and the bind fails with \"rule list\n is missing its sentinel\"."]
     pub rule_count: usize,
 }
 #[doc = " @brief Per-field binding descriptor."]
@@ -4286,6 +4310,14 @@ extern "C" {
         initial_len: usize,
         init_timeout_ms: u64,
     ) -> bool;
+}
+extern "C" {
+    #[doc = " @brief Serve a graphql-transport-ws endpoint on an application route.\n\n Registers GET @p path as a WebSocket route that speaks the protocol of\n @p gws, so the caller neither upgrades the socket nor finds a reactor:\n the app does what cwist_graphql_ws_upgrade() and cwist_graphql_ws_attach()\n do by hand. An upgrade request that does not offer the\n `graphql-transport-ws` subprotocol is answered with 400; an accepted one\n gets the subprotocol in its 101. The route is an ordinary app route:\n middleware runs for the upgrade request, cwist_app_ws_allow_origins() and\n cwist_app_ws_set_deflate() apply to @p path, and registering @p path\n again replaces it. An incomplete connection_init handshake closes with\n 4408 after 5 seconds.\n\n The route needs the C1M (reactor) server mode, like cwist_app_ws_async().\n In classic mode an upgrade is answered with 501.\n\n Ownership and lifetime: the route takes its own reference on @p gws, and\n so does every connection. The caller keeps the reference from\n cwist_graphql_ws_create() and still releases it with\n cwist_graphql_ws_destroy(), at any time after this call, also while the\n app is serving: the endpoint is freed when the last reference goes (the\n route's when it is replaced or its app destroyed, a connection's when it\n closes). The schema @p gws was created with is not owned and must outlive\n all of that. Nothing is retained when the call fails.\n\n Thread safety: register before cwist_app_listen(), like every route.\n Subscription resolvers run on the reactor thread of the worker that\n holds the connection. cwist_graphql_publish() reaches the connections of\n the calling process only: cwist_app_listen() forks its workers, so\n publish from the worker that should deliver (a request handler, or a\n thread started in that worker), or run a single worker.\n\n @param app  Application to register on.\n @param path Exact route path, for example \"/graphql\".\n @param gws  Endpoint whose subscription fields the route serves.\n @return An int16 error: 0 on success, -1 when an argument is NULL or the\n         route cannot be registered (out of memory, or WebSocket support\n         is compiled out)."]
+    pub fn cwist_app_graphql_ws(
+        app: *mut cwist_app,
+        path: *const ::std::os::raw::c_char,
+        gws: *mut cwist_graphql_ws_t,
+    ) -> cwist_error_t;
 }
 extern "C" {
     #[doc = " Create an empty event source for use as a subscription resolver's return value."]
@@ -4608,7 +4640,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Starts serving an HTTP/2 connection over an established HTTPS session.\n\n @param conn Pointer to the HTTPS connection that negotiated HTTP/2.\n @param user_ctx Opaque user context passed to the handler callback.\n @param handler Function to call when an HTTP/2 stream issues a request.\n @return cwist_error_t Indicates success or connection error."]
+    #[doc = " @brief Starts serving an HTTP/2 connection over an established HTTPS session.\n\n @param conn Pointer to the HTTPS connection that negotiated HTTP/2.\n @param user_ctx Opaque user context passed to the handler callback.\n @param handler Function to call when an HTTP/2 stream issues a request.\n        It runs on a thread of the HTTP/2 handler pool, not on the calling\n        thread, and several may run at once for one connection.\n @return cwist_error_t Indicates success or connection error."]
     pub fn cwist_http2_serve_connection(
         conn: *mut cwist_https_connection,
         user_ctx: *mut ::std::os::raw::c_void,
@@ -4616,7 +4648,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Push a resource to the client over HTTP/2 Server Push.\n\n Sends a PUSH_PROMISE frame on the original request stream, then delivers\n the pushed response headers and body on a newly allocated server-initiated\n stream.  The caller should ensure HTTP/2 Server Push is enabled on the\n connection (via SETTINGS_ENABLE_PUSH).\n\n @param req            The current HTTP/2 request (must have stream_id and\n                       https_conn populated by the HTTP/2 layer).\n @param path           The resource path to push (e.g., \"/style.css\").\n @param content_type   Optional Content-Type header value (may be NULL).\n @param data           Response body bytes (may be NULL).\n @param data_len       Length of @p data.\n @return 0 on success, -1 on failure."]
+    #[doc = " @brief Push a resource to the client over HTTP/2 Server Push.\n\n Sends a PUSH_PROMISE frame on the original request stream, then delivers\n the pushed response headers and body on a newly allocated server-initiated\n stream.  The caller should ensure HTTP/2 Server Push is enabled on the\n connection (via SETTINGS_ENABLE_PUSH).\n\n Call it from the route handler of @p req. Handlers run on the HTTP/2\n handler pool while the connection thread alone writes frames, so the push\n is handed to the connection thread and this call waits for its result;\n the PUSH_PROMISE leaves before the handler's response. From any other\n thread it returns -1.\n\n @param req            The current HTTP/2 request (must have stream_id and\n                       https_conn populated by the HTTP/2 layer).\n @param path           The resource path to push (e.g., \"/style.css\").\n @param content_type   Optional Content-Type header value (may be NULL).\n @param data           Response body bytes (may be NULL).\n @param data_len       Length of @p data.\n @return 0 on success, -1 on failure."]
     pub fn cwist_http2_push_resource(
         req: *mut cwist_http_request,
         path: *const ::std::os::raw::c_char,
@@ -5033,7 +5065,7 @@ extern "C" {
     ) -> ::std::os::raw::c_int;
 }
 extern "C" {
-    #[doc = " Register the standard grpc.health.v1.Health Check and Watch methods."]
+    #[doc = " Register the standard grpc.health.v1.Health Check and Watch methods.\n\n An empty service name asks for the whole server, which is SERVING unless\n cwist_app_grpc_health_set_status() recorded otherwise for \"\". For a\n service name with no recorded status, Check fails with NOT_FOUND and\n Watch sends SERVICE_UNKNOWN and stays open, as the protocol specifies."]
     pub fn cwist_app_grpc_health(app: *mut cwist_app) -> ::std::os::raw::c_int;
 }
 extern "C" {
@@ -5073,7 +5105,29 @@ extern "C" {
 pub type cwist_grpc_release_func =
     ::std::option::Option<unsafe extern "C" fn(user_ctx: *mut ::std::os::raw::c_void)>;
 extern "C" {
-    #[doc = " @brief Remove a registered gRPC method.\n\n New calls to the method fail with UNIMPLEMENTED as soon as this returns.\n Calls already running keep the handler and user_ctx they started with and\n finish normally; this function does not wait for them. @p release, when\n not NULL, is called exactly once with the method's user_ctx after the last\n of those calls returns: before this function returns if none is running,\n otherwise on the thread that finishes the last call. Free user_ctx there,\n not after this call returns.\n\n Removing either grpc.health.v1.Health method removes the whole health\n service: active Watch streams end with UNAVAILABLE, and the health status\n calls fail until cwist_app_grpc_health() registers it again. Built-in\n services own their context, so @p release is not called for them.\n\n The method can be registered again afterwards with cwist_app_grpc_unary()\n or cwist_app_grpc_stream(). The HTTP POST route stays bound to the gRPC\n dispatcher, which is what answers UNIMPLEMENTED.\n\n @param app Application the method was registered on.\n @param service gRPC service name.\n @param method Method name.\n @param release Optional callback that receives the method's user_ctx.\n @return 0 when the method was removed, -1 for NULL/empty arguments, an\n         allocation failure, or a method that is not registered."]
+    #[doc = " @brief cwist_app_grpc_unary() with a release hook for @p user_ctx.\n\n Registers the method like cwist_app_grpc_unary(). @p release, when not\n NULL, is called exactly once with @p user_ctx when the registration ends:\n\n - cwist_app_grpc_unregister() removes the method (when that call passes\n   its own non-NULL release, that one runs instead of this one),\n - the same service and method is registered again, by any of the four\n   registration functions, with a different @p user_ctx (registering the\n   same non-NULL pointer again keeps it and adopts the new call's hook,\n   also when that is none),\n - the app is destroyed, or\n - this call fails (-1): then it runs before the call returns, unless the\n   method is already registered with this same pointer and a release\n   hook, which keeps owning it.\n\n Lifetime: calls that are running when the registration ends keep the\n handler and @p user_ctx they started with. @p release waits for them: it\n runs before the ending call returns when none is running, otherwise on\n the thread that finishes the last one. A re-registration in place (same\n pointer, or over a method that had no hook) keeps the calls of the old\n and the new registration under one count.\n\n Thread safety: registration is safe while the server runs. The handler\n runs on server threads, several at once, and @p release can run on any\n of them, so @p user_ctx needs its own synchronization. Multiport sub-apps\n get the method without the hook and share the context of the app they\n were cloned from, which must outlive them.\n\n @param app Application to register on.\n @param service gRPC service name; copied.\n @param method Method name; copied.\n @param handler Unary handler.\n @param user_ctx Pointer passed to @p handler; may be NULL.\n @param release Releases @p user_ctx; may be NULL (the caller keeps\n        ownership, as with cwist_app_grpc_unary()).\n @return 0 when registered, -1 for NULL or empty arguments, an allocation\n         failure, or a name that belongs to a built-in service."]
+    pub fn cwist_app_grpc_unary_ex(
+        app: *mut cwist_app,
+        service: *const ::std::os::raw::c_char,
+        method: *const ::std::os::raw::c_char,
+        handler: cwist_grpc_unary_handler_func,
+        user_ctx: *mut ::std::os::raw::c_void,
+        release: cwist_grpc_release_func,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief cwist_app_grpc_stream() with a release hook for @p user_ctx.\n\n Ownership, lifetime and thread safety are those of\n cwist_app_grpc_unary_ex(). A streaming handler runs on its own thread for\n the length of the call, and @p release waits for every such thread.\n\n @return 0 when registered, -1 for NULL or empty arguments, an allocation\n         failure, or a name that belongs to a built-in service."]
+    pub fn cwist_app_grpc_stream_ex(
+        app: *mut cwist_app,
+        service: *const ::std::os::raw::c_char,
+        method: *const ::std::os::raw::c_char,
+        handler: cwist_grpc_stream_handler_func,
+        user_ctx: *mut ::std::os::raw::c_void,
+        release: cwist_grpc_release_func,
+    ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief Remove a registered gRPC method.\n\n New calls to the method fail with UNIMPLEMENTED as soon as this returns.\n Calls already running keep the handler and user_ctx they started with and\n finish normally; this function does not wait for them. @p release, when\n not NULL, is called exactly once with the method's user_ctx after the last\n of those calls returns: before this function returns if none is running,\n otherwise on the thread that finishes the last call. Free user_ctx there,\n not after this call returns. A method registered with\n cwist_app_grpc_unary_ex() or cwist_app_grpc_stream_ex() already has a\n release hook: pass NULL to run that one, or a non-NULL @p release to run\n yours instead of it.\n\n Removing either grpc.health.v1.Health method removes the whole health\n service: active Watch streams end with UNAVAILABLE, and the health status\n calls fail until cwist_app_grpc_health() registers it again. Built-in\n services own their context, so @p release is not called for them.\n\n The method can be registered again afterwards with cwist_app_grpc_unary()\n or cwist_app_grpc_stream(). The HTTP POST route stays bound to the gRPC\n dispatcher, which is what answers UNIMPLEMENTED.\n\n @param app Application the method was registered on.\n @param service gRPC service name.\n @param method Method name.\n @param release Optional callback that receives the method's user_ctx.\n @return 0 when the method was removed, -1 for NULL/empty arguments, an\n         allocation failure, or a method that is not registered."]
     pub fn cwist_app_grpc_unregister(
         app: *mut cwist_app,
         service: *const ::std::os::raw::c_char,
@@ -5243,7 +5297,7 @@ pub struct cwist_grpc_channel_options {
     pub wait_for_ready: ::std::os::raw::c_int,
 }
 extern "C" {
-    #[doc = " Resolve @p target and create a channel.  Target syntax (doc/naming.md):\n   dns:[//authority/]host[:port]  (default scheme; authority ignored;\n                                   all resolved addresses are used;\n                                   default port 443)\n   ipv4:address[:port][,address[:port],...]\n   ipv6:address[:port][,address[:port],...]  ([] literals when a port is given)\n   host[:port]                   (no scheme = dns)\n Returns NULL when the target is invalid, the scheme is unsupported\n (unix/vsock/... are not implemented), or no address resolves."]
+    #[doc = " Resolve @p target and create a channel.  Target syntax (doc/naming.md):\n   dns:[//authority/]host[:port]  (default scheme; authority ignored;\n                                   all resolved addresses are used;\n                                   default port 443)\n   ipv4:address[:port][,address[:port],...]\n   ipv6:address[:port][,address[:port],...]  ([] literals when a port is given)\n   host[:port]                   (no scheme = dns)\n Returns NULL when the target is invalid, the scheme is unsupported\n (unix/vsock/... are not implemented), or no address resolves.\n Also returns NULL when options->retry_policy or options->retry_throttle\n breaks the limits given on those structs (max_attempts below 2, a zero\n backoff, a multiplier or token value that is not positive and finite,\n max_tokens above 1000, or a status mask that is empty or names a code\n above 16), the validation the JSON service config applies."]
     pub fn cwist_grpc_channel_connect(
         target: *const ::std::os::raw::c_char,
         options: *const cwist_grpc_channel_options,
@@ -5401,7 +5455,7 @@ extern "C" {
     pub fn cwist_redis_close(r: *mut cwist_redis_t);
 }
 extern "C" {
-    #[doc = " @brief Execute a raw Redis command and return the bulk reply.\n\n @param r        Connection.\n @param cmd      Space-separated command string (e.g. \"GET foo\").\n @param out      If non-NULL and reply is a string, receives a heap copy. Caller frees with\n cwist_free().\n @return 0 on success, -1 on error."]
+    #[doc = " @brief Execute a Redis command given as text and return the reply value.\n\n @p cmd is either an inline command, words separated by spaces such as\n \"GET foo\", or a complete RESP frame. CRLF is appended unless @p cmd\n already ends in a newline; text that does is sent as written. An inline\n command cannot carry binary data or values with spaces: use\n cwist_redis_command_argv() for those.\n\n A Redis error reply is not a failure here: the call succeeds and @p out\n is NULL, as for a nil or array reply. Use cwist_redis_command_argv_reply()\n to see the error text.\n\n @param r        Connection.\n @param cmd      Inline command text (e.g. \"GET foo\") or a RESP frame.\n @param out      If non-NULL and the reply is a string or integer, receives\n                 a heap copy; NULL otherwise. Caller frees with\n                 cwist_free().\n @return err_i16 == 0 on success, or a negative errno: -EINVAL for a NULL\n         argument or an empty or blank command, -ENOMEM, -EIO on a\n         transport failure or malformed reply."]
     pub fn cwist_redis_command(
         r: *mut cwist_redis_t,
         cmd: *const ::std::os::raw::c_char,
@@ -5420,7 +5474,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " Authenticate/select a logical Redis database on this connection.\n\n @warning AUTH uses plaintext RESP. Non-loopback peers are rejected unless\n CWIST_REDIS_ALLOW_INSECURE_AUTH=1 is explicitly set for a trusted tunnel.\n Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can\n be changed with cwist_redis_set_timeout_ms()."]
+    #[doc = " Authenticate/select a logical Redis database on this connection.\n\n @warning AUTH uses plaintext RESP. Non-loopback peers are rejected unless\n CWIST_REDIS_ALLOW_INSECURE_AUTH=1 is explicitly set for a trusted tunnel.\n Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can\n be changed with cwist_redis_set_timeout_ms().\n\n A Redis error reply (wrong credentials, bad index) is a failure (-EPROTO).\n The same holds for the other typed helpers below (GET, SET, SETEX, DEL,\n EXPIRE, PUBLISH); only cwist_redis_command() and cwist_redis_command_argv()\n keep the legacy form, success with a NULL value."]
     pub fn cwist_redis_auth(
         r: *mut cwist_redis_t,
         username: *const ::std::os::raw::c_char,
@@ -5447,7 +5501,7 @@ pub struct cwist_redis_reply {
 #[doc = " Parsed RESP2 reply tree.\n\n Supported since v3.8. Returned by cwist_redis_command_argv_reply(). @p type\n is the RESP type byte: '+', '-', ':', '$', '*'. For '-', @p str holds the\n error text and the command reports failure. For ':' and '$', @p str is the\n textual value (always NUL-terminated; use @p len for exact bulk length) and\n @p integer holds the parsed number. For '*', @p element/@p elements hold\n children."]
 pub type cwist_redis_reply_t = cwist_redis_reply;
 extern "C" {
-    #[doc = " Execute a binary-safe command and return the full parsed reply tree.\n\n Required for array-reply commands such as XREADGROUP/XAUTOCLAIM. On success\n *@p reply is set (free with cwist_redis_reply_free()); on a Redis '-' error\n the tree still describes the error but the returned error code is non-zero."]
+    #[doc = " Execute a binary-safe command and return the full parsed reply tree.\n\n Required for array-reply commands such as XREADGROUP/XAUTOCLAIM. On success\n *@p reply is set (free with cwist_redis_reply_free()); on a Redis '-' error\n the tree still describes the error but the returned error code is non-zero\n (-EPROTO): *@p reply is a '-' node whose @c str is the server's error text,\n and the caller frees it too. On any other failure *@p reply is NULL.\n Passing the result to cwist_redis_reply_free() is correct in every case."]
     pub fn cwist_redis_command_argv_reply(
         r: *mut cwist_redis_t,
         argc: usize,
@@ -5504,7 +5558,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Subscribe to channels on a dedicated connection.\n\n This call blocks the current thread and invokes @p cb for each message.\n Use it inside a background thread. To stop, call cwist_redis_close() from\n another thread (the read loop will exit on socket error).\n\n @param r         Connection. Must not be shared with other commands.\n @param channels  NULL-terminated array of channel names.\n @param cb        Message callback.\n @param ctx       User context forwarded to callback.\n @return 0 when stopped cleanly, -1 on error."]
+    #[doc = " @brief Subscribe to channels on a dedicated connection.\n\n This call blocks the current thread and invokes @p cb for each message.\n Use it inside a background thread. To stop, call cwist_redis_close() from\n another thread, or from @p cb itself: the read loop exits and the handle\n is freed once the loop has left it. Do not use @p r after that call.\n\n @param r         Connection. Must not be shared with other commands.\n @param channels  NULL-terminated array of channel names.\n @param cb        Message callback.\n @param ctx       User context forwarded to callback.\n @return 0 when stopped cleanly, -1 on error."]
     pub fn cwist_redis_subscribe(
         r: *mut cwist_redis_t,
         channels: *mut *const ::std::os::raw::c_char,
@@ -5621,7 +5675,7 @@ pub struct cwist_scheduler {
 #[doc = " @brief Opaque background job scheduler handle."]
 pub type cwist_scheduler_t = u8;
 extern "C" {
-    #[doc = " @brief Create a scheduler with a pool of background workers.\n\n @param worker_count   Number of worker threads. Must be >= 1.\n @param queue_capacity Capacity hint forwarded to the underlying io queue.\n @return Scheduler handle, or NULL on failure."]
+    #[doc = " @brief Create a scheduler with a pool of background workers.\n\n @param worker_count   Number of worker threads; 0 is treated as 1, it\n                       is not an error. (cwist_app_use_scheduler() does\n                       reject 0.)\n @param queue_capacity Capacity hint forwarded to the underlying io queue.\n @return Scheduler handle, or NULL on failure."]
     pub fn cwist_scheduler_create(
         worker_count: usize,
         queue_capacity: usize,
@@ -5795,7 +5849,11 @@ pub type cwist_ws_on_message_t = ::std::option::Option<
         user_data: *mut ::std::os::raw::c_void,
     ),
 >;
-#[doc = " @brief Optional teardown hook for the callback-shaped WS path (see\n        cwist_websocket_async_attach_ex in ws_async_internal.h).\n @param ws Connection being torn down; do not send on it.\n @param user_data Opaque pointer registered at attach time."]
+#[doc = " @brief Optional open hook of an async WebSocket route (see\n        cwist_app_ws_async_ex()).\n\n Called once per connection on the reactor thread, after the upgrade\n completed and the connection state is ready, before any on_message call.\n cwist_websocket_async_send(), cwist_websocket_async_close() and\n cwist_websocket_async_request() may be called on @p ws.\n\n @param ws The new connection. It stays valid until on_close returns.\n @param user_data Opaque pointer registered with the route."]
+pub type cwist_ws_on_open_t = ::std::option::Option<
+    unsafe extern "C" fn(ws: *mut cwist_websocket_async, user_data: *mut ::std::os::raw::c_void),
+>;
+#[doc = " @brief Optional teardown hook for the callback-shaped WS path (see\n        cwist_app_ws_async_ex()).\n @param ws Connection being torn down; do not send on it.\n @param user_data Opaque pointer registered at attach time."]
 pub type cwist_ws_on_close_t = ::std::option::Option<
     unsafe extern "C" fn(ws: *mut cwist_websocket_async, user_data: *mut ::std::os::raw::c_void),
 >;
@@ -6110,6 +6168,10 @@ extern "C" {
     pub fn cwist_app_use_http3(app: *mut cwist_app, enabled: bool) -> cwist_error_t;
 }
 extern "C" {
+    #[doc = " @brief The HTTP/3 server context of an application.\n\n Gives code that treats cwist_app as opaque the context behind the\n `h3_ctx` field, for the http3.h configuration calls the app has no\n wrapper for (datagrams, server push, 0-RTT).\n\n Ownership and lifetime: borrowed; the app owns the context. It exists\n from the call that enabled HTTP/3 (cwist_app_use_http3() or\n cwist_app_use_https3()), not only once the listener runs, and it is\n destroyed by cwist_app_destroy(). Every later cwist_app_use_http3(),\n cwist_app_use_https3() or cwist_app_use_https() call destroys it and\n creates a new one, so fetch the pointer after the last of those calls\n and do not keep it across them. Never pass it to\n cwist_http3_destroy_context() or cwist_http3_server_loop().\n\n What may be called on it, and from which thread:\n - Before cwist_app_listen(), on the thread that configures the app: the\n   setters cwist_http3_set_early_data(), cwist_http3_set_early_data_guard(),\n   cwist_http3_set_push_enabled(), cwist_http3_set_datagram_enabled(),\n   cwist_http3_set_datagram_callback(),\n   cwist_http3_set_datagram_conn_callback() and\n   cwist_webtransport_set_new_stream_handler(). They write plain fields\n   that the server loop reads without synchronization, some of them only\n   when it starts, so do not call them while the app is listening.\n   cwist_app_use_webtransport() sets the WebTransport handler.\n - While the app is listening, from any thread:\n   cwist_http3_reload_context(), which cwist_app_reload_tls() also calls.\n - After cwist_app_listen() returned: cwist_http3_last_close_error().\n\n cwist_app_listen() forks worker processes, and each worker serves its own\n copy of the context; a multiport listener (cwist_app_multiport())\n serves a separate context that copies these settings when it starts.\n State the loop writes, such as the last close error, is therefore only\n visible in the process that served the connection.\n\n @param app Application.\n @return The context, or NULL when @p app is NULL, HTTP/3 is not enabled\n         on it, its context could not be created, or HTTP/3 is compiled\n         out (CWIST_HTTP3=0)."]
+    pub fn cwist_app_http3_context(app: *mut cwist_app) -> *mut cwist_http3_context;
+}
+extern "C" {
     #[doc = " @brief Enable WebTransport over HTTP/3 on the application.\n\n This registers a WebTransport session handler.  The application must\n also enable HTTP/3 (via cwist_app_use_http3 or cwist_app_use_https3)\n for WebTransport to function.\n\n @param app     Application context.\n @param handler WebTransport session handler."]
     pub fn cwist_app_use_webtransport(
         app: *mut cwist_app,
@@ -6282,6 +6344,18 @@ extern "C" {
         on_message: cwist_ws_on_message_t,
         user_data: *mut ::std::os::raw::c_void,
     );
+}
+extern "C" {
+    #[doc = " @brief cwist_app_ws_async() with open and close notification and an owned\n        context.\n\n Registers a reactor-driven WebSocket route (C1M mode; classic mode\n answers 501, as for cwist_app_ws_async()). For every connection the\n callbacks run on the reactor thread that owns it, in this order:\n @p on_open once, @p on_message once per complete message, @p on_close\n once. All three receive @p user_data.\n\n @p on_close runs exactly once for every connection for which @p on_open\n ran, or would have run when @p on_open is NULL: at teardown after the\n close handshake, a protocol error, a peer disconnect or an idle timeout,\n and also when the connection fails right after the upgrade. It is the\n last callback of the connection; the cwist_websocket_async pointer is\n invalid once it returns. A connection whose upgrade was refused (403,\n 426, a middleware answer) or whose state could not be allocated never\n existed: neither hook runs for it. A connection that is still open when\n the server stops is not torn down, so its @p on_close does not run; close\n the connections first (cwist_websocket_async_close()) when that matters.\n\n Ownership of @p user_data follows cwist_app_get_ex(): when @p destroy is\n not NULL it is called as `destroy(user_data)` exactly once, when the app\n is destroyed, when the same path is registered again as any GET or\n WebSocket route (unless the new registration passes the same non-NULL\n pointer), or before this call returns when it fails. The route's\n connections do not keep @p user_data alive: callbacks of a connection\n that is still open keep receiving the pointer after the route was\n replaced, so replace a route or destroy the app only after its\n connections have closed and the server has stopped. Multiport sub-apps\n share the context without owning it.\n\n Thread safety: register before cwist_app_listen(). The callbacks of one\n connection never overlap, but connections live on different reactor\n threads, so @p user_data is used from several threads at once and needs\n its own synchronization. @p destroy runs on the thread that destroys the\n app or registers the replacement.\n\n cwist_app_ws_allow_origins() and cwist_app_ws_set_deflate() work on the\n route, and middleware runs on its upgrade request.\n\n @param app Application being configured.\n @param path Route path; copied.\n @param on_open Optional open hook.\n @param on_message Message callback; must not be NULL. It owns the frame\n        and releases it with cwist_websocket_frame_destroy().\n @param on_close Optional close hook.\n @param user_data Pointer passed to the callbacks; may be NULL.\n @param destroy Releases @p user_data; may be NULL (the caller keeps\n        ownership and the pointer must outlive the app's connections).\n @return INT16 0 on success; INT16 -1 (after releasing the context) when\n         @p app, @p path or @p on_message is NULL, the route cannot be\n         allocated, or WebSocket support is compiled out (CWIST_WS=0)."]
+    pub fn cwist_app_ws_async_ex(
+        app: *mut cwist_app,
+        path: *const ::std::os::raw::c_char,
+        on_open: cwist_ws_on_open_t,
+        on_message: cwist_ws_on_message_t,
+        on_close: cwist_ws_on_close_t,
+        user_data: *mut ::std::os::raw::c_void,
+        destroy: cwist_handler_ctx_destroy_func,
+    ) -> cwist_error_t;
 }
 extern "C" {
     #[doc = " @brief Restrict the Origin header values a WebSocket route accepts.\n\n A browser sends the page's origin with every WebSocket handshake and\n attaches the site's cookies, so a route that trusts cookies should accept\n only its own pages (RFC 6455 section 10.2). Middleware registered with\n cwist_app_use() runs on the upgrade request before this check.\n\n Each entry is an exact origin such as \"https://app.example.com\" or\n \"http://localhost:5173\", \"same-origin\", which accepts an Origin with the\n request's scheme (https on TLS, http otherwise) whose host and port equal\n the request's Host header (a default port may be omitted), or \"*\", which\n accepts any Origin and a handshake without one. With a list set, a handshake without\n an Origin header, or with one not on the list, gets 403 (unless the list\n has \"*\"). Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same\n entries, comma-separated) when it is set. When neither is set, a\n handshake with an Origin must be same-origin and one without Origin is\n accepted: browsers always send Origin, while clients that send none\n (CLI tools, servers) carry no browser cookies for a foreign page.\n X-Forwarded-Proto is not trusted: behind a TLS-terminating proxy the\n request is plain, so list the page's https origin explicitly.\n\n The strings are copied. Call after the route was registered with\n cwist_app_ws(), cwist_app_ws_opt() or cwist_app_ws_async(); pass NULL and\n 0 to drop the route's list again.\n\n @return true when the route exists and the list was stored."]
@@ -6588,6 +6662,10 @@ extern "C" {
         write_fn: cwist_stream_write_fn,
         write_ctx: *mut ::std::os::raw::c_void,
     ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief Release an incremental request that will not be dispatched.\n\n For a handle from cwist_stream_req_begin() that was abandoned, for\n example because the upload was cancelled or a cwist_stream_req_feed() or\n cwist_stream_req_end() call failed. Frees the handle and the bytes\n assembled so far.\n\n Ownership: the caller owns the handle from cwist_stream_req_begin() until\n it passes it to exactly one of cwist_stream_req_dispatch(), which always\n consumes it (also when it returns an error), or this function. Do not\n call this after cwist_stream_req_dispatch(), and do not use the handle\n after either call.\n\n Thread safety: a handle is not synchronized; use it from one thread at a\n time. Different handles are independent.\n\n @param req Handle to release; NULL is a no-op."]
+    pub fn cwist_stream_req_destroy(req: *mut cwist_stream_req_t);
 }
 extern "C" {
     pub fn cwist_async_server_loop(
@@ -6989,7 +7067,7 @@ extern "C" {
     );
 }
 extern "C" {
-    #[doc = " @brief Push a resource to the client.\n\n This should be called from inside the request handler callback.\n The push is associated with the current request stream.\n\n @param req           The current request (used to find the underlying stream).\n @param path          Resource path to push (e.g. \"/style.css\").\n @param content_type  Optional Content-Type header value (may be NULL).\n @return 0 on success, -1 on failure."]
+    #[doc = " @brief Push a resource to the client.\n\n Call it from inside the request handler, on the thread that runs it,\n with the request that handler received. The push is associated with that\n request's stream. Any other request is refused: one that did not arrive\n over HTTP/3 (an app route is also served over HTTP/1.1 and HTTP/2), and\n an HTTP/3 request outside its handler, for example in the completion of\n a deferred response.\n\n @param req           The request being handled.\n @param path          Resource path to push (e.g. \"/style.css\").\n @param content_type  Optional Content-Type header value (may be NULL).\n @return 0 on success, -1 on failure: a NULL argument, a request that is\n         not the HTTP/3 request being handled on this thread, or push not\n         enabled or refused on the connection."]
     pub fn cwist_http3_push_resource(
         req: *mut cwist_http_request,
         path: *const ::std::os::raw::c_char,
@@ -7046,6 +7124,10 @@ extern "C" {
         data: *const ::std::os::raw::c_void,
         len: usize,
     ) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief The QUIC connection of the HTTP/3 request being handled.\n\n Returns the connection handle that cwist_http3_send_datagram() takes, so\n a request handler can send a datagram to the client that made the\n request. Nothing else in a cwist_http_request leads to it: the handle is\n the lsquic connection of the request's stream, which the HTTP/3 layer\n knows only while it is calling the handler.\n\n Call it from inside the request handler, on the thread that runs it, with\n the request that handler received (a cwist_app route handler or the\n handler given to cwist_http3_server_loop()).\n\n Lifetime: the handle is borrowed and identifies the connection, not the\n request. It may be kept after the handler returns and used from any\n thread, but only with cwist_http3_send_datagram(), which refuses a\n connection that has closed. Do not dereference or free it.\n\n The datagram is sent on the connection as cwist_http3_send_datagram()\n describes (a raw DATAGRAM frame, or the peer's datagram channel). It is\n not an HTTP Datagram bound to the request's own stream.\n\n @param req The request being handled.\n @return The connection handle, or NULL when @p req is NULL, did not\n         arrive over HTTP/3, or is not the request whose handler is\n         running on the calling thread (for example in the completion of\n         a deferred response)."]
+    pub fn cwist_http3_request_conn(req: *const cwist_http_request) -> *mut ::std::os::raw::c_void;
 }
 extern "C" {
     #[doc = " @brief Register a WebTransport session handler on the given HTTP/3 context.\n\n When an HTTP/3 CONNECT request with `:protocol=webtransport` is received,\n the regular request handler is bypassed and @p handler is invoked instead.\n\n @param ctx       HTTP/3 context.\n @param handler   WebTransport session handler."]
@@ -7272,7 +7354,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Send an unreliable QUIC datagram.\n\n Requires datagrams to be enabled.  The datagram is delivered on a\n best-effort basis and may be silently dropped by the network. Payloads\n above the peer's advertised datagram limit are rejected before queueing.\n\n @param client Client handle.\n @param data   Datagram payload.\n @param len    Payload length.\n @return 0 on success, -1 on failure."]
+    #[doc = " @brief Send an unreliable QUIC datagram.\n\n Requires datagrams to be enabled.  The datagram is delivered on a\n best-effort basis and may be silently dropped by the network. Payloads\n above the peer's advertised datagram limit are rejected before queueing.\n\n The connection must already exist: it is opened by the first\n cwist_http3_client_request(), and the call fails before that. The call\n only queues the datagram (one at a time; it fails while the previous one\n is still queued). The client has no background thread, so the datagram\n goes out the next time the QUIC engine runs: inside\n cwist_http3_client_request(), or when cwist_webtransport_client_poll()\n is called.\n\n @param client Client handle.\n @param data   Datagram payload.\n @param len    Payload length.\n @return 0 on success, -1 on failure."]
     pub fn cwist_http3_client_send_datagram(
         client: *mut cwist_http3_client,
         data: *const ::std::os::raw::c_void,
@@ -7280,7 +7362,7 @@ extern "C" {
     ) -> ::std::os::raw::c_int;
 }
 extern "C" {
-    #[doc = " @brief Receive an unreliable QUIC datagram.\n\n Non-blocking.  If no datagram is available, returns -1 with errno\n set to EAGAIN. If the next datagram is larger than @p len, returns -1\n with errno set to EMSGSIZE and leaves the datagram queued for a later call.\n\n @param client Client handle.\n @param buf    Buffer to store payload.\n @param len    Buffer capacity.\n @return Number of bytes received, or -1 on error."]
+    #[doc = " @brief Receive an unreliable QUIC datagram.\n\n Non-blocking.  If no datagram is available, returns -1 with errno\n set to EAGAIN. If the next datagram is larger than @p len, returns -1\n with errno set to EMSGSIZE and leaves the datagram queued for a later call.\n\n This call only takes a datagram off the client's queue. It does not read\n the socket or run the QUIC engine, and the client has no background\n thread: datagrams reach the queue while cwist_http3_client_request()\n runs or when cwist_webtransport_client_poll() is called. To receive\n between requests, call cwist_webtransport_client_poll() in a loop and\n then this function until it reports EAGAIN.\n\n @param client Client handle.\n @param buf    Buffer to store payload.\n @param len    Buffer capacity.\n @return Number of bytes received, or -1 on error."]
     pub fn cwist_http3_client_recv_datagram(
         client: *mut cwist_http3_client,
         buf: *mut ::std::os::raw::c_void,
@@ -7319,7 +7401,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " Progress an active WebTransport client's UDP and QUIC state machine."]
+    #[doc = " Progress the client's UDP and QUIC state machine: wait up to @p timeout_ms\n (at least 1 ms) for a packet, feed what arrived to the engine and run it.\n\n Despite the name it is not tied to a WebTransport session. It drives any\n HTTP/3 client that has a connection, and it is what moves raw datagrams\n for cwist_http3_client_send_datagram() and\n cwist_http3_client_recv_datagram() between requests.\n\n @return 0 after one pass, -1 when @p client is NULL or has no engine or\n         socket yet (no connection has been opened)."]
     pub fn cwist_webtransport_client_poll(
         client: *mut cwist_http3_client,
         timeout_ms: ::std::os::raw::c_int,
@@ -7556,6 +7638,17 @@ extern "C" {
     );
 }
 extern "C" {
+    #[doc = " @brief Register a route whose handler receives a context pointer.\n\n Like cwist_mux_handle(), but the handler is called as\n `handler(user_ctx, req, res)`. Per-route middleware attached with\n cwist_mux_route_use() runs before it, as for a plain route.\n\n Ownership: when @p destroy is not NULL the router owns @p user_ctx and\n calls `destroy(user_ctx)` exactly once: from cwist_mux_router_destroy(),\n or before this function returns when the registration fails. A router has\n no call that removes or replaces a single route, so there is no earlier\n release; registering the same method and path again adds a second route\n and both contexts live until the router is destroyed. With @p destroy\n NULL the caller keeps ownership and @p user_ctx must outlive the router.\n\n The public `handler` field of the cwist_mux_route created here is NULL:\n dispatch such a route through cwist_mux_serve(), not by calling\n `route->handler` on the result of cwist_mux_find_route().\n\n Thread safety: like cwist_mux_handle(), not synchronized. Register routes\n before any thread serves requests through the router. The handler runs on\n whichever thread calls cwist_mux_serve(), possibly several at once, so\n @p user_ctx must tolerate that. @p destroy runs on the thread that calls\n cwist_mux_router_destroy() (or this function, on failure).\n\n @param router Router that will own the route.\n @param method HTTP method to match.\n @param path Route path; copied.\n @param handler Context-carrying handler; must not be NULL.\n @param user_ctx Pointer passed to @p handler; may be NULL.\n @param destroy Releases @p user_ctx; may be NULL.\n @return true when the route was registered; false (after releasing the\n         context) when @p router, @p path or @p handler is NULL or an\n         allocation fails."]
+    pub fn cwist_mux_handle_ex(
+        router: *mut cwist_mux_router,
+        method: cwist_http_method_t,
+        path: *const ::std::os::raw::c_char,
+        handler: cwist_handler_ex_func,
+        user_ctx: *mut ::std::os::raw::c_void,
+        destroy: cwist_handler_ctx_destroy_func,
+    ) -> bool;
+}
+extern "C" {
     #[doc = " @brief Find a matching route."]
     pub fn cwist_mux_find_route(
         router: *mut cwist_mux_router,
@@ -7582,6 +7675,17 @@ extern "C" {
         path: *const ::std::os::raw::c_char,
         handler: cwist_http_handler_func,
     );
+}
+extern "C" {
+    #[doc = " @brief Register a context-carrying handler inside a group.\n\n cwist_mux_handle_ex() on the group's router, with the group prefix and\n @p path joined as cwist_mux_group_handle() joins them. Ownership, lifetime\n and thread safety of @p user_ctx are those of cwist_mux_handle_ex(): the\n router (not the group) owns the context, so cwist_mux_group_destroy()\n does not release it.\n\n @return true when the route was registered; false (after releasing the\n         context) when @p group, @p path or @p handler is NULL or an\n         allocation fails."]
+    pub fn cwist_mux_group_handle_ex(
+        group: *mut cwist_mux_group,
+        method: cwist_http_method_t,
+        path: *const ::std::os::raw::c_char,
+        handler: cwist_handler_ex_func,
+        user_ctx: *mut ::std::os::raw::c_void,
+        destroy: cwist_handler_ctx_destroy_func,
+    ) -> bool;
 }
 extern "C" {
     #[doc = " @brief Attach middleware to a specific route.\n\n Middleware runs in registration order (the first one attached runs\n first), the same order as cwist_app_use()."]
@@ -7654,6 +7758,10 @@ extern "C" {
 extern "C" {
     #[doc = " @brief Mark the session for destruction (clears cookie on commit)."]
     pub fn cwist_session_invalidate(session: *mut cwist_session_t);
+}
+extern "C" {
+    #[doc = " @brief Take the session of a request away from the request.\n\n cwist_session_start() stores the session in the request, and\n cwist_http_request_destroy() destroys it with the request. This call\n clears that link and returns the session, so a caller that needs the\n session for longer than the request (a language binding whose session\n object the handler may keep, or a job that finishes after the response)\n owns it instead.\n\n Ownership: the caller owns the returned session and must release it with\n cwist_session_destroy(), exactly once.\n\n What changes for the request: it has no session afterwards. The session\n middleware commits only the session the request still holds, so it writes\n no cookie for a detached one; call cwist_session_commit() with the\n response yourself, before the response is sent, if the changes must reach\n the client. The flash helpers work through the request's session and do\n nothing for the rest of this request. A second cwist_session_start() on\n the request creates a new, independent session.\n\n Lifetime: the session keeps a pointer to the app that started it (the\n signing secret and cookie settings are read by cwist_session_commit()),\n so it must be destroyed before cwist_app_destroy(). It does not refer to\n the request any more.\n\n Thread safety: call it on the thread that is handling the request. A\n session is not synchronized: after the detach it may be used from another\n thread, by one thread at a time.\n\n @param req Request whose session to take.\n @return The session, or NULL when @p req is NULL or has no session."]
+    pub fn cwist_session_detach(req: *mut cwist_http_request) -> *mut cwist_session_t;
 }
 extern "C" {
     #[doc = " @brief Destroy a session handle and its data."]
@@ -8058,6 +8166,10 @@ extern "C" {
     ) -> *const ::std::os::raw::c_char;
 }
 extern "C" {
+    #[doc = " @brief The whole verified payload as a JSON object.\n\n cwist_jwt_claims_get() only returns string claims. This gives read access\n to every claim, whatever its type (numbers such as \"exp\", booleans,\n arrays, nested objects), through the cJSON API.\n\n Ownership and lifetime: the object is borrowed from @p claims and stays\n valid until cwist_jwt_claims_destroy(). For claims from\n cwist_mw_jwt_get_claims() that is when the middleware chain returns to\n the JWT middleware. Do not modify it and do not pass it to\n cJSON_Delete(); copy it with cJSON_Duplicate() to keep it longer.\n\n Thread safety: reading is safe from several threads as long as none of\n them destroys @p claims.\n\n @param claims  Claims object returned by one of the verify functions.\n @return The payload object, or NULL when @p claims is NULL."]
+    pub fn cwist_jwt_claims_json(claims: *const cwist_jwt_claims) -> *const cJSON;
+}
+extern "C" {
     #[doc = " @brief Free a claims object.\n\n @param claims  Object to free (may be NULL)."]
     pub fn cwist_jwt_claims_destroy(claims: *mut cwist_jwt_claims);
 }
@@ -8142,7 +8254,7 @@ extern "C" {
     ) -> *mut cwist_jwt_claims;
 }
 extern "C" {
-    #[doc = " @brief Enable Encrypted Client Hello (ECH) for the application."]
+    #[doc = " @brief Ask for Encrypted Client Hello (ECH) on the application's TLS context.\n\n ECH is not available in the TLS libraries CWIST builds against (the\n vendored BoringSSL build and the mbedTLS backend define no\n SSL_OP_ENABLE_ECH), so on those builds this call enables nothing and\n returns CWIST_FAILURE. On a TLS library that defines the option, the call\n sets it on the context created by cwist_app_use_https(), which must have\n been called first. No ECH key or ECHConfig is loaded on any build.\n\n @param app     Application to configure.\n @param ech_key Not read.\n @param ech_dir Not read.\n @return cwist_error_t with err_i16 == 0 when the option was set;\n         CWIST_ERROR_INVALID_PARAM when @p app is NULL; CWIST_FAILURE when\n         nothing was enabled (no ECH option in the TLS library, or no TLS\n         context yet)."]
     pub fn cwist_app_use_ech(
         app: *mut cwist_app,
         ech_key: *const ::std::os::raw::c_char,
@@ -8433,7 +8545,7 @@ extern "C" {
     ) -> cwist_middleware_func;
 }
 extern "C" {
-    #[doc = " @brief JWT authentication middleware factory.\n\n Reads the Authorization header, expects \"Bearer <token>\".\n On success the decoded claims are available via cwist_mw_jwt_get_claims().\n On failure responds with 401 Unauthorized and short-circuits the chain.\n\n @param secret HMAC-SHA256 signing secret (null-terminated, must outlive the\n               middleware invocations - typically a static/global string).\n @return Middleware function pointer, or NULL when @p secret is NULL or\n         empty, or eight distinct secrets are already registered in this\n         process. Secrets shorter than 32 bytes are accepted with a warning\n         (RFC 7518 section 3.2 asks for at least 256 bits)."]
+    #[doc = " @brief JWT authentication middleware factory.\n\n Reads the Authorization header, expects \"Bearer <token>\".\n On success the decoded claims are available via cwist_mw_jwt_get_claims().\n On failure responds with 401 Unauthorized and short-circuits the chain.\n\n The secret is copied: the caller's buffer need not outlive this call.\n One copy is kept per distinct secret for the life of the process (the\n returned function may stay installed in an app that long), and a call\n with a secret that is already registered returns the same function\n without allocating, so repeated calls do not grow memory. The copies are\n never released. Thread-safe.\n\n @param secret HMAC-SHA256 signing secret (null-terminated).\n @return Middleware function pointer, or NULL when @p secret is NULL or\n         empty, eight distinct secrets are already registered in this\n         process, or the copy cannot be allocated. Secrets shorter than 32\n         bytes are accepted with a warning (RFC 7518 section 3.2 asks for\n         at least 256 bits)."]
     pub fn cwist_mw_jwt_auth(secret: *const ::std::os::raw::c_char) -> cwist_middleware_func;
 }
 extern "C" {
@@ -8667,7 +8779,16 @@ extern "C" {
     ) -> bool;
 }
 extern "C" {
-    #[doc = " @brief Unregister a previously registered probe."]
+    #[doc = " @brief Register a probe whose name is copied and whose context has a\n        release hook.\n\n Like cwist_healthz_register(), with two differences: @p name is copied,\n so it need not outlive the call, and @p destroy, when not NULL, is called\n as `destroy(ctx)` exactly once when the registration ends:\n\n - cwist_healthz_unregister() removes the probe,\n - a later cwist_healthz_register() or cwist_healthz_register_ex() call\n   replaces the probe of the same name (also when it passes the same\n   @p ctx again), or\n - this call fails (false): @p name or @p fn is NULL, the registry already\n   holds 16 probes, or memory runs out. The hook then runs before the call\n   returns.\n\n The registry is process-wide and is never torn down, so a probe that is\n still registered at exit is not released.\n\n Lifetime: the hook does not run while a cwist_healthz_run() (or\n cwist_app_healthz()) that started before the removal is still evaluating\n probes. In that case it runs on the evaluating thread once its probe\n calls are done, which can be after cwist_healthz_unregister() returned.\n Otherwise it runs on the thread that removes or replaces the probe.\n\n Strings in the probe result: the `name` and `message` of the returned\n cwist_health_probe_t are not copied. cwist_healthz_run() hands them to its\n caller, and cwist_app_healthz() reads them while it renders the JSON body,\n after every probe has run and after the context may have been released.\n Return string literals, or storage that stays valid until the same thread\n evaluates the probe again (a thread-local buffer, for example). Do not\n return pointers into @p ctx storage that @p destroy frees.\n\n Thread safety: may be called from any thread, concurrently with\n evaluations. @p fn can run on several threads at once and @p destroy can\n run on any of them, so @p ctx needs its own synchronization.\n\n @param name    Probe name; copied.\n @param fn      Probe callback.\n @param ctx     Opaque context forwarded to @p fn; may be NULL.\n @param destroy Releases @p ctx; may be NULL (the caller keeps ownership).\n @return true on success."]
+    pub fn cwist_healthz_register_ex(
+        name: *const ::std::os::raw::c_char,
+        fn_: cwist_health_probe_fn,
+        ctx: *mut ::std::os::raw::c_void,
+        destroy: ::std::option::Option<unsafe extern "C" fn(ctx: *mut ::std::os::raw::c_void)>,
+    ) -> bool;
+}
+extern "C" {
+    #[doc = " @brief Unregister a previously registered probe.\n\n A probe registered with cwist_healthz_register_ex() has its release hook\n run, see there for when."]
     pub fn cwist_healthz_unregister(name: *const ::std::os::raw::c_char);
 }
 extern "C" {
@@ -9067,6 +9188,22 @@ extern "C" {
         reg: *mut cwist_metrics_registry_t,
         id: cwist_metric_id_t,
         value: u128,
+    );
+}
+extern "C" {
+    #[doc = " @brief cwist_metric_set() taking a double.\n\n `long double` has no portable representation outside C: its size and\n format depend on the target (x87 80-bit, IEEE binary128, or plain\n double), and several languages cannot pass one across the C ABI at all.\n This variant takes a `double` and is otherwise identical: the value is\n stored as round(value * 1000), and a NaN, an infinity or a value outside\n the storable range is ignored.\n\n Nothing is owned or retained. Lock-free; safe from any thread.\n\n @param reg   Registry; NULL is a no-op.\n @param id    Metric identifier; an out-of-range id is ignored.\n @param value New absolute value."]
+    pub fn cwist_metric_set_f64(
+        reg: *mut cwist_metrics_registry_t,
+        id: cwist_metric_id_t,
+        value: f64,
+    );
+}
+extern "C" {
+    #[doc = " @brief cwist_metric_observe() taking a double.\n\n See cwist_metric_set_f64() for why it exists. Otherwise identical to\n cwist_metric_observe(): the sample is added to the metric's value and\n sum and its count goes up by one; a NaN, an infinity or a value outside\n the storable range is ignored.\n\n Nothing is owned or retained. Lock-free; safe from any thread.\n\n @param reg   Registry; NULL is a no-op.\n @param id    Metric identifier; an out-of-range id is ignored.\n @param value Observed value."]
+    pub fn cwist_metric_observe_f64(
+        reg: *mut cwist_metrics_registry_t,
+        id: cwist_metric_id_t,
+        value: f64,
     );
 }
 extern "C" {

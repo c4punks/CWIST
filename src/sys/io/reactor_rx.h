@@ -44,6 +44,13 @@
 extern "C" {
 #endif
 
+/* Called at the start of cwist_reactor_destroy(), on the destroying thread,
+ * before pending posts are drained. One hook per process: the async
+ * WebSocket layer sets it so that its watchdog threads stop posting to a
+ * reactor that is going away. */
+typedef void (*cwist_reactor_destroy_hook_fn)(cwist_reactor_t *reactor);
+void cwist_reactor_internal_set_destroy_hook(cwist_reactor_destroy_hook_fn hook);
+
 #ifdef __linux__
 
 /* CWIST_RX_URING env gate: unset = auto (enabled), "1" = force attempt,
@@ -170,13 +177,6 @@ static inline bool cwist_reactor_accept_arm(cwist_reactor_t *reactor, int listen
 }
 
 #endif /* __linux__ */
-
-/* By default cwist_reactor_run() also returns once g_cwist_running is
- * cleared.  A reactor that must keep serving through the shutdown drain (the
- * C1M HTTP workers, which finish in-flight responses and close idle
- * keep-alive connections after SIGTERM) calls this before running; it then
- * stops only on cwist_reactor_stop().  Call before cwist_reactor_run(). */
-void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
 
 #ifdef __cplusplus
 }

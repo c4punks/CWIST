@@ -27,6 +27,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/grpc/grpc_channel.h>
 #include <cwist/core/mem/alloc.h>
+#include "../../core/utils/number_internal.h"
 #include <cjson/cJSON.h>
 #include <arpa/inet.h>
 #include <limits.h>
@@ -913,6 +914,32 @@ static int channel_resolve_literal(cwist_grpc_channel *ch, const char *list, int
 
 /* --- channel lifecycle --- */
 
+/** @brief Check a caller-supplied retry policy against the gRFC A6 rules the
+ *         JSON service config enforces.
+ *
+ * maxAttempts must be at least 2 (values above the cap are clamped when the
+ * policy is used), both backoffs positive, the multiplier positive and
+ * finite, and the status mask a non-empty set of codes 0..16.
+ */
+static int channel_retry_policy_valid(const cwist_grpc_retry_policy *p) {
+    if (p->max_attempts < 2) return 0;
+    if (p->initial_backoff_ms == 0 || p->max_backoff_ms == 0) return 0;
+    if (!cwist_number_double_is_finite(p->backoff_multiplier) || p->backoff_multiplier <= 0.0)
+        return 0;
+    if (p->retryable_status_mask == 0 || (p->retryable_status_mask >> 17) != 0) return 0;
+    return 1;
+}
+
+/** @brief Check a caller-supplied retry throttle: maxTokens in (0, 1000] and
+ *         tokenRatio positive, both finite (gRFC A6). */
+static int channel_retry_throttle_valid(const cwist_grpc_retry_throttle *t) {
+    if (!cwist_number_double_is_finite(t->max_tokens) || t->max_tokens <= 0.0 ||
+        t->max_tokens > 1000.0)
+        return 0;
+    if (!cwist_number_double_is_finite(t->token_ratio) || t->token_ratio <= 0.0) return 0;
+    return 1;
+}
+
 /** @brief Create a channel for @p target and resolve its backend addresses.
  *
  * Supported targets: "dns:name" (a "//authority/" prefix is ignored, as in
@@ -921,12 +948,19 @@ static int channel_resolve_literal(cwist_grpc_channel *ch, const char *list, int
  * implemented and fail.  round_robin dials every address up front;
  * pick_first stays IDLE until the first RPC.
  *
- * @param options may be NULL for defaults; see cwist_grpc_channel_options
+ * @param options may be NULL for defaults; see cwist_grpc_channel_options.
+ *        A retry policy or throttle that breaks the gRFC A6 rules fails the
+ *        call.
  * @return the new channel, or NULL on any failure (fully cleaned up)
  */
 cwist_grpc_channel *cwist_grpc_channel_connect(const char *target,
                                                const cwist_grpc_channel_options *options) {
     if (!target || !*target) return NULL;
+    if (options && options->retry_policy && !channel_retry_policy_valid(options->retry_policy))
+        return NULL;
+    if (options && options->retry_throttle &&
+        !channel_retry_throttle_valid(options->retry_throttle))
+        return NULL;
     cwist_grpc_channel *ch = cwist_alloc(sizeof(*ch));
     if (!ch) return NULL;
     memset(ch, 0, sizeof(*ch));

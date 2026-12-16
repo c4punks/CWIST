@@ -210,3 +210,5 @@ cwist-conformance
 
 # Patched lsquic source and its build (see patches/README.md)
 /build/
+test_binding_api_ext
+test_http3_app_request

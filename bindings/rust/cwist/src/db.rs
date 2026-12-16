@@ -205,7 +205,21 @@ fn transient() -> Option<unsafe extern "C" fn(*mut c_void)> {
 }
 
 impl Db {
-    fn conn(&self) -> *mut sys::sqlite3 {
+    /// A view of a handle some other owner closes. Wrap it in
+    /// [`Borrowed`](crate::Borrowed) (or `ManuallyDrop`) so `Drop` never
+    /// runs.
+    ///
+    /// # Safety
+    /// `raw` is a live `cwist_db` for as long as the view is used.
+    pub(crate) unsafe fn view(raw: NonNull<sys::cwist_db>) -> Db {
+        Db { raw }
+    }
+
+    pub(crate) fn raw_ptr(&self) -> *mut sys::cwist_db {
+        self.raw.as_ptr()
+    }
+
+    pub(crate) fn conn(&self) -> *mut sys::sqlite3 {
         // SAFETY: the handle is live; conn is set by cwist_db_open*.
         unsafe { self.raw.as_ref().conn }
     }

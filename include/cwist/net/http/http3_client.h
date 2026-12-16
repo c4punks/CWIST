@@ -230,6 +230,14 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
  * best-effort basis and may be silently dropped by the network. Payloads
  * above the peer's advertised datagram limit are rejected before queueing.
  *
+ * The connection must already exist: it is opened by the first
+ * cwist_http3_client_request(), and the call fails before that. The call
+ * only queues the datagram (one at a time; it fails while the previous one
+ * is still queued). The client has no background thread, so the datagram
+ * goes out the next time the QUIC engine runs: inside
+ * cwist_http3_client_request(), or when cwist_webtransport_client_poll()
+ * is called.
+ *
  * @param client Client handle.
  * @param data   Datagram payload.
  * @param len    Payload length.
@@ -243,6 +251,13 @@ int cwist_http3_client_send_datagram(cwist_http3_client *client, const void *dat
  * Non-blocking.  If no datagram is available, returns -1 with errno
  * set to EAGAIN. If the next datagram is larger than @p len, returns -1
  * with errno set to EMSGSIZE and leaves the datagram queued for a later call.
+ *
+ * This call only takes a datagram off the client's queue. It does not read
+ * the socket or run the QUIC engine, and the client has no background
+ * thread: datagrams reach the queue while cwist_http3_client_request()
+ * runs or when cwist_webtransport_client_poll() is called. To receive
+ * between requests, call cwist_webtransport_client_poll() in a loop and
+ * then this function until it reports EAGAIN.
  *
  * @param client Client handle.
  * @param buf    Buffer to store payload.
@@ -297,7 +312,18 @@ cwist_http3_client_webtransport_connect(cwist_http3_client *client, const char *
                                         const char *origin,
                                         cwist_webtransport_client_session **out_session);
 
-/** Progress an active WebTransport client's UDP and QUIC state machine. */
+/**
+ * Progress the client's UDP and QUIC state machine: wait up to @p timeout_ms
+ * (at least 1 ms) for a packet, feed what arrived to the engine and run it.
+ *
+ * Despite the name it is not tied to a WebTransport session. It drives any
+ * HTTP/3 client that has a connection, and it is what moves raw datagrams
+ * for cwist_http3_client_send_datagram() and
+ * cwist_http3_client_recv_datagram() between requests.
+ *
+ * @return 0 after one pass, -1 when @p client is NULL or has no engine or
+ *         socket yet (no connection has been opened).
+ */
 int cwist_webtransport_client_poll(cwist_http3_client *client, int timeout_ms);
 
 /** Return non-zero while the peer has not closed the session. */
