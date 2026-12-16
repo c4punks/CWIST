@@ -746,6 +746,18 @@ static void test_https_no_content_response(void) {
     printf("Passed HTTPS no-content response suppression.\n");
 }
 
+int https_pool_init(void);
+void https_pool_destroy(void);
+
+/* A stopped pool does not cancel later stand-alone writes: the same
+ * response is sent after the pool an app would use has come and gone. */
+static void test_https_send_after_pool_stop(void) {
+    assert(https_pool_init() == 0);
+    https_pool_destroy();
+    test_https_no_content_response();
+    printf("Passed HTTPS stand-alone send after the pool stopped.\n");
+}
+
 static void test_internal_buffer_growth(void) {
     static const size_t targets[] = {1, 4096, 16384, 65536, 65537, 131073};
     static const size_t capacities[] = {4096, 4096, 16384, 65536, 131072, 196608};
@@ -1070,6 +1082,7 @@ int main(void) {
 #endif
     test_https_write_deadlines();
     test_https_no_content_response();
+    test_https_send_after_pool_stop();
     test_https_async_defer();
     test_https_async_defer_completes_before_ack();
 

@@ -122,6 +122,9 @@ typedef struct {
 
 static https_thread_pool_t g_https_pool;
 static bool g_https_pool_initialized = false;
+/* Counts https_pool_destroy() calls; a response write compares the value it
+ * started with to tell that the pool stopped while it was running. */
+static atomic_uint g_https_pool_stop_epoch;
 
 // Forward declaration of existing https_thread_handler
 static void *https_thread_handler(void *arg);
@@ -450,6 +453,12 @@ void https_pool_destroy(void) {
     g_https_pool.queue = NULL;
     g_https_pool.queue_len = 0;
 
+    /* Writes that were in progress see the new epoch and stop. The flag is
+     * cleared so that a write started after this point is not cancelled: a
+     * stand-alone cwist_https_send_response() after an app has stopped must
+     * work, as it does before any app has run. */
+    atomic_fetch_add(&g_https_pool_stop_epoch, 1);
+    g_https_pool.shutdown = 0;
     g_https_pool_initialized = false;
 }
 /* --- End Thread Pool --- */
@@ -2269,15 +2278,18 @@ cwist_http_request *cwist_https_receive_request(cwist_https_connection *conn) {
 typedef struct cwist_ssl_write_budget {
     uint64_t started_ms;
     uint64_t last_progress_ms;
+    unsigned stop_epoch;
 } cwist_ssl_write_budget;
 
 static void cwist_ssl_write_budget_init(cwist_ssl_write_budget *budget) {
     budget->started_ms = cwist_https_now_ms();
     budget->last_progress_ms = budget->started_ms;
+    budget->stop_epoch = atomic_load(&g_https_pool_stop_epoch);
 }
 
-static bool cwist_https_write_cancelled(void) {
-    return !atomic_load(&g_cwist_running) || atomic_load(&g_https_pool.shutdown);
+static bool cwist_https_write_cancelled(const cwist_ssl_write_budget *budget) {
+    return !atomic_load(&g_cwist_running) || atomic_load(&g_https_pool.shutdown) ||
+           atomic_load(&g_https_pool_stop_epoch) != budget->stop_epoch;
 }
 
 /**
@@ -2296,7 +2308,7 @@ static int cwist_ssl_write_all(cwist_https_connection *conn, const char *buf, si
     size_t off = 0;
     while (off < len) {
         uint64_t now = cwist_https_now_ms();
-        if (cwist_https_write_cancelled() ||
+        if (cwist_https_write_cancelled(budget) ||
             now - budget->started_ms >= cwist_https_write_timeout_ms() ||
             now - budget->last_progress_ms >= CWIST_HTTP_TIMEOUT_MS)
             return -1;
