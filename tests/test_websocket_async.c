@@ -326,6 +326,34 @@ static void run_idle_reset_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
+/* A reactor destroyed while a connection is still attached (a server that
+ * stops with clients connected): the sweep watchdog must not post to the
+ * freed reactor. Before the fix the post two sweep intervals later was a
+ * use after free (caught by ASan; a plain build may survive it). */
+static void run_destroy_with_open_conn_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "2", 1); /* sweep every second */
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    int open_fd[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, open_fd) == 0);
+    assert(cwist_websocket_async_attach(open_fd[0], reactor, on_message, NULL, NULL, 0));
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+
+    struct timespec wait = {.tv_sec = 2, .tv_nsec = 500000000L};
+    nanosleep(&wait, NULL);
+    close(open_fd[1]);
+    printf("reactor destroyed with a connection attached: ok\n");
+}
+
 static void run_in_child(void (*fn)(void)) {
     int fds[2];
     assert(pipe(fds) == 0);
@@ -959,6 +987,7 @@ int main(void) {
     /* Forked first: the child sets the 2s idle timeout, which is cached
      * once per process, before any WebSocket state exists. */
     test_idle_timeout();
+    run_in_child(run_destroy_with_open_conn_child);
     test_utf8_fail_fast();
     test_protocol_errors_send_close();
     test_inflate_cap();
