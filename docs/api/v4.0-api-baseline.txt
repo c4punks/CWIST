@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (885) ==
+== functions (887) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -40,7 +40,9 @@ cwist_app_grpc_health_set_status
 cwist_app_grpc_health_watchers
 cwist_app_grpc_reflection
 cwist_app_grpc_stream
+cwist_app_grpc_stream_ex
 cwist_app_grpc_unary
+cwist_app_grpc_unary_ex
 cwist_app_grpc_unregister
 cwist_app_healthz
 cwist_app_http_handler
@@ -891,7 +893,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (886) ==
+== function signatures (888) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -928,7 +930,9 @@ cwist_app_grpc_health_set_status: int (struct cwist_app *, const char *, int)
 cwist_app_grpc_health_watchers: int (struct cwist_app *)
 cwist_app_grpc_reflection: int (struct cwist_app *)
 cwist_app_grpc_stream: int (struct cwist_app *, const char *, const char *, cwist_grpc_stream_handler_func, void *)
+cwist_app_grpc_stream_ex: int (struct cwist_app *, const char *, const char *, cwist_grpc_stream_handler_func, void *, cwist_grpc_release_func)
 cwist_app_grpc_unary: int (struct cwist_app *, const char *, const char *, cwist_grpc_unary_handler_func, void *)
+cwist_app_grpc_unary_ex: int (struct cwist_app *, const char *, const char *, cwist_grpc_unary_handler_func, void *, cwist_grpc_release_func)
 cwist_app_grpc_unregister: int (struct cwist_app *, const char *, const char *, cwist_grpc_release_func)
 cwist_app_healthz: void (cwist_http_response *)
 cwist_app_http_handler: void (int, void *)

@@ -322,6 +322,43 @@ bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void 
 있습니다.
 
 
+## gRPC 메서드
+
+### `cwist_app_grpc_unary_ex` / `cwist_app_grpc_stream_ex`
+`cwist_app_grpc_unary()`와 `cwist_app_grpc_stream()`(`cwist/net/grpc/grpc.h`)에 메서드의
+`user_ctx`를 해제하는 훅을 더한 함수입니다.
+
+```c
+typedef void (*cwist_grpc_release_func)(void *user_ctx);
+
+int cwist_app_grpc_unary_ex(struct cwist_app *app, const char *service, const char *method,
+                            cwist_grpc_unary_handler_func handler, void *user_ctx,
+                            cwist_grpc_release_func release);
+int cwist_app_grpc_stream_ex(struct cwist_app *app, const char *service, const char *method,
+                             cwist_grpc_stream_handler_func handler, void *user_ctx,
+                             cwist_grpc_release_func release);
+```
+
+`release`가 NULL이 아니면 다음 중 한 시점에 `user_ctx`를 인자로 정확히 한 번 호출됩니다.
+
+- `cwist_app_grpc_unregister()`가 메서드를 제거할 때. 그 호출이 NULL이 아닌 `release`를 직접
+  넘기면 등록할 때의 훅 대신 그 훅이 실행됩니다.
+- 같은 서비스와 메서드를 다른 `user_ctx`로 다시 등록할 때. 네 가지 등록 함수 모두 해당합니다.
+  NULL이 아닌 같은 포인터를 다시 등록하면 컨텍스트는 유지되고 훅만 새 호출의 것으로 바뀝니다.
+- 앱이 파괴될 때.
+- 호출이 실패해 `-1`을 반환하는 경우에는 반환하기 전. 단, 그 메서드가 이미 같은 포인터와 훅으로
+  등록되어 있으면 기존 등록이 계속 소유하므로 호출되지 않습니다.
+
+등록이 끝나는 시점에 실행 중이던 호출은 시작할 때의 핸들러와 `user_ctx`를 그대로 사용하며,
+`release`는 그 호출들이 끝나기를 기다립니다. 실행 중인 호출이 없으면 즉시 실행되고, 있으면
+마지막 호출을 끝내는 스레드에서 실행됩니다.
+
+두 함수 모두 성공하면 `0`을 반환합니다. 인자가 NULL이거나 빈 문자열일 때, 할당에 실패했을 때,
+내장 서비스의 이름을 넘겼을 때는 `-1`을 반환합니다. 핸들러는 여러 서버 스레드에서 동시에
+실행되고 `release`는 그중 어느 스레드에서든 실행될 수 있습니다. 멀티포트 서브 앱은 컨텍스트를
+소유하지 않고 공유합니다.
+
+
 ## 동시성과 스레드 안전성
 
 - **멀티스레딩**: `cwist_app_listen`은 요청마다 스레드 하나를 쓰는 멀티스레드 서버를 시작합니다. 핸들러와 미들웨어는 반드시 스레드 안전해야 합니다.

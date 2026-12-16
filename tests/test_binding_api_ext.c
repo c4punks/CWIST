@@ -14,6 +14,7 @@
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/mux.h>
 #include <cwist/sys/health/healthz.h>
+#include <cwist/net/grpc/grpc.h>
 #include <cwist/core/mem/alloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -342,6 +343,159 @@ static void test_ws_async_ex_registration(void) {
 }
 #endif
 
+/* --- gRPC registrations with a release hook ---------------------------------- */
+
+typedef struct {
+    test_ctx base;
+    cwist_app *app;      /* when set, the handler ends its own registration */
+    void *replace_with;  /* ...by registering this context, or by unregistering */
+    int destroyed_in_call;
+} grpc_ctx;
+
+static void grpc_release(void *user_ctx) {
+    ((grpc_ctx *)user_ctx)->base.destroyed++;
+}
+static void grpc_release_other(void *user_ctx) {
+    ((grpc_ctx *)user_ctx)->base.destroyed += 100;
+}
+
+static void grpc_unary(cwist_http_request *req, cwist_http_response *res,
+                       const cwist_grpc_message *message, void *user_ctx);
+
+static void grpc_end_own_registration(grpc_ctx *c, const char *method, bool streaming);
+
+static void grpc_unary(cwist_http_request *req, cwist_http_response *res,
+                       const cwist_grpc_message *message, void *user_ctx) {
+    (void)req;
+    grpc_ctx *c = (grpc_ctx *)user_ctx;
+    c->base.calls++;
+    if (c->app) grpc_end_own_registration(c, "Unary", false);
+    cwist_grpc_set_response(res, CWIST_GRPC_OK, NULL, message->data, message->len);
+}
+
+static void grpc_stream(cwist_grpc_stream *stream, void *user_ctx) {
+    grpc_ctx *c = (grpc_ctx *)user_ctx;
+    c->base.calls++;
+    if (c->app) grpc_end_own_registration(c, "Stream", true);
+    stream->status = CWIST_GRPC_OK;
+}
+
+/* Runs inside a call, which pins the registration: the hook must wait. */
+static void grpc_end_own_registration(grpc_ctx *c, const char *method, bool streaming) {
+    cwist_app *app = c->app;
+    c->app = NULL;
+    if (!c->replace_with)
+        REQUIRE(cwist_app_grpc_unregister(app, "ext.Svc", method, NULL) == 0);
+    else if (streaming)
+        REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", method, grpc_stream, c->replace_with,
+                                         grpc_release) == 0);
+    else
+        REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", method, grpc_unary, c->replace_with,
+                                        grpc_release) == 0);
+    c->destroyed_in_call = c->base.destroyed;
+}
+
+static int grpc_call(cwist_test_client *client, const char *path) {
+    uint8_t *frame = NULL;
+    size_t frame_len = 0;
+    REQUIRE(cwist_grpc_encode_message("x", 1, 0, &frame, &frame_len) == 0);
+    cwist_test_client_request_options opts = {
+        .body = (const char *)frame, .body_len = frame_len, .content_type = "application/grpc"};
+    cwist_http_response *res = cwist_test_client_request_ex(client, CWIST_HTTP_POST, path, &opts);
+    REQUIRE(res);
+    const char *value = cwist_http_header_get(res->headers, "grpc-status");
+    REQUIRE(value);
+    int status = atoi(value);
+    cwist_http_response_destroy(res);
+    cwist_free(frame);
+    return status;
+}
+
+static void test_grpc_release(void) {
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+    cwist_test_client *client = cwist_test_client_create(app);
+    REQUIRE(client);
+    grpc_ctx u1 = {0}, u2 = {0}, u3 = {0}, s1 = {0}, s2 = {0};
+
+    /* Unregister runs the registered hook once, with nothing in flight. */
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Unary", grpc_unary, &u1, grpc_release) == 0);
+    REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", "Stream", grpc_stream, &s1, grpc_release) ==
+            0);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && grpc_call(client, "/ext.Svc/Stream") == 0);
+    REQUIRE(u1.base.calls == 1 && s1.base.calls == 1);
+    REQUIRE(cwist_app_grpc_unregister(app, "ext.Svc", "Unary", NULL) == 0);
+    REQUIRE(u1.base.destroyed == 1 && s1.base.destroyed == 0);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 12); /* UNIMPLEMENTED */
+    /* A release passed to unregister runs instead of the registered one. */
+    REQUIRE(cwist_app_grpc_unregister(app, "ext.Svc", "Stream", grpc_release_other) == 0);
+    REQUIRE(s1.base.destroyed == 100);
+
+    /* Re-registration: a different context releases the old one, the same
+     * context is kept, and the plain functions replace an owned one too. */
+    u1 = (grpc_ctx){0};
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Unary", grpc_unary, &u1, grpc_release) == 0);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Unary", grpc_unary, &u1, grpc_release) == 0);
+    REQUIRE(u1.base.destroyed == 0);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Unary", grpc_unary, &u2, grpc_release) == 0);
+    REQUIRE(u1.base.destroyed == 1 && u2.base.destroyed == 0);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && u2.base.calls == 1 && u1.base.calls == 0);
+    REQUIRE(cwist_app_grpc_unary(app, "ext.Svc", "Unary", grpc_unary, &u3) == 0);
+    REQUIRE(u2.base.destroyed == 1);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && u3.base.calls == 1);
+    /* The kind may change with the replacement. */
+    REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", "Unary", grpc_stream, &s2, grpc_release) ==
+            0);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && s2.base.calls == 1);
+    REQUIRE(cwist_app_grpc_unregister(app, "ext.Svc", "Unary", NULL) == 0);
+    REQUIRE(s2.base.destroyed == 1 && u3.base.destroyed == 0);
+
+    /* A call that ends its own registration, by unregistering or by
+     * registering a replacement, defers the hook until the call returns. */
+    grpc_ctx self_u = {.app = app}, self_s = {.app = app};
+    grpc_ctx next_u = {0}, next_s = {0};
+    grpc_ctx repl_u = {.app = app, .replace_with = &next_u};
+    grpc_ctx repl_s = {.app = app, .replace_with = &next_s};
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Unary", grpc_unary, &self_u, grpc_release) ==
+            0);
+    REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", "Stream", grpc_stream, &self_s,
+                                     grpc_release) == 0);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && grpc_call(client, "/ext.Svc/Stream") == 0);
+    REQUIRE(self_u.destroyed_in_call == 0 && self_u.base.destroyed == 1);
+    REQUIRE(self_s.destroyed_in_call == 0 && self_s.base.destroyed == 1);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Unary", grpc_unary, &repl_u, grpc_release) ==
+            0);
+    REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", "Stream", grpc_stream, &repl_s,
+                                     grpc_release) == 0);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && grpc_call(client, "/ext.Svc/Stream") == 0);
+    REQUIRE(repl_u.destroyed_in_call == 0 && repl_u.base.destroyed == 1);
+    REQUIRE(repl_s.destroyed_in_call == 0 && repl_s.base.destroyed == 1);
+    REQUIRE(grpc_call(client, "/ext.Svc/Unary") == 0 && next_u.base.calls == 1);
+
+    /* Failed registrations release the context at once. */
+    grpc_ctx bad = {0};
+    REQUIRE(cwist_app_grpc_unary_ex(NULL, "ext.Svc", "Bad", grpc_unary, &bad, grpc_release) == -1);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "", "Bad", grpc_unary, &bad, grpc_release) == -1);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Bad", NULL, &bad, grpc_release) == -1);
+    REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", NULL, grpc_stream, &bad, grpc_release) == -1);
+    REQUIRE(cwist_app_grpc_stream_ex(app, "ext.Svc", "Bad", NULL, &bad, grpc_release) == -1);
+    REQUIRE(bad.base.destroyed == 5);
+    /* A built-in method cannot be taken over. */
+    REQUIRE(cwist_app_grpc_health(app) == 0);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "grpc.health.v1.Health", "Check", grpc_unary, &bad,
+                                    grpc_release) == -1);
+    REQUIRE(bad.base.destroyed == 6);
+    REQUIRE(cwist_app_grpc_unary_ex(app, "ext.Svc", "Bad", NULL, &bad, NULL) == -1);
+    REQUIRE(bad.base.destroyed == 6);
+
+    /* App destroy releases what is still registered. */
+    REQUIRE(next_u.base.destroyed == 0 && next_s.base.destroyed == 0);
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+    REQUIRE(next_u.base.destroyed == 1 && next_s.base.destroyed == 1);
+    printf("Passed gRPC registrations with a release hook\n");
+}
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
@@ -350,6 +504,7 @@ int main(void) {
 #ifdef CWIST_WS
     test_ws_async_ex_registration();
 #endif
+    test_grpc_release();
     printf("All binding API (second set) tests passed!\n");
     return 0;
 }

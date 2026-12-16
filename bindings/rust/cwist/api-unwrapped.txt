@@ -32,7 +32,9 @@ cwist_app_grpc_health_set_status  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_health_watchers  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_reflection  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_stream  # raw only: cwist/net/grpc/grpc.h
+cwist_app_grpc_stream_ex  # new in 4.5.1, wrapper pending
 cwist_app_grpc_unary  # raw only: cwist/net/grpc/grpc.h
+cwist_app_grpc_unary_ex  # new in 4.5.1, wrapper pending
 cwist_app_grpc_unregister  # raw only: cwist/net/grpc/grpc.h
 cwist_app_healthz  # raw only: cwist/sys/health/healthz.h
 cwist_app_http_handler  # raw only: cwist/sys/app/app.h
