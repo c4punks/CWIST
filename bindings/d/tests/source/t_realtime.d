@@ -62,6 +62,8 @@ bool closedByPeer(Socket s)
         auto n = s.receive(buf[]);
         if (n == 0)
             return true;
+        if (n < 0 && interrupted())
+            continue;
         if (n < 0)
             return false;
         if ((buf[0] & 0x0f) == 8) // close frame; EOF follows

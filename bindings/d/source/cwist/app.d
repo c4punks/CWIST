@@ -14,7 +14,7 @@ alias Middleware = void delegate(Request req, Response res, Next next);
 alias ErrorHandler = void delegate(Request req, Response res, int status);
 alias WsHandler = void delegate(WebSocket ws);
 
-private void answer500(cwist_http_response* res) nothrow
+package void answer500(cwist_http_response* res) nothrow
 {
     static immutable msg = "500 Internal Server Error";
     try
@@ -445,6 +445,20 @@ struct App
         if (!borrowed)
             boxes.add(box);
         cwist_app_ws_async(raw, cz(path), &wsAsyncTrampoline, box);
+        return this;
+    }
+
+    /// Keeps a registration context alive until this app is destroyed.
+    package void keep(void* box) nothrow @trusted
+    {
+        if (!borrowed)
+            boxes.add(box);
+    }
+
+    /// Enables Encrypted Client Hello with the key `echKey` and the config directory `echDir`.
+    ref App useEch(scope const(char)[] echKey, scope const(char)[] echDir) return @trusted
+    {
+        check(cwist_app_use_ech(raw, czOpt(echKey), czOpt(echDir)), "cwist_app_use_ech");
         return this;
     }
 

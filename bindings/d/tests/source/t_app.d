@@ -133,8 +133,8 @@ void testMultiport()
 
 string curl(string[] args...)
 {
-    auto c = execute(["curl", "-sk", "--max-time", "5"] ~ args);
-    assert(c.status == 0, c.output);
+    auto c = execute(["curl", "-sSk", "--max-time", "5"] ~ args);
+    assert(c.status == 0, format("curl exit %d: %s", c.status, c.output));
     return c.output;
 }
 
