@@ -99,6 +99,8 @@ size_t cwist_http_request_foreach_header(const cwist_http_request *req,
                                          cwist_http_header_visit_fn fn, void *ctx);
 const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name);
 const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
+struct cwist_app *cwist_http_request_app(const cwist_http_request *req);
+cwist_db *cwist_http_request_db(const cwist_http_request *req);
 
 cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
 void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status);
@@ -120,6 +122,12 @@ typedef int (*cwist_http_header_visit_fn)(void *ctx, const char *name, size_t na
   `cwist_http_request_foreach_header()`는 목록 순서대로 헤더를 순회하다가 콜백이 0이 아닌 값을
   반환하면 멈추고, 순회한 헤더 수를 반환합니다.
 - `cwist_http_request_path_param()`은 `:param` 라우트가 요청을 처리하는 동안에만 값을 찾습니다.
+- `cwist_http_request_app()`은 요청을 처리하는 앱을, `cwist_http_request_db()`는 그 앱의 공유
+  데이터베이스 핸들(`cwist_app_get_db()`가 반환하는 것과 같은 핸들)을 반환합니다. 둘 다 빌려 쓰는
+  포인터이며 앱이 소유하므로 호출자가 파괴하거나 닫으면 안 됩니다. 앱이 디스패치하지 않은 요청이면
+  둘 다 NULL이고, 앱에 데이터베이스가 없으면 `cwist_http_request_db()`가 NULL입니다. 이 핸들은
+  프로세스의 모든 요청이 함께 씁니다. `cwist_app_use_db_pool()`로 연결한 커넥션 풀은 요청에서 바로
+  얻을 수 없으므로 `cwist_app_get_db_pool(cwist_http_request_app(req))`를 쓰세요.
 - `cwist_http_response_set_body()`는 바이트를 복사합니다. 제로 카피 본문이 있으면 정리 훅을
   실행한 뒤 교체하고, 대기 중인 `cwist_http_response_send_file()` 스트림도 취소합니다. 교체될
   본문에서 복사해 와도 됩니다. 성공하면 `0`을 반환하고, `res`가 NULL이거나 `len`이 0이 아닌데

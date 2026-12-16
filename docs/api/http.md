@@ -99,6 +99,8 @@ size_t cwist_http_request_foreach_header(const cwist_http_request *req,
                                          cwist_http_header_visit_fn fn, void *ctx);
 const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name);
 const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
+struct cwist_app *cwist_http_request_app(const cwist_http_request *req);
+cwist_db *cwist_http_request_db(const cwist_http_request *req);
 
 cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
 void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status);
@@ -121,6 +123,14 @@ typedef int (*cwist_http_header_visit_fn)(void *ctx, const char *name, size_t na
   stops when the callback returns nonzero, and returns how many it visited.
 - `cwist_http_request_path_param()` only finds values while a `:param` route
   handles the request.
+- `cwist_http_request_app()` returns the app that is serving the request, and
+  `cwist_http_request_db()` that app's shared database handle (the one
+  `cwist_app_get_db()` returns). Both are borrowed and owned by the app, so the
+  caller must not destroy or close them. Both are NULL for a request no app
+  dispatched, and `cwist_http_request_db()` is NULL when the app has no
+  database. The handle is shared by every request of the process. A connection
+  pool attached with `cwist_app_use_db_pool()` is not reachable from the
+  request directly; use `cwist_app_get_db_pool(cwist_http_request_app(req))`.
 - `cwist_http_response_set_body()` copies the bytes. It replaces a zero-copy
   body (running its cleanup hook) and a pending `cwist_http_response_send_file()`
   stream, and may copy from the body it replaces. It returns `0`, or `-1` when

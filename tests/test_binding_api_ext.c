@@ -613,6 +613,52 @@ static void test_app_http3_context(void) {
 }
 #endif
 
+/* --- cwist_http_request_app / cwist_http_request_db --------------------------- */
+
+static cwist_app *g_seen_app;
+static cwist_db *g_seen_db;
+static void owner_handler(cwist_http_request *req, cwist_http_response *res) {
+    g_seen_app = cwist_http_request_app(req);
+    g_seen_db = cwist_http_request_db(req);
+    cwist_sstring_assign(res->body, "ok");
+}
+
+static void test_request_app_and_db(void) {
+    REQUIRE(cwist_http_request_app(NULL) == NULL && cwist_http_request_db(NULL) == NULL);
+    /* A request no app dispatched has neither. */
+    cwist_http_request *bare = cwist_http_request_create();
+    REQUIRE(bare);
+    REQUIRE(cwist_http_request_app(bare) == NULL && cwist_http_request_db(bare) == NULL);
+    cwist_http_request_destroy(bare);
+
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+    cwist_app_get(app, "/owner", owner_handler);
+    cwist_test_client *client = cwist_test_client_create(app);
+    REQUIRE(client);
+
+    /* Without a database the app is there and the handle is NULL. */
+    g_seen_app = NULL;
+    g_seen_db = (cwist_db *)&g_seen_app;
+    cwist_http_response *res = cwist_test_client_get(client, "/owner");
+    REQUIRE(res && res->status_code == CWIST_HTTP_OK);
+    cwist_http_response_destroy(res);
+    REQUIRE(g_seen_app == app && g_seen_db == NULL);
+
+    /* With one, the request carries the app's shared handle. */
+    REQUIRE(ok(cwist_app_use_db(app, ":memory:")));
+    REQUIRE(cwist_app_get_db(app) != NULL);
+    g_seen_app = NULL;
+    res = cwist_test_client_get(client, "/owner");
+    REQUIRE(res && res->status_code == CWIST_HTTP_OK);
+    cwist_http_response_destroy(res);
+    REQUIRE(g_seen_app == app && g_seen_db == cwist_app_get_db(app));
+
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+    printf("Passed request app and database accessors\n");
+}
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
@@ -622,6 +668,7 @@ int main(void) {
     test_ws_async_ex_registration();
 #endif
     test_grpc_release();
+    test_request_app_and_db();
 #ifdef CWIST_JWT
     test_jwt_claims_json();
 #endif

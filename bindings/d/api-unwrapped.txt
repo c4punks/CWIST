@@ -395,8 +395,10 @@ cwist_http_pool_submit: raw only: cwist/net/http/http.h
 cwist_http_pool_submit_async: raw only: cwist/net/http/http.h
 cwist_http_receive_request: raw only: cwist/net/http/http.h
 cwist_http_receive_request_nb: raw only: cwist/net/http/http.h
+cwist_http_request_app: new in 4.5.1, wrapper pending
 cwist_http_request_client_ip: raw only: cwist/net/http/http.h
 cwist_http_request_create: raw only: cwist/net/http/http.h
+cwist_http_request_db: new in 4.5.1, wrapper pending
 cwist_http_request_destroy: raw only: cwist/net/http/http.h
 cwist_http_request_fragment_target: raw only: cwist/net/http/html_response.h
 cwist_http_request_wants_fragment: raw only: cwist/net/http/html_response.h

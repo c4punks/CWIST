@@ -2,11 +2,9 @@
 # was added (2026-10-11). This list may only shrink: v3.9.2 works it down to empty.
 cwist_app_configure_bdr
 cwist_app_enable_metrics
-cwist_app_get_db
 cwist_app_get_redis_pool
 cwist_app_http_handler
 cwist_app_static_with_cache
-cwist_app_use_db
 cwist_app_use_ech
 cwist_app_use_nuke_db
 cwist_app_use_redis
