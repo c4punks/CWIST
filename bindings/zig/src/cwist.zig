@@ -41,6 +41,8 @@ pub const web = @import("web.zig");
 pub const html = @import("html.zig");
 pub const json = @import("json.zig");
 pub const realtime = @import("realtime.zig");
+pub const client = @import("client.zig");
+pub const grpc = @import("grpc.zig");
 
 pub const SString = http.SString;
 pub const CwistString = http.CwistString;
@@ -63,6 +65,10 @@ pub const Reactor = realtime.Reactor;
 pub const graphql = realtime.graphql;
 pub const livemsg = realtime.livemsg;
 pub const webrtc = realtime.webrtc;
+pub const HttpClient = client.HttpClient;
+pub const Http3Client = client.Http3Client;
+pub const proxy = client.proxy;
+pub const tls = client.tls;
 pub const Element = html.Element;
 pub const Component = html.Component;
 
@@ -365,6 +371,15 @@ pub const Request = struct {
     pub fn path(self: Request) []const u8 {
         var len: usize = 0;
         return support.cBytes(c.cwist_http_request_path(self.raw, &len), len) orelse "";
+    }
+
+    /// HTTP/2 server push: offers `data` as the response to a GET for
+    /// `path` on this request's connection. Only inside a handler serving
+    /// an HTTP/2 request whose client accepts push; `error.Rejected`
+    /// otherwise. The bytes are copied.
+    pub fn pushResource(self: Request, path_in: [:0]const u8, content_type: ?[:0]const u8, data: []const u8) Error!void {
+        const rc = c.cwist_http2_push_resource(self.raw, try support.z(path_in), try support.zOpt(content_type), data.ptr, data.len);
+        if (rc != 0) return error.Rejected;
     }
 
     /// The request body (may contain NUL bytes).
@@ -1459,6 +1474,14 @@ pub const App = struct {
         if (!consume(c.cwist_app_use_http2(self.raw, enabled))) return error.Config;
     }
 
+    /// Asks for Encrypted Client Hello on an HTTPS app. The current C
+    /// implementation only sets the TLS library's ECH option where one
+    /// exists and does not read `ech_key` or `ech_dir`; with a TLS
+    /// library without that option the call succeeds and changes nothing.
+    pub fn useEch(self: *App, ech_key: ?[:0]const u8, ech_dir: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_app_use_ech(self.raw, try support.zOpt(ech_key), try support.zOpt(ech_dir)))) return error.Config;
+    }
+
     /// Enables HTTP/3; see the C documentation of `cwist_app_use_http3`.
     pub fn useHttp3(self: *App, enabled: bool) Error!void {
         if (!consume(c.cwist_app_use_http3(self.raw, enabled))) return error.Config;
@@ -1866,6 +1889,7 @@ test {
     _ = @import("http_test.zig");
     _ = @import("web_test.zig");
     _ = @import("realtime_test.zig");
+    _ = @import("client_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {

@@ -6,11 +6,12 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   (`b.addTranslateC`, see `src/cwist.h`) and available as `cwist.c`.
   `src/cwist.h` includes every canonical header (all of
   `include/cwist/<area>/`, plus `openapi.h` and `livemsg.h`; not the WASM,
-  WASI or bare-metal port headers), so `cwist.c` has 903 of the 913
+  WASI or bare-metal port headers), so `cwist.c` has 907 of the 917
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
-  (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`, `src/realtime.zig`) add a Zig layer on top:
+  (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`,
+  `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -22,6 +23,13 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   * `Request`, `Response`, and `OwnedResponse`
   * Deferred async responses (`AsyncResponse.defer`, `respond`, `respondWith`, `abort`, `setTimeout`)
   * In-memory `dispatch`, `listen` and `shutdown`
+
+## Status
+
+The Zig binding is a supported CWIST binding and ships with CWIST v4.5.1.
+It is versioned separately from CWIST, in `build.zig.zon` (currently
+0.3.0). While the version is 0.x, a breaking change to the public Zig API
+bumps the minor number and is noted in this file.
 
 ## Zig version
 
@@ -130,6 +138,12 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `Reactor` | A reactor the application runs, for graphql-ws and `webrtc.Context.initOn` |
 | `livemsg` | Message runtime over WebSocket or WebRTC (`Runtime`, `Peer`, `Reply`, `serve`, `serveArgs`) |
 | `webrtc.Context`, `webrtc.Conn` | DataChannel server: SDP answers, message, channel and close callbacks |
+| `HttpClient` | HTTP/1.1 and HTTP/2 client (libcurl): redirects, timeout, CA bundle, Alt-Svc, `file://` root |
+| `Http3Client` | HTTP/3 client over QUIC: server, trust, timeouts, retries, 0-RTT, datagrams |
+| `grpc` | Server methods (`unary`, `stream`, `unregister`, `health`, `reflection`), `Stream`, `Client` and `Call`, `Channel` and `ChannelCall` (load balancing, retries, service config), framing (`encodeMessage`, `decodeMessage`, `Decoder`), metadata |
+| `grpc.pb` | Protobuf wire format `Writer` and `Reader` |
+| `proxy` | Reverse proxy rules (`route`, `portForward`, `tcpForward`, `udpForward`), `configure`, `listen`, `reset` |
+| `tls.stats`, `App.useEch`, `Request.pushResource` | TLS listener counters, ECH, HTTP/2 server push |
 | `web.Mux` | Standalone router with groups and per-route middleware |
 | `web.Session` | Signed cookie session of a request |
 | `web.Config` | Configuration from the environment and `.env` files |
@@ -227,6 +241,15 @@ in the C headers; Zig does not manage their lifetimes automatically.
   for that endpoint.
 * A GraphQL resolver that returns an error resolves its field to `null`;
   CWIST's resolver interface cannot add an entry to `errors`.
+* A gRPC handler that returns a Zig error answers with status INTERNAL and
+  the error name as the message.
+* `proxy` rules and settings are process-wide, as in C. `proxy.listen`
+  serves like `cwist_app_listen` and forks workers when `CWIST_WORKERS` is
+  above 1.
+* HTTP/3 server settings that act on the QUIC context (datagram callbacks,
+  timeouts, server push) are not wrapped: CWIST has no accessor for an
+  app's HTTP/3 context. They are listed in `api-unwrapped.txt` with the
+  proposed C function.
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.
