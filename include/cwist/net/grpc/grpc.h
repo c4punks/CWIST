@@ -166,7 +166,12 @@ void cwist_grpc_decoder_destroy(cwist_grpc_decoder *decoder);
 int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_t len,
                             cwist_grpc_message_callback callback, void *ctx);
 
-/** Register the standard grpc.health.v1.Health Check and Watch methods. */
+/** Register the standard grpc.health.v1.Health Check and Watch methods.
+ *
+ * An empty service name asks for the whole server, which is SERVING unless
+ * cwist_app_grpc_health_set_status() recorded otherwise for "". For a
+ * service name with no recorded status, Check fails with NOT_FOUND and
+ * Watch sends SERVICE_UNKNOWN and stays open, as the protocol specifies. */
 int cwist_app_grpc_health(struct cwist_app *app);
 int cwist_app_grpc_health_set_status(struct cwist_app *app, const char *service, int serving);
 /** Number of active streaming Watch calls; -1 when health is not registered. */

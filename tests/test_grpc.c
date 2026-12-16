@@ -417,6 +417,51 @@ int main(void) {
     cwist_http_response_destroy(res);
     cwist_free(empty_frame);
 
+    /* grpc.health.v1: Check for a service the server does not know fails
+     * with NOT_FOUND; SERVICE_UNKNOWN is a Watch-only status. A known
+     * service is answered with its status. */
+    {
+        static const struct {
+            const char *service;
+            const char *grpc_status;
+            uint64_t serving_status;
+        } checks[] = {
+            {"cwist.test.Missing", "5", 0},
+            {"cwist.test.Echo", "0", 1},
+        };
+        for (size_t i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+            cwist_pb_writer check_req;
+            cwist_pb_writer_init(&check_req);
+            assert(cwist_pb_write_string_field(&check_req, 1, checks[i].service) == 0);
+            uint8_t *cframe = NULL;
+            size_t cframe_len = 0;
+            assert(cwist_grpc_encode_message(check_req.data, check_req.len, 0, &cframe,
+                                             &cframe_len) == 0);
+            opts.body = (const char *)cframe;
+            opts.body_len = cframe_len;
+            res = cwist_test_client_request_ex(client, CWIST_HTTP_POST,
+                                               "/grpc.health.v1.Health/Check", &opts);
+            assert(res != NULL);
+            const char *gs = cwist_http_header_get(res->headers, "grpc-status");
+            assert(gs && strcmp(gs, checks[i].grpc_status) == 0);
+            if (checks[i].serving_status) {
+                cwist_grpc_message cmsg;
+                assert(cwist_grpc_decode_message(res->body->data, res->body->size, &cmsg) == 0);
+                cwist_pb_reader cr;
+                cwist_pb_reader_init(&cr, cmsg.data, cmsg.len);
+                cwist_pb_field cf;
+                assert(cwist_pb_read_field(&cr, &cf) > 0);
+                assert(cf.number == 1 && cf.varint == checks[i].serving_status);
+            } else {
+                const char *gm = cwist_http_header_get(res->headers, "grpc-message");
+                assert(gm && strstr(gm, "unknown") != NULL);
+            }
+            cwist_http_response_destroy(res);
+            cwist_free(cframe);
+            cwist_pb_writer_free(&check_req);
+        }
+    }
+
     /* Buffered Watch dispatch: single snapshot response with the current
      * status, properly closed with grpc-status 0. */
     {
