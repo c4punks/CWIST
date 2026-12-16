@@ -279,6 +279,28 @@ Client `complete {id}` and socket close both tear the subscription down
 without leaking. See `tests/test_graphql_subscriptions.c` for an end-to-end
 example over a socketpair-driven reactor.
 
+### `cwist_app_graphql_ws`
+```c
+cwist_error_t cwist_app_graphql_ws(cwist_app *app, const char *path, cwist_graphql_ws_t *gws);
+```
+Serves an endpoint on an app route, so the application neither upgrades the socket nor finds a reactor. The app does what `cwist_graphql_ws_upgrade()` and `cwist_graphql_ws_attach()` do by hand.
+
+- An upgrade request that does not offer the `graphql-transport-ws` subprotocol gets `400`. An accepted one gets the subprotocol in its `101`. An incomplete `connection_init` handshake closes with `4408` after 5 seconds.
+- It is an ordinary route: middleware runs for the upgrade request, `cwist_app_ws_allow_origins()` and `cwist_app_ws_set_deflate()` apply to `path`, and registering `path` again replaces it.
+- The route needs the C1M (reactor) mode, like `cwist_app_ws_async()`. In classic mode an upgrade gets `501`.
+- The route takes its own reference on `gws`, and so does every connection. The caller still calls `cwist_graphql_ws_destroy()` for the reference from `cwist_graphql_ws_create()`, at any time after registering. The endpoint is freed when the last reference goes. The schema is not owned and must outlive the endpoint.
+- `cwist_graphql_publish()` reaches the connections of the calling process only. `cwist_app_listen()` forks its workers, so publish from the worker that should deliver (a request handler, or a thread started in that worker), or run a single worker.
+- It returns an int16 error: `0` on success, `-1` when an argument is NULL or the route cannot be registered.
+
+```c
+cwist_graphql_ws_t *gws = cwist_graphql_ws_create(schema);
+cwist_graphql_ws_add_subscription(gws, "counter", counter_subscribe, NULL);
+cwist_app_graphql_ws(app, "/graphql", gws);
+cwist_graphql_ws_destroy(gws); /* the route keeps the endpoint */
+cwist_app_listen(app, 8080);
+```
+
+
 ## Running your own reactor
 
 `cwist_graphql_ws_attach()` takes a reactor that the caller created with `cwist_reactor_create()` and runs with `cwist_reactor_run()` (`cwist/sys/io/reactor.h`). Two rules apply to such a reactor.

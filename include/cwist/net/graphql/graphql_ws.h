@@ -21,6 +21,7 @@
 
 #include <cwist/net/graphql/graphql.h>
 #include <cwist/sys/io/reactor.h>
+#include <cwist/sys/err/cwist_err.h>
 #include <cjson/cJSON.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -30,6 +31,7 @@
 extern "C" {
 #endif
 
+struct cwist_app;
 typedef struct cwist_graphql_ws cwist_graphql_ws_t;
 typedef struct cwist_graphql_event_source cwist_graphql_event_source_t;
 
@@ -108,6 +110,49 @@ bool cwist_graphql_ws_attach(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t *r
 bool cwist_graphql_ws_attach_ex(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t *reactor,
                                 const uint8_t *initial, size_t initial_len,
                                 uint64_t init_timeout_ms);
+
+/**
+ * @brief Serve a graphql-transport-ws endpoint on an application route.
+ *
+ * Registers GET @p path as a WebSocket route that speaks the protocol of
+ * @p gws, so the caller neither upgrades the socket nor finds a reactor:
+ * the app does what cwist_graphql_ws_upgrade() and cwist_graphql_ws_attach()
+ * do by hand. An upgrade request that does not offer the
+ * `graphql-transport-ws` subprotocol is answered with 400; an accepted one
+ * gets the subprotocol in its 101. The route is an ordinary app route:
+ * middleware runs for the upgrade request, cwist_app_ws_allow_origins() and
+ * cwist_app_ws_set_deflate() apply to @p path, and registering @p path
+ * again replaces it. An incomplete connection_init handshake closes with
+ * 4408 after 5 seconds.
+ *
+ * The route needs the C1M (reactor) server mode, like cwist_app_ws_async().
+ * In classic mode an upgrade is answered with 501.
+ *
+ * Ownership and lifetime: the route takes its own reference on @p gws, and
+ * so does every connection. The caller keeps the reference from
+ * cwist_graphql_ws_create() and still releases it with
+ * cwist_graphql_ws_destroy(), at any time after this call, also while the
+ * app is serving: the endpoint is freed when the last reference goes (the
+ * route's when it is replaced or its app destroyed, a connection's when it
+ * closes). The schema @p gws was created with is not owned and must outlive
+ * all of that. Nothing is retained when the call fails.
+ *
+ * Thread safety: register before cwist_app_listen(), like every route.
+ * Subscription resolvers run on the reactor thread of the worker that
+ * holds the connection. cwist_graphql_publish() reaches the connections of
+ * the calling process only: cwist_app_listen() forks its workers, so
+ * publish from the worker that should deliver (a request handler, or a
+ * thread started in that worker), or run a single worker.
+ *
+ * @param app  Application to register on.
+ * @param path Exact route path, for example "/graphql".
+ * @param gws  Endpoint whose subscription fields the route serves.
+ * @return An int16 error: 0 on success, -1 when an argument is NULL or the
+ *         route cannot be registered (out of memory, or WebSocket support
+ *         is compiled out).
+ */
+cwist_error_t cwist_app_graphql_ws(struct cwist_app *app, const char *path,
+                                   cwist_graphql_ws_t *gws);
 
 /** Create an empty event source for use as a subscription resolver's return value. */
 cwist_graphql_event_source_t *cwist_graphql_event_source_create(void);

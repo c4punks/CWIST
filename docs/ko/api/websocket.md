@@ -260,6 +260,28 @@ cwist_graphql_publish("counter", payload); /* -> next {data:{counter: payload}} 
 클라이언트가 `complete {id}`를 보내든 소켓이 닫히든 구독은 누수 없이 정리됩니다. socketpair로
 구동하는 리액터에서 돌아가는 엔드투엔드 예제는 `tests/test_graphql_subscriptions.c`에 있습니다.
 
+### `cwist_app_graphql_ws`
+```c
+cwist_error_t cwist_app_graphql_ws(cwist_app *app, const char *path, cwist_graphql_ws_t *gws);
+```
+엔드포인트를 앱 라우트로 제공합니다. 애플리케이션이 소켓을 직접 업그레이드하거나 리액터를 구할 필요가 없습니다. `cwist_graphql_ws_upgrade()`와 `cwist_graphql_ws_attach()`로 직접 하던 일을 앱이 대신합니다.
+
+- 업그레이드 요청이 `graphql-transport-ws` 서브프로토콜을 제시하지 않으면 `400`으로 응답합니다. 요청을 받아들이면 `101` 응답에 이 서브프로토콜을 담아 보냅니다. `connection_init` 핸드셰이크가 5초 안에 끝나지 않으면 `4408`로 연결을 닫습니다.
+- 일반 라우트와 똑같이 동작합니다. 업그레이드 요청에 미들웨어가 실행되고, `cwist_app_ws_allow_origins()`와 `cwist_app_ws_set_deflate()`를 `path`에 적용할 수 있으며, 같은 `path`를 다시 등록하면 기존 라우트를 교체합니다.
+- 이 라우트는 `cwist_app_ws_async()`와 마찬가지로 C1M(리액터) 모드가 필요합니다. 클래식 모드에서는 업그레이드 요청에 `501`로 응답합니다.
+- 라우트는 `gws`에 대한 참조를 따로 하나 가지며, 연결도 각자 참조를 가집니다. 호출자는 `cwist_graphql_ws_create()`로 받은 참조를 `cwist_graphql_ws_destroy()`로 직접 해제해야 하며, 등록한 뒤라면 언제 해제해도 됩니다. 엔드포인트는 마지막 참조가 사라질 때 해제됩니다. 스키마는 엔드포인트가 소유하지 않으므로 엔드포인트보다 오래 유지되어야 합니다.
+- `cwist_graphql_publish()`는 호출한 프로세스에 있는 연결에만 전달됩니다. `cwist_app_listen()`은 워커를 fork하므로, 이벤트를 전달할 워커 안에서(요청 핸들러나 그 워커에서 시작한 스레드) publish하거나 워커를 하나만 실행하세요.
+- int16 오류를 반환합니다. 성공하면 `0`이고, 인자가 NULL이거나 라우트를 등록할 수 없으면 `-1`입니다.
+
+```c
+cwist_graphql_ws_t *gws = cwist_graphql_ws_create(schema);
+cwist_graphql_ws_add_subscription(gws, "counter", counter_subscribe, NULL);
+cwist_app_graphql_ws(app, "/graphql", gws);
+cwist_graphql_ws_destroy(gws); /* the route keeps the endpoint */
+cwist_app_listen(app, 8080);
+```
+
+
 ## 리액터를 직접 실행할 때
 
 `cwist_graphql_ws_attach()`는 호출자가 `cwist_reactor_create()`로 만들고 `cwist_reactor_run()`으로 실행하는 리액터를 받습니다(`cwist/sys/io/reactor.h`). 이런 리액터에는 두 가지 규칙이 적용됩니다.

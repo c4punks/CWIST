@@ -87,6 +87,18 @@ cwist_websocket_async *cwist_websocket_async_attach_tls(
  *  @p out, one line per sweep. */
 void cwist_websocket_async_debug_sweeps(FILE *out);
 
+/** Reactor that drives @p ws; NULL when @p ws is NULL. */
+cwist_reactor_t *cwist_ws_internal_async_reactor(const cwist_websocket_async *ws);
+
+/**
+ * Per-connection pointer for an in-tree protocol layered on an app route,
+ * whose callbacks all receive the route's one user_data. Set it in on_open
+ * and read it in on_message and on_close, on the reactor thread. NULL until
+ * set. The connection does not own it.
+ */
+void cwist_ws_internal_async_set_protocol_data(cwist_websocket_async *ws, void *data);
+void *cwist_ws_internal_async_protocol_data(const cwist_websocket_async *ws);
+
 /** Bytes queued for a non-blocking send on the owning reactor thread. */
 size_t cwist_websocket_async_buffered_amount(const cwist_websocket_async *ws);
 

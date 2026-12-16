@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (896) ==
+== functions (897) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -35,6 +35,7 @@ cwist_app_get_named
 cwist_app_get_opt
 cwist_app_get_redis_pool
 cwist_app_get_scheduler
+cwist_app_graphql_ws
 cwist_app_grpc_health
 cwist_app_grpc_health_set_status
 cwist_app_grpc_health_watchers
@@ -902,7 +903,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (897) ==
+== function signatures (898) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -934,6 +935,7 @@ cwist_app_get_named: void (cwist_app *, const char *, const char *, cwist_handle
 cwist_app_get_opt: void (cwist_app *, const char *, cwist_handler_func, cwist_endpoint_opt_t)
 cwist_app_get_redis_pool: cwist_redis_pool_t * (cwist_app *)
 cwist_app_get_scheduler: cwist_scheduler_t * (cwist_app *)
+cwist_app_graphql_ws: cwist_error_t (struct cwist_app *, const char *, cwist_graphql_ws_t *)
 cwist_app_grpc_health: int (struct cwist_app *)
 cwist_app_grpc_health_set_status: int (struct cwist_app *, const char *, int)
 cwist_app_grpc_health_watchers: int (struct cwist_app *)

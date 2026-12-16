@@ -28,6 +28,7 @@ cwist_app_get_named: raw only: cwist/sys/app/app.h
 cwist_app_get_opt: raw only: cwist/sys/app/app.h
 cwist_app_get_redis_pool: raw only: cwist/sys/app/app.h
 cwist_app_get_scheduler: raw only: cwist/sys/app/app.h
+cwist_app_graphql_ws: new in 4.5.1, wrapper pending
 cwist_app_grpc_health: raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_health_set_status: raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_health_watchers: raw only: cwist/net/grpc/grpc.h

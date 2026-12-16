@@ -33,6 +33,7 @@
 #include <cwist/sys/app/app.h>
 #include <cwist/net/websocket/websocket.h>
 #include <cwist/net/websocket/websocket_async.h>
+#include <cwist/net/graphql/graphql_ws.h>
 
 #include <arpa/inet.h>
 #include <assert.h>
@@ -184,6 +185,30 @@ static void async_request(cwist_websocket_async *ws, cwist_ws_frame *frame, void
     async_echo(ws, frame, user_data);
 }
 
+/* cwist_app_graphql_ws() (#36): one subscription field on the "counter"
+ * topic, and an HTTP route that publishes to it from the worker that
+ * serves the request. */
+static cwist_graphql_event_source_t *gql_counter_subscribe(const cJSON *args,
+                                                           const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    cwist_graphql_event_source_t *src = cwist_graphql_event_source_create();
+    if (src && !cwist_graphql_event_source_add_topic(src, "counter")) {
+        cwist_graphql_event_source_destroy(src);
+        src = NULL;
+    }
+    return src;
+}
+
+static void gql_publish_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cJSON *payload = cJSON_CreateNumber(7);
+    size_t queued = cwist_graphql_publish("counter", payload);
+    cJSON_Delete(payload);
+    cwist_sstring_assign(res->body, queued ? "queued" : "none");
+}
+
 /* Stands in for an auth middleware: "X-Deny" gets 401 and no upgrade. */
 static void deny_middleware(cwist_http_request *req, cwist_http_response *res,
                             cwist_handler_func next) {
@@ -244,6 +269,14 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
     if (cwist_app_ws_allow_origins(app, "/nope", origins, 2) ||
         cwist_app_ws_set_deflate(app, "/nope", false))
         _exit(6);
+    /* The route keeps the endpoint: the caller's reference can go now. */
+    cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+    cwist_graphql_ws_t *gws = schema ? cwist_graphql_ws_create(schema) : NULL;
+    if (!gws || !cwist_graphql_ws_add_subscription(gws, "counter", gql_counter_subscribe, NULL) ||
+        cwist_app_graphql_ws(app, "/graphql", gws).error.err_i16 != 0)
+        _exit(9);
+    cwist_graphql_ws_destroy(gws);
+    cwist_app_get(app, "/gql-publish", gql_publish_handler);
     cwist_app_listen_ex(app, port, 2, c1m);
     _exit(0);
 }
@@ -534,6 +567,97 @@ static void check_async_ex(int port, int tls) {
     assert(atomic_load(&g_ex->bad_ctx) == 0);
 }
 
+/* A text frame whose payload contains every string in @p needles. */
+static void expect_text_with(client_t *c, const char *const *needles, size_t count) {
+    uint8_t head0;
+    uint8_t payload[128];
+    size_t len = 0;
+    read_frame(c, &head0, payload, &len);
+    assert(head0 == 0x81);
+    payload[len] = '\0';
+    for (size_t i = 0; i < count; i++) {
+        if (!strstr((const char *)payload, needles[i])) {
+            fprintf(stderr, "frame \"%s\" lacks \"%s\"\n", (const char *)payload, needles[i]);
+            abort();
+        }
+    }
+}
+
+/* cwist_app_graphql_ws(): the route negotiates graphql-transport-ws and
+ * speaks the protocol, with no upgrade or reactor code in the application. */
+static void check_graphql_route(int port, int tls) {
+    static const char proto[] = "Sec-WebSocket-Protocol: graphql-transport-ws\r\n";
+    /* Without the subprotocol, or with another one only: 400. */
+    assert(upgrade_status(port, tls, "/graphql", NULL) == 400);
+    assert(upgrade_status(port, tls, "/graphql", "Sec-WebSocket-Protocol: chat\r\n") == 400);
+    /* Middleware still sees the upgrade request first. */
+    char denied[128];
+    snprintf(denied, sizeof(denied), "%sX-Deny: 1\r\n", proto);
+    assert(upgrade_status(port, tls, "/graphql", denied) == 401);
+
+    client_t c;
+    char head[1024];
+    assert(upgrade_with(&c, port, tls, "/graphql",
+                        "Sec-WebSocket-Protocol: chat, graphql-transport-ws\r\n", head,
+                        sizeof(head)) == 101);
+    assert(strstr(head, "Sec-WebSocket-Protocol: graphql-transport-ws\r\n") != NULL);
+
+    static const char init[] = "{\"type\":\"connection_init\"}";
+    send_frame(&c, 0x81, init, sizeof(init) - 1);
+    static const char *const ack[] = {"connection_ack"};
+    expect_text_with(&c, ack, 1);
+
+    static const char ping[] = "{\"type\":\"ping\"}";
+    send_frame(&c, 0x81, ping, sizeof(ping) - 1);
+    static const char *const pong[] = {"pong"};
+    expect_text_with(&c, pong, 1);
+
+    static const char subscribe[] = "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":"
+                                    "{\"query\":\"subscription { counter }\"}}";
+    send_frame(&c, 0x81, subscribe, sizeof(subscribe) - 1);
+    /* The subscription is registered once the server has read the frame;
+     * the ping after it is answered after that. */
+    send_frame(&c, 0x81, ping, sizeof(ping) - 1);
+    expect_text_with(&c, pong, 1);
+
+    /* The broker is per process and the server runs two workers: publish
+     * through requests until one has reached the worker that holds this
+     * connection. */
+    int queued = 0;
+    for (int i = 0; i < 200 && !queued; i++) {
+        client_t h;
+        assert(client_connect(&h, port, tls) == 0);
+        static const char get[] = "GET /gql-publish HTTP/1.1\r\nHost: x\r\n"
+                                  "Connection: close\r\n\r\n";
+        client_send(&h, get, sizeof(get) - 1);
+        assert(read_status(&h) == 200);
+        char body[16] = {0};
+        ssize_t n = client_recv(&h, body, sizeof(body) - 1);
+        queued = n >= 6 && memcmp(body, "queued", 6) == 0;
+        client_close(&h);
+    }
+    assert(queued);
+    static const char *const next[] = {"\"next\"", "\"1\"", "counter", "7"};
+    expect_text_with(&c, next, 4);
+
+    /* complete ends the operation; the connection stays usable. */
+    static const char complete[] = "{\"id\":\"1\",\"type\":\"complete\"}";
+    send_frame(&c, 0x81, complete, sizeof(complete) - 1);
+    send_frame(&c, 0x81, ping, sizeof(ping) - 1);
+    expect_text_with(&c, pong, 1);
+    client_close(&c);
+
+    /* A subscribe before connection_init is a protocol error: close 4401. */
+    assert(upgrade_with(&c, port, tls, "/graphql", proto, NULL, 0) == 101);
+    send_frame(&c, 0x81, subscribe, sizeof(subscribe) - 1);
+    uint8_t head0;
+    uint8_t payload[128];
+    size_t len = 0;
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x88 && len >= 2 && ((payload[0] << 8) | payload[1]) == 4401);
+    client_close(&c);
+}
+
 static void check_mode(int c1m, int tls) {
     int port = free_tcp_port();
     assert(port > 0);
@@ -560,6 +684,11 @@ static void check_mode(int c1m, int tls) {
         check_async_ex(port, tls);
     else
         assert(upgrade_status(port, tls, "/async-ex", NULL) == 501);
+    if (c1m)
+        check_graphql_route(port, tls);
+    else
+        assert(upgrade_status(port, tls, "/graphql",
+                              "Sec-WebSocket-Protocol: graphql-transport-ws\r\n") == 501);
 
     if (c1m) {
         /* A frame sent before the 101 is a protocol error. */
