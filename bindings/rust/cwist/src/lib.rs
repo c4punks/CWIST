@@ -89,9 +89,13 @@ pub mod grpc;
 pub mod healthz;
 pub mod metrics;
 pub mod middleware;
+pub mod css;
 pub mod protobuf;
 pub mod proxy;
+pub mod seq;
 pub mod socket;
+pub mod template;
+pub mod validation;
 
 pub use app::{App, Next};
 pub use app_ext::{
@@ -111,7 +115,7 @@ pub use livemsg::{
 };
 pub use webrtc::{DataType, RtcConn, RtcPeer, WebRtc, WebRtcBuilder};
 pub use websocket::{AsyncSend, AsyncWebSocket, OwnedWebSocket};
-pub use logger::{LogLevel, Logger};
+pub use logger::{init_from_env as log_init_from_env, write as log_write, LogLevel, Logger};
 pub use mux::{Group, Route, Router};
 pub use session::Session;
 pub use test_client::{TestClient, TestRequest};
@@ -132,7 +136,11 @@ pub use http::{
     OwnedResponse, ParsedRequest, Request, Response,
 };
 pub use json::JsonBuilder;
-pub use jwt::{sign, sign_ed25519, sign_es256, verify, verify_ed25519, verify_es256, Claims};
+pub use jwt::{
+    join_chunks as jwt_join_chunks, sign, sign_chunks as jwt_sign_chunks, sign_ed25519, sign_es256,
+    split_chunks as jwt_split_chunks, verify, verify_chunks as jwt_verify_chunks, verify_ed25519,
+    verify_es256, verify_with_leeway, Claims,
+};
 pub use multipart::{Field, Fields, Multipart};
 pub use openapi::OpenApiMeta;
 pub use orm::{Orm, OrmDialect, OrmResult, OrmValue};

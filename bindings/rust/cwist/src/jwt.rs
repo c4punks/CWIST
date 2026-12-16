@@ -147,3 +147,117 @@ pub fn sign_ed25519(
 pub fn verify_ed25519(token: &str, pem_key: &str) -> Result<Claims, Error> {
     verify_with(sys::cwist_jwt_verify_ed25519, token, pem_key)
 }
+
+/// As [`verify`], accepting a clock difference of `leeway_seconds` for
+/// the `exp` and `nbf` claims. A negative leeway fails.
+pub fn verify_with_leeway(token: &str, secret: &str, leeway_seconds: i64) -> Result<Claims, Error> {
+    let token = nul_free(token, "JWT token")?;
+    let secret = nul_free(secret, "JWT secret")?;
+    // SAFETY: both strings outlive the call; NULL means verification
+    // failed. c_long is 64 bits on the supported platforms.
+    let raw =
+        unsafe { sys::cwist_jwt_verify_with_leeway(token.as_ptr(), secret.as_ptr(), leeway_seconds) };
+    NonNull::new(raw)
+        .map(|raw| Claims { raw })
+        .ok_or(Error::InvalidToken)
+}
+
+/// Copies and frees a chunk array CWIST allocated.
+///
+/// # Safety
+/// `chunks` is NULL or an array of `count` chunks the caller owns.
+unsafe fn take_chunks(chunks: *mut sys::cwist_jwt_chunk_t, count: usize) -> Option<Vec<Vec<u8>>> {
+    if chunks.is_null() {
+        return None;
+    }
+    // SAFETY: guaranteed by the caller; each chunk holds `len` bytes; the
+    // array is freed once, after the copy.
+    unsafe {
+        let out = (0..count)
+            .map(|i| {
+                let chunk = &*chunks.add(i);
+                crate::support::bytes(chunk.data.cast(), chunk.len).to_vec()
+            })
+            .collect();
+        sys::cwist_jwt_chunks_free(chunks, count);
+        Some(out)
+    }
+}
+
+/// The C view of chunks held in Rust slices. The C calls take the array
+/// as `const` and only read the bytes.
+fn chunk_views(chunks: &[&[u8]]) -> Vec<sys::cwist_jwt_chunk_t> {
+    chunks
+        .iter()
+        .map(|c| sys::cwist_jwt_chunk_t {
+            data: c.as_ptr().cast_mut(),
+            len: c.len(),
+        })
+        .collect()
+}
+
+/// Splits a token into sequenced chunks of at most `chunk_payload_size`
+/// token bytes each (plus an 8-byte header), for transports with a small
+/// frame or datagram size. The chunks can travel in any order.
+pub fn split_chunks(token: &str, chunk_payload_size: u16) -> Result<Vec<Vec<u8>>, Error> {
+    let token = nul_free(token, "JWT token")?;
+    let mut count = 0usize;
+    // SAFETY: the token outlives the call; the result is an array of
+    // `count` chunks this call owns.
+    unsafe {
+        let chunks = sys::cwist_jwt_split_chunks(token.as_ptr(), chunk_payload_size, &mut count);
+        take_chunks(chunks, count).ok_or(Error::Call("cwist_jwt_split_chunks"))
+    }
+}
+
+/// Signs a token as [`sign`] does and splits it as [`split_chunks`] does.
+pub fn sign_chunks(
+    claims_json: &str,
+    secret: &str,
+    exp_seconds: i64,
+    chunk_payload_size: u16,
+) -> Result<Vec<Vec<u8>>, Error> {
+    let claims_json = nul_free(claims_json, "claims JSON")?;
+    let secret = nul_free(secret, "JWT secret")?;
+    let mut count = 0usize;
+    // SAFETY: both strings outlive the call; the result is an array of
+    // `count` chunks this call owns.
+    unsafe {
+        let chunks = sys::cwist_jwt_sign_chunks(
+            claims_json.as_ptr(),
+            secret.as_ptr(),
+            exp_seconds,
+            chunk_payload_size,
+            &mut count,
+        );
+        take_chunks(chunks, count).ok_or(Error::JwtSign)
+    }
+}
+
+/// Reassembles a token from all of its chunks, in any order; duplicates
+/// are ignored. Fails when a chunk is missing or malformed.
+pub fn join_chunks(chunks: &[&[u8]]) -> Result<String, Error> {
+    let views = chunk_views(chunks);
+    // SAFETY: the array holds views.len() chunks whose bytes are live and
+    // only read; the result is a cwist_alloc string this call owns.
+    let token = unsafe { sys::cwist_jwt_join_chunks(views.as_ptr(), views.len()) };
+    let token =
+        CBuf::new(token.cast(), sys::cwist_free).ok_or(Error::Call("cwist_jwt_join_chunks"))?;
+    // SAFETY: the buffer is a C string until the guard drops.
+    Ok(unsafe { c_str(token.as_ptr().cast()) }
+        .ok_or(Error::Utf8)?
+        .to_owned())
+}
+
+/// Reassembles a token from its chunks and verifies it as [`verify`]
+/// does.
+pub fn verify_chunks(chunks: &[&[u8]], secret: &str) -> Result<Claims, Error> {
+    let secret = nul_free(secret, "JWT secret")?;
+    let views = chunk_views(chunks);
+    // SAFETY: as in join_chunks; NULL means reassembly or verification
+    // failed.
+    let raw = unsafe { sys::cwist_jwt_verify_chunks(views.as_ptr(), views.len(), secret.as_ptr()) };
+    NonNull::new(raw)
+        .map(|raw| Claims { raw })
+        .ok_or(Error::InvalidToken)
+}

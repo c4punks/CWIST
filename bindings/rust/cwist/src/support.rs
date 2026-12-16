@@ -208,18 +208,14 @@ impl Drop for JsonIn {
     }
 }
 
-/// Prints and deletes a cJSON tree CWIST handed to the caller. `None` for
-/// NULL or when printing fails.
+/// Prints a cJSON tree in compact form. `None` when printing fails.
 ///
 /// # Safety
-/// `tree` is NULL or a live tree the caller owns; it is not used afterwards.
-pub(crate) unsafe fn take_json(tree: *mut sys::cJSON) -> Option<String> {
-    let tree = NonNull::new(tree)?;
+/// `tree` is a live tree.
+pub(crate) unsafe fn print_json(tree: *const sys::cJSON) -> Option<String> {
     // SAFETY: guaranteed by the caller. cJSON's allocator is hooked to
     // CWIST's, so the printed buffer goes to cJSON_free.
-    let printed = unsafe { sys::cJSON_PrintUnformatted(tree.as_ptr()) };
-    // SAFETY: the tree is owned here and released once.
-    unsafe { sys::cJSON_Delete(tree.as_ptr()) };
+    let printed = unsafe { sys::cJSON_PrintUnformatted(tree) };
     let printed = CBuf::new(printed.cast(), sys::cJSON_free)?;
     // SAFETY: printed is a NUL-terminated string until the guard drops.
     Some(
@@ -227,4 +223,18 @@ pub(crate) unsafe fn take_json(tree: *mut sys::cJSON) -> Option<String> {
             .to_string_lossy()
             .into_owned(),
     )
+}
+
+/// Prints and deletes a cJSON tree CWIST handed to the caller. `None` for
+/// NULL or when printing fails.
+///
+/// # Safety
+/// `tree` is NULL or a live tree the caller owns; it is not used afterwards.
+pub(crate) unsafe fn take_json(tree: *mut sys::cJSON) -> Option<String> {
+    let tree = NonNull::new(tree)?;
+    // SAFETY: guaranteed by the caller.
+    let printed = unsafe { print_json(tree.as_ptr()) };
+    // SAFETY: the tree is owned here and released once.
+    unsafe { sys::cJSON_Delete(tree.as_ptr()) };
+    printed
 }

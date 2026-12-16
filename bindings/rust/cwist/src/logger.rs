@@ -152,3 +152,29 @@ impl Drop for Logger {
         unsafe { sys::cwist_logger_destroy(self.raw.as_ptr()) };
     }
 }
+
+/// Sets the level of CWIST's internal log (the messages the framework
+/// itself writes to stderr) from the `CWIST_LOG_LEVEL` environment
+/// variable: `none`, `debug`, `info`, `warn` or `error`. An unset or
+/// unknown value leaves the level unchanged.
+pub fn init_from_env() {
+    // SAFETY: the call reads the environment and stores an integer.
+    unsafe { sys::cwist_log_init() };
+}
+
+/// Writes one line to CWIST's internal log on stderr, with the prefix of
+/// `level`, regardless of the configured level. The message is written
+/// verbatim. A message with an interior NUL byte returns
+/// [`Error::InteriorNul`].
+pub fn write(level: LogLevel, message: &str) -> Result<(), Error> {
+    let message = cstr(message, "log message")?;
+    let level = match level {
+        LogLevel::Debug => sys::CWIST_LOG_LEVEL_DEBUG,
+        LogLevel::Info => sys::CWIST_LOG_LEVEL_INFO,
+        LogLevel::Warn => sys::CWIST_LOG_LEVEL_WARN,
+        LogLevel::Error => sys::CWIST_LOG_LEVEL_ERROR,
+    };
+    // SAFETY: the format is "%s" with one C string argument.
+    unsafe { sys::cwist_log_write(level, VERBATIM, message.as_ptr()) };
+    Ok(())
+}

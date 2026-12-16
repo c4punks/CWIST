@@ -1,67 +1,49 @@
-# Baseline functions the safe `cwist` wrapper does not call yet, `name  # reason`.
-# Each one is still callable raw through cwist-sys. The list may only shrink:
-# scripts/ci/check_rust_binding_coverage.py fails on a listed function that is
-# wrapped, and (with --base-ref) on a new entry for an existing function.
+# Baseline functions the safe `cwist` wrapper does not call, `name  # reason`.
+# Each one is still callable raw through cwist-sys (the lwIP port functions
+# excepted: cwist-sys does not generate them). Every entry states why:
+#   raw only by design: <reason>   an internal or low-level entry point that an
+#                                  application using the safe crate does not call
+#   needs C API: <what is missing> cannot be wrapped soundly without a C change
+# The list may only shrink: scripts/ci/check_rust_binding_coverage.py fails on a
+# listed function that is wrapped, and (with --base-ref) on a new entry for an
+# existing function.
 
 cwist_accept_socket  # raw only by design: accept loop that never returns and calls a C handler with a raw fd; App::listen is the safe server
-cwist_alloc_array  # raw only: cwist/core/mem/alloc.h
+cwist_alloc_array  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
 cwist_app_http_handler  # raw only by design: per-connection entry points over a raw client fd, called by the accept loop and the reactor that App::listen runs
 cwist_app_http_handler_async  # raw only by design: per-connection entry points over a raw client fd, called by the accept loop and the reactor that App::listen runs
-cwist_app_req_bind_form  # raw only: cwist/core/validation/bind.h
-cwist_app_req_bind_json  # raw only: cwist/core/validation/bind.h
-cwist_app_req_bind_json_or_400  # raw only: cwist/core/validation/bind.h
-cwist_app_req_bind_query  # raw only: cwist/core/validation/bind.h
-cwist_app_req_bind_query_or_400  # raw only: cwist/core/validation/bind.h
-cwist_app_use_webtransport  # webtransport: not wrapped by design
+cwist_app_use_webtransport  # raw only by design: WebTransport is not bound (project decision)
 cwist_async_dispatch_ack  # raw only by design: documented as internal to dispatch; calling it twice or early breaks the deferred handoff
 cwist_async_server_loop  # raw only by design: reactor server loop over a raw listening fd; App::listen runs it
-cwist_bind_write_error_response  # raw only: cwist/core/validation/bind.h
-cwist_calloc_shim  # raw only: cwist/core/mem/intercept.h
-cwist_color_hex_to_rgb  # raw only: cwist/core/html/css_composer.h
-cwist_color_hsl_to_rgb  # raw only: cwist/core/html/css_composer.h
-cwist_color_rgb_to_hex  # raw only: cwist/core/html/css_composer.h
-cwist_color_rgb_to_hsl  # raw only: cwist/core/html/css_composer.h
+cwist_calloc_shim  # raw only by design: allocator interception shims for C libraries linked into CWIST
 cwist_compress_unregister_all  # raw only by design: clears the process-wide codec registry under running apps; the safe crate registers the built-in codecs once and keeps them
-cwist_conn_registry_adopt  # raw only: cwist/core/mem/gc.h
-cwist_conn_registry_flush  # raw only: cwist/core/mem/gc.h
-cwist_conn_registry_pending_count  # raw only: cwist/core/mem/gc.h
-cwist_conn_registry_sweep_all  # raw only: cwist/core/mem/gc.h
-cwist_conn_registry_track  # raw only: cwist/core/mem/gc.h
-cwist_conn_registry_untrack  # raw only: cwist/core/mem/gc.h
-cwist_create_owner  # raw only: cwist/core/mem/alloc.h
-cwist_css_bundle  # raw only: cwist/core/html/css_composer.h
-cwist_css_config_init  # raw only: cwist/core/html/css_composer.h
-cwist_css_generate_stylesheet  # raw only: cwist/core/html/css_composer.h
-cwist_css_generate_utility_classes  # raw only: cwist/core/html/css_composer.h
-cwist_css_generate_variables  # raw only: cwist/core/html/css_composer.h
-cwist_css_minify  # raw only: cwist/core/html/css_composer.h
-cwist_css_scope_add_rule  # raw only: cwist/core/html/css_composer.h
-cwist_css_scope_class  # raw only: cwist/core/html/css_composer.h
-cwist_css_scope_destroy  # raw only: cwist/core/html/css_composer.h
-cwist_css_scope_generate_stylesheet  # raw only: cwist/core/html/css_composer.h
-cwist_css_scope_init  # raw only: cwist/core/html/css_composer.h
-cwist_db_insert_healed  # raw only: cwist/core/db/sql.h
-cwist_db_query_strict  # raw only: cwist/core/db/sql.h
-cwist_ebr_alloc  # raw only: cwist/core/mem/gc.h
-cwist_ebr_free  # raw only: cwist/core/mem/gc.h
+cwist_conn_registry_adopt  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_conn_registry_flush  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_conn_registry_pending_count  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_conn_registry_sweep_all  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_conn_registry_track  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_conn_registry_untrack  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_create_owner  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
+cwist_ebr_alloc  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_ebr_free  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_fast_monotonic_sec  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
-cwist_free_shim  # raw only: cwist/core/mem/intercept.h
-cwist_full_gc  # raw only: cwist/core/mem/gc.h
-cwist_full_gc_enabled  # raw only: cwist/core/mem/gc.h
-cwist_full_gc_guard_page  # raw only: cwist/core/mem/gc.h
-cwist_full_gc_locked  # raw only: cwist/core/mem/gc.h
-cwist_gc  # raw only: cwist/core/mem/gc.h
-cwist_gc_auto_rotate  # raw only: cwist/core/mem/gc.h
-cwist_gc_auto_rotated  # raw only: cwist/core/mem/gc.h
-cwist_gc_pipeline_tick  # raw only: cwist/core/mem/gc.h
-cwist_gc_raw  # raw only: cwist/core/mem/gc.h
-cwist_gc_rotate  # raw only: cwist/core/mem/gc.h
-cwist_gc_scope_disown  # raw only: cwist/core/mem/gc.h
-cwist_gc_scope_flush  # raw only: cwist/core/mem/gc.h
-cwist_gc_scope_pending_count  # raw only: cwist/core/mem/gc.h
-cwist_gc_scope_track  # raw only: cwist/core/mem/gc.h
-cwist_gc_scope_untrack  # raw only: cwist/core/mem/gc.h
-cwist_gc_shutdown  # raw only: cwist/core/mem/gc.h
+cwist_free_shim  # raw only by design: allocator interception shims for C libraries linked into CWIST
+cwist_full_gc  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_full_gc_enabled  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_full_gc_guard_page  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_full_gc_locked  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_auto_rotate  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_auto_rotated  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_pipeline_tick  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_raw  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_rotate  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_scope_disown  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_scope_flush  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_scope_pending_count  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_scope_track  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_scope_untrack  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_gc_shutdown  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_grpc_http2_hooks  # raw only by design: hook-driven HTTP/2 stream takeover used by the gRPC transport; the hooks run on the frame loop and own raw stream handles. TlsConnection::serve_http2 and the gRPC server API are the safe forms
 cwist_grpc_routes_clone  # raw only by design: app lifecycle internals called by cwist_app_destroy and the multiport clone
 cwist_grpc_routes_destroy  # raw only by design: app lifecycle internals called by cwist_app_destroy and the multiport clone
@@ -69,7 +51,6 @@ cwist_grpc_stream_set_writer  # raw only by design: attaches a transport frame w
 cwist_h2_async_queue_acquire  # raw only by design: reference counting and enqueue of the per-connection HTTP/2 completion queue; AsyncResponse is the safe deferred-response API
 cwist_h2_async_queue_enqueue  # raw only by design: reference counting and enqueue of the per-connection HTTP/2 completion queue; AsyncResponse is the safe deferred-response API
 cwist_h2_async_queue_release  # raw only by design: reference counting and enqueue of the per-connection HTTP/2 completion queue; AsyncResponse is the safe deferred-response API
-cwist_heal_result_free  # raw only: cwist/core/utils/json_heal.h
 cwist_http2_flow_control_add_send_window  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
 cwist_http2_flow_control_add_send_window_checked  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
 cwist_http2_flow_control_consume  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
@@ -117,36 +98,26 @@ cwist_http_server_loop  # raw only by design: accept loop that never returns and
 cwist_https_dispatch  # raw only by design: HTTPS pool internals; they hand a connection to pool threads together with a C handler pointer, which a caller-owned TlsConnection must never be given to
 cwist_https_park  # raw only by design: HTTPS pool internals; they hand a connection to pool threads together with a C handler pointer, which a caller-owned TlsConnection must never be given to
 cwist_https_server_loop  # raw only by design: accept loop that never returns and calls a C handler on pool threads; App::listen with use_https is the safe server, TlsContext::accept the socket-level form
-cwist_io_queue_create  # raw only: cwist/sys/io/cwist_io.h
-cwist_io_queue_destroy  # raw only: cwist/sys/io/cwist_io.h
-cwist_io_queue_run  # raw only: cwist/sys/io/cwist_io.h
-cwist_io_queue_stop  # raw only: cwist/sys/io/cwist_io.h
-cwist_io_queue_submit  # raw only: cwist/sys/io/cwist_io.h
-cwist_io_uring_destroy_sqpoll  # raw only: cwist/sys/io/uring_sqpoll.h
-cwist_io_uring_init_sqpoll  # raw only: cwist/sys/io/uring_sqpoll.h
-cwist_io_uring_sqpoll_send  # raw only: cwist/sys/io/uring_sqpoll.h
-cwist_json_heal  # raw only: cwist/core/utils/json_heal.h
-cwist_json_schema_align  # raw only: cwist/core/utils/json_heal.h
-cwist_jwt_chunks_free  # raw only: cwist/security/jwt/jwt.h
-cwist_jwt_join_chunks  # raw only: cwist/security/jwt/jwt.h
-cwist_jwt_sign_chunks  # raw only: cwist/security/jwt/jwt.h
-cwist_jwt_split_chunks  # raw only: cwist/security/jwt/jwt.h
-cwist_jwt_verify_chunks  # raw only: cwist/security/jwt/jwt.h
-cwist_jwt_verify_with_leeway  # raw only: cwist/security/jwt/jwt.h
+cwist_io_queue_create  # raw only by design: the C job queue behind the server I/O workers; cwist::Scheduler and Rust threads cover application use
+cwist_io_queue_destroy  # raw only by design: the C job queue behind the server I/O workers; cwist::Scheduler and Rust threads cover application use
+cwist_io_queue_run  # raw only by design: the C job queue behind the server I/O workers; cwist::Scheduler and Rust threads cover application use
+cwist_io_queue_stop  # raw only by design: the C job queue behind the server I/O workers; cwist::Scheduler and Rust threads cover application use
+cwist_io_queue_submit  # raw only by design: the C job queue behind the server I/O workers; cwist::Scheduler and Rust threads cover application use
+cwist_io_uring_destroy_sqpoll  # raw only by design: io_uring SQPOLL ring primitive used by the reactor
+cwist_io_uring_init_sqpoll  # raw only by design: io_uring SQPOLL ring primitive used by the reactor
+cwist_io_uring_sqpoll_send  # raw only by design: io_uring SQPOLL ring primitive used by the reactor
 cwist_livemsg_serve  # raw only by design: process entry points that take a context-free C function returning the config by value; LiveMsg::websocket/webrtc + run is the safe form
 cwist_livemsg_serve_args  # raw only by design: process entry points that take a context-free C function returning the config by value; LiveMsg::websocket/webrtc + run is the safe form
-cwist_log_init  # raw only: cwist/core/log.h
-cwist_log_write  # raw only: cwist/core/log.h
-cwist_lwip_active_connections  # baremetal-port: not in hosted builds
-cwist_lwip_close  # baremetal-port: not in hosted builds
-cwist_lwip_config_init  # baremetal-port: not in hosted builds
-cwist_lwip_get_connection_info  # baremetal-port: not in hosted builds
-cwist_lwip_get_server_stats  # baremetal-port: not in hosted builds
-cwist_lwip_listen  # baremetal-port: not in hosted builds
-cwist_lwip_tls_create  # baremetal-port: not in hosted builds
-cwist_lwip_tls_destroy  # baremetal-port: not in hosted builds
-cwist_malloc  # raw only: cwist/core/mem/alloc.h
-cwist_malloc_shim  # raw only: cwist/core/mem/intercept.h
+cwist_lwip_active_connections  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_close  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_config_init  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_get_connection_info  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_get_server_stats  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_listen  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_tls_create  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_lwip_tls_destroy  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
+cwist_malloc  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
+cwist_malloc_shim  # raw only by design: allocator interception shims for C libraries linked into CWIST
 cwist_metric_observe  # needs C API: the value parameter is long double, which bindgen binds as u128 (wrong ABI); add void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) and void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value)
 cwist_metric_set  # needs C API: the value parameter is long double, which bindgen binds as u128 (wrong ABI); add void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) and void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value)
 cwist_nats_native  # raw only by design: returns the cnats natsConnection, a type of a library this crate does not bind
@@ -164,40 +135,18 @@ cwist_reactor_timer_arm  # raw only by design: reactor timer primitives over cal
 cwist_reactor_timer_armed  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
 cwist_reactor_timer_cancel  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
 cwist_reactor_timer_init  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
-cwist_realloc  # raw only: cwist/core/mem/alloc.h
-cwist_realloc_shim  # raw only: cwist/core/mem/intercept.h
-cwist_reg_ptr  # raw only: cwist/core/mem/gc.h
-cwist_reg_ptr_sized  # raw only: cwist/core/mem/gc.h
-cwist_release_guard_acquire  # raw only: cwist/core/mem/gc.h
-cwist_release_guard_init  # raw only: cwist/core/mem/gc.h
+cwist_realloc  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
+cwist_realloc_shim  # raw only by design: allocator interception shims for C libraries linked into CWIST
+cwist_reg_ptr  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_reg_ptr_sized  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_release_guard_acquire  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
+cwist_release_guard_init  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_sched_p2c_select_worker  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
-cwist_seq_assembler_create  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_create_limited  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_destroy  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_feed  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_get_data  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_is_complete  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_recovery_targets  # raw only: cwist/core/seq/seq.h
-cwist_seq_assembler_reset  # raw only: cwist/core/seq/seq.h
-cwist_seq_auth_context_create  # raw only: cwist/core/seq/seq_auth.h
-cwist_seq_auth_context_destroy  # raw only: cwist/core/seq/seq_auth.h
-cwist_seq_auth_mark_complete  # raw only: cwist/core/seq/seq_auth.h
-cwist_seq_auth_random  # raw only: cwist/core/seq/seq_auth.h
-cwist_seq_auth_unwrap  # raw only: cwist/core/seq/seq_auth.h
-cwist_seq_auth_wrap  # raw only: cwist/core/seq/seq_auth.h
-cwist_seq_chunk_build_header  # raw only: cwist/core/seq/seq.h
-cwist_seq_chunk_parse  # raw only: cwist/core/seq/seq.h
-cwist_seq_message_free  # raw only: cwist/core/seq/seq.h
-cwist_seq_split  # raw only: cwist/core/seq/seq.h
 cwist_session_destroy  # raw only by design: the request owns the session cwist_session_start() attaches and destroys it with itself; a second destroy from Rust would be a double free
-cwist_strdup  # raw only: cwist/core/mem/alloc.h
-cwist_strndup  # raw only: cwist/core/mem/alloc.h
-cwist_template_render  # raw only: cwist/core/template/template.h
-cwist_template_render_ex  # raw only: cwist/core/template/template.h
-cwist_template_render_file  # raw only: cwist/core/template/template.h
-cwist_template_render_file_ex  # raw only: cwist/core/template/template.h
-cwist_template_render_file_rooted  # raw only: cwist/core/template/template.h
-cwist_template_render_rooted  # raw only: cwist/core/template/template.h
+cwist_strdup  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
+cwist_strndup  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
+cwist_template_render  # raw only by design: same result as cwist_template_render_ex / cwist_template_render_file_ex without the diagnostic; the wrapper calls the _ex forms
+cwist_template_render_file  # raw only by design: same result as cwist_template_render_ex / cwist_template_render_file_ex without the diagnostic; the wrapper calls the _ex forms
 cwist_webtransport_client_close  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_is_open  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_open_bidi  # raw only by design: WebTransport is not bound (project decision)
@@ -218,6 +167,3 @@ cwist_webtransport_read  # raw only by design: WebTransport is not bound (projec
 cwist_webtransport_send_datagram  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_set_new_stream_handler  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_write  # raw only by design: WebTransport is not bound (project decision)
-cwist_zod_parse  # raw only: cwist/core/utils/zod.h
-cwist_zod_print_errors  # raw only: cwist/core/utils/zod.h
-cwist_zod_validate  # raw only: cwist/core/utils/zod.h

@@ -5,7 +5,7 @@ framework and application server.
 
 This crate wraps the raw FFI provided by `cwist-sys` with an idiomatic Rust API
 for routing, middleware, request/response handling, WebSocket, gRPC, HTTP
-clients and graceful shutdown. It is supported and follows semantic
+clients, databases, Redis, NATS, templates, validation and graceful shutdown. It is supported and follows semantic
 versioning: while the version is 0.x, a breaking change bumps the minor
 version.
 
