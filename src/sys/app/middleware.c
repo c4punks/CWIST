@@ -805,6 +805,9 @@ static void cwist_mw_jwt_auth_handler(cwist_http_request *req, cwist_http_respon
 }
 
 typedef struct {
+    /* Copy of the registered secret, owned by the table. A slot is never
+     * rewritten or freed: its wrapper function may be installed in an app
+     * for the rest of the process. */
     const char *secret;
 } cwist_jwt_mw_cfg_t;
 
@@ -843,8 +846,11 @@ static cwist_middleware_func s_jwt_wrappers[CWIST_JWT_MAX_SECRETS] = {
 
 /**
  * @brief Register a JWT secret in a static slot and return the matching middleware wrapper.
- * @param secret Borrowed signing secret used to verify bearer tokens.
- * @return Middleware wrapper bound to the supplied secret, or NULL on overflow.
+ * @param secret Signing secret used to verify bearer tokens. Copied once per
+ *        distinct value; a repeated secret reuses its slot, so repeated calls
+ *        do not grow memory.
+ * @return Middleware wrapper bound to the supplied secret, or NULL on overflow
+ *         or allocation failure.
  */
 cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
     if (!secret) return NULL;
@@ -876,8 +882,17 @@ cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
         return NULL;
     }
 
-    int slot = s_jwt_cfg_count++;
-    s_jwt_cfgs[slot].secret = secret;
+    /* The caller's buffer may be gone when a request arrives (a binding
+     * passes a temporary string): keep our own copy. It lives as long as
+     * the wrapper can run, which is the rest of the process. */
+    char *copy = cwist_strdup(secret);
+    if (!copy) {
+        pthread_mutex_unlock(&s_jwt_cfg_mutex);
+        return NULL;
+    }
+    int slot = s_jwt_cfg_count;
+    s_jwt_cfgs[slot].secret = copy;
+    s_jwt_cfg_count = slot + 1;
 
     pthread_mutex_unlock(&s_jwt_cfg_mutex);
     return s_jwt_wrappers[slot];
