@@ -21,12 +21,10 @@ cwist_gc_raw
 cwist_gc_rotate
 cwist_gc_shutdown
 cwist_grpc_call_await_headers
-cwist_grpc_call_cancel
 cwist_grpc_call_committed
 cwist_grpc_call_refused
 cwist_grpc_call_retry_pushback_ms
 cwist_grpc_call_start_ex
-cwist_grpc_call_status
 cwist_grpc_channel_call_cancel
 cwist_grpc_routes_clone
 cwist_grpc_routes_destroy
@@ -71,7 +69,6 @@ cwist_nats_subscribe
 cwist_nuke_signal_handler
 cwist_nuke_sync
 cwist_reactor_add_out
-cwist_redis_command
 cwist_redis_pool_publish
 cwist_redis_publish
 cwist_reg_ptr
