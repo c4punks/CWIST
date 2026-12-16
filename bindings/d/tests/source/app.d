@@ -24,6 +24,14 @@ import std.string : indexOf, toLower;
 
 enum certDir = __FILE_FULL_PATH__.dirName.dirName.dirName.dirName.dirName ~ "/example/othello-web";
 
+/// True when the last socket call was interrupted by a signal (the D GC pauses threads with one).
+bool interrupted()
+{
+    import core.stdc.errno : EINTR, errno;
+
+    return errno == EINTR;
+}
+
 ushort freePort()
 {
     auto s = new TcpSocket();
@@ -47,6 +55,8 @@ string rawRequest(ushort port, string request)
     for (;;)
     {
         auto n = s.receive(buf[]);
+        if (n < 0 && interrupted())
+            continue;
         if (n <= 0)
             break;
         all ~= buf[0 .. n];
@@ -84,7 +94,8 @@ struct Server
     ushort port;
     Thread thread;
 
-    static Server start(void delegate(ref App) setup, bool tls = false)
+    static Server start(void delegate(ref App) setup, bool tls = false,
+            void delegate(ref App, ushort) run = null)
     {
         Server s;
         s.port = freePort();
@@ -93,7 +104,10 @@ struct Server
             auto app = App.create();
             app.get("/ping", (Request, Response res) { res.body = "pong"; });
             setup(app);
-            app.listen(port);
+            if (run is null)
+                app.listen(port);
+            else
+                run(app, port);
         });
         s.thread.start();
         const deadline = MonoTime.currTime + dur!"seconds"(10);
@@ -268,6 +282,8 @@ void recvExact(Socket s, ubyte[] buf)
     while (got < buf.length)
     {
         auto n = s.receive(buf[got .. $]);
+        if (n < 0 && interrupted())
+            continue; // a GC pause signal interrupted the call
         enforce(n > 0, "connection closed");
         got += n;
     }
@@ -370,8 +386,47 @@ void main()
     writeln("API coverage: ", boundCount, " baseline functions declared in cwist.c");
     // Shutdowns skip the drain wait in tests.
     g_cwist_drain_timeout_sec = 0;
+    // Stand-alone servers write to sockets a peer may have closed; App.listen
+    // ignores SIGPIPE on its own, a hand-written accept loop has to.
+    import core.sys.posix.signal : SIG_IGN, SIGPIPE, signal;
+
+    signal(SIGPIPE, SIG_IGN);
+    import t_clients : testHttpsStandalone;
+
     testDispatchAndOwnership();
     testHttpRoutes();
+    import t_http;
+
+    testHttpMessages();
+    testSseStream();
+    testDeferred();
+    import t_app;
+
+    testServerModes();
+    testMultiport();
+    testTlsAndHttp2();
+    import t_realtime;
+
+    testWsAsync();
+    testGraphql();
+    testLiveMsg();
+    import t_clients;
+
+    testHttpClient();
+    testHttpsStandalone(); // after apps have served TLS and stopped in this process
+    testHttp3();
+    testGrpc();
+    testProxy();
+    import t_data;
+
+    testNukeAndSync();
+    testRedis();
+    testNats();
+    testSqlServers();
+    import t_util;
+
+    testHtmlAndBinding();
+    testJwtClaims();
     testStaticFiles();
     testWebSocket();
     testHttps();

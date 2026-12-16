@@ -78,7 +78,7 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then
             export PKG_CONFIG_PATH="$PKG_CONFIG_PATH:/opt/homebrew/opt/curl/lib/pkgconfig"
           fi
-          ldc2 --version | head -1
+          ldc2 --version | sed -n 1p
           cd bindings/d
           dub test --compiler=ldc2
 
