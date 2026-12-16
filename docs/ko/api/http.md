@@ -167,6 +167,30 @@ bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t metho
   동기화해야 합니다.
 
 
+## 세션
+
+### `cwist_session_detach`
+```c
+cwist_session_t *cwist_session_detach(cwist_http_request *req);
+```
+요청에 연결된 세션을 요청에서 떼어 내 반환합니다. `cwist_session_start()`는 세션을 요청에 저장하고, `cwist_http_request_destroy()`는 요청과 함께 그 세션을 파괴합니다. 떼어 낸 뒤에는 호출자가 세션을 소유하며 `cwist_session_destroy()`로 정확히 한 번 해제해야 합니다. 세션이 요청보다 오래 살아야 할 때 씁니다. 핸들러가 세션 객체를 계속 들고 있을 수 있는 언어 바인딩이 그런 경우입니다. `req`가 NULL이거나 요청에 세션이 없으면 NULL을 반환합니다.
+
+- 호출 뒤에는 요청에 세션이 없습니다. 세션 미들웨어는 요청이 아직 들고 있는 세션만 커밋하므로, 떼어 낸 세션에 대해서는 쿠키를 쓰지 않습니다. 변경 내용을 클라이언트에 전달해야 한다면 응답을 보내기 전에 `cwist_session_commit()`을 직접 호출하세요.
+- 플래시 헬퍼는 요청의 세션을 거쳐 동작하므로 이 요청이 끝날 때까지 아무 일도 하지 않습니다.
+- 세션은 자신을 시작한 앱의 포인터를 계속 가지고 있습니다. `cwist_app_destroy()`를 호출하기 전에 세션을 파괴하세요.
+- 요청을 처리하는 스레드에서 호출하세요. 세션에는 동기화가 없습니다. 떼어 낸 뒤에는 다른 스레드에서 써도 되지만 한 번에 한 스레드만 사용해야 합니다.
+
+```c
+static void handler(cwist_http_request *req, cwist_http_response *res) {
+    cwist_session_t *session = cwist_session_detach(req);
+    if (!session) return;
+    cwist_session_set(session, "user", "alice");
+    cwist_session_commit(session, res);
+    keep_for_later(session); /* cwist_session_destroy() when done */
+}
+```
+
+
 ## 서버 코어
 
 ### Keep-alive 처리

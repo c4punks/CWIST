@@ -173,6 +173,30 @@ bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t metho
   `cwist_mux_serve()`, so a shared context needs its own synchronization.
 
 
+## Sessions
+
+### `cwist_session_detach`
+```c
+cwist_session_t *cwist_session_detach(cwist_http_request *req);
+```
+Takes the session of a request away from the request and returns it. `cwist_session_start()` stores the session in the request, and `cwist_http_request_destroy()` destroys it with the request. After the detach the caller owns the session and releases it with `cwist_session_destroy()`, exactly once. Use it when the session must live longer than the request, for example a language binding whose session object the handler may keep. Returns NULL when `req` is NULL or has no session.
+
+- The request has no session afterwards. The session middleware commits only the session the request still holds, so it writes no cookie for a detached one. Call `cwist_session_commit()` with the response yourself, before the response is sent, if the changes must reach the client.
+- The flash helpers work through the request's session and do nothing for the rest of the request.
+- The session keeps a pointer to the app that started it. Destroy it before `cwist_app_destroy()`.
+- Call it on the thread that is handling the request. A session is not synchronized. After the detach it may be used from another thread, by one thread at a time.
+
+```c
+static void handler(cwist_http_request *req, cwist_http_response *res) {
+    cwist_session_t *session = cwist_session_detach(req);
+    if (!session) return;
+    cwist_session_set(session, "user", "alice");
+    cwist_session_commit(session, res);
+    keep_for_later(session); /* cwist_session_destroy() when done */
+}
+```
+
+
 ## Server Core
 
 ### Keep-alive handling

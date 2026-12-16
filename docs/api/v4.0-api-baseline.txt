@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (890) ==
+== functions (891) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -790,6 +790,7 @@ cwist_seq_split
 cwist_session_commit
 cwist_session_delete
 cwist_session_destroy
+cwist_session_detach
 cwist_session_get
 cwist_session_invalidate
 cwist_session_set
@@ -896,7 +897,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (891) ==
+== function signatures (892) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1683,6 +1684,7 @@ cwist_seq_split: bool (const uint8_t *, size_t, uint16_t, cwist_seq_message_t *)
 cwist_session_commit: int (cwist_session_t *, cwist_http_response *)
 cwist_session_delete: void (cwist_session_t *, const char *)
 cwist_session_destroy: void (cwist_session_t *)
+cwist_session_detach: cwist_session_t * (cwist_http_request *)
 cwist_session_get: const char * (cwist_session_t *, const char *)
 cwist_session_invalidate: void (cwist_session_t *)
 cwist_session_set: int (cwist_session_t *, const char *, const char *)

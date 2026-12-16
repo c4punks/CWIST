@@ -760,6 +760,7 @@ cwist_seq_split: raw only: cwist/core/seq/seq.h
 cwist_session_commit: raw only: cwist/net/http/session.h
 cwist_session_delete: raw only: cwist/net/http/session.h
 cwist_session_destroy: raw only: cwist/net/http/session.h
+cwist_session_detach: new in 4.5.1, wrapper pending
 cwist_session_get: raw only: cwist/net/http/session.h
 cwist_session_invalidate: raw only: cwist/net/http/session.h
 cwist_session_set: raw only: cwist/net/http/session.h
