@@ -142,7 +142,7 @@ cwist_app_use(app, cwist_mw_jwt_auth("my-secret"));
 // 이 미들웨어 뒤에 있는 핸들러 안에서:
 const cwist_jwt_claims *claims = cwist_mw_jwt_get_claims(req);
 ```
-`secret`은 널로 끝나는 문자열이어야 하며, 미들웨어가 호출되는 동안 계속 유효해야 합니다. 보통 static 문자열이나 전역 문자열을 씁니다.
+`secret`은 널로 끝나는 문자열입니다. 내부에서 복사해 두므로 호출자의 버퍼는 호출이 끝난 뒤까지 유지할 필요가 없습니다. 서로 다른 시크릿마다 복사본 하나를 프로세스가 끝날 때까지 보관하며, 같은 시크릿을 다시 등록하면 새로 할당하지 않고 같은 미들웨어를 반환합니다. 한 프로세스에서 등록할 수 있는 서로 다른 시크릿은 최대 8개입니다.
 
 `cwist_jwt_claims_get(claims, key)`는 문자열 클레임만 반환합니다. `cwist_jwt_claims_json()`(`cwist/security/jwt/jwt.h`)은 검증된 페이로드 전체를 cJSON 객체로 반환하므로 숫자, 불리언, 배열, 중첩 객체도 읽을 수 있습니다.
 ```c
