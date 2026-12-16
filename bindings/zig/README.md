@@ -9,7 +9,8 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   WASI or bare-metal port headers), so `cwist.c` has 903 of the 913
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (lwIP port functions) with the reason.
-* `src/cwist.zig` adds a Zig layer on top:
+* `src/cwist.zig` (the package root) and the files it re-exports
+  (`src/http.zig`, `src/html.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -39,10 +40,13 @@ export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 cd bindings/zig && zig build test
 ```
 
-`zig build test` runs the in-memory tests in `src/cwist.zig` and the
-real-socket tests in `src/socket_test.zig` (HTTP routes, error handlers,
-static files with 304, WebSocket echo and the Origin policy, HTTPS through
-`curl`). The HTTPS test needs `curl`.
+`zig build test` runs the in-memory tests (`src/cwist.zig` and the
+`src/*_test.zig` files it imports) and the real-socket tests
+(`src/socket_test.zig` and the `*_socket_test.zig` files it imports: HTTP
+routes, error handlers, static files with 304, live SSE, chunked bodies,
+deferred responses, WebSocket echo and the Origin policy, HTTPS through
+`curl`). The HTTPS test needs `curl`. Test files are written under
+`.zig-cache/tmp/`.
 
 ## API coverage gate
 
@@ -56,8 +60,9 @@ thing from the header list without a compiler. Both run in `zig.yml`. The step
 reads `docs/api/` and works only inside the CWIST repository.
 
 The script also checks the idiomatic layer: every translated function must be
-called by `src/cwist.zig` (as `c.<name>`) or be listed in `api-unwrapped.txt`
-(reachable through the raw `c` module only). That list may only shrink too.
+called by a wrapper source under `src/` (as `c.<name>`; test files do not
+count) or be listed in `api-unwrapped.txt` with the reason it is raw only.
+That list may only shrink too.
 
 `build.zig` links libcwist and its bundled dependencies statically from the
 `cwist.pc` link directories; `-lstdc++` maps to Zig's own libc++. On macOS,
@@ -100,6 +105,18 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `Response` | Borrowed view of one HTTP response |
 | `OwnedResponse` | Heap-allocated response for out-of-handler use |
 | `AsyncResponse` | Deferred response across threads |
+| `Request` (more) | `queryParams`, `pathParams`, `cookies`, `multipart`, `clientIp`, `wantsFragment`, `fragmentTarget` |
+| `Response` (more) | `body`, `header`, `removeHeader`, security headers, `setBodyStatic`, `setBodyManaged`, `sendFile`, chunked producer (`streamBegin`/`streamWrite`/`streamEnd`), buffered SSE (`sseInit`/`sseEvent`/`sseData`/`sseComment`), cookies, HTML answers (`setHtml`, `setView`, `addOob`, `htmlRedirect`), `serialize`, `serializeHead`, `stringify` |
+| `OwnedRequest` | A request parsed from bytes, for tools and tests |
+| `SString`, `CwistString` | CWIST strings and owned C strings (`deinit` frees with `cwist_free`) |
+| `Arena` | Request-scoped bump allocator; `QueryMap.initInArena`, `OwnedResponse.initInArena` |
+| `QueryMap`, `Cookies`, `CookieOptions` | String maps, cookie parsing, `http.cookieEncode`/`cookieDecode` |
+| `Multipart` | `multipart/form-data` parser |
+| `JsonBuilder` | JSON text builder |
+| `HeaderList` | Standalone header list |
+| `SseStream`, `SseEvent` | Live Server-Sent Events stream that outlives the handler |
+| `Element`, `Component(Props)` | HTML element builder and components |
+| `http.statusReason`, `formatDate`, `parseDate`, `methodName`, `parseMethod`, `serverStats` | Small helpers |
 | `App` | Server lifecycle, routes (`routeWith`, `RouteOptions`), middleware, error handlers, WebSocket routes, static files, HTTPS/HTTP2/HTTP3 setup |
 | `WebSocket`, `Message` | Blocking WebSocket connection and received messages |
 | `shutdown` | Graceful shutdown from any thread |
@@ -165,6 +182,14 @@ in the C headers; Zig does not manage their lifetimes automatically.
   be safe to use from any thread.
 * No Zig error crosses into C, and a panic aborts the process (Zig does not
   unwind).
+* Strings passed to C are `[:0]const u8`. A string with a NUL byte before
+  its end is refused with `error.InteriorNul` (lookups return null), because
+  C would read a shorter string. Bodies and other binary data are slices and
+  use the length-carrying C functions.
+* Memory CWIST allocates is returned as an owning type (`SString`,
+  `CwistString`, `Multipart`, ...) whose `deinit` frees it with CWIST's
+  allocator. Strings returned by accessors are borrowed and NUL terminated
+  (`[:0]const u8`), so they can be passed back to the API.
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.

@@ -31,8 +31,37 @@
 
 const std = @import("std");
 
-/// The raw C API, for anything this module does not wrap yet.
-pub const c = @import("c");
+const support = @import("support.zig");
+
+/// The raw C API, for anything this module does not wrap.
+pub const c = support.c;
+
+pub const http = @import("http.zig");
+pub const html = @import("html.zig");
+
+pub const SString = http.SString;
+pub const CwistString = http.CwistString;
+pub const Arena = http.Arena;
+pub const QueryMap = http.QueryMap;
+pub const Cookies = http.Cookies;
+pub const CookieOptions = http.CookieOptions;
+pub const SameSite = http.SameSite;
+pub const Multipart = http.Multipart;
+pub const JsonBuilder = http.JsonBuilder;
+pub const HeaderList = http.HeaderList;
+pub const OwnedRequest = http.OwnedRequest;
+pub const SseEvent = http.SseEvent;
+pub const SseStream = http.SseStream;
+pub const Element = html.Element;
+pub const Component = html.Component;
+
+const consume = support.consume;
+const sstringBytes = support.sstringBytes;
+const cString = support.cString;
+const checkContext = support.checkContext;
+const ctxPtr = support.ctxPtr;
+const z = support.z;
+const zOpt = support.zOpt;
 
 /// The C functions with `_Atomic` parameters, which translate-c leaves out
 /// of `c` (see src/c_atomic.zig).
@@ -60,6 +89,17 @@ pub const Error = error{
     /// cannot be loaded, a static directory, a WebSocket policy for a path
     /// that is not a WebSocket route, or an out-of-memory copy.
     Config,
+    /// A string argument holds a NUL byte before its end; C would read a
+    /// shorter string, so the call is refused.
+    InteriorNul,
+    /// CWIST could not allocate memory.
+    NoMemory,
+    /// CWIST reported a failure, for example malformed input.
+    Rejected,
+    /// The output buffer passed in is too small.
+    BufferTooSmall,
+    /// The connection, stream or handle is closed.
+    Closed,
 };
 
 /// HTTP request method.
@@ -74,7 +114,21 @@ pub const Method = enum {
     connect,
     unknown,
 
-    fn toC(self: Method) ?c.cwist_http_method_t {
+    pub fn fromC(m: c.cwist_http_method_t) Method {
+        return switch (m) {
+            c.CWIST_HTTP_GET => .get,
+            c.CWIST_HTTP_POST => .post,
+            c.CWIST_HTTP_PUT => .put,
+            c.CWIST_HTTP_DELETE => .delete,
+            c.CWIST_HTTP_PATCH => .patch,
+            c.CWIST_HTTP_HEAD => .head,
+            c.CWIST_HTTP_OPTIONS => .options,
+            c.CWIST_HTTP_CONNECT => .connect,
+            else => .unknown,
+        };
+    }
+
+    pub fn toC(self: Method) ?c.cwist_http_method_t {
         return switch (self) {
             .get => c.CWIST_HTTP_GET,
             .post => c.CWIST_HTTP_POST,
@@ -205,55 +259,29 @@ pub const Next = struct {
 /// Tracks whether in-memory dispatch is currently running on this thread.
 threadlocal var in_memory_dispatch: bool = false;
 
-/// Checks a `cwist_error_t` and releases it, as C callers must.
-fn consume(err_in: c.cwist_error_t) bool {
-    var err = err_in;
-    const ok = c.cwist_error_is_ok_extern(&err);
-    c.cwist_error_dispose(&err);
-    return ok;
-}
-
-/// Bytes of a `cwist_sstring`, or "" when it is NULL or empty.
-fn sstringBytes(s: [*c]c.cwist_sstring) []const u8 {
-    if (s == null) return "";
-    const str = s.*;
-    if (str.data == null or str.size == 0) return "";
-    return str.data[0..str.size];
-}
-
-/// A NUL-terminated C string returned by CWIST, or null.
-fn cString(p: [*c]const u8) ?[]const u8 {
-    if (p == null) return null;
-    return std.mem.span(@as([*:0]const u8, @ptrCast(p)));
-}
-
 /// The request a handler receives; a view for one handler call.
+///
+/// Every slice returned here is borrowed from the request and valid until
+/// the handler returns (for an `OwnedRequest`, until its `deinit`). A
+/// request is used by one thread at a time.
 pub const Request = struct {
     raw: *c.cwist_http_request,
 
     /// The request method.
     pub fn method(self: Request) Method {
-        return switch (self.raw.method) {
-            c.CWIST_HTTP_GET => .get,
-            c.CWIST_HTTP_POST => .post,
-            c.CWIST_HTTP_PUT => .put,
-            c.CWIST_HTTP_DELETE => .delete,
-            c.CWIST_HTTP_PATCH => .patch,
-            c.CWIST_HTTP_HEAD => .head,
-            c.CWIST_HTTP_OPTIONS => .options,
-            c.CWIST_HTTP_CONNECT => .connect,
-            else => .unknown,
-        };
+        return Method.fromC(c.cwist_http_request_method(self.raw));
     }
 
     /// The request path without the query string, e.g. "/users/7".
     pub fn path(self: Request) []const u8 {
-        return sstringBytes(self.raw.path);
+        var len: usize = 0;
+        return support.cBytes(c.cwist_http_request_path(self.raw, &len), len) orelse "";
     }
 
-    /// The request body.
+    /// The request body (may contain NUL bytes).
     pub fn body(self: Request) []const u8 {
-        return sstringBytes(self.raw.body);
+        var len: usize = 0;
+        return support.cBytes(c.cwist_http_request_body(self.raw, &len), len) orelse "";
     }
 
     /// The raw query string without the `?`, or null when there is none.
@@ -290,24 +318,81 @@ pub const Request = struct {
     }
 
     /// The value of a request header (case-insensitive name), if present.
-    pub fn header(self: Request, name: [:0]const u8) ?[]const u8 {
-        return cString(c.cwist_http_header_get(self.raw.headers, name.ptr));
+    pub fn header(self: Request, name: [:0]const u8) ?[:0]const u8 {
+        if (support.hasNul(name)) return null;
+        return cString(c.cwist_http_request_header(self.raw, name.ptr));
     }
 
     /// A path parameter captured by a `:name` segment of the route.
-    pub fn param(self: Request, name: [:0]const u8) ?[]const u8 {
-        if (self.raw.path_params == null) return null;
-        return cString(c.cwist_query_map_get(self.raw.path_params, name.ptr));
+    pub fn param(self: Request, name: [:0]const u8) ?[:0]const u8 {
+        if (support.hasNul(name)) return null;
+        return cString(c.cwist_http_request_path_param(self.raw, name.ptr));
     }
 
-    /// A query-string parameter (`?name=value`).
-    pub fn query(self: Request, name: [:0]const u8) ?[]const u8 {
+    /// A query-string parameter (`?name=value`), percent-decoded.
+    pub fn query(self: Request, name: [:0]const u8) ?[:0]const u8 {
+        if (support.hasNul(name)) return null;
+        return cString(c.cwist_http_request_query_param(self.raw, name.ptr));
+    }
+
+    /// All query parameters as a map view, or null when the request has
+    /// none. Owned by the request: do not `deinit` it.
+    pub fn queryParams(self: Request) ?QueryMap {
         if (self.raw.query_params == null) return null;
-        return cString(c.cwist_query_map_get(self.raw.query_params, name.ptr));
+        return QueryMap.view(self.raw.query_params);
+    }
+
+    /// All path parameters as a map view, or null outside a routed handler.
+    pub fn pathParams(self: Request) ?QueryMap {
+        if (self.raw.path_params == null) return null;
+        return QueryMap.view(self.raw.path_params);
+    }
+
+    /// The cookies of the `Cookie` header, parsed into a map the caller
+    /// owns (`deinit`).
+    pub fn cookies(self: Request) Error!Cookies {
+        const map = try QueryMap.init();
+        errdefer map.deinit();
+        c.cwist_cookie_parse(map.raw, c.cwist_http_request_header(self.raw, "Cookie"));
+        return .{ .map = map };
+    }
+
+    /// The `multipart/form-data` body, parsed; owned by the caller.
+    /// `error.Rejected` when the Content-Type has no boundary or the body
+    /// is malformed.
+    pub fn multipart(self: Request) Error!Multipart {
+        const content_type = c.cwist_http_request_header(self.raw, "Content-Type");
+        if (content_type == null) return error.Rejected;
+        const boundary = CwistString.take(c.cwist_multipart_extract_boundary(content_type)) orelse return error.Rejected;
+        defer boundary.deinit();
+        return Multipart.parse(self.body(), boundary.bytes());
+    }
+
+    /// The peer address as text (HTTP/1, HTTP/2 and HTTP/3; IPv4-mapped
+    /// IPv6 is shown as IPv4). Owned by the caller; null when unknown, as
+    /// in in-memory dispatch.
+    pub fn clientIp(self: Request) ?SString {
+        return SString.take(c.cwist_http_request_client_ip(self.raw));
+    }
+
+    /// Whether the client asked for an HTML fragment instead of a page
+    /// (`HX-Request: true` or a `Turbo-Frame` header).
+    pub fn wantsFragment(self: Request) bool {
+        return c.cwist_http_request_wants_fragment(self.raw);
+    }
+
+    /// The element id the client will swap the fragment into, if it said.
+    pub fn fragmentTarget(self: Request) ?[:0]const u8 {
+        return cString(c.cwist_http_request_fragment_target(self.raw));
     }
 };
 
 /// The response a handler fills in; a view for one handler call.
+///
+/// Slices returned here are borrowed until the field is changed or the
+/// handler returns. A response is used by one thread at a time; after
+/// `AsyncResponse.defer` it belongs to the deferred handle and every
+/// mutating call fails with `error.Deferred`.
 pub const Response = struct {
     raw: *c.cwist_http_response,
 
@@ -319,36 +404,263 @@ pub const Response = struct {
     /// Returns the status code, or 0 if deferred.
     pub fn status(self: Response) u16 {
         if (self.isDeferred()) return 0;
-        return self.raw.status_code;
+        return @intCast(c.cwist_http_response_status(self.raw));
     }
 
     /// Sets the status code, e.g. 201. Ignored if deferred.
     pub fn setStatus(self: Response, code: u16) void {
         if (self.isDeferred()) return;
-        self.raw.status_code = code;
+        c.cwist_http_response_set_status(self.raw, code);
     }
 
     /// Replaces the response body. CWIST copies the bytes.
     pub fn setBody(self: Response, bytes: []const u8) Error!void {
         if (self.isDeferred()) return error.Deferred;
-        if (self.raw.body == null) return error.Body;
-        if (!consume(c.cwist_sstring_assign_len(self.raw.body, bytes.ptr, bytes.len))) {
-            return error.Body;
+        if (c.cwist_http_response_set_body(self.raw, bytes.ptr, bytes.len) != 0) return error.Body;
+    }
+
+    /// The current body: the buffered one, or the zero-copy one when set.
+    /// A file or producer stream is not included.
+    pub fn body(self: Response) []const u8 {
+        var len: usize = 0;
+        const p = c.cwist_http_response_body(self.raw, &len) orelse return "";
+        return @as([*]const u8, @ptrCast(p))[0..len];
+    }
+
+    /// Uses `bytes` as the body without copying. `bytes` must stay valid
+    /// and unchanged until the response has been sent (static data, or
+    /// memory that outlives the server).
+    pub fn setBodyStatic(self: Response, bytes: []const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        c.cwist_http_response_set_body_ptr(self.raw, bytes.ptr, bytes.len);
+    }
+
+    /// Uses `bytes` as the body without copying and calls
+    /// `release(context, bytes)` exactly once when CWIST is done with them:
+    /// after the send, when the body is replaced, or right here when the
+    /// call fails. `release` may run on another thread.
+    pub fn setBodyManaged(
+        self: Response,
+        bytes: []const u8,
+        context: anytype,
+        comptime release: fn (@TypeOf(context), []const u8) void,
+    ) Error!void {
+        const Context = @TypeOf(context);
+        checkContext(Context);
+        const Cleanup = struct {
+            fn call(ptr: ?*const anyopaque, len: usize, ctx: ?*anyopaque) callconv(.c) void {
+                const data: []const u8 = if (ptr) |p| @as([*]const u8, @ptrCast(p))[0..len] else "";
+                release(support.ctxCast(Context, ctx), data);
+            }
+        };
+        if (self.isDeferred()) {
+            release(context, bytes);
+            return error.Deferred;
         }
+        c.cwist_http_response_set_body_ptr_managed(self.raw, bytes.ptr, bytes.len, &Cleanup.call, ctxPtr(context));
     }
 
     /// Adds a response header. CWIST copies both strings and rejects names
     /// or values containing CR or LF.
     pub fn addHeader(self: Response, name: [:0]const u8, value: [:0]const u8) Error!void {
         if (self.isDeferred()) return error.Deferred;
-        if (!consume(c.cwist_http_header_add(&self.raw.headers, name.ptr, value.ptr))) {
+        if (!consume(c.cwist_http_response_header_add(self.raw, try z(name), try z(value)))) {
             return error.Header;
         }
+    }
+
+    /// The first response header named `name` (case-insensitive).
+    pub fn header(self: Response, name: [:0]const u8) ?[:0]const u8 {
+        if (support.hasNul(name)) return null;
+        return cString(c.cwist_http_response_header(self.raw, name.ptr));
+    }
+
+    /// Removes every response header named `name`; returns how many.
+    pub fn removeHeader(self: Response, name: [:0]const u8) usize {
+        if (self.isDeferred() or support.hasNul(name)) return 0;
+        return c.cwist_http_header_remove(&self.raw.headers, name.ptr);
+    }
+
+    /// Adds the default security headers (CSP, X-Frame-Options and so on)
+    /// that are not set yet. HSTS is separate: see `addHsts`.
+    pub fn addSecurityHeaders(self: Response) void {
+        if (self.isDeferred()) return;
+        c.cwist_http_response_add_security_headers(self.raw);
+    }
+
+    /// Adds `Strict-Transport-Security`. For HTTPS responses only.
+    pub fn addHsts(self: Response) void {
+        if (self.isDeferred()) return;
+        c.cwist_http_response_add_hsts(self.raw);
+    }
+
+    /// Sets the `Alt-Svc` value advertised with this response (copied).
+    pub fn setAltSvc(self: Response, value: [:0]const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        c.cwist_http_response_set_alt_svc(self.raw, try z(value));
+    }
+
+    /// Answers with the file at `file_path`, streamed by the server.
+    /// `content_type` null derives the type from the file name. Returns
+    /// the file size.
+    pub fn sendFile(self: Response, file_path: [:0]const u8, content_type: ?[:0]const u8) Error!usize {
+        if (self.isDeferred()) return error.Deferred;
+        var size: usize = 0;
+        if (!consume(c.cwist_http_response_send_file(self.raw, try z(file_path), try zOpt(content_type), &size))) {
+            return error.Rejected;
+        }
+        return size;
+    }
+
+    /// Switches to a chunked body the handler produces piece by piece. A
+    /// body set before is discarded. On cleartext HTTP/1 sockets each
+    /// chunk goes out as it is written; elsewhere chunks are buffered
+    /// until the handler returns.
+    pub fn streamBegin(self: Response) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (c.cwist_http_response_stream_begin(self.raw) != 0) return error.Rejected;
+    }
+
+    /// Writes one chunk. Fails after `streamEnd` or when the peer is gone.
+    pub fn streamWrite(self: Response, bytes: []const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (c.cwist_http_response_stream_write(self.raw, bytes.ptr, bytes.len) != 0) return error.Closed;
+    }
+
+    /// Ends the chunked body. Returning from the handler does this too.
+    pub fn streamEnd(self: Response) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (c.cwist_http_response_stream_end(self.raw) != 0) return error.Rejected;
+    }
+
+    /// Prepares a buffered Server-Sent Events response (Content-Type and
+    /// cache headers). Works on every transport; events are sent when the
+    /// handler returns. For a live stream see `SseStream`.
+    pub fn sseInit(self: Response) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (!consume(c.cwist_sse_response_init(self.raw))) return error.Rejected;
+    }
+
+    /// Appends one event to a buffered SSE response.
+    pub fn sseEvent(self: Response, event: SseEvent) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        const ev = try event.toC();
+        if (!consume(c.cwist_sse_response_write(self.raw, &ev))) return error.Rejected;
+    }
+
+    /// Appends `data` as an event with an optional name.
+    pub fn sseData(self: Response, name: ?[:0]const u8, data: [:0]const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (!consume(c.cwist_sse_response_event(self.raw, try zOpt(name), null, -1, try z(data)))) return error.Rejected;
+    }
+
+    /// Appends an SSE comment line.
+    pub fn sseComment(self: Response, text: [:0]const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (!consume(c.cwist_sse_response_comment(self.raw, try z(text)))) return error.Rejected;
+    }
+
+    /// Adds a `Set-Cookie` header; the value is percent-encoded.
+    pub fn setCookie(self: Response, name: [:0]const u8, value: [:0]const u8, options: CookieOptions) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        const opts = try options.toC();
+        if (c.cwist_cookie_set(self.raw, try z(name), try z(value), &opts) != 0) return error.Header;
+    }
+
+    /// Adds a `Set-Cookie` header that deletes cookie `name` (default
+    /// path and domain).
+    pub fn deleteCookie(self: Response, name: [:0]const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (c.cwist_cookie_delete(self.raw, try z(name)) != 0) return error.Header;
+    }
+
+    /// Deletes a cookie that was set with a path, domain or security
+    /// attributes: pass the same ones.
+    pub fn deleteCookieWith(self: Response, name: [:0]const u8, options: CookieOptions) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        const opts = try options.toC();
+        if (c.cwist_cookie_delete_ex(self.raw, try z(name), &opts) != 0) return error.Header;
+    }
+
+    /// Renders `root` as the body with `Content-Type: text/html`; with
+    /// `document` the body starts with `<!DOCTYPE html>`. `root` is
+    /// consumed, also on failure.
+    pub fn setHtml(self: Response, root: Element, document: bool) Error!void {
+        if (self.isDeferred()) {
+            root.deinit();
+            return error.Deferred;
+        }
+        if (c.cwist_http_response_set_html(self.raw, root.raw, document) != 0) return error.Body;
+    }
+
+    /// Answers with `content` alone for a fragment request and with a full
+    /// document otherwise: `content` wrapped by `layout` (which gets it as
+    /// its only child) when one is given. `content` is consumed, also on
+    /// failure; `layout` is not. `layout` is a `Component(Props)` value or
+    /// null, `layout_props` a `?*const Props`.
+    pub fn setView(self: Response, req: Request, content: Element, layout: anytype, layout_props: anytype) Error!void {
+        if (self.isDeferred()) {
+            content.deinit();
+            return error.Deferred;
+        }
+        const has_layout = @TypeOf(layout) != @TypeOf(null);
+        const raw_layout: ?*c.cwist_html_component_t = if (has_layout) layout.raw else null;
+        const raw_props: ?*const anyopaque = switch (@typeInfo(@TypeOf(layout_props))) {
+            .null => null,
+            .optional => if (layout_props) |p| @ptrCast(p) else null,
+            .pointer => @ptrCast(layout_props),
+            else => @compileError("layout_props must be a pointer or null"),
+        };
+        if (c.cwist_http_response_set_view(req.raw, self.raw, content.raw, raw_layout, raw_props) != 0) return error.Body;
+    }
+
+    /// Appends an out-of-band element to a fragment response (dropped for
+    /// a full-page request). `el` needs an `id` and is consumed, also on
+    /// failure. Call it after the main content has been set.
+    pub fn addOob(self: Response, req: Request, el: Element) Error!void {
+        if (self.isDeferred()) {
+            el.deinit();
+            return error.Deferred;
+        }
+        if (c.cwist_http_response_add_oob(req.raw, self.raw, el.raw) != 0) return error.Body;
+    }
+
+    /// Redirects so that both plain navigation (303 with `Location`) and
+    /// htmx requests (200 with `HX-Redirect`) follow it.
+    pub fn htmlRedirect(self: Response, req: Request, location: [:0]const u8) Error!void {
+        if (self.isDeferred()) return error.Deferred;
+        if (c.cwist_http_response_html_redirect(req.raw, self.raw, try z(location)) != 0) return error.Header;
+    }
+
+    /// The response as HTTP/1.x bytes (status line, headers, body),
+    /// allocated with `allocator`. A file-streaming body cannot be
+    /// serialized.
+    pub fn serialize(self: Response, allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u8 {
+        var out: [*c]u8 = null;
+        var out_len: usize = 0;
+        const rc = c.cwist_http_response_serialize(self.raw, &out, &out_len);
+        defer c.cwist_free(out);
+        if (rc != 0 or out == null) return error.Rejected;
+        return allocator.dupe(u8, out[0..out_len]);
+    }
+
+    /// Writes only the status line and headers into `buf` and returns
+    /// them; `error.BufferTooSmall` when the block does not fit.
+    pub fn serializeHead(self: Response, buf: []u8) Error![]const u8 {
+        const n = c.cwist_http_serialize_headers(self.raw, buf.ptr, buf.len);
+        if (n == 0) return error.BufferTooSmall;
+        return buf[0..n];
+    }
+
+    /// The response as text for logs and debugging; owned by the caller.
+    pub fn stringify(self: Response) Error!SString {
+        return SString.take(c.cwist_http_stringify_response(self.raw)) orelse error.NoMemory;
     }
 };
 
 /// An independently-allocated HTTP response object owned by the caller.
 /// Used for constructing full responses (e.g. for `AsyncResponse.respondWith`).
+/// Not thread safe; build it on the thread that hands it over.
 pub const OwnedResponse = struct {
     raw: *c.cwist_http_response,
 
@@ -359,10 +671,23 @@ pub const OwnedResponse = struct {
         return .{ .raw = ptr };
     }
 
+    /// Allocates the response object from `arena`, which must outlive it.
+    /// `deinit` is still required: it releases the body and headers.
+    pub fn initInArena(arena: Arena) Error!OwnedResponse {
+        const ptr = c.cwist_http_response_create_in_arena(arena.raw);
+        if (ptr == null) return error.Body;
+        return .{ .raw = ptr };
+    }
+
     /// Destroys the response and frees all associated memory.
     pub fn deinit(self: *OwnedResponse) void {
         c.cwist_http_response_destroy(self.raw);
         self.* = undefined;
+    }
+
+    /// The full `Response` API on this object, valid until `deinit`.
+    pub fn response(self: *const OwnedResponse) Response {
+        return .{ .raw = self.raw };
     }
 
     /// Sets the status code.
@@ -380,7 +705,7 @@ pub const OwnedResponse = struct {
 
     /// Adds a response header.
     pub fn addHeader(self: *OwnedResponse, name: [:0]const u8, value: [:0]const u8) Error!void {
-        if (!consume(c.cwist_http_header_add(&self.raw.headers, name.ptr, value.ptr))) {
+        if (!consume(c.cwist_http_header_add(&self.raw.headers, try z(name), try z(value)))) {
             return error.Header;
         }
     }
@@ -416,6 +741,14 @@ pub const AsyncResponse = struct {
 
     fn take(self: *AsyncResponse) ?*c.cwist_async {
         return self.raw.swap(null, .acq_rel);
+    }
+
+    /// Blocks until dispatch has handed the exchange over. `respond`,
+    /// `respondWith` and `abort` wait on their own; a producer thread
+    /// calls this only before doing other work that assumes the handler
+    /// has returned. Returns at once on the handler's own thread.
+    pub fn waitDispatched(self: *AsyncResponse) void {
+        if (self.raw.load(.acquire)) |raw| c.cwist_async_wait_dispatched(raw);
     }
 
     /// Sets a timeout in milliseconds. If still pending upon expiry, answers with 504.
@@ -497,20 +830,6 @@ fn Trampoline(comptime Context: type, comptime handler: anytype) type {
             finish(response, handler(context, .{ .raw = req }, response));
         }
     };
-}
-
-fn checkContext(comptime Context: type) void {
-    switch (@typeInfo(Context)) {
-        .void, .pointer => {},
-        else => @compileError("a context must be a pointer or void, not " ++ @typeName(Context)),
-    }
-}
-
-/// The C user context for a Zig context.
-fn ctxPtr(context: anytype) ?*anyopaque {
-    const Context = @TypeOf(context);
-    if (Context == void) return null;
-    return @ptrCast(@constCast(context));
 }
 
 /// Turns a handler's `void` or `!void` result into the response: an error
@@ -935,16 +1254,12 @@ pub fn shutdown() void {
 
 const testing = std.testing;
 
-fn testRequest(comptime method_line: []const u8, comptime extra: []const u8, comptime body_text: []const u8) []const u8 {
-    return std.fmt.comptimePrint(
-        "{s} HTTP/1.1\r\nHost: localhost\r\n{s}Content-Length: {d}\r\n\r\n{s}",
-        .{ method_line, extra, body_text.len, body_text },
-    );
-}
+const test_util = @import("util_test.zig");
+const testRequest = test_util.testRequest;
+const bodyOf = test_util.bodyOf;
 
-fn bodyOf(response: []const u8) []const u8 {
-    const split = std.mem.indexOf(u8, response, "\r\n\r\n") orelse return "";
-    return response[split + 4 ..];
+test {
+    _ = @import("http_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {

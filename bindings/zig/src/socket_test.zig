@@ -8,8 +8,12 @@ const cwist = @import("cwist");
 const sys = @import("sys");
 const testing = std.testing;
 
+test {
+    _ = @import("http_socket_test.zig");
+}
+
 /// A port the kernel reports free: bind 127.0.0.1:0 and read it back.
-fn pickPort() !u16 {
+pub fn pickPort() !u16 {
     const fd = sys.socket(sys.AF_INET, sys.SOCK_STREAM, 0);
     if (fd < 0) return error.Socket;
     defer _ = sys.close(fd);
@@ -22,11 +26,25 @@ fn pickPort() !u16 {
     return std.mem.bigToNative(u16, addr.sin_port);
 }
 
-fn sleepMs(ms: u32) void {
+/// Creates an empty directory for one test under the build cache (the
+/// tests run with bindings/zig as the working directory).
+pub fn scratchDir(buf: []u8, comptime name: []const u8) ![:0]const u8 {
+    const dir = try std.mem.printSentinel(buf, ".zig-cache/tmp/cwist-" ++ name ++ "-{d}", .{sys.getpid()}, 0);
+    var cmd: [256]u8 = undefined;
+    if (sys.system((try std.mem.printSentinel(&cmd, "rm -rf {s} && mkdir -p {s}", .{ dir, dir }, 0)).ptr) != 0) return error.Mkdir;
+    return dir;
+}
+
+pub fn removeDir(dir: [:0]const u8) void {
+    var cmd: [256]u8 = undefined;
+    _ = sys.system((std.mem.printSentinel(&cmd, "rm -rf {s}", .{dir}, 0) catch return).ptr);
+}
+
+pub fn sleepMs(ms: u32) void {
     _ = sys.usleep(ms * 1000);
 }
 
-const Server = struct {
+pub const Server = struct {
     thread: std.Thread,
     app: *cwist.App,
     port: u16,
@@ -39,7 +57,7 @@ const Server = struct {
     }
 
     /// Serves `app` on a fresh port until `stop`.
-    fn start(app: *cwist.App, tls: bool) !*Server {
+    pub fn start(app: *cwist.App, tls: bool) !*Server {
         cwist.c.g_cwist_drain_timeout_sec = 0;
         const self = try testing.allocator.create(Server);
         self.* = .{ .thread = undefined, .app = app, .port = try pickPort() };
@@ -62,7 +80,7 @@ const Server = struct {
         return error.ServerDidNotStart;
     }
 
-    fn stop(self: *Server) void {
+    pub fn stop(self: *Server) void {
         cwist.shutdown();
         self.thread.join();
         // listen resets the shutdown flag when it returns; when it had
@@ -73,7 +91,7 @@ const Server = struct {
     }
 };
 
-fn connect(port: u16) ?c_int {
+pub fn connect(port: u16) ?c_int {
     const fd = sys.socket(sys.AF_INET, sys.SOCK_STREAM, 0);
     if (fd < 0) return null;
     var addr: sys.struct_sockaddr_in = std.mem.zeroes(sys.struct_sockaddr_in);
@@ -89,7 +107,7 @@ fn connect(port: u16) ?c_int {
     return fd;
 }
 
-fn sendAll(fd: c_int, bytes: []const u8) !void {
+pub fn sendAll(fd: c_int, bytes: []const u8) !void {
     var off: usize = 0;
     while (off < bytes.len) {
         const n = sys.send(fd, bytes.ptr + off, bytes.len - off, 0);
@@ -98,7 +116,7 @@ fn sendAll(fd: c_int, bytes: []const u8) !void {
     }
 }
 
-fn recvExact(fd: c_int, out: []u8) !void {
+pub fn recvExact(fd: c_int, out: []u8) !void {
     var off: usize = 0;
     while (off < out.len) {
         const n = sys.recv(fd, out.ptr + off, out.len - off, 0);
@@ -108,7 +126,7 @@ fn recvExact(fd: c_int, out: []u8) !void {
 }
 
 /// Sends one request with `Connection: close` and reads the whole answer.
-fn request(buf: []u8, port: u16, raw: []const u8) ![]const u8 {
+pub fn request(buf: []u8, port: u16, raw: []const u8) ![]const u8 {
     const fd = connect(port) orelse return error.Connect;
     defer _ = sys.close(fd);
     try sendAll(fd, raw);
@@ -121,11 +139,11 @@ fn request(buf: []u8, port: u16, raw: []const u8) ![]const u8 {
     return buf[0..len];
 }
 
-fn get(buf: []u8, port: u16, comptime path: []const u8, comptime extra: []const u8) ![]const u8 {
+pub fn get(buf: []u8, port: u16, comptime path: []const u8, comptime extra: []const u8) ![]const u8 {
     return request(buf, port, "GET " ++ path ++ " HTTP/1.1\r\nHost: x\r\n" ++ extra ++ "Connection: close\r\n\r\n");
 }
 
-fn indexOfIgnoreCase(haystack: []const u8, needle: []const u8) ?usize {
+pub fn indexOfIgnoreCase(haystack: []const u8, needle: []const u8) ?usize {
     if (needle.len > haystack.len) return null;
     var i: usize = 0;
     while (i + needle.len <= haystack.len) : (i += 1) {
@@ -134,12 +152,12 @@ fn indexOfIgnoreCase(haystack: []const u8, needle: []const u8) ?usize {
     return null;
 }
 
-fn bodyOf(response: []const u8) []const u8 {
+pub fn bodyOf(response: []const u8) []const u8 {
     const split = std.mem.indexOf(u8, response, "\r\n\r\n") orelse return "";
     return response[split + 4 ..];
 }
 
-fn curl(buf: []u8, port: u16, path: []const u8) !?[]const u8 {
+pub fn curl(buf: []u8, port: u16, path: []const u8) !?[]const u8 {
     var cmd: [256]u8 = undefined;
     const line = try std.mem.printSentinel(&cmd, "curl -sk --http1.1 --max-time 5 -o - -w '' https://127.0.0.1:{d}{s}", .{ port, path }, 0);
     const f = sys.popen(line.ptr, "r") orelse return error.Popen;
@@ -170,11 +188,11 @@ fn global(_: void, _: cwist.Request, res: cwist.Response, status: u16) void {
 }
 
 test "HTTP routes, error handlers and static files over a socket" {
-    var dir_buf: [64]u8 = undefined;
-    const dir = try std.mem.printSentinel(&dir_buf, "/tmp/cwist-zig-static-{d}", .{sys.getpid()}, 0);
-    var cmd: [160]u8 = undefined;
-    _ = sys.system((try std.mem.printSentinel(&cmd, "mkdir -p {s} && printf 'static a' > {s}/a.txt", .{ dir, dir }, 0)).ptr);
-    defer _ = sys.system((std.mem.printSentinel(&cmd, "rm -rf {s}", .{dir}, 0) catch unreachable).ptr);
+    var dir_buf: [96]u8 = undefined;
+    const dir = try scratchDir(&dir_buf, "static");
+    defer removeDir(dir);
+    var cmd: [256]u8 = undefined;
+    _ = sys.system((try std.mem.printSentinel(&cmd, "printf 'static a' > {s}/a.txt", .{dir}, 0)).ptr);
 
     var app = try cwist.App.init();
     defer app.deinit();
@@ -234,7 +252,7 @@ fn echo(prefix: *Prefix, ws: *cwist.WebSocket) void {
 
 fn nothing(_: void, _: *cwist.WebSocket) void {}
 
-fn masked(out: []u8, head0: u8, payload: []const u8) []const u8 {
+pub fn masked(out: []u8, head0: u8, payload: []const u8) []const u8 {
     const mask = [4]u8{ 0x37, 0xfa, 0x21, 0x3d };
     out[0] = head0;
     out[1] = 0x80 | @as(u8, @intCast(payload.len));
@@ -243,7 +261,7 @@ fn masked(out: []u8, head0: u8, payload: []const u8) []const u8 {
     return out[0 .. 6 + payload.len];
 }
 
-fn readFrame(fd: c_int, out: []u8) !struct { u8, []const u8 } {
+pub fn readFrame(fd: c_int, out: []u8) !struct { u8, []const u8 } {
     var h: [2]u8 = undefined;
     try recvExact(fd, &h);
     const len = h[1] & 0x7f;
@@ -251,7 +269,7 @@ fn readFrame(fd: c_int, out: []u8) !struct { u8, []const u8 } {
     return .{ h[0], out[0..len] };
 }
 
-const upgrade = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+pub const upgrade = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
 
 test "WebSocket echo with an owned context and the Origin policy" {
     var prefix: Prefix = .{ .text = "zig:" };
