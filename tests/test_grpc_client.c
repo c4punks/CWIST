@@ -372,6 +372,54 @@ static void test_many_small_messages(uint16_t port) {
     cwist_grpc_client_close(client);
 }
 
+/* A call cancelled mid-stream leaves frames of its stream in flight: DATA,
+ * and the trailers the handler sends once it sees the cancel. The next call
+ * on the same connection must skip them. The client used to answer the
+ * stale trailers with GOAWAY(PROTOCOL_ERROR) and mark the connection dead,
+ * and it never returned the connection window the stale DATA used. */
+static void test_call_after_midstream_cancel(uint16_t port) {
+    printf("  call right after a mid-stream cancel...\n");
+    cwist_grpc_client *client = cwist_grpc_client_connect("127.0.0.1", port, NULL);
+    assert(client != NULL);
+    size_t req_len;
+    uint8_t *req = build_echo_request("after-cancel", &req_len);
+
+    for (int round = 0; round < 60; round++) {
+        cwist_grpc_call *spam =
+            cwist_grpc_call_start(client, "/cwist.test.Cli/Spam", NULL, 0, 10000);
+        assert(spam != NULL);
+        cwist_grpc_message msg;
+        int want = 1 + round % 4;
+        for (int i = 0; i < want; i++) assert(cwist_grpc_call_recv(spam, &msg) == 1);
+        cwist_grpc_call_cancel(spam);
+        assert(cwist_grpc_call_status(spam) == CWIST_GRPC_CANCELLED);
+        cwist_grpc_call_destroy(spam);
+
+        cwist_grpc_call *call =
+            cwist_grpc_call_start(client, "/cwist.test.Cli/Echo", req, req_len, 10000);
+        assert(call != NULL);
+        int rc = cwist_grpc_call_recv(call, &msg);
+        const char *status_message = NULL;
+        cwist_grpc_status_t status = CWIST_GRPC_OK;
+        if (rc != 1) status = cwist_grpc_call_finish(call, &status_message);
+        if (rc != 1 || status != CWIST_GRPC_OK || cwist_grpc_client_dead(client)) {
+            fprintf(stderr, "round %d: recv=%d status=%d message=%s dead=%d\n", round, rc,
+                    (int)status, status_message ? status_message : "(none)",
+                    cwist_grpc_client_dead(client));
+            assert(!"call after cancel failed");
+        }
+        assert_echo_reply(&msg, "after-cancel");
+        assert(cwist_grpc_call_finish(call, &status_message) == CWIST_GRPC_OK);
+        cwist_grpc_call_destroy(call);
+    }
+
+    cwist_free(req);
+    cwist_grpc_client_close(client);
+    /* Let the cancelled handler threads wind down before app teardown. */
+    struct timespec settle = {0, 300000000L};
+    nanosleep(&settle, NULL);
+}
+
 static void test_tls_hostname_verification(uint16_t port) {
     setenv("SSL_CERT_FILE", TEST_CERT, 1);
     cwist_grpc_client_options options = {.use_tls = 1, .verify_peer = 1};
@@ -430,6 +478,7 @@ int main(void) {
     test_error_status(port);
     test_deadline(port);
     test_many_small_messages(port);
+    test_call_after_midstream_cancel(port);
 
     stop_server();
     g_use_tls = true;

@@ -907,7 +907,8 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
 }
 
 /**
- * @brief Read one header block (HEADERS + any CONTINUATION) for the call stream.
+ * @brief Read one header block (HEADERS + any CONTINUATION) for the stream of
+ *        the first frame.
  *
  * Consumes the already-read first frame and frees its payload; CONTINUATION
  * payloads are freed as they are consumed.
@@ -920,9 +921,9 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
  * @retval 0 Block assembled; caller owns *out.
  * @retval -1 Transport error, unexpected frame, or allocation failure.
  */
-static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *call,
-                                         grpc_client_frame *first, uint8_t **out, size_t *out_len,
-                                         int *end_stream, uint64_t deadline_ms) {
+static int grpc_client_read_header_block(cwist_grpc_client *c, grpc_client_frame *first,
+                                         uint8_t **out, size_t *out_len, int *end_stream,
+                                         uint64_t deadline_ms) {
     if (first->len > GRPC_CLIENT_MAX_HEADER_BLOCK) return -1;
     size_t offset = 0;
     size_t padding = 0;
@@ -953,7 +954,7 @@ static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *
             cwist_free(block);
             return -1;
         }
-        if (cont.type != H2_FRAME_CONTINUATION || cont.stream_id != call->stream_id ||
+        if (cont.type != H2_FRAME_CONTINUATION || cont.stream_id != first->stream_id ||
             cont.len > GRPC_CLIENT_MAX_HEADER_BLOCK - len) {
             cwist_free(cont.payload);
             cwist_free(block);
@@ -1005,6 +1006,27 @@ static int grpc_client_return_credit(cwist_grpc_client *c, uint32_t stream_id, u
         return -1;
     *unacked = 0;
     return 0;
+}
+
+/**
+ * @brief Whether @p stream_id is a stream an earlier call of this client
+ *        opened and has since given up (cancelled, timed out or finished).
+ *
+ * One call is active per connection and ids only grow, so every odd id
+ * below the active call's id is such a stream. The server may still have
+ * frames for it in flight: RFC 7540 section 5.1 has the endpoint that sent
+ * RST_STREAM accept and ignore them.
+ */
+static int grpc_client_stream_is_stale(const cwist_grpc_call *call, uint32_t stream_id) {
+    return (stream_id & 1u) && stream_id < call->stream_id;
+}
+
+/** @brief Header callback that drops the field: the block is decoded only
+ *         to keep the connection's HPACK table in step with the server. */
+static void grpc_client_discard_header(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    (void)name;
+    (void)value;
 }
 
 /**
@@ -1152,6 +1174,24 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             }
             break;
         case H2_FRAME_HEADERS: {
+            if (f.stream_id != call->stream_id && grpc_client_stream_is_stale(call, f.stream_id)) {
+                /* Trailers (or late Response-Headers) of a call this client
+                 * already gave up. Not an error, but the block still has to
+                 * pass through the HPACK decoder: it can change the table. */
+                uint8_t *stale = NULL;
+                size_t stale_len = 0;
+                int stale_end = 0;
+                if (grpc_client_read_header_block(c, &f, &stale, &stale_len, &stale_end,
+                                                  call->deadline_ms) != 0) {
+                    rc = -1;
+                    break;
+                }
+                if (grpc_client_hpack_decode(c, stale, stale_len, grpc_client_discard_header,
+                                             NULL) != 0)
+                    rc = -1;
+                cwist_free(stale);
+                break;
+            }
             if (f.stream_id != call->stream_id) {
                 uint8_t goaway[8] = {0};
                 goaway[7] = 0x01; /* PROTOCOL_ERROR */
@@ -1164,7 +1204,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             uint8_t *block = NULL;
             size_t block_len = 0;
             int end_stream = 0;
-            if (grpc_client_read_header_block(c, call, &f, &block, &block_len, &end_stream,
+            if (grpc_client_read_header_block(c, &f, &block, &block_len, &end_stream,
                                               call->deadline_ms) != 0) {
                 rc = -1;
                 break;
@@ -1204,7 +1244,17 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             break;
         }
         case H2_FRAME_DATA: {
-            if (f.stream_id != call->stream_id) break;
+            if (f.stream_id != call->stream_id) {
+                /* DATA of a call this client already gave up is dropped, but
+                 * it used connection flow-control window (RFC 7540 section
+                 * 6.9): give that back, or the connection stalls once the
+                 * dropped bytes add up to the window. */
+                if (grpc_client_stream_is_stale(call, f.stream_id) &&
+                    grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
+                                              call->deadline_ms) != 0)
+                    rc = -1;
+                break;
+            }
             const uint8_t *data = f.payload;
             size_t data_len = f.len;
             if (f.flags & H2_FLAG_PADDED) {
