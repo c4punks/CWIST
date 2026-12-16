@@ -795,8 +795,22 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
         } else if (f.type == H2_FRAME_GOAWAY) {
             cwist_free(f.payload);
             goto fail;
+        } else if (f.type == H2_FRAME_WINDOW_UPDATE && f.stream_id == 0) {
+            /* A server that wants a larger connection window than the
+             * default announces it here, right after its SETTINGS. Dropping
+             * the credit leaves the client with 65535 bytes for the whole
+             * connection, and a request larger than that never finishes. */
+            int32_t inc = 0;
+            if (f.len == 4)
+                inc = (int32_t)((((uint32_t)f.payload[0] & 0x7f) << 24) |
+                                ((uint32_t)f.payload[1] << 16) | ((uint32_t)f.payload[2] << 8) |
+                                f.payload[3]);
+            if (inc <= 0 || (int64_t)inc > (int64_t)INT32_MAX - c->conn_send_window)
+                rc = -1;
+            else
+                c->conn_send_window += inc;
         }
-        /* WINDOW_UPDATE and friends before the first call need no action. */
+        /* Other frames before the first call need no action. */
         cwist_free(f.payload);
         if (rc != 0) goto fail;
     }

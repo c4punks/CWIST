@@ -96,6 +96,20 @@ static void cli_spam(cwist_grpc_stream *stream, void *user_ctx) {
     cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
 }
 
+/* Replies with the byte count of the one request message it receives. */
+static void cli_size(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    cwist_grpc_message msg;
+    uint64_t total = 0;
+    while (cwist_grpc_stream_recv(stream, &msg) == 1) total += msg.len;
+    cwist_pb_writer w;
+    cwist_pb_writer_init(&w);
+    assert(cwist_pb_write_uint64_field(&w, 1, total) == 0);
+    (void)cwist_grpc_stream_send(stream, w.data, w.len);
+    cwist_pb_writer_free(&w);
+    cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
+}
+
 /* Sends one message several flow-control windows long. */
 static void cli_big(cwist_grpc_stream *stream, void *user_ctx) {
     (void)user_ctx;
@@ -254,6 +268,32 @@ static void test_unary(uint16_t port) {
     const char *status_message = NULL;
     assert(cwist_grpc_call_finish(call, &status_message) == CWIST_GRPC_OK);
 
+    cwist_grpc_call_destroy(call);
+    cwist_free(req);
+    cwist_grpc_client_close(client);
+}
+
+/* A request several flow-control windows long: the client has to wait for
+ * the server's WINDOW_UPDATE frames while it is still sending. */
+static void test_request_larger_than_window(uint16_t port) {
+    printf("  request larger than the flow-control window...\n");
+    cwist_grpc_client *client = cwist_grpc_client_connect("127.0.0.1", port, NULL);
+    assert(client != NULL);
+    char *req = cwist_alloc(BIG_MESSAGE_BYTES);
+    assert(req != NULL);
+    memset(req, 'q', BIG_MESSAGE_BYTES);
+    cwist_grpc_call *call =
+        cwist_grpc_call_start(client, "/cwist.test.Cli/Size", req, BIG_MESSAGE_BYTES, 5000);
+    assert(call != NULL);
+    cwist_grpc_message msg;
+    assert(cwist_grpc_call_recv(call, &msg) == 1);
+    cwist_pb_reader r;
+    cwist_pb_reader_init(&r, msg.data, msg.len);
+    cwist_pb_field f;
+    assert(cwist_pb_read_field(&r, &f) == 1 && f.number == 1);
+    assert(f.varint == BIG_MESSAGE_BYTES);
+    assert(cwist_grpc_call_recv(call, &msg) == 0);
+    assert(cwist_grpc_call_finish(call, NULL) == CWIST_GRPC_OK);
     cwist_grpc_call_destroy(call);
     cwist_free(req);
     cwist_grpc_client_close(client);
@@ -470,10 +510,12 @@ int main(void) {
     assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Block", cli_block, NULL) == 0);
     assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Spam", cli_spam, NULL) == 0);
     assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Big", cli_big, NULL) == 0);
+    assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Size", cli_size, NULL) == 0);
 
     uint16_t port = start_server();
 
     test_unary(port);
+    test_request_larger_than_window(port);
     test_server_streaming(port);
     test_error_status(port);
     test_deadline(port);
