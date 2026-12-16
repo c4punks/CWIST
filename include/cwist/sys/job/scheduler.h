@@ -23,7 +23,9 @@ typedef struct cwist_scheduler cwist_scheduler_t;
 /**
  * @brief Create a scheduler with a pool of background workers.
  *
- * @param worker_count   Number of worker threads. Must be >= 1.
+ * @param worker_count   Number of worker threads; 0 is treated as 1, it
+ *                       is not an error. (cwist_app_use_scheduler() does
+ *                       reject 0.)
  * @param queue_capacity Capacity hint forwarded to the underlying io queue.
  * @return Scheduler handle, or NULL on failure.
  */

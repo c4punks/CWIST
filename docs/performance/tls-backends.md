@@ -46,7 +46,7 @@ BoringSSL build), and a fork-aware CTR-DRBG behind `RAND_bytes`.
 | JWT EdDSA (Ed25519) | sign/verify fail at runtime; HS256 and ES256 work (mbedTLS 3.6 has no Ed25519) |
 | Session-resumption counter | `cwist_https_tls_handshakes_resumed_total()` stays 0 (no public per-connection flag in mbedTLS) |
 | AIA intermediate autoload (`tls_chain.c`) | no-op; serve a PEM that already contains the intermediates |
-| ECH (`cwist_app_use_ech`) | no-op (needs BoringSSL/OpenSSL 3.2+) |
+| ECH (`cwist_app_use_ech`) | fails with `CWIST_FAILURE`, as it does on the BoringSSL build: the call needs a TLS library that defines `SSL_OP_ENABLE_ECH`, and neither backend does |
 | Hybrid PQC groups (`cwist_app_use_pqc_layer`) | warns and enforces TLS 1.3 with classical groups (no X25519MLKEM768 in mbedTLS 3.6) |
 
 ## Embedded bundle

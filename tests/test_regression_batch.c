@@ -13,6 +13,7 @@
  *        empty output and filters, CSRF keys across workers, htmx boosted
  *        requests, NukeDB deserialize, raw text elements, test client cookie
  *        paths, and multiport sub-app settings.
+ *        Fifth batch: ECH reporting failure when the build cannot enable it.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/app.h>
@@ -37,6 +38,7 @@
 #include <cwist/sys/app/csrf.h>
 #include <cwist/net/http/session.h>
 #include <cwist/sys/sys_info.h>
+#include <cwist/security/tls/ech.h>
 #ifdef CWIST_DB
 #include <cwist/core/db/nuke_db.h>
 #include <sqlite3.h>
@@ -548,8 +550,11 @@ static void test_json_heal_fuzzy_rename(void) {
     static const cwist_schema_t schema = {fields, 1};
     cJSON *obj = cJSON_Parse("{\"userid\": 7}");
     assert(obj != NULL);
-    char log[256] = {0};
+    /* The log is an output buffer: it need not hold a string on entry. */
+    char log[256];
+    memset(log, 'x', sizeof(log));
     assert(cwist_json_schema_align(obj, &schema, log, sizeof(log)) == 1);
+    assert(log[0] != 'x' && memchr(log, '\0', sizeof(log)) != NULL);
     assert(cJSON_GetObjectItemCaseSensitive(obj, "user_id") != NULL);
     assert(cJSON_GetObjectItemCaseSensitive(obj, "userid") == NULL);
     assert(strstr(log, "'userid'") != NULL);
@@ -782,6 +787,14 @@ static void test_nuke_deserialize_persists(void) {
     assert(count_rows(cwist_nuke_get_db()) == 5);
     assert(file_rows(path) == 5);
     sqlite3_exec(cwist_nuke_get_db(), "INSERT INTO t VALUES(99);", 0, 0, 0);
+    /* The image cwist_nuke_serialize() returns is accepted back. */
+    sqlite3_int64 own_sz = 0;
+    unsigned char *own = cwist_nuke_serialize(&own_sz);
+    assert(own && own_sz > 0);
+    sqlite3_exec(cwist_nuke_get_db(), "DELETE FROM t;", 0, 0, 0);
+    assert(count_rows(cwist_nuke_get_db()) == 0);
+    assert(cwist_nuke_deserialize(own, own_sz) == 0);
+    assert(count_rows(cwist_nuke_get_db()) == 6);
     cwist_nuke_close();
     assert(file_rows(path) == 6);
     unlink(path);
@@ -802,6 +815,20 @@ static void test_available_ram(void) {
 #endif
     (void)avail;
     printf("  available ram OK\n");
+}
+
+/* cwist_app_use_ech() must not report success when it enabled nothing: this
+ * app has no TLS context, and the vendored TLS library has no ECH switch. */
+static void test_ech_reports_failure(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_error_t err = cwist_app_use_ech(app, "ech.key", "ech.d");
+    assert(err.error.err_i16 == CWIST_FAILURE);
+    err = cwist_app_use_ech(app, NULL, NULL);
+    assert(err.error.err_i16 == CWIST_FAILURE);
+    err = cwist_app_use_ech(NULL, "ech.key", "ech.d");
+    assert(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+    cwist_app_destroy(app);
 }
 
 int main(void) {
@@ -844,6 +871,7 @@ int main(void) {
     test_nuke_deserialize_persists();
 #endif
     test_available_ram();
+    test_ech_reports_failure();
     printf("All regression batch tests passed.\n");
     return 0;
 }
