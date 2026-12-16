@@ -37,6 +37,57 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd);
 void cwist_reactor_run(cwist_reactor_t *reactor);
 void cwist_reactor_stop(cwist_reactor_t *reactor);
 
+/**
+ * @brief Keep a reactor running when the process-wide shutdown flag clears.
+ *
+ * By default cwist_reactor_run() returns for either of two reasons:
+ * cwist_reactor_stop() was called on the reactor, or the global running
+ * flag (g_cwist_running in cwist/sys/app/shutdown.h, cleared by SIGTERM,
+ * SIGINT and cwist_shutdown_request()) went to zero. The second is right
+ * for a reactor that should die with the server and wrong for one that
+ * still has work to finish: its run loop returns with connections attached
+ * and their close callbacks never run.
+ *
+ * After this call the reactor ignores the global flag and
+ * cwist_reactor_run() returns only on cwist_reactor_stop(). The C1M HTTP
+ * workers use it to finish in-flight responses during the shutdown drain. A
+ * reactor created by application or binding code needs it for the same
+ * reason, to follow the teardown order below.
+ *
+ * Call it before cwist_reactor_run(), from the thread that sets the reactor
+ * up: it writes a plain flag that the run loop reads without
+ * synchronization. It cannot be undone. Nothing is owned or retained.
+ *
+ * Teardown order for a reactor with attached connections. A reactor only
+ * maps descriptors to one-shot callbacks; it does not know which
+ * connections are attached to it, so there is no call that closes them all,
+ * and cwist_reactor_destroy() neither closes descriptors nor runs any
+ * close callback. Whoever attaches connections (for example with
+ * cwist_graphql_ws_attach()) tears them down, in this order:
+ *
+ * 1. Stop attaching new connections.
+ * 2. End every attached connection while the reactor is still running, so
+ *    that its close callback runs on the run thread and releases its
+ *    state: close it from the run thread (a posted task or a timer may
+ *    call cwist_websocket_async_close()), or let the peer close it.
+ * 3. Once the last close callback has returned, call cwist_reactor_stop().
+ *    It may be called from any thread; the run loop notices within one
+ *    poll wait (100 ms at most).
+ * 4. Join the thread that called cwist_reactor_run().
+ * 5. Call cwist_reactor_destroy(), then release what the connections
+ *    referred to (a cwist_graphql_ws_t with cwist_graphql_ws_destroy()).
+ *
+ * Destroying a reactor that still has connections attached leaks their
+ * state and descriptors, and their close callbacks never run. For async
+ * WebSocket connections it is also a use after free: unless both
+ * CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC and CWIST_WS_PING_INTERVAL_SEC are 0, a
+ * watchdog thread keeps posting the idle sweep to the reactor for as long
+ * as one of its connections exists.
+ *
+ * @param reactor Reactor to configure; NULL is ignored.
+ */
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
+
 /* Foreign-thread completion posting: cwist_reactor_post pushes a node onto a
  * Treiber MPSC stack and wakes the reactor's run thread through an internal
  * eventfd (Linux) / pipe (BSD/macOS).  The run thread drains the stack and

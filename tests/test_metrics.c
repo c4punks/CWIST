@@ -51,6 +51,54 @@ void test_metrics_gauge(void) {
     printf("  OK\n");
 }
 
+/* The double variants store exactly what the long double ones do. */
+void test_metrics_f64(void) {
+    printf("test_metrics_f64...\n");
+    cwist_metrics_registry_t *reg = cwist_metrics_registry();
+    cwist_metrics_reset(reg);
+
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, 87.5);
+    assert(cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == 87500);
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, -12.5);
+    assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
+    /* Not finite, or out of range: ignored, the old value stays. */
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, strtod("nan", NULL));
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, strtod("inf", NULL));
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, 1e300);
+    assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
+    long double as_ld = 0.1L;
+    cwist_metric_set(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, as_ld);
+    uintmax_t from_ld = cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH);
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, 0.1);
+    assert(cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == from_ld && from_ld == 100);
+
+    cwist_metric_observe_f64(reg, CWIST_METRIC_REQUEST_DURATION_NS, 1.5);
+    cwist_metric_observe_f64(reg, CWIST_METRIC_REQUEST_DURATION_NS, 2.25);
+    cwist_metric_observe_f64(reg, CWIST_METRIC_REQUEST_DURATION_NS, strtod("nan", NULL));
+    assert(cwist_metric_load(reg, CWIST_METRIC_REQUEST_DURATION_NS) == 3750);
+    /* Count and sum too: the rendered registry is the same as after the
+     * long double calls with the same samples. */
+    cwist_metric_set_f64(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, 42.125);
+    char *from_f64 = cwist_metrics_render_prometheus(reg);
+    cwist_metrics_reset(reg);
+    cwist_metric_observe(reg, CWIST_METRIC_REQUEST_DURATION_NS, 1.5L);
+    cwist_metric_observe(reg, CWIST_METRIC_REQUEST_DURATION_NS, 2.25L);
+    cwist_metric_set(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, 42.125L);
+    char *text_ld = cwist_metrics_render_prometheus(reg);
+    assert(from_f64 && text_ld && strcmp(from_f64, text_ld) == 0);
+    assert(strstr(from_f64, "cwist_flow_window_health 42.125") != NULL);
+    free(from_f64);
+    free(text_ld);
+
+    /* NULL registry and out-of-range ids are no-ops. */
+    cwist_metric_set_f64(NULL, CWIST_METRIC_FLOW_WINDOW_HEALTH, 1.0);
+    cwist_metric_observe_f64(NULL, CWIST_METRIC_REQUEST_DURATION_NS, 1.0);
+    cwist_metric_set_f64(reg, CWIST_METRIC_COUNT, 1.0);
+    cwist_metric_observe_f64(reg, (cwist_metric_id_t)-1, 1.0);
+    cwist_metrics_reset(reg);
+    printf("  OK\n");
+}
+
 void test_metrics_prometheus_render(void) {
     printf("test_metrics_prometheus_render...\n");
     cwist_metrics_registry_t *reg = cwist_metrics_registry();
@@ -218,6 +266,7 @@ int main(void) {
     test_metrics_concurrent_registry();
     test_metrics_counter();
     test_metrics_gauge();
+    test_metrics_f64();
     test_metrics_continuation_shed();
     test_metrics_prometheus_render();
     test_metrics_http_response();

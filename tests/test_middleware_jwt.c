@@ -88,12 +88,9 @@ static void dummy_next(cwist_http_request *req, cwist_http_response *res) {
 static void test_jwt_middleware_secret_dedup(void) {
     printf("test_jwt_middleware_secret_dedup...\n");
 
-    /* cwist_mw_jwt_auth borrows the secret pointer (the static registration
-     * table outlives any single test), so the buffers must not be stack
-     * locals of this frame: a later registration call strcmp()s every
-     * stored secret, which ASAN flags as stack-use-after-scope. */
-    static char secret1[32];
-    static char secret2[32];
+    /* cwist_mw_jwt_auth copies the secret, so stack buffers are fine. */
+    char secret1[32];
+    char secret2[32];
     strcpy(secret1, "secret_xyz");
     strcpy(secret2, "secret_xyz");
     assert(&secret1[0] != &secret2[0]); /* Different pointers with identical content */
@@ -204,6 +201,45 @@ static void test_jwt_middleware_bearer_case_and_whitespace(void) {
     cwist_free(token);
 }
 
+/* The middleware keeps its own copy of the secret: the caller's buffer can
+ * be overwritten or freed after registration (a binding passes a temporary
+ * string). It used to keep the pointer and verify against whatever the
+ * buffer held later. */
+static void test_jwt_middleware_copies_secret(void) {
+    printf("test_jwt_middleware_copies_secret...\n");
+    static const char secret[] = "a-secret-that-lives-in-a-temporary-buffer";
+    char *temp = cwist_alloc(sizeof(secret));
+    assert(temp != NULL);
+    memcpy(temp, secret, sizeof(secret));
+    cwist_middleware_func mw = cwist_mw_jwt_auth(temp);
+    assert(mw != NULL);
+    memset(temp, 'x', sizeof(secret) - 1);
+    cwist_free(temp);
+
+    /* Registering the same value again finds the stored copy. */
+    char again[sizeof(secret)];
+    memcpy(again, secret, sizeof(secret));
+    assert(cwist_mw_jwt_auth(again) == mw);
+
+    char *token = cwist_jwt_sign("{\"sub\":\"alice\"}", secret, 3600);
+    assert(token != NULL);
+    cwist_http_request req;
+    cwist_http_response res;
+    memset(&req, 0, sizeof(req));
+    memset(&res, 0, sizeof(res));
+    res.body = cwist_sstring_create();
+    char auth_val[512];
+    snprintf(auth_val, sizeof(auth_val), "Bearer %s", token);
+    cwist_http_header_add(&req.headers, "Authorization", auth_val);
+    s_handler_reached = false;
+    mw(&req, &res, dummy_next);
+    assert(s_handler_reached == true);
+    free_headers(req.headers);
+    free_headers(res.headers);
+    cwist_sstring_destroy(res.body);
+    cwist_free(token);
+}
+
 /* #1508: an empty secret must not produce a working middleware. */
 static void test_jwt_middleware_empty_secret(void) {
     printf("test_jwt_middleware_empty_secret...\n");
@@ -213,6 +249,7 @@ static void test_jwt_middleware_empty_secret(void) {
 int main(void) {
     test_jwt_middleware_empty_secret();
     test_jwt_middleware_secret_dedup();
+    test_jwt_middleware_copies_secret();
     test_jwt_middleware_bearer_case_and_whitespace();
     printf("All test_middleware_jwt tests passed!\n");
     return 0;

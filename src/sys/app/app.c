@@ -526,6 +526,9 @@ typedef struct cwist_route_entry {
     cwist_ws_on_close_t ws_async_on_close;
     void *ws_async_user_data;
     size_t ws_async_max_message_bytes;
+    /** Subprotocol an async route requires and answers with (a string
+     *  with static storage), or NULL. */
+    const char *ws_async_subprotocol;
     /** Origin list and deflate switch of a WebSocket route, or NULL for the
      *  defaults (#1573, #1587). */
     struct cwist_ws_route_policy *ws_policy;
@@ -542,8 +545,8 @@ typedef struct cwist_ws_route_policy {
 } cwist_ws_route_policy;
 
 /** Handler half of a route registration: exactly one of handler, handler_ex,
- *  ws_handler or ws_handler_ex is set (or none, for cwist_app_ws_async()).
- *  user_ctx and ctx_destroy belong to handler_ex or ws_handler_ex. */
+ *  ws_handler, ws_handler_ex or ws_async_on_message is set. user_ctx and
+ *  ctx_destroy belong to handler_ex, ws_handler_ex or the async callbacks. */
 typedef struct {
     cwist_handler_func handler;
     cwist_handler_ex_func handler_ex;
@@ -551,6 +554,13 @@ typedef struct {
     cwist_handler_ctx_destroy_func ctx_destroy;
     cwist_ws_handler_func ws_handler;
     cwist_ws_handler_ex_func ws_handler_ex;
+    /** Async WebSocket route: on_message set, the hooks optional. Its
+     *  callbacks receive user_ctx, which ctx_destroy releases when set. */
+    cwist_ws_on_message_t ws_async_on_message;
+    cwist_ws_on_open_t ws_async_on_open;
+    cwist_ws_on_close_t ws_async_on_close;
+    size_t ws_async_max_message_bytes;
+    const char *ws_async_subprotocol;
     /** Shared (not owned) WebSocket policy, for multiport clones. */
     cwist_ws_route_policy *ws_policy;
 } cwist_route_target;
@@ -662,11 +672,12 @@ static void cwist_route_entry_set_target(cwist_route_entry *entry,
     entry->ctx_destroy = target->ctx_destroy;
     entry->ws_handler = target->ws_handler;
     entry->ws_handler_ex = target->ws_handler_ex;
-    entry->ws_async_on_message = NULL;
-    entry->ws_async_on_open = NULL;
-    entry->ws_async_on_close = NULL;
-    entry->ws_async_user_data = NULL;
-    entry->ws_async_max_message_bytes = 0;
+    entry->ws_async_on_message = target->ws_async_on_message;
+    entry->ws_async_on_open = target->ws_async_on_open;
+    entry->ws_async_on_close = target->ws_async_on_close;
+    entry->ws_async_user_data = target->ws_async_on_message ? target->user_ctx : NULL;
+    entry->ws_async_max_message_bytes = target->ws_async_max_message_bytes;
+    entry->ws_async_subprotocol = target->ws_async_subprotocol;
 }
 
 static cwist_route_entry *cwist_route_entry_create(const char *path, const char *name,
@@ -2504,6 +2515,10 @@ cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled) {
 #endif
 }
 
+struct cwist_http3_context *cwist_app_http3_context(cwist_app *app) {
+    return app ? app->h3_ctx : NULL;
+}
+
 void cwist_app_use_webtransport(cwist_app *app, cwist_webtransport_handler_func handler) {
     if (!app) return;
     app->wt_handler = handler;
@@ -3040,23 +3055,44 @@ void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t 
     (void)cwist_app_internal_ws_async(app, path, on_message, NULL, NULL, user_data, 0);
 }
 
+#ifdef CWIST_WS
+/* Register an async WebSocket route. Takes ownership of @p user_data when
+ * @p destroy is set: on failure the destructor has run. */
+static bool app_ws_async_insert(cwist_app *app, const char *path, cwist_ws_on_message_t on_message,
+                                cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
+                                void *user_data, cwist_handler_ctx_destroy_func destroy,
+                                size_t max_message_bytes, const char *subprotocol) {
+    if (!app || !app->router || !path || !on_message) {
+        if (destroy) destroy(user_data);
+        return false;
+    }
+    const cwist_route_target target = {.user_ctx = user_data,
+                                       .ctx_destroy = destroy,
+                                       .ws_async_on_message = on_message,
+                                       .ws_async_on_open = on_open,
+                                       .ws_async_on_close = on_close,
+                                       .ws_async_max_message_bytes = max_message_bytes,
+                                       .ws_async_subprotocol = subprotocol};
+    /* On failure the table has already released the context. */
+    return cwist_route_table_insert(app->router, path, NULL, CWIST_HTTP_GET, &target,
+                                    CWIST_ENDPOINT_DEFAULT);
+}
+
+/* The WebSocket layer reports a failure right after on_open through
+ * on_close only when an on_open was given. A route with just on_close gets
+ * this one, so its on_close still runs for every connection that opened. */
+static void app_ws_async_open_noop(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+}
+#endif
+
 bool cwist_app_internal_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t on_message,
                                  cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
                                  void *user_data, size_t max_message_bytes) {
 #ifdef CWIST_WS
-    if (!app || !app->router || !path || !on_message) return false;
-    const cwist_route_target target = {0};
-    if (!cwist_route_table_insert(app->router, path, NULL, CWIST_HTTP_GET, &target,
-                                  CWIST_ENDPOINT_DEFAULT))
-        return false;
-    cwist_route_entry *entry = cwist_route_table_lookup(app->router, CWIST_HTTP_GET, path);
-    if (!entry) return false;
-    entry->ws_async_on_message = on_message;
-    entry->ws_async_on_open = on_open;
-    entry->ws_async_on_close = on_close;
-    entry->ws_async_user_data = user_data;
-    entry->ws_async_max_message_bytes = max_message_bytes;
-    return true;
+    return app_ws_async_insert(app, path, on_message, on_open, on_close, user_data, NULL,
+                               max_message_bytes, NULL);
 #else
     (void)app;
     (void)path;
@@ -3067,6 +3103,49 @@ bool cwist_app_internal_ws_async(cwist_app *app, const char *path, cwist_ws_on_m
     (void)max_message_bytes;
     return false;
 #endif
+}
+
+bool cwist_app_internal_ws_async_proto(cwist_app *app, const char *path,
+                                       cwist_ws_on_message_t on_message,
+                                       cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
+                                       void *user_data, cwist_handler_ctx_destroy_func destroy,
+                                       const char *subprotocol) {
+#ifdef CWIST_WS
+    return app_ws_async_insert(app, path, on_message, on_open, on_close, user_data, destroy, 0,
+                               subprotocol);
+#else
+    (void)app;
+    (void)path;
+    (void)on_message;
+    (void)on_open;
+    (void)on_close;
+    (void)subprotocol;
+    if (destroy) destroy(user_data);
+    return false;
+#endif
+}
+
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path, cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+#ifdef CWIST_WS
+    if (!on_open && on_close) on_open = app_ws_async_open_noop;
+    if (app_ws_async_insert(app, path, on_message, on_open, on_close, user_data, destroy, 0,
+                            NULL))
+        err.error.err_i16 = 0;
+#else
+    /* WebSocket compiled out (CWIST_WS=0): nothing can be registered. */
+    (void)app;
+    (void)path;
+    (void)on_open;
+    (void)on_message;
+    (void)on_close;
+    if (destroy) destroy(user_data);
+#endif
+    return err;
 }
 
 /* Forwards to the inline helper so the two can never disagree. */
@@ -3692,6 +3771,12 @@ int cwist_stream_req_end(cwist_stream_req_t *r) {
     return 0;
 }
 
+void cwist_stream_req_destroy(cwist_stream_req_t *r) {
+    if (!r) return;
+    cwist_free(r->wire);
+    cwist_free(r);
+}
+
 int cwist_stream_req_dispatch(cwist_stream_req_t *r, cwist_app *app, cwist_stream_write_fn write_fn,
                               void *write_ctx) {
     if (!r) return -1;
@@ -3702,8 +3787,7 @@ int cwist_stream_req_dispatch(cwist_stream_req_t *r, cwist_app *app, cwist_strea
         rc =
             cwist_app_dispatch_stream(app, r->wire, r->head_len + r->body_len, write_fn, write_ctx);
     }
-    cwist_free(r->wire);
-    cwist_free(r);
+    cwist_stream_req_destroy(r);
     return rc;
 }
 
@@ -3888,6 +3972,59 @@ static void app_ws_call(const cwist_route_entry *route, cwist_websocket *ws) {
 }
 #endif
 
+#if defined(CWIST_PLATFORM_HOSTED)
+/* True when the comma-separated Sec-WebSocket-Protocol value @p offered
+ * lists @p protocol (RFC 6455 section 4.1: tokens, compared exactly). */
+static bool app_ws_subprotocol_offered(const char *offered, const char *protocol) {
+    size_t want = strlen(protocol);
+    const char *p = offered;
+    while (p && *p) {
+        while (*p == ' ' || *p == '\t' || *p == ',') p++;
+        const char *start = p;
+        while (*p && *p != ',') p++;
+        const char *end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        if ((size_t)(end - start) == want && memcmp(start, protocol, want) == 0) return true;
+    }
+    return false;
+}
+
+/* Build the 101 for an async route. A route with a subprotocol refuses a
+ * client that did not offer it (400) and names it in the 101. */
+static bool app_ws_async_upgrade_response(cwist_http_request *req, cwist_http_response *res,
+                                          const cwist_route_entry *route,
+                                          const cwist_ws_upgrade_policy *policy) {
+    const char *proto = route->ws_async_subprotocol;
+    if (proto && !app_ws_subprotocol_offered(
+                     cwist_http_header_get(req->headers, "Sec-WebSocket-Protocol"), proto)) {
+        char body[128];
+        snprintf(body, sizeof(body), "%s subprotocol required", proto);
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cwist_sstring_assign(res->body, body);
+        return false;
+    }
+    if (!cwist_ws_internal_upgrade_response_parked(req, res, policy)) {
+        if (res->status_code != CWIST_HTTP_FORBIDDEN &&
+            res->status_code != CWIST_HTTP_UPGRADE_REQUIRED) {
+            res->status_code = CWIST_HTTP_BAD_REQUEST;
+            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
+        }
+        return false;
+    }
+    if (!proto) return true;
+    cwist_error_t err = cwist_http_header_add(&res->headers, "Sec-WebSocket-Protocol", proto);
+    bool added = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    if (!added) {
+        /* Not a 101 any more: drop the parked deflate decision (#1507). */
+        cwist_ws_internal_forget_upgrade(req->client_fd);
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        cwist_sstring_assign(res->status_text, "Internal Server Error");
+    }
+    return added;
+}
+#endif
+
 static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                             cwist_route_entry *route) {
     cwist_ws_upgrade_policy policy;
@@ -3902,7 +4039,7 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
          * whole worker in recv().  Complete the upgrade, send the 101
          * through the coalesced writer, then hand the fd to the
          * reactor-driven callback-shaped WebSocket path. */
-        if (cwist_ws_internal_upgrade_response_parked(req, res, &policy)) {
+        if (app_ws_async_upgrade_response(req, res, route, &policy)) {
             cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
             req->upgraded = true;
             res->keep_alive = true;
@@ -3940,10 +4077,6 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                 req->async_conn = NULL;
                 req->ws_async_handoff = true;
             }
-        } else if (res->status_code != CWIST_HTTP_FORBIDDEN &&
-                   res->status_code != CWIST_HTTP_UPGRADE_REQUIRED) {
-            res->status_code = CWIST_HTTP_BAD_REQUEST;
-            cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
         }
 #endif
     } else if (route->ws_handler || route->ws_handler_ex) {
@@ -5537,6 +5670,12 @@ static cwist_route_target cwist_route_clone_target(const cwist_route_entry *entr
                                  .ctx_destroy = NULL,
                                  .ws_handler = entry->ws_handler,
                                  .ws_handler_ex = entry->ws_handler_ex,
+                                 .ws_async_on_message = entry->ws_async_on_message,
+                                 .ws_async_on_open = entry->ws_async_on_open,
+                                 .ws_async_on_close = entry->ws_async_on_close,
+                                 .ws_async_max_message_bytes =
+                                     entry->ws_async_max_message_bytes,
+                                 .ws_async_subprotocol = entry->ws_async_subprotocol,
                                  .ws_policy = entry->ws_policy};
     return target;
 }

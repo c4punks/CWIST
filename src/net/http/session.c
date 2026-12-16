@@ -912,6 +912,21 @@ void cwist_http_async_disown_session(cwist_session_t *session) {
     /* app and req are backreferences, not session-owned allocations. */
 }
 
+cwist_session_t *cwist_session_detach(cwist_http_request *req) {
+    if (!req || !req->session) return NULL;
+    cwist_session_t *session = req->session;
+    req->session = NULL;
+    session->req = NULL;
+    /* The session now outlives the unit of work that allocated it: take its
+     * blocks off this thread's full-GC sweep list, as a deferred exchange
+     * does for a request it keeps. */
+    if (cwist_full_gc_enabled()) {
+        cwist_http_async_disown_session(session);
+        cwist_gc_scope_disown(session->session_id);
+    }
+    return session;
+}
+
 int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     if (!session || !res) return -1;
     /* A session that was never set, deleted from or invalidated writes no

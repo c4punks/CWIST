@@ -470,6 +470,49 @@ cwist_error_t cwist_app_use_http2(cwist_app *app, bool enabled);
 cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled);
 
 /**
+ * @brief The HTTP/3 server context of an application.
+ *
+ * Gives code that treats cwist_app as opaque the context behind the
+ * `h3_ctx` field, for the http3.h configuration calls the app has no
+ * wrapper for (datagrams, server push, 0-RTT).
+ *
+ * Ownership and lifetime: borrowed; the app owns the context. It exists
+ * from the call that enabled HTTP/3 (cwist_app_use_http3() or
+ * cwist_app_use_https3()), not only once the listener runs, and it is
+ * destroyed by cwist_app_destroy(). Every later cwist_app_use_http3(),
+ * cwist_app_use_https3() or cwist_app_use_https() call destroys it and
+ * creates a new one, so fetch the pointer after the last of those calls
+ * and do not keep it across them. Never pass it to
+ * cwist_http3_destroy_context() or cwist_http3_server_loop().
+ *
+ * What may be called on it, and from which thread:
+ * - Before cwist_app_listen(), on the thread that configures the app: the
+ *   setters cwist_http3_set_early_data(), cwist_http3_set_early_data_guard(),
+ *   cwist_http3_set_push_enabled(), cwist_http3_set_datagram_enabled(),
+ *   cwist_http3_set_datagram_callback(),
+ *   cwist_http3_set_datagram_conn_callback() and
+ *   cwist_webtransport_set_new_stream_handler(). They write plain fields
+ *   that the server loop reads without synchronization, some of them only
+ *   when it starts, so do not call them while the app is listening.
+ *   cwist_app_use_webtransport() sets the WebTransport handler.
+ * - While the app is listening, from any thread:
+ *   cwist_http3_reload_context(), which cwist_app_reload_tls() also calls.
+ * - After cwist_app_listen() returned: cwist_http3_last_close_error().
+ *
+ * cwist_app_listen() forks worker processes, and each worker serves its own
+ * copy of the context; a multiport listener (cwist_app_multiport())
+ * serves a separate context that copies these settings when it starts.
+ * State the loop writes, such as the last close error, is therefore only
+ * visible in the process that served the connection.
+ *
+ * @param app Application.
+ * @return The context, or NULL when @p app is NULL, HTTP/3 is not enabled
+ *         on it, its context could not be created, or HTTP/3 is compiled
+ *         out (CWIST_HTTP3=0).
+ */
+struct cwist_http3_context *cwist_app_http3_context(cwist_app *app);
+
+/**
  * @brief Enable WebTransport over HTTP/3 on the application.
  *
  * This registers a WebTransport session handler.  The application must
@@ -620,6 +663,65 @@ cwist_error_t cwist_app_patch_ex(cwist_app *app, const char *path, cwist_handler
  */
 void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t on_message,
                         void *user_data);
+
+/**
+ * @brief cwist_app_ws_async() with open and close notification and an owned
+ *        context.
+ *
+ * Registers a reactor-driven WebSocket route (C1M mode; classic mode
+ * answers 501, as for cwist_app_ws_async()). For every connection the
+ * callbacks run on the reactor thread that owns it, in this order:
+ * @p on_open once, @p on_message once per complete message, @p on_close
+ * once. All three receive @p user_data.
+ *
+ * @p on_close runs exactly once for every connection for which @p on_open
+ * ran, or would have run when @p on_open is NULL: at teardown after the
+ * close handshake, a protocol error, a peer disconnect or an idle timeout,
+ * and also when the connection fails right after the upgrade. It is the
+ * last callback of the connection; the cwist_websocket_async pointer is
+ * invalid once it returns. A connection whose upgrade was refused (403,
+ * 426, a middleware answer) or whose state could not be allocated never
+ * existed: neither hook runs for it. A connection that is still open when
+ * the server stops is not torn down, so its @p on_close does not run; close
+ * the connections first (cwist_websocket_async_close()) when that matters.
+ *
+ * Ownership of @p user_data follows cwist_app_get_ex(): when @p destroy is
+ * not NULL it is called as `destroy(user_data)` exactly once, when the app
+ * is destroyed, when the same path is registered again as any GET or
+ * WebSocket route (unless the new registration passes the same non-NULL
+ * pointer), or before this call returns when it fails. The route's
+ * connections do not keep @p user_data alive: callbacks of a connection
+ * that is still open keep receiving the pointer after the route was
+ * replaced, so replace a route or destroy the app only after its
+ * connections have closed and the server has stopped. Multiport sub-apps
+ * share the context without owning it.
+ *
+ * Thread safety: register before cwist_app_listen(). The callbacks of one
+ * connection never overlap, but connections live on different reactor
+ * threads, so @p user_data is used from several threads at once and needs
+ * its own synchronization. @p destroy runs on the thread that destroys the
+ * app or registers the replacement.
+ *
+ * cwist_app_ws_allow_origins() and cwist_app_ws_set_deflate() work on the
+ * route, and middleware runs on its upgrade request.
+ *
+ * @param app Application being configured.
+ * @param path Route path; copied.
+ * @param on_open Optional open hook.
+ * @param on_message Message callback; must not be NULL. It owns the frame
+ *        and releases it with cwist_websocket_frame_destroy().
+ * @param on_close Optional close hook.
+ * @param user_data Pointer passed to the callbacks; may be NULL.
+ * @param destroy Releases @p user_data; may be NULL (the caller keeps
+ *        ownership and the pointer must outlive the app's connections).
+ * @return INT16 0 on success; INT16 -1 (after releasing the context) when
+ *         @p app, @p path or @p on_message is NULL, the route cannot be
+ *         allocated, or WebSocket support is compiled out (CWIST_WS=0).
+ */
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path, cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy);
 
 /**
  * @brief Restrict the Origin header values a WebSocket route accepts.
@@ -953,5 +1055,26 @@ int cwist_stream_req_end(cwist_stream_req_t *req);
  */
 int cwist_stream_req_dispatch(cwist_stream_req_t *req, cwist_app *app,
                               cwist_stream_write_fn write_fn, void *write_ctx);
+
+/**
+ * @brief Release an incremental request that will not be dispatched.
+ *
+ * For a handle from cwist_stream_req_begin() that was abandoned, for
+ * example because the upload was cancelled or a cwist_stream_req_feed() or
+ * cwist_stream_req_end() call failed. Frees the handle and the bytes
+ * assembled so far.
+ *
+ * Ownership: the caller owns the handle from cwist_stream_req_begin() until
+ * it passes it to exactly one of cwist_stream_req_dispatch(), which always
+ * consumes it (also when it returns an error), or this function. Do not
+ * call this after cwist_stream_req_dispatch(), and do not use the handle
+ * after either call.
+ *
+ * Thread safety: a handle is not synchronized; use it from one thread at a
+ * time. Different handles are independent.
+ *
+ * @param req Handle to release; NULL is a no-op.
+ */
+void cwist_stream_req_destroy(cwist_stream_req_t *req);
 
 #endif

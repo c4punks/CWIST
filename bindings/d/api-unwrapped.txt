@@ -5,9 +5,14 @@
 
 cwist_accept_socket: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
 cwist_alloc_array: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
+cwist_app_graphql_ws: new in 4.5.1, wrapper pending
+cwist_app_grpc_stream_ex: new in 4.5.1, wrapper pending
+cwist_app_grpc_unary_ex: new in 4.5.1, wrapper pending
+cwist_app_http3_context: new in 4.5.1, wrapper pending
 cwist_app_http_handler: by design: per-connection entry points the server loops call with a raw fd; App.listen drives them
 cwist_app_http_handler_async: by design: per-connection entry points the server loops call with a raw fd; App.listen drives them
 cwist_app_use_webtransport: by design: WebTransport is not bound (project decision)
+cwist_app_ws_async_ex: new in 4.5.1, wrapper pending
 cwist_async_dispatch_ack: by design: internal to dispatch (the header marks it internal); calling it from a handler breaks the handoff
 cwist_async_server_loop: by design: low-level accept loop over a caller-made socket; App.listen and App.serve run the server
 cwist_bdr_get: by design: legacy lookup whose result is not protected against concurrent replacement; Bdr.get copies and Bdr.withPinned pins
@@ -41,6 +46,7 @@ cwist_grpc_stream_set_writer: by design: HTTP/2 stream take-over hooks, the tran
 cwist_h2_async_queue_acquire: by design: internal completion queue between async.c and the HTTP/2 connection thread; Request.defer is the application surface
 cwist_h2_async_queue_enqueue: by design: internal completion queue between async.c and the HTTP/2 connection thread; Request.defer is the application surface
 cwist_h2_async_queue_release: by design: internal completion queue between async.c and the HTTP/2 connection thread; Request.defer is the application surface
+cwist_healthz_register_ex: new in 4.5.1, wrapper pending
 cwist_http2_flow_control_add_send_window: by design: HTTP/2 connection flow-control internals
 cwist_http2_flow_control_add_send_window_checked: by design: HTTP/2 connection flow-control internals
 cwist_http2_flow_control_consume: by design: HTTP/2 connection flow-control internals
@@ -64,6 +70,7 @@ cwist_http2_stream_send_trailers: by design: HTTP/2 stream take-over hooks, the 
 cwist_http3_client_enable_datagram_channel: by design: unchecked variants; Http3Client.datagrams and datagramChannel call the _checked ones
 cwist_http3_client_enable_datagrams: by design: unchecked variants; Http3Client.datagrams and datagramChannel call the _checked ones
 cwist_http3_client_webtransport_connect: by design: WebTransport is not bound (project decision)
+cwist_http3_request_conn: new in 4.5.1, wrapper pending
 cwist_http3_set_datagram_callback: by design: delivers WebTransport session datagrams once a connection callback is set, and WebTransport is not bound; Http3Server.onDatagram uses cwist_http3_set_datagram_conn_callback
 cwist_http3_set_stream_priority: by design: deprecated in C, always refuses and returns -1
 cwist_http3_set_webtransport_handler: by design: WebTransport is not bound (project decision)
@@ -85,6 +92,8 @@ cwist_http_pool_submit: by design: handler pool internals driven by the server l
 cwist_http_pool_submit_async: by design: handler pool internals driven by the server loop, not by applications
 cwist_http_receive_request: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
 cwist_http_receive_request_nb: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_request_app: new in 4.5.1, wrapper pending
+cwist_http_request_db: new in 4.5.1, wrapper pending
 cwist_http_send_error_response: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
 cwist_http_send_response: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
 cwist_http_send_response_async: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
@@ -106,12 +115,17 @@ cwist_io_queue_submit: by design: reactor primitive; the server's own job queue.
 cwist_io_uring_destroy_sqpoll: by design: io_uring primitives
 cwist_io_uring_init_sqpoll: by design: io_uring primitives
 cwist_io_uring_sqpoll_send: by design: io_uring primitives
+cwist_jwt_claims_json: new in 4.5.1, wrapper pending
 cwist_livemsg_serve: by design: convenience entry points that take a context-free config factory; LiveMsg.create/run/close do the same with a D config and delegates
 cwist_livemsg_serve_args: by design: convenience entry points that take a context-free config factory; LiveMsg.create/run/close do the same with a D config and delegates
 cwist_make_socket_dual: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
 cwist_make_socket_ipv4: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
 cwist_malloc: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_malloc_shim: by design: allocator internals; targets of the C macro that redirects malloc in a C translation unit
+cwist_metric_observe_f64: new in 4.5.1, wrapper pending
+cwist_metric_set_f64: new in 4.5.1, wrapper pending
+cwist_mux_group_handle_ex: new in 4.5.1, wrapper pending
+cwist_mux_handle_ex: new in 4.5.1, wrapper pending
 cwist_nuke_signal_handler: by design: internal signal handler installed by cwist_nuke_init
 cwist_orm_insert_returning_llong: by design: C long and long long variants of one call; Orm.insertReturning!long and selectOne!long use the exact int64 variants
 cwist_orm_insert_returning_long: by design: C long and long long variants of one call; Orm.insertReturning!long and selectOne!long use the exact int64 variants
@@ -122,6 +136,7 @@ cwist_pb_write_string_field: by design: NUL-terminated variant; PbWriter.text us
 cwist_reactor_add: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
 cwist_reactor_add_out: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
 cwist_reactor_del: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
+cwist_reactor_ignore_global_shutdown: new in 4.5.1, wrapper pending
 cwist_reactor_mod: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
 cwist_reactor_timer_arm: by design: reactor timer primitives on caller-owned timer structs, run-thread only
 cwist_reactor_timer_armed: by design: reactor timer primitives on caller-owned timer structs, run-thread only
@@ -135,9 +150,11 @@ cwist_release_guard_acquire: by design: GC internals; one-shot teardown guard ov
 cwist_release_guard_init: by design: GC internals; one-shot teardown guard over a C atomic, for C teardown paths
 cwist_sched_p2c_select_worker: by design: writer_fast; socket-level send path and worker selection used inside the server
 cwist_session_destroy: by design: the request owns its session and destroys it; a second destroy from a handler would double free
+cwist_session_detach: new in 4.5.1, wrapper pending
 cwist_sstring_append: by design: NUL-terminated twin of cwist_sstring_append_len, which SString.append uses
 cwist_sstring_init: by design: initializes caller-provided struct storage; SString always uses cwist_sstring_create
 cwist_strdup: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
+cwist_stream_req_destroy: new in 4.5.1, wrapper pending
 cwist_template_render: by design: renderTemplate and renderTemplateFile call the _ex variants, which do the same and report the diagnostic
 cwist_template_render_file: by design: renderTemplate and renderTemplateFile call the _ex variants, which do the same and report the diagnostic
 cwist_webtransport_client_close: by design: WebTransport is not bound (project decision)
