@@ -958,6 +958,8 @@ typedef struct h2_conn {
     h2_hpack_entry *hpack_ring[H2_HPACK_MAX_ENTRIES];
     uint32_t hpack_newest;
     uint32_t hpack_count;
+    h2_stream *stream_pool;
+    size_t stream_pool_count;
     uint32_t hpack_size;
     uint32_t hpack_capacity;
     /* Number of currently open streams; enforced against
@@ -1132,6 +1134,12 @@ static void h2_conn_destroy(h2_conn *hc) {
     if (hc->hooks && hc->hooks->on_conn_close) hc->hooks->on_conn_close(hc->hook_ctx);
     cwist_free(hc->cont_buf);
     cwist_free(hc->out_buf);
+    while (hc->stream_pool) {
+        h2_stream *s = hc->stream_pool;
+        hc->stream_pool = s->next;
+        cwist_free(s);
+    }
+    hc->stream_pool_count = 0;
     for (uint32_t i = 0; i < hc->hpack_count; i++)
         cwist_free(hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) %
                                   H2_HPACK_MAX_ENTRIES]);
@@ -1300,7 +1308,13 @@ static h2_stream *h2_stream_find(h2_conn *hc, uint32_t stream_id) {
  *         unchanged).
  */
 static h2_stream *h2_stream_create(h2_conn *hc, uint32_t stream_id) {
-    h2_stream *s = (h2_stream *)cwist_alloc(sizeof(*s));
+    h2_stream *s = hc->stream_pool;
+    if (s) {
+        hc->stream_pool = s->next;
+        hc->stream_pool_count--;
+    } else {
+        s = (h2_stream *)cwist_alloc(sizeof(*s));
+    }
     if (!s) return NULL;
     memset(s, 0, sizeof(*s));
     s->stream_id = stream_id;
@@ -1370,7 +1384,13 @@ static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
             h2_stream_response_discard(s);
             if (s->req) cwist_http_request_destroy(s->req);
             cwist_seq_assembler_destroy(s->body_assembler);
-            cwist_free(s);
+            if (hc->stream_pool_count < 16) {
+                s->next = hc->stream_pool;
+                hc->stream_pool = s;
+                hc->stream_pool_count++;
+            } else {
+                cwist_free(s);
+            }
             return;
         }
         pp = &s->next;
@@ -2626,15 +2646,10 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         s->content_length = content_length;
         req->content_length = content_length;
     }
-    /* Cookie may arrive as one field per cookie-pair; the application gets
-     * them joined (RFC 9113 section 8.2.3). */
-    if (st->is_request && strcmp(name, "cookie") == 0) {
-        cwist_error_t err = cwist_http_header_add_cookie_field(&req->headers, value);
-        bool ok = cwist_error_is_ok(&err);
-        cwist_error_dispose(&err);
-        return ok ? 0 : -1;
-    }
-    cwist_error_t herr = cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
+    cwist_error_t herr = st->is_request && strcmp(name, "cookie") == 0
+                             ? cwist_http_header_add_cookie_field(&req->headers, value)
+                             : cwist_http_header_add(st->is_request ? &req->headers : &req->trailers,
+                                                     name, value);
     if (!cwist_error_is_ok(&herr)) {
         cwist_error_dispose(&herr);
         return -1;
@@ -3028,7 +3043,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             snprintf(cl_str, sizeof(cl_str), "%s", app_length);
         else
             snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
-        int name_idx = h2_static_table_find_name("content-length");
+        int name_idx = 28; /* RFC 7541 static table: content-length */
         if (name_idx > 0) {
             if (pos + 1 > dst_cap) return 0;
             dst[pos] = 0x00;
@@ -3059,7 +3074,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
     }
     char date_str[36];
     if (!have_date && cwist_get_cached_date_header(date_str)) {
-        int name_idx = h2_static_table_find_name("date");
+        int name_idx = 33; /* RFC 7541 static table: date */
         if (pos + 1 > dst_cap) return 0;
         dst[pos] = 0x00;
         size_t n = h2_encode_integer(dst + pos, dst_cap - pos, (uint32_t)name_idx, 4);
@@ -4852,6 +4867,9 @@ static void h2_session_disown(h2_session *st) {
         cwist_gc_scope_disown(
             hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) % H2_HPACK_MAX_ENTRIES]);
     cwist_gc_scope_disown(hc->hook_ctx);
+    /* Pooled streams stay with the session too: a flush that retired them
+     * would leave the pool with freed entries. */
+    for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
     /* Streams waiting for their handler (h2_can_yield) own only the struct. */
     for (h2_stream *s = hc->streams; s; s = s->next) cwist_gc_scope_disown(s);
     cwist_gc_scope_disown(st);
