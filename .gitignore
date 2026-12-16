@@ -206,3 +206,5 @@ example/stm32f769/build/
 # Conformance runs (scripts/ci/conformance.sh)
 conformance-server
 cwist-conformance
+test_binding_api_ext
+test_http3_app_request

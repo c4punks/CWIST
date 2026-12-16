@@ -379,6 +379,82 @@ static void test_session_large_round_trip(void) {
     printf("[session] large round trip OK\n");
 }
 
+static cwist_session_t *detached_by_handler;
+static void detach_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    assert(req->session != NULL);
+    assert(cwist_session_set(req->session, "user", "bob") == 0);
+    detached_by_handler = cwist_session_detach(req);
+    assert(detached_by_handler != NULL && req->session == NULL);
+}
+
+/* cwist_session_detach(): the request gives up its session, the caller owns
+ * it past the request, commits it itself and destroys it. */
+static void test_session_detach(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "detach-secret-detach-secret-0123") == 0);
+
+    assert(cwist_session_detach(NULL) == NULL);
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    assert(cwist_session_detach(req) == NULL);
+
+    cwist_session_t *session = cwist_session_start(app, req, res);
+    assert(session != NULL && req->session == session);
+    assert(cwist_session_set(session, "role", "admin") == 0);
+    assert(cwist_session_detach(req) == session);
+    assert(req->session == NULL);
+    assert(cwist_session_detach(req) == NULL);
+
+    /* The request dies; the session does not (ASan checks both ways). */
+    cwist_http_request_destroy(req);
+    const char *role = cwist_session_get(session, "role");
+    assert(role != NULL && strcmp(role, "admin") == 0);
+    assert(cwist_session_set(session, "late", "yes") == 0);
+
+    /* Still commits, to any response of the same app. */
+    assert(cwist_session_commit(session, res) == 0);
+    char cookie[4096];
+    session_cookie_value(res, cookie, sizeof(cookie));
+    assert(cookie[0] != '\0');
+    cwist_http_response_destroy(res);
+    cwist_session_destroy(session);
+
+    cwist_http_request *req2 = cwist_http_request_create();
+    cwist_http_response *res2 = cwist_http_response_create();
+    session_set_cookie(req2, cookie);
+    cwist_session_t *loaded = cwist_session_start(app, req2, res2);
+    assert(loaded != NULL);
+    const char *late = cwist_session_get(loaded, "late");
+    assert(late != NULL && strcmp(late, "yes") == 0);
+    cwist_http_response_destroy(res2);
+    cwist_http_request_destroy(req2);
+
+    /* Under the session middleware: a handler that detaches is not
+     * committed by the middleware, so no cookie is written for it. */
+    cwist_middleware_func mw = cwist_mw_session(app);
+    assert(mw != NULL);
+    cwist_http_request *req3 = cwist_http_request_create();
+    cwist_http_response *res3 = cwist_http_response_create();
+    req3->app = app;
+    detached_by_handler = NULL;
+    mw(req3, res3, detach_handler);
+    assert(detached_by_handler != NULL && req3->session == NULL);
+    assert(cwist_http_header_get(res3->headers, "Set-Cookie") == NULL);
+    cwist_http_request_destroy(req3);
+    role = cwist_session_get(detached_by_handler, "user");
+    assert(role != NULL && strcmp(role, "bob") == 0);
+    /* The owner commits it when it wants the cookie. */
+    assert(cwist_session_commit(detached_by_handler, res3) == 0);
+    assert(cwist_http_header_get(res3->headers, "Set-Cookie") != NULL);
+    cwist_session_destroy(detached_by_handler);
+    cwist_http_response_destroy(res3);
+
+    cwist_app_destroy(app);
+    printf("[session] detach OK\n");
+}
+
 static void test_session_invalid_signature(void) {
     cwist_app *app = cwist_app_create();
     assert(cwist_app_use_session(app, "secret-a") == 0);
@@ -678,6 +754,7 @@ int main(void) {
     test_session_repeated_commit_revokes_every_cookie();
     test_session_create_and_commit();
     test_session_round_trip();
+    test_session_detach();
     test_session_large_round_trip();
     test_session_invalid_signature();
     test_session_expiry_and_revocation();

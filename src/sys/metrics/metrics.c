@@ -244,6 +244,14 @@ void cwist_metric_observe(cwist_metrics_registry_t *reg, cwist_metric_id_t id, l
     atomic_fetch_add_explicit(&reg->metrics[id].sum, (uintmax_t)scaled, memory_order_relaxed);
 }
 
+void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) {
+    cwist_metric_set(reg, id, (long double)value);
+}
+
+void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) {
+    cwist_metric_observe(reg, id, (long double)value);
+}
+
 /**
  * @brief Read the current raw value of a metric.
  *

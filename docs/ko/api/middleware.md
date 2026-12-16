@@ -134,6 +134,14 @@ Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요�
 cwist_app_use(app, cwist_mw_metrics());
 ```
 
+엔드포인트가 읽는 레지스트리는 직접 갱신할 수도 있습니다(`cwist/sys/metrics/metrics.h`). `cwist_metric_set()`과 `cwist_metric_observe()`는 `long double`을 받는데, 이 타입은 C 밖에서 통용되는 표현이 없습니다. `cwist_metric_set_f64()`와 `cwist_metric_observe_f64()`는 `double`을 받으며 그 밖의 동작은 같습니다. 값은 `round(value * 1000)`으로 저장되고, NaN이나 무한대, 범위를 벗어난 값은 무시됩니다. 두 함수 모두 락 없이 동작하며 어느 스레드에서든 호출할 수 있습니다.
+```c
+void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+
+cwist_metric_set_f64(cwist_metrics_registry(), CWIST_METRIC_FLOW_WINDOW_HEALTH, 87.5);
+```
+
 ### JWT 인증 미들웨어
 `Authorization` 헤더의 `Bearer` 토큰을 HMAC-SHA256으로 검증합니다. 검증에 실패하면 `401 Unauthorized`로 응답하고 체인을 중단합니다. 디코딩한 클레임은 뒤따르는 핸들러에서 `cwist_mw_jwt_get_claims()`로 가져올 수 있습니다.
 ```c
@@ -142,7 +150,15 @@ cwist_app_use(app, cwist_mw_jwt_auth("my-secret"));
 // 이 미들웨어 뒤에 있는 핸들러 안에서:
 const cwist_jwt_claims *claims = cwist_mw_jwt_get_claims(req);
 ```
-`secret`은 널로 끝나는 문자열이어야 하며, 미들웨어가 호출되는 동안 계속 유효해야 합니다. 보통 static 문자열이나 전역 문자열을 씁니다.
+`secret`은 널로 끝나는 문자열입니다. 내부에서 복사해 두므로 호출자의 버퍼는 호출이 끝난 뒤까지 유지할 필요가 없습니다. 서로 다른 시크릿마다 복사본 하나를 프로세스가 끝날 때까지 보관하며, 같은 시크릿을 다시 등록하면 새로 할당하지 않고 같은 미들웨어를 반환합니다. 한 프로세스에서 등록할 수 있는 서로 다른 시크릿은 최대 8개입니다.
+
+`cwist_jwt_claims_get(claims, key)`는 문자열 클레임만 반환합니다. `cwist_jwt_claims_json()`(`cwist/security/jwt/jwt.h`)은 검증된 페이로드 전체를 cJSON 객체로 반환하므로 숫자, 불리언, 배열, 중첩 객체도 읽을 수 있습니다.
+```c
+const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
+
+const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims), "exp");
+```
+이 객체는 `cwist_jwt_claims_destroy()`가 호출될 때까지 빌려 쓰는 것이며, 미들웨어가 만든 클레임이라면 체인이 JWT 미들웨어로 돌아올 때 파괴됩니다. 수정하거나 삭제하면 안 되고, 더 오래 보관하려면 `cJSON_Duplicate()`로 복사하세요. `claims`가 NULL이면 NULL을 반환합니다.
 
 ### 압축 미들웨어
 `Accept-Encoding`을 확인하고, 등록된 백엔드(gzip 또는 zstd)로 응답 본문을 압축한 뒤 `Content-Encoding`을 추가합니다. 본문이 `min_body_size` 바이트 이상일 때만 압축합니다. `cwist_async_defer()`로 지연시킨 응답은 압축하지 않고 보냅니다. 핸들러가 응답을 지연시키는 순간부터 그 응답은 완료 처리 쪽 소유이기 때문입니다.

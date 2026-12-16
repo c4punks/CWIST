@@ -72,6 +72,45 @@ void cwist_mux_handle(cwist_mux_router *router, cwist_http_method_t method, cons
                       cwist_http_handler_func handler);
 
 /**
+ * @brief Register a route whose handler receives a context pointer.
+ *
+ * Like cwist_mux_handle(), but the handler is called as
+ * `handler(user_ctx, req, res)`. Per-route middleware attached with
+ * cwist_mux_route_use() runs before it, as for a plain route.
+ *
+ * Ownership: when @p destroy is not NULL the router owns @p user_ctx and
+ * calls `destroy(user_ctx)` exactly once: from cwist_mux_router_destroy(),
+ * or before this function returns when the registration fails. A router has
+ * no call that removes or replaces a single route, so there is no earlier
+ * release; registering the same method and path again adds a second route
+ * and both contexts live until the router is destroyed. With @p destroy
+ * NULL the caller keeps ownership and @p user_ctx must outlive the router.
+ *
+ * The public `handler` field of the cwist_mux_route created here is NULL:
+ * dispatch such a route through cwist_mux_serve(), not by calling
+ * `route->handler` on the result of cwist_mux_find_route().
+ *
+ * Thread safety: like cwist_mux_handle(), not synchronized. Register routes
+ * before any thread serves requests through the router. The handler runs on
+ * whichever thread calls cwist_mux_serve(), possibly several at once, so
+ * @p user_ctx must tolerate that. @p destroy runs on the thread that calls
+ * cwist_mux_router_destroy() (or this function, on failure).
+ *
+ * @param router Router that will own the route.
+ * @param method HTTP method to match.
+ * @param path Route path; copied.
+ * @param handler Context-carrying handler; must not be NULL.
+ * @param user_ctx Pointer passed to @p handler; may be NULL.
+ * @param destroy Releases @p user_ctx; may be NULL.
+ * @return true when the route was registered; false (after releasing the
+ *         context) when @p router, @p path or @p handler is NULL or an
+ *         allocation fails.
+ */
+bool cwist_mux_handle_ex(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                         cwist_handler_ex_func handler, void *user_ctx,
+                         cwist_handler_ctx_destroy_func destroy);
+
+/**
  * @brief Find a matching route.
  */
 cwist_mux_route *cwist_mux_find_route(cwist_mux_router *router, cwist_http_method_t method,
@@ -101,6 +140,23 @@ void cwist_mux_group_destroy(cwist_mux_group *group);
  */
 void cwist_mux_group_handle(cwist_mux_group *group, cwist_http_method_t method, const char *path,
                             cwist_http_handler_func handler);
+
+/**
+ * @brief Register a context-carrying handler inside a group.
+ *
+ * cwist_mux_handle_ex() on the group's router, with the group prefix and
+ * @p path joined as cwist_mux_group_handle() joins them. Ownership, lifetime
+ * and thread safety of @p user_ctx are those of cwist_mux_handle_ex(): the
+ * router (not the group) owns the context, so cwist_mux_group_destroy()
+ * does not release it.
+ *
+ * @return true when the route was registered; false (after releasing the
+ *         context) when @p group, @p path or @p handler is NULL or an
+ *         allocation fails.
+ */
+bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t method,
+                               const char *path, cwist_handler_ex_func handler, void *user_ctx,
+                               cwist_handler_ctx_destroy_func destroy);
 
 /** @} */
 

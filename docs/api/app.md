@@ -296,6 +296,83 @@ void my_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
+## Health Probes
+
+### `cwist_healthz_register_ex`
+Registers a health probe (`cwist/sys/health/healthz.h`) whose name is copied
+and whose context has a release hook. `cwist_healthz_register()` keeps the
+caller's `name` pointer and never releases `ctx`.
+
+```c
+bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void *ctx,
+                               void (*destroy)(void *ctx));
+```
+
+`destroy`, when not NULL, is called as `destroy(ctx)` exactly once:
+
+- when `cwist_healthz_unregister()` removes the probe,
+- when a later registration replaces the probe of the same name, by either
+  register function and also when it passes the same `ctx` again, or
+- before the call returns when it fails (`false`): `name` or `fn` is NULL, 16
+  probes are already registered, or memory runs out.
+
+The registry is process-wide and is never torn down, so a probe that is still
+registered at exit is not released.
+
+The hook does not run while an evaluation (`cwist_healthz_run()` or
+`cwist_app_healthz()`) that started before the removal is still calling
+probes. It then runs on the evaluating thread, which can be after
+`cwist_healthz_unregister()` has returned.
+
+The `name` and `message` strings of the `cwist_health_probe_t` a probe
+returns are not copied. They are read after the probe returned and after its
+context may have been released, so return string literals or storage that
+stays valid until the same thread evaluates the probe again, such as a
+thread-local buffer. Do not return pointers into storage that `destroy`
+frees.
+
+The probe can run on several threads at once and `destroy` can run on any of
+them.
+
+
+## gRPC Methods
+
+### `cwist_app_grpc_unary_ex` / `cwist_app_grpc_stream_ex`
+`cwist_app_grpc_unary()` and `cwist_app_grpc_stream()`
+(`cwist/net/grpc/grpc.h`) with a release hook for the method's `user_ctx`.
+
+```c
+typedef void (*cwist_grpc_release_func)(void *user_ctx);
+
+int cwist_app_grpc_unary_ex(struct cwist_app *app, const char *service, const char *method,
+                            cwist_grpc_unary_handler_func handler, void *user_ctx,
+                            cwist_grpc_release_func release);
+int cwist_app_grpc_stream_ex(struct cwist_app *app, const char *service, const char *method,
+                             cwist_grpc_stream_handler_func handler, void *user_ctx,
+                             cwist_grpc_release_func release);
+```
+
+`release`, when not NULL, is called exactly once with `user_ctx`:
+
+- when `cwist_app_grpc_unregister()` removes the method. If that call passes
+  its own non-NULL `release`, that one runs instead.
+- when the same service and method is registered again with a different
+  `user_ctx`, by any of the four registration functions. Registering the same
+  non-NULL pointer again keeps it and adopts the new call's hook.
+- when the app is destroyed.
+- before the call returns when it fails (`-1`), unless the method is already
+  registered with this same pointer and a hook, which keeps owning it.
+
+Calls that are running when the registration ends keep the handler and
+`user_ctx` they started with, and `release` waits for them: it runs at once
+when none is running, otherwise on the thread that finishes the last call.
+
+Both return `0`, or `-1` for NULL or empty arguments, an allocation failure,
+or a name that belongs to a built-in service. Handlers run on several server
+threads at once and `release` can run on any of them. Multiport sub-apps
+share the context without owning it.
+
+
 ## Concurrency & Thread-Safety
 
 - **Multithreading**: `cwist_app_listen` starts a multithreaded server (one thread per request). Handlers and middleware MUST be thread-safe.
