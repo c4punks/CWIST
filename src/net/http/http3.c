@@ -1301,6 +1301,40 @@ static int h3_send_one(int udp_fd, const struct lsquic_out_spec *spec) {
     return (int)sendmsg(udp_fd, &msg, MSG_DONTWAIT);
 }
 
+#if !defined(__linux__)
+/* True when @p udp_fd is an AF_INET6 socket. */
+static bool h3_socket_is_inet6(int udp_fd) {
+    struct sockaddr_storage self;
+    socklen_t len = sizeof(self);
+    return getsockname(udp_fd, (struct sockaddr *)&self, &len) == 0 && self.ss_family == AF_INET6;
+}
+
+/**
+ * @brief Send one spec to an IPv4 peer through a dual-stack AF_INET6 socket.
+ *
+ * cwist_h3_normalize_packet_addrs() hands lsquic plain AF_INET addresses.
+ * Linux accepts an AF_INET destination on an AF_INET6 socket; macOS and the
+ * BSDs refuse it, so the peer is named by its IPv4-mapped address here. No
+ * ancillary data is attached: the kernel picks the source address.
+ */
+static int h3_send_one_mapped(int udp_fd, const struct lsquic_out_spec *spec) {
+    const struct sockaddr_in *dest4 = (const struct sockaddr_in *)spec->dest_sa;
+    struct sockaddr_in6 dest6;
+    memset(&dest6, 0, sizeof(dest6));
+    dest6.sin6_family = AF_INET6;
+    dest6.sin6_port = dest4->sin_port;
+    dest6.sin6_addr.s6_addr[10] = 0xff;
+    dest6.sin6_addr.s6_addr[11] = 0xff;
+    memcpy(&dest6.sin6_addr.s6_addr[12], &dest4->sin_addr, sizeof(dest4->sin_addr));
+    struct msghdr msg = {0};
+    msg.msg_name = &dest6;
+    msg.msg_namelen = sizeof(dest6);
+    msg.msg_iov = (struct iovec *)spec->iov;
+    msg.msg_iovlen = spec->iovlen;
+    return (int)sendmsg(udp_fd, &msg, MSG_DONTWAIT);
+}
+#endif
+
 #if defined(__linux__)
 #ifndef UDP_SEGMENT
 #define UDP_SEGMENT 103
@@ -1512,8 +1546,10 @@ static int cwist_h3_packets_out(void *ctx, const struct lsquic_out_spec *specs, 
     return h3_sendmmsg_batch(udp_fd, specs, 0, n_specs);
 #else
     unsigned i = 0;
+    bool inet6_socket = h3_socket_is_inet6(udp_fd);
     for (; i < n_specs; ++i) {
-        int nw = h3_send_one(udp_fd, &specs[i]);
+        bool mapped = inet6_socket && specs[i].dest_sa && specs[i].dest_sa->sa_family == AF_INET;
+        int nw = mapped ? h3_send_one_mapped(udp_fd, &specs[i]) : h3_send_one(udp_fd, &specs[i]);
         if (nw < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) return (int)i;
             if (errno == ECONNREFUSED || errno == ENETUNREACH || errno == EHOSTUNREACH ||
