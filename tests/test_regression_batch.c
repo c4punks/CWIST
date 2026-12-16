@@ -548,8 +548,11 @@ static void test_json_heal_fuzzy_rename(void) {
     static const cwist_schema_t schema = {fields, 1};
     cJSON *obj = cJSON_Parse("{\"userid\": 7}");
     assert(obj != NULL);
-    char log[256] = {0};
+    /* The log is an output buffer: it need not hold a string on entry. */
+    char log[256];
+    memset(log, 'x', sizeof(log));
     assert(cwist_json_schema_align(obj, &schema, log, sizeof(log)) == 1);
+    assert(log[0] != 'x' && memchr(log, '\0', sizeof(log)) != NULL);
     assert(cJSON_GetObjectItemCaseSensitive(obj, "user_id") != NULL);
     assert(cJSON_GetObjectItemCaseSensitive(obj, "userid") == NULL);
     assert(strstr(log, "'userid'") != NULL);
@@ -782,6 +785,14 @@ static void test_nuke_deserialize_persists(void) {
     assert(count_rows(cwist_nuke_get_db()) == 5);
     assert(file_rows(path) == 5);
     sqlite3_exec(cwist_nuke_get_db(), "INSERT INTO t VALUES(99);", 0, 0, 0);
+    /* The image cwist_nuke_serialize() returns is accepted back. */
+    sqlite3_int64 own_sz = 0;
+    unsigned char *own = cwist_nuke_serialize(&own_sz);
+    assert(own && own_sz > 0);
+    sqlite3_exec(cwist_nuke_get_db(), "DELETE FROM t;", 0, 0, 0);
+    assert(count_rows(cwist_nuke_get_db()) == 0);
+    assert(cwist_nuke_deserialize(own, own_sz) == 0);
+    assert(count_rows(cwist_nuke_get_db()) == 6);
     cwist_nuke_close();
     assert(file_rows(path) == 6);
     unlink(path);
