@@ -10,13 +10,6 @@ cwist_app_get_db  # raw only: cwist/sys/app/app.h
 cwist_app_get_db_pool  # raw only: cwist/sys/app/app.h
 cwist_app_get_redis_pool  # raw only: cwist/sys/app/app.h
 cwist_app_get_scheduler  # raw only: cwist/sys/app/app.h
-cwist_app_grpc_health  # raw only: cwist/net/grpc/grpc.h
-cwist_app_grpc_health_set_status  # raw only: cwist/net/grpc/grpc.h
-cwist_app_grpc_health_watchers  # raw only: cwist/net/grpc/grpc.h
-cwist_app_grpc_reflection  # raw only: cwist/net/grpc/grpc.h
-cwist_app_grpc_stream  # raw only: cwist/net/grpc/grpc.h
-cwist_app_grpc_unary  # raw only: cwist/net/grpc/grpc.h
-cwist_app_grpc_unregister  # raw only: cwist/net/grpc/grpc.h
 cwist_app_http_handler  # raw only by design: per-connection entry points over a raw client fd, called by the accept loop and the reactor that App::listen runs
 cwist_app_http_handler_async  # raw only by design: per-connection entry points over a raw client fd, called by the accept loop and the reactor that App::listen runs
 cwist_app_req_bind_form  # raw only: cwist/core/validation/bind.h
@@ -75,7 +68,7 @@ cwist_db_sync_pull  # raw only: cwist/net/db_sync/db_sync.h
 cwist_db_sync_serve  # raw only: cwist/net/db_sync/db_sync.h
 cwist_ebr_alloc  # raw only: cwist/core/mem/gc.h
 cwist_ebr_free  # raw only: cwist/core/mem/gc.h
-cwist_fast_monotonic_sec  # raw only: cwist/net/http/writer_fast.h
+cwist_fast_monotonic_sec  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
 cwist_free_shim  # raw only: cwist/core/mem/intercept.h
 cwist_full_gc  # raw only: cwist/core/mem/gc.h
 cwist_full_gc_enabled  # raw only: cwist/core/mem/gc.h
@@ -93,129 +86,40 @@ cwist_gc_scope_pending_count  # raw only: cwist/core/mem/gc.h
 cwist_gc_scope_track  # raw only: cwist/core/mem/gc.h
 cwist_gc_scope_untrack  # raw only: cwist/core/mem/gc.h
 cwist_gc_shutdown  # raw only: cwist/core/mem/gc.h
-cwist_grpc_call_await_headers  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_cancel  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_committed  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_destroy  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_finish  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_recv  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_refused  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_retry_pushback_ms  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_start  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_start_ex  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_call_status  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_channel_apply_service_config_json  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_call_attempts  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_call_cancel  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_call_destroy  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_call_finish  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_call_recv  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_call_start  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_close  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_connect  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_get_state  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_channel_unary  # raw only: cwist/net/grpc/grpc_channel.h
-cwist_grpc_client_close  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_client_connect  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_client_dead  # raw only: cwist/net/grpc/grpc_client.h
-cwist_grpc_decode_message  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_decode_next_message  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_decoder_destroy  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_decoder_feed  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_decoder_init  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_encode_message  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_http2_hooks  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_metadata_get  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_metadata_get_binary  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_parse_timeout  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_routes_clone  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_routes_destroy  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_set_error  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_set_response  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_cancelled  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_close  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_deadline_remaining_ms  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_recv  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_send  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_set_retry_pushback  # raw only: cwist/net/grpc/grpc.h
-cwist_grpc_stream_set_writer  # raw only: cwist/net/grpc/grpc.h
-cwist_h2_async_queue_acquire  # raw only: cwist/net/http/http2.h
-cwist_h2_async_queue_enqueue  # raw only: cwist/net/http/http2.h
-cwist_h2_async_queue_release  # raw only: cwist/net/http/http2.h
+cwist_grpc_http2_hooks  # raw only by design: hook-driven HTTP/2 stream takeover used by the gRPC transport; the hooks run on the frame loop and own raw stream handles. TlsConnection::serve_http2 and the gRPC server API are the safe forms
+cwist_grpc_routes_clone  # raw only by design: app lifecycle internals called by cwist_app_destroy and the multiport clone
+cwist_grpc_routes_destroy  # raw only by design: app lifecycle internals called by cwist_app_destroy and the multiport clone
+cwist_grpc_stream_set_writer  # raw only by design: attaches a transport frame writer to a stream; called by the HTTP/2 transport, not by handlers
+cwist_h2_async_queue_acquire  # raw only by design: reference counting and enqueue of the per-connection HTTP/2 completion queue; AsyncResponse is the safe deferred-response API
+cwist_h2_async_queue_enqueue  # raw only by design: reference counting and enqueue of the per-connection HTTP/2 completion queue; AsyncResponse is the safe deferred-response API
+cwist_h2_async_queue_release  # raw only by design: reference counting and enqueue of the per-connection HTTP/2 completion queue; AsyncResponse is the safe deferred-response API
 cwist_heal_result_free  # raw only: cwist/core/utils/json_heal.h
-cwist_http2_flow_control_add_send_window  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_add_send_window_checked  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_consume  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_init  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_maybe_window_update  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_pacing_allowance  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_receive  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_reserve_send  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_flow_control_update_rtt  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_push_resource  # raw only: cwist/net/http/http2.h
-cwist_http2_serve_connection  # raw only: cwist/net/http/http2.h
-cwist_http2_serve_connection_ex  # raw only: cwist/net/http/http2.h
-cwist_http2_stream_flow_control_add_send_window  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_flow_control_add_send_window_checked  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_flow_control_adjust_send_window  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_flow_control_consume  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_flow_control_init  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_flow_control_maybe_window_update  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_flow_control_receive  # raw only: cwist/net/http/http2_flow_control.h
-cwist_http2_stream_send_data  # raw only: cwist/net/http/http2.h
-cwist_http2_stream_send_headers  # raw only: cwist/net/http/http2.h
-cwist_http2_stream_send_trailers  # raw only: cwist/net/http/http2.h
-cwist_http3_client_create  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_destroy  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_enable_0rtt  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_enable_datagram_channel  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_enable_datagram_channel_checked  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_enable_datagrams  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_enable_datagrams_checked  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_get_datagram_stats  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_recv_datagram  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_request  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_send_datagram  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_ca_bundle  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_conn_timeout_ms  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_insecure  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_max_retries  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_retry_delay_ms  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_server  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_set_timeout_ms  # raw only: cwist/net/http/http3_client.h
-cwist_http3_client_webtransport_connect  # webtransport: not wrapped by design
-cwist_http3_destroy_context  # raw only: cwist/net/http/http3.h
-cwist_http3_init_context  # raw only: cwist/net/http/http3.h
-cwist_http3_init_context_ephemeral  # raw only: cwist/net/http/http3.h
-cwist_http3_last_close_error  # raw only: cwist/net/http/http3.h
-cwist_http3_push_resource  # raw only: cwist/net/http/http3.h
-cwist_http3_reload_context  # raw only: cwist/net/http/http3.h
-cwist_http3_send_datagram  # raw only: cwist/net/http/http3.h
-cwist_http3_server_loop  # raw only: cwist/net/http/http3.h
-cwist_http3_set_datagram_callback  # raw only: cwist/net/http/http3.h
-cwist_http3_set_datagram_conn_callback  # raw only: cwist/net/http/http3.h
-cwist_http3_set_datagram_enabled  # raw only: cwist/net/http/http3.h
-cwist_http3_set_early_data  # raw only: cwist/net/http/http3.h
-cwist_http3_set_early_data_guard  # raw only: cwist/net/http/http3.h
-cwist_http3_set_handshake_timeout  # raw only: cwist/net/http/http3.h
-cwist_http3_set_idle_timeout  # raw only: cwist/net/http/http3.h
-cwist_http3_set_noprogress_timeout  # raw only: cwist/net/http/http3.h
-cwist_http3_set_ping_period  # raw only: cwist/net/http/http3.h
-cwist_http3_set_push_enabled  # raw only: cwist/net/http/http3.h
-cwist_http3_set_stream_priority  # raw only: cwist/net/http/http3.h
-cwist_http3_set_webtransport_handler  # webtransport: not wrapped by design
+cwist_http2_flow_control_add_send_window  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_add_send_window_checked  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_consume  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_init  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_maybe_window_update  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_pacing_allowance  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_receive  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_reserve_send  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_flow_control_update_rtt  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_serve_connection_ex  # raw only by design: hook-driven HTTP/2 stream takeover used by the gRPC transport; the hooks run on the frame loop and own raw stream handles. TlsConnection::serve_http2 and the gRPC server API are the safe forms
+cwist_http2_stream_flow_control_add_send_window  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_flow_control_add_send_window_checked  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_flow_control_adjust_send_window  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_flow_control_consume  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_flow_control_init  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_flow_control_maybe_window_update  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_flow_control_receive  # raw only by design: HTTP/2 flow-control window accounting used inside the frame loop
+cwist_http2_stream_send_data  # raw only by design: hook-driven HTTP/2 stream takeover used by the gRPC transport; the hooks run on the frame loop and own raw stream handles. TlsConnection::serve_http2 and the gRPC server API are the safe forms
+cwist_http2_stream_send_headers  # raw only by design: hook-driven HTTP/2 stream takeover used by the gRPC transport; the hooks run on the frame loop and own raw stream handles. TlsConnection::serve_http2 and the gRPC server API are the safe forms
+cwist_http2_stream_send_trailers  # raw only by design: hook-driven HTTP/2 stream takeover used by the gRPC transport; the hooks run on the frame loop and own raw stream handles. TlsConnection::serve_http2 and the gRPC server API are the safe forms
+cwist_http3_client_webtransport_connect  # raw only by design: WebTransport is not bound (project decision)
+cwist_http3_set_stream_priority  # raw only by design: deprecated in C and always refused (it would violate RFC 9218); set the Priority response header instead
+cwist_http3_set_webtransport_handler  # raw only by design: WebTransport is not bound (project decision)
 cwist_http_async_conn_fill  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
 cwist_http_async_rearm  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
 cwist_http_async_send_response  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
-cwist_http_client_create  # raw only: cwist/net/http/http_client.h
-cwist_http_client_destroy  # raw only: cwist/net/http/http_client.h
-cwist_http_client_enable_altsvc  # raw only: cwist/net/http/http_client.h
-cwist_http_client_request  # raw only: cwist/net/http/http_client.h
-cwist_http_client_set_altsvc_db  # raw only: cwist/net/http/http_client.h
-cwist_http_client_set_ca_bundle  # raw only: cwist/net/http/http_client.h
-cwist_http_client_set_file_root  # raw only: cwist/net/http/http_client.h
-cwist_http_client_set_follow_redirects  # raw only: cwist/net/http/http_client.h
-cwist_http_client_set_timeout_ms  # raw only: cwist/net/http/http_client.h
 cwist_http_coalesce_append  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
 cwist_http_coalesce_error_response  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
 cwist_http_coalesce_flush  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
@@ -231,26 +135,12 @@ cwist_http_pool_submit_async  # raw only by design: process-wide handler pool in
 cwist_http_receive_request_nb  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
 cwist_http_send_response_async  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
 cwist_http_send_response_coalesced  # raw only by design: reactor connection internals; they act on a cwist_http_async_conn the reactor owns
-cwist_http_send_speculative  # raw only: cwist/net/http/writer_fast.h
-cwist_http_sendmsg_speculative  # raw only: cwist/net/http/writer_fast.h
+cwist_http_send_speculative  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
+cwist_http_sendmsg_speculative  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
 cwist_http_server_loop  # raw only by design: accept loop that never returns and calls a C handler with a raw fd; App::listen is the safe server
-cwist_https_accept  # raw only: cwist/https.h
-cwist_https_close_connection  # raw only: cwist/https.h
-cwist_https_conn_idle  # raw only: cwist/net/http/https.h
-cwist_https_connection_protocol  # raw only: cwist/net/http/https.h
-cwist_https_connection_uses_http2  # raw only: cwist/net/http/https.h
-cwist_https_destroy_context  # raw only: cwist/https.h
-cwist_https_dispatch  # raw only: cwist/net/http/https.h
-cwist_https_idle_timeout_ms  # raw only: cwist/net/http/https.h
-cwist_https_init_context  # raw only: cwist/https.h
-cwist_https_init_context_with_options  # raw only: cwist/net/http/https.h
-cwist_https_park  # raw only: cwist/net/http/https.h
-cwist_https_pending_handshakes  # raw only: cwist/net/http/https.h
-cwist_https_receive_request  # raw only: cwist/https.h
-cwist_https_reload_context  # raw only: cwist/net/http/https.h
-cwist_https_send_response  # raw only: cwist/https.h
-cwist_https_send_response_head  # raw only: cwist/net/http/https.h
-cwist_https_server_loop  # raw only: cwist/https.h
+cwist_https_dispatch  # raw only by design: HTTPS pool internals; they hand a connection to pool threads together with a C handler pointer, which a caller-owned TlsConnection must never be given to
+cwist_https_park  # raw only by design: HTTPS pool internals; they hand a connection to pool threads together with a C handler pointer, which a caller-owned TlsConnection must never be given to
+cwist_https_server_loop  # raw only by design: accept loop that never returns and calls a C handler on pool threads; App::listen with use_https is the safe server, TlsContext::accept the socket-level form
 cwist_io_queue_create  # raw only: cwist/sys/io/cwist_io.h
 cwist_io_queue_destroy  # raw only: cwist/sys/io/cwist_io.h
 cwist_io_queue_run  # raw only: cwist/sys/io/cwist_io.h
@@ -345,28 +235,6 @@ cwist_orm_select_one_string  # raw only: cwist/core/orm/orm.h
 cwist_orm_socketpair_cloexec  # raw only: cwist/core/orm/orm_socket.h
 cwist_orm_update  # raw only: cwist/core/orm/orm.h
 cwist_orm_use_dialect  # raw only: cwist/core/orm/orm.h
-cwist_pb_read_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_read_varint  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_reader_init  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_skip_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_bool_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_bytes_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_double_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_fixed32_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_fixed64_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_float_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_int64_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_key  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_raw32  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_raw64  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_string_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_uint64_field  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_write_varint  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_writer_free  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_writer_init  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_writer_reserve  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_zigzag_decode  # raw only: cwist/net/grpc/protobuf.h
-cwist_pb_zigzag_encode  # raw only: cwist/net/grpc/protobuf.h
 cwist_pg_begin  # raw only: cwist/core/db/pg.h
 cwist_pg_commit  # raw only: cwist/core/db/pg.h
 cwist_pg_connect  # raw only: cwist/core/db/pg.h
@@ -378,12 +246,6 @@ cwist_pg_last_error  # raw only: cwist/core/db/pg.h
 cwist_pg_rollback  # raw only: cwist/core/db/pg.h
 cwist_port_entropy  # raw only by design: bare-metal port hooks the firmware implements; hosted builds use the OS
 cwist_port_monotonic_ns  # raw only by design: bare-metal port hooks the firmware implements; hosted builds use the OS
-cwist_proxy_listen  # raw only: cwist/net/proxy/proxy.h
-cwist_proxy_port_forward  # raw only: cwist/net/proxy/proxy.h
-cwist_proxy_reset  # raw only: cwist/net/proxy/proxy.h
-cwist_proxy_route  # raw only: cwist/net/proxy/proxy.h
-cwist_proxy_tcp_forward  # raw only: cwist/net/proxy/proxy.h
-cwist_proxy_udp_forward  # raw only: cwist/net/proxy/proxy.h
 cwist_rdbms_mount_runtime  # raw only: cwist/sys/app/app.h
 cwist_rdbms_probe_port  # raw only: cwist/sys/app/app.h
 cwist_rdbms_provider_name  # raw only: cwist/sys/app/app.h
@@ -428,7 +290,7 @@ cwist_reg_ptr  # raw only: cwist/core/mem/gc.h
 cwist_reg_ptr_sized  # raw only: cwist/core/mem/gc.h
 cwist_release_guard_acquire  # raw only: cwist/core/mem/gc.h
 cwist_release_guard_init  # raw only: cwist/core/mem/gc.h
-cwist_sched_p2c_select_worker  # raw only: cwist/net/http/writer_fast.h
+cwist_sched_p2c_select_worker  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
 cwist_seq_assembler_create  # raw only: cwist/core/seq/seq.h
 cwist_seq_assembler_create_limited  # raw only: cwist/core/seq/seq.h
 cwist_seq_assembler_destroy  # raw only: cwist/core/seq/seq.h
@@ -456,26 +318,26 @@ cwist_template_render_file  # raw only: cwist/core/template/template.h
 cwist_template_render_file_ex  # raw only: cwist/core/template/template.h
 cwist_template_render_file_rooted  # raw only: cwist/core/template/template.h
 cwist_template_render_rooted  # raw only: cwist/core/template/template.h
-cwist_webtransport_client_close  # webtransport: not wrapped by design
-cwist_webtransport_client_is_open  # webtransport: not wrapped by design
-cwist_webtransport_client_open_bidi  # webtransport: not wrapped by design
-cwist_webtransport_client_open_uni  # webtransport: not wrapped by design
-cwist_webtransport_client_poll  # webtransport: not wrapped by design
-cwist_webtransport_client_send_datagram  # webtransport: not wrapped by design
-cwist_webtransport_client_stream_close  # webtransport: not wrapped by design
-cwist_webtransport_client_stream_flush  # webtransport: not wrapped by design
-cwist_webtransport_client_stream_read  # webtransport: not wrapped by design
-cwist_webtransport_client_stream_write  # webtransport: not wrapped by design
-cwist_webtransport_close_session  # webtransport: not wrapped by design
-cwist_webtransport_close_stream  # webtransport: not wrapped by design
-cwist_webtransport_flush  # webtransport: not wrapped by design
-cwist_webtransport_max_datagram_size  # webtransport: not wrapped by design
-cwist_webtransport_open_bidi_stream  # webtransport: not wrapped by design
-cwist_webtransport_open_uni_stream  # webtransport: not wrapped by design
-cwist_webtransport_read  # webtransport: not wrapped by design
-cwist_webtransport_send_datagram  # webtransport: not wrapped by design
-cwist_webtransport_set_new_stream_handler  # webtransport: not wrapped by design
-cwist_webtransport_write  # webtransport: not wrapped by design
+cwist_webtransport_client_close  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_is_open  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_open_bidi  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_open_uni  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_poll  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_send_datagram  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_stream_close  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_stream_flush  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_stream_read  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_client_stream_write  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_close_session  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_close_stream  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_flush  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_max_datagram_size  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_open_bidi_stream  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_open_uni_stream  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_read  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_send_datagram  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_set_new_stream_handler  # raw only by design: WebTransport is not bound (project decision)
+cwist_webtransport_write  # raw only by design: WebTransport is not bound (project decision)
 cwist_zod_parse  # raw only: cwist/core/utils/zod.h
 cwist_zod_print_errors  # raw only: cwist/core/utils/zod.h
 cwist_zod_validate  # raw only: cwist/core/utils/zod.h

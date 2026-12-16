@@ -935,6 +935,10 @@ impl Headers {
         }
     }
 
+    pub(crate) fn as_ptr(&self) -> *mut sys::cwist_http_header_node {
+        self.head
+    }
+
     /// Prepends a header. Names or values with CR or LF are rejected.
     pub fn add(&mut self, name: &str, value: &str) -> Result<(), Error> {
         let name = cstr(name, "header name")?;

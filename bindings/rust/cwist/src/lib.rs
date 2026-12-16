@@ -35,7 +35,8 @@
 //! CWIST may call one handler from several worker threads at once, so
 //! handlers must be `Send + Sync`.
 //!
-//! This crate is experimental (ROADMAP.md, v3.8 Phase 2).
+//! The crate is supported and follows semantic versioning: while the
+//! version is 0.x, a breaking change bumps the minor version.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
@@ -43,6 +44,8 @@
 mod app;
 mod app_ext;
 mod bdr;
+mod client;
+mod protocols;
 mod config;
 mod fnptr;
 mod logger;
@@ -77,9 +80,12 @@ mod tls;
 
 mod arena;
 
+pub mod grpc;
 pub mod healthz;
 pub mod metrics;
 pub mod middleware;
+pub mod protobuf;
+pub mod proxy;
 pub mod socket;
 
 pub use app::{App, Next};
@@ -88,6 +94,8 @@ pub use app_ext::{
     restore_shutdown_handlers, StreamError, StreamRequest, SubApp,
 };
 pub use bdr::{Bdr, BdrCursor};
+pub use client::{DatagramStats, Http3Client, HttpClient};
+pub use protocols::{Http3Request, Http3Server, Http3Stop, QuicCloseError, QuicConn};
 pub use config::Config;
 pub use event_loop::EventLoop;
 pub use graphql::{
