@@ -212,42 +212,43 @@ private struct ProbeBox
 {
     HealthProbe fn;
     const(char)* name;
-    // Messages handed to C stay referenced here: C reads them after the
-    // callback returned. Bounded; see registerHealthProbe.
-    const(char)*[string] messages;
 }
 
-private enum maxProbeMessages = 64;
-private __gshared const(char)*[string] probeNames;
+// C reads the name and message of a probe result after the probe returned,
+// and after its context may have been released. They are therefore kept in
+// one process-wide table of distinct texts that is never freed. Bounded.
+private enum maxProbeTexts = 256;
+private __gshared const(char)*[string] probeTexts;
 private static immutable droppedMessage = "(message dropped: too many distinct probe messages)";
+
+private const(char)* internProbeText(scope const(char)[] text, bool always) @trusted
+{
+    synchronized
+    {
+        if (auto p = text in probeTexts)
+            return *p;
+        if (!always && probeTexts.length >= maxProbeTexts)
+            return droppedMessage.ptr;
+        auto copy = cwistDup(cz(text)[0 .. text.length]);
+        probeTexts[text.idup] = copy;
+        return copy;
+    }
+}
 
 private extern (C) cwist_health_probe_t probeTrampoline(void* ctx) nothrow
 {
-    auto box = cast(ProbeBox*) ctx;
+    auto box = cast(Box!ProbeBox*) ctx;
     auto r = zeroed!cwist_health_probe_t;
-    r.name = box.name;
+    r.name = box.fn.name;
     auto ts = ThreadScope.enter();
     scope (exit)
         ts.leave();
     try
     {
-        auto got = box.fn();
+        auto got = box.fn.fn();
         r.status = got.status;
         if (got.message.length)
-        {
-            synchronized
-            {
-                if (auto p = got.message in box.messages)
-                    r.message = *p;
-                else if (box.messages.length < maxProbeMessages)
-                {
-                    r.message = cz(got.message);
-                    box.messages[got.message] = r.message;
-                }
-                else
-                    r.message = droppedMessage.ptr;
-            }
-        }
+            r.message = internProbeText(got.message, false);
     }
     catch (Throwable)
     {
@@ -260,36 +261,24 @@ private extern (C) cwist_health_probe_t probeTrampoline(void* ctx) nothrow
 /**
  * Registers a health probe under `name` (at most 16 per process); the same
  * name again replaces the probe. Probes run when /healthz is requested, on
- * the thread serving that request. A probe that throws reports `fail`.
+ * the thread serving that request, possibly several at once. A probe that
+ * throws reports `fail`.
  *
- * The C registry has no release hook and may still call a probe shortly
- * after `unregisterHealthProbe`, so the delegate and its captured state stay
- * referenced for the life of the process. C reads the message after the
- * probe returned, so each probe keeps the distinct messages it has returned
- * (up to 64; later new ones are replaced by a fixed text): return a small
- * set of messages.
+ * The delegate is released when the probe is unregistered or replaced (once
+ * an evaluation that is still running has finished); a probe still
+ * registered at exit is not released. C reads a result's name and message
+ * after the probe returned, so the wrapper keeps one copy of each distinct
+ * name and message for the life of the process (up to 256 texts; later new
+ * messages are replaced by a fixed text): return a small set of messages.
  */
 void registerHealthProbe(string name, HealthProbe probe) @trusted
 {
-    const(char)* cname;
-    synchronized
-    {
-        if (auto p = name in probeNames)
-            cname = *p;
-        else
-        {
-            cname = cwistDup(cz(name)[0 .. name.length]);
-            probeNames[name] = cname;
-        }
-    }
-    auto box = new ProbeBox(probe, cname);
-    GC.addRoot(box);
-    GC.setAttr(box, GC.BlkAttr.NO_MOVE);
-    if (!cwist_healthz_register(cname, &probeTrampoline, box))
-    {
-        GC.removeRoot(box);
+    if (probe is null)
+        throw new CwistException("probe is null");
+    auto cname = internProbeText(name, true);
+    // On failure C has already run the release hook.
+    if (!cwist_healthz_register_ex(cname, &probeTrampoline, rootBox(ProbeBox(probe, cname)), &releaseBox))
         throw new CwistException("health probe registry is full");
-    }
 }
 
 /// Stops running the probe registered under `name`.
@@ -340,15 +329,15 @@ struct Metrics
     }
 
     /// Sets a gauge.
-    static void set(cwist_metric_id_t id, real value) @trusted
+    static void set(cwist_metric_id_t id, double value) @trusted
     {
-        cwist_metric_set(cwist_metrics_registry(), id, value);
+        cwist_metric_set_f64(cwist_metrics_registry(), id, value);
     }
 
     /// Records one observation (sum and count).
-    static void observe(cwist_metric_id_t id, real value) @trusted
+    static void observe(cwist_metric_id_t id, double value) @trusted
     {
-        cwist_metric_observe(cwist_metrics_registry(), id, value);
+        cwist_metric_observe_f64(cwist_metrics_registry(), id, value);
     }
 
     /// Raw stored value: counters and gauges are scaled by 1000.
@@ -573,6 +562,12 @@ unittest
 {
     Health overall;
     int runs;
+    {
+        import std.exception : assertThrown;
+
+        assertThrown!CwistException(registerHealthProbe("d-null", null));
+    }
+    registerHealthProbe("d-db", () => ProbeResult(Health.fail, "replaced below")); // released by the replacement
     registerHealthProbe("d-db", () { runs++; return ProbeResult(Health.ok); });
     registerHealthProbe("d-cache", () => ProbeResult(Health.degraded, "warming up"));
     auto results = runHealthProbes(overall);

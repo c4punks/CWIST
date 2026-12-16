@@ -759,11 +759,11 @@ unittest
 
     auto res2 = OwnedResponse.create();
     assert(!req3.bindJsonOr400(res2, t) && res2.status == 400 && text(res2).canFind("email"));
-    auto req4 = make("/", "application/json", `{"email":"a@b.co","age":30,"display_name":"Bo","slug":"x","code":""}`);
+    auto req4 = make("/", "application/json", `{"email":"a@b.co"}`);
     auto res4 = OwnedResponse.create();
     auto probe = req4.bindJson(t);
     assert(probe.ok, probe.errors.length ? probe.errors[0].field ~ ": " ~ probe.errors[0].message : "");
-    assert(req4.bindJsonOr400(res4, t) && t.email == "a@b.co" && t.code == "" && t.extra.isNull && !t.news);
+    assert(req4.bindJsonOr400(res4, t) && t.email == "a@b.co" && t.code == "" && t.age == 0 && t.slug == "" && t.extra.isNull && !t.news);
 
     static struct Page
     {

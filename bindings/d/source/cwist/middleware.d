@@ -79,26 +79,12 @@ cwist_middleware_func corsMiddleware(scope const(char)[] allowedOrigin) @trusted
 
 /**
  * Bearer-token authentication with an HMAC-SHA256 secret; answers 401
- * without a valid token. C keeps a pointer to the secret for the life of the
- * process, so the wrapper stores one copy per distinct secret and never
- * frees it. At most eight distinct secrets per process.
+ * without a valid token. The secret is copied by C. At most eight distinct
+ * secrets per process; the same secret again returns the same middleware.
  */
 cwist_middleware_func jwtAuthMiddleware(scope const(char)[] secret) @trusted
 {
-    static __gshared char*[string] secrets;
-    char* kept;
-    synchronized
-    {
-        if (auto p = secret in secrets)
-            kept = *p;
-        else
-        {
-            kept = cwistDup(secret);
-            cz(secret); // rejects an interior NUL before the copy is published
-            secrets[secret.idup] = kept;
-        }
-    }
-    return made(cwist_mw_jwt_auth(kept), "JWT middleware");
+    return made(cwist_mw_jwt_auth(cz(secret)), "JWT middleware");
 }
 
 /**
@@ -350,6 +336,50 @@ Session startSession(ref App app, Request req, Response res) @trusted
     return Session(s);
 }
 
+/**
+ * A session taken away from its request with `detachSession`. Owns the C
+ * session: the destructor (or `close`) destroys it. Non-copyable. It may be
+ * used from another thread, by one thread at a time, and must be closed
+ * before the app that started it is destroyed.
+ */
+struct OwnedSession
+{
+    Session view;
+    alias view this;
+
+    @disable this(this);
+
+    ~this() @trusted
+    {
+        close();
+    }
+
+    /// Destroys the session. Idempotent; later calls on it throw.
+    void close() @trusted
+    {
+        if (view.raw !is null)
+        {
+            cwist_session_destroy(view.raw);
+            view.raw = null;
+        }
+    }
+}
+
+/**
+ * Takes the session of `req` away from the request, for work that outlives
+ * it. The request has no session afterwards: the session middleware writes
+ * no cookie for it (call `commit` with the response yourself, before it is
+ * sent, when changes must reach the client), and the flash helpers do
+ * nothing for the rest of the request. The result is not `valid` when the
+ * request had no session. Call it on the thread handling the request.
+ */
+OwnedSession detachSession(Request req) @trusted
+{
+    OwnedSession s;
+    s.view.raw = cwist_session_detach(req.ptr);
+    return s;
+}
+
 // --- Flash messages -----------------------------------------------------------------
 
 /// Sets a one-time message on the request and its session.
@@ -524,4 +554,42 @@ unittest
     auto c2 = TestClient.create(secured);
     assert(c2.get("/me").status == 401);
     assert(accessLogMiddleware(AccessLogFormat.json) !is null);
+}
+
+unittest
+{
+    import cwist.app : TestClient;
+    import std.algorithm : canFind;
+
+    // A session detached from its request outlives the handler.
+    auto app = App.create();
+    app.useSession("0123456789abcdef0123456789abcdef").sessionName("sid");
+    app.use(sessionMiddleware(app));
+    OwnedSession kept;
+    app.get("/take", (Request req, Response res) {
+        req.session.set("who", "ada");
+        auto mine = detachSession(req);
+        assert(mine.valid && !req.session.valid);
+        assert(!detachSession(req).valid); // nothing left to take
+        mine.set("later", "yes");
+        mine.commit(res); // the middleware no longer writes the cookie
+        import core.lifetime : move;
+
+        kept = move(mine);
+        res.body = "taken";
+    });
+    app.get("/read", (Request req, Response res) {
+        auto s = req.session;
+        res.body = s.get("who").idup ~ "/" ~ s.get("later").idup;
+    });
+    auto client = TestClient.create(app);
+    assert(client.get("/take").body == "taken");
+    assert(kept.valid && kept.get("who") == "ada" && kept.get("later") == "yes");
+    assert(client.get("/read").body == "ada/yes"); // the cookie carried both values
+    kept.close();
+    kept.close();
+    assert(!kept.valid);
+    import std.exception : assertThrown;
+
+    assertThrown!CwistException(kept.get("who"));
 }

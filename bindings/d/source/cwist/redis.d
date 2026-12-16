@@ -91,7 +91,8 @@ private extern (C) void messageTrampoline(const(char)* channel, const(char)* mes
 
 /**
  * One Redis connection. Non-copyable; use it from one thread at a time
- * (`close` from another thread is how a `subscribe` is stopped).
+ * (closing it is how a `subscribe` is stopped, see there). Every command
+ * method throws on a transport failure and on a Redis error reply.
  */
 struct Redis
 {
@@ -216,10 +217,11 @@ struct Redis
 
     /**
      * Subscribes this connection to `channels` and blocks, calling
-     * `handler` for each message, until the connection is closed from
-     * another thread (`cwist_redis_close` on `ptr`, after which this
-     * object must only be dropped with `forget`). An exception from
-     * `handler` drops that message.
+     * `handler` for each message, until the connection is closed: with
+     * `cwist_redis_close` on `ptr` from another thread or from `handler`
+     * itself, which is safe while this call blocks. After that drop this
+     * object with `forget` (the connection is already gone). An exception
+     * from `handler` drops that message.
      */
     void subscribe(scope const(string)[] channels, RedisMessageHandler handler) @system
     {
@@ -357,8 +359,9 @@ struct RedisPool
         auto err = cwist_redis_pool_command_argv_reply_timeout(live(), a.ptrs.length, a.ptrs.ptr, a.lens.ptr, timeoutMs,
                 &r);
         scope (exit)
-            cwist_redis_reply_free(r);
-        check(err, "Redis command failed");
+            cwist_redis_reply_free(r); // also the '-' tree of a failed call
+        string detail = r !is null && r.type == '-' && r.str !is null ? cstr(r.str).idup : null;
+        check(err, detail.length ? "Redis: " ~ detail : "Redis command failed");
         return copyReply(r);
     }
 

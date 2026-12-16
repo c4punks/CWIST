@@ -11,6 +11,8 @@ import cwist.base;
 import cwist.c;
 import cwist.http : Request;
 
+import std.json : JSONValue;
+
 /**
  * The claims of a verified token. Owns the C object unless it was borrowed
  * from a request (`jwtClaims`). Non-copyable.
@@ -49,8 +51,8 @@ struct JwtClaims
 
     /**
      * The value of a string claim, or null when the claim is absent or is
-     * not a string (the C API exposes string claims only, so "exp" and
-     * other numbers cannot be read). Throws on a failed verification result.
+     * not a string (see `json` for numbers such as "exp", booleans, arrays
+     * and objects). Throws on a failed verification result.
      */
     string get(scope const(char)[] key) @trusted
     {
@@ -58,6 +60,14 @@ struct JwtClaims
             throw new CwistException("no JWT claims (verification failed or closed)");
         auto p = cwist_jwt_claims_get(raw, cz(key));
         return p is null ? null : cstr(p).idup;
+    }
+
+    /// The whole verified payload, copied: every claim with its JSON type.
+    JSONValue json() @trusted
+    {
+        if (raw is null)
+            throw new CwistException("no JWT claims (verification failed or closed)");
+        return fromCJson(cwist_jwt_claims_json(raw));
     }
 
     /// `get` as an index expression.
@@ -239,11 +249,14 @@ unittest
     {
         auto c = jwtVerify(token, secret);
         assert(c.valid && !c.isNull && c["sub"] == "42" && c.get("role") == "admin" && c["missing"] is null);
-        assert(c["exp"] is null && c["n"] is null); // only string claims are readable
+        assert(c["exp"] is null && c["n"] is null); // get reads string claims only
+        auto all = c.json;
+        assert(all["sub"].str == "42" && all["n"].integer == 7 && all["exp"].integer > all["iat"].integer);
+        assert(jwtVerify(jwtSign(`{"roles":["a","b"],"ok":true}`, secret), secret).json["roles"].array.length == 2);
         assert(throws({ c.get("a\0b"); }));
         c.close();
         c.close();
-        assert(!c.valid && throws({ c.get("sub"); }));
+        assert(!c.valid && throws({ c.get("sub"); }) && throws({ c.json; }));
     }
     assert(!jwtVerify(token, "another-secret-another-secret-0000").valid);
     assert(!jwtVerify(token[0 .. $ - 2] ~ "AA", secret).valid);

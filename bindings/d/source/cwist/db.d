@@ -10,6 +10,7 @@ module cwist.db;
 import cwist.app : App;
 import cwist.base;
 import cwist.c;
+import cwist.http : Request;
 import cwist.validate : DeepRecovery, fillHealConfig, HealOptions, Schema, SchemaField, FieldType;
 
 import std.json : JSONValue;
@@ -60,23 +61,9 @@ struct Db
         return d;
     }
 
-    /**
-     * Opens a serialized database image; the image is copied. An image
-     * taken from a WAL-mode database (`nukeSerialize`, a pulled snapshot)
-     * carries the WAL format marker, which an in-memory database cannot
-     * open; the copy is opened with the marker set back to the rollback
-     * journal format.
-     */
+    /// Opens a serialized database image (also one from a WAL-mode database); the image is copied.
     static Db openMemory(scope const(void)[] image, bool readOnly = false) @trusted
     {
-        auto bytes = cast(const(ubyte)[]) image;
-        if (bytes.length > 20 && bytes[18] == 2 && bytes[19] == 2)
-        {
-            auto patched = bytes.dup;
-            patched[18] = 1;
-            patched[19] = 1;
-            image = patched;
-        }
         Db d;
         check(cwist_db_open_memory(&d.raw, image.ptr, image.length, readOnly ? 1 : 0), "cannot open database image");
         if (d.raw is null)
@@ -329,6 +316,17 @@ struct DbPool
             cwist_db_pool_destroy(raw);
         raw = null;
     }
+}
+
+/**
+ * The shared database handle of the app serving `req`, as a view (`isNull`
+ * when the request was not dispatched by an app or the app has no
+ * database). Every request of the process shares this one connection; a
+ * pool is reached with `requestApp(req).dbPool`.
+ */
+Db requestDb(Request req) @trusted
+{
+    return Db.borrow(cwist_http_request_db(req.ptr));
 }
 
 /// Opens the application database (`App.db`).
@@ -1289,4 +1287,30 @@ unittest
     orm.close();
     assert(throws({ orm.exec("SELECT 1"); }));
     assert(throws({ auto bad = Orm.fromSocket(-1); bad.exec("SELECT 1"); }));
+}
+
+unittest
+{
+    import cwist.http : OwnedRequest, Response;
+    import std.path : buildPath;
+
+    // The database of a request.
+    auto dir = scratchDir("reqdb");
+    auto app = App.create();
+    bool none, some;
+    app.get("/db", (Request req, Response res) {
+        auto d = requestDb(req);
+        if (d.isNull)
+            none = true;
+        else
+            some = d.handle is app.db.handle && d.query("SELECT 1 AS one")[0]["one"].str == "1";
+        res.body = "ok";
+    });
+    app.dispatch("GET /db HTTP/1.1\r\nHost: h\r\n\r\n");
+    assert(none && !some);
+    app.useDb(buildPath(dir, "req.db"));
+    app.dispatch("GET /db HTTP/1.1\r\nHost: h\r\n\r\n");
+    assert(some);
+    auto lone = OwnedRequest.parse("GET / HTTP/1.1\r\nHost: h\r\n\r\n");
+    assert(requestDb(lone).isNull);
 }

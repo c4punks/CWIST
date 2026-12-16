@@ -236,6 +236,43 @@ struct AsyncWebSocket
 
 /// Called on the reactor thread for each complete message.
 alias WsAsyncHandler = void delegate(AsyncWebSocket ws, Frame frame);
+/// Called on the reactor thread when a connection opened or is about to go away.
+alias WsAsyncEvent = void delegate(AsyncWebSocket ws);
+
+package struct WsAsyncHooks
+{
+    WsAsyncHandler message;
+    WsAsyncEvent open;
+    WsAsyncEvent close;
+}
+
+private void wsAsyncEvent(cwist_websocket_async* ws, void* ctx, bool opening) nothrow
+{
+    auto ts = ThreadScope.enter();
+    scope (exit)
+        ts.leave();
+    try
+    {
+        auto hooks = &(cast(Box!WsAsyncHooks*) ctx).fn;
+        auto dg = opening ? hooks.open : hooks.close;
+        if (dg !is null)
+            dg(AsyncWebSocket(ws));
+    }
+    catch (Throwable)
+    {
+        // No error path for a notification: the exception is dropped.
+    }
+}
+
+package extern (C) void wsAsyncOpenTrampoline(cwist_websocket_async* ws, void* ctx) nothrow
+{
+    wsAsyncEvent(ws, ctx, true);
+}
+
+package extern (C) void wsAsyncCloseTrampoline(cwist_websocket_async* ws, void* ctx) nothrow
+{
+    wsAsyncEvent(ws, ctx, false);
+}
 
 package extern (C) void wsAsyncTrampoline(cwist_websocket_async* ws, cwist_ws_frame* frame, void* ctx) nothrow
 {
@@ -251,7 +288,7 @@ package extern (C) void wsAsyncTrampoline(cwist_websocket_async* ws, cwist_ws_fr
             cwist_websocket_frame_destroy(frame);
             frame = null;
         }
-        (cast(Box!WsAsyncHandler*) ctx).fn(AsyncWebSocket(ws), f);
+        (cast(Box!WsAsyncHooks*) ctx).fn.message(AsyncWebSocket(ws), f);
     }
     catch (Throwable)
     {

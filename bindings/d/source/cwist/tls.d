@@ -215,9 +215,7 @@ struct HttpsConnection
     }
 
     /**
-     * Sends a complete response. Throws when the write fails. CWIST also
-     * refuses the write after `cwist.shutdown()` and, as of this version,
-     * in a process where an `App` has served TLS and stopped.
+     * Sends a complete response. Throws when the write fails.
      */
     void send(Response res) @trusted
     {
@@ -267,7 +265,11 @@ bool pushHttp2(Request req, scope const(char)[] path, scope const(char)[] conten
 
 /**
  * Promises the resource at `path` to the client of `req` (HTTP/3 server
- * push; needs `Http3Server.push(true)`). Call it from the request handler.
+ * push; needs `Http3Server.push(true)` or `app.http3Push(true)`). Works
+ * only from the handler of an HTTP/3 request, on its thread, with the
+ * request that handler received; false for any other request (HTTP/1.1,
+ * HTTP/2, or the completion of a deferred response) and when the
+ * connection refuses the push.
  */
 bool pushHttp3(Request req, scope const(char)[] path, scope const(char)[] contentType = null) @trusted
 {
@@ -284,6 +286,12 @@ struct Http3Peer
 {
     private void* conn;
 
+    /// False for a request that did not arrive over HTTP/3 (see `http3Peer`).
+    bool valid() const @safe pure nothrow @nogc
+    {
+        return conn !is null;
+    }
+
     /**
      * Queues an unreliable datagram to this peer. False when the peer is
      * gone, its queue is full or the payload is above its datagram limit.
@@ -294,7 +302,19 @@ struct Http3Peer
     }
 }
 
-/// The last CONNECTION_CLOSE frame a peer sent to an `Http3Server`.
+/**
+ * The QUIC connection of the HTTP/3 request being handled, to send it
+ * datagrams. Call it in the handler, on its thread, with the request the
+ * handler received; the result may be kept and used from any thread. Not
+ * `valid` for a request over HTTP/1.1 or HTTP/2, or outside the handler
+ * (for example in the completion of a deferred response).
+ */
+Http3Peer http3Peer(Request req) @trusted
+{
+    return Http3Peer(cwist_http3_request_conn(req.ptr));
+}
+
+/// The last CONNECTION_CLOSE frame a peer sent to an `Http3Server` or an app.
 struct Http3CloseInfo
 {
     bool received; /// false: nothing recorded
@@ -326,6 +346,122 @@ private extern (C) void h3Datagram(void* conn, const(void)* data, size_t len, vo
     {
         // A datagram has no error path: the payload is dropped.
     }
+}
+
+// --- HTTP/3 settings of an App ---
+
+private cwist_http3_context* appHttp3(ref App app) @trusted
+{
+    auto ctx = cwist_app_http3_context(app.ptr);
+    if (ctx is null)
+        throw new CwistException("HTTP/3 is not enabled on this app (call useHttp3 or useHttps3 first)");
+    return ctx;
+}
+
+/**
+ * The HTTP/3 settings of an app, as the functions below. The app's HTTP/3
+ * context exists from `useHttp3`/`useHttps3` on, and every later
+ * `useHttp3`, `useHttps3` or `useHttps` call replaces it: call these after
+ * the last of them and before `listen`, on the configuring thread. They
+ * throw when HTTP/3 is not enabled. `listen` forks its workers, each with a
+ * copy of the settings.
+ *
+ * Accepts 0-RTT early data (off by default: early data is replayable).
+ */
+ref App http3EarlyData(return ref App app, bool enabled) @trusted
+{
+    cwist_http3_set_early_data(appHttp3(app), enabled);
+    return app;
+}
+
+/// Answers non-idempotent requests in early data with 425 (on by default).
+ref App http3EarlyDataGuard(return ref App app, bool enabled) @trusted
+{
+    cwist_http3_set_early_data_guard(appHttp3(app), enabled ? 1 : 0);
+    return app;
+}
+
+/// Allows server push (`pushHttp3`).
+ref App http3Push(return ref App app, bool enabled) @trusted
+{
+    cwist_http3_set_push_enabled(appHttp3(app), enabled ? 1 : 0);
+    return app;
+}
+
+/// Negotiates QUIC datagrams.
+ref App http3Datagrams(return ref App app, bool enabled) @trusted
+{
+    cwist_http3_set_datagram_enabled(appHttp3(app), enabled ? 1 : 0);
+    return app;
+}
+
+/**
+ * Receives raw datagrams with the peer they came from, on the HTTP/3
+ * thread of the worker. An exception from `handler` drops the datagram.
+ * The delegate is kept until the app is destroyed.
+ */
+ref App http3OnDatagram(return ref App app, void delegate(Http3Peer peer, const(ubyte)[] data) handler) @trusted
+{
+    if (handler is null)
+        throw new CwistException("handler is null");
+    auto ctx = appHttp3(app);
+    auto box = rootBox(handler);
+    app.keep(box);
+    cwist_http3_set_datagram_conn_callback(ctx, &h3Datagram, box);
+    return app;
+}
+
+/// Idle timeout in milliseconds (rounded up to seconds, at most 600 s; 0 = default).
+ref App http3IdleTimeout(return ref App app, int ms) @trusted
+{
+    cwist_http3_set_idle_timeout(appHttp3(app), ms);
+    return app;
+}
+
+/// Handshake timeout in milliseconds (0 = default).
+ref App http3HandshakeTimeout(return ref App app, int ms) @trusted
+{
+    cwist_http3_set_handshake_timeout(appHttp3(app), ms);
+    return app;
+}
+
+/// Keep-alive ping period in milliseconds (0 = off).
+ref App http3PingPeriod(return ref App app, int ms) @trusted
+{
+    cwist_http3_set_ping_period(appHttp3(app), ms);
+    return app;
+}
+
+/// Closes a connection that makes no progress for this long, in milliseconds (0 = off).
+ref App http3NoProgressTimeout(return ref App app, int ms) @trusted
+{
+    cwist_http3_set_noprogress_timeout(appHttp3(app), ms);
+    return app;
+}
+
+/**
+ * The last CONNECTION_CLOSE a peer sent to the app's HTTP/3 listener; call
+ * it after `listen` returned. Only the process that served the connection
+ * has it (`listen` forks workers).
+ */
+Http3CloseInfo http3LastCloseError(ref App app) @trusted
+{
+    return closeInfo(appHttp3(app));
+}
+
+private Http3CloseInfo closeInfo(cwist_http3_context* ctx) @system
+{
+    Http3CloseInfo info;
+    bool app;
+    ulong code;
+    char[256] reason = 0;
+    if (cwist_http3_last_close_error(ctx, &app, &code, reason.ptr, reason.length) != 0)
+        return info;
+    info.received = true;
+    info.applicationError = app;
+    info.code = code;
+    info.reason = cstr(reason.ptr).idup;
+    return info;
 }
 
 /**
@@ -476,17 +612,7 @@ final class Http3Server
     /// The last CONNECTION_CLOSE a peer sent; call after `serve` returned.
     Http3CloseInfo lastCloseError() @trusted
     {
-        Http3CloseInfo info;
-        bool app;
-        ulong code;
-        char[256] reason = 0;
-        if (cwist_http3_last_close_error(live(), &app, &code, reason.ptr, reason.length) != 0)
-            return info;
-        info.received = true;
-        info.applicationError = app;
-        info.code = code;
-        info.reason = cstr(reason.ptr).idup;
-        return info;
+        return closeInfo(live());
     }
 
     /// Destroys the server; call after `serve` returned. Idempotent.
@@ -529,4 +655,29 @@ unittest
     auto req = OwnedRequest.parse("GET / HTTP/1.1\r\nHost: h\r\n\r\n");
     assert(!pushHttp2(req, "/style.css", "text/css", "body{}"));
     assert(!pushHttp3(req, "/style.css"));
+}
+
+unittest
+{
+    // HTTP/3 settings of an app.
+    auto app = App.create();
+    assert(throws({ app.http3Datagrams(true); })); // HTTP/3 is not enabled yet
+    assert(throws({ app.http3LastCloseError(); }));
+    app.useHttp3();
+    app.http3EarlyData(false).http3EarlyDataGuard(true).http3Push(true).http3Datagrams(true)
+        .http3IdleTimeout(5000).http3HandshakeTimeout(5000).http3PingPeriod(0).http3NoProgressTimeout(0)
+        .http3OnDatagram((Http3Peer peer, const(ubyte)[] data) {});
+    assert(throws({ app.http3OnDatagram(null); }));
+    assert(!app.http3LastCloseError().received);
+
+    // Outside an HTTP/3 handler there is no peer and no push.
+    bool peer, pushed;
+    app.get("/p", (Request req, Response res) {
+        auto p = http3Peer(req);
+        peer = p.valid || p.send("x");
+        pushed = pushHttp3(req, "/style.css", "text/css");
+        res.body = "ok";
+    });
+    app.dispatch("GET /p HTTP/1.1\r\nHost: h\r\n\r\n");
+    assert(!peer && !pushed);
 }

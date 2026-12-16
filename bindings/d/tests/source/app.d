@@ -393,7 +393,6 @@ void main()
     signal(SIGPIPE, SIG_IGN);
     import t_clients : testHttpsStandalone;
 
-    testHttpsStandalone(); // needs a process in which no App has served TLS yet
     testDispatchAndOwnership();
     testHttpRoutes();
     import t_http;
@@ -414,6 +413,7 @@ void main()
     import t_clients;
 
     testHttpClient();
+    testHttpsStandalone(); // after apps have served TLS and stopped in this process
     testHttp3();
     testGrpc();
     testProxy();

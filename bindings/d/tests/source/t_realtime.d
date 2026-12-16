@@ -73,9 +73,16 @@ bool closedByPeer(Socket s)
 
 void testWsAsync()
 {
-    shared int messages;
+    shared int messages, opened, closed;
     auto srv = Server.start((ref App app) {
         string prefix = "async:";
+        app.wsAsync("/hooks", (AsyncWebSocket ws, Frame f) { ws.sendText("echo:" ~ f.text); }, (AsyncWebSocket ws) {
+            atomicOp!"+="(opened, 1);
+            ws.sendText("welcome"); // sending is allowed from the open hook
+        }, (AsyncWebSocket ws) {
+            atomicOp!"+="(closed, 1);
+            throw new Exception("close hook failed"); // dropped
+        });
         app.wsAsync("/a", (AsyncWebSocket ws, Frame f) {
             atomicOp!"+="(messages, 1);
             if (f.text == "who")
@@ -117,7 +124,24 @@ void testWsAsync()
     wsSendText(u, "again");
     assert(wsReadText(u) == "async:again");
     u.close();
-    writeln("ok: non-blocking WebSocket route (send, request, close, failing callback)");
+
+    // Open and close hooks run once per connection, around its messages.
+    foreach (round; 0 .. 2)
+    {
+        auto h = wsConnect(srv.port, "/hooks");
+        assert(wsReadText(h) == "welcome");
+        wsSendText(h, "x");
+        assert(wsReadText(h) == "echo:x");
+        h.close();
+    }
+    foreach (attempt; 0 .. 200)
+    {
+        if (atomicLoad(closed) == 2)
+            break;
+        Thread.sleep(dur!"msecs"(25));
+    }
+    assert(atomicLoad(opened) == 2 && atomicLoad(closed) == 2);
+    writeln("ok: non-blocking WebSocket route (send, request, close, failing callback, open and close hooks)");
 }
 
 void testGraphql()
@@ -195,9 +219,31 @@ void testGraphql()
     reactor.stop();
     runner.join();
     reactor.close();
+
+    // The same endpoint as an app route: no reactor or upgrade code here.
+    {
+        auto wsSrv = Server.start((ref App app) { app.graphqlWs("/subs", gws); });
+        auto plain = parse(rawRequest(wsSrv.port, "GET /subs HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+                ~ "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                ~ "Sec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"));
+        assert(plain.status == 400, plain.head); // the subprotocol was not offered
+        auto sub = wsConnect(wsSrv.port, "/subs", "Sec-WebSocket-Protocol: graphql-transport-ws\r\n");
+        wsSendText(sub, `{"type":"connection_init"}`);
+        assert(parseJSON(wsReadText(sub))["type"].str == "connection_ack");
+        wsSendText(sub, `{"id":"9","type":"subscribe","payload":{"query":"subscription { ticks(room: \"app\") }"}}`);
+        wsSendText(sub, `{"type":"ping"}`);
+        assert(parseJSON(wsReadText(sub))["type"].str == "pong");
+        assert(graphqlPublish("ticks:app", JSONValue(["n": JSONValue(3)])) == 1);
+        auto viaApp = parseJSON(wsReadText(sub));
+        assert(viaApp["type"].str == "next" && viaApp["id"].str == "9" && viaApp["payload"]["data"]["ticks"]["n"].integer == 3,
+                viaApp.toString);
+        sub.close();
+        Thread.sleep(dur!"msecs"(100)); // the worker sees the EOF before it stops
+        wsSrv.stop();
+    }
     gws.close();
     schema.close();
-    writeln("ok: GraphQL over HTTP; graphql-ws subscribe, publish, reject, complete on a Reactor");
+    writeln("ok: GraphQL over HTTP; graphql-ws on a Reactor and as an app route (subscribe, publish, reject, complete)");
 }
 
 void testLiveMsg()

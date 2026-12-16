@@ -308,17 +308,60 @@ void testHttp3()
     udp.close();
 
     // HTTP/3 next to HTTP/1.1 on an App.
+    shared int appDatagrams;
     auto srv = Server.start((ref App app) {
         app.useHttp3();
+        app.http3Datagrams(true).http3Push(true).http3EarlyData(false).http3EarlyDataGuard(true)
+            .http3IdleTimeout(5000).http3HandshakeTimeout(5000).http3PingPeriod(0).http3NoProgressTimeout(0)
+            .http3OnDatagram((Http3Peer peer, const(ubyte)[] data) {
+                atomicOp!"+="(appDatagrams, 1);
+                peer.send(cast(const(ubyte)[]) "app-echo:" ~ data);
+            });
         app.get("/v", (Request req, Response res) { res.body = "app " ~ req.httpVersion; });
+        app.get("/dg", (Request req, Response res) {
+            // The QUIC connection of this request, and a push on its stream.
+            auto peer = http3Peer(req);
+            const sent = peer.valid && peer.send("from handler");
+            const pushed = pushHttp3(req, "/pushed.css", "text/css");
+            res.body = (peer.valid ? "peer" : "nopeer") ~ (sent ? " sent" : " unsent") ~ (pushed ? " pushed" : " unpushed");
+        });
     });
     scope (exit)
         srv.stop();
     auto c = Http3Client.create("127.0.0.1", srv.port);
-    c.insecure(true).timeout(5000).connectTimeout(5000);
+    c.insecure(true).timeout(5000).connectTimeout(5000).datagrams(true);
     auto v = c.get("/v");
     assert(v.status == 200 && text(v.body).startsWith("app HTTP/3"), text(v.body));
-    writeln("ok: HTTP/3 (Http3Server and App.useHttp3 against Http3Client, datagrams both ways)");
+    // Over HTTP/1.1 the same route has no QUIC peer and cannot push.
+    assert(get(srv.port, "/dg").body == "nopeer unsent unpushed");
+    auto dg = text(c.get("/dg").body);
+    assert(dg.startsWith("peer sent"), dg);
+    ubyte[] fromHandler;
+    bool arrived;
+    foreach (attempt; 0 .. 200)
+    {
+        c.poll(20);
+        if (c.recvDatagram(fromHandler))
+        {
+            arrived = true;
+            break;
+        }
+    }
+    assert(arrived && text(fromHandler) == "from handler", text(fromHandler));
+    ubyte[] appEcho;
+    arrived = false;
+    foreach (attempt; 0 .. 200)
+    {
+        c.sendDatagram("hi");
+        c.poll(20);
+        if (c.recvDatagram(appEcho))
+        {
+            arrived = true;
+            break;
+        }
+    }
+    assert(arrived && text(appEcho) == "app-echo:hi" && atomicLoad(appDatagrams) >= 1, text(appEcho));
+    writeln("ok: HTTP/3 (Http3Server and App.useHttp3 against Http3Client, datagrams both ways, from a handler too)");
 }
 
 void testGrpc()

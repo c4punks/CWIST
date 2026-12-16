@@ -243,40 +243,42 @@ private extern (C) void streamTrampoline(cwist_grpc_stream* stream, void* ctx) n
 
 /**
  * Registers a unary method `/<service>/<method>`. Serve the app with
- * HTTP/2 (`useHttp2` or `useHttps2`). The handler stays alive until the
- * app is destroyed.
+ * HTTP/2 (`useHttp2` or `useHttps2`). The handler runs on server threads,
+ * several at once. It is released when the method is unregistered or
+ * registered again, or the app is destroyed, once the calls that are
+ * running have finished.
  */
 ref App grpcUnary(return ref App app, scope const(char)[] service, scope const(char)[] method,
         GrpcUnaryHandler handler) @trusted
 {
-    auto box = rootBox(handler);
-    if (cwist_app_grpc_unary(app.ptr, cz(service), cz(method), &unaryTrampoline, box) != 0)
-    {
-        unrootBox(box);
+    if (handler is null)
+        throw new CwistException("handler is null");
+    auto s = cz(service);
+    auto m = cz(method);
+    // On failure C has already run the release hook.
+    if (cwist_app_grpc_unary_ex(app.ptr, s, m, &unaryTrampoline, rootBox(handler), &releaseBox) != 0)
         throw new CwistException("cannot register gRPC method");
-    }
-    app.keep(box);
     return app;
 }
 
-/// Registers a streaming method (client, server or bidirectional streaming).
+/// Registers a streaming method (client, server or bidirectional streaming); lifetime as for `grpcUnary`.
 ref App grpcStream(return ref App app, scope const(char)[] service, scope const(char)[] method,
         GrpcStreamHandler handler) @trusted
 {
-    auto box = rootBox(handler);
-    if (cwist_app_grpc_stream(app.ptr, cz(service), cz(method), &streamTrampoline, box) != 0)
-    {
-        unrootBox(box);
+    if (handler is null)
+        throw new CwistException("handler is null");
+    auto s = cz(service);
+    auto m = cz(method);
+    // On failure C has already run the release hook.
+    if (cwist_app_grpc_stream_ex(app.ptr, s, m, &streamTrampoline, rootBox(handler), &releaseBox) != 0)
         throw new CwistException("cannot register gRPC method");
-    }
-    app.keep(box);
     return app;
 }
 
 /**
- * Removes a method: new calls get UNIMPLEMENTED, running calls finish.
- * Returns false when it was not registered. The handler's memory is kept
- * until the app is destroyed.
+ * Removes a method: new calls get UNIMPLEMENTED, running calls finish and
+ * the handler is released after the last of them. Returns false when it was
+ * not registered.
  */
 bool grpcUnregister(ref App app, scope const(char)[] service, scope const(char)[] method) @trusted
 {

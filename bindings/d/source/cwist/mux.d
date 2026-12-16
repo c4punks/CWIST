@@ -9,6 +9,7 @@
  */
 module cwist.mux;
 
+import cwist.app : Handler, routeTrampoline;
 import cwist.base;
 import cwist.c;
 import cwist.http;
@@ -69,6 +70,17 @@ struct MuxGroup
             throw new CwistException("handler is null");
         cwist_mux_group_handle(raw, method, cz(path), handler);
     }
+
+    /// `handle` with a delegate; the router (not the group) keeps it until the router is destroyed.
+    void handle(Method method, scope const(char)[] path, Handler handler) @trusted
+    {
+        if (handler is null)
+            throw new CwistException("handler is null");
+        auto p = cz(path);
+        // On failure C has already run the release hook.
+        if (!cwist_mux_group_handle_ex(raw, method, p, &routeTrampoline, rootBox(handler), &releaseBox))
+            throw new CwistException("cwist_mux_group_handle_ex failed");
+    }
 }
 
 /**
@@ -110,6 +122,24 @@ struct Router
         if (handler is null)
             throw new CwistException("handler is null");
         cwist_mux_handle(raw, method, cz(path), handler);
+    }
+
+    /**
+     * Registers a route with a delegate. The router keeps the delegate
+     * until it is destroyed (a router cannot remove or replace one route:
+     * the same method and path again adds a second route). The delegate
+     * runs on whichever thread calls `serve`, possibly several at once; an
+     * exception from it answers 500. `find` on such a route gives a
+     * `MuxRoute` whose raw `handler` field is null: run it with `serve`.
+     */
+    void handle(Method method, scope const(char)[] path, Handler handler) @trusted
+    {
+        if (handler is null)
+            throw new CwistException("handler is null");
+        auto p = cz(path);
+        // On failure C has already run the release hook.
+        if (!cwist_mux_handle_ex(raw, method, p, &routeTrampoline, rootBox(handler), &releaseBox))
+            throw new CwistException("cwist_mux_handle_ex failed");
     }
 
     /// The route matching `method` and `path` (check `valid`).
@@ -184,5 +214,37 @@ unittest
     assert(!router.serve(req3, res3));
     import std.exception : assertThrown;
 
-    assertThrown!CwistException(router.handle(Method.get, "/x", null));
+    assertThrown!CwistException(router.handle(Method.get, "/x", cast(cwist_http_handler_func) null));
+    assertThrown!CwistException(router.handle(Method.get, "/x", cast(Handler) null));
+
+    // Delegates as handlers, on the router and in a group.
+    string greeting = "hi ";
+    int calls;
+    router.handle(Method.get, "/d/:name", (Request rq, Response rs) {
+        calls++;
+        rs.body = greeting ~ rq.pathParam("name");
+    });
+    router.handle(Method.get, "/d-throws", (Request rq, Response rs) { throw new Exception("handler failed"); });
+    {
+        auto v2 = router.group("/v2");
+        v2.handle(Method.post, "items", (Request rq, Response rs) { calls++; rs.status = 201; });
+    }
+    import core.memory : GC;
+
+    GC.collect(); // the router keeps the delegates alive
+    auto req4 = OwnedRequest.parse("GET /d/ada HTTP/1.1\r\nHost: h\r\n\r\n");
+    auto res4 = OwnedResponse.create();
+    assert(router.serve(req4, res4) && cast(const(char)[]) res4.body == "hi ada");
+    auto found = router.find(Method.get, "/d/ada");
+    assert(found.valid && found.parametric);
+    found.use(&tag);
+    auto res5 = OwnedResponse.create();
+    assert(router.serve(req4, res5) && res5.header("X-Route-Mw") == "1");
+    auto req6 = OwnedRequest.parse("POST /v2/items HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n");
+    auto res6 = OwnedResponse.create();
+    assert(router.serve(req6, res6) && res6.status == 201 && calls == 3);
+    auto req7 = OwnedRequest.parse("GET /d-throws HTTP/1.1\r\nHost: h\r\n\r\n");
+    auto res7 = OwnedResponse.create();
+    assert(router.serve(req7, res7) && res7.status == 500);
+    assertThrown!CwistException(router.handle(Method.get, "/a\0b", (Request rq, Response rs) {}));
 }

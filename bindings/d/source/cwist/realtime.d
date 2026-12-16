@@ -7,6 +7,7 @@
  */
 module cwist.realtime;
 
+import cwist.app : App;
 import cwist.base;
 import cwist.c;
 import cwist.http;
@@ -53,7 +54,23 @@ private extern (C) void stopPosted(void* ctx) nothrow
  * stay in the raw API.
  *
  * `run` blocks its thread; `stop` and `post` may be called from any thread.
- * Call `close` after `run` has returned and everything attached is gone.
+ *
+ * Teardown. A reactor does not know its connections: `close` neither closes
+ * them nor runs their close callbacks, and closing a reactor that still has
+ * WebSocket connections attached is a use after free. Whoever attached
+ * them (`GraphqlWs.attach`) ends them, in this order:
+ *
+ * 1. Stop attaching new connections.
+ * 2. End every attached connection while `run` is still running: let the
+ *    peer close it, or close it from the loop's thread (`post`).
+ * 3. After the last connection is gone, call `stop`.
+ * 4. Join the thread that called `run`.
+ * 5. Call `close`, then close what the connections referred to
+ *    (`GraphqlWs`, then its `GraphqlSchema`).
+ *
+ * By default `run` also returns when the process-wide shutdown flag clears
+ * (SIGTERM, SIGINT, `shutdown()`), with connections still attached. Call
+ * `ignoreGlobalShutdown` before `run` to follow the order above instead.
  */
 final class Reactor
 {
@@ -100,7 +117,18 @@ final class Reactor
         return raw;
     }
 
-    /// Runs the loop on the calling thread until `stop`.
+    /**
+     * Makes `run` return only on `stop`, not when the process-wide shutdown
+     * flag clears. Call it before `run`, on the thread that sets the
+     * reactor up. It cannot be undone.
+     */
+    Reactor ignoreGlobalShutdown() @trusted
+    {
+        cwist_reactor_ignore_global_shutdown(live());
+        return this;
+    }
+
+    /// Runs the loop on the calling thread until `stop` (or process shutdown, see above).
     void run() @trusted
     {
         cwist_reactor_run(live());
@@ -363,6 +391,28 @@ size_t graphqlPublish(scope const(char)[] topic, JSONValue payload) @trusted
         if (node !is null)
             cJSON_Delete(node);
     return cwist_graphql_publish(cz(topic), node);
+}
+
+/**
+ * Serves `gws` on GET `path` of `app` as a WebSocket route, with no reactor
+ * or upgrade code of your own (reactor mode, the default of `listen`;
+ * classic mode answers 501). An upgrade that does not offer
+ * `graphql-transport-ws` gets 400. Middleware, `wsAllowOrigins` and
+ * `wsDeflate` apply to the path. Register before `listen`.
+ *
+ * The app keeps `gws` referenced until it is destroyed; do not `close` it
+ * or its schema before that. `graphqlPublish` reaches the connections of
+ * the calling process only: `listen` forks its workers, so publish from the
+ * worker that should deliver (a handler, or a thread started there), or run
+ * one worker. Subscription resolvers run on the worker's reactor thread.
+ */
+ref App graphqlWs(return ref App app, scope const(char)[] path, GraphqlWs gws) @trusted
+{
+    if (gws is null)
+        throw new CwistException("endpoint is null");
+    check(cwist_app_graphql_ws(app.ptr, cz(path), gws.live()), "cannot register graphql-ws route");
+    app.keep(rootBox(gws));
+    return app;
 }
 
 /**
@@ -1259,4 +1309,42 @@ unittest
     reactor.stop();
     runner.join();
     reactor.close();
+}
+
+unittest
+{
+    import core.thread : Thread;
+    import core.time : dur;
+
+    // A reactor that ignores process shutdown still stops on `stop`.
+    auto reactor = Reactor.create();
+    reactor.ignoreGlobalShutdown();
+    shared bool ran;
+    auto runner = new Thread({ reactor.run(); });
+    runner.start();
+    assert(reactor.post({ atomicStore(ran, true); }));
+    foreach (i; 0 .. 200)
+    {
+        if (atomicLoad(ran))
+            break;
+        Thread.sleep(dur!"msecs"(10));
+    }
+    assert(atomicLoad(ran));
+    reactor.stop();
+    runner.join();
+    reactor.close();
+    assert(throws({ reactor.ignoreGlobalShutdown(); }));
+
+    // graphql-ws as an app route: registration and its failure paths.
+    auto schema = GraphqlSchema.create();
+    auto gws = GraphqlWs.create(schema);
+    {
+        auto app = App.create();
+        app.graphqlWs("/subs", gws);
+        assert(throws({ app.graphqlWs("/a\0b", gws); }));
+        assert(throws({ app.graphqlWs("/subs", null); }));
+    }
+    gws.close();
+    assert(throws({ auto app = App.create(); app.graphqlWs("/subs", gws); }));
+    schema.close();
 }

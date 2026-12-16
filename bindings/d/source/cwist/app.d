@@ -27,7 +27,7 @@ package void answer500(cwist_http_response* res) nothrow
     }
 }
 
-private extern (C) void routeTrampoline(void* ctx, cwist_http_request* req, cwist_http_response* res) nothrow
+package extern (C) void routeTrampoline(void* ctx, cwist_http_request* req, cwist_http_response* res) nothrow
 {
     auto ts = ThreadScope.enter();
     scope (exit)
@@ -209,6 +209,12 @@ struct App
     cwist_app* ptr() @safe pure
     {
         return raw;
+    }
+
+    /// True for a view of no app (see `requestApp`).
+    bool isNull() const @safe pure nothrow @nogc
+    {
+        return raw is null;
     }
 
     // --- routes ---
@@ -435,16 +441,26 @@ struct App
      * and must not block. In classic mode such a route answers 501. An
      * exception from `h` closes the connection.
      *
-     * The C registration has no release hook: the delegate stays alive
-     * until this app is destroyed (for a `portApp` view: for the life of
-     * the process).
+     * `onOpen` (optional) runs once per connection before the first
+     * message, `onClose` (optional) once after the last one; the socket is
+     * invalid when `onClose` returns. A connection still open when the
+     * server stops gets no `onClose`. Exceptions from the two are dropped.
+     *
+     * The delegates are released when the app is destroyed or the path is
+     * registered again. Connections do not keep them alive: replace a route
+     * or destroy the app only after the server has stopped. Connections
+     * live on different reactor threads, so state the delegates share needs
+     * its own synchronisation.
      */
-    ref App wsAsync(string path, WsAsyncHandler h) return @trusted
+    ref App wsAsync(string path, WsAsyncHandler h, WsAsyncEvent onOpen = null, WsAsyncEvent onClose = null) return @trusted
     {
-        auto box = rootBox(h);
-        if (!borrowed)
-            boxes.add(box);
-        cwist_app_ws_async(raw, cz(path), &wsAsyncTrampoline, box);
+        if (h is null)
+            throw new CwistException("handler is null");
+        auto p = cz(path);
+        // On failure C has already run the release hook.
+        check(cwist_app_ws_async_ex(raw, p, onOpen is null ? null : &wsAsyncOpenTrampoline, &wsAsyncTrampoline,
+                onClose is null ? null : &wsAsyncCloseTrampoline, rootBox(WsAsyncHooks(h, onOpen, onClose)), &releaseBox),
+                "cannot register WebSocket route " ~ path);
         return this;
     }
 
@@ -455,7 +471,11 @@ struct App
             boxes.add(box);
     }
 
-    /// Enables Encrypted Client Hello with the key `echKey` and the config directory `echDir`.
+    /**
+     * Asks for Encrypted Client Hello. Throws unless the TLS library CWIST
+     * was built with implements ECH; the TLS backends CWIST supports today
+     * do not, so this call fails there and nothing is configured.
+     */
     ref App useEch(scope const(char)[] echKey, scope const(char)[] echDir) return @trusted
     {
         check(cwist_app_use_ech(raw, czOpt(echKey), czOpt(echDir)), "cwist_app_use_ech");
@@ -766,14 +786,29 @@ struct App
  * A request whose body is fed in pieces and dispatched with a streamed
  * response (`dispatch`). Not copyable.
  *
- * `dispatch` consumes the C handle. A request that is begun and never
- * dispatched cannot be released: the C API has no destroy function for it.
+ * `dispatch` consumes the C handle. A request that is never dispatched is
+ * released by the destructor or `close`. Use it from one thread at a time.
  */
 struct StreamRequest
 {
     private cwist_stream_req_t* raw;
 
     @disable this(this);
+
+    ~this() @trusted
+    {
+        close();
+    }
+
+    /// Releases a request that will not be dispatched. Idempotent; later calls on it throw.
+    void close() @trusted
+    {
+        if (raw !is null)
+        {
+            cwist_stream_req_destroy(raw);
+            raw = null;
+        }
+    }
 
     /// Begins with the request line and headers, up to and including the blank line.
     static StreamRequest begin(scope const(char)[] head) @trusted
@@ -788,7 +823,7 @@ struct StreamRequest
     private cwist_stream_req_t* live() @safe
     {
         if (raw is null)
-            throw new CwistException("stream request was already dispatched");
+            throw new CwistException("stream request was already dispatched or closed");
         return raw;
     }
 
@@ -819,6 +854,15 @@ struct StreamRequest
             throw new CwistException("cwist_stream_req_dispatch failed");
         return rc == 0;
     }
+}
+
+/**
+ * The app serving `req`, as a view that does not own it (`isNull` when the
+ * request was not dispatched by an app). Valid for as long as the request.
+ */
+App requestApp(Request req) @trusted
+{
+    return App.borrow(cwist_http_request_app(req.ptr));
 }
 
 /// Extra parts of a `TestClient.request`.
@@ -1183,4 +1227,45 @@ unittest
     // Use after dispatch is refused instead of touching the consumed handle.
     assertThrown!CwistException(sr.feed("x"));
     assertThrown!CwistException(sr.dispatch(app, (scope const(ubyte)[] c) => true));
+}
+
+unittest
+{
+    import std.exception : assertThrown;
+
+    // A streaming request that is never dispatched is released.
+    auto sr = StreamRequest.begin("POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\n");
+    sr.feed("ab");
+    sr.close();
+    sr.close();
+    assertThrown!CwistException(sr.feed("cd"));
+    {
+        auto dropped = StreamRequest.begin("POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\n");
+        dropped.feed("ab"); // the destructor releases it
+    }
+
+    // The app of a request.
+    auto app = App.create();
+    assert(!app.isNull);
+    bool same;
+    app.get("/who", (Request req, Response res) {
+        auto mine = requestApp(req);
+        same = !mine.isNull && mine.ptr is app.ptr;
+        res.body = "ok";
+    });
+    assert(app.dispatch("GET /who HTTP/1.1\r\nHost: h\r\n\r\n").length > 0 && same);
+    auto lone = OwnedRequest.parse("GET / HTTP/1.1\r\nHost: h\r\n\r\n");
+    assert(requestApp(lone).isNull);
+
+    // Non-blocking WebSocket routes: registration and its failure paths.
+    app.wsAsync("/ws", (AsyncWebSocket ws, Frame f) {}, (AsyncWebSocket ws) {}, (AsyncWebSocket ws) {});
+    app.wsAsync("/ws", (AsyncWebSocket ws, Frame f) {}); // replaces the route and releases its delegates
+    // ECH: the call fails unless the TLS library implements it; it must not crash either way.
+    try
+        app.useEch(null, null);
+    catch (CwistException)
+    {
+    }
+    assertThrown!CwistException({ app.wsAsync("/ws", null); }());
+    assertThrown!CwistException({ app.wsAsync("/a\0b", (AsyncWebSocket ws, Frame f) {}); }());
 }
