@@ -261,13 +261,25 @@ cwist_error_t cwist_orm_insert_returning_llong(cwist_orm_t *orm, const char *tab
  *
  * Dispatches to the appropriate typed helper based on the type of @p out.
  *
+ * @p returning_col names one column and is quoted as an identifier, so
+ * @c "*" and column lists are not accepted as a way to get the whole row.
+ * On PostgreSQL, MariaDB and Oracle the statement ends in
+ * <tt>RETURNING col</tt> and the value is that column of the new row. On
+ * SQLite, MySQL and MSSQL the insert is followed by a query for the last
+ * insert id, and the value is that id whatever @p returning_col names;
+ * @p returning_col is only the key it is read under. With a
+ * <tt>cJSON **</tt> destination the result is that single value (a JSON
+ * number for an id), not a row object; the caller frees it with
+ * cJSON_Delete().
+ *
  * Example:
  * @code
  * int id;
  * cwist_orm_insert_r(orm, "users", row, "id", &id);
  *
- * cJSON *obj;
- * cwist_orm_insert_r(orm, "users", row, "*", &obj);
+ * cJSON *value;
+ * cwist_orm_insert_r(orm, "users", row, "id", &value);
+ * cJSON_Delete(value);
  * @endcode
  */
 #define cwist_orm_insert_r(orm, table, data, returning_col, out) \
