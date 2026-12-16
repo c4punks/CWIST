@@ -11,6 +11,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,8 +99,9 @@ struct server {
     size_t seed;
     int64_t deadline;
     int seed_ok;
-    unsigned calls;
-    int bad_request;
+    /* Handlers of two streams run at the same time on the handler pool. */
+    atomic_uint calls;
+    atomic_int bad_request;
 };
 
 static void handler(void *opaque, cwist_http_request *req, cwist_http_response *res) {
