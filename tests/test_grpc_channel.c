@@ -870,6 +870,58 @@ static void test_target_schemes(uint16_t port_a) {
     assert(cwist_grpc_channel_connect("ipv6:[::1]:443junk", NULL) == NULL);
 }
 
+/* cwist_grpc_channel_connect() applies the same gRFC A6 validation to a
+ * retry policy and throttle given in the options as the JSON service config
+ * does: an invalid one fails the connect instead of being used as is. */
+static void test_connect_rejects_invalid_retry_options(void) {
+    printf("  retry: connect rejects an invalid policy or throttle...\n");
+    const char *target = "ipv4:127.0.0.1:1";
+    /* Built from its bit pattern: the tests are compiled with -Ofast. */
+    const uint64_t nan_bits = 0x7ff8000000000000ULL;
+    double not_a_number;
+    memcpy(&not_a_number, &nan_bits, sizeof(not_a_number));
+    cwist_grpc_retry_policy bad[8];
+    for (size_t i = 0; i < 8; i++) bad[i] = RETRY_UNAVAIL;
+    bad[0].max_attempts = 0;
+    bad[1].max_attempts = 1;
+    bad[2].initial_backoff_ms = 0;
+    bad[3].max_backoff_ms = 0;
+    bad[4].backoff_multiplier = 0.0;
+    bad[5].backoff_multiplier = not_a_number;
+    bad[6].retryable_status_mask = 0;
+    bad[7].retryable_status_mask = CWIST_GRPC_STATUS_BIT(17);
+    for (size_t i = 0; i < 8; i++) {
+        cwist_grpc_channel_options opts = {0};
+        opts.retry_policy = &bad[i];
+        assert(cwist_grpc_channel_connect(target, &opts) == NULL);
+    }
+
+    cwist_grpc_retry_throttle bad_throttle[5] = {
+        {.max_tokens = 0.0, .token_ratio = 0.1},
+        {.max_tokens = 1000.5, .token_ratio = 0.1},
+        {.max_tokens = not_a_number, .token_ratio = 0.1},
+        {.max_tokens = 10.0, .token_ratio = 0.0},
+        {.max_tokens = 10.0, .token_ratio = not_a_number},
+    };
+    for (size_t i = 0; i < 5; i++) {
+        cwist_grpc_channel_options opts = {0};
+        opts.retry_policy = &RETRY_UNAVAIL;
+        opts.retry_throttle = &bad_throttle[i];
+        assert(cwist_grpc_channel_connect(target, &opts) == NULL);
+    }
+
+    /* Valid values still connect; max_attempts above 5 is clamped, not refused. */
+    cwist_grpc_retry_policy many = RETRY_UNAVAIL;
+    many.max_attempts = 9;
+    cwist_grpc_retry_throttle throttle = {.max_tokens = 1000.0, .token_ratio = 0.1};
+    cwist_grpc_channel_options opts = {0};
+    opts.retry_policy = &many;
+    opts.retry_throttle = &throttle;
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+    cwist_grpc_channel_close(ch);
+}
+
 int main(void) {
     printf("Testing gRPC channel (LB + retry)...\n");
 
@@ -895,6 +947,7 @@ int main(void) {
     test_transparent_retry_goaway(port_b);
     test_graceful_goaway();
     test_target_schemes(port_a);
+    test_connect_rejects_invalid_retry_options();
 
     stop_backend(&a);
     stop_backend(&b);

@@ -567,6 +567,127 @@ static void test_bind_small_integers(void) {
     cwist_http_request_destroy(req);
 }
 
+static bool opt_starts_with_a(const char *value, size_t len, void *ctx) {
+    (void)ctx;
+    return len > 0 && value[0] == 'a';
+}
+
+/* Only REQUIRED tests presence. A field that is absent (or JSON null) and
+ * not required passes its other rules and is written as zero; the rules
+ * still apply once a value is sent. */
+static void test_bind_absent_optional_fields(void) {
+    typedef struct {
+        char code[16];
+        char tag[16];
+        char nick[16];
+        char mail[64];
+        int low;
+        int high;
+        char must[16];
+    } opt_t;
+    CWIST_BIND_RULES(code_rules, CWIST_RULE_REGEX("[0-9]+"));
+    CWIST_BIND_RULES(tag_rules, CWIST_RULE_CUSTOM(opt_starts_with_a, NULL));
+    CWIST_BIND_RULES(nick_rules, CWIST_RULE_MIN_LEN(3), CWIST_RULE_MAX_LEN(8));
+    CWIST_BIND_RULES(mail_rules, CWIST_RULE_EMAIL());
+    CWIST_BIND_RULES(low_rules, CWIST_RULE_MIN_VAL(5));
+    CWIST_BIND_RULES(high_rules, CWIST_RULE_MAX_VAL(-5));
+    CWIST_BIND_RULES(must_rules, CWIST_RULE_REQUIRED(), CWIST_RULE_MIN_LEN(2));
+    const cwist_bind_field_t fields[] = {
+        CWIST_BIND_FIELD(opt_t, code, "code", code_rules),
+        CWIST_BIND_FIELD(opt_t, tag, "tag", tag_rules),
+        CWIST_BIND_FIELD(opt_t, nick, "nick", nick_rules),
+        CWIST_BIND_FIELD(opt_t, mail, "mail", mail_rules),
+        CWIST_BIND_FIELD(opt_t, low, "low", low_rules),
+        CWIST_BIND_FIELD(opt_t, high, "high", high_rules),
+        CWIST_BIND_FIELD(opt_t, must, "must", must_rules),
+    };
+    const cwist_bind_schema_t schema = CWIST_BIND_SCHEMA(opt_t, fields);
+    cwist_bind_result_t result;
+    opt_t out;
+
+    /* Absent in JSON, JSON null, absent in a form, absent in a query. */
+    const char *json_bodies[] = {
+        "{\"must\":\"ok\"}",
+        "{\"must\":\"ok\",\"code\":null,\"tag\":null,\"nick\":null,\"mail\":null,"
+        "\"low\":null,\"high\":null}",
+    };
+    for (size_t i = 0; i < sizeof(json_bodies) / sizeof(json_bodies[0]); i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, (char *)json_bodies[i]);
+        memset(&out, 0x7f, sizeof(out));
+        assert(cwist_app_req_bind_json(req, &schema, &out, &result));
+        assert(result.ok && result.error_count == 0);
+        assert(out.code[0] == '\0' && out.tag[0] == '\0' && out.nick[0] == '\0');
+        assert(out.mail[0] == '\0' && out.low == 0 && out.high == 0);
+        assert(strcmp(out.must, "ok") == 0);
+        cwist_http_request_destroy(req);
+    }
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "must=ok");
+    assert(cwist_app_req_bind_form(req, &schema, &out, &result));
+    cwist_http_request_destroy(req);
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->query, "must=ok");
+    assert(cwist_app_req_bind_query(req, &schema, &out, &result));
+    cwist_http_request_destroy(req);
+
+    /* REQUIRED still rejects an absent field, with one error for it. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{}");
+    assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(result.error_count == 1 && strcmp(result.errors[0].key, "must") == 0);
+    assert(strcmp(result.errors[0].message, "field is required") == 0);
+    cwist_http_request_destroy(req);
+
+    /* A value that is sent is checked: each optional field fails its rule. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body,
+                         "{\"must\":\"ok\",\"code\":\"x1\",\"tag\":\"b\",\"nick\":\"ab\","
+                         "\"mail\":\"nope\",\"low\":4,\"high\":-4}");
+    assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(result.error_count == 6);
+    cwist_http_request_destroy(req);
+
+    /* An empty string is a value, not an absent field. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "must=ok&nick=");
+    assert(!cwist_app_req_bind_form(req, &schema, &out, &result));
+    assert(result.error_count == 1 && strcmp(result.errors[0].key, "nick") == 0);
+    cwist_http_request_destroy(req);
+}
+
+/* rule_count bounds the entries read and counts the sentinel: N + 1 for N
+ * rules passes, N stops before the sentinel and fails. */
+static void test_bind_rule_count_includes_sentinel(void) {
+    typedef struct {
+        char name[16];
+    } rc_t;
+    CWIST_BIND_RULES(rules, CWIST_RULE_REQUIRED(), CWIST_RULE_MIN_LEN(2));
+    for (size_t count = 2; count <= 3; count++) {
+        const cwist_bind_field_t fields[] = {
+            {.json_key = "name",
+             .target_type = CWIST_BIND_STRING,
+             .target_offset = offsetof(rc_t, name),
+             .target_size = sizeof(((rc_t *)0)->name),
+             .rules = rules,
+             .rule_count = count},
+        };
+        const cwist_bind_schema_t schema = {fields, 1, sizeof(rc_t)};
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"name\":\"ok\"}");
+        rc_t out = {0};
+        cwist_bind_result_t result;
+        bool ok = cwist_app_req_bind_json(req, &schema, &out, &result);
+        if (count == 3) {
+            assert(ok && strcmp(out.name, "ok") == 0);
+        } else {
+            assert(!ok && result.error_count == 1);
+            assert(strcmp(result.errors[0].message, "rule list is missing its sentinel") == 0);
+        }
+        cwist_http_request_destroy(req);
+    }
+}
+
 int main(void) {
     test_bind_small_integers();
     test_bind_nul_and_precision();
@@ -585,6 +706,8 @@ int main(void) {
     test_bind_null_guards_and_numeric_validation();
     test_bind_defensive_bounds();
     test_bind_query();
+    test_bind_absent_optional_fields();
+    test_bind_rule_count_includes_sentinel();
     printf("All bind tests passed.\n");
     return 0;
 }

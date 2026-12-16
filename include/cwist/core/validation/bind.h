@@ -29,7 +29,14 @@ extern "C" {
  * Validation rule descriptors
  * ---------------------------------------------------------------------- */
 
-/** @brief Supported validation constraint types. */
+/**
+ * @brief Supported validation constraint types.
+ *
+ * Only CWIST_BIND_RULE_REQUIRED tests presence. When the key is absent
+ * from the payload, or is JSON null, every other rule is skipped and the
+ * target is written as zero (an empty string, 0, false or NULL). The other
+ * rules run on any value that is sent, including an empty string.
+ */
 typedef enum cwist_bind_rule_type {
     CWIST_BIND_RULE_REQUIRED,   ///< Field must be present and non-empty.
     CWIST_BIND_RULE_MIN_LEN,    ///< Minimum UTF-8 code-point count.
@@ -76,8 +83,20 @@ typedef struct cwist_bind_field {
     cwist_bind_field_type_t target_type;   ///< Destination C type.
     size_t target_offset; ///< Byte offset inside the user struct.
     size_t target_size;   ///< sizeof(destination) for bounds checking.
-    const cwist_bind_rule_t *rules;         ///< Rule array; a type == -1 sentinel is required.
-    size_t rule_count;    ///< Optional iteration bound; the sentinel is still required.
+    /**
+     * Rule array ending in a type == -1 sentinel, as CWIST_BIND_RULES
+     * builds it, or NULL for no rules. At most 31 rules before the sentinel
+     * are read.
+     */
+    const cwist_bind_rule_t *rules;
+    /**
+     * Optional bound on how many entries of @c rules are read, sentinel
+     * included; 0 (what CWIST_BIND_FIELD leaves) reads up to the sentinel.
+     * It does not replace the sentinel: for N rules pass N + 1. A smaller
+     * value stops before the sentinel and the bind fails with "rule list
+     * is missing its sentinel".
+     */
+    size_t rule_count;
 } cwist_bind_field_t;
 
 /** @brief Complete schema descriptor for a struct. */

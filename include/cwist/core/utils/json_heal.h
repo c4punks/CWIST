@@ -75,7 +75,9 @@ typedef struct cwist_schema {
 /**
  * @brief Optional deep-recovery callback (e.g. backed by an LLM).
  *
- * Called only when L1 and L2 both fail to produce valid JSON.
+ * Called only when L1 and L2 both fail to produce valid JSON. Its result
+ * has confidence 0.7, so it is returned only when
+ * cwist_heal_config_t::threshold is set to 0.7 or less.
  * Must return a heap-allocated (plain `malloc`) JSON string, or NULL on
  * failure.  The caller will free the returned string with `free()`.
  * The callback MUST use the standard C `malloc` allocator (not cwist_alloc)
@@ -95,7 +97,15 @@ typedef char *(*cwist_sllm_heal_fn)(const char *broken_json, const cwist_schema_
 
 /** @brief Configuration passed to cwist_json_heal(). */
 typedef struct cwist_heal_config {
-    double threshold;     ///< Min confidence (0.0–1.0) to accept recovery. Default: 0.8.
+    /**
+     * Min confidence (0.0 to 1.0) to accept recovery; 0 or less selects the
+     * default, 0.8. The confidence is fixed per level: 1.0 for input that
+     * parses as is (with or without L2 renames), 0.9 for an L1 repair and
+     * 0.7 for an L3 callback result. An L3 result is therefore rejected
+     * under the default: set a threshold of 0.7 or less to accept what
+     * sllm_fn returns.
+     */
+    double threshold;
     const cwist_schema_t *schema;       ///< Schema for L2 alignment (may be NULL).
     cwist_sllm_heal_fn sllm_fn;       ///< Optional L3 deep-recovery callback.
     void *sllm_userdata; ///< Passed verbatim to sllm_fn.
@@ -128,6 +138,11 @@ typedef struct cwist_heal_result {
  * returned verbatim (healed=false), though L2 alignment is still applied when
  * a schema is provided.
  *
+ * A recovery whose confidence is below the threshold leaves @c json NULL
+ * while @c level, @c healed, @c confidence and @c log still describe it.
+ * With the default threshold that is every L3 result (confidence 0.7); see
+ * cwist_heal_config_t::threshold.
+ *
  * @param input  Raw (possibly broken) JSON string.
  * @param cfg    Healing configuration (may be NULL for defaults).
  * @return       Heap-allocated result; caller must call cwist_heal_result_free().
@@ -142,7 +157,8 @@ cwist_heal_result_t cwist_json_heal(const char *input, const cwist_heal_config_t
  *
  * @param obj     cJSON object to modify in place.
  * @param schema  Schema descriptor.
- * @param log     Optional output buffer for change description.
+ * @param log     Optional output buffer for the change description; it is
+ *                written from its start and need not be initialized.
  * @param log_sz  Size of log buffer.
  * @return        Number of fields modified, or -1 on error.
  */

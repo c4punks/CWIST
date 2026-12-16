@@ -246,6 +246,9 @@ static bool check_rule(const cwist_bind_rule_t *rule, const char *value, size_t 
 
 /**
  * @brief Run all rules for a field against a string value.
+ *
+ * A NULL @p value (the key is absent, or JSON null) is checked only by
+ * CWIST_BIND_RULE_REQUIRED; every other rule is skipped for it.
  */
 static bool run_rules(const cwist_bind_field_t *f, const char *value, size_t len,
                       cwist_bind_result_t *r) {
@@ -266,6 +269,9 @@ static bool run_rules(const cwist_bind_field_t *f, const char *value, size_t len
             terminated = true;
             break;
         }
+        /* Only REQUIRED tests presence. An absent (or JSON null) field that
+         * is not required passes its other rules and is written as zero. */
+        if (!value && f->rules[i].type != CWIST_BIND_RULE_REQUIRED) continue;
         if (!check_rule(&f->rules[i], value, len, r, f->json_key)) all_ok = false;
     }
     if (!terminated) {

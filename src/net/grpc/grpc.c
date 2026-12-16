@@ -1289,6 +1289,9 @@ static char *grpc_health_service_copy(const cwist_grpc_message *message, int *al
 
 /** @brief Resolve and encode a HealthCheckResponse for a Check request.
  *
+ * A service name with no recorded status fails the call with NOT_FOUND, as
+ * grpc.health.v1 specifies for Check.
+ *
  * @param res Response to fill.
  * @param reg Shared health registry.
  * @param message Decoded HealthCheckRequest; the service field selects the
@@ -1304,6 +1307,13 @@ static void grpc_health_reply(cwist_http_response *res, cwist_grpc_health_regist
     pthread_mutex_lock(&reg->mu);
     int status = grpc_health_status_locked(reg, service);
     pthread_mutex_unlock(&reg->mu);
+    if (status == 3) {
+        /* grpc.health.v1: Check fails with NOT_FOUND for an unknown service.
+         * SERVICE_UNKNOWN is a Watch-only status. */
+        cwist_grpc_set_error(res, CWIST_GRPC_NOT_FOUND, "unknown service");
+        cwist_free(service);
+        return;
+    }
     cwist_pb_writer writer;
     cwist_pb_writer_init(&writer);
     if (cwist_pb_write_uint64_field(&writer, 1, (uint64_t)status) != 0)
