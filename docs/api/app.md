@@ -296,6 +296,45 @@ void my_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
+## Health Probes
+
+### `cwist_healthz_register_ex`
+Registers a health probe (`cwist/sys/health/healthz.h`) whose name is copied
+and whose context has a release hook. `cwist_healthz_register()` keeps the
+caller's `name` pointer and never releases `ctx`.
+
+```c
+bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void *ctx,
+                               void (*destroy)(void *ctx));
+```
+
+`destroy`, when not NULL, is called as `destroy(ctx)` exactly once:
+
+- when `cwist_healthz_unregister()` removes the probe,
+- when a later registration replaces the probe of the same name, by either
+  register function and also when it passes the same `ctx` again, or
+- before the call returns when it fails (`false`): `name` or `fn` is NULL, 16
+  probes are already registered, or memory runs out.
+
+The registry is process-wide and is never torn down, so a probe that is still
+registered at exit is not released.
+
+The hook does not run while an evaluation (`cwist_healthz_run()` or
+`cwist_app_healthz()`) that started before the removal is still calling
+probes. It then runs on the evaluating thread, which can be after
+`cwist_healthz_unregister()` has returned.
+
+The `name` and `message` strings of the `cwist_health_probe_t` a probe
+returns are not copied. They are read after the probe returned and after its
+context may have been released, so return string literals or storage that
+stays valid until the same thread evaluates the probe again, such as a
+thread-local buffer. Do not return pointers into storage that `destroy`
+frees.
+
+The probe can run on several threads at once and `destroy` can run on any of
+them.
+
+
 ## Concurrency & Thread-Safety
 
 - **Multithreading**: `cwist_app_listen` starts a multithreaded server (one thread per request). Handlers and middleware MUST be thread-safe.

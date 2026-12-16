@@ -13,6 +13,7 @@
 #include <cwist/sys/app/test_client.h>
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/mux.h>
+#include <cwist/sys/health/healthz.h>
 #include <cwist/core/mem/alloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,9 +150,105 @@ static void test_mux_handle_ex(void) {
     printf("Passed mux routes with a context\n");
 }
 
+/* --- Health probes with a release hook -------------------------------------- */
+
+static cwist_health_probe_t health_probe(void *ctx) {
+    test_ctx *c = (test_ctx *)ctx;
+    c->calls++;
+    return (cwist_health_probe_t){.name = c->tag, .status = CWIST_HEALTH_OK, .message = NULL};
+}
+
+/* Unregisters itself while it runs: the hook must wait for the evaluation. */
+static int g_self_destroyed_in_probe;
+static cwist_health_probe_t health_probe_self_remove(void *ctx) {
+    test_ctx *c = (test_ctx *)ctx;
+    c->calls++;
+    cwist_healthz_unregister("ext_self");
+    g_self_destroyed_in_probe = c->destroyed;
+    return (cwist_health_probe_t){.name = "ext_self", .status = CWIST_HEALTH_OK, .message = NULL};
+}
+
+static size_t health_count(void) {
+    size_t count = 0;
+    cwist_health_status_t overall = CWIST_HEALTH_FAIL;
+    cwist_healthz_run(NULL, 0, &count, &overall);
+    REQUIRE(overall == CWIST_HEALTH_OK);
+    return count;
+}
+
+static void test_healthz_register_ex(void) {
+    test_ctx a = {"ext_a", 0, 0}, b = {"ext_a", 0, 0}, c = {"ext_c", 0, 0};
+    size_t base = health_count();
+
+    /* The name is copied: the caller's buffer can go away. */
+    char name[16];
+    snprintf(name, sizeof(name), "ext_a");
+    REQUIRE(cwist_healthz_register_ex(name, health_probe, &a, ctx_destroy));
+    memset(name, 'x', sizeof(name) - 1);
+    REQUIRE(health_count() == base + 1 && a.calls == 1 && a.destroyed == 0);
+
+    /* Replacing the same name releases the old context, also for the plain call. */
+    REQUIRE(cwist_healthz_register_ex("ext_a", health_probe, &b, ctx_destroy));
+    REQUIRE(a.destroyed == 1 && b.destroyed == 0);
+    REQUIRE(health_count() == base + 1 && b.calls == 1 && a.calls == 1);
+    REQUIRE(cwist_healthz_register("ext_a", health_probe, &c));
+    REQUIRE(b.destroyed == 1);
+    REQUIRE(health_count() == base + 1 && c.calls == 1);
+    cwist_healthz_unregister("ext_a");
+    REQUIRE(c.destroyed == 0 && health_count() == base);
+
+    /* Unregister runs the hook once; a second unregister finds nothing. */
+    test_ctx d = {"ext_d", 0, 0};
+    REQUIRE(cwist_healthz_register_ex("ext_d", health_probe, &d, ctx_destroy));
+    cwist_healthz_unregister("ext_d");
+    cwist_healthz_unregister("ext_d");
+    REQUIRE(d.destroyed == 1 && health_count() == base);
+
+    /* No hook: the caller keeps the context. */
+    test_ctx e = {"ext_e", 0, 0};
+    REQUIRE(cwist_healthz_register_ex("ext_e", health_probe, &e, NULL));
+    cwist_healthz_unregister("ext_e");
+    REQUIRE(e.destroyed == 0);
+
+    /* A probe removed while an evaluation is calling it is released when
+     * that evaluation is done with its probes, not under the probe. */
+    test_ctx self = {"ext_self", 0, 0};
+    g_self_destroyed_in_probe = -1;
+    REQUIRE(cwist_healthz_register_ex("ext_self", health_probe_self_remove, &self, ctx_destroy));
+    REQUIRE(health_count() == base + 1);
+    REQUIRE(self.calls == 1 && g_self_destroyed_in_probe == 0 && self.destroyed == 1);
+    REQUIRE(health_count() == base);
+
+    /* Failed registrations release the context at once. */
+    test_ctx bad = {"bad", 0, 0};
+    REQUIRE(!cwist_healthz_register_ex(NULL, health_probe, &bad, ctx_destroy));
+    REQUIRE(bad.destroyed == 1);
+    REQUIRE(!cwist_healthz_register_ex("ext_bad", NULL, &bad, ctx_destroy));
+    REQUIRE(bad.destroyed == 2);
+    /* A full registry (16 probes) refuses the next one. */
+    test_ctx fill[16];
+    char fill_names[16][16];
+    size_t filled = 0;
+    for (; base + filled < 16; filled++) {
+        fill[filled] = (test_ctx){"fill", 0, 0};
+        snprintf(fill_names[filled], sizeof(fill_names[filled]), "ext_fill_%zu", filled);
+        REQUIRE(cwist_healthz_register_ex(fill_names[filled], health_probe, &fill[filled],
+                                          ctx_destroy));
+    }
+    REQUIRE(!cwist_healthz_register_ex("ext_overflow", health_probe, &bad, ctx_destroy));
+    REQUIRE(bad.destroyed == 3);
+    for (size_t i = 0; i < filled; i++) {
+        cwist_healthz_unregister(fill_names[i]);
+        REQUIRE(fill[i].destroyed == 1);
+    }
+    REQUIRE(health_count() == base);
+    printf("Passed health probes with a release hook\n");
+}
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
+    test_healthz_register_ex();
     printf("All binding API (second set) tests passed!\n");
     return 0;
 }

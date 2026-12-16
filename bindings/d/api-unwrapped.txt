@@ -280,6 +280,7 @@ cwist_h2_async_queue_enqueue: raw only: cwist/net/http/http2.h
 cwist_h2_async_queue_release: raw only: cwist/net/http/http2.h
 cwist_heal_result_free: raw only: cwist/core/utils/json_heal.h
 cwist_healthz_register: raw only: cwist/sys/health/healthz.h
+cwist_healthz_register_ex: new in 4.5.1, wrapper pending
 cwist_healthz_run: raw only: cwist/sys/health/healthz.h
 cwist_healthz_unregister: raw only: cwist/sys/health/healthz.h
 cwist_html_component_create: raw only: cwist/core/html/component.h

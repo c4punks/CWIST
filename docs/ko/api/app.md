@@ -285,6 +285,43 @@ void my_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
+## 헬스 프로브
+
+### `cwist_healthz_register_ex`
+이름을 복사해 두고 컨텍스트에 해제 훅을 붙이는 헬스 프로브(`cwist/sys/health/healthz.h`)를
+등록합니다. `cwist_healthz_register()`는 호출자가 넘긴 `name` 포인터를 그대로 보관하며 `ctx`를
+해제하지 않습니다.
+
+```c
+bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void *ctx,
+                               void (*destroy)(void *ctx));
+```
+
+`destroy`가 NULL이 아니면 다음 중 한 시점에 `destroy(ctx)`가 정확히 한 번 호출됩니다.
+
+- `cwist_healthz_unregister()`가 프로브를 제거할 때.
+- 나중의 등록이 같은 이름의 프로브를 교체할 때. 두 등록 함수 모두 해당하며, 같은 `ctx`를 다시
+  넘겨도 호출됩니다.
+- 호출이 실패해 `false`를 반환하는 경우에는 반환하기 전. `name`이나 `fn`이 NULL이거나, 프로브가
+  이미 16개 등록되어 있거나, 메모리가 부족하면 실패합니다.
+
+레지스트리는 프로세스 전체에서 하나이고 따로 정리되지 않으므로, 프로세스가 끝날 때까지 등록되어
+있던 프로브는 해제되지 않습니다.
+
+제거되기 전에 시작된 평가(`cwist_healthz_run()` 또는 `cwist_app_healthz()`)가 아직 프로브를
+호출하는 중이면 훅은 실행되지 않습니다. 이때는 평가를 수행하던 스레드에서 실행되며, 그 시점은
+`cwist_healthz_unregister()`가 반환한 뒤일 수 있습니다.
+
+프로브가 반환하는 `cwist_health_probe_t`의 `name`과 `message` 문자열은 복사되지 않습니다. 이
+문자열은 프로브가 반환한 뒤에, 그리고 컨텍스트가 이미 해제되었을 수 있는 시점에 읽히므로,
+문자열 리터럴을 반환하거나 같은 스레드가 그 프로브를 다시 평가할 때까지 유효한 저장소를
+쓰세요. 스레드 로컬 버퍼가 그런 예입니다. `destroy`가 해제하는 저장소를 가리키는 포인터를
+반환하면 안 됩니다.
+
+프로브는 여러 스레드에서 동시에 실행될 수 있고, `destroy`는 그중 어느 스레드에서든 실행될 수
+있습니다.
+
+
 ## 동시성과 스레드 안전성
 
 - **멀티스레딩**: `cwist_app_listen`은 요청마다 스레드 하나를 쓰는 멀티스레드 서버를 시작합니다. 핸들러와 미들웨어는 반드시 스레드 안전해야 합니다.

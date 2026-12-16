@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (882) ==
+== functions (883) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -298,6 +298,7 @@ cwist_h2_async_queue_enqueue
 cwist_h2_async_queue_release
 cwist_heal_result_free
 cwist_healthz_register
+cwist_healthz_register_ex
 cwist_healthz_run
 cwist_healthz_unregister
 cwist_html_component_create
@@ -888,7 +889,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (883) ==
+== function signatures (884) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1183,6 +1184,7 @@ cwist_h2_async_queue_enqueue: int (cwist_h2_async_queue *, uint32_t, cwist_http_
 cwist_h2_async_queue_release: void (cwist_h2_async_queue *)
 cwist_heal_result_free: void (cwist_heal_result_t *)
 cwist_healthz_register: bool (const char *, cwist_health_probe_fn, void *)
+cwist_healthz_register_ex: bool (const char *, cwist_health_probe_fn, void *, void (*)(void *ctx))
 cwist_healthz_run: void (cwist_health_probe_t *, size_t, size_t *, cwist_health_status_t *)
 cwist_healthz_unregister: void (const char *)
 cwist_html_component_create: cwist_html_component_t * (const char *, cwist_html_component_render_fn)
