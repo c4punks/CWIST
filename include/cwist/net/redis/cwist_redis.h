@@ -46,13 +46,26 @@ int cwist_redis_set_timeout_ms(cwist_redis_t *r, int timeout_ms);
 void cwist_redis_close(cwist_redis_t *r);
 
 /**
- * @brief Execute a raw Redis command and return the bulk reply.
+ * @brief Execute a Redis command given as text and return the reply value.
+ *
+ * @p cmd is either an inline command, words separated by spaces such as
+ * "GET foo", or a complete RESP frame. CRLF is appended unless @p cmd
+ * already ends in a newline; text that does is sent as written. An inline
+ * command cannot carry binary data or values with spaces: use
+ * cwist_redis_command_argv() for those.
+ *
+ * A Redis error reply is not a failure here: the call succeeds and @p out
+ * is NULL, as for a nil or array reply. Use cwist_redis_command_argv_reply()
+ * to see the error text.
  *
  * @param r        Connection.
- * @param cmd      Space-separated command string (e.g. "GET foo").
- * @param out      If non-NULL and reply is a string, receives a heap copy. Caller frees with
- * cwist_free().
- * @return 0 on success, -1 on error.
+ * @param cmd      Inline command text (e.g. "GET foo") or a RESP frame.
+ * @param out      If non-NULL and the reply is a string or integer, receives
+ *                 a heap copy; NULL otherwise. Caller frees with
+ *                 cwist_free().
+ * @return err_i16 == 0 on success, or a negative errno: -EINVAL for a NULL
+ *         argument or an empty or blank command, -ENOMEM, -EIO on a
+ *         transport failure or malformed reply.
  */
 cwist_error_t cwist_redis_command(cwist_redis_t *r, const char *cmd, char **out);
 

@@ -907,17 +907,35 @@ static cwist_error_t send_command(cwist_redis_t *r, const char *cmd) {
     return err;
 }
 
-/** Send a raw RESP command string and return the flattened first-payload
- * reply.
+/** Send a command given as text and return the flattened first-payload
+ * reply. Plain text such as "GET foo" is an inline command and needs a line
+ * terminator before the server answers, so CRLF is appended unless @p cmd
+ * already ends in a newline (a terminated line or a RESP frame), which is
+ * sent as written.
  * @param r Connection handle.
- * @param cmd Full RESP-encoded command.
+ * @param cmd Inline command text or a full RESP-encoded command.
  * @param out Optional out: heap-allocated reply value (caller frees); freed
  *        internally when NULL.
- * @return Error value indicating success or failure. */
+ * @return Error value indicating success or failure; -EINVAL for an empty
+ *         or blank command, which no server answers. */
 cwist_error_t cwist_redis_command(cwist_redis_t *r, const char *cmd, char **out) {
+    if (out) *out = NULL;
     if (!r || !cmd) return redis_fail(-EINVAL);
+    size_t len = strlen(cmd);
+    size_t blank = strspn(cmd, " \t\r\n");
+    if (blank == len) return redis_fail(-EINVAL);
+    char *line = NULL;
+    if (cmd[len - 1] != '\n') {
+        line = cwist_alloc(len + 3);
+        if (!line) return redis_fail(-ENOMEM);
+        memcpy(line, cmd, len);
+        memcpy(line + len, "\r\n", 3);
+        cmd = line;
+        len += 2;
+    }
     char *value = NULL;
-    cwist_error_t err = redis_command_frame(r, cmd, strlen(cmd), &value, NULL);
+    cwist_error_t err = redis_command_frame(r, cmd, len, &value, NULL);
+    cwist_free(line);
     if (out)
         *out = value;
     else
