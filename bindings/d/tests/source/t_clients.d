@@ -537,9 +537,14 @@ void testGrpc()
 Thread startUpstream(TcpSocket listener, shared(bool)* stop)
 {
     auto t = new Thread({
-        listener.setOption(SocketOptionLevel.SOCKET, SocketOption.RCVTIMEO, dur!"msecs"(100));
+        auto ready = new SocketSet();
         while (!atomicLoad(*stop))
         {
+            // A receive timeout does not end accept() on macOS, so wait with select().
+            ready.reset();
+            ready.add(listener);
+            if (Socket.select(ready, null, null, dur!"msecs"(100)) <= 0)
+                continue;
             Socket c;
             try
                 c = listener.accept();
