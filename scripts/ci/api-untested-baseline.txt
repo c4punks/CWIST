@@ -68,15 +68,12 @@ cwist_nats_dispatch
 cwist_nats_native
 cwist_nats_publish_string
 cwist_nats_subscribe
-cwist_nuke_serialize
 cwist_nuke_signal_handler
 cwist_nuke_sync
 cwist_reactor_add_out
-cwist_redis_auth
 cwist_redis_command
 cwist_redis_pool_publish
 cwist_redis_publish
-cwist_redis_select
 cwist_reg_ptr
 cwist_reg_ptr_sized
 cwist_seq_auth_random
