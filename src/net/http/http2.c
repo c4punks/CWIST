@@ -106,10 +106,14 @@
 #define CWIST_HTTP2_DEFAULT_PING_RATE 50  /* pings per second refill */
 /* Control and no-progress frames (CVE-2019-9515, CVE-2019-9518): SETTINGS,
  * WINDOW_UPDATE, PRIORITY and empty DATA without END_STREAM share one
- * bucket. Every DATA frame the server sends also earns a credit, since a
- * client legitimately answers DATA with WINDOW_UPDATE. */
+ * bucket. */
 #define CWIST_HTTP2_DEFAULT_CTRL_BURST 1000
 #define CWIST_HTTP2_DEFAULT_CTRL_RATE 1000 /* frames per second refill */
+/* A client legitimately answers DATA with WINDOW_UPDATE, so DATA we send
+ * earns credit that only WINDOW_UPDATE spends: two per frame (stream and
+ * connection) plus one per this many bytes, as clients also return credit
+ * piecewise while the application reads (#1627). */
+#define CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE 1024u
 #define CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE 65536
 #define CWIST_HTTP2_MAX_CONTINUATIONS 32
 #define CWIST_HTTP2_MAX_HEADERS_PER_REQUEST 256
@@ -982,13 +986,13 @@ typedef struct h2_conn {
     uint64_t rst_last_refill_ms;
     uint32_t ping_budget;
     uint64_t ping_last_refill_ms;
-    /* Control / no-progress frame bucket (#1536). data_frames_sent is bumped
-     * by every sender (handler threads too); the dispatcher turns the new
-     * frames into credit. */
+    /* Control / no-progress frame bucket (#1536). */
     uint32_t ctrl_budget;
     uint64_t ctrl_last_refill_ms;
-    _Atomic uint64_t data_frames_sent;
-    uint64_t data_frames_credited;
+    /* WINDOW_UPDATE credit earned by the DATA we sent (#1627): bumped by
+     * every sender (handler threads too), spent by the dispatcher. */
+    _Atomic uint64_t wu_credit_earned;
+    uint64_t wu_credit_spent;
     /* Token bucket for *outbound* server-initiated RST_STREAM ("Made You Reset"
      * mitigation, issue #97).  Mirrors the inbound rst_budget so an attacker
      * who holds 100 concurrent streams open and floods HEADERS can't drive
@@ -1252,8 +1256,7 @@ static bool h2_conn_consume_ping_budget(h2_conn *hc) {
 
 /**
  * @brief Consume one control / no-progress frame credit (#1536).
- * Refills at h2_max_ctrl_rate() per second and by one per DATA frame sent
- * since the last call, capped at h2_max_ctrl_burst().
+ * Refills at h2_max_ctrl_rate() per second, capped at h2_max_ctrl_burst().
  * @param hc Connection whose budget is spent.
  * @retval true Credit available and consumed.
  * @retval false Budget depleted; the caller answers GOAWAY(ENHANCE_YOUR_CALM).
@@ -1270,16 +1273,29 @@ static bool h2_conn_consume_ctrl_budget(h2_conn *hc) {
         add = (elapsed * h2_max_ctrl_rate()) / 1000;
         if (add > 0) hc->ctrl_last_refill_ms = now;
     }
-    uint64_t sent = atomic_load_explicit(&hc->data_frames_sent, memory_order_relaxed);
-    if (sent > hc->data_frames_credited) {
-        add += sent - hc->data_frames_credited;
-        hc->data_frames_credited = sent;
-    }
     uint64_t budget = (uint64_t)hc->ctrl_budget + add;
     hc->ctrl_budget = budget > burst ? burst : (uint32_t)budget;
     if (hc->ctrl_budget == 0) return false;
     hc->ctrl_budget--;
     return true;
+}
+
+/**
+ * @brief Consume one credit for a received WINDOW_UPDATE (#1627).
+ * Credit earned by the DATA we sent is spent first. It has no cap: a client
+ * may return a whole window at once, and the total stays proportional to the
+ * bytes it was sent. Past that, WINDOW_UPDATE draws on the control-frame
+ * budget like any other control frame.
+ * @param hc Connection whose budget is spent.
+ * @retval true Credit available and consumed.
+ * @retval false Budget depleted; the caller answers GOAWAY(ENHANCE_YOUR_CALM).
+ */
+static bool h2_conn_consume_window_update_budget(h2_conn *hc) {
+    if (atomic_load_explicit(&hc->wu_credit_earned, memory_order_relaxed) > hc->wu_credit_spent) {
+        hc->wu_credit_spent++;
+        return true;
+    }
+    return h2_conn_consume_ctrl_budget(hc);
 }
 
 /**
@@ -1962,7 +1978,9 @@ static uint32_t h2_send_allowance(h2_conn *hc, h2_stream *s, uint32_t requested)
 }
 
 static void h2_commit_send_raw(h2_conn *hc, h2_stream *s, uint32_t bytes) {
-    atomic_fetch_add_explicit(&hc->data_frames_sent, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&hc->wu_credit_earned,
+                              2 + bytes / CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE,
+                              memory_order_relaxed);
     if (s && hc->fc.rtt_initialized) {
         /* Allowance was already vetted by h2_send_allowance, so this always
          * succeeds and debits windows + pacing tokens together. */
@@ -5706,7 +5724,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
-                if (!h2_conn_consume_ctrl_budget(hc)) {
+                if (!h2_conn_consume_window_update_budget(hc)) {
                     CWIST_LOG_WARN("[h2] peer exceeded WINDOW_UPDATE rate limit");
                     h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
                     connected = false;
