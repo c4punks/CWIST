@@ -5,25 +5,9 @@
 
 cwist_accept_socket  # raw only by design: accept loop that never returns and calls a C handler with a raw fd; App::listen is the safe server
 cwist_alloc_array  # raw only: cwist/core/mem/alloc.h
-cwist_app_asset_add  # raw only: cwist/sys/app/assets.h
-cwist_app_asset_add_file  # raw only: cwist/sys/app/assets.h
-cwist_app_asset_prefix  # raw only: cwist/sys/app/assets.h
-cwist_app_asset_url  # raw only: cwist/sys/app/assets.h
 cwist_app_auto_rdbms  # raw only: cwist/sys/app/app.h
-cwist_app_configure_bdr  # raw only: cwist/sys/app/app.h
-cwist_app_delete  # raw only: cwist/openapi.h
-cwist_app_delete_named  # raw only: cwist/sys/app/app.h
-cwist_app_delete_opt  # raw only: cwist/sys/app/app.h
-cwist_app_dispatch  # raw only: cwist/sys/app/app.h
-cwist_app_dispatch_stream  # raw only: cwist/sys/app/app.h
-cwist_app_enable_healthz  # raw only: cwist/sys/app/app.h
-cwist_app_enable_metrics  # raw only: cwist/sys/app/app.h
-cwist_app_enable_swagger  # raw only: cwist/sys/app/app.h
-cwist_app_get  # raw only: cwist/openapi.h
 cwist_app_get_db  # raw only: cwist/sys/app/app.h
 cwist_app_get_db_pool  # raw only: cwist/sys/app/app.h
-cwist_app_get_named  # raw only: cwist/sys/app/app.h
-cwist_app_get_opt  # raw only: cwist/sys/app/app.h
 cwist_app_get_redis_pool  # raw only: cwist/sys/app/app.h
 cwist_app_get_scheduler  # raw only: cwist/sys/app/app.h
 cwist_app_grpc_health  # raw only: cwist/net/grpc/grpc.h
@@ -33,80 +17,36 @@ cwist_app_grpc_reflection  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_stream  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_unary  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_unregister  # raw only: cwist/net/grpc/grpc.h
-cwist_app_healthz  # raw only: cwist/sys/health/healthz.h
-cwist_app_http_handler  # raw only: cwist/sys/app/app.h
-cwist_app_http_handler_async  # raw only: cwist/sys/app/app.h
-cwist_app_listen  # raw only: cwist/sys/app/app.h
-cwist_app_multiport  # raw only: cwist/sys/app/app.h
-cwist_app_patch  # raw only: cwist/openapi.h
-cwist_app_patch_named  # raw only: cwist/sys/app/app.h
-cwist_app_patch_opt  # raw only: cwist/sys/app/app.h
-cwist_app_post  # raw only: cwist/openapi.h
-cwist_app_post_named  # raw only: cwist/sys/app/app.h
-cwist_app_post_opt  # raw only: cwist/sys/app/app.h
-cwist_app_put  # raw only: cwist/openapi.h
-cwist_app_put_named  # raw only: cwist/sys/app/app.h
-cwist_app_put_opt  # raw only: cwist/sys/app/app.h
-cwist_app_register_error_handler  # raw only: cwist/sys/app/app.h
+cwist_app_http_handler  # raw only by design: per-connection entry points over a raw client fd, called by the accept loop and the reactor that App::listen runs
+cwist_app_http_handler_async  # raw only by design: per-connection entry points over a raw client fd, called by the accept loop and the reactor that App::listen runs
 cwist_app_req_bind_form  # raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_json  # raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_json_or_400  # raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_query  # raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_query_or_400  # raw only: cwist/core/validation/bind.h
-cwist_app_set_error_handler  # raw only: cwist/sys/app/app.h
-cwist_app_set_max_memspace  # raw only: cwist/sys/app/app.h
-cwist_app_set_session_max_age  # raw only: cwist/net/http/session.h
-cwist_app_set_session_name  # raw only: cwist/net/http/session.h
-cwist_app_use  # raw only: cwist/sys/app/app.h
 cwist_app_use_db  # raw only: cwist/sys/app/app.h
 cwist_app_use_db_pool  # raw only: cwist/sys/app/app.h
 cwist_app_use_nuke_db  # raw only: cwist/sys/app/app.h
 cwist_app_use_redis  # raw only: cwist/sys/app/app.h
 cwist_app_use_scheduler  # raw only: cwist/sys/app/app.h
-cwist_app_use_session  # raw only: cwist/net/http/session.h
 cwist_app_use_webtransport  # webtransport: not wrapped by design
-cwist_app_ws  # raw only: cwist/sys/app/app.h
 cwist_app_ws_async  # raw only: cwist/sys/app/app.h
-cwist_app_ws_ex  # raw only: cwist/sys/app/app.h
-cwist_app_ws_opt  # raw only: cwist/sys/app/app.h
-cwist_apply_profile  # raw only: cwist/sys/app/app.h
 cwist_async_dispatch_ack  # raw only by design: documented as internal to dispatch; calling it twice or early breaks the deferred handoff
 cwist_async_server_loop  # raw only by design: reactor server loop over a raw listening fd; App::listen runs it
-cwist_bdr_copy_get  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_create  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_destroy  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_get  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_get_pinned  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_get_pinned_cursor  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_put  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_put_fixed  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_put_revalidatable  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_set_limits  # raw only: cwist/sys/app/big_dumb_reply.h
-cwist_bdr_unpin  # raw only: cwist/sys/app/big_dumb_reply.h
 cwist_bind_write_error_response  # raw only: cwist/core/validation/bind.h
 cwist_calloc_shim  # raw only: cwist/core/mem/intercept.h
 cwist_color_hex_to_rgb  # raw only: cwist/core/html/css_composer.h
 cwist_color_hsl_to_rgb  # raw only: cwist/core/html/css_composer.h
 cwist_color_rgb_to_hex  # raw only: cwist/core/html/css_composer.h
 cwist_color_rgb_to_hsl  # raw only: cwist/core/html/css_composer.h
-cwist_compress_unregister_all  # raw only: cwist/sys/app/compress.h
-cwist_config_create  # raw only: cwist/sys/app/config.h
-cwist_config_destroy  # raw only: cwist/sys/app/config.h
-cwist_config_get  # raw only: cwist/sys/app/config.h
-cwist_config_get_bool  # raw only: cwist/sys/app/config.h
-cwist_config_get_int  # raw only: cwist/sys/app/config.h
-cwist_config_load_env  # raw only: cwist/sys/app/config.h
-cwist_config_load_file  # raw only: cwist/sys/app/config.h
-cwist_config_set  # raw only: cwist/sys/app/config.h
+cwist_compress_unregister_all  # raw only by design: clears the process-wide codec registry under running apps; the safe crate registers the built-in codecs once and keeps them
 cwist_conn_registry_adopt  # raw only: cwist/core/mem/gc.h
 cwist_conn_registry_flush  # raw only: cwist/core/mem/gc.h
 cwist_conn_registry_pending_count  # raw only: cwist/core/mem/gc.h
 cwist_conn_registry_sweep_all  # raw only: cwist/core/mem/gc.h
 cwist_conn_registry_track  # raw only: cwist/core/mem/gc.h
 cwist_conn_registry_untrack  # raw only: cwist/core/mem/gc.h
-cwist_create_multiport_from_array  # raw only: cwist/sys/app/app.h
 cwist_create_owner  # raw only: cwist/core/mem/alloc.h
-cwist_csrf_token  # raw only: cwist/sys/app/csrf.h
 cwist_css_bundle  # raw only: cwist/core/html/css_composer.h
 cwist_css_config_init  # raw only: cwist/core/html/css_composer.h
 cwist_css_generate_stylesheet  # raw only: cwist/core/html/css_composer.h
@@ -136,12 +76,7 @@ cwist_db_sync_pull  # raw only: cwist/net/db_sync/db_sync.h
 cwist_db_sync_serve  # raw only: cwist/net/db_sync/db_sync.h
 cwist_ebr_alloc  # raw only: cwist/core/mem/gc.h
 cwist_ebr_free  # raw only: cwist/core/mem/gc.h
-cwist_endpoint_has_extern  # raw only: cwist/sys/app/endpoint_opts.h
 cwist_fast_monotonic_sec  # raw only: cwist/net/http/writer_fast.h
-cwist_flash_get  # raw only: cwist/sys/session/flash.h
-cwist_flash_peek  # raw only: cwist/sys/session/flash.h
-cwist_flash_pop_all_json  # raw only: cwist/sys/session/flash.h
-cwist_flash_set  # raw only: cwist/sys/session/flash.h
 cwist_free_shim  # raw only: cwist/core/mem/intercept.h
 cwist_full_gc  # raw only: cwist/core/mem/gc.h
 cwist_full_gc_enabled  # raw only: cwist/core/mem/gc.h
@@ -159,7 +94,6 @@ cwist_gc_scope_pending_count  # raw only: cwist/core/mem/gc.h
 cwist_gc_scope_track  # raw only: cwist/core/mem/gc.h
 cwist_gc_scope_untrack  # raw only: cwist/core/mem/gc.h
 cwist_gc_shutdown  # raw only: cwist/core/mem/gc.h
-cwist_get_available_ram  # raw only: cwist/sys/sys_info.h
 cwist_graphql_add_mutation  # raw only: cwist/net/graphql/graphql.h
 cwist_graphql_add_query  # raw only: cwist/net/graphql/graphql.h
 cwist_graphql_event_source_add_topic  # raw only: cwist/net/graphql/graphql_ws.h
@@ -231,9 +165,6 @@ cwist_h2_async_queue_acquire  # raw only: cwist/net/http/http2.h
 cwist_h2_async_queue_enqueue  # raw only: cwist/net/http/http2.h
 cwist_h2_async_queue_release  # raw only: cwist/net/http/http2.h
 cwist_heal_result_free  # raw only: cwist/core/utils/json_heal.h
-cwist_healthz_register  # raw only: cwist/sys/health/healthz.h
-cwist_healthz_run  # raw only: cwist/sys/health/healthz.h
-cwist_healthz_unregister  # raw only: cwist/sys/health/healthz.h
 cwist_http2_flow_control_add_send_window  # raw only: cwist/net/http/http2_flow_control.h
 cwist_http2_flow_control_add_send_window_checked  # raw only: cwist/net/http/http2_flow_control.h
 cwist_http2_flow_control_consume  # raw only: cwist/net/http/http2_flow_control.h
@@ -350,7 +281,6 @@ cwist_io_queue_submit  # raw only: cwist/sys/io/cwist_io.h
 cwist_io_uring_destroy_sqpoll  # raw only: cwist/sys/io/uring_sqpoll.h
 cwist_io_uring_init_sqpoll  # raw only: cwist/sys/io/uring_sqpoll.h
 cwist_io_uring_sqpoll_send  # raw only: cwist/sys/io/uring_sqpoll.h
-cwist_is_ram_critical  # raw only: cwist/sys/sys_info.h
 cwist_job_attempts  # raw only: cwist/sys/job/durable_queue.h
 cwist_job_destroy  # raw only: cwist/sys/job/durable_queue.h
 cwist_job_id  # raw only: cwist/sys/job/durable_queue.h
@@ -386,21 +316,8 @@ cwist_livemsg_send_raw  # raw only: cwist/livemsg.h
 cwist_livemsg_serve  # raw only: cwist/livemsg.h
 cwist_livemsg_serve_args  # raw only: cwist/livemsg.h
 cwist_livemsg_webrtc_offer  # raw only: cwist/livemsg.h
-cwist_log_async_active  # raw only: cwist/sys/app/logger.h
-cwist_log_async_flush  # raw only: cwist/sys/app/logger.h
-cwist_log_async_start  # raw only: cwist/sys/app/logger.h
-cwist_log_async_stop  # raw only: cwist/sys/app/logger.h
 cwist_log_init  # raw only: cwist/core/log.h
 cwist_log_write  # raw only: cwist/core/log.h
-cwist_logger_create  # raw only: cwist/sys/app/logger.h
-cwist_logger_debug  # raw only: cwist/sys/app/logger.h
-cwist_logger_destroy  # raw only: cwist/sys/app/logger.h
-cwist_logger_error  # raw only: cwist/sys/app/logger.h
-cwist_logger_info  # raw only: cwist/sys/app/logger.h
-cwist_logger_log  # raw only: cwist/sys/app/logger.h
-cwist_logger_set_colors  # raw only: cwist/sys/app/logger.h
-cwist_logger_set_level  # raw only: cwist/sys/app/logger.h
-cwist_logger_warn  # raw only: cwist/sys/app/logger.h
 cwist_lwip_active_connections  # baremetal-port: not in hosted builds
 cwist_lwip_close  # baremetal-port: not in hosted builds
 cwist_lwip_config_init  # baremetal-port: not in hosted builds
@@ -411,35 +328,12 @@ cwist_lwip_tls_create  # baremetal-port: not in hosted builds
 cwist_lwip_tls_destroy  # baremetal-port: not in hosted builds
 cwist_malloc  # raw only: cwist/core/mem/alloc.h
 cwist_malloc_shim  # raw only: cwist/core/mem/intercept.h
-cwist_metric_add  # raw only: cwist/sys/metrics/metrics.h
-cwist_metric_inc  # raw only: cwist/sys/metrics/metrics.h
-cwist_metric_load  # raw only: cwist/sys/metrics/metrics.h
-cwist_metric_observe  # raw only: cwist/sys/metrics/metrics.h
-cwist_metric_set  # raw only: cwist/sys/metrics/metrics.h
-cwist_metrics_registry  # raw only: cwist/sys/metrics/metrics.h
-cwist_metrics_render_prometheus  # raw only: cwist/sys/metrics/metrics.h
-cwist_metrics_reset  # raw only: cwist/sys/metrics/metrics.h
-cwist_metrics_serve_http  # raw only: cwist/sys/metrics/metrics.h
+cwist_metric_observe  # needs C API: the value parameter is long double, which bindgen binds as u128 (wrong ABI); add void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) and void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value)
+cwist_metric_set  # needs C API: the value parameter is long double, which bindgen binds as u128 (wrong ABI); add void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) and void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value)
 cwist_migrate_down  # raw only: cwist/core/db/migrate.h
 cwist_migrate_up  # raw only: cwist/core/db/migrate.h
 cwist_migrate_version  # raw only: cwist/core/db/migrate.h
-cwist_multiport_get_app  # raw only: cwist/sys/app/app.h
-cwist_mux_find_route  # raw only: cwist/net/http/mux.h
-cwist_mux_group_create  # raw only: cwist/net/http/mux.h
-cwist_mux_group_destroy  # raw only: cwist/net/http/mux.h
-cwist_mux_group_handle  # raw only: cwist/net/http/mux.h
-cwist_mux_handle  # raw only: cwist/mux.h
-cwist_mux_route_use  # raw only: cwist/net/http/mux.h
-cwist_mux_router_create  # raw only: cwist/mux.h
-cwist_mux_router_destroy  # raw only: cwist/mux.h
-cwist_mux_serve  # raw only: cwist/mux.h
-cwist_mw_compress_ex  # raw only: cwist/sys/app/compress.h
-cwist_mw_csrf  # raw only: cwist/sys/app/csrf.h
-cwist_mw_jwt_get_claims  # raw only: cwist/sys/app/middleware.h
 cwist_mw_rate_limit_ip_redis  # raw only: cwist/sys/app/middleware.h
-cwist_mw_rate_limit_reset  # raw only: cwist/sys/app/middleware.h
-cwist_mw_session  # raw only: cwist/net/http/session.h
-cwist_mw_waf_lite  # raw only: cwist/sys/app/waf.h
 cwist_mysql_begin  # raw only: cwist/core/db/mysql.h
 cwist_mysql_commit  # raw only: cwist/core/db/mysql.h
 cwist_mysql_connect  # raw only: cwist/core/db/mysql.h
@@ -516,8 +410,8 @@ cwist_pg_exec_params  # raw only: cwist/core/db/pg.h
 cwist_pg_is_connected  # raw only: cwist/core/db/pg.h
 cwist_pg_last_error  # raw only: cwist/core/db/pg.h
 cwist_pg_rollback  # raw only: cwist/core/db/pg.h
-cwist_port_entropy  # raw only: cwist/sys/port.h
-cwist_port_monotonic_ns  # raw only: cwist/sys/port.h
+cwist_port_entropy  # raw only by design: bare-metal port hooks the firmware implements; hosted builds use the OS
+cwist_port_monotonic_ns  # raw only by design: bare-metal port hooks the firmware implements; hosted builds use the OS
 cwist_proxy_listen  # raw only: cwist/net/proxy/proxy.h
 cwist_proxy_port_forward  # raw only: cwist/net/proxy/proxy.h
 cwist_proxy_reset  # raw only: cwist/net/proxy/proxy.h
@@ -571,7 +465,6 @@ cwist_reg_ptr  # raw only: cwist/core/mem/gc.h
 cwist_reg_ptr_sized  # raw only: cwist/core/mem/gc.h
 cwist_release_guard_acquire  # raw only: cwist/core/mem/gc.h
 cwist_release_guard_init  # raw only: cwist/core/mem/gc.h
-cwist_sanitize_html  # raw only: cwist/sys/app/waf.h
 cwist_sched_p2c_select_worker  # raw only: cwist/net/http/writer_fast.h
 cwist_seq_assembler_create  # raw only: cwist/core/seq/seq.h
 cwist_seq_assembler_create_limited  # raw only: cwist/core/seq/seq.h
@@ -591,20 +484,8 @@ cwist_seq_chunk_build_header  # raw only: cwist/core/seq/seq.h
 cwist_seq_chunk_parse  # raw only: cwist/core/seq/seq.h
 cwist_seq_message_free  # raw only: cwist/core/seq/seq.h
 cwist_seq_split  # raw only: cwist/core/seq/seq.h
-cwist_session_commit  # raw only: cwist/net/http/session.h
-cwist_session_delete  # raw only: cwist/net/http/session.h
-cwist_session_destroy  # raw only: cwist/net/http/session.h
-cwist_session_get  # raw only: cwist/net/http/session.h
-cwist_session_invalidate  # raw only: cwist/net/http/session.h
-cwist_session_set  # raw only: cwist/net/http/session.h
-cwist_session_start  # raw only: cwist/net/http/session.h
-cwist_shutdown_install_handlers  # raw only: cwist/sys/app/shutdown.h
-cwist_shutdown_restore_handlers  # raw only: cwist/sys/app/shutdown.h
+cwist_session_destroy  # raw only by design: the request owns the session cwist_session_start() attaches and destroys it with itself; a second destroy from Rust would be a double free
 cwist_strdup  # raw only: cwist/core/mem/alloc.h
-cwist_stream_req_begin  # raw only: cwist/sys/app/app.h
-cwist_stream_req_dispatch  # raw only: cwist/sys/app/app.h
-cwist_stream_req_end  # raw only: cwist/sys/app/app.h
-cwist_stream_req_feed  # raw only: cwist/sys/app/app.h
 cwist_strndup  # raw only: cwist/core/mem/alloc.h
 cwist_template_render  # raw only: cwist/core/template/template.h
 cwist_template_render_ex  # raw only: cwist/core/template/template.h
@@ -612,21 +493,6 @@ cwist_template_render_file  # raw only: cwist/core/template/template.h
 cwist_template_render_file_ex  # raw only: cwist/core/template/template.h
 cwist_template_render_file_rooted  # raw only: cwist/core/template/template.h
 cwist_template_render_rooted  # raw only: cwist/core/template/template.h
-cwist_test_client_clear_cookies  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_create  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_delete  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_destroy  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_get  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_get_cookie  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_patch  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_post  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_post_json  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_post_multipart  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_put  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_request_ex  # raw only: cwist/sys/app/test_client.h
-cwist_test_client_set_cookie  # raw only: cwist/sys/app/test_client.h
-cwist_url_for  # raw only: cwist/sys/app/app.h
-cwist_waf_is_safe  # raw only: cwist/sys/app/waf.h
 cwist_webrtc_conn_buffered_amount  # raw only: cwist/net/webrtc.h
 cwist_webrtc_conn_close  # raw only: cwist/net/webrtc.h
 cwist_webrtc_conn_release  # raw only: cwist/net/webrtc.h

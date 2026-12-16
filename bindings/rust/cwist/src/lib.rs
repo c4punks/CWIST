@@ -41,6 +41,14 @@
 #![warn(missing_docs)]
 
 mod app;
+mod app_ext;
+mod bdr;
+mod config;
+mod fnptr;
+mod logger;
+mod mux;
+mod session;
+mod test_client;
 mod async_response;
 mod cookie;
 mod db;
@@ -64,10 +72,22 @@ mod tls;
 
 mod arena;
 
+pub mod healthz;
+pub mod metrics;
 pub mod middleware;
 pub mod socket;
 
 pub use app::{App, Next};
+pub use app_ext::{
+    apply_profile, available_ram, install_shutdown_handlers, is_ram_critical,
+    restore_shutdown_handlers, StreamError, StreamRequest, SubApp,
+};
+pub use bdr::{Bdr, BdrCursor};
+pub use config::Config;
+pub use logger::{LogLevel, Logger};
+pub use mux::{Group, Route, Router};
+pub use session::Session;
+pub use test_client::{TestClient, TestRequest};
 pub use arena::Arena;
 pub use async_response::AsyncResponse;
 pub use cookie::{cookie_decode, cookie_encode, CookieOptions, Cookies, SameSite};

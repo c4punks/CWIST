@@ -1,21 +1,18 @@
 //! Route options and names, error handlers, WebSocket routes and static
 //! directories for [`App`], on the context-carrying C registrations
 //! (`cwist_app_route_ex`, `cwist_app_set_error_handler_ex`,
-//! `cwist_app_register_error_handler_ex`, `cwist_app_ws_opt_ex`).
+//! `cwist_app_register_error_handler_ex`, `cwist_app_ws_ex`,
+//! `cwist_app_ws_opt_ex`), plus the context-free registrations.
 
 use crate::app::{drop_route_ctx, route_trampoline, RouteCtx};
 use crate::http::{consume, Request, Response};
-use crate::support::catch_leak;
+use crate::support::{catch_leak, cstr};
 use crate::{App, Error, Method};
 use cwist_sys as sys;
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::os::raw::c_char;
 use std::ptr::{self, NonNull};
-
-fn cstr(s: &str, what: &'static str) -> Result<CString, Error> {
-    CString::new(s).map_err(|_| Error::InteriorNul(what))
-}
 
 fn method_to_sys(method: Method) -> Option<sys::cwist_http_method_t> {
     (method != Method::Unknown).then(|| method.to_sys())
@@ -32,6 +29,9 @@ impl EndpointOpts {
     pub const FIXED: EndpointOpts = EndpointOpts(sys::CWIST_ENDPOINT_FIXED);
     /// The endpoint streams a file; enables the `sendfile` path.
     pub const FILE: EndpointOpts = EndpointOpts(sys::CWIST_ENDPOINT_FILE);
+    /// Accepted and ignored: CWIST no longer has a public fixed-response
+    /// cache. Kept so code that sets the flag keeps working.
+    pub const PUBLIC_FIXED: EndpointOpts = EndpointOpts(sys::CWIST_ENDPOINT_PUBLIC_FIXED);
 }
 
 impl std::ops::BitOr for EndpointOpts {
@@ -72,7 +72,17 @@ pub struct WebSocket<'c> {
     _conn: PhantomData<&'c mut sys::cwist_websocket>,
 }
 
-impl WebSocket<'_> {
+impl<'c> WebSocket<'c> {
+    /// # Safety
+    /// `raw` is a connection CWIST keeps alive, and that nothing else uses,
+    /// for `'c`.
+    pub(crate) unsafe fn from_raw(raw: NonNull<sys::cwist_websocket>) -> WebSocket<'c> {
+        WebSocket {
+            raw,
+            _conn: PhantomData,
+        }
+    }
+
     /// Blocks for the next text or binary message (control frames are
     /// handled by CWIST). `None` when the peer closed or the connection
     /// failed.
@@ -253,11 +263,10 @@ impl App {
         // SAFETY: the app is live; CWIST copies the path; ctx ownership
         // passes to CWIST on every outcome.
         let err = unsafe {
-            sys::cwist_app_ws_opt_ex(
+            sys::cwist_app_ws_ex(
                 self.raw.as_ptr(),
                 c_path.as_ptr(),
                 Some(ws_trampoline),
-                0,
                 ctx,
                 Some(drop_ws_ctx),
             )
@@ -393,10 +402,8 @@ unsafe extern "C" fn ws_trampoline(user_ctx: *mut c_void, ws: *mut sys::cwist_we
     let _ = catch_leak(|| {
         // SAFETY: user_ctx is this route's WsCtx, alive while the route is.
         let ctx = unsafe { &*user_ctx.cast::<WsCtx>() };
-        let mut conn = WebSocket {
-            raw: ws,
-            _conn: PhantomData,
-        };
+        // SAFETY: the connection is live and exclusively ours for the call.
+        let mut conn = unsafe { WebSocket::from_raw(ws) };
         (ctx.handler)(&mut conn);
     });
 }
@@ -404,4 +411,288 @@ unsafe extern "C" fn ws_trampoline(user_ctx: *mut c_void, ws: *mut sys::cwist_we
 unsafe extern "C" fn drop_ws_ctx(user_ctx: *mut c_void) {
     // SAFETY: user_ctx is the WsCtx boxed in websocket(); released once.
     let _ = catch_leak(|| drop(unsafe { Box::from_raw(user_ctx.cast::<WsCtx>()) }));
+}
+
+impl EndpointOpts {
+    /// Whether any bit of `flag` is set (`cwist_endpoint_has`).
+    pub fn contains(self, flag: EndpointOpts) -> bool {
+        // SAFETY: a pure function of two integers.
+        unsafe { sys::cwist_endpoint_has_extern(self.0, flag.0) }
+    }
+}
+
+type PlainRoute = unsafe extern "C" fn(*mut sys::cwist_app, *const c_char, sys::cwist_handler_func);
+type OptRoute = unsafe extern "C" fn(
+    *mut sys::cwist_app,
+    *const c_char,
+    sys::cwist_handler_func,
+    sys::cwist_endpoint_opt_t,
+);
+type NamedRoute = unsafe extern "C" fn(
+    *mut sys::cwist_app,
+    *const c_char,
+    *const c_char,
+    sys::cwist_handler_func,
+);
+
+/// The context-free C registrations of one method, or `None` for a method
+/// that has none (`HEAD`, `OPTIONS`, `CONNECT`).
+fn plain_routes(method: Method) -> Option<(PlainRoute, OptRoute, NamedRoute)> {
+    Some(match method {
+        Method::Get => (
+            sys::cwist_app_get,
+            sys::cwist_app_get_opt,
+            sys::cwist_app_get_named,
+        ),
+        Method::Post => (
+            sys::cwist_app_post,
+            sys::cwist_app_post_opt,
+            sys::cwist_app_post_named,
+        ),
+        Method::Put => (
+            sys::cwist_app_put,
+            sys::cwist_app_put_opt,
+            sys::cwist_app_put_named,
+        ),
+        Method::Delete => (
+            sys::cwist_app_delete,
+            sys::cwist_app_delete_opt,
+            sys::cwist_app_delete_named,
+        ),
+        Method::Patch => (
+            sys::cwist_app_patch,
+            sys::cwist_app_patch_opt,
+            sys::cwist_app_patch_named,
+        ),
+        _ => return None,
+    })
+}
+
+/// Context-free registrations: the handler is a function item or a closure
+/// that captures nothing (anything else fails to compile). CWIST stores one
+/// plain function pointer, so there is no allocation and nothing to
+/// release; these are the Rust forms of `cwist_app_get()` and friends,
+/// their `_opt` and `_named` variants, `cwist_app_use()`,
+/// `cwist_app_set_error_handler()`, `cwist_app_register_error_handler()`,
+/// `cwist_app_ws()` and `cwist_app_ws_opt()`. Panics are contained exactly
+/// as for the closure forms.
+///
+/// The C functions return nothing, so a registration CWIST could not store
+/// (out of memory) is not reported here. Only `GET`, `POST`, `PUT`,
+/// `DELETE` and `PATCH` have these forms; other methods return
+/// [`Error::Route`] (use [`App::route_with`]).
+impl App {
+    /// Registers a context-free route (`cwist_app_get()` and friends).
+    ///
+    /// ```
+    /// use cwist::{App, Method, Request, Response};
+    /// fn hello(_: &Request<'_>, res: &mut Response<'_>) {
+    ///     let _ = res.set_body("hello");
+    /// }
+    /// let mut app = App::new()?;
+    /// app.route_fn(Method::Get, "/hello", hello)?;
+    /// # Ok::<(), cwist::Error>(())
+    /// ```
+    ///
+    /// A closure with captures is rejected when the crate is built:
+    ///
+    /// ```compile_fail
+    /// let mut app = cwist::App::new().unwrap();
+    /// let status = 201u16;
+    /// app.route_fn(cwist::Method::Get, "/", move |_, res| res.set_status(status))
+    ///     .unwrap();
+    /// ```
+    pub fn route_fn<F>(&mut self, method: Method, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
+    {
+        let (plain, _, _) = plain_routes(method).ok_or(Error::Route {
+            path: path.to_owned(),
+        })?;
+        let c_path = cstr(path, "route path")?;
+        // SAFETY: the app is live; CWIST copies the path; the trampoline
+        // carries no state.
+        unsafe {
+            plain(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                crate::fnptr::handler(handler),
+            )
+        };
+        Ok(())
+    }
+
+    /// As [`App::route_fn`], with endpoint options (`cwist_app_get_opt()`
+    /// and friends).
+    pub fn route_fn_opt<F>(
+        &mut self,
+        method: Method,
+        path: &str,
+        opts: EndpointOpts,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
+    {
+        let (_, with_opts, _) = plain_routes(method).ok_or(Error::Route {
+            path: path.to_owned(),
+        })?;
+        let c_path = cstr(path, "route path")?;
+        // SAFETY: as in route_fn.
+        unsafe {
+            with_opts(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                crate::fnptr::handler(handler),
+                opts.0 as sys::cwist_endpoint_opt_t,
+            )
+        };
+        Ok(())
+    }
+
+    /// As [`App::route_fn`], with a route name for [`App::url_for`]
+    /// (`cwist_app_get_named()` and friends).
+    pub fn route_fn_named<F>(
+        &mut self,
+        method: Method,
+        path: &str,
+        name: &str,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
+    {
+        let (_, _, named) = plain_routes(method).ok_or(Error::Route {
+            path: path.to_owned(),
+        })?;
+        let c_path = cstr(path, "route path")?;
+        let c_name = cstr(name, "route name")?;
+        // SAFETY: as in route_fn; the name is copied too.
+        unsafe {
+            named(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                c_name.as_ptr(),
+                crate::fnptr::handler(handler),
+            )
+        };
+        Ok(())
+    }
+
+    /// Appends a context-free middleware (`cwist_app_use()`).
+    pub fn use_middleware_fn<F>(&mut self, middleware: F)
+    where
+        F: Fn(&mut Request<'_>, &mut Response<'_>, crate::Next<'_>) + Copy + Send + Sync + 'static,
+    {
+        // SAFETY: the app is live; the trampoline carries no state.
+        unsafe { sys::cwist_app_use(self.raw.as_ptr(), crate::fnptr::middleware(middleware)) };
+    }
+
+    /// Installs a context-free global error handler
+    /// (`cwist_app_set_error_handler()`). It takes precedence over a
+    /// handler installed with [`App::on_error`].
+    pub fn on_error_fn<F>(&mut self, handler: F)
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, u16) + Copy + Send + Sync + 'static,
+    {
+        // SAFETY: as in use_middleware_fn.
+        unsafe {
+            sys::cwist_app_set_error_handler(
+                self.raw.as_ptr(),
+                crate::fnptr::error_handler(handler),
+            )
+        };
+    }
+
+    /// Installs a context-free error handler for one status code
+    /// (`cwist_app_register_error_handler()`).
+    pub fn on_status_fn<F>(&mut self, status: u16, handler: F)
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>, u16) + Copy + Send + Sync + 'static,
+    {
+        // SAFETY: as in use_middleware_fn.
+        unsafe {
+            sys::cwist_app_register_error_handler(
+                self.raw.as_ptr(),
+                status as sys::cwist_http_status_t,
+                crate::fnptr::error_handler(handler),
+            )
+        };
+    }
+
+    /// Registers a context-free blocking WebSocket route (`cwist_app_ws()`).
+    pub fn websocket_fn<F>(&mut self, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Copy + Send + Sync + 'static,
+    {
+        let c_path = cstr(path, "WebSocket path")?;
+        // SAFETY: as in route_fn.
+        unsafe {
+            sys::cwist_app_ws(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                crate::fnptr::websocket(handler),
+            )
+        };
+        Ok(())
+    }
+
+    /// As [`App::websocket_fn`], with endpoint options (`cwist_app_ws_opt()`).
+    pub fn websocket_fn_opt<F>(
+        &mut self,
+        path: &str,
+        opts: EndpointOpts,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Copy + Send + Sync + 'static,
+    {
+        let c_path = cstr(path, "WebSocket path")?;
+        // SAFETY: as in route_fn.
+        unsafe {
+            sys::cwist_app_ws_opt(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                crate::fnptr::websocket(handler),
+                opts.0 as sys::cwist_endpoint_opt_t,
+            )
+        };
+        Ok(())
+    }
+
+    /// As [`App::websocket`], with endpoint options (`cwist_app_ws_opt_ex()`).
+    pub fn websocket_opt<F>(
+        &mut self,
+        path: &str,
+        opts: EndpointOpts,
+        handler: F,
+    ) -> Result<(), Error>
+    where
+        F: Fn(&mut WebSocket<'_>) + Send + Sync + 'static,
+    {
+        let c_path = cstr(path, "WebSocket path")?;
+        let ctx = Box::into_raw(Box::new(WsCtx {
+            handler: Box::new(handler),
+        }))
+        .cast::<c_void>();
+        // SAFETY: the app is live; CWIST copies the path; ctx ownership
+        // passes to CWIST on every outcome.
+        let err = unsafe {
+            sys::cwist_app_ws_opt_ex(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                Some(ws_trampoline),
+                opts.0 as sys::cwist_endpoint_opt_t,
+                ctx,
+                Some(drop_ws_ctx),
+            )
+        };
+        if consume(err) {
+            Ok(())
+        } else {
+            Err(Error::Route {
+                path: path.to_owned(),
+            })
+        }
+    }
 }

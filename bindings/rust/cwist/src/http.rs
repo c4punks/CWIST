@@ -831,6 +831,17 @@ impl OwnedResponse {
         self.res.raw
     }
 
+    /// Takes ownership of a response CWIST allocated for the caller.
+    ///
+    /// # Safety
+    /// `raw` is NULL or a live heap response nothing else owns.
+    pub(crate) unsafe fn adopt(raw: *mut sys::cwist_http_response) -> Option<OwnedResponse> {
+        // SAFETY: guaranteed by the caller.
+        NonNull::new(raw).map(|raw| OwnedResponse {
+            res: unsafe { Response::from_raw(raw) },
+        })
+    }
+
     /// Sets the status code, e.g. `201`.
     pub fn set_status(&mut self, code: u16) {
         self.res.set_status(code);

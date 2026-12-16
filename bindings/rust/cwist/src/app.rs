@@ -367,13 +367,7 @@ unsafe extern "C" fn middleware_trampoline_ex(
         let request = unsafe { Request::from_raw(req) };
         let mut response = unsafe { Response::from_raw(res) };
         let mut request = request;
-        let next = Next {
-            next,
-            req,
-            res,
-            _chain: std::marker::PhantomData,
-        };
-        (ctx.middleware)(&mut request, &mut response, next);
+        (ctx.middleware)(&mut request, &mut response, Next::new(next, req, res));
     });
     if !ran {
         // Do not continue the chain: a panicking middleware has no way to
@@ -394,7 +388,21 @@ pub struct Next<'c> {
     _chain: std::marker::PhantomData<&'c mut ()>,
 }
 
-impl Next<'_> {
+impl<'c> Next<'c> {
+    /// The chain continuation of one middleware call.
+    pub(crate) fn new(
+        next: sys::cwist_handler_func,
+        req: NonNull<sys::cwist_http_request>,
+        res: NonNull<sys::cwist_http_response>,
+    ) -> Next<'c> {
+        Next {
+            next,
+            req,
+            res,
+            _chain: std::marker::PhantomData,
+        }
+    }
+
     /// Runs the rest of the chain (later middleware, then the route
     /// handler) on `req` and `res`, which must be the request and response
     /// this middleware was called with.

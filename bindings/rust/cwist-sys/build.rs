@@ -24,6 +24,8 @@ const BLOCKLIST: &str = include_str!("blocklist.txt");
 ///   its own for SQLite.
 /// * `siphash24` (core/siphash/siphash.h) and `make_error`
 ///   (sys/err/cwist_err.h) are public helpers without the prefix.
+/// * `free`: `cwist_metrics_render_prometheus` returns a `malloc` buffer
+///   that its header says to release with the C library's `free`.
 const EXTRA_FUNCTIONS: &[&str] = &[
     "cJSON_.*",
     "sqlite3_(prepare_v2|finalize|reset|clear_bindings|step|errmsg|errcode|changes|last_insert_rowid)",
@@ -31,6 +33,7 @@ const EXTRA_FUNCTIONS: &[&str] = &[
     "sqlite3_column_(count|name|type|int64|double|text|blob|bytes)",
     "siphash24",
     "make_error",
+    "free",
 ];
 
 /// Handle types used only through pointers. Keeping them opaque keeps their

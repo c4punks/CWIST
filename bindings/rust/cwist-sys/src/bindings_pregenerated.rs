@@ -1192,6 +1192,9 @@ extern "C" {
         result: *mut *mut cJSON,
     ) -> cwist_error_t;
 }
+extern "C" {
+    pub fn free(__ptr: *mut ::std::os::raw::c_void);
+}
 #[doc = " @struct cwist_sstring"]
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -3198,6 +3201,7 @@ pub const CWIST_HTTP_PARSE_BODY_TOO_LARGE: cwist_http_parse_error_t = 4;
 pub const CWIST_HTTP_PARSE_TE_UNSUPPORTED: cwist_http_parse_error_t = 5;
 pub const CWIST_HTTP_PARSE_EXPECT_FAILED: cwist_http_parse_error_t = 6;
 pub const CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: cwist_http_parse_error_t = 7;
+pub const CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: cwist_http_parse_error_t = 8;
 #[doc = " @brief Failure reason reported by the request receive APIs.\n Distinguishes protocol errors (which deserve an error response before\n close) from an orderly client disconnect (close quietly)."]
 pub type cwist_http_parse_error_t = ::std::os::raw::c_uint;
 #[doc = " @brief Linked list node for request/response headers."]
@@ -4608,7 +4612,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Starts serving an HTTP/2 connection over an established HTTPS session.\n\n @param conn Pointer to the HTTPS connection that negotiated HTTP/2.\n @param user_ctx Opaque user context passed to the handler callback.\n @param handler Function to call when an HTTP/2 stream issues a request.\n @return cwist_error_t Indicates success or connection error."]
+    #[doc = " @brief Starts serving an HTTP/2 connection over an established HTTPS session.\n\n @param conn Pointer to the HTTPS connection that negotiated HTTP/2.\n @param user_ctx Opaque user context passed to the handler callback.\n @param handler Function to call when an HTTP/2 stream issues a request.\n        It runs on a thread of the HTTP/2 handler pool, not on the calling\n        thread, and several may run at once for one connection.\n @return cwist_error_t Indicates success or connection error."]
     pub fn cwist_http2_serve_connection(
         conn: *mut cwist_https_connection,
         user_ctx: *mut ::std::os::raw::c_void,
@@ -4616,7 +4620,7 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
-    #[doc = " @brief Push a resource to the client over HTTP/2 Server Push.\n\n Sends a PUSH_PROMISE frame on the original request stream, then delivers\n the pushed response headers and body on a newly allocated server-initiated\n stream.  The caller should ensure HTTP/2 Server Push is enabled on the\n connection (via SETTINGS_ENABLE_PUSH).\n\n @param req            The current HTTP/2 request (must have stream_id and\n                       https_conn populated by the HTTP/2 layer).\n @param path           The resource path to push (e.g., \"/style.css\").\n @param content_type   Optional Content-Type header value (may be NULL).\n @param data           Response body bytes (may be NULL).\n @param data_len       Length of @p data.\n @return 0 on success, -1 on failure."]
+    #[doc = " @brief Push a resource to the client over HTTP/2 Server Push.\n\n Sends a PUSH_PROMISE frame on the original request stream, then delivers\n the pushed response headers and body on a newly allocated server-initiated\n stream.  The caller should ensure HTTP/2 Server Push is enabled on the\n connection (via SETTINGS_ENABLE_PUSH).\n\n Call it from the route handler of @p req. Handlers run on the HTTP/2\n handler pool while the connection thread alone writes frames, so the push\n is handed to the connection thread and this call waits for its result;\n the PUSH_PROMISE leaves before the handler's response. From any other\n thread it returns -1.\n\n @param req            The current HTTP/2 request (must have stream_id and\n                       https_conn populated by the HTTP/2 layer).\n @param path           The resource path to push (e.g., \"/style.css\").\n @param content_type   Optional Content-Type header value (may be NULL).\n @param data           Response body bytes (may be NULL).\n @param data_len       Length of @p data.\n @return 0 on success, -1 on failure."]
     pub fn cwist_http2_push_resource(
         req: *mut cwist_http_request,
         path: *const ::std::os::raw::c_char,

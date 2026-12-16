@@ -42,7 +42,8 @@ listed in `cwist-sys/wrapper.h` (all of `include/cwist/<area>/`, plus
 bare-metal port functions). That is 905 of the 913 functions in
 `docs/api/v4.0-api-baseline.txt`. Besides those, the cJSON API (JSON results),
 the SQLite prepared-statement calls the `Db` parameter binding uses,
-`siphash24` and `make_error`. Opaque handles: `cwist_app`, `cwist_query_map`,
+`siphash24`, `make_error` and the C library's `free` (for the one buffer
+CWIST documents as released that way). Opaque handles: `cwist_app`, `cwist_query_map`,
 `cJSON`, `sqlite3`, `sqlite3_stmt`, `cwist_async`, `cwist_compress_backend`,
 `cwist_scheduler_t`, `cwist_arena_t`, `cwist_orm_t`. C enums are integer
 constants.
@@ -143,6 +144,43 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   `Cookies`, `Multipart`, `JsonBuilder`, `SString`.
 * `cwist::socket`: listening sockets, `RequestReader`, `send_response` for
   code that runs its own accept loop.
+
+### Application
+
+* Context-free routes: `App::route_fn`, `route_fn_opt`, `route_fn_named`,
+  `use_middleware_fn`, `on_error_fn`, `on_status_fn`, `websocket_fn`,
+  `websocket_fn_opt` are the Rust forms of `cwist_app_get()` and friends.
+  They take a function item or a closure that captures nothing (a closure
+  with captures fails to compile), allocate nothing and have nothing to
+  release. `App::websocket_opt` is the closure form with endpoint options.
+* `Router`, `Group`, `Route`: the standalone mux (`cwist_mux_*`) with the
+  same context-free handlers and per-route middleware.
+* `App::url_for`, `asset_prefix`/`asset_add`/`asset_add_file`/`asset_url`,
+  `enable_swagger`, `enable_metrics`, `enable_healthz`, `set_max_memspace`,
+  `configure_bdr`.
+* Sessions: `App::use_session`, `middleware::session`, `Request::session`
+  (or `start_session` plus `Session::commit` without the middleware). The
+  request owns the session; values come back as owned strings. Flash
+  messages (`Request::flash_set`, `flash_get`, `flash_peek`,
+  `flash_pop_all_json`), `middleware::csrf` with `Request::csrf_token`,
+  `middleware::waf_lite`, `waf_is_safe`, `sanitize_html`,
+  `App::use_compression`, `rate_limit_reset`, `Request::jwt_claim`.
+* Dispatch without a socket: `dispatch_request` (parsed request, caller's
+  response), `dispatch_stream` (response delivered to a sink in pieces) and
+  `StreamRequest` (request body fed in chunks). A sink that returns `false`
+  or panics aborts the dispatch.
+* `TestClient`: requests into an app with a cookie jar; responses are
+  `OwnedResponse` values.
+* `App::listen_multiport` with `App::multiport_app` for per-port settings;
+  `unsafe App::listen_forking` is `cwist_app_listen()`, which forks one
+  process per worker.
+* `Config`, `Logger` (messages are written verbatim, never as a printf
+  format), `Bdr`/`BdrCursor` (the response cache; `Send + Sync`, lookups
+  return copies), `healthz::register`/`unregister`/`run`, `metrics::inc`,
+  `add`, `load`, `reset`, `render_prometheus`.
+* A health probe's name and closure are leaked at registration: the C
+  registry calls probes outside its lock and cannot report when a probe has
+  finished for the last time.
 
 ## Memory
 
