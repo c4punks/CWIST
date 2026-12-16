@@ -55,6 +55,10 @@ that OS and absent elsewhere. `scripts/ci/check_binding_coverage.py zig` checks 
 thing from the header list without a compiler. Both run in `zig.yml`. The step
 reads `docs/api/` and works only inside the CWIST repository.
 
+The script also checks the idiomatic layer: every translated function must be
+called by `src/cwist.zig` (as `c.<name>`) or be listed in `api-unwrapped.txt`
+(reachable through the raw `c` module only). That list may only shrink too.
+
 `build.zig` links libcwist and its bundled dependencies statically from the
 `cwist.pc` link directories; `-lstdc++` maps to Zig's own libc++. On macOS,
 add Homebrew's curl to `PKG_CONFIG_PATH`

@@ -59,10 +59,39 @@ class CheckBindingCoverageTests(unittest.TestCase):
         self.assertIn("cw_gone: no longer in the API baseline", errors)
         self.assertIn("cw_b: listed in bindings/d/api-unbound.txt without a reason", errors)
 
+    def test_unwrapped_function_must_be_listed(self):
+        self.write("bindings/d/source/cwist/package.d",
+                   'void f() { cw_a(); } // cw_b()\nstring s = "cw_exp failed";\n')
+        self.assertEqual(cbc.wrapped_functions(self.root, "d"), {"cw_a"})
+        errors = "\n".join(cbc.check_wrapped(self.root, "d"))
+        self.assertIn("cw_b: not called by the wrapper", errors)
+        self.assertIn("cw_exp: not called by the wrapper", errors)
+        self.assertNotIn("cw_port", errors)
+        self.write("bindings/d/api-unwrapped.txt", "cw_b: raw only\ncw_exp: raw only\n")
+        self.assertEqual(cbc.check_wrapped(self.root, "d"), [])
+
+    def test_unwrapped_list_only_shrinks(self):
+        self.write("bindings/d/source/cwist/package.d", "void f() { cw_a(); cw_b(1); }\n")
+        self.write("bindings/d/api-unwrapped.txt",
+                   "cw_a: raw only\ncw_exp:\ncw_port: raw only\ncw_gone: raw only\n")
+        errors = "\n".join(cbc.check_wrapped(self.root, "d"))
+        self.assertIn("cw_a: wrapped now", errors)
+        self.assertIn("cw_exp: listed in bindings/d/api-unwrapped.txt without a reason", errors)
+        self.assertIn("cw_port: not bound", errors)
+        self.assertIn("cw_gone: no longer in the API baseline", errors)
+
+    def test_zig_wrapper_calls_go_through_the_c_module(self):
+        self.write("bindings/zig/src/cwist.h", "#include <cwist/a.h>\n")
+        self.write("bindings/zig/src/cwist.zig", "fn f() void { c.cw_a(); cw_b(); }\n")
+        self.write("bindings/zig/src/coverage.zig", "const x = c.cw_b;\n")
+        self.write("bindings/zig/src/socket_test.zig", "const y = c.cw_b;\n")
+        self.assertEqual(cbc.wrapped_functions(self.root, "zig"), {"cw_a"})
+
     def test_this_repository_passes(self):
         for binding in cbc.BINDINGS:
             if (REPO / cbc.BINDINGS[binding][0]).exists() and (REPO / cbc.BINDINGS[binding][1]).exists():
                 self.assertEqual(cbc.check(REPO, binding), [], binding)
+                self.assertEqual(cbc.check_wrapped(REPO, binding), [], binding)
 
 
 if __name__ == "__main__":

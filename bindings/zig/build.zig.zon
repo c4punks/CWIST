@@ -13,5 +13,6 @@
         "src",
         "README.md",
         "api-unbound.txt",
+        "api-unwrapped.txt",
     },
 }
