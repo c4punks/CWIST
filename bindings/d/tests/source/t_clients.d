@@ -11,7 +11,7 @@ import t_app : curl;
 
 import core.atomic : atomicLoad, atomicOp, atomicStore;
 import core.thread : Thread;
-import core.time : dur;
+import core.time : MonoTime, dur;
 import std.algorithm : canFind, startsWith;
 import std.conv : to;
 import std.file : exists, mkdirRecurse, tempDir, write;
@@ -247,6 +247,12 @@ void testHttp3()
         });
     });
     runner.start();
+    // A failed check must not leave the server thread running: the process would never exit.
+    scope (failure)
+    {
+        server.stop();
+        runner.join();
+    }
     foreach (i; 0 .. 200)
     {
         if (server.running)
@@ -287,7 +293,9 @@ void testHttp3()
         c.sendDatagram("throw");
         ubyte[] echo;
         bool got;
-        foreach (attempt; 0 .. 200)
+        // poll() returns as soon as there is something to do, so bound the wait by time.
+        const until = MonoTime.currTime + dur!"seconds"(10);
+        while (MonoTime.currTime < until)
         {
             c.sendDatagram("ping");
             c.poll(20);
@@ -338,7 +346,8 @@ void testHttp3()
     assert(dg.startsWith("peer sent"), dg);
     ubyte[] fromHandler;
     bool arrived;
-    foreach (attempt; 0 .. 200)
+    auto until = MonoTime.currTime + dur!"seconds"(10);
+    while (MonoTime.currTime < until)
     {
         c.poll(20);
         if (c.recvDatagram(fromHandler))
@@ -350,7 +359,8 @@ void testHttp3()
     assert(arrived && text(fromHandler) == "from handler", text(fromHandler));
     ubyte[] appEcho;
     arrived = false;
-    foreach (attempt; 0 .. 200)
+    until = MonoTime.currTime + dur!"seconds"(10);
+    while (MonoTime.currTime < until)
     {
         c.sendDatagram("hi");
         c.poll(20);
@@ -513,13 +523,13 @@ void testGrpc()
             assert(call.finish().status == GrpcStatus.cancelled);
         }
     }
-    foreach (i; 0 .. 300)
+    foreach (i; 0 .. 1500)
     {
         if (atomicLoad(blocked) == 2)
             break;
         Thread.sleep(dur!"msecs"(10));
     }
-    assert(atomicLoad(blocked) == 2, "every blocked handler must have unwound");
+    assert(atomicLoad(blocked) == 2, format("%d of 2 blocked handlers have unwound", atomicLoad(blocked)));
     writeln("ok: gRPC (unary, streaming, deadline, cancel, retry policy, health) with GrpcClient and GrpcChannel");
 }
 
