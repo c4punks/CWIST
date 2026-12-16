@@ -21,7 +21,9 @@ const BLOCKLIST: &str = include_str!("blocklist.txt");
 /// * SQLite: `cwist_db` exposes its `sqlite3 *conn` (core/db/sql.h) and
 ///   CWIST links the bundled SQLite amalgamation. Prepared statements with
 ///   bound parameters go through these calls; CWIST has no parameter API of
-///   its own for SQLite.
+///   its own for SQLite. `cwist_nuke_serialize`/`cwist_nuke_deserialize`
+///   exchange `sqlite3_malloc` buffers, hence `sqlite3_malloc64` and
+///   `sqlite3_free`.
 /// * `siphash24` (core/siphash/siphash.h) and `make_error`
 ///   (sys/err/cwist_err.h) are public helpers without the prefix.
 /// * `free`: `cwist_metrics_render_prometheus` returns a `malloc` buffer
@@ -29,6 +31,7 @@ const BLOCKLIST: &str = include_str!("blocklist.txt");
 const EXTRA_FUNCTIONS: &[&str] = &[
     "cJSON_.*",
     "sqlite3_(prepare_v2|finalize|reset|clear_bindings|step|errmsg|errcode|changes|last_insert_rowid)",
+    "sqlite3_(malloc64|free)",
     "sqlite3_bind_(int64|double|text|blob|null|parameter_count|parameter_index)",
     "sqlite3_column_(count|name|type|int64|double|text|blob|bytes)",
     "siphash24",

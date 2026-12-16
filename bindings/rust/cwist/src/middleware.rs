@@ -310,3 +310,44 @@ impl crate::App {
         }
     }
 }
+
+/// Per-IP rate limiter with a 60-second window shared through Redis (one
+/// atomic Lua command per request), for several server processes behind
+/// one limit.
+///
+/// The client is the socket peer; forwarded headers are ignored. A
+/// rejected request gets 429 with `Retry-After`. When Redis cannot be
+/// reached within `timeout` (at most 60 s), requests are rejected if
+/// `fail_closed` is set and let through otherwise. `key_prefix` defaults
+/// to `"cwist:rl:"`.
+///
+/// CWIST keeps the configuration, including the pool, for the rest of the
+/// process, which is why the pool is `'static` (for example
+/// `Box::leak(Box::new(pool))`). It supports eight distinct
+/// configurations per process; an equal configuration reuses its slot.
+/// Use a dedicated pool on database 0 without `AUTH`, and serve with one
+/// worker so the pool is not shared across a fork.
+pub fn rate_limit_ip_redis(
+    pool: &'static crate::redis::RedisPool,
+    requests_per_minute: u32,
+    key_prefix: Option<&str>,
+    timeout: std::time::Duration,
+    fail_closed: bool,
+) -> Result<BuiltinMiddleware, Error> {
+    let prefix = crate::support::opt_cstr(key_prefix, "key prefix")?;
+    let cfg = sys::cwist_rate_limit_redis_cfg_t {
+        pool: pool.as_ptr(),
+        requests_per_minute: i32::try_from(requests_per_minute).unwrap_or(i32::MAX),
+        key_prefix: crate::support::opt_ptr(&prefix),
+        timeout_ms: u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX),
+        fail_closed,
+    };
+    // SAFETY: the configuration is read for the call (CWIST copies the
+    // prefix); the pool it keeps is 'static. The result is NULL or a
+    // static function pointer.
+    let mw = unsafe { sys::cwist_mw_rate_limit_ip_redis(&cfg) };
+    if mw.is_none() {
+        return Err(Error::Middleware);
+    }
+    Ok(BuiltinMiddleware::from_static(mw))
+}

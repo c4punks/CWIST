@@ -153,3 +153,78 @@ impl CStrArray {
         self.ptrs.len()
     }
 }
+
+/// A value CWIST owns, lent for `'a`: it dereferences to `T` and does not
+/// release the underlying handle when dropped.
+///
+/// Handles an [`App`](crate::App) keeps (its database, pools, scheduler)
+/// are handed out this way.
+pub struct Borrowed<'a, T> {
+    inner: std::mem::ManuallyDrop<T>,
+    _owner: std::marker::PhantomData<&'a T>,
+}
+
+impl<T> Borrowed<'_, T> {
+    /// Wraps a view of a handle some other owner releases. The view is
+    /// never dropped, so `T`'s destructor does not run.
+    pub(crate) fn new(view: T) -> Self {
+        Borrowed {
+            inner: std::mem::ManuallyDrop::new(view),
+            _owner: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<T> std::ops::Deref for Borrowed<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.inner
+    }
+}
+
+/// A cJSON tree parsed from text, deleted on drop.
+pub(crate) struct JsonIn(NonNull<sys::cJSON>);
+
+impl JsonIn {
+    /// Parses `text`; an error names `what` for an interior NUL and
+    /// reports invalid JSON as [`Error::Call`].
+    pub(crate) fn parse(text: &str, what: &'static str) -> Result<JsonIn, Error> {
+        let text = cstr(text, what)?;
+        // SAFETY: text is a valid C string; the result is a new tree.
+        NonNull::new(unsafe { sys::cJSON_Parse(text.as_ptr()) })
+            .map(JsonIn)
+            .ok_or(Error::Call("cJSON_Parse"))
+    }
+
+    pub(crate) fn as_ptr(&self) -> *mut sys::cJSON {
+        self.0.as_ptr()
+    }
+}
+
+impl Drop for JsonIn {
+    fn drop(&mut self) {
+        // SAFETY: the tree is live and owned by this guard.
+        unsafe { sys::cJSON_Delete(self.0.as_ptr()) };
+    }
+}
+
+/// Prints and deletes a cJSON tree CWIST handed to the caller. `None` for
+/// NULL or when printing fails.
+///
+/// # Safety
+/// `tree` is NULL or a live tree the caller owns; it is not used afterwards.
+pub(crate) unsafe fn take_json(tree: *mut sys::cJSON) -> Option<String> {
+    let tree = NonNull::new(tree)?;
+    // SAFETY: guaranteed by the caller. cJSON's allocator is hooked to
+    // CWIST's, so the printed buffer goes to cJSON_free.
+    let printed = unsafe { sys::cJSON_PrintUnformatted(tree.as_ptr()) };
+    // SAFETY: the tree is owned here and released once.
+    unsafe { sys::cJSON_Delete(tree.as_ptr()) };
+    let printed = CBuf::new(printed.cast(), sys::cJSON_free)?;
+    // SAFETY: printed is a NUL-terminated string until the guard drops.
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(printed.as_ptr().cast()) }
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
