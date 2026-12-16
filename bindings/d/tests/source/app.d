@@ -84,7 +84,8 @@ struct Server
     ushort port;
     Thread thread;
 
-    static Server start(void delegate(ref App) setup, bool tls = false)
+    static Server start(void delegate(ref App) setup, bool tls = false,
+            void delegate(ref App, ushort) run = null)
     {
         Server s;
         s.port = freePort();
@@ -93,7 +94,10 @@ struct Server
             auto app = App.create();
             app.get("/ping", (Request, Response res) { res.body = "pong"; });
             setup(app);
-            app.listen(port);
+            if (run is null)
+                app.listen(port);
+            else
+                run(app, port);
         });
         s.thread.start();
         const deadline = MonoTime.currTime + dur!"seconds"(10);
@@ -377,6 +381,11 @@ void main()
     testHttpMessages();
     testSseStream();
     testDeferred();
+    import t_app;
+
+    testServerModes();
+    testMultiport();
+    testTlsAndHttp2();
     testStaticFiles();
     testWebSocket();
     testHttps();

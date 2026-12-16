@@ -22,4 +22,7 @@ public import cwist.app;
 public import cwist.base;
 public import cwist.http;
 public import cwist.json;
+public import cwist.middleware;
+public import cwist.mux;
+public import cwist.ops;
 public import cwist.websocket;

@@ -204,6 +204,19 @@ package struct ThreadScope
     }
 }
 
+version (unittest)
+{
+    /// Test helper: whether `dg` throws an `E`.
+    package bool throws(E = CwistException)(scope void delegate() dg)
+    {
+        try
+            dg();
+        catch (E)
+            return true;
+        return false;
+    }
+}
+
 // --- Allocation --------------------------------------------------------------
 
 /**

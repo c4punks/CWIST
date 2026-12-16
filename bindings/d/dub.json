@@ -29,7 +29,7 @@
         "debugInfo"
       ],
       "dflags": [
-        "-checkaction=context"
+        "-checkaction=context", "-allinst"
       ]
     }
   }

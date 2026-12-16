@@ -58,14 +58,19 @@ void main()
 
 | Area | API |
 |---|---|
-| App and routes | `App.create`, `get`/`post`/`put`/`delete_`/`patch`, `route` (method, endpoint options, route name), `dispatch`, `listen`, `shutdown()` |
+| App and routes | `App.create`, `get`/`post`/`put`/`delete_`/`patch`, `route` (method, endpoint options, route name), `routeRaw` (plain C handlers, `_opt` and `_named` forms), `urlFor`, `dispatch` (raw bytes or request/response objects), `dispatchStream`, `StreamRequest`, `listen` (default, explicit workers/mode), `listenEnv`, `listenMultiport`/`portApp`, `shutdown()`, `shutdownReset`, `drainTimeout`, `applyProfile` |
 | Request | `method`, `path`, `query`, `httpVersion`, `body`, `header`, `headers` (foreach), `queryParam`, `pathParam` |
 | Response | `status`, `body`, `header`, `send` |
-| Middleware | `use` with `Next` |
-| Error handlers | `onError(handler)`, `onError(status, handler)` |
-| WebSocket | `ws`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary` |
-| TLS | `useHttps` |
-| Static files | `staticDir` (with optional Cache-Control) |
+| Middleware | `use` with a delegate and `Next`, or with a C middleware. Factories in `cwist.middleware`: `requestIdMiddleware`, `accessLogMiddleware`, `rateLimitMiddleware`, `metricsMiddleware`, `corsMiddleware`, `jwtAuthMiddleware`, `compressMiddleware`/`useCompression`, `wafMiddleware`, `csrfMiddleware`, `sessionMiddleware`, `otelMiddleware`; `registerCompression`, `wafIsSafe`, `sanitizeHtml`, `csrfToken`, `otelTraceId` |
+| Sessions and flash | `useSession`, `sessionName`, `sessionMaxAge`, `req.session` (`get`/`set`/`remove`/`invalidate`/`commit`), `startSession`, `flash`, `flashTake`, `flashPeek`, `flashTakeAllJson` |
+| Error handlers | `onError(handler)`, `onError(status, handler)`, `onErrorRaw` |
+| WebSocket | `ws`, `wsRaw`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary` |
+| TLS and protocols | `useHttps`, `reloadTls`, `useHttp2`, `useHttps2`, `useHttp3`, `useHttps3`, `usePqc`, `tlsGroups` |
+| Static files and assets | `staticDir` (with optional Cache-Control), `maxMemSpace`, `assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl` |
+| Built-in endpoints | `enableHealthz`, `enableMetrics`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, `configureBdr` |
+| Testing | `TestClient` (`get`, `post`, `postJson`, `put`, `patch`, `delete_`, `request`, `postMultipart`, cookie jar) |
+| Operations (`cwist.ops`) | `Config`, `Logger`, `logAsyncStart`/`Flush`/`Stop`, `registerHealthProbe`/`runHealthProbes`/`serveHealthz`, `Metrics`, `Bdr` |
+| Router (`cwist.mux`) | `Router`, `MuxGroup`, `MuxRoute` (plain C handlers only) |
 | HTTP messages (`cwist.http`) | `Request`: `queryParams`, `pathParams`, `cookies`/`cookie`, `multipart`, `clientIp`, `wantsFragment`, `fragmentTarget`, `defer`, `sseOpen`. `Response`: `removeHeader`, `setCookie`/`deleteCookie`, `sendFile`, `bodyPinned`/`bodyBorrowed`, `streamBegin`/`streamWrite`/`streamEnd`, `sseInit`/`sseEvent`/`sseComment`, `setHtml`/`setView`/`addOob`/`htmlRedirect`, `addSecurityHeaders`, `addHsts`, `altSvc`, `serialize`, `stringify`. `OwnedRequest.parse`, `OwnedResponse`, `QueryMap`, `Multipart`, `parseCookies`, `encodeCookie`/`decodeCookie`, `statusReason`, `methodName`, `parseMethod`, `formatHttpDate`/`parseHttpDate` |
 | Deferred responses | `Request.defer` returns an `Async`: `respond`, `respondWith`, `abort`, `timeout`, `waitDispatched`, `forget` |
 | Server-Sent Events | response mode on `Response`; stream mode with `SseStream` (`send`, `comment`, `close`) |
