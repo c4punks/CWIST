@@ -239,6 +239,33 @@ int main(void) {
         cwist_http3_client_destroy(live);
     }
 
+    /* 5. A request whose handshake never finishes leaves no connection
+     * behind. The peer is a bound UDP socket that never answers. */
+    int blackhole = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(blackhole >= 0);
+    struct sockaddr_in bh_addr = {.sin_family = AF_INET};
+    bh_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(blackhole, (struct sockaddr *)&bh_addr, sizeof(bh_addr)) == 0);
+    socklen_t bh_len = sizeof(bh_addr);
+    assert(getsockname(blackhole, (struct sockaddr *)&bh_addr, &bh_len) == 0);
+
+    cwist_http3_client *silent = cwist_http3_client_create();
+    assert(silent);
+    assert(cwist_http3_client_set_server(silent, "127.0.0.1", ntohs(bh_addr.sin_port)) == 0);
+    cwist_http3_client_set_insecure(silent, 1);
+    cwist_http3_client_set_conn_timeout_ms(silent, 200);
+    cwist_http3_client_set_timeout_ms(silent, 200);
+    cwist_http3_client_set_max_retries(silent, 0);
+    cwist_http_response *no_res = NULL;
+    cwist_error_t dead = cwist_http3_client_request(silent, "/", CWIST_HTTP_GET, NULL, NULL, 0, &no_res);
+    assert(!cwist_error_is_ok(&dead));
+    assert(no_res == NULL);
+    assert(silent->conn == NULL);
+    cwist_error_t idle = cwist_http3_client_enable_datagrams_checked(silent, 1);
+    assert(cwist_error_is_ok(&idle));
+    cwist_http3_client_destroy(silent);
+    close(blackhole);
+
     printf("test_http3_client_datagram: ok\n");
     return 0;
 }
