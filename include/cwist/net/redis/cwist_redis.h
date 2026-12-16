@@ -80,7 +80,12 @@ cwist_error_t cwist_redis_command_argv(cwist_redis_t *r, size_t argc, const void
  * @warning AUTH uses plaintext RESP. Non-loopback peers are rejected unless
  * CWIST_REDIS_ALLOW_INSECURE_AUTH=1 is explicitly set for a trusted tunnel.
  * Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can
- * be changed with cwist_redis_set_timeout_ms(). */
+ * be changed with cwist_redis_set_timeout_ms().
+ *
+ * A Redis error reply (wrong credentials, bad index) is a failure (-EPROTO).
+ * The same holds for the other typed helpers below (GET, SET, SETEX, DEL,
+ * EXPIRE, PUBLISH); only cwist_redis_command() and cwist_redis_command_argv()
+ * keep the legacy form, success with a NULL value. */
 cwist_error_t cwist_redis_auth(cwist_redis_t *r, const char *username, const char *password);
 cwist_error_t cwist_redis_select(cwist_redis_t *r, unsigned int database);
 
@@ -129,7 +134,8 @@ cwist_error_t cwist_redis_publish(cwist_redis_t *r, const char *channel, const c
  *
  * This call blocks the current thread and invokes @p cb for each message.
  * Use it inside a background thread. To stop, call cwist_redis_close() from
- * another thread (the read loop will exit on socket error).
+ * another thread, or from @p cb itself: the read loop exits and the handle
+ * is freed once the loop has left it. Do not use @p r after that call.
  *
  * @param r         Connection. Must not be shared with other commands.
  * @param channels  NULL-terminated array of channel names.

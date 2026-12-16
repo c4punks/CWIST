@@ -5,7 +5,9 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,7 @@ typedef struct {
     const char *wire;
     size_t wire_len;
     pthread_t thread;
+    int hold_open; /* after the reply, wait for the client to close */
 } mock_server;
 
 static int send_all(int fd, const char *data, size_t len) {
@@ -48,14 +51,23 @@ static void *mock_main(void *arg) {
         char request[4096];
         (void)recv(fd, request, sizeof(request), 0);
         (void)send_all(fd, server->wire, server->wire_len);
+        while (server->hold_open && recv(fd, request, sizeof(request), 0) > 0) {
+        }
         close(fd);
     }
     close(server->listen_fd);
     return NULL;
 }
 
+static void mock_start_mode(mock_server *server, const char *wire, int hold_open);
+
 static void mock_start(mock_server *server, const char *wire) {
+    mock_start_mode(server, wire, 0);
+}
+
+static void mock_start_mode(mock_server *server, const char *wire, int hold_open) {
     memset(server, 0, sizeof(*server));
+    server->hold_open = hold_open;
     server->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     assert(server->listen_fd >= 0);
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
@@ -140,6 +152,69 @@ static void test_pubsub_consumes_nested_extras(void) {
     assert(strcmp(capture.messages[1], "two") == 0);
     cwist_redis_close(redis);
     mock_join(&server);
+}
+
+static const char k_two_messages[] =
+    "*3\r\n$9\r\nsubscribe\r\n$1\r\nx\r\n:1\r\n"
+    "*3\r\n$7\r\nmessage\r\n$1\r\nx\r\n$3\r\none\r\n"
+    "*3\r\n$7\r\nmessage\r\n$1\r\nx\r\n$3\r\ntwo\r\n";
+
+typedef struct {
+    cwist_redis_t *redis;
+    atomic_int seen;
+} close_capture;
+
+static void close_in_callback(const char *channel, const char *message, void *arg) {
+    close_capture *capture = arg;
+    (void)channel;
+    (void)message;
+    atomic_fetch_add(&capture->seen, 1);
+    cwist_redis_close(capture->redis);
+}
+
+/* cwist_redis_close() from the subscribe callback ends the loop; the handle
+ * is freed after the loop left it (ASan checks the order). */
+static void test_subscribe_closed_from_callback(void) {
+    mock_server server;
+    mock_start_mode(&server, k_two_messages, 1);
+    close_capture capture = {.redis = mock_connect(&server)};
+    const char *channels[] = {"x", NULL};
+    cwist_error_t err =
+        cwist_redis_subscribe(capture.redis, channels, close_in_callback, &capture);
+    assert(err.error.err_i16 == 0);
+    assert(atomic_load(&capture.seen) == 1);
+    mock_join(&server);
+}
+
+static void count_message(const char *channel, const char *message, void *arg) {
+    close_capture *capture = arg;
+    (void)channel;
+    (void)message;
+    atomic_fetch_add(&capture->seen, 1);
+}
+
+static void *subscribe_main(void *arg) {
+    close_capture *capture = arg;
+    const char *channels[] = {"x", NULL};
+    cwist_error_t err = cwist_redis_subscribe(capture->redis, channels, count_message, capture);
+    assert(err.error.err_i16 == 0);
+    return NULL;
+}
+
+/* cwist_redis_close() from another thread stops a blocked subscribe and
+ * frees the handle only after the loop left it. */
+static void test_subscribe_closed_from_other_thread(void) {
+    for (int round = 0; round < 20; round++) {
+        mock_server server;
+        mock_start_mode(&server, k_two_messages, 1);
+        close_capture capture = {.redis = mock_connect(&server)};
+        pthread_t subscriber;
+        assert(pthread_create(&subscriber, NULL, subscribe_main, &capture) == 0);
+        while (atomic_load(&capture.seen) < 2) usleep(200);
+        cwist_redis_close(capture.redis);
+        assert(pthread_join(subscriber, NULL) == 0);
+        mock_join(&server);
+    }
 }
 
 /* A command whose send fails must report an error.  The mock closes its end
