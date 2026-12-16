@@ -11,7 +11,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
   (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`,
-  `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`) add a Zig layer on top:
+  `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`, `src/data.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -55,6 +55,12 @@ routes, error handlers, static files with 304, live SSE, chunked bodies,
 deferred responses, WebSocket echo and the Origin policy, HTTPS through
 `curl`). The HTTPS test needs `curl`. Test files are written under
 `.zig-cache/tmp/`.
+
+The tests that need an external server run only when their environment
+variable is set, and are skipped otherwise: `CWIST_REDIS_HOST` or
+`CWIST_REDIS_PORT` (Redis or Valkey), `CWIST_NATS_URL` (NATS; JetStream for
+the job queue), `CWIST_PG_CONNINFO` and `CWIST_MYSQL_CONNINFO` (connection
+strings; CWIST must be built with PostgreSQL or MySQL support).
 
 ## API coverage gate
 
@@ -144,6 +150,15 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `grpc.pb` | Protobuf wire format `Writer` and `Reader` |
 | `proxy` | Reverse proxy rules (`route`, `portForward`, `tcpForward`, `udpForward`), `configure`, `listen`, `reset` |
 | `tls.stats`, `App.useEch`, `Request.pushResource` | TLS listener counters, ECH, HTTP/2 server push |
+| `Db`, `DbPool`, `data.nuke`, `data.migrate` | SQLite connection, connection pool, NukeDB and schema migrations |
+| `Orm` | ORM over a SQL socket: JSON and typed results, insert/update/delete/select helpers |
+| `Pg`, `MySql` | PostgreSQL and MySQL connections (need a CWIST built with them) |
+| `Redis`, `RedisPool`, `RedisReply` | Redis client, pool and reply trees; `middleware.rateLimitIpRedis` |
+| `Nats` | NATS publish and subscribe |
+| `JobQueue` | Durable at-least-once job queue on Redis streams or NATS JetStream |
+| `Scheduler` | In-process background and delayed jobs |
+| `data.crypt`, `data.sync` | Sealed SQLite images and the one-shot database transfer |
+| `App.db`, `App.dbPool`, `App.redisPool`, `App.scheduler` | The handles an app owns after `useDb`, `useDbPool`, `useRedis`, `useScheduler` |
 | `web.Mux` | Standalone router with groups and per-route middleware |
 | `web.Session` | Signed cookie session of a request |
 | `web.Config` | Configuration from the environment and `.env` files |
@@ -158,12 +173,12 @@ Everything else is accessible through the raw C translation at `cwist.c`
 
 ## Raw-only (not yet wrapped)
 
-Every other baseline function is reachable through `cwist.c` without a Zig
-wrapper: for example SQLite and the ORM (`cwist/core/db/`), sessions, cookies,
-CSRF, multipart and SSE (`cwist/net/http/`), gRPC and protobuf
-(`cwist/net/grpc/`), Redis and NATS (`cwist/net/redis/`, `cwist/net/nats/`),
-the HTTP and test clients, templates, metrics, logging and configuration,
-the scheduler, SipHash and the arena. Include paths are those of
+`api-unwrapped.txt` lists every baseline function without a Zig wrapper,
+with the reason. They stay reachable through `cwist.c`: the CSS composer,
+templates, validation (`bind`, `zod`, `json_heal`), JWT, sequences, SipHash
+and logging helpers, and the functions that are raw only by design
+(allocator and GC internals, reactor and io_uring primitives, HTTP/2 and
+QUIC internals, socket-level helpers). Include paths are those of
 `include/cwist/` in the repository; `src/cwist.h` lists them. WebTransport is
 declared but has no wrapper and none is planned.
 

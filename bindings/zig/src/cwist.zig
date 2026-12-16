@@ -43,6 +43,7 @@ pub const json = @import("json.zig");
 pub const realtime = @import("realtime.zig");
 pub const client = @import("client.zig");
 pub const grpc = @import("grpc.zig");
+pub const data = @import("data.zig");
 
 pub const SString = http.SString;
 pub const CwistString = http.CwistString;
@@ -69,6 +70,17 @@ pub const HttpClient = client.HttpClient;
 pub const Http3Client = client.Http3Client;
 pub const proxy = client.proxy;
 pub const tls = client.tls;
+pub const Db = data.Db;
+pub const DbPool = data.DbPool;
+pub const Orm = data.Orm;
+pub const Pg = data.Pg;
+pub const MySql = data.MySql;
+pub const Redis = data.Redis;
+pub const RedisPool = data.RedisPool;
+pub const RedisReply = data.RedisReply;
+pub const Nats = data.Nats;
+pub const JobQueue = data.JobQueue;
+pub const Scheduler = data.Scheduler;
 pub const Element = html.Element;
 pub const Component = html.Component;
 
@@ -224,6 +236,33 @@ pub const middleware = struct {
         return .{ .func = c.cwist_mw_rate_limit_ip(requests_per_minute) };
     }
 
+    pub const RedisRateLimit = struct {
+        /// Borrowed; must outlive every request the middleware serves.
+        pool: data.RedisPool,
+        requests_per_minute: u31,
+        /// Null uses "cwist:rl:". At most 128 bytes; copied.
+        key_prefix: ?[:0]const u8 = null,
+        /// Redis I/O budget per request; 0 selects 50 ms.
+        timeout_ms: u32 = 0,
+        /// Answer 503 when Redis fails instead of letting requests pass.
+        fail_closed: bool = false,
+    };
+
+    /// Per-IP rate limiter whose counters live in Redis, shared by every
+    /// server process. An invalid configuration yields a middleware that
+    /// `App.useBuiltinMiddleware` refuses.
+    pub fn rateLimitIpRedis(cfg: RedisRateLimit) BuiltinMiddleware {
+        const prefix: [*c]const u8 = if (cfg.key_prefix) |p| (if (support.hasNul(p)) return .{ .func = null } else p.ptr) else null;
+        const raw: c.cwist_rate_limit_redis_cfg_t = .{
+            .pool = cfg.pool.raw,
+            .requests_per_minute = cfg.requests_per_minute,
+            .key_prefix = prefix,
+            .timeout_ms = cfg.timeout_ms,
+            .fail_closed = cfg.fail_closed,
+        };
+        return .{ .func = c.cwist_mw_rate_limit_ip_redis(&raw) };
+    }
+
     /// Prometheus metrics collector middleware.
     pub fn metrics() BuiltinMiddleware {
         return .{ .func = c.cwist_mw_metrics() };
@@ -377,8 +416,8 @@ pub const Request = struct {
     /// `path` on this request's connection. Only inside a handler serving
     /// an HTTP/2 request whose client accepts push; `error.Rejected`
     /// otherwise. The bytes are copied.
-    pub fn pushResource(self: Request, path_in: [:0]const u8, content_type: ?[:0]const u8, data: []const u8) Error!void {
-        const rc = c.cwist_http2_push_resource(self.raw, try support.z(path_in), try support.zOpt(content_type), data.ptr, data.len);
+    pub fn pushResource(self: Request, path_in: [:0]const u8, content_type: ?[:0]const u8, payload: []const u8) Error!void {
+        const rc = c.cwist_http2_push_resource(self.raw, try support.z(path_in), try support.zOpt(content_type), payload.ptr, payload.len);
         if (rc != 0) return error.Rejected;
     }
 
@@ -606,8 +645,8 @@ pub const Response = struct {
         checkContext(Context);
         const Cleanup = struct {
             fn call(ptr: ?*const anyopaque, len: usize, ctx: ?*anyopaque) callconv(.c) void {
-                const data: []const u8 = if (ptr) |p| @as([*]const u8, @ptrCast(p))[0..len] else "";
-                release(support.ctxCast(Context, ctx), data);
+                const payload: []const u8 = if (ptr) |p| @as([*]const u8, @ptrCast(p))[0..len] else "";
+                release(support.ctxCast(Context, ctx), payload);
             }
         };
         if (self.isDeferred()) {
@@ -706,9 +745,9 @@ pub const Response = struct {
     }
 
     /// Appends `data` as an event with an optional name.
-    pub fn sseData(self: Response, name: ?[:0]const u8, data: [:0]const u8) Error!void {
+    pub fn sseData(self: Response, name: ?[:0]const u8, payload: [:0]const u8) Error!void {
         if (self.isDeferred()) return error.Deferred;
-        if (!consume(c.cwist_sse_response_event(self.raw, try zOpt(name), null, -1, try z(data)))) return error.Rejected;
+        if (!consume(c.cwist_sse_response_event(self.raw, try zOpt(name), null, -1, try z(payload)))) return error.Rejected;
     }
 
     /// Appends an SSE comment line.
@@ -1095,8 +1134,8 @@ fn WsTrampoline(comptime Context: type, comptime handler: anytype) type {
 pub fn SinkTrampoline(comptime Context: type, comptime sink: fn (Context, []const u8) bool) type {
     checkContext(Context);
     return struct {
-        pub fn call(ctx: ?*anyopaque, data: [*c]const u8, len: usize) callconv(.c) c_int {
-            const bytes: []const u8 = if (data == null) "" else data[0..len];
+        pub fn call(ctx: ?*anyopaque, payload: [*c]const u8, len: usize) callconv(.c) c_int {
+            const bytes: []const u8 = if (payload == null) "" else payload[0..len];
             return if (sink(support.ctxCast(Context, ctx), bytes)) 0 else 1;
         }
     };
@@ -1667,6 +1706,27 @@ pub const App = struct {
     }
 
     /// Starts a background job scheduler for the app (`App.scheduler`).
+    /// The connection from `useDb`, owned by the app; null without one.
+    pub fn db(self: *App) ?data.Db {
+        const raw = c.cwist_app_get_db(self.raw);
+        return if (raw == null) null else .{ .raw = raw };
+    }
+
+    /// The pool from `useDbPool`, owned by the app.
+    pub fn dbPool(self: *App) ?data.DbPool {
+        return .{ .raw = c.cwist_app_get_db_pool(self.raw) orelse return null };
+    }
+
+    /// The pool from `useRedis`, owned by the app.
+    pub fn redisPool(self: *App) ?data.RedisPool {
+        return .{ .raw = c.cwist_app_get_redis_pool(self.raw) orelse return null };
+    }
+
+    /// The scheduler from `useScheduler`, owned by the app.
+    pub fn scheduler(self: *App) ?data.Scheduler {
+        return .{ .raw = c.cwist_app_get_scheduler(self.raw) orelse return null };
+    }
+
     pub fn useScheduler(self: *App, worker_count: usize, queue_capacity: usize) Error!void {
         if (!consume(c.cwist_app_use_scheduler(self.raw, worker_count, queue_capacity))) return error.Config;
     }
@@ -1743,8 +1803,8 @@ pub const App = struct {
 
     /// Registers an in-memory asset under a logical name ("css/app.css");
     /// the data is copied. `content_type` null derives it from the name.
-    pub fn assetAdd(self: *App, name: [:0]const u8, data: []const u8, content_type: ?[:0]const u8) Error!void {
-        if (!consume(c.cwist_app_asset_add(self.raw, try z(name), data.ptr, data.len, try zOpt(content_type)))) return error.Config;
+    pub fn assetAdd(self: *App, name: [:0]const u8, payload: []const u8, content_type: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_app_asset_add(self.raw, try z(name), payload.ptr, payload.len, try zOpt(content_type)))) return error.Config;
     }
 
     /// Registers an asset from a file, read once now.
@@ -1890,6 +1950,7 @@ test {
     _ = @import("web_test.zig");
     _ = @import("realtime_test.zig");
     _ = @import("client_test.zig");
+    _ = @import("data_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {
