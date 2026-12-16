@@ -185,6 +185,64 @@ int cwist_app_grpc_stream(struct cwist_app *app, const char *service, const char
 typedef void (*cwist_grpc_release_func)(void *user_ctx);
 
 /**
+ * @brief cwist_app_grpc_unary() with a release hook for @p user_ctx.
+ *
+ * Registers the method like cwist_app_grpc_unary(). @p release, when not
+ * NULL, is called exactly once with @p user_ctx when the registration ends:
+ *
+ * - cwist_app_grpc_unregister() removes the method (when that call passes
+ *   its own non-NULL release, that one runs instead of this one),
+ * - the same service and method is registered again, by any of the four
+ *   registration functions, with a different @p user_ctx (registering the
+ *   same non-NULL pointer again keeps it and adopts the new call's hook,
+ *   also when that is none),
+ * - the app is destroyed, or
+ * - this call fails (-1): then it runs before the call returns, unless the
+ *   method is already registered with this same pointer and a release
+ *   hook, which keeps owning it.
+ *
+ * Lifetime: calls that are running when the registration ends keep the
+ * handler and @p user_ctx they started with. @p release waits for them: it
+ * runs before the ending call returns when none is running, otherwise on
+ * the thread that finishes the last one. A re-registration in place (same
+ * pointer, or over a method that had no hook) keeps the calls of the old
+ * and the new registration under one count.
+ *
+ * Thread safety: registration is safe while the server runs. The handler
+ * runs on server threads, several at once, and @p release can run on any
+ * of them, so @p user_ctx needs its own synchronization. Multiport sub-apps
+ * get the method without the hook and share the context of the app they
+ * were cloned from, which must outlive them.
+ *
+ * @param app Application to register on.
+ * @param service gRPC service name; copied.
+ * @param method Method name; copied.
+ * @param handler Unary handler.
+ * @param user_ctx Pointer passed to @p handler; may be NULL.
+ * @param release Releases @p user_ctx; may be NULL (the caller keeps
+ *        ownership, as with cwist_app_grpc_unary()).
+ * @return 0 when registered, -1 for NULL or empty arguments, an allocation
+ *         failure, or a name that belongs to a built-in service.
+ */
+int cwist_app_grpc_unary_ex(struct cwist_app *app, const char *service, const char *method,
+                            cwist_grpc_unary_handler_func handler, void *user_ctx,
+                            cwist_grpc_release_func release);
+
+/**
+ * @brief cwist_app_grpc_stream() with a release hook for @p user_ctx.
+ *
+ * Ownership, lifetime and thread safety are those of
+ * cwist_app_grpc_unary_ex(). A streaming handler runs on its own thread for
+ * the length of the call, and @p release waits for every such thread.
+ *
+ * @return 0 when registered, -1 for NULL or empty arguments, an allocation
+ *         failure, or a name that belongs to a built-in service.
+ */
+int cwist_app_grpc_stream_ex(struct cwist_app *app, const char *service, const char *method,
+                             cwist_grpc_stream_handler_func handler, void *user_ctx,
+                             cwist_grpc_release_func release);
+
+/**
  * @brief Remove a registered gRPC method.
  *
  * New calls to the method fail with UNIMPLEMENTED as soon as this returns.
@@ -193,7 +251,10 @@ typedef void (*cwist_grpc_release_func)(void *user_ctx);
  * not NULL, is called exactly once with the method's user_ctx after the last
  * of those calls returns: before this function returns if none is running,
  * otherwise on the thread that finishes the last call. Free user_ctx there,
- * not after this call returns.
+ * not after this call returns. A method registered with
+ * cwist_app_grpc_unary_ex() or cwist_app_grpc_stream_ex() already has a
+ * release hook: pass NULL to run that one, or a non-NULL @p release to run
+ * yours instead of it.
  *
  * Removing either grpc.health.v1.Health method removes the whole health
  * service: active Watch streams end with UNAVAILABLE, and the health status

@@ -1494,6 +1494,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2_h2c_pool \
                test_http3 \
                test_http3_defer \
+               test_http3_app_request \
                test_http3_request_stream \
                test_http3_client_datagram \
                test_http3_datagram_channel \
@@ -1556,6 +1557,7 @@ TEST_TARGETS = test_worker_affinity \
                test_multiport \
                test_route_ctx \
                test_binding_api \
+               test_binding_api_ext \
                test_middleware_ctx \
                test_builtin_mw_chain \
                test_grpc \
@@ -2159,6 +2161,10 @@ test_http3_defer: $(LIB_NAME) tests/test_http3_defer.c
 	$(CC) $(CFLAGS) -o test_http3_defer tests/test_http3_defer.c $(LIB_NAME) $(LIBS)
 	./test_http3_defer
 	CWIST_C1M_MODE=0 ./test_http3_defer
+
+test_http3_app_request: $(LIB_NAME) tests/test_http3_app_request.c
+	$(CC) $(CFLAGS) -o test_http3_app_request tests/test_http3_app_request.c $(LIB_NAME) $(LIBS)
+	./test_http3_app_request
 
 test_http3_client_datagram: $(LIB_NAME) tests/test_http3_client_datagram.c
 	$(CC) $(CFLAGS) -o $@ tests/test_http3_client_datagram.c $(LIB_NAME) $(LIBS)
@@ -2858,6 +2864,10 @@ test_route_ctx: $(LIB_NAME) tests/test_route_ctx.c
 test_binding_api: $(LIB_NAME) tests/test_binding_api.c
 	$(CC) $(CFLAGS) -o test_binding_api tests/test_binding_api.c $(LIB_NAME) $(LIBS)
 	./test_binding_api
+
+test_binding_api_ext: $(LIB_NAME) tests/test_binding_api_ext.c
+	$(CC) $(CFLAGS) -o test_binding_api_ext tests/test_binding_api_ext.c $(LIB_NAME) $(LIBS)
+	./test_binding_api_ext
 
 test_middleware_ctx: $(LIB_NAME) tests/test_middleware_ctx.c
 	$(CC) $(CFLAGS) -o test_middleware_ctx tests/test_middleware_ctx.c $(LIB_NAME) $(LIBS)

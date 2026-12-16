@@ -27,14 +27,18 @@ cwist_app_get_named  # raw only: cwist/sys/app/app.h
 cwist_app_get_opt  # raw only: cwist/sys/app/app.h
 cwist_app_get_redis_pool  # raw only: cwist/sys/app/app.h
 cwist_app_get_scheduler  # raw only: cwist/sys/app/app.h
+cwist_app_graphql_ws  # new in 4.5.1, wrapper pending
 cwist_app_grpc_health  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_health_set_status  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_health_watchers  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_reflection  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_stream  # raw only: cwist/net/grpc/grpc.h
+cwist_app_grpc_stream_ex  # new in 4.5.1, wrapper pending
 cwist_app_grpc_unary  # raw only: cwist/net/grpc/grpc.h
+cwist_app_grpc_unary_ex  # new in 4.5.1, wrapper pending
 cwist_app_grpc_unregister  # raw only: cwist/net/grpc/grpc.h
 cwist_app_healthz  # raw only: cwist/sys/health/healthz.h
+cwist_app_http3_context  # new in 4.5.1, wrapper pending
 cwist_app_http_handler  # raw only: cwist/sys/app/app.h
 cwist_app_http_handler_async  # raw only: cwist/sys/app/app.h
 cwist_app_listen  # raw only: cwist/sys/app/app.h
@@ -68,6 +72,7 @@ cwist_app_use_session  # raw only: cwist/net/http/session.h
 cwist_app_use_webtransport  # webtransport: not wrapped by design
 cwist_app_ws  # raw only: cwist/sys/app/app.h
 cwist_app_ws_async  # raw only: cwist/sys/app/app.h
+cwist_app_ws_async_ex  # new in 4.5.1, wrapper pending
 cwist_app_ws_ex  # raw only: cwist/sys/app/app.h
 cwist_app_ws_opt  # raw only: cwist/sys/app/app.h
 cwist_apply_profile  # raw only: cwist/sys/app/app.h
@@ -242,6 +247,7 @@ cwist_h2_async_queue_enqueue  # raw only: cwist/net/http/http2.h
 cwist_h2_async_queue_release  # raw only: cwist/net/http/http2.h
 cwist_heal_result_free  # raw only: cwist/core/utils/json_heal.h
 cwist_healthz_register  # raw only: cwist/sys/health/healthz.h
+cwist_healthz_register_ex  # new in 4.5.1, wrapper pending
 cwist_healthz_run  # raw only: cwist/sys/health/healthz.h
 cwist_healthz_unregister  # raw only: cwist/sys/health/healthz.h
 cwist_html_component_create  # raw only: cwist/core/html/component.h
@@ -303,6 +309,7 @@ cwist_http3_init_context_ephemeral  # raw only: cwist/net/http/http3.h
 cwist_http3_last_close_error  # raw only: cwist/net/http/http3.h
 cwist_http3_push_resource  # raw only: cwist/net/http/http3.h
 cwist_http3_reload_context  # raw only: cwist/net/http/http3.h
+cwist_http3_request_conn  # new in 4.5.1, wrapper pending
 cwist_http3_send_datagram  # raw only: cwist/net/http/http3.h
 cwist_http3_server_loop  # raw only: cwist/net/http/http3.h
 cwist_http3_set_datagram_callback  # raw only: cwist/net/http/http3.h
@@ -352,9 +359,11 @@ cwist_http_pool_submit  # raw only: cwist/net/http/http.h
 cwist_http_pool_submit_async  # raw only: cwist/net/http/http.h
 cwist_http_receive_request  # raw only: cwist/http.h
 cwist_http_receive_request_nb  # raw only: cwist/net/http/http.h
+cwist_http_request_app  # new in 4.5.1, wrapper pending
 cwist_http_request_body  # raw only: cwist/net/http/http.h
 cwist_http_request_client_ip  # raw only: cwist/net/http/http.h
 cwist_http_request_create  # raw only: cwist/http.h
+cwist_http_request_db  # new in 4.5.1, wrapper pending
 cwist_http_request_destroy  # raw only: cwist/http.h
 cwist_http_request_foreach_header  # raw only: cwist/net/http/http.h
 cwist_http_request_fragment_target  # raw only: cwist/net/http/html_response.h
@@ -454,6 +463,7 @@ cwist_json_get_raw  # raw only: cwist/core/utils/json_builder.h
 cwist_json_heal  # raw only: cwist/core/utils/json_heal.h
 cwist_json_schema_align  # raw only: cwist/core/utils/json_heal.h
 cwist_jwt_chunks_free  # raw only: cwist/security/jwt/jwt.h
+cwist_jwt_claims_json  # new in 4.5.1, wrapper pending
 cwist_jwt_join_chunks  # raw only: cwist/security/jwt/jwt.h
 cwist_jwt_sign_chunks  # raw only: cwist/security/jwt/jwt.h
 cwist_jwt_split_chunks  # raw only: cwist/security/jwt/jwt.h
@@ -504,7 +514,9 @@ cwist_metric_add  # raw only: cwist/sys/metrics/metrics.h
 cwist_metric_inc  # raw only: cwist/sys/metrics/metrics.h
 cwist_metric_load  # raw only: cwist/sys/metrics/metrics.h
 cwist_metric_observe  # raw only: cwist/sys/metrics/metrics.h
+cwist_metric_observe_f64  # new in 4.5.1, wrapper pending
 cwist_metric_set  # raw only: cwist/sys/metrics/metrics.h
+cwist_metric_set_f64  # new in 4.5.1, wrapper pending
 cwist_metrics_registry  # raw only: cwist/sys/metrics/metrics.h
 cwist_metrics_render_prometheus  # raw only: cwist/sys/metrics/metrics.h
 cwist_metrics_reset  # raw only: cwist/sys/metrics/metrics.h
@@ -520,7 +532,9 @@ cwist_mux_find_route  # raw only: cwist/net/http/mux.h
 cwist_mux_group_create  # raw only: cwist/net/http/mux.h
 cwist_mux_group_destroy  # raw only: cwist/net/http/mux.h
 cwist_mux_group_handle  # raw only: cwist/net/http/mux.h
+cwist_mux_group_handle_ex  # new in 4.5.1, wrapper pending
 cwist_mux_handle  # raw only: cwist/mux.h
+cwist_mux_handle_ex  # new in 4.5.1, wrapper pending
 cwist_mux_route_use  # raw only: cwist/net/http/mux.h
 cwist_mux_router_create  # raw only: cwist/mux.h
 cwist_mux_router_destroy  # raw only: cwist/mux.h
@@ -633,6 +647,7 @@ cwist_reactor_add_out  # raw only: cwist/sys/io/reactor.h
 cwist_reactor_create  # raw only: cwist/sys/io/reactor.h
 cwist_reactor_del  # raw only: cwist/sys/io/reactor.h
 cwist_reactor_destroy  # raw only: cwist/sys/io/reactor.h
+cwist_reactor_ignore_global_shutdown  # new in 4.5.1, wrapper pending
 cwist_reactor_mod  # raw only: cwist/sys/io/reactor.h
 cwist_reactor_post  # raw only: cwist/sys/io/reactor.h
 cwist_reactor_run  # raw only: cwist/sys/io/reactor.h
@@ -695,6 +710,7 @@ cwist_seq_split  # raw only: cwist/core/seq/seq.h
 cwist_session_commit  # raw only: cwist/net/http/session.h
 cwist_session_delete  # raw only: cwist/net/http/session.h
 cwist_session_destroy  # raw only: cwist/net/http/session.h
+cwist_session_detach  # new in 4.5.1, wrapper pending
 cwist_session_get  # raw only: cwist/net/http/session.h
 cwist_session_invalidate  # raw only: cwist/net/http/session.h
 cwist_session_set  # raw only: cwist/net/http/session.h
@@ -733,6 +749,7 @@ cwist_sstring_substr  # raw only: cwist/core/sstring/sstring.h
 cwist_sstring_trim  # raw only: cwist/core/sstring/sstring.h
 cwist_strdup  # raw only: cwist/core/mem/alloc.h
 cwist_stream_req_begin  # raw only: cwist/sys/app/app.h
+cwist_stream_req_destroy  # new in 4.5.1, wrapper pending
 cwist_stream_req_dispatch  # raw only: cwist/sys/app/app.h
 cwist_stream_req_end  # raw only: cwist/sys/app/app.h
 cwist_stream_req_feed  # raw only: cwist/sys/app/app.h

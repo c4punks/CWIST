@@ -2995,6 +2995,14 @@ const char *cwist_http_request_path_param(const cwist_http_request *req, const c
     return cwist_query_map_get(req->path_params, name);
 }
 
+struct cwist_app *cwist_http_request_app(const cwist_http_request *req) {
+    return req ? req->app : NULL;
+}
+
+cwist_db *cwist_http_request_db(const cwist_http_request *req) {
+    return req ? req->db : NULL;
+}
+
 cwist_http_status_t cwist_http_response_status(const cwist_http_response *res) {
     return res ? res->status_code : (cwist_http_status_t)0;
 }

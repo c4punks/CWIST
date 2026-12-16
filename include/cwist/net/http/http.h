@@ -514,6 +514,38 @@ const char *cwist_http_request_query_param(const cwist_http_request *req, const 
  */
 const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
 
+/**
+ * @brief The application that is serving @p req.
+ *
+ * Borrowed: the app owns itself and outlives every request it dispatches,
+ * so the pointer is valid for as long as the request is. The caller must
+ * not destroy it. Reading it is safe from the thread that handles the
+ * request; what may be done with the app from there is what the app's own
+ * functions allow while it is listening.
+ *
+ * @return The app, or NULL when @p req is NULL or was not dispatched by an
+ *         app (one served by cwist_http_server_loop(), or built by hand).
+ */
+struct cwist_app *cwist_http_request_app(const cwist_http_request *req);
+
+/**
+ * @brief The app's shared database handle, as the request carries it.
+ *
+ * It is the handle cwist_app_get_db() returns for the request's app, copied
+ * into the request when it is dispatched. Borrowed: the app owns the
+ * handle, the caller must not close it, and it stays valid until the app
+ * closes its database (cwist_app_destroy()). The handle is shared by every
+ * request of the process, so a handler that uses it shares one connection
+ * with the handlers running on other threads. A connection pool attached with
+ * cwist_app_use_db_pool() is not reachable through the request; use
+ * cwist_app_get_db_pool() with cwist_http_request_app().
+ *
+ * @return The handle, or NULL when @p req is NULL, was not dispatched by an
+ *         app, or the app has no database (cwist_app_use_db() or
+ *         cwist_app_use_nuke_db() was not called).
+ */
+cwist_db *cwist_http_request_db(const cwist_http_request *req);
+
 /** @brief Response status code; 0 when @p res is NULL. */
 cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
 

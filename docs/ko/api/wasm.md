@@ -173,6 +173,11 @@ Phase 3는 **경계**에 스트리밍을 추가합니다. 핸들러는 여전히
   큰 업로드를 연속된 호스트 버퍼 하나 없이 처리할 수 있습니다. `Content-Length`는
   필수이며 값을 강제합니다. 그다음 `cwist_stream_req_dispatch`가
   스트리밍 응답으로 디스패치합니다.
+- `cwist_stream_req_destroy(req)`는 시작만 했거나 일부만 채웠지만 디스패치하지 않을 요청을
+  해제합니다. 업로드가 취소되었거나 feed가 실패한 경우가 그렇습니다.
+  `cwist_stream_req_dispatch`는 실패하더라도 항상 핸들을 소비하므로, 둘 중 하나만 호출해야
+  하고 디스패치한 뒤에는 `cwist_stream_req_destroy`를 호출하면 안 됩니다. NULL을 넘기면 아무
+  일도 하지 않습니다.
 
 표준 진입 매크로인 `CWIST_WASM_DEFINE_ENTRY`는 `_cwist_wasm_dispatch_stream`도 export합니다.
 호스트가 `Module.cwistStreamChunk(ptr, len)`을 정의해 두면 이 함수가 청크를 하나씩

@@ -285,6 +285,80 @@ void my_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
+## 헬스 프로브
+
+### `cwist_healthz_register_ex`
+이름을 복사해 두고 컨텍스트에 해제 훅을 붙이는 헬스 프로브(`cwist/sys/health/healthz.h`)를
+등록합니다. `cwist_healthz_register()`는 호출자가 넘긴 `name` 포인터를 그대로 보관하며 `ctx`를
+해제하지 않습니다.
+
+```c
+bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void *ctx,
+                               void (*destroy)(void *ctx));
+```
+
+`destroy`가 NULL이 아니면 다음 중 한 시점에 `destroy(ctx)`가 정확히 한 번 호출됩니다.
+
+- `cwist_healthz_unregister()`가 프로브를 제거할 때.
+- 나중의 등록이 같은 이름의 프로브를 교체할 때. 두 등록 함수 모두 해당하며, 같은 `ctx`를 다시
+  넘겨도 호출됩니다.
+- 호출이 실패해 `false`를 반환하는 경우에는 반환하기 전. `name`이나 `fn`이 NULL이거나, 프로브가
+  이미 16개 등록되어 있거나, 메모리가 부족하면 실패합니다.
+
+레지스트리는 프로세스 전체에서 하나이고 따로 정리되지 않으므로, 프로세스가 끝날 때까지 등록되어
+있던 프로브는 해제되지 않습니다.
+
+제거되기 전에 시작된 평가(`cwist_healthz_run()` 또는 `cwist_app_healthz()`)가 아직 프로브를
+호출하는 중이면 훅은 실행되지 않습니다. 이때는 평가를 수행하던 스레드에서 실행되며, 그 시점은
+`cwist_healthz_unregister()`가 반환한 뒤일 수 있습니다.
+
+프로브가 반환하는 `cwist_health_probe_t`의 `name`과 `message` 문자열은 복사되지 않습니다. 이
+문자열은 프로브가 반환한 뒤에, 그리고 컨텍스트가 이미 해제되었을 수 있는 시점에 읽히므로,
+문자열 리터럴을 반환하거나 같은 스레드가 그 프로브를 다시 평가할 때까지 유효한 저장소를
+쓰세요. 스레드 로컬 버퍼가 그런 예입니다. `destroy`가 해제하는 저장소를 가리키는 포인터를
+반환하면 안 됩니다.
+
+프로브는 여러 스레드에서 동시에 실행될 수 있고, `destroy`는 그중 어느 스레드에서든 실행될 수
+있습니다.
+
+
+## gRPC 메서드
+
+### `cwist_app_grpc_unary_ex` / `cwist_app_grpc_stream_ex`
+`cwist_app_grpc_unary()`와 `cwist_app_grpc_stream()`(`cwist/net/grpc/grpc.h`)에 메서드의
+`user_ctx`를 해제하는 훅을 더한 함수입니다.
+
+```c
+typedef void (*cwist_grpc_release_func)(void *user_ctx);
+
+int cwist_app_grpc_unary_ex(struct cwist_app *app, const char *service, const char *method,
+                            cwist_grpc_unary_handler_func handler, void *user_ctx,
+                            cwist_grpc_release_func release);
+int cwist_app_grpc_stream_ex(struct cwist_app *app, const char *service, const char *method,
+                             cwist_grpc_stream_handler_func handler, void *user_ctx,
+                             cwist_grpc_release_func release);
+```
+
+`release`가 NULL이 아니면 다음 중 한 시점에 `user_ctx`를 인자로 정확히 한 번 호출됩니다.
+
+- `cwist_app_grpc_unregister()`가 메서드를 제거할 때. 그 호출이 NULL이 아닌 `release`를 직접
+  넘기면 등록할 때의 훅 대신 그 훅이 실행됩니다.
+- 같은 서비스와 메서드를 다른 `user_ctx`로 다시 등록할 때. 네 가지 등록 함수 모두 해당합니다.
+  NULL이 아닌 같은 포인터를 다시 등록하면 컨텍스트는 유지되고 훅만 새 호출의 것으로 바뀝니다.
+- 앱이 파괴될 때.
+- 호출이 실패해 `-1`을 반환하는 경우에는 반환하기 전. 단, 그 메서드가 이미 같은 포인터와 훅으로
+  등록되어 있으면 기존 등록이 계속 소유하므로 호출되지 않습니다.
+
+등록이 끝나는 시점에 실행 중이던 호출은 시작할 때의 핸들러와 `user_ctx`를 그대로 사용하며,
+`release`는 그 호출들이 끝나기를 기다립니다. 실행 중인 호출이 없으면 즉시 실행되고, 있으면
+마지막 호출을 끝내는 스레드에서 실행됩니다.
+
+두 함수 모두 성공하면 `0`을 반환합니다. 인자가 NULL이거나 빈 문자열일 때, 할당에 실패했을 때,
+내장 서비스의 이름을 넘겼을 때는 `-1`을 반환합니다. 핸들러는 여러 서버 스레드에서 동시에
+실행되고 `release`는 그중 어느 스레드에서든 실행될 수 있습니다. 멀티포트 서브 앱은 컨텍스트를
+소유하지 않고 공유합니다.
+
+
 ## 동시성과 스레드 안전성
 
 - **멀티스레딩**: `cwist_app_listen`은 요청마다 스레드 하나를 쓰는 멀티스레드 서버를 시작합니다. 핸들러와 미들웨어는 반드시 스레드 안전해야 합니다.

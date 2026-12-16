@@ -146,6 +146,44 @@ void cwist_app_ws_async(cwist_app *app, const char *path,
 `on_message(ws, frame, user_data)`를 호출합니다. `user_data`는 그대로 전달하는 불투명
 포인터이며, 핸들러별 상태(브로드캐스트 목록, 방 컨텍스트 등)를 담는 데 씁니다.
 
+### `cwist_app_ws_async_ex`
+```c
+typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
+typedef void (*cwist_ws_on_close_t)(cwist_websocket_async *ws, void *user_data);
+
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path,
+                                    cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy);
+```
+`cwist_app_ws_async()`에 연결 열림과 닫힘 알림, 그리고 앱이 소유하는 컨텍스트를 더한 함수입니다.
+`on_open`과 `on_close`는 NULL이어도 됩니다. 콜백은 연결마다 그 연결을 맡은 리액터 스레드에서
+실행됩니다. `on_open`이 한 번, `on_message`가 완성된 메시지마다 한 번, `on_close`가 한 번
+호출됩니다. `on_open` 안에서 이미 그 연결로 메시지를 보낼 수 있고
+`cwist_websocket_async_request()`도 읽을 수 있습니다.
+
+- `on_close`는 `on_open`이 실행된 연결마다 정확히 한 번 실행됩니다. `on_open`이 NULL이면
+  `on_open`이 실행되었을 연결이 기준입니다. 종료 핸드셰이크, 프로토콜 오류, 상대방의 연결 끊김,
+  유휴 타임아웃 뒤에 모두 호출됩니다. 그 연결의 마지막 콜백이며, 반환한 뒤에는 `ws`를 쓸 수
+  없습니다.
+- 업그레이드가 거부된 요청(403, 426, 미들웨어의 응답)은 연결이 아니므로 두 훅 모두 실행되지
+  않습니다.
+- 서버가 멈출 때까지 열려 있던 연결은 정리되지 않으며 `on_close`도 실행되지 않습니다. 이 점이
+  문제가 된다면 연결을 먼저 닫으세요.
+- `destroy`가 NULL이 아니면 `destroy(user_data)`가 정확히 한 번 호출됩니다. 호출 시점은 앱이
+  파괴될 때, 같은 경로를 GET 라우트나 WebSocket 라우트로 다시 등록할 때, 그리고 호출이 실패한
+  경우에는 반환하기 전입니다. 단, 새 등록이 NULL이 아닌 같은 포인터를 넘기면 호출되지 않습니다.
+  멀티포트 서브 앱은 컨텍스트를 소유하지 않고 공유합니다.
+- 열려 있는 연결이 `user_data`를 살려 두지는 않습니다. 라우트를 교체하거나 앱을 파괴하는 일은
+  연결이 모두 닫히고 서버가 멈춘 뒤에 하세요.
+- 연결은 서로 다른 리액터 스레드에 있으므로 `user_data`는 여러 스레드에서 동시에 사용됩니다.
+
+성공하면 INT16 `0`을 반환합니다. `app`, `path`, `on_message` 중 하나가 NULL이거나, 라우트를
+할당하지 못했거나, WebSocket 지원이 빠진 빌드(`CWIST_WS=0`)이면 컨텍스트를 해제한 뒤 INT16
+`-1`을 반환합니다.
+
+
 ### `cwist_ws_on_message_t`
 ```c
 typedef void (*cwist_ws_on_message_t)(cwist_websocket_async *ws,
@@ -221,3 +259,58 @@ cwist_graphql_publish("counter", payload); /* -> next {data:{counter: payload}} 
 
 클라이언트가 `complete {id}`를 보내든 소켓이 닫히든 구독은 누수 없이 정리됩니다. socketpair로
 구동하는 리액터에서 돌아가는 엔드투엔드 예제는 `tests/test_graphql_subscriptions.c`에 있습니다.
+
+### `cwist_app_graphql_ws`
+```c
+cwist_error_t cwist_app_graphql_ws(cwist_app *app, const char *path, cwist_graphql_ws_t *gws);
+```
+엔드포인트를 앱 라우트로 제공합니다. 애플리케이션이 소켓을 직접 업그레이드하거나 리액터를 구할 필요가 없습니다. `cwist_graphql_ws_upgrade()`와 `cwist_graphql_ws_attach()`로 직접 하던 일을 앱이 대신합니다.
+
+- 업그레이드 요청이 `graphql-transport-ws` 서브프로토콜을 제시하지 않으면 `400`으로 응답합니다. 요청을 받아들이면 `101` 응답에 이 서브프로토콜을 담아 보냅니다. `connection_init` 핸드셰이크가 5초 안에 끝나지 않으면 `4408`로 연결을 닫습니다.
+- 일반 라우트와 똑같이 동작합니다. 업그레이드 요청에 미들웨어가 실행되고, `cwist_app_ws_allow_origins()`와 `cwist_app_ws_set_deflate()`를 `path`에 적용할 수 있으며, 같은 `path`를 다시 등록하면 기존 라우트를 교체합니다.
+- 이 라우트는 `cwist_app_ws_async()`와 마찬가지로 C1M(리액터) 모드가 필요합니다. 클래식 모드에서는 업그레이드 요청에 `501`로 응답합니다.
+- 라우트는 `gws`에 대한 참조를 따로 하나 가지며, 연결도 각자 참조를 가집니다. 호출자는 `cwist_graphql_ws_create()`로 받은 참조를 `cwist_graphql_ws_destroy()`로 직접 해제해야 하며, 등록한 뒤라면 언제 해제해도 됩니다. 엔드포인트는 마지막 참조가 사라질 때 해제됩니다. 스키마는 엔드포인트가 소유하지 않으므로 엔드포인트보다 오래 유지되어야 합니다.
+- `cwist_graphql_publish()`는 호출한 프로세스에 있는 연결에만 전달됩니다. `cwist_app_listen()`은 워커를 fork하므로, 이벤트를 전달할 워커 안에서(요청 핸들러나 그 워커에서 시작한 스레드) publish하거나 워커를 하나만 실행하세요.
+- int16 오류를 반환합니다. 성공하면 `0`이고, 인자가 NULL이거나 라우트를 등록할 수 없으면 `-1`입니다.
+
+```c
+cwist_graphql_ws_t *gws = cwist_graphql_ws_create(schema);
+cwist_graphql_ws_add_subscription(gws, "counter", counter_subscribe, NULL);
+cwist_app_graphql_ws(app, "/graphql", gws);
+cwist_graphql_ws_destroy(gws); /* the route keeps the endpoint */
+cwist_app_listen(app, 8080);
+```
+
+
+## 리액터를 직접 실행할 때
+
+`cwist_graphql_ws_attach()`는 호출자가 `cwist_reactor_create()`로 만들고 `cwist_reactor_run()`으로 실행하는 리액터를 받습니다(`cwist/sys/io/reactor.h`). 이런 리액터에는 두 가지 규칙이 적용됩니다.
+
+### `cwist_reactor_ignore_global_shutdown`
+```c
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
+```
+기본 동작에서 `cwist_reactor_run()`은 `cwist_reactor_stop()`이 호출되거나 프로세스 전역 실행 플래그가 꺼지면(SIGTERM, SIGINT, `cwist_shutdown_request()`) 반환합니다. 후자의 경우 연결이 붙어 있는 채로 루프가 끝나고, 그 연결들의 종료 콜백은 실행되지 않습니다. 이 함수를 호출하면 리액터는 전역 플래그를 무시하고 `cwist_reactor_stop()`이 호출될 때만 멈춥니다. `cwist_reactor_run()`을 호출하기 전에, 리액터를 설정하는 스레드에서 호출하세요. 한 번 설정하면 되돌릴 수 없으며 `NULL`은 무시합니다.
+
+### 해제 순서
+리액터는 디스크립터를 일회성 콜백에 연결해 줄 뿐입니다. 어떤 연결이 붙어 있는지 알지 못하므로 연결을 한꺼번에 닫는 함수가 없고, `cwist_reactor_destroy()`는 디스크립터를 닫지도 종료 콜백을 실행하지도 않습니다. 연결을 붙인 코드가 다음 순서로 정리해야 합니다.
+
+1. 새 연결을 붙이는 일을 멈춥니다.
+2. 리액터가 실행 중일 때 붙어 있는 연결을 모두 종료합니다. 그래야 종료 콜백이 실행 스레드에서 호출되어 연결 상태를 해제합니다. 실행 스레드에서 연결을 닫거나 상대방이 닫기를 기다리면 됩니다.
+3. 마지막 종료 콜백이 반환한 뒤 `cwist_reactor_stop()`을 호출합니다. 어느 스레드에서든 호출할 수 있으며 실행 루프는 100ms 안에 이를 알아챕니다.
+4. `cwist_reactor_run()`을 호출한 스레드를 join합니다.
+5. `cwist_reactor_destroy()`를 호출한 다음, 연결이 참조하던 것을 해제합니다. 엔드포인트라면 `cwist_graphql_ws_destroy()`를 호출합니다.
+
+연결이 붙어 있는 리액터를 파괴하면 연결 상태와 디스크립터가 누수됩니다. 비동기 WebSocket 연결이라면 해제 후 사용 오류까지 생깁니다. `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC`와 `CWIST_WS_PING_INTERVAL_SEC`가 모두 `0`인 경우가 아니면, 연결이 하나라도 남아 있는 동안 워치독 스레드가 유휴 스윕을 그 리액터에 계속 게시하기 때문입니다.
+
+```c
+cwist_reactor_t *reactor = cwist_reactor_create();
+cwist_reactor_ignore_global_shutdown(reactor);
+pthread_create(&thread, NULL, run_reactor, reactor); /* cwist_reactor_run() */
+/* ... attach connections, serve ... */
+/* every connection has closed: */
+cwist_reactor_stop(reactor);
+pthread_join(thread, NULL);
+cwist_reactor_destroy(reactor);
+cwist_graphql_ws_destroy(gws);
+```
