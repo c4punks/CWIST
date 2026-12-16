@@ -1040,7 +1040,7 @@ static void grpc_client_discard_header(void *ctx, const char *name, const char *
  * @param call The active call.
  * @retval 0 Keep pumping.
  * @retval 1 The call stream ended (trailers or RST_STREAM).
- * @retval -1 Error or deadline.
+ * @retval -1 Error or deadline; the call is failed and its stream ended.
  */
 static int grpc_client_pump(cwist_grpc_call *call) {
     cwist_grpc_client *c = call->client;
@@ -1320,6 +1320,19 @@ static int grpc_client_pump(cwist_grpc_call *call) {
         default: break; /* PRIORITY and unknown extension frames */
     }
     cwist_free(f.payload);
+    if (rc < 0 && !call->stream_ended) {
+        /* A connection error (a frame the client refuses, a table it cannot
+         * decode, a reply it cannot write) ends this call too. Leaving it
+         * open made recv report a clean end and finish report the status
+         * held so far, which is OK once Response-Headers have arrived. */
+        c->dead = 1;
+        call->failed = 1;
+        call->stream_ended = 1;
+        call->status = CWIST_GRPC_UNAVAILABLE;
+        cwist_free(call->status_message);
+        call->status_message = cwist_alloc(32);
+        if (call->status_message) strcpy(call->status_message, "connection error");
+    }
     return rc;
 
 deadline:
