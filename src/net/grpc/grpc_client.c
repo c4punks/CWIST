@@ -78,6 +78,7 @@ struct cwist_grpc_call {
     uint32_t stream_id;
     uint64_t deadline_ms;   /* monotonic; 0 = none */
     int64_t send_window;
+    uint32_t recv_unacked;  /* stream DATA bytes not yet returned by WINDOW_UPDATE */
     cwist_grpc_decoder decoder;
     grpc_client_msg *msg_head;
     grpc_client_msg *msg_tail;
@@ -108,6 +109,7 @@ struct cwist_grpc_client {
     uint32_t peer_max_streams;
     uint32_t peer_initial_window;
     int64_t conn_send_window;
+    uint32_t conn_recv_unacked; /* connection DATA bytes not yet returned by WINDOW_UPDATE */
     grpc_client_hpack_entry *hpack_head;
     size_t hpack_size;
     size_t hpack_cap;
@@ -793,8 +795,22 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
         } else if (f.type == H2_FRAME_GOAWAY) {
             cwist_free(f.payload);
             goto fail;
+        } else if (f.type == H2_FRAME_WINDOW_UPDATE && f.stream_id == 0) {
+            /* A server that wants a larger connection window than the
+             * default announces it here, right after its SETTINGS. Dropping
+             * the credit leaves the client with 65535 bytes for the whole
+             * connection, and a request larger than that never finishes. */
+            int32_t inc = 0;
+            if (f.len == 4)
+                inc = (int32_t)((((uint32_t)f.payload[0] & 0x7f) << 24) |
+                                ((uint32_t)f.payload[1] << 16) | ((uint32_t)f.payload[2] << 8) |
+                                f.payload[3]);
+            if (inc <= 0 || (int64_t)inc > (int64_t)INT32_MAX - c->conn_send_window)
+                rc = -1;
+            else
+                c->conn_send_window += inc;
         }
-        /* WINDOW_UPDATE and friends before the first call need no action. */
+        /* Other frames before the first call need no action. */
         cwist_free(f.payload);
         if (rc != 0) goto fail;
     }
@@ -905,7 +921,8 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
 }
 
 /**
- * @brief Read one header block (HEADERS + any CONTINUATION) for the call stream.
+ * @brief Read one header block (HEADERS + any CONTINUATION) for the stream of
+ *        the first frame.
  *
  * Consumes the already-read first frame and frees its payload; CONTINUATION
  * payloads are freed as they are consumed.
@@ -918,9 +935,9 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
  * @retval 0 Block assembled; caller owns *out.
  * @retval -1 Transport error, unexpected frame, or allocation failure.
  */
-static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *call,
-                                         grpc_client_frame *first, uint8_t **out, size_t *out_len,
-                                         int *end_stream, uint64_t deadline_ms) {
+static int grpc_client_read_header_block(cwist_grpc_client *c, grpc_client_frame *first,
+                                         uint8_t **out, size_t *out_len, int *end_stream,
+                                         uint64_t deadline_ms) {
     if (first->len > GRPC_CLIENT_MAX_HEADER_BLOCK) return -1;
     size_t offset = 0;
     size_t padding = 0;
@@ -951,7 +968,7 @@ static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *
             cwist_free(block);
             return -1;
         }
-        if (cont.type != H2_FRAME_CONTINUATION || cont.stream_id != call->stream_id ||
+        if (cont.type != H2_FRAME_CONTINUATION || cont.stream_id != first->stream_id ||
             cont.len > GRPC_CLIENT_MAX_HEADER_BLOCK - len) {
             cwist_free(cont.payload);
             cwist_free(block);
@@ -975,6 +992,58 @@ static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *
 }
 
 /**
+ * @brief Account received DATA bytes and return the credit in batches.
+ *
+ * The receive windows stay at the HTTP/2 default. Credit is returned once
+ * half a window has been consumed, not per DATA frame: a stream of many
+ * small messages would otherwise answer every frame with WINDOW_UPDATE
+ * frames, which a server limiting control frames (the in-tree one does)
+ * treats as a flood and ends with GOAWAY(ENHANCE_YOUR_CALM).
+ *
+ * @param stream_id 0 for the connection window, else the stream.
+ * @param unacked Counter of bytes received and not yet credited.
+ * @param len Wire payload length of the DATA frame, padding included.
+ * @retval 0 Accounted (and a WINDOW_UPDATE sent when due).
+ * @retval -1 The WINDOW_UPDATE could not be written.
+ */
+static int grpc_client_return_credit(cwist_grpc_client *c, uint32_t stream_id, uint32_t *unacked,
+                                     uint32_t len, uint64_t deadline_ms) {
+    *unacked += len;
+    if (*unacked < GRPC_CLIENT_DEFAULT_WINDOW / 2) return 0;
+    uint32_t inc = *unacked;
+    uint8_t upd[4];
+    upd[0] = (uint8_t)((inc >> 24) & 0x7f);
+    upd[1] = (uint8_t)(inc >> 16);
+    upd[2] = (uint8_t)(inc >> 8);
+    upd[3] = (uint8_t)inc;
+    if (grpc_client_write_frame(c, H2_FRAME_WINDOW_UPDATE, 0, stream_id, upd, 4, deadline_ms) != 0)
+        return -1;
+    *unacked = 0;
+    return 0;
+}
+
+/**
+ * @brief Whether @p stream_id is a stream an earlier call of this client
+ *        opened and has since given up (cancelled, timed out or finished).
+ *
+ * One call is active per connection and ids only grow, so every odd id
+ * below the active call's id is such a stream. The server may still have
+ * frames for it in flight: RFC 7540 section 5.1 has the endpoint that sent
+ * RST_STREAM accept and ignore them.
+ */
+static int grpc_client_stream_is_stale(const cwist_grpc_call *call, uint32_t stream_id) {
+    return (stream_id & 1u) && stream_id < call->stream_id;
+}
+
+/** @brief Header callback that drops the field: the block is decoded only
+ *         to keep the connection's HPACK table in step with the server. */
+static void grpc_client_discard_header(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    (void)name;
+    (void)value;
+}
+
+/**
  * @brief Process one inbound frame during a call.
  *
  * Answers PING, applies SETTINGS, credits WINDOW_UPDATE, and tracks trailers,
@@ -985,7 +1054,7 @@ static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *
  * @param call The active call.
  * @retval 0 Keep pumping.
  * @retval 1 The call stream ended (trailers or RST_STREAM).
- * @retval -1 Error or deadline.
+ * @retval -1 Error or deadline; the call is failed and its stream ended.
  */
 static int grpc_client_pump(cwist_grpc_call *call) {
     cwist_grpc_client *c = call->client;
@@ -1119,6 +1188,24 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             }
             break;
         case H2_FRAME_HEADERS: {
+            if (f.stream_id != call->stream_id && grpc_client_stream_is_stale(call, f.stream_id)) {
+                /* Trailers (or late Response-Headers) of a call this client
+                 * already gave up. Not an error, but the block still has to
+                 * pass through the HPACK decoder: it can change the table. */
+                uint8_t *stale = NULL;
+                size_t stale_len = 0;
+                int stale_end = 0;
+                if (grpc_client_read_header_block(c, &f, &stale, &stale_len, &stale_end,
+                                                  call->deadline_ms) != 0) {
+                    rc = -1;
+                    break;
+                }
+                if (grpc_client_hpack_decode(c, stale, stale_len, grpc_client_discard_header,
+                                             NULL) != 0)
+                    rc = -1;
+                cwist_free(stale);
+                break;
+            }
             if (f.stream_id != call->stream_id) {
                 uint8_t goaway[8] = {0};
                 goaway[7] = 0x01; /* PROTOCOL_ERROR */
@@ -1131,7 +1218,7 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             uint8_t *block = NULL;
             size_t block_len = 0;
             int end_stream = 0;
-            if (grpc_client_read_header_block(c, call, &f, &block, &block_len, &end_stream,
+            if (grpc_client_read_header_block(c, &f, &block, &block_len, &end_stream,
                                               call->deadline_ms) != 0) {
                 rc = -1;
                 break;
@@ -1171,7 +1258,17 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             break;
         }
         case H2_FRAME_DATA: {
-            if (f.stream_id != call->stream_id) break;
+            if (f.stream_id != call->stream_id) {
+                /* DATA of a call this client already gave up is dropped, but
+                 * it used connection flow-control window (RFC 7540 section
+                 * 6.9): give that back, or the connection stalls once the
+                 * dropped bytes add up to the window. */
+                if (grpc_client_stream_is_stale(call, f.stream_id) &&
+                    grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
+                                              call->deadline_ms) != 0)
+                    rc = -1;
+                break;
+            }
             const uint8_t *data = f.payload;
             size_t data_len = f.len;
             if (f.flags & H2_FLAG_PADDED) {
@@ -1203,20 +1300,15 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     break;
                 }
             }
-            if (f.len) {
-                /* Return flow-control credit for the complete wire payload. */
-                uint8_t upd[4];
-                upd[0] = (uint8_t)((f.len >> 24) & 0x7f);
-                upd[1] = (uint8_t)(f.len >> 16);
-                upd[2] = (uint8_t)(f.len >> 8);
-                upd[3] = (uint8_t)f.len;
-                if (grpc_client_write_frame(c, H2_FRAME_WINDOW_UPDATE, 0, 0, upd, 4,
-                                            call->deadline_ms) != 0 ||
-                    grpc_client_write_frame(c, H2_FRAME_WINDOW_UPDATE, 0, call->stream_id, upd, 4,
-                                            call->deadline_ms) != 0) {
-                    rc = -1;
-                    break;
-                }
+            /* Return flow-control credit for the complete wire payload. A
+             * stream that END_STREAM closes needs no more stream credit. */
+            if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
+                                          call->deadline_ms) != 0 ||
+                (!(f.flags & H2_FLAG_END_STREAM) &&
+                 grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, f.len,
+                                           call->deadline_ms) != 0)) {
+                rc = -1;
+                break;
             }
             if (f.flags & H2_FLAG_END_STREAM) {
                 /* END_STREAM on DATA without trailers: tolerate, status stays
@@ -1242,6 +1334,19 @@ static int grpc_client_pump(cwist_grpc_call *call) {
         default: break; /* PRIORITY and unknown extension frames */
     }
     cwist_free(f.payload);
+    if (rc < 0 && !call->stream_ended) {
+        /* A connection error (a frame the client refuses, a table it cannot
+         * decode, a reply it cannot write) ends this call too. Leaving it
+         * open made recv report a clean end and finish report the status
+         * held so far, which is OK once Response-Headers have arrived. */
+        c->dead = 1;
+        call->failed = 1;
+        call->stream_ended = 1;
+        call->status = CWIST_GRPC_UNAVAILABLE;
+        cwist_free(call->status_message);
+        call->status_message = cwist_alloc(32);
+        if (call->status_message) strcpy(call->status_message, "connection error");
+    }
     return rc;
 
 deadline:

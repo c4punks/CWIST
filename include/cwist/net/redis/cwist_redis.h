@@ -46,13 +46,26 @@ int cwist_redis_set_timeout_ms(cwist_redis_t *r, int timeout_ms);
 void cwist_redis_close(cwist_redis_t *r);
 
 /**
- * @brief Execute a raw Redis command and return the bulk reply.
+ * @brief Execute a Redis command given as text and return the reply value.
+ *
+ * @p cmd is either an inline command, words separated by spaces such as
+ * "GET foo", or a complete RESP frame. CRLF is appended unless @p cmd
+ * already ends in a newline; text that does is sent as written. An inline
+ * command cannot carry binary data or values with spaces: use
+ * cwist_redis_command_argv() for those.
+ *
+ * A Redis error reply is not a failure here: the call succeeds and @p out
+ * is NULL, as for a nil or array reply. Use cwist_redis_command_argv_reply()
+ * to see the error text.
  *
  * @param r        Connection.
- * @param cmd      Space-separated command string (e.g. "GET foo").
- * @param out      If non-NULL and reply is a string, receives a heap copy. Caller frees with
- * cwist_free().
- * @return 0 on success, -1 on error.
+ * @param cmd      Inline command text (e.g. "GET foo") or a RESP frame.
+ * @param out      If non-NULL and the reply is a string or integer, receives
+ *                 a heap copy; NULL otherwise. Caller frees with
+ *                 cwist_free().
+ * @return err_i16 == 0 on success, or a negative errno: -EINVAL for a NULL
+ *         argument or an empty or blank command, -ENOMEM, -EIO on a
+ *         transport failure or malformed reply.
  */
 cwist_error_t cwist_redis_command(cwist_redis_t *r, const char *cmd, char **out);
 
@@ -67,7 +80,12 @@ cwist_error_t cwist_redis_command_argv(cwist_redis_t *r, size_t argc, const void
  * @warning AUTH uses plaintext RESP. Non-loopback peers are rejected unless
  * CWIST_REDIS_ALLOW_INSECURE_AUTH=1 is explicitly set for a trusted tunnel.
  * Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can
- * be changed with cwist_redis_set_timeout_ms(). */
+ * be changed with cwist_redis_set_timeout_ms().
+ *
+ * A Redis error reply (wrong credentials, bad index) is a failure (-EPROTO).
+ * The same holds for the other typed helpers below (GET, SET, SETEX, DEL,
+ * EXPIRE, PUBLISH); only cwist_redis_command() and cwist_redis_command_argv()
+ * keep the legacy form, success with a NULL value. */
 cwist_error_t cwist_redis_auth(cwist_redis_t *r, const char *username, const char *password);
 cwist_error_t cwist_redis_select(cwist_redis_t *r, unsigned int database);
 
@@ -93,7 +111,10 @@ typedef struct cwist_redis_reply {
  *
  * Required for array-reply commands such as XREADGROUP/XAUTOCLAIM. On success
  * *@p reply is set (free with cwist_redis_reply_free()); on a Redis '-' error
- * the tree still describes the error but the returned error code is non-zero. */
+ * the tree still describes the error but the returned error code is non-zero
+ * (-EPROTO): *@p reply is a '-' node whose @c str is the server's error text,
+ * and the caller frees it too. On any other failure *@p reply is NULL.
+ * Passing the result to cwist_redis_reply_free() is correct in every case. */
 cwist_error_t cwist_redis_command_argv_reply(cwist_redis_t *r, size_t argc, const void *const *argv,
                                              const size_t *argv_lens, cwist_redis_reply_t **reply);
 
@@ -116,7 +137,8 @@ cwist_error_t cwist_redis_publish(cwist_redis_t *r, const char *channel, const c
  *
  * This call blocks the current thread and invokes @p cb for each message.
  * Use it inside a background thread. To stop, call cwist_redis_close() from
- * another thread (the read loop will exit on socket error).
+ * another thread, or from @p cb itself: the read loop exits and the handle
+ * is freed once the loop has left it. Do not use @p r after that call.
  *
  * @param r         Connection. Must not be shared with other commands.
  * @param channels  NULL-terminated array of channel names.
