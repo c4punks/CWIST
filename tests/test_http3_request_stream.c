@@ -223,8 +223,10 @@ static void on_read(h3_stream_ctx_t *st) {
 
 static const char *const k_post3[] = {":method", "POST", ":scheme", "https", ":path", "/",
                                       ":authority", "localhost", "content-length", "3", NULL};
+#ifdef CWIST_HAVE_LSQUIC_WT
 static const char *const k_post[] = {":method", "POST", ":scheme", "https", ":path", "/",
                                      ":authority", "localhost", NULL};
+#endif
 
 static void test_trailers_served(cwist_http3_context *ctx) {
     int f0 = g_failures;
