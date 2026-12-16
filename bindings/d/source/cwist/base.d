@@ -11,6 +11,7 @@ import cwist.c;
 
 import core.memory : GC;
 import core.thread : Thread, thread_attachThis, thread_detachThis;
+import std.json : JSONValue, parseJSON;
 
 /// Thrown when a CWIST call reports an error.
 class CwistException : Exception
@@ -118,6 +119,38 @@ const(char)* czOpt(scope const(char)[] s) @trusted
     return s is null ? null : cz(s);
 }
 
+/// NULL-terminated-string array for a C `const char *const *` parameter.
+package const(char)** czArray(scope const(string)[] items) @trusted
+{
+    auto c = new const(char)*[items.length + 1];
+    foreach (i, o; items)
+        c[i] = cz(o);
+    return c.ptr;
+}
+
+/// Converts a cJSON tree (borrowed, may be NULL) into a `JSONValue`.
+package JSONValue fromCJson(const(cJSON)* node) @system
+{
+    if (node is null)
+        return JSONValue(null);
+    auto text = cJSON_PrintUnformatted(cast(cJSON*) node);
+    if (text is null)
+        throw new CwistException("cJSON_PrintUnformatted failed");
+    scope (exit)
+        cJSON_free(text);
+    return parseJSON(cstr(text));
+}
+
+/// Builds a cJSON tree from a `JSONValue`; the caller releases it with `cJSON_Delete`.
+package cJSON* toCJson(JSONValue value) @system
+{
+    auto text = value.toString();
+    auto node = cJSON_ParseWithLength(text.ptr, text.length);
+    if (node is null)
+        throw new CwistException("cJSON_Parse failed");
+    return node;
+}
+
 /// Copies a `cwist_free`-owned C string into the GC and frees the original.
 package string takeCString(char* p) @system
 {
@@ -167,6 +200,39 @@ package void unrootBox(void* ctx) nothrow @trusted
 {
     if (ctx !is null)
         GC.removeRoot(ctx);
+}
+
+/**
+ * The context boxes one wrapper object handed to C registrations that have
+ * no release hook. Kept in C memory so a GC finalizer may walk it.
+ */
+package struct BoxList
+{
+    private void** items;
+    private size_t count;
+
+    void add(void* box) nothrow @trusted
+    {
+        import core.stdc.stdlib : realloc;
+
+        auto grown = cast(void**) realloc(items, (count + 1) * (void*).sizeof);
+        if (grown is null)
+            return; // the box stays rooted for the life of the process
+        items = grown;
+        items[count++] = box;
+    }
+
+    /// Drops every root and the list itself.
+    void releaseAll() nothrow @trusted
+    {
+        import core.stdc.stdlib : free;
+
+        foreach (i; 0 .. count)
+            unrootBox(items[i]);
+        free(items);
+        items = null;
+        count = 0;
+    }
 }
 
 /// Registers the calling C thread with the D runtime for one call.

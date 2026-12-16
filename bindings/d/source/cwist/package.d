@@ -25,4 +25,5 @@ public import cwist.json;
 public import cwist.middleware;
 public import cwist.mux;
 public import cwist.ops;
+public import cwist.realtime;
 public import cwist.websocket;

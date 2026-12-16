@@ -386,6 +386,11 @@ void main()
     testServerModes();
     testMultiport();
     testTlsAndHttp2();
+    import t_realtime;
+
+    testWsAsync();
+    testGraphql();
+    testLiveMsg();
     testStaticFiles();
     testWebSocket();
     testHttps();

@@ -172,6 +172,7 @@ struct App
 {
     private cwist_app* raw;
     private bool borrowed;
+    private BoxList boxes; // contexts of registrations that have no release hook
 
     @disable this(this);
 
@@ -197,7 +198,10 @@ struct App
     ~this() @trusted
     {
         if (raw !is null && !borrowed)
+        {
             cwist_app_destroy(raw);
+            boxes.releaseAll();
+        }
         raw = null;
     }
 
@@ -422,6 +426,25 @@ struct App
             cwist_app_ws(raw, cz(path), h);
         else
             cwist_app_ws_opt(raw, cz(path), h, opts);
+        return this;
+    }
+
+    /**
+     * Registers a non-blocking WebSocket route (reactor mode, the default of
+     * `listen`): `h` runs on the reactor thread for every complete message
+     * and must not block. In classic mode such a route answers 501. An
+     * exception from `h` closes the connection.
+     *
+     * The C registration has no release hook: the delegate stays alive
+     * until this app is destroyed (for a `portApp` view: for the life of
+     * the process).
+     */
+    ref App wsAsync(string path, WsAsyncHandler h) return @trusted
+    {
+        auto box = rootBox(h);
+        if (!borrowed)
+            boxes.add(box);
+        cwist_app_ws_async(raw, cz(path), &wsAsyncTrampoline, box);
         return this;
     }
 

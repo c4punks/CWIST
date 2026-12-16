@@ -64,7 +64,8 @@ void main()
 | Middleware | `use` with a delegate and `Next`, or with a C middleware. Factories in `cwist.middleware`: `requestIdMiddleware`, `accessLogMiddleware`, `rateLimitMiddleware`, `metricsMiddleware`, `corsMiddleware`, `jwtAuthMiddleware`, `compressMiddleware`/`useCompression`, `wafMiddleware`, `csrfMiddleware`, `sessionMiddleware`, `otelMiddleware`; `registerCompression`, `wafIsSafe`, `sanitizeHtml`, `csrfToken`, `otelTraceId` |
 | Sessions and flash | `useSession`, `sessionName`, `sessionMaxAge`, `req.session` (`get`/`set`/`remove`/`invalidate`/`commit`), `startSession`, `flash`, `flashTake`, `flashPeek`, `flashTakeAllJson` |
 | Error handlers | `onError(handler)`, `onError(status, handler)`, `onErrorRaw` |
-| WebSocket | `ws`, `wsRaw`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary` |
+| WebSocket (`cwist.websocket`) | blocking: `ws`, `wsRaw`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary`/`sendFragments`/`sendSequenced`/`receiveSequenced`/`request`/`close`; non-blocking: `wsAsync` with `AsyncWebSocket` (`send`, `close`, `request`); stand-alone: `wsUpgradeResponse`, `OwnedWebSocket.upgrade` |
+| Realtime (`cwist.realtime`) | `GraphqlSchema` (`addQuery`, `addMutation`, `execute`, `serve`), `GraphqlWs` (`addSubscription`, `upgradeResponse`, `upgrade`, `attach`), `graphqlPublish`, `parseSubscription`, `LiveMsg` with `LiveConfig`/`LivePeer`/`LiveReply`, `WebRtc` with `RtcConn`/`RtcConnRef`, `Reactor` (`run`, `stop`, `post`) |
 | TLS and protocols | `useHttps`, `reloadTls`, `useHttp2`, `useHttps2`, `useHttp3`, `useHttps3`, `usePqc`, `tlsGroups` |
 | Static files and assets | `staticDir` (with optional Cache-Control), `maxMemSpace`, `assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl` |
 | Built-in endpoints | `enableHealthz`, `enableMetrics`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, `configureBdr` |
