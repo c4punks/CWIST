@@ -37,6 +37,7 @@ const support = @import("support.zig");
 pub const c = support.c;
 
 pub const http = @import("http.zig");
+pub const web = @import("web.zig");
 pub const html = @import("html.zig");
 
 pub const SString = http.SString;
@@ -159,8 +160,15 @@ pub const LogFormat = enum {
 };
 
 /// Built-in middleware representation.
+///
+/// A value from a factory that allocates per-registration state (see
+/// `middleware.compressWith`) owns that state until it is registered:
+/// register it exactly once.
 pub const BuiltinMiddleware = struct {
     func: c.cwist_middleware_func,
+    func_ex: c.cwist_middleware_func_ex = null,
+    user_ctx: ?*anyopaque = null,
+    destroy: c.cwist_middleware_ctx_destroy_func = null,
 };
 
 /// Built-in middleware factories.
@@ -237,6 +245,61 @@ pub const middleware = struct {
         registerBackendsOnce();
         return .{ .func = c.cwist_mw_compress(min_body_size) };
     }
+
+    /// Response compression with its own size threshold per registration
+    /// (`compress` shares one threshold between all registrations).
+    pub fn compressWith(min_body_size: usize) Error!BuiltinMiddleware {
+        registerBackendsOnce();
+        var ctx: ?*anyopaque = null;
+        var destroy: c.cwist_middleware_ctx_destroy_func = null;
+        const func = c.cwist_mw_compress_ex(min_body_size, &ctx, &destroy);
+        if (func == null) return error.Middleware;
+        return .{ .func = null, .func_ex = func, .user_ctx = ctx, .destroy = destroy };
+    }
+
+    /// Forgets the registered compression backends; the next `compress`
+    /// or `compressWith` registers the built-in ones again.
+    pub fn resetCompressionBackends() void {
+        c.cwist_compress_unregister_all();
+        backends_state.store(0, .release);
+    }
+
+    /// CSRF protection (double-submit cookie). Tokens are signed with the
+    /// app's session secret; create this before the server starts.
+    pub fn csrf(app: *App) Error!BuiltinMiddleware {
+        const func = c.cwist_mw_csrf(app.raw);
+        if (func == null) return error.Middleware;
+        return .{ .func = func };
+    }
+
+    /// Signature-based request screening; a rejected request gets 400. A
+    /// best-effort tripwire, not a security boundary.
+    pub fn wafLite() BuiltinMiddleware {
+        return .{ .func = c.cwist_mw_waf_lite() };
+    }
+
+    /// Loads the signed session cookie before the handler and commits it
+    /// afterwards; read it with `Request.session`.
+    pub fn session(app: *App) Error!BuiltinMiddleware {
+        const func = c.cwist_mw_session(app.raw);
+        if (func == null) return error.Middleware;
+        return .{ .func = func };
+    }
+
+    /// OpenTelemetry tracing: one SERVER span per request, exported as
+    /// OTLP/HTTP JSON from a background thread. One exporter per process:
+    /// the first call fixes the configuration.
+    pub fn otelTrace(config: web.OtelConfig) Error!BuiltinMiddleware {
+        const cfg = try config.toC();
+        const func = c.cwist_mw_otel_trace(&cfg);
+        if (func == null) return error.Middleware;
+        return .{ .func = func };
+    }
+
+    /// Clears the process-local table of `rateLimitIp`.
+    pub fn rateLimitReset() void {
+        c.cwist_mw_rate_limit_reset();
+    }
 };
 
 /// Token passed to a middleware to proceed to the next middleware or route handler.
@@ -258,6 +321,19 @@ pub const Next = struct {
 
 /// Tracks whether in-memory dispatch is currently running on this thread.
 threadlocal var in_memory_dispatch: bool = false;
+
+/// Marks this thread as running a socketless dispatch (where a response
+/// cannot be deferred) and returns the previous state for
+/// `leaveInMemoryDispatch`. For the wrapper's own dispatch entry points.
+pub fn enterInMemoryDispatch() bool {
+    const prev = in_memory_dispatch;
+    in_memory_dispatch = true;
+    return prev;
+}
+
+pub fn leaveInMemoryDispatch(prev: bool) void {
+    in_memory_dispatch = prev;
+}
 
 /// The request a handler receives; a view for one handler call.
 ///
@@ -373,6 +449,59 @@ pub const Request = struct {
     /// in in-memory dispatch.
     pub fn clientIp(self: Request) ?SString {
         return SString.take(c.cwist_http_request_client_ip(self.raw));
+    }
+
+    /// The CSRF token of this request, once `middleware.csrf` has run;
+    /// for forms and meta tags.
+    pub fn csrfToken(self: Request) ?[:0]const u8 {
+        return cString(c.cwist_csrf_token(self.raw));
+    }
+
+    /// The trace id (32 hex characters) of the span `middleware.otelTrace`
+    /// opened for this request; null outside that middleware.
+    pub fn otelTraceId(self: Request) ?[:0]const u8 {
+        return cString(c.cwist_mw_otel_get_trace_id(self.raw));
+    }
+
+    /// The session `middleware.session` (or `web.Session.start`) attached
+    /// to this request.
+    pub fn session(self: Request) ?web.Session {
+        const raw: ?*c.cwist_session_t = @ptrCast(@alignCast(self.raw.session));
+        return if (raw) |r| .{ .raw = r } else null;
+    }
+
+    /// The endpoint flags of the route serving this request.
+    pub fn endpointOptions(self: Request) RouteOptions {
+        const bits = self.raw.endpoint_opts;
+        return .{
+            .fixed = c.cwist_endpoint_has_extern(bits, c.CWIST_ENDPOINT_FIXED),
+            .file = c.cwist_endpoint_has_extern(bits, c.CWIST_ENDPOINT_FILE),
+        };
+    }
+
+    /// Stores a one-time flash message on the request and, when there is
+    /// one, its session, so it survives a redirect.
+    pub fn flashSet(self: Request, key: [:0]const u8, value: [:0]const u8) Error!void {
+        c.cwist_flash_set(self.raw, try z(key), try z(value));
+    }
+
+    /// Reads and consumes a flash message; owned by the caller.
+    pub fn flashGet(self: Request, key: [:0]const u8) ?CwistString {
+        if (support.hasNul(key)) return null;
+        return CwistString.take(@constCast(c.cwist_flash_get(self.raw, key.ptr)));
+    }
+
+    /// Reads a flash message without consuming it; borrowed until the
+    /// message is consumed or the request ends.
+    pub fn flashPeek(self: Request, key: [:0]const u8) ?[:0]const u8 {
+        if (support.hasNul(key)) return null;
+        return cString(c.cwist_flash_peek(self.raw, key.ptr));
+    }
+
+    /// Consumes every flash message into a JSON object string, owned by
+    /// the caller; null when there are none.
+    pub fn flashPopAllJson(self: Request) ?CwistString {
+        return CwistString.take(c.cwist_flash_pop_all_json(self.raw));
     }
 
     /// Whether the client asked for an HTML fragment instead of a page
@@ -902,6 +1031,66 @@ pub const RouteOptions = struct {
     }
 };
 
+/// The C entry point for a context-free route handler.
+fn SimpleTrampoline(comptime handler: anytype) type {
+    return struct {
+        fn call(req: [*c]c.cwist_http_request, res: [*c]c.cwist_http_response) callconv(.c) void {
+            if (req == null or res == null) return;
+            const response: Response = .{ .raw = res };
+            finish(response, handler(Request{ .raw = req }, response));
+        }
+    };
+}
+
+fn SimpleErrorTrampoline(comptime handler: anytype) type {
+    return struct {
+        fn call(req: [*c]c.cwist_http_request, res: [*c]c.cwist_http_response, status_code: c.cwist_http_status_t) callconv(.c) void {
+            if (req == null or res == null) return;
+            const response: Response = .{ .raw = res };
+            finish(response, handler(Request{ .raw = req }, response, @as(u16, @intCast(status_code))));
+        }
+    };
+}
+
+fn WsTrampoline(comptime Context: type, comptime handler: anytype) type {
+    checkContext(Context);
+    return struct {
+        fn call(user_ctx: ?*anyopaque, ws: [*c]c.cwist_websocket) callconv(.c) void {
+            if (ws == null) return;
+            var conn: WebSocket = .{ .raw = ws };
+            handler(support.ctxCast(Context, user_ctx), &conn);
+        }
+    };
+}
+
+/// The C chunk sink for a Zig `fn (Context, []const u8) bool`.
+pub fn SinkTrampoline(comptime Context: type, comptime sink: fn (Context, []const u8) bool) type {
+    checkContext(Context);
+    return struct {
+        pub fn call(ctx: ?*anyopaque, data: [*c]const u8, len: usize) callconv(.c) c_int {
+            const bytes: []const u8 = if (data == null) "" else data[0..len];
+            return if (sink(support.ctxCast(Context, ctx), bytes)) 0 else 1;
+        }
+    };
+}
+
+/// How `App.listenWith` serves.
+pub const ListenOptions = struct {
+    /// Worker processes; 1 serves in the calling process without forking.
+    /// Null reads `CWIST_WORKERS`.
+    workers: ?u31 = 1,
+    mode: ServerMode = .reactor,
+};
+
+pub const ServerMode = enum {
+    /// The event-driven server; joins its handler threads before returning.
+    reactor,
+    /// The classic thread pool.
+    pool,
+    /// Whatever `CWIST_C1M_MODE` selects.
+    from_env,
+};
+
 fn ErrorTrampoline(comptime Context: type, comptime handler: anytype) type {
     checkContext(Context);
     return struct {
@@ -1014,7 +1203,7 @@ pub const App = struct {
 
     /// Registers a built-in middleware from the `cwist.middleware` namespace.
     pub fn useBuiltinMiddleware(self: *App, mw: BuiltinMiddleware) Error!void {
-        const err = c.cwist_app_use_ex(self.raw, mw.func, null, null, null);
+        const err = c.cwist_app_use_ex(self.raw, mw.func, mw.func_ex, mw.user_ctx, mw.destroy);
         if (!consume(err)) return error.Middleware;
     }
 
@@ -1153,16 +1342,12 @@ pub const App = struct {
     /// it returns, on a thread of its own. `deinit_fn` as in `routeWith`.
     pub fn websocket(self: *App, path: [:0]const u8, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
         const Context = @TypeOf(context);
-        checkContext(Context);
-        const Tramp = struct {
-            fn call(user_ctx: ?*anyopaque, ws: [*c]c.cwist_websocket) callconv(.c) void {
-                if (ws == null) return;
-                const typed: Context = if (Context == void) {} else @ptrCast(@alignCast(user_ctx.?));
-                var conn: WebSocket = .{ .raw = ws };
-                handler(typed, &conn);
-            }
+        const destroy = Destructor(Context, deinit_fn);
+        const p = z(path) catch |e| {
+            if (destroy) |d| d(ctxPtr(context));
+            return e;
         };
-        const err = c.cwist_app_ws_opt_ex(self.raw, path.ptr, &Tramp.call, 0, ctxPtr(context), Destructor(Context, deinit_fn));
+        const err = c.cwist_app_ws_ex(self.raw, p, &WsTrampoline(Context, handler).call, ctxPtr(context), destroy);
         if (!consume(err)) return error.Route;
     }
 
@@ -1217,6 +1402,363 @@ pub const App = struct {
         if (!consume(c.cwist_app_use_http3(self.raw, enabled))) return error.Config;
     }
 
+    // --- Routes and handlers without a context (the plain C forms).
+
+    /// Registers a route through the context-free C functions
+    /// (`cwist_app_get`, `cwist_app_get_opt`, `cwist_app_get_named` and
+    /// their POST/PUT/DELETE/PATCH counterparts). `handler` is
+    /// `fn (Request, Response) void` (or `!void`). These C forms report
+    /// no failure and take either a name or endpoint flags, not both; use
+    /// `routeWith` for a context, both options, other methods or an error
+    /// on failure.
+    pub fn routeSimple(
+        self: *App,
+        method: Method,
+        path: [:0]const u8,
+        options: RouteOptions,
+        comptime handler: anytype,
+    ) Error!void {
+        const p = try z(path);
+        const h = &SimpleTrampoline(handler).call;
+        const flags = options.fixed or options.file;
+        if (options.name) |name| {
+            if (flags) return error.Route;
+            const n = try z(name);
+            switch (method) {
+                .get => c.cwist_app_get_named(self.raw, p, n, h),
+                .post => c.cwist_app_post_named(self.raw, p, n, h),
+                .put => c.cwist_app_put_named(self.raw, p, n, h),
+                .delete => c.cwist_app_delete_named(self.raw, p, n, h),
+                .patch => c.cwist_app_patch_named(self.raw, p, n, h),
+                else => return error.Route,
+            }
+        } else if (flags) {
+            const opts = options.toC();
+            switch (method) {
+                .get => c.cwist_app_get_opt(self.raw, p, h, opts),
+                .post => c.cwist_app_post_opt(self.raw, p, h, opts),
+                .put => c.cwist_app_put_opt(self.raw, p, h, opts),
+                .delete => c.cwist_app_delete_opt(self.raw, p, h, opts),
+                .patch => c.cwist_app_patch_opt(self.raw, p, h, opts),
+                else => return error.Route,
+            }
+        } else {
+            switch (method) {
+                .get => c.cwist_app_get(self.raw, p, h),
+                .post => c.cwist_app_post(self.raw, p, h),
+                .put => c.cwist_app_put(self.raw, p, h),
+                .delete => c.cwist_app_delete(self.raw, p, h),
+                .patch => c.cwist_app_patch(self.raw, p, h),
+                else => return error.Route,
+            }
+        }
+    }
+
+    /// Appends a context-free middleware, `fn (Request, Response, *Next)
+    /// void`, with `cwist_app_use`.
+    pub fn useSimple(self: *App, comptime mw_fn: fn (Request, Response, *Next) void) void {
+        const Tramp = struct {
+            fn call(req: [*c]c.cwist_http_request, res: [*c]c.cwist_http_response, next_func: c.cwist_handler_func) callconv(.c) void {
+                if (req == null or res == null) return;
+                var n: Next = .{ .raw_req = req, .raw_res = res, .raw_next = next_func };
+                mw_fn(.{ .raw = req }, .{ .raw = res }, &n);
+            }
+        };
+        c.cwist_app_use(self.raw, &Tramp.call);
+    }
+
+    /// Appends a built-in middleware with `cwist_app_use`, which treats a
+    /// failed factory as a fatal configuration error: when `mw` is null
+    /// every request is answered with 500 and `listen` refuses to start.
+    /// Pass the factory result directly, for example
+    /// `app.useOrPoison(cwist.middleware.jwtAuth(secret) catch null)`.
+    pub fn useOrPoison(self: *App, mw: ?BuiltinMiddleware) Error!void {
+        if (mw) |m| {
+            if (m.func_ex != null) return self.useBuiltinMiddleware(m);
+            c.cwist_app_use(self.raw, m.func);
+        } else {
+            c.cwist_app_use(self.raw, null);
+        }
+    }
+
+    /// Installs a context-free global error handler,
+    /// `fn (Request, Response, status: u16) void`. It takes precedence over
+    /// a handler installed with `onError`.
+    pub fn onErrorSimple(self: *App, comptime handler: anytype) void {
+        c.cwist_app_set_error_handler(self.raw, &SimpleErrorTrampoline(handler).call);
+    }
+
+    /// Installs a context-free error handler for one status code.
+    pub fn onStatusSimple(self: *App, status_code: u16, comptime handler: anytype) void {
+        c.cwist_app_register_error_handler(self.raw, status_code, &SimpleErrorTrampoline(handler).call);
+    }
+
+    /// Registers a blocking WebSocket route whose handler,
+    /// `fn (*WebSocket) void`, takes no context (`cwist_app_ws`, or
+    /// `cwist_app_ws_opt` when endpoint flags are set).
+    pub fn websocketSimple(self: *App, path: [:0]const u8, options: RouteOptions, comptime handler: fn (*WebSocket) void) Error!void {
+        const Tramp = struct {
+            fn call(ws: [*c]c.cwist_websocket) callconv(.c) void {
+                if (ws == null) return;
+                var conn: WebSocket = .{ .raw = ws };
+                handler(&conn);
+            }
+        };
+        if (options.name != null) return error.Route;
+        if (options.fixed or options.file) {
+            c.cwist_app_ws_opt(self.raw, try z(path), &Tramp.call, options.toC());
+        } else {
+            c.cwist_app_ws(self.raw, try z(path), &Tramp.call);
+        }
+    }
+
+    /// `websocket` with endpoint flags (`cwist_app_ws_opt_ex`).
+    pub fn websocketWith(
+        self: *App,
+        path: [:0]const u8,
+        options: RouteOptions,
+        context: anytype,
+        comptime handler: anytype,
+        comptime deinit_fn: anytype,
+    ) Error!void {
+        const Context = @TypeOf(context);
+        const destroy = Destructor(Context, deinit_fn);
+        const p = z(path) catch |e| {
+            if (destroy) |d| d(ctxPtr(context));
+            return e;
+        };
+        const err = c.cwist_app_ws_opt_ex(self.raw, p, &WsTrampoline(Context, handler).call, options.toC(), ctxPtr(context), destroy);
+        if (!consume(err)) return error.Route;
+    }
+
+    // --- Configuration.
+
+    /// Caps the memory pool that holds static files (0 = automatic).
+    pub fn setMaxMemspace(self: *App, bytes: usize) void {
+        c.cwist_app_set_max_memspace(self.raw, bytes);
+    }
+
+    /// Adjusts the Big Dumb Reply cache limits; 0 keeps a default.
+    pub fn configureBdr(self: *App, max_bytes: usize, max_entry_age_sec: u32, revalidate_hits: u64) void {
+        c.cwist_app_configure_bdr(self.raw, max_bytes, max_entry_age_sec, revalidate_hits);
+    }
+
+    /// Swaps in a new TLS certificate and key while serving. On failure
+    /// the previous certificate keeps serving. Safe from any thread.
+    pub fn reloadTls(self: *App, cert_path: [:0]const u8, key_path: [:0]const u8) Error!void {
+        if (!consume(c.cwist_app_reload_tls(self.raw, try z(cert_path), try z(key_path)))) return error.Config;
+    }
+
+    /// Turns the post-quantum hybrid key exchange on or off (forces TLS 1.3).
+    pub fn usePqcLayer(self: *App, enabled: bool) void {
+        c.cwist_app_use_pqc_layer(self.raw, enabled);
+    }
+
+    /// Overrides the TLS groups ("X25519MLKEM768:X25519"); null restores
+    /// the automatic selection. The string is copied.
+    pub fn setTlsGroups(self: *App, groups: ?[:0]const u8) Error!void {
+        c.cwist_app_set_tls_groups(self.raw, try zOpt(groups));
+    }
+
+    /// Opens the app's shared SQLite database (`App.db`).
+    pub fn useDb(self: *App, db_path: [:0]const u8) Error!void {
+        if (!consume(c.cwist_app_use_db(self.raw, try z(db_path)))) return error.Config;
+    }
+
+    /// Opens an in-memory database that syncs to `db_path` every
+    /// `sync_interval_ms`.
+    pub fn useNukeDb(self: *App, db_path: [:0]const u8, sync_interval_ms: u31) Error!void {
+        if (!consume(c.cwist_app_use_nuke_db(self.raw, try z(db_path), sync_interval_ms))) return error.Config;
+    }
+
+    /// Opens a SQLite connection pool for the app (`App.dbPool`).
+    pub fn useDbPool(self: *App, db_path: [:0]const u8, max_conns: usize) Error!void {
+        if (!consume(c.cwist_app_use_db_pool(self.raw, try z(db_path), max_conns))) return error.Config;
+    }
+
+    /// Configures a Redis connection pool for the app (`App.redisPool`).
+    pub fn useRedis(self: *App, host: [:0]const u8, port: u16, max_conns: usize) Error!void {
+        if (!consume(c.cwist_app_use_redis(self.raw, try z(host), port, max_conns))) return error.Config;
+    }
+
+    /// Starts a background job scheduler for the app (`App.scheduler`).
+    pub fn useScheduler(self: *App, worker_count: usize, queue_capacity: usize) Error!void {
+        if (!consume(c.cwist_app_use_scheduler(self.raw, worker_count, queue_capacity))) return error.Config;
+    }
+
+    /// Probes 127.0.0.1:`port` for PostgreSQL, MySQL or MariaDB and mounts
+    /// a runtime for what it finds. False when nothing was detected.
+    pub fn autoRdbms(self: *App, port: u16) bool {
+        return c.cwist_app_auto_rdbms(self.raw, port);
+    }
+
+    /// Mounts an RDBMS runtime for a known provider and port.
+    pub fn mountRdbms(self: *App, provider: web.RdbmsProvider, port: u16) bool {
+        return c.cwist_rdbms_mount_runtime(self.raw, provider.toC(), port);
+    }
+
+    /// Signs session cookies with `secret` (copied; at least 32 bytes
+    /// recommended). Null generates a random secret, which invalidates
+    /// sessions on restart.
+    pub fn useSession(self: *App, secret: ?[:0]const u8) Error!void {
+        if (c.cwist_app_use_session(self.raw, try zOpt(secret)) != 0) return error.Config;
+    }
+
+    /// Sets the session cookie name (default "cwist_session"); copied.
+    pub fn setSessionName(self: *App, name: [:0]const u8) Error!void {
+        c.cwist_app_set_session_name(self.raw, try z(name));
+    }
+
+    /// Sets the session lifetime in seconds (default one day).
+    pub fn setSessionMaxAge(self: *App, seconds: u31) void {
+        c.cwist_app_set_session_max_age(self.raw, seconds);
+    }
+
+    // --- Built-in endpoints.
+
+    /// Serves Prometheus metrics at `/metrics`.
+    pub fn enableMetrics(self: *App) void {
+        c.cwist_app_enable_metrics(self.raw);
+    }
+
+    /// Adds the `/healthz`, `/live` and `/ready` routes.
+    pub fn enableHealthz(self: *App) void {
+        c.cwist_app_enable_healthz(self.raw);
+    }
+
+    /// Serves a Swagger UI page at `mount_path` and, at `/openapi.json`,
+    /// the document file at `openapi_json_path` on disk (read per
+    /// request). The file path is process-wide: the last call wins. For a
+    /// document generated from the routes use `enableOpenApi` instead.
+    pub fn enableSwagger(self: *App, mount_path: [:0]const u8, openapi_json_path: [:0]const u8) Error!void {
+        c.cwist_app_enable_swagger(self.raw, try z(mount_path), try z(openapi_json_path));
+    }
+
+    /// Serves an OpenAPI 3.1 document built from the live route table.
+    /// `json_path` null means "/openapi.json". A second call is ignored.
+    pub fn enableOpenApi(self: *App, json_path: ?[:0]const u8, meta: web.OpenApiMeta) Error!void {
+        const m = try meta.toC();
+        c.cwist_app_enable_openapi(self.raw, try zOpt(json_path), &m);
+    }
+
+    /// Attaches a summary and comma-separated tags to one operation of the
+    /// OpenAPI document. `path` is the route path as registered.
+    pub fn openApiAnnotate(self: *App, method: Method, path: [:0]const u8, summary: ?[:0]const u8, tags: ?[:0]const u8) Error!void {
+        const m = method.toC() orelse return error.Route;
+        c.cwist_openapi_annotate(self.raw, c.cwist_http_method_to_string(m), try z(path), try zOpt(summary), try zOpt(tags));
+    }
+
+    // --- Assets and URLs.
+
+    /// Sets the URL prefix of content-hashed assets (default "/assets").
+    /// Must be called before the first asset is added.
+    pub fn assetPrefix(self: *App, url_prefix: [:0]const u8) Error!void {
+        if (!consume(c.cwist_app_asset_prefix(self.raw, try z(url_prefix)))) return error.Config;
+    }
+
+    /// Registers an in-memory asset under a logical name ("css/app.css");
+    /// the data is copied. `content_type` null derives it from the name.
+    pub fn assetAdd(self: *App, name: [:0]const u8, data: []const u8, content_type: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_app_asset_add(self.raw, try z(name), data.ptr, data.len, try zOpt(content_type)))) return error.Config;
+    }
+
+    /// Registers an asset from a file, read once now.
+    pub fn assetAddFile(self: *App, name: [:0]const u8, file_path: [:0]const u8, content_type: ?[:0]const u8) Error!void {
+        if (!consume(c.cwist_app_asset_add_file(self.raw, try z(name), try z(file_path), try zOpt(content_type)))) return error.Config;
+    }
+
+    /// The content-hashed URL of the newest asset named `name`, owned by
+    /// the app and valid until `deinit`.
+    pub fn assetUrl(self: *App, name: [:0]const u8) ?[:0]const u8 {
+        if (support.hasNul(name)) return null;
+        return cString(c.cwist_app_asset_url(self.raw, name.ptr));
+    }
+
+    /// Builds the URL of a named route, filling its `:param` segments
+    /// from `params` (percent-encoded). Owned by the caller; null when the
+    /// name is unknown or a parameter is missing.
+    pub fn urlFor(self: *App, name: [:0]const u8, params: ?QueryMap) ?CwistString {
+        if (support.hasNul(name)) return null;
+        return CwistString.take(c.cwist_url_for(self.raw, name.ptr, if (params) |p| p.raw else null));
+    }
+
+    // --- Dispatch without a socket.
+
+    /// Runs `req` through the router and middleware and fills `res`. Both
+    /// stay owned by the caller.
+    pub fn dispatchRequest(self: *App, req: OwnedRequest, res: *OwnedResponse) void {
+        in_memory_dispatch = true;
+        defer in_memory_dispatch = false;
+        c.cwist_app_dispatch(self.raw, req.raw, res.raw);
+    }
+
+    /// Like `dispatch`, but hands the serialized response to
+    /// `sink(context, bytes)` piece by piece: the head first, then the
+    /// body. A chunked producer (`Response.streamWrite`) reaches the sink
+    /// while the handler is still running. `sink` returns false to abort,
+    /// which gives `error.Closed`.
+    pub fn dispatchStream(
+        self: *App,
+        request: []const u8,
+        context: anytype,
+        comptime sink: fn (@TypeOf(context), []const u8) bool,
+    ) Error!void {
+        in_memory_dispatch = true;
+        defer in_memory_dispatch = false;
+        const rc = c.cwist_app_dispatch_stream(self.raw, request.ptr, request.len, &SinkTrampoline(@TypeOf(context), sink).call, ctxPtr(context));
+        if (rc == -2) return error.Closed;
+        if (rc != 0) return error.Dispatch;
+    }
+
+    // --- Serving.
+
+    /// `listen` with the worker count and server mode given explicitly.
+    /// With more than one worker CWIST forks and this returns in each
+    /// worker process.
+    pub fn listenWith(self: *App, port: u16, options: ListenOptions) Error!void {
+        const mode: c_int = switch (options.mode) {
+            .reactor => 1,
+            .pool => 0,
+            .from_env => -1,
+        };
+        const rc = c.cwist_app_listen_ex(self.raw, port, options.workers orelse 0, mode);
+        c.cwist_shutdown_reset();
+        if (rc != 0) return error.Listen;
+    }
+
+    /// Serves with the worker count and mode read from `CWIST_WORKERS`
+    /// (default: one process per core) and `CWIST_C1M_MODE`. With more
+    /// than one worker CWIST forks and this returns in each worker.
+    pub fn listenFromEnv(self: *App, port: u16) Error!void {
+        const rc = c.cwist_app_listen(self.raw, port);
+        c.cwist_shutdown_reset();
+        if (rc != 0) return error.Listen;
+    }
+
+    /// Serves this app on `public_port` and on every port in `ports` (at
+    /// most 63 more) until a graceful shutdown. Ports detached with
+    /// `multiportApp` serve their own sub-app.
+    pub fn multiport(self: *App, public_port: u16, ports: []const u16) Error!void {
+        const list = c.cwist_create_multiport_from_array(ports.ptr, ports.len);
+        if (!list.valid) return error.Listen;
+        var raw: [*c]c.cwist_app = self.raw;
+        const rc = c.cwist_app_multiport(&raw, public_port, list);
+        c.cwist_shutdown_reset();
+        if (rc != 0) return error.Listen;
+    }
+
+    /// Detaches one additional port into its own sub-app, which starts as
+    /// a copy of this app's configuration and can be tuned separately
+    /// (routes, middleware) before `multiport`. The sub-app is owned by
+    /// this app: do not `deinit` it. Null on failure. Detaching the
+    /// public port makes `multiport` fail.
+    pub fn multiportApp(self: *App, port: u16) ?App {
+        var raw: [*c]c.cwist_app = self.raw;
+        const sub = c.cwist_multiport_get_app(&raw, port);
+        if (sub == null) return null;
+        return .{ .raw = sub };
+    }
+
     /// Runs one raw HTTP/1.x request through the router and handlers in
     /// memory, with no socket, and returns the serialized response (status
     /// line, headers and body), allocated with `allocator`.
@@ -1260,6 +1802,7 @@ const bodyOf = test_util.bodyOf;
 
 test {
     _ = @import("http_test.zig");
+    _ = @import("web_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {

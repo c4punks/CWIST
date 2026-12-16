@@ -10,7 +10,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
-  (`src/http.zig`, `src/html.zig`) add a Zig layer on top:
+  (`src/http.zig`, `src/html.zig`, `src/web.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -118,6 +118,18 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `Element`, `Component(Props)` | HTML element builder and components |
 | `http.statusReason`, `formatDate`, `parseDate`, `methodName`, `parseMethod`, `serverStats` | Small helpers |
 | `App` | Server lifecycle, routes (`routeWith`, `RouteOptions`), middleware, error handlers, WebSocket routes, static files, HTTPS/HTTP2/HTTP3 setup |
+| `App` (more) | Context-free forms (`routeSimple`, `useSimple`, `useOrPoison`, `onErrorSimple`, `onStatusSimple`, `websocketSimple`), `websocketWith`, `urlFor`, assets (`assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl`), `enableMetrics`, `enableHealthz`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, sessions (`useSession`, `setSessionName`, `setSessionMaxAge`), `useDb`, `useNukeDb`, `useDbPool`, `useRedis`, `useScheduler`, `autoRdbms`, `mountRdbms`, TLS (`reloadTls`, `usePqcLayer`, `setTlsGroups`), `configureBdr`, `setMaxMemspace`, `listenWith`, `listenFromEnv`, `multiport`, `multiportApp`, `dispatchRequest`, `dispatchStream` |
+| `middleware` (more) | `compressWith`, `resetCompressionBackends`, `csrf`, `wafLite`, `session`, `otelTrace`, `rateLimitReset` |
+| `Request` (app) | `session`, `csrfToken`, `otelTraceId`, `endpointOptions`, flash messages (`flashSet`, `flashGet`, `flashPeek`, `flashPopAllJson`) |
+| `web.Mux` | Standalone router with groups and per-route middleware |
+| `web.Session` | Signed cookie session of a request |
+| `web.Config` | Configuration from the environment and `.env` files |
+| `web.Logger`, `web.log_async` | Leveled logging and the background log writer |
+| `web.health`, `web.metrics` | Readiness probes and the Prometheus registry |
+| `web.TestClient` | In-process HTTP client with a cookie jar |
+| `web.Bdr` | Response cache (Big Dumb Reply) |
+| `web.StreamRequest` | Request fed in pieces, dispatched with a streaming response |
+| `web.wafIsSafe`, `web.sanitizeHtml`, `web.RdbmsProvider`, `web.applyProfile`, `web.installSignalHandlers` | Helpers |
 | `WebSocket`, `Message` | Blocking WebSocket connection and received messages |
 | `shutdown` | Graceful shutdown from any thread |
 
@@ -190,6 +202,11 @@ in the C headers; Zig does not manage their lifetimes automatically.
   `CwistString`, `Multipart`, ...) whose `deinit` frees it with CWIST's
   allocator. Strings returned by accessors are borrowed and NUL terminated
   (`[:0]const u8`), so they can be passed back to the API.
+* A registration that takes no context (`routeSimple`, `useSimple`,
+  `web.Mux.handle`, ...) uses the C form without a context pointer: the
+  handler is a comptime function, so each registration gets its own C entry
+  point and no state is kept in globals or tables. Those C forms return
+  nothing, so a failed registration is not reported.
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.

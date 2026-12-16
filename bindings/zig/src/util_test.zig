@@ -33,3 +33,42 @@ pub fn hasHeader(haystack: []const u8, needle: []const u8) bool {
 pub fn refAll(comptime types: anytype) void {
     inline for (types) |T| std.testing.refAllDecls(T);
 }
+
+extern "c" fn fflush(stream: ?*anyopaque) c_int;
+extern "c" fn close(fd: c_int) c_int;
+
+/// Redirects a file descriptor (1 or 2) into a pipe, so a test can read
+/// what C code printed. The test runner talks to the build over stdout, so
+/// output written there by C must be captured.
+pub const Capture = struct {
+    saved: c_int,
+    read_fd: c_int,
+    target: c_int,
+
+    pub fn begin(target: c_int) !Capture {
+        _ = fflush(null);
+        var fds: [2]std.c.fd_t = undefined;
+        if (std.c.pipe(&fds) != 0) return error.Pipe;
+        const saved = std.c.dup(target);
+        if (saved < 0) return error.Dup;
+        if (std.c.dup2(fds[1], target) < 0) return error.Dup;
+        _ = close(fds[1]);
+        return .{ .saved = saved, .read_fd = fds[0], .target = target };
+    }
+
+    /// Restores the descriptor and returns what was written (up to
+    /// `buf.len` bytes; keep the output well under a pipe buffer).
+    pub fn end(self: Capture, buf: []u8) []u8 {
+        _ = fflush(null);
+        _ = std.c.dup2(self.saved, self.target);
+        _ = close(self.saved);
+        const n = std.c.read(self.read_fd, buf.ptr, buf.len);
+        _ = close(self.read_fd);
+        return buf[0..@intCast(@max(n, 0))];
+    }
+};
+
+/// `std.fmt.bufPrint` with a NUL terminator.
+pub fn printZ(buf: []u8, comptime fmt: []const u8, args: anytype) ![:0]u8 {
+    return std.mem.printSentinel(buf, fmt, args, 0);
+}

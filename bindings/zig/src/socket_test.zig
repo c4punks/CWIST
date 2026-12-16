@@ -10,6 +10,7 @@ const testing = std.testing;
 
 test {
     _ = @import("http_socket_test.zig");
+    _ = @import("app_socket_test.zig");
 }
 
 /// A port the kernel reports free: bind 127.0.0.1:0 and read it back.
@@ -51,16 +52,36 @@ pub const Server = struct {
     result: cwist.Error!void = {},
     done: std.atomic.Value(bool) = .init(false),
 
+    how: How = .listen,
+    extra_port: u16 = 0,
+
+    pub const How = enum { listen, pool, from_env, multiport };
+
     fn run(self: *Server) void {
-        self.result = self.app.listen(self.port);
+        self.result = switch (self.how) {
+            .listen => self.app.listen(self.port),
+            .pool => self.app.listenWith(self.port, .{ .workers = 1, .mode = .pool }),
+            .from_env => self.app.listenFromEnv(self.port),
+            .multiport => self.app.multiport(self.port, &.{self.extra_port}),
+        };
         self.done.store(true, .release);
+    }
+
+    pub fn runPublic(self: *Server) void {
+        self.run();
     }
 
     /// Serves `app` on a fresh port until `stop`.
     pub fn start(app: *cwist.App, tls: bool) !*Server {
+        return startHow(app, tls, .listen, 0);
+    }
+
+    /// `start` through another listen entry point. `port` 0 picks one.
+    pub fn startHow(app: *cwist.App, tls: bool, how: How, port: u16) !*Server {
         cwist.c.g_cwist_drain_timeout_sec = 0;
         const self = try testing.allocator.create(Server);
-        self.* = .{ .thread = undefined, .app = app, .port = try pickPort() };
+        self.* = .{ .thread = undefined, .app = app, .port = if (port != 0) port else try pickPort(), .how = how };
+        if (how == .multiport) self.extra_port = try pickPort();
         self.thread = try std.Thread.spawn(.{}, run, .{self});
         var tries: u32 = 0;
         while (tries < 400) : (tries += 1) {
@@ -334,4 +355,10 @@ test "HTTPS round trip" {
     var buf: [256]u8 = undefined;
     const got = (try curl(&buf, srv.port, "/secure")) orelse return error.CurlFailed;
     try testing.expectEqualStrings("over tls", got);
+
+    // A bad certificate leaves the old one serving; a good one swaps in.
+    try testing.expectError(error.Config, app.reloadTls("/nonexistent/cert.pem", "/nonexistent/key.pem"));
+    try app.reloadTls("../../example/othello-web/server.crt", "../../example/othello-web/server.key");
+    const again = (try curl(&buf, srv.port, "/secure")) orelse return error.CurlFailed;
+    try testing.expectEqualStrings("over tls", again);
 }
