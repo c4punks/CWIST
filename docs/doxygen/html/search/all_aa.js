@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['언어_0',['문서 언어',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md730',1,'']]]
+  ['어노테이션_20달기_0',['1. 라우트에 어노테이션 달기',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md866',1,'']]],
+  ['어노테이션_20태그_1',['어노테이션 태그',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md867',1,'']]]
 ];

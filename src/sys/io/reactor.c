@@ -1219,8 +1219,16 @@ cwist_reactor_t *cwist_reactor_create(void) {
     return r;
 }
 
+static _Atomic(cwist_reactor_destroy_hook_fn) g_reactor_destroy_hook;
+
+void cwist_reactor_internal_set_destroy_hook(cwist_reactor_destroy_hook_fn hook) {
+    atomic_store(&g_reactor_destroy_hook, hook);
+}
+
 void cwist_reactor_destroy(cwist_reactor_t *reactor) {
     if (!reactor) return;
+    cwist_reactor_destroy_hook_fn destroy_hook = atomic_load(&g_reactor_destroy_hook);
+    if (destroy_hook) destroy_hook(reactor);
 #ifdef __linux__
     latency_probe_dump(reactor);
 #endif

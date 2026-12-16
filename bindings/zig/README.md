@@ -6,10 +6,13 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   (`b.addTranslateC`, see `src/cwist.h`) and available as `cwist.c`.
   `src/cwist.h` includes every canonical header (all of
   `include/cwist/<area>/`, plus `openapi.h` and `livemsg.h`; not the WASM,
-  WASI or bare-metal port headers), so `cwist.c` has 903 of the 913
+  WASI or bare-metal port headers), so `cwist.c` has 924 of the 934
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (lwIP port functions) with the reason.
-* `src/cwist.zig` adds a Zig layer on top:
+* `src/cwist.zig` (the package root) and the files it re-exports
+  (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`,
+  `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`, `src/data.zig`,
+  `src/css.zig`, `src/validation.zig`, `src/security.zig`, `src/sys.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -21,6 +24,13 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   * `Request`, `Response`, and `OwnedResponse`
   * Deferred async responses (`AsyncResponse.defer`, `respond`, `respondWith`, `abort`, `setTimeout`)
   * In-memory `dispatch`, `listen` and `shutdown`
+
+## Status
+
+The Zig binding is a supported CWIST binding and ships with CWIST v4.5.1.
+It is versioned separately from CWIST, in `build.zig.zon` (currently
+0.3.0). While the version is 0.x, a breaking change to the public Zig API
+bumps the minor number and is noted in this file.
 
 ## Zig version
 
@@ -39,10 +49,19 @@ export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 cd bindings/zig && zig build test
 ```
 
-`zig build test` runs the in-memory tests in `src/cwist.zig` and the
-real-socket tests in `src/socket_test.zig` (HTTP routes, error handlers,
-static files with 304, WebSocket echo and the Origin policy, HTTPS through
-`curl`). The HTTPS test needs `curl`.
+`zig build test` runs the in-memory tests (`src/cwist.zig` and the
+`src/*_test.zig` files it imports) and the real-socket tests
+(`src/socket_test.zig` and the `*_socket_test.zig` files it imports: HTTP
+routes, error handlers, static files with 304, live SSE, chunked bodies,
+deferred responses, WebSocket echo and the Origin policy, HTTPS through
+`curl`). The HTTPS test needs `curl`. Test files are written under
+`.zig-cache/tmp/`.
+
+The tests that need an external server run only when their environment
+variable is set, and are skipped otherwise: `CWIST_REDIS_HOST` or
+`CWIST_REDIS_PORT` (Redis or Valkey), `CWIST_NATS_URL` (NATS; JetStream for
+the job queue), `CWIST_PG_CONNINFO` and `CWIST_MYSQL_CONNINFO` (connection
+strings; CWIST must be built with PostgreSQL or MySQL support).
 
 ## API coverage gate
 
@@ -56,8 +75,9 @@ thing from the header list without a compiler. Both run in `zig.yml`. The step
 reads `docs/api/` and works only inside the CWIST repository.
 
 The script also checks the idiomatic layer: every translated function must be
-called by `src/cwist.zig` (as `c.<name>`) or be listed in `api-unwrapped.txt`
-(reachable through the raw `c` module only). That list may only shrink too.
+called by a wrapper source under `src/` (as `c.<name>`; test files do not
+count) or be listed in `api-unwrapped.txt` with the reason it is raw only.
+That list may only shrink too.
 
 `build.zig` links libcwist and its bundled dependencies statically from the
 `cwist.pc` link directories; `-lstdc++` maps to Zig's own libc++. On macOS,
@@ -100,20 +120,91 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `Response` | Borrowed view of one HTTP response |
 | `OwnedResponse` | Heap-allocated response for out-of-handler use |
 | `AsyncResponse` | Deferred response across threads |
+| `Request` (more) | `queryParams`, `pathParams`, `cookies`, `multipart`, `clientIp`, `wantsFragment`, `fragmentTarget` |
+| `Response` (more) | `body`, `header`, `removeHeader`, security headers, `setBodyStatic`, `setBodyManaged`, `sendFile`, chunked producer (`streamBegin`/`streamWrite`/`streamEnd`), buffered SSE (`sseInit`/`sseEvent`/`sseData`/`sseComment`), cookies, HTML answers (`setHtml`, `setView`, `addOob`, `htmlRedirect`), `serialize`, `serializeHead`, `stringify` |
+| `OwnedRequest` | A request parsed from bytes, for tools and tests |
+| `SString`, `CwistString` | CWIST strings and owned C strings (`deinit` frees with `cwist_free`) |
+| `Arena` | Request-scoped bump allocator; `QueryMap.initInArena`, `OwnedResponse.initInArena` |
+| `QueryMap`, `Cookies`, `CookieOptions` | String maps, cookie parsing, `http.cookieEncode`/`cookieDecode` |
+| `Multipart` | `multipart/form-data` parser |
+| `JsonBuilder` | JSON text builder |
+| `HeaderList` | Standalone header list |
+| `SseStream`, `SseEvent` | Live Server-Sent Events stream that outlives the handler |
+| `Element`, `Component(Props)` | HTML element builder and components |
+| `http.statusReason`, `formatDate`, `parseDate`, `methodName`, `parseMethod`, `serverStats` | Small helpers |
 | `App` | Server lifecycle, routes (`routeWith`, `RouteOptions`), middleware, error handlers, WebSocket routes, static files, HTTPS/HTTP2/HTTP3 setup |
+| `App` (more) | Context-free forms (`routeSimple`, `useSimple`, `useOrPoison`, `onErrorSimple`, `onStatusSimple`, `websocketSimple`), `websocketWith`, `urlFor`, assets (`assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl`), `enableMetrics`, `enableHealthz`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, sessions (`useSession`, `setSessionName`, `setSessionMaxAge`), `useDb`, `useNukeDb`, `useDbPool`, `useRedis`, `useScheduler`, `autoRdbms`, `mountRdbms`, TLS (`reloadTls`, `usePqcLayer`, `setTlsGroups`), `configureBdr`, `setMaxMemspace`, `listenWith`, `listenFromEnv`, `multiport`, `multiportApp`, `dispatchRequest`, `dispatchStream` |
+| `middleware` (more) | `compressWith`, `resetCompressionBackends`, `csrf`, `wafLite`, `session`, `otelTrace`, `rateLimitReset` |
+| `Request` (app) | `session`, `csrfToken`, `otelTraceId`, `endpointOptions`, flash messages (`flashSet`, `flashGet`, `flashPeek`, `flashPopAllJson`) |
+| `App.websocketAsync`, `AsyncWebSocket` | WebSocket route on the callback-shaped (reactor) path |
+| `WebSocket` (more) | `sendFragments`, `sendSequenced`, `recvSequenced`, `close` |
+| `OwnedWebSocket`, `realtime.upgradeResponse` | Standalone upgrade on a socket the caller owns, and the 101 answer without sending |
+| `Json`, `JsonValue` | Owned JSON trees and borrowed read-only nodes (cJSON) |
+| `graphql.Schema` | Query and mutation resolvers, `execute`, `serve` |
+| `graphql.Subscriptions`, `graphql.EventSource`, `graphql.publish` | graphql-ws endpoint, subscription resolvers and the in-process broker |
+| `Reactor` | A reactor the application runs, for graphql-ws and `webrtc.Context.initOn` |
+| `livemsg` | Message runtime over WebSocket or WebRTC (`Runtime`, `Peer`, `Reply`, `serve`, `serveArgs`) |
+| `webrtc.Context`, `webrtc.Conn` | DataChannel server: SDP answers, message, channel and close callbacks |
+| `HttpClient` | HTTP/1.1 and HTTP/2 client (libcurl): redirects, timeout, CA bundle, Alt-Svc, `file://` root |
+| `Http3Client` | HTTP/3 client over QUIC: server, trust, timeouts, retries, 0-RTT, datagrams |
+| `grpc` | Server methods (`unary`, `stream`, `unaryWith`, `streamWith`, `unregister`, `health`, `reflection`), `Stream`, `Client` and `Call`, `Channel` and `ChannelCall` (load balancing, retries, service config), framing (`encodeMessage`, `decodeMessage`, `Decoder`), metadata |
+| `grpc.pb` | Protobuf wire format `Writer` and `Reader` |
+| `proxy` | Reverse proxy rules (`route`, `portForward`, `tcpForward`, `udpForward`), `configure`, `listen`, `reset` |
+| `tls.stats`, `App.useEch`, `Request.pushResource` | TLS listener counters, ECH (the call fails unless the TLS library has ECH), HTTP/2 server push |
+| `Db`, `DbPool`, `data.nuke`, `data.migrate` | SQLite connection, connection pool, NukeDB and schema migrations |
+| `Orm` | ORM over a SQL socket: JSON and typed results, insert/update/delete/select helpers |
+| `Pg`, `MySql` | PostgreSQL and MySQL connections (need a CWIST built with them) |
+| `Redis`, `RedisPool`, `RedisReply` | Redis client, pool and reply trees; `middleware.rateLimitIpRedis` |
+| `Nats` | NATS publish and subscribe |
+| `JobQueue` | Durable at-least-once job queue on Redis streams or NATS JetStream |
+| `Scheduler` | In-process background and delayed jobs |
+| `data.crypt`, `data.sync` | Sealed SQLite images and the one-shot database transfer |
+| `App.db`, `App.dbPool`, `App.redisPool`, `App.scheduler` | The handles an app owns after `useDb`, `useDbPool`, `useRedis`, `useScheduler` |
+| `css` | Colors (`Rgb`, `Hsl`), generated design system (`Config`), `minify`, `bundle`, component-scoped classes (`Scope`) |
+| `template` | Template engine: strings and files, diagnostics, include root |
+| `validation.schema`, `validation.zod`, `validation.heal` | JSON schemas, strict validation, JSON repair |
+| `validation.Bind` | Binds JSON, form and query data into an `extern struct` with rules; 400 answers |
+| `jwt`, `Request.jwtClaims` | HS256, ES256 and EdDSA tokens, chunked tokens, the claims of the JWT middleware |
+| `seq`, `seq_auth` | Sequenced fragments and their authenticated envelope |
+| `siphash` | SipHash-2-4 |
+| `sys.log`, `sys.availableRam`, `sys.isRamCritical`, `sys.IoQueue` | Internal log level, memory headroom, platform job queue |
+| `CwistBytes` | Binary data owned by the caller (`deinit` frees with `cwist_free`) |
+| `web.Mux` | Standalone router with groups and per-route middleware; `handleWith` for handlers with a context the router can own |
+| `web.Session`, `web.OwnedSession` | Signed cookie session of a request; `Session.detach` takes it out of the request |
+| `web.Config` | Configuration from the environment and `.env` files |
+| `web.Logger`, `web.log_async` | Leveled logging and the background log writer |
+| `web.health`, `web.metrics` | Readiness probes (`registerWith` for an owned context) and the Prometheus registry |
+| `web.TestClient` | In-process HTTP client with a cookie jar |
+| `web.Bdr` | Response cache (Big Dumb Reply) |
+| `web.StreamRequest` | Request fed in pieces, dispatched with a streaming response |
+| `App.http3`, `Http3Context`, `Http3Conn` | HTTP/3 settings of an app (early data, push, timeouts, datagram callbacks, last close error) and datagrams on the connection of a request (`Request.http3Conn`) |
+| `Request.pushResourceHttp3`, `Request.app`, `Request.db` | HTTP/3 server push for the request being handled; the app and the database that serve a request |
+| `App.websocketAsyncWith` | Async WebSocket route with open and close hooks and an owned context |
+| `graphql.Subscriptions.route` | graphql-ws on a route of the app |
+| `Reactor.ignoreGlobalShutdown` | A reactor that keeps running through `shutdown()` |
+| `jwt.Claims.json` | The whole claims payload as JSON (numbers, arrays, objects) |
+| `web.wafIsSafe`, `web.sanitizeHtml`, `web.RdbmsProvider`, `web.applyProfile`, `web.installSignalHandlers` | Helpers |
 | `WebSocket`, `Message` | Blocking WebSocket connection and received messages |
 | `shutdown` | Graceful shutdown from any thread |
 
-## Raw-only (not yet wrapped)
+## Raw-only functions
 
-Every other baseline function is reachable through `cwist.c` without a Zig
-wrapper: for example SQLite and the ORM (`cwist/core/db/`), sessions, cookies,
-CSRF, multipart and SSE (`cwist/net/http/`), gRPC and protobuf
-(`cwist/net/grpc/`), Redis and NATS (`cwist/net/redis/`, `cwist/net/nats/`),
-the HTTP and test clients, templates, metrics, logging and configuration,
-the scheduler, SipHash and the arena. Include paths are those of
-`include/cwist/` in the repository; `src/cwist.h` lists them. WebTransport is
-declared but has no wrapper and none is planned.
+765 of the 924 bound functions are used by the Zig layer. `api-unwrapped.txt`
+lists the other 159 with the reason; they stay reachable through `cwist.c`.
+All 159 are raw only by design; no entry waits for a C API change:
+
+* Allocator, garbage collector and malloc
+  interception internals, reactor and io_uring primitives, HTTP/2 and QUIC
+  internals and flow control, the fast-path writer, TLS and QUIC listeners on
+  a caller-made socket, socket-level helpers, and WebTransport (declared, not
+  wrapped, and no wrapper is planned).
+* `cwist_metric_set` and `cwist_metric_observe` take a C `long double`,
+  which has no portable ABI: `web.metrics.set` and `web.metrics.observe`
+  call the `f64` variants (`cwist_metric_set_f64`,
+  `cwist_metric_observe_f64`).
+
+Include paths are those of `include/cwist/` in the repository; `src/cwist.h`
+lists them.
 
 ## Raw access
 
@@ -126,10 +217,9 @@ fn handler(ctx: void, req: cwist.Request, res: cwist.Response) void {
     _ = ctx;
     _ = req;
 
-    // Raw C call for a feature without a Zig wrapper.
-    const log = cwist.c.cwist_logger_create("myapp");
-    cwist.c.cwist_logger_info(log, "request received");
-    cwist.c.cwist_logger_destroy(log);
+    // Raw C call for a function without a Zig wrapper.
+    const pending = cwist.c.cwist_gc_scope_pending_count();
+    _ = pending;
 
     res.setStatus(200);
     res.setBody("ok") catch {};
@@ -159,12 +249,50 @@ in the C headers; Zig does not manage their lifetimes automatically.
   and later ones return false. Call `deinit` exactly once; it answers 500 if
   the exchange is still pending. (0.2.0 changed this from a copyable value,
   where completing two copies released the C handle twice.)
-* `middleware.jwtAuth(secret)` copies the secret into memory that lives for
-  the rest of the process, because CWIST keeps the pointer.
+* `middleware.jwtAuth(secret)` passes the secret to CWIST, which copies it
+  (since CWIST 4.5.1; the binding no longer keeps its own copy).
+* The `...With` forms that take a `deinit` function (`Mux.handleWith`,
+  `health.registerWith`, `App.websocketAsyncWith`, `grpc.unaryWith`,
+  `grpc.streamWith`) hand the context to CWIST: `deinit` runs exactly once,
+  when the registration ends or when the registration call fails. Pass
+  `null` to keep ownership.
 * CWIST runs handlers on several worker threads at once, so a context must
   be safe to use from any thread.
 * No Zig error crosses into C, and a panic aborts the process (Zig does not
   unwind).
+* Strings passed to C are `[:0]const u8`. A string with a NUL byte before
+  its end is refused with `error.InteriorNul` (lookups return null), because
+  C would read a shorter string. Bodies and other binary data are slices and
+  use the length-carrying C functions.
+* Memory CWIST allocates is returned as an owning type (`SString`,
+  `CwistString`, `Multipart`, ...) whose `deinit` frees it with CWIST's
+  allocator. Strings returned by accessors are borrowed and NUL terminated
+  (`[:0]const u8`), so they can be passed back to the API.
+* A registration that takes no context (`routeSimple`, `useSimple`,
+  `web.Mux.handle`, ...) uses the C form without a context pointer: the
+  handler is a comptime function, so each registration gets its own C entry
+  point and no state is kept in globals or tables. Those C forms return
+  nothing, so a failed registration is not reported.
+* Realtime callbacks (`websocketAsync`, GraphQL subscription resolvers,
+  `livemsg` handlers, WebRTC callbacks) run on a CWIST reactor thread, not
+  on the thread that registered them. An `AsyncWebSocket` is valid inside
+  the callback it was passed to: CWIST's public API has no close
+  notification for that path.
+* graphql-ws connections are served on a `Reactor` the application runs,
+  from a socket the application upgraded itself
+  (`graphql.Subscriptions.upgrade`, then `attach`). CWIST has no app route
+  for that endpoint.
+* A GraphQL resolver that returns an error resolves its field to `null`;
+  CWIST's resolver interface cannot add an entry to `errors`.
+* A gRPC handler that returns a Zig error answers with status INTERNAL and
+  the error name as the message.
+* `proxy` rules and settings are process-wide, as in C. `proxy.listen`
+  serves like `cwist_app_listen` and forks workers when `CWIST_WORKERS` is
+  above 1.
+* HTTP/3 server settings that act on the QUIC context (datagram callbacks,
+  timeouts, server push) are not wrapped: CWIST has no accessor for an
+  app's HTTP/3 context. They are listed in `api-unwrapped.txt` with the
+  proposed C function.
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.

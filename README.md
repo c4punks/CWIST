@@ -103,7 +103,7 @@ yet (for example, the wasip2 demo does not promise crash-durable writes).
 |-------|-------------|
 | **Embedded / bare metal** | Cortex-M Thumb-2 builds; STM32F769I-DISCO (physical-board validated), NUCLEO-H743ZI2 (reference integration), and STM32F429I-DISCO (planned) examples; raw-lwIP HTTP, optional mbedTLS HTTPS, static connection pools, bounded response streaming |
 | **Protocols** | HTTP/1.1, HTTP/2 (h2/h2c), HTTP/3 (QUIC, via lsquic), WebSocket, WebTransport, WebRTC data channels |
-| **TLS / Security** | BoringSSL, one-call hybrid post-quantum TLS (X25519MLKEM768), ECH, certificate hot reload, JWT, CSRF, WAF, rate limiting, secure headers, encrypted DB columns |
+| **TLS / Security** | BoringSSL, one-call hybrid post-quantum TLS (X25519MLKEM768), certificate hot reload, JWT, CSRF, WAF, rate limiting, secure headers, encrypted DB columns |
 | **Database** | SQLite3 + ORM and migrations, Nuke DB (in-memory SQLite synced to disk on COMMIT), PostgreSQL/MySQL/MariaDB detection by wire protocol |
 | **Routing** | Express-style `:param` routes, mux router, chainable middleware |
 | **Async handlers** | `cwist_async_defer` / `cwist_async_respond`: move blocking work to a job thread and answer later without stalling the reactor |

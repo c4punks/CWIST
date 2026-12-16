@@ -1,4 +1,8 @@
 var searchData=
 [
-  ['홀수_20소수_20거듭제곱_20p_20e_20e_202_0',['2.2 홀수 소수 거듭제곱 p^e, e &gt;= 2',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md795',1,'']]]
+  ['호스트에서_20게이트_20너머로_20확장하기_0',['단일 호스트에서 게이트 너머로 확장하기',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md768',1,'']]],
+  ['호출_20절감_20감사_20로컬_2012코어_20ryzen_205600x_1',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
+  ['호출_20프로파일_2',['기준 시스템 호출 프로파일',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md779',1,'']]],
+  ['호환성_3',['내부 API 호환성',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md741',1,'']]],
+  ['호환성_20변경을_20명시하기_4',['4. 호환성 변경을 명시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md675',1,'']]]
 ];

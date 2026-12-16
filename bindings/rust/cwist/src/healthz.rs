@@ -1,0 +1,228 @@
+//! Health probes behind `/healthz`, `/live` and `/ready`
+//! ([`App::enable_healthz`](crate::App::enable_healthz)).
+
+use crate::support::{catch_leak, cstr};
+use crate::{Error, Response};
+use cwist_sys as sys;
+use std::cell::RefCell;
+use std::ffi::{c_void, CStr, CString};
+use std::os::raw::c_char;
+
+/// Health of one subsystem, or of all of them together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthStatus {
+    /// Healthy.
+    Ok,
+    /// Working, but impaired.
+    Degraded,
+    /// Down or unreachable.
+    Fail,
+}
+
+impl HealthStatus {
+    fn to_sys(self) -> sys::cwist_health_status_t {
+        match self {
+            HealthStatus::Ok => sys::CWIST_HEALTH_OK,
+            HealthStatus::Degraded => sys::CWIST_HEALTH_DEGRADED,
+            HealthStatus::Fail => sys::CWIST_HEALTH_FAIL,
+        }
+    }
+
+    fn from_sys(s: sys::cwist_health_status_t) -> HealthStatus {
+        match s {
+            sys::CWIST_HEALTH_OK => HealthStatus::Ok,
+            sys::CWIST_HEALTH_DEGRADED => HealthStatus::Degraded,
+            _ => HealthStatus::Fail,
+        }
+    }
+}
+
+/// The result of one probe, from [`run`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeResult {
+    /// Probe name.
+    pub name: String,
+    /// What the probe reported.
+    pub status: HealthStatus,
+    /// Optional detail.
+    pub message: Option<String>,
+}
+
+type Probe = dyn Fn() -> (HealthStatus, Option<&'static CStr>) + Send + Sync + 'static;
+
+struct ProbeCtx {
+    name: CString,
+    probe: Box<Probe>,
+}
+
+/// How many probe names a thread keeps. The registry holds at most 16
+/// probes, so one evaluation writes at most 16 slots.
+const NAME_SLOTS: usize = 64;
+
+thread_local! {
+    /// The names this thread reported last. CWIST reads the `name` of a
+    /// probe result after every probe has run, when the probe's context
+    /// may already be released, so the name cannot point into the
+    /// context: each call copies it into the next slot here, which stays
+    /// untouched for the following `NAME_SLOTS - 1` probe calls of this
+    /// thread.
+    static NAMES: RefCell<(Vec<CString>, usize)> = const { RefCell::new((Vec::new(), 0)) };
+}
+
+fn park_name(name: &CStr) -> *const c_char {
+    NAMES.with(|names| {
+        let (slots, next) = &mut *names.borrow_mut();
+        let at = *next;
+        *next = (at + 1) % NAME_SLOTS;
+        if at < slots.len() {
+            slots[at] = name.to_owned();
+        } else {
+            slots.push(name.to_owned());
+        }
+        slots[at].as_ptr()
+    })
+}
+
+unsafe extern "C" fn probe_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t {
+    // SAFETY: ctx is the ProbeCtx of this registration, alive until
+    // drop_probe runs, which CWIST does only after the last call.
+    let ctx = unsafe { &*ctx.cast::<ProbeCtx>() };
+    // A panicking probe reports FAIL.
+    let mut result = (HealthStatus::Fail, None);
+    // Never NULL: CWIST prints it without a check.
+    let mut name: *const c_char = b"\0".as_ptr().cast();
+    catch_leak(|| {
+        name = park_name(&ctx.name);
+        result = (ctx.probe)();
+    });
+    sys::cwist_health_probe_t {
+        name,
+        status: result.0.to_sys(),
+        message: result.1.map_or(std::ptr::null(), CStr::as_ptr),
+    }
+}
+
+unsafe extern "C" fn drop_probe(ctx: *mut c_void) {
+    catch_leak(|| {
+        // SAFETY: ctx came from Box::into_raw in `register`; CWIST calls
+        // this hook exactly once per registration.
+        drop(unsafe { Box::from_raw(ctx.cast::<ProbeCtx>()) });
+    });
+}
+
+/// Registers a probe in the process-wide registry, or replaces the probe
+/// already registered under `name`. Probes run in registration order on
+/// whichever thread answers `/healthz`.
+///
+/// The probe returns its status and an optional static message. A panic in
+/// it reports [`HealthStatus::Fail`].
+///
+/// The registry owns the closure and drops it exactly once: at
+/// [`unregister`], when another probe replaces it under the same name, or
+/// before this returns an error (the registry is full). CWIST waits for a
+/// running call of the probe before it drops it. A probe that is still
+/// registered when the process exits is never dropped, because the
+/// registry is never torn down.
+pub fn register<F>(name: &str, probe: F) -> Result<(), Error>
+where
+    F: Fn() -> (HealthStatus, Option<&'static CStr>) + Send + Sync + 'static,
+{
+    let name = cstr(name, "probe name")?;
+    let name_ptr = name.as_ptr();
+    let ctx = Box::into_raw(Box::new(ProbeCtx {
+        name,
+        probe: Box::new(probe),
+    }));
+    // SAFETY: CWIST copies the name (name_ptr points into the boxed
+    // context, which is live here); the registry owns ctx from this call
+    // on and runs drop_probe exactly once, right away on failure.
+    let registered = unsafe {
+        sys::cwist_healthz_register_ex(name_ptr, Some(probe_tramp), ctx.cast(), Some(drop_probe))
+    };
+    if registered {
+        Ok(())
+    } else {
+        Err(Error::Call("cwist_healthz_register_ex"))
+    }
+}
+
+/// A probe given as a plain function ([`register_fn`]).
+pub type ProbeFn = fn() -> (HealthStatus, &'static CStr, Option<&'static CStr>);
+
+unsafe extern "C" fn probe_fn_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t {
+    // SAFETY: ctx is the function pointer register_fn stored, and function
+    // and data pointers have the same size and representation on every
+    // platform CWIST supports.
+    let probe = unsafe { std::mem::transmute::<*mut c_void, ProbeFn>(ctx) };
+    let mut result: (HealthStatus, &'static CStr, Option<&'static CStr>) =
+        (HealthStatus::Fail, Default::default(), None);
+    catch_leak(|| result = probe());
+    sys::cwist_health_probe_t {
+        name: result.1.as_ptr(),
+        status: result.0.to_sys(),
+        message: result.2.map_or(std::ptr::null(), CStr::as_ptr),
+    }
+}
+
+/// [`register`] for a plain function: nothing is allocated and nothing
+/// has to be released. The function returns its status, the name to
+/// report (normally the one it is registered under) and an optional
+/// message, all static.
+pub fn register_fn(name: &str, probe: ProbeFn) -> Result<(), Error> {
+    let name = cstr(name, "probe name")?;
+    // SAFETY: the name is copied; the context is the function pointer
+    // itself, valid for the life of the program.
+    let registered = unsafe {
+        sys::cwist_healthz_register(name.as_ptr(), Some(probe_fn_tramp), probe as *mut c_void)
+    };
+    if registered {
+        Ok(())
+    } else {
+        Err(Error::Call("cwist_healthz_register"))
+    }
+}
+
+/// Removes the probe registered under `name` and drops its closure.
+pub fn unregister(name: &str) -> Result<(), Error> {
+    let name = cstr(name, "probe name")?;
+    // SAFETY: the name is only compared for the call.
+    unsafe { sys::cwist_healthz_unregister(name.as_ptr()) };
+    Ok(())
+}
+
+/// Runs every probe and returns their results with the overall status:
+/// `Ok` only when all are, `Fail` when any failed, `Degraded` otherwise.
+pub fn run() -> (HealthStatus, Vec<ProbeResult>) {
+    const MAX: usize = 64;
+    // SAFETY: an all-zero probe result (NULL strings, status 0) is valid.
+    let mut probes: [sys::cwist_health_probe_t; MAX] = unsafe { std::mem::zeroed() };
+    let mut count = 0usize;
+    let mut overall = sys::CWIST_HEALTH_OK;
+    // SAFETY: the array holds MAX entries; the out pointers are valid.
+    unsafe { sys::cwist_healthz_run(probes.as_mut_ptr(), MAX, &mut count, &mut overall) };
+    let text = |p: *const c_char| {
+        // SAFETY: names and messages are NULL or NUL-terminated strings
+        // that outlive the run (registered names, static messages).
+        (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
+    };
+    let results = probes[..count.min(MAX)]
+        .iter()
+        .map(|p| ProbeResult {
+            name: text(p.name).unwrap_or_default(),
+            status: HealthStatus::from_sys(p.status),
+            message: text(p.message),
+        })
+        .collect();
+    (HealthStatus::from_sys(overall), results)
+}
+
+impl Response<'_> {
+    /// Fills the response with the health report as JSON: 200 when every
+    /// probe is healthy, 503 otherwise.
+    pub fn healthz(&mut self) -> Result<(), Error> {
+        let res = self.live()?;
+        // SAFETY: the response is live.
+        unsafe { sys::cwist_app_healthz(res) };
+        Ok(())
+    }
+}

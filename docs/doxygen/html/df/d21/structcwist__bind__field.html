@@ -142,16 +142,14 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:a0b46be239f1e7a5d1ce44e514b7e7957"><td class="mdescLeft">&#160;</td><td class="mdescRight">sizeof(destination) for bounds checking.  <br /></td></tr>
 <tr class="separator:a0b46be239f1e7a5d1ce44e514b7e7957"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a608825203f2308730ed627352783c6b2" id="r_a608825203f2308730ed627352783c6b2"><td class="memItemLeft" align="right" valign="top">const <a class="el" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d21/structcwist__bind__field.html#a608825203f2308730ed627352783c6b2">rules</a></td></tr>
-<tr class="memdesc:a608825203f2308730ed627352783c6b2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rule array; a type == -1 sentinel is required.  <br /></td></tr>
 <tr class="separator:a608825203f2308730ed627352783c6b2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6c1267f1db8fbe35608602f835fb6b7e" id="r_a6c1267f1db8fbe35608602f835fb6b7e"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d21/structcwist__bind__field.html#a6c1267f1db8fbe35608602f835fb6b7e">rule_count</a></td></tr>
-<tr class="memdesc:a6c1267f1db8fbe35608602f835fb6b7e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Optional iteration bound; the sentinel is still required.  <br /></td></tr>
 <tr class="separator:a6c1267f1db8fbe35608602f835fb6b7e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Per-field binding descriptor. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00074">74</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00081">81</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
 <a id="acadecd9ad542c78a2c32288171f9bbe2" name="acadecd9ad542c78a2c32288171f9bbe2"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#acadecd9ad542c78a2c32288171f9bbe2">&#9670;&#160;</a></span>json_key</h2>
@@ -167,7 +165,7 @@ Public Attributes</h2></td></tr>
 
 <p>Source key in JSON/Form payload. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00075">75</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00082">82</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -182,10 +180,10 @@ Public Attributes</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+<p>Optional bound on how many entries of <code>rules</code> are read, sentinel included; 0 (what CWIST_BIND_FIELD leaves) reads up to the sentinel. It does not replace the sentinel: for N rules pass N + 1. A smaller value stops before the sentinel and the bind fails with "rule list
+is missing its sentinel". </p>
 
-<p>Optional iteration bound; the sentinel is still required. </p>
-
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00080">80</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00099">99</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -200,10 +198,9 @@ Public Attributes</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+<p>Rule array ending in a type == -1 sentinel, as CWIST_BIND_RULES builds it, or NULL for no rules. At most 31 rules before the sentinel are read. </p>
 
-<p>Rule array; a type == -1 sentinel is required. </p>
-
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00079">79</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00091">91</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -221,7 +218,7 @@ Public Attributes</h2></td></tr>
 
 <p>Byte offset inside the user struct. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00077">77</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00084">84</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -239,7 +236,7 @@ Public Attributes</h2></td></tr>
 
 <p>sizeof(destination) for bounds checking. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00078">78</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00085">85</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -257,7 +254,7 @@ Public Attributes</h2></td></tr>
 
 <p>Destination C type. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00076">76</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00083">83</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>

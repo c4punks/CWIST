@@ -7,7 +7,7 @@ use std::slice;
 /// A bump allocator backed by a recycled generation buffer: many small
 /// allocations, one bulk release on drop.
 ///
-/// An allocation returns `None` when the active generation is exhausted —
+/// An allocation returns `None` when the active generation is exhausted:
 /// CWIST's contract is that the caller then falls back to the heap.
 ///
 /// Allocations take `&mut self` and return references tied to that borrow,
@@ -24,6 +24,10 @@ impl Arena {
         // SAFETY: no preconditions; NULL means allocation failed.
         let raw = unsafe { sys::cwist_arena_create(generation_bytes) };
         NonNull::new(raw).map(|raw| Arena { raw })
+    }
+
+    pub(crate) fn as_ptr(&self) -> *mut sys::cwist_arena_t {
+        self.raw.as_ptr()
     }
 
     /// Allocates `len` bytes and returns them as a zeroed slice (CWIST's

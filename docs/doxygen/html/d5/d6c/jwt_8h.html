@@ -115,7 +115,8 @@ $(document).ready(function(){initNavTree('d5/d6c/jwt_8h.html','../../'); initRes
 
 <p>JWT (JSON Web Token) generation and verification.  
 <a href="#details">More...</a></p>
-<div class="textblock"><code>#include &lt;stdbool.h&gt;</code><br />
+<div class="textblock"><code>#include &lt;cjson/cJSON.h&gt;</code><br />
+<code>#include &lt;stdbool.h&gt;</code><br />
 <code>#include &lt;stddef.h&gt;</code><br />
 <code>#include &lt;stdint.h&gt;</code><br />
 <code>#include &lt;time.h&gt;</code><br />
@@ -124,15 +125,17 @@ Include dependency graph for jwt.h:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d0/d5d/jwt_8h__incl.png" border="0" usemap="#ainclude_2cwist_2security_2jwt_2jwt_8h" alt=""/></div>
 <map name="ainclude_2cwist_2security_2jwt_2jwt_8h" id="ainclude_2cwist_2security_2jwt_2jwt_8h">
-<area shape="rect" title="JWT (JSON Web Token) generation and verification." alt="" coords="116,5,279,45"/>
-<area shape="rect" title=" " alt="" coords="5,93,88,119"/>
-<area shape="poly" title=" " alt="" coords="162,48,83,89,80,84,160,43"/>
-<area shape="rect" title=" " alt="" coords="112,93,187,119"/>
-<area shape="poly" title=" " alt="" coords="188,47,166,83,161,80,183,44"/>
-<area shape="rect" title=" " alt="" coords="211,93,282,119"/>
-<area shape="poly" title=" " alt="" coords="212,44,234,80,230,83,207,47"/>
-<area shape="rect" title=" " alt="" coords="307,93,371,119"/>
-<area shape="poly" title=" " alt="" coords="232,43,307,84,304,89,230,48"/>
+<area shape="rect" title="JWT (JSON Web Token) generation and verification." alt="" coords="203,5,366,45"/>
+<area shape="rect" title=" " alt="" coords="5,93,116,119"/>
+<area shape="poly" title=" " alt="" coords="232,48,107,91,105,86,230,43"/>
+<area shape="rect" title=" " alt="" coords="141,93,223,119"/>
+<area shape="poly" title=" " alt="" coords="261,48,210,87,206,83,258,43"/>
+<area shape="rect" title=" " alt="" coords="247,93,322,119"/>
+<area shape="poly" title=" " alt="" coords="287,46,287,79,282,79,282,46"/>
+<area shape="rect" title=" " alt="" coords="347,93,417,119"/>
+<area shape="poly" title=" " alt="" coords="310,43,359,82,355,87,307,48"/>
+<area shape="rect" title=" " alt="" coords="442,93,506,119"/>
+<area shape="poly" title=" " alt="" coords="331,43,434,85,432,90,329,48"/>
 </map>
 </div>
 </div><div class="textblock"><div class="dynheader">
@@ -184,6 +187,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a05776c1f6f45fbb9499e8b8788fbc64e" id="r_a05776c1f6f45fbb9499e8b8788fbc64e"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/d6c/jwt_8h.html#a05776c1f6f45fbb9499e8b8788fbc64e">cwist_jwt_claims_get</a> (const cwist_jwt_claims *claims, const char *key)</td></tr>
 <tr class="memdesc:a05776c1f6f45fbb9499e8b8788fbc64e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Retrieve a claim value by key from decoded claims.  <br /></td></tr>
 <tr class="separator:a05776c1f6f45fbb9499e8b8788fbc64e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aaa3b0fc3339267c185974a4f19391777" id="r_aaa3b0fc3339267c185974a4f19391777"><td class="memItemLeft" align="right" valign="top">const cJSON *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/d6c/jwt_8h.html#aaa3b0fc3339267c185974a4f19391777">cwist_jwt_claims_json</a> (const cwist_jwt_claims *claims)</td></tr>
+<tr class="memdesc:aaa3b0fc3339267c185974a4f19391777"><td class="mdescLeft">&#160;</td><td class="mdescRight">The whole verified payload as a JSON object.  <br /></td></tr>
+<tr class="separator:aaa3b0fc3339267c185974a4f19391777"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a22f0ad8ebf932941f73e52625fbf78da" id="r_a22f0ad8ebf932941f73e52625fbf78da"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/d6c/jwt_8h.html#a22f0ad8ebf932941f73e52625fbf78da">cwist_jwt_claims_destroy</a> (cwist_jwt_claims *claims)</td></tr>
 <tr class="memdesc:a22f0ad8ebf932941f73e52625fbf78da"><td class="mdescLeft">&#160;</td><td class="mdescRight">Free a claims object.  <br /></td></tr>
 <tr class="separator:a22f0ad8ebf932941f73e52625fbf78da"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -252,7 +258,7 @@ Functions</h2></td></tr>
 
 <p>Opaque JWT claims object returned after successful verification. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d6c/jwt_8h_source.html#l00025">25</a> of file <a class="el" href="../../d5/d6c/jwt_8h_source.html">jwt.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d6c/jwt_8h_source.html#l00026">26</a> of file <a class="el" href="../../d5/d6c/jwt_8h_source.html">jwt.h</a>.</p>
 
 </div>
 </div>
@@ -293,7 +299,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00944">944</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00948">948</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -330,7 +336,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00886">886</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00890">890</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -385,6 +391,38 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="aaa3b0fc3339267c185974a4f19391777" name="aaa3b0fc3339267c185974a4f19391777"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aaa3b0fc3339267c185974a4f19391777">&#9670;&#160;</a></span>cwist_jwt_claims_json()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const cJSON * cwist_jwt_claims_json </td>
+          <td>(</td>
+          <td class="paramtype">const cwist_jwt_claims *&#160;</td>
+          <td class="paramname"><em>claims</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>The whole verified payload as a JSON object. </p>
+<p><a class="el" href="../../d5/d6c/jwt_8h.html#a05776c1f6f45fbb9499e8b8788fbc64e" title="Retrieve a claim value by key from decoded claims.">cwist_jwt_claims_get()</a> only returns string claims. This gives read access to every claim, whatever its type (numbers such as "exp", booleans, arrays, nested objects), through the cJSON API.</p>
+<p>Ownership and lifetime: the object is borrowed from <code>claims</code> and stays valid until <a class="el" href="../../d5/d6c/jwt_8h.html#a22f0ad8ebf932941f73e52625fbf78da" title="Free a claims object.">cwist_jwt_claims_destroy()</a>. For claims from <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#a4e08ffed838908a792a6b7f431cdca4e" title="Retrieve JWT claims stored by cwist_mw_jwt_auth from a request.">cwist_mw_jwt_get_claims()</a> that is when the middleware chain returns to the JWT middleware. Do not modify it and do not pass it to cJSON_Delete(); copy it with cJSON_Duplicate() to keep it longer.</p>
+<p>Thread safety: reading is safe from several threads as long as none of them destroys <code>claims</code>.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">claims</td><td>Claims object returned by one of the verify functions. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>The payload object, or NULL when <code>claims</code> is NULL. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00882">882</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+
+</div>
+</div>
 <a id="a3e0f7b9add2bcba43c82ce9f6c5ea2d6" name="a3e0f7b9add2bcba43c82ce9f6c5ea2d6"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a3e0f7b9add2bcba43c82ce9f6c5ea2d6">&#9670;&#160;</a></span>cwist_jwt_join_chunks()</h2>
 
@@ -432,11 +470,11 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Heap-allocated null-terminated JWT string, or NULL when the chunk set is invalid/incomplete or assembly/allocation fails.</dd></dl>
 <p>The caller owns the returned string and must free it with <a class="el" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306" title="Free memory obtained via cwist_alloc/cwist_strdup/etc.">cwist_free()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00959">959</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00963">963</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00196">cwist_seq_assembler_create()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00223">cwist_seq_assembler_destroy()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00268">cwist_seq_assembler_feed()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00393">cwist_seq_assembler_get_data()</a>, and <a class="el" href="../../d2/d8b/seq_8c_source.html#l00063">cwist_seq_chunk_parse()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01028">cwist_jwt_verify_chunks()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01032">cwist_jwt_verify_chunks()</a>.</p>
 
 </div>
 </div>
@@ -487,7 +525,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d8/d80/jwt_8c_source.html#l00180">JWT_ALG_HS256</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01004">cwist_jwt_sign_chunks()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01008">cwist_jwt_sign_chunks()</a>.</p>
 
 </div>
 </div>
@@ -562,9 +600,9 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Heap-allocated chunk array, or NULL when signing or chunking fails.</dd></dl>
 <p>Free the result with <a class="el" href="../../d5/d6c/jwt_8h.html#aea871d4338c9ae6eae0aa726f45e0e68" title="Free chunk objects returned by cwist_jwt_split_chunks().">cwist_jwt_chunks_free()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l01004">1004</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l01008">1008</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00690">cwist_jwt_sign()</a>, and <a class="el" href="../../d8/d80/jwt_8c_source.html#l00907">cwist_jwt_split_chunks()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00690">cwist_jwt_sign()</a>, and <a class="el" href="../../d8/d80/jwt_8c_source.html#l00911">cwist_jwt_split_chunks()</a>.</p>
 
 </div>
 </div>
@@ -737,11 +775,11 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Heap-allocated array of <code>out_count</code> chunks, or NULL on invalid input, split failure, or allocation failure.</dd></dl>
 <p>Each chunk's <code>data</code> buffer is owned by the caller and must be released with <a class="el" href="../../d5/d6c/jwt_8h.html#aea871d4338c9ae6eae0aa726f45e0e68" title="Free chunk objects returned by cwist_jwt_split_chunks().">cwist_jwt_chunks_free()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00907">907</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l00911">911</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d3c/seq_8h_source.html#l00062">cwist_seq_message::chunk_lens</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00061">cwist_seq_message::chunks</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00063">cwist_seq_message::count</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00178">cwist_seq_message_free()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00125">cwist_seq_split()</a>, <a class="el" href="../../d5/d6c/jwt_8h_source.html#l00085">cwist_jwt_chunk::data</a>, and <a class="el" href="../../d5/d6c/jwt_8h_source.html#l00086">cwist_jwt_chunk::len</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d3c/seq_8h_source.html#l00062">cwist_seq_message::chunk_lens</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00061">cwist_seq_message::chunks</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00063">cwist_seq_message::count</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00178">cwist_seq_message_free()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00125">cwist_seq_split()</a>, <a class="el" href="../../d5/d6c/jwt_8h_source.html#l00107">cwist_jwt_chunk::data</a>, and <a class="el" href="../../d5/d6c/jwt_8h_source.html#l00108">cwist_jwt_chunk::len</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01004">cwist_jwt_sign_chunks()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01008">cwist_jwt_sign_chunks()</a>.</p>
 
 </div>
 </div>
@@ -790,7 +828,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d8/d80/jwt_8c_source.html#l00180">JWT_ALG_HS256</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01028">cwist_jwt_verify_chunks()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d8/d80/jwt_8c_source.html#l01032">cwist_jwt_verify_chunks()</a>.</p>
 
 </div>
 </div>
@@ -849,9 +887,9 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Heap-allocated verified claims object, or NULL when assembly, parsing, signature verification, or claim validation fails.</dd></dl>
 <p>The caller owns the result and must release it with <a class="el" href="../../d5/d6c/jwt_8h.html#a22f0ad8ebf932941f73e52625fbf78da" title="Free a claims object.">cwist_jwt_claims_destroy()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l01028">1028</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d80/jwt_8c_source.html#l01032">1032</a> of file <a class="el" href="../../d8/d80/jwt_8c_source.html">jwt.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00959">cwist_jwt_join_chunks()</a>, and <a class="el" href="../../d8/d80/jwt_8c_source.html#l00850">cwist_jwt_verify()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00963">cwist_jwt_join_chunks()</a>, and <a class="el" href="../../d8/d80/jwt_8c_source.html#l00850">cwist_jwt_verify()</a>.</p>
 
 </div>
 </div>

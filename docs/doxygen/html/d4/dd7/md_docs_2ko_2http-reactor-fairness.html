@@ -108,13 +108,13 @@ $(document).ready(function(){initNavTree('d4/dd7/md_docs_2ko_2http-reactor-fairn
   <div class="headertitle"><div class="title">HTTP/1.1 파이프라인 공정성과 프레이밍</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md707"></a> 관련: <a href="https://github.com/c4punks/CWIST/issues/25">이슈 #25</a>.</p>
-<h1><a class="anchor" id="autotoc_md708"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md737"></a> 관련: <a href="https://github.com/c4punks/CWIST/issues/25">이슈 #25</a>.</p>
+<h1><a class="anchor" id="autotoc_md738"></a>
 범위</h1>
 <p>이벤트 기반 HTTP/1.1 핸들러는 **호출 한 번에 완결된 요청을 최대 16개**까지 처리합니다. 버퍼에 남은 요청은 핸들러를 재귀 호출하거나 다음 읽기 이벤트를 기다리지 않고, 리액터의 FIFO post 큐를 거쳐 이어서 처리합니다. 이 상한은 경과 시간이 아니라 요청 디스패치 횟수에 걸립니다. 블로킹 핸들러, 큰 본문, 동기 파일 스트림 작업은 여전히 리액터를 붙잡고 있을 수 있습니다.</p>
 <p>논블로킹 파서의 예비 패스에는 헤더 블록만 넘깁니다. 본문은 검증을 마친 Content-Length, chunked 조립기가 그 뒤에 공급합니다. 이렇게 하면 뒤따르는 파이프라인 메시지를 본문 없는 요청에 복사하지 않아도 되고, 긴 파이프라인에서 요청마다 그 불필요한 복사를 반복하지 않아도 됩니다.</p>
 <p>half-close 상태는 continuation을 넘어가도 유지됩니다. 상대방이 쓰기 쪽을 닫은 뒤에도 버퍼에 있는 완결된 요청에는 응답합니다. 끝에 남은 불완전한 요청은 무한정 re-arm하지 않고 닫습니다. 풀을 파괴할 때는 마지막 리액터 드레인에서 deferred 완료가 새 continuation을 만드는 것도 막습니다.</p>
-<h1><a class="anchor" id="autotoc_md709"></a>
+<h1><a class="anchor" id="autotoc_md739"></a>
 동작 회귀 테스트</h1>
 <div class="fragment"><div class="line">make WERROR=1 test_http_pipeline test_http_fairness test_async_defer test_http_chunked</div>
 </div><!-- fragment --><p><code>test_http_pipeline</code>은 본문 없는 GET, Content-Length: 0, 양수 길이, chunked 프레이밍을 같은 stash에 다른 요청이 함께 들어 있는 상태로 검사합니다.</p>
@@ -128,13 +128,13 @@ $(document).ready(function(){initNavTree('d4/dd7/md_docs_2ko_2http-reactor-fairn
 </ul>
 <p>단언의 기준은 지연 시간 임계값이 아니라 처리 순서, 프레이밍, 수명 주기입니다. watchdog과 poll 타임아웃은 깨진 테스트가 멈춰 있지 않게 막는 용도일 뿐입니다. Makefile은 전체 스위트에서 이 변형들을 실행하고, macOS 집중 CI job은 새 테스트 타깃 두 개를 명시적으로 실행합니다.</p>
 <p>dev 기준 코드는 요청 **256/256**개를 다 처리한 뒤에야 프로브를 처리했고, 뒤따르는 파이프라인 바이트를 GET 본문으로 노출했습니다. 처음 만든 공정성 구현에서는 수명 주기 회귀 두 가지가 추가로 드러났습니다. half-close에서 요청이 잘리는 문제와, 마지막 파괴 드레인 안에서 post가 만들어지는 문제입니다. 둘 다 전용 회귀 테스트가 있습니다.</p>
-<h1><a class="anchor" id="autotoc_md710"></a>
+<h1><a class="anchor" id="autotoc_md740"></a>
 성능 주장의 범위</h1>
 <p>이 테스트들은 특정 HOL 블로킹 메커니즘을 제거했다는 점을 입증합니다. 원래 이슈의 645.72 ms P99.999가 해결됐다는 점까지 입증하지는 <b>않습니다</b>.</p>
 <p>이와 별도로 저장소의 <code>GET /</code> 벤치마크 앱을 closed-loop 방식으로 비교했습니다. 환경은 Linux x86_64, GCC 13.3, wrk 4.1.0이고, 프로세스와 리액터는 하나, 클라이언트 스레드는 둘, 동시성은 64, 256, 512, 워밍업 2초, 샘플 10초, 변형마다 세 라운드였습니다. 유효한 실행 18개 모두 전송 오류와 상태 코드 오류가 없었습니다. 처리량은 비슷했고, 극단 백분위수의 지연 시간은 일관되게 개선되지 않았습니다. 이 실험에 쓴 것은 정리 단계 전용 가드를 마지막으로 넣기 전의 공정성, 프레이밍 후보 버전이며, 최종 릴리스의 성능 승인 게이트가 아닙니다.</p>
 <p>이 결과만으로 #25를 닫지 마세요. 그 이슈의 원래 벤치마크는 다른 부하 생성기를 씁니다. 꼬리 지연 시간을 일반화해 주장하려면 먼저 원래의 명령, 리비전, 워커 설정, 리소스 한도, 호스트 조건을 재현해야 합니다. P99.999는 관측 수가 충분해야 하고 반복 실행도 필요합니다.</p>
 <p>로컬에서 비교할 만한 실행을 하려면 클라이언트와 서버를 시작하기 전에 양쪽 모두 <b>소프트</b> 디스크립터 한도를 기존 하드 한도 안에서 올리세요. 예를 들면 <code>ulimit -n 65536</code>입니다. 소프트 한도가 1024일 때는 초기 진단 실행이 CWIST의 inflight 수용 한도에 걸려 503을 반환했습니다. 그 샘플은 지연 시간 개선으로 집계하지 않고 버렸습니다.</p>
-<h1><a class="anchor" id="autotoc_md711"></a>
+<h1><a class="anchor" id="autotoc_md741"></a>
 내부 API 호환성</h1>
 <p><code>cwist_http_async_conn_t</code>를 할당하는 코드는 끝에 <code>peer_eof</code> 필드가 추가됐으므로 다시 빌드해야 합니다. <code><a class="el" href="../../d9/dab/net_2http_2http_8h.html#a1dd409ba636d610c94b01f96676e99a1" title="Drain the socket into the connection stash. Stops at EAGAIN, and also after a short read: poll is lev...">cwist_http_async_conn_fill()</a></code>은 이제 정상적인 EOF에 0을 반환하고 그 사실을 이 필드에 기록합니다. 호출자는 버퍼에 있는 완결된 요청을 드레인한 다음 닫습니다. 버퍼에 데이터가 남아 있을 때 <code><a class="el" href="../../d9/dab/net_2http_2http_8h.html#a230f3fe22f5eed8e14c6fcd3159aafab" title="Re-arm an async connection for its next event.">cwist_http_async_rearm()</a></code>은 작업을 인라인으로 실행하지 않고 예약합니다. 실패하면 연결을 소비하고 닫는 기존 계약은 그대로입니다. </p>
 </div></div><!-- contents -->

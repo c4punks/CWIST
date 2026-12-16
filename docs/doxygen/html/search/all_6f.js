@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['묶기_0',['한데 묶기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md459',1,'']]]
+  ['무중단_20재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]]
 ];

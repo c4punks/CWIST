@@ -809,96 +809,108 @@ $(document).ready(function(){initNavTree('d9/dc9/middleware_8c_source.html','../
 <div class="line"><a id="l00812" name="l00812"></a><span class="lineno">  812</span>}</div>
 <div class="line"><a id="l00813" name="l00813"></a><span class="lineno">  813</span> </div>
 <div class="line"><a id="l00814" name="l00814"></a><span class="lineno">  814</span><span class="keyword">typedef</span> <span class="keyword">struct </span>{</div>
-<div class="line"><a id="l00815" name="l00815"></a><span class="lineno">  815</span>    <span class="keyword">const</span> <span class="keywordtype">char</span> *secret;</div>
-<div class="line"><a id="l00816" name="l00816"></a><span class="lineno">  816</span>} cwist_jwt_mw_cfg_t;</div>
-<div class="line"><a id="l00817" name="l00817"></a><span class="lineno">  817</span> </div>
-<div class="line"><a id="l00818" name="l00818"></a><span class="lineno">  818</span><span class="comment">/* We keep a small static table of registered secrets.  A server rarely needs</span></div>
-<div class="line"><a id="l00819" name="l00819"></a><span class="lineno">  819</span><span class="comment"> * more than a handful of distinct signing keys.  8 slots cover the common case</span></div>
-<div class="line"><a id="l00820" name="l00820"></a><span class="lineno">  820</span><span class="comment"> * (e.g. one per audience / service) without dynamic allocation.  If more are</span></div>
-<div class="line"><a id="l00821" name="l00821"></a><span class="lineno">  821</span><span class="comment"> * needed, increase CWIST_JWT_MAX_SECRETS and add the corresponding wrapper. */</span></div>
-<div class="line"><a id="l00822" name="l00822"></a><span class="lineno">  822</span><span class="preprocessor">#define CWIST_JWT_MAX_SECRETS 8</span></div>
-<div class="line"><a id="l00823" name="l00823"></a><span class="lineno">  823</span> </div>
-<div class="line"><a id="l00824" name="l00824"></a><span class="lineno">  824</span><span class="keyword">static</span> cwist_jwt_mw_cfg_t s_jwt_cfgs[CWIST_JWT_MAX_SECRETS];</div>
-<div class="line"><a id="l00825" name="l00825"></a><span class="lineno">  825</span><span class="keyword">static</span> <span class="keywordtype">int</span> s_jwt_cfg_count = 0;</div>
-<div class="line"><a id="l00826" name="l00826"></a><span class="lineno">  826</span><span class="keyword">static</span> pthread_mutex_t s_jwt_cfg_mutex = PTHREAD_MUTEX_INITIALIZER;</div>
-<div class="line"><a id="l00827" name="l00827"></a><span class="lineno">  827</span> </div>
-<div class="line"><a id="l00828" name="l00828"></a><span class="lineno">  828</span><span class="comment">/* One wrapper function per registered secret slot, because</span></div>
-<div class="line"><a id="l00829" name="l00829"></a><span class="lineno">  829</span><span class="comment"> * cwist_middleware_func is a plain function pointer that cannot carry the</span></div>
-<div class="line"><a id="l00830" name="l00830"></a><span class="lineno">  830</span><span class="comment"> * secret itself. */</span></div>
-<div class="line"><a id="l00831" name="l00831"></a><span class="lineno">  831</span><span class="preprocessor">#define CWIST_JWT_DEFINE_WRAPPER(N)                                                      \</span></div>
-<div class="line"><a id="l00832" name="l00832"></a><span class="lineno">  832</span><span class="preprocessor">    static void cwist_mw_jwt_wrap_##N(cwist_http_request *req, cwist_http_response *res, \</span></div>
-<div class="line"><a id="l00833" name="l00833"></a><span class="lineno">  833</span><span class="preprocessor">                                      cwist_handler_func next) {                         \</span></div>
-<div class="line"><a id="l00834" name="l00834"></a><span class="lineno">  834</span><span class="preprocessor">        cwist_mw_jwt_auth_handler(req, res, next, s_jwt_cfgs[N].secret);                 \</span></div>
-<div class="line"><a id="l00835" name="l00835"></a><span class="lineno">  835</span><span class="preprocessor">    }</span></div>
-<div class="line"><a id="l00836" name="l00836"></a><span class="lineno">  836</span> </div>
-<div class="line"><a id="l00837" name="l00837"></a><span class="lineno">  837</span>CWIST_JWT_DEFINE_WRAPPER(0)</div>
-<div class="line"><a id="l00838" name="l00838"></a><span class="lineno">  838</span>CWIST_JWT_DEFINE_WRAPPER(1)</div>
-<div class="line"><a id="l00839" name="l00839"></a><span class="lineno">  839</span>CWIST_JWT_DEFINE_WRAPPER(2)</div>
-<div class="line"><a id="l00840" name="l00840"></a><span class="lineno">  840</span>CWIST_JWT_DEFINE_WRAPPER(3)</div>
-<div class="line"><a id="l00841" name="l00841"></a><span class="lineno">  841</span>CWIST_JWT_DEFINE_WRAPPER(4)</div>
-<div class="line"><a id="l00842" name="l00842"></a><span class="lineno">  842</span>CWIST_JWT_DEFINE_WRAPPER(5)</div>
-<div class="line"><a id="l00843" name="l00843"></a><span class="lineno">  843</span>CWIST_JWT_DEFINE_WRAPPER(6)</div>
-<div class="line"><a id="l00844" name="l00844"></a><span class="lineno">  844</span>CWIST_JWT_DEFINE_WRAPPER(7)</div>
-<div class="line"><a id="l00845" name="l00845"></a><span class="lineno">  845</span> </div>
-<div class="line"><a id="l00846" name="l00846"></a><span class="lineno">  846</span>static <a class="code hl_typedef" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a> s_jwt_wrappers[CWIST_JWT_MAX_SECRETS] = {</div>
-<div class="line"><a id="l00847" name="l00847"></a><span class="lineno">  847</span>    cwist_mw_jwt_wrap_0, cwist_mw_jwt_wrap_1, cwist_mw_jwt_wrap_2, cwist_mw_jwt_wrap_3,</div>
-<div class="line"><a id="l00848" name="l00848"></a><span class="lineno">  848</span>    cwist_mw_jwt_wrap_4, cwist_mw_jwt_wrap_5, cwist_mw_jwt_wrap_6, cwist_mw_jwt_wrap_7,</div>
-<div class="line"><a id="l00849" name="l00849"></a><span class="lineno">  849</span>};</div>
-<div class="line"><a id="l00850" name="l00850"></a><span class="lineno">  850</span><span class="preprocessor">#endif </span><span class="comment">/* CWIST_JWT */</span><span class="preprocessor"></span></div>
-<div class="line"><a id="l00851" name="l00851"></a><span class="lineno">  851</span> </div>
-<div class="foldopen" id="foldopen00858" data-start="{" data-end="}">
-<div class="line"><a id="l00858" name="l00858"></a><span class="lineno"><a class="line" href="../../d3/d30/sys_2app_2middleware_8h.html#a49bd9e920c1ec6ff450b7225b544ff40">  858</a></span><a class="code hl_typedef" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a> <a class="code hl_function" href="../../d9/dc9/middleware_8c.html#a49bd9e920c1ec6ff450b7225b544ff40">cwist_mw_jwt_auth</a>(<span class="keyword">const</span> <span class="keywordtype">char</span> *secret) {</div>
-<div class="line"><a id="l00859" name="l00859"></a><span class="lineno">  859</span><span class="preprocessor">#ifdef CWIST_JWT</span></div>
-<div class="line"><a id="l00860" name="l00860"></a><span class="lineno">  860</span>    <span class="keywordflow">if</span> (!secret) <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00861" name="l00861"></a><span class="lineno">  861</span>    <span class="comment">/* An empty secret would make every token signed with a zero-length</span></div>
-<div class="line"><a id="l00862" name="l00862"></a><span class="lineno">  862</span><span class="comment">     * HMAC key valid (#1508). Fail closed. */</span></div>
-<div class="line"><a id="l00863" name="l00863"></a><span class="lineno">  863</span>    <span class="keywordflow">if</span> (secret[0] == <span class="charliteral">&#39;\0&#39;</span>) {</div>
-<div class="line"><a id="l00864" name="l00864"></a><span class="lineno">  864</span>        fprintf(stderr, <span class="stringliteral">&quot;[CWIST] cwist_mw_jwt_auth: empty secret rejected\n&quot;</span>);</div>
-<div class="line"><a id="l00865" name="l00865"></a><span class="lineno">  865</span>        <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00866" name="l00866"></a><span class="lineno">  866</span>    }</div>
-<div class="line"><a id="l00867" name="l00867"></a><span class="lineno">  867</span>    <span class="keywordflow">if</span> (strlen(secret) &lt; 32) {</div>
-<div class="line"><a id="l00868" name="l00868"></a><span class="lineno">  868</span>        fprintf(stderr,</div>
-<div class="line"><a id="l00869" name="l00869"></a><span class="lineno">  869</span>                <span class="stringliteral">&quot;[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes &quot;</span></div>
-<div class="line"><a id="l00870" name="l00870"></a><span class="lineno">  870</span>                <span class="stringliteral">&quot;(RFC 7518 section 3.2 requires at least 256 bits)\n&quot;</span>);</div>
-<div class="line"><a id="l00871" name="l00871"></a><span class="lineno">  871</span>    }</div>
-<div class="line"><a id="l00872" name="l00872"></a><span class="lineno">  872</span> </div>
-<div class="line"><a id="l00873" name="l00873"></a><span class="lineno">  873</span>    pthread_mutex_lock(&amp;s_jwt_cfg_mutex);</div>
-<div class="line"><a id="l00874" name="l00874"></a><span class="lineno">  874</span> </div>
-<div class="line"><a id="l00875" name="l00875"></a><span class="lineno">  875</span>    <span class="comment">/* Reuse existing slot for the same secret */</span></div>
-<div class="line"><a id="l00876" name="l00876"></a><span class="lineno">  876</span>    <span class="keywordflow">for</span> (<span class="keywordtype">int</span> i = 0; i &lt; s_jwt_cfg_count; i++) {</div>
-<div class="line"><a id="l00877" name="l00877"></a><span class="lineno">  877</span>        <span class="keywordflow">if</span> (s_jwt_cfgs[i].secret &amp;&amp; strcmp(s_jwt_cfgs[i].secret, secret) == 0) {</div>
-<div class="line"><a id="l00878" name="l00878"></a><span class="lineno">  878</span>            pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
-<div class="line"><a id="l00879" name="l00879"></a><span class="lineno">  879</span>            <span class="keywordflow">return</span> s_jwt_wrappers[i];</div>
-<div class="line"><a id="l00880" name="l00880"></a><span class="lineno">  880</span>        }</div>
-<div class="line"><a id="l00881" name="l00881"></a><span class="lineno">  881</span>    }</div>
-<div class="line"><a id="l00882" name="l00882"></a><span class="lineno">  882</span> </div>
-<div class="line"><a id="l00883" name="l00883"></a><span class="lineno">  883</span>    <span class="keywordflow">if</span> (s_jwt_cfg_count &gt;= CWIST_JWT_MAX_SECRETS) {</div>
-<div class="line"><a id="l00884" name="l00884"></a><span class="lineno">  884</span>        pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
-<div class="line"><a id="l00885" name="l00885"></a><span class="lineno">  885</span>        fprintf(stderr, <span class="stringliteral">&quot;[CWIST] cwist_mw_jwt_auth: maximum secret slots exceeded\n&quot;</span>);</div>
-<div class="line"><a id="l00886" name="l00886"></a><span class="lineno">  886</span>        <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00815" name="l00815"></a><span class="lineno">  815</span>    <span class="comment">/* Copy of the registered secret, owned by the table. A slot is never</span></div>
+<div class="line"><a id="l00816" name="l00816"></a><span class="lineno">  816</span><span class="comment">     * rewritten or freed: its wrapper function may be installed in an app</span></div>
+<div class="line"><a id="l00817" name="l00817"></a><span class="lineno">  817</span><span class="comment">     * for the rest of the process. */</span></div>
+<div class="line"><a id="l00818" name="l00818"></a><span class="lineno">  818</span>    <span class="keyword">const</span> <span class="keywordtype">char</span> *secret;</div>
+<div class="line"><a id="l00819" name="l00819"></a><span class="lineno">  819</span>} cwist_jwt_mw_cfg_t;</div>
+<div class="line"><a id="l00820" name="l00820"></a><span class="lineno">  820</span> </div>
+<div class="line"><a id="l00821" name="l00821"></a><span class="lineno">  821</span><span class="comment">/* We keep a small static table of registered secrets.  A server rarely needs</span></div>
+<div class="line"><a id="l00822" name="l00822"></a><span class="lineno">  822</span><span class="comment"> * more than a handful of distinct signing keys.  8 slots cover the common case</span></div>
+<div class="line"><a id="l00823" name="l00823"></a><span class="lineno">  823</span><span class="comment"> * (e.g. one per audience / service) without dynamic allocation.  If more are</span></div>
+<div class="line"><a id="l00824" name="l00824"></a><span class="lineno">  824</span><span class="comment"> * needed, increase CWIST_JWT_MAX_SECRETS and add the corresponding wrapper. */</span></div>
+<div class="line"><a id="l00825" name="l00825"></a><span class="lineno">  825</span><span class="preprocessor">#define CWIST_JWT_MAX_SECRETS 8</span></div>
+<div class="line"><a id="l00826" name="l00826"></a><span class="lineno">  826</span> </div>
+<div class="line"><a id="l00827" name="l00827"></a><span class="lineno">  827</span><span class="keyword">static</span> cwist_jwt_mw_cfg_t s_jwt_cfgs[CWIST_JWT_MAX_SECRETS];</div>
+<div class="line"><a id="l00828" name="l00828"></a><span class="lineno">  828</span><span class="keyword">static</span> <span class="keywordtype">int</span> s_jwt_cfg_count = 0;</div>
+<div class="line"><a id="l00829" name="l00829"></a><span class="lineno">  829</span><span class="keyword">static</span> pthread_mutex_t s_jwt_cfg_mutex = PTHREAD_MUTEX_INITIALIZER;</div>
+<div class="line"><a id="l00830" name="l00830"></a><span class="lineno">  830</span> </div>
+<div class="line"><a id="l00831" name="l00831"></a><span class="lineno">  831</span><span class="comment">/* One wrapper function per registered secret slot, because</span></div>
+<div class="line"><a id="l00832" name="l00832"></a><span class="lineno">  832</span><span class="comment"> * cwist_middleware_func is a plain function pointer that cannot carry the</span></div>
+<div class="line"><a id="l00833" name="l00833"></a><span class="lineno">  833</span><span class="comment"> * secret itself. */</span></div>
+<div class="line"><a id="l00834" name="l00834"></a><span class="lineno">  834</span><span class="preprocessor">#define CWIST_JWT_DEFINE_WRAPPER(N)                                                      \</span></div>
+<div class="line"><a id="l00835" name="l00835"></a><span class="lineno">  835</span><span class="preprocessor">    static void cwist_mw_jwt_wrap_##N(cwist_http_request *req, cwist_http_response *res, \</span></div>
+<div class="line"><a id="l00836" name="l00836"></a><span class="lineno">  836</span><span class="preprocessor">                                      cwist_handler_func next) {                         \</span></div>
+<div class="line"><a id="l00837" name="l00837"></a><span class="lineno">  837</span><span class="preprocessor">        cwist_mw_jwt_auth_handler(req, res, next, s_jwt_cfgs[N].secret);                 \</span></div>
+<div class="line"><a id="l00838" name="l00838"></a><span class="lineno">  838</span><span class="preprocessor">    }</span></div>
+<div class="line"><a id="l00839" name="l00839"></a><span class="lineno">  839</span> </div>
+<div class="line"><a id="l00840" name="l00840"></a><span class="lineno">  840</span>CWIST_JWT_DEFINE_WRAPPER(0)</div>
+<div class="line"><a id="l00841" name="l00841"></a><span class="lineno">  841</span>CWIST_JWT_DEFINE_WRAPPER(1)</div>
+<div class="line"><a id="l00842" name="l00842"></a><span class="lineno">  842</span>CWIST_JWT_DEFINE_WRAPPER(2)</div>
+<div class="line"><a id="l00843" name="l00843"></a><span class="lineno">  843</span>CWIST_JWT_DEFINE_WRAPPER(3)</div>
+<div class="line"><a id="l00844" name="l00844"></a><span class="lineno">  844</span>CWIST_JWT_DEFINE_WRAPPER(4)</div>
+<div class="line"><a id="l00845" name="l00845"></a><span class="lineno">  845</span>CWIST_JWT_DEFINE_WRAPPER(5)</div>
+<div class="line"><a id="l00846" name="l00846"></a><span class="lineno">  846</span>CWIST_JWT_DEFINE_WRAPPER(6)</div>
+<div class="line"><a id="l00847" name="l00847"></a><span class="lineno">  847</span>CWIST_JWT_DEFINE_WRAPPER(7)</div>
+<div class="line"><a id="l00848" name="l00848"></a><span class="lineno">  848</span> </div>
+<div class="line"><a id="l00849" name="l00849"></a><span class="lineno">  849</span>static <a class="code hl_typedef" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a> s_jwt_wrappers[CWIST_JWT_MAX_SECRETS] = {</div>
+<div class="line"><a id="l00850" name="l00850"></a><span class="lineno">  850</span>    cwist_mw_jwt_wrap_0, cwist_mw_jwt_wrap_1, cwist_mw_jwt_wrap_2, cwist_mw_jwt_wrap_3,</div>
+<div class="line"><a id="l00851" name="l00851"></a><span class="lineno">  851</span>    cwist_mw_jwt_wrap_4, cwist_mw_jwt_wrap_5, cwist_mw_jwt_wrap_6, cwist_mw_jwt_wrap_7,</div>
+<div class="line"><a id="l00852" name="l00852"></a><span class="lineno">  852</span>};</div>
+<div class="line"><a id="l00853" name="l00853"></a><span class="lineno">  853</span><span class="preprocessor">#endif </span><span class="comment">/* CWIST_JWT */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00854" name="l00854"></a><span class="lineno">  854</span> </div>
+<div class="foldopen" id="foldopen00864" data-start="{" data-end="}">
+<div class="line"><a id="l00864" name="l00864"></a><span class="lineno"><a class="line" href="../../d3/d30/sys_2app_2middleware_8h.html#a49bd9e920c1ec6ff450b7225b544ff40">  864</a></span><a class="code hl_typedef" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a> <a class="code hl_function" href="../../d9/dc9/middleware_8c.html#a49bd9e920c1ec6ff450b7225b544ff40">cwist_mw_jwt_auth</a>(<span class="keyword">const</span> <span class="keywordtype">char</span> *secret) {</div>
+<div class="line"><a id="l00865" name="l00865"></a><span class="lineno">  865</span><span class="preprocessor">#ifdef CWIST_JWT</span></div>
+<div class="line"><a id="l00866" name="l00866"></a><span class="lineno">  866</span>    <span class="keywordflow">if</span> (!secret) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00867" name="l00867"></a><span class="lineno">  867</span>    <span class="comment">/* An empty secret would make every token signed with a zero-length</span></div>
+<div class="line"><a id="l00868" name="l00868"></a><span class="lineno">  868</span><span class="comment">     * HMAC key valid (#1508). Fail closed. */</span></div>
+<div class="line"><a id="l00869" name="l00869"></a><span class="lineno">  869</span>    <span class="keywordflow">if</span> (secret[0] == <span class="charliteral">&#39;\0&#39;</span>) {</div>
+<div class="line"><a id="l00870" name="l00870"></a><span class="lineno">  870</span>        fprintf(stderr, <span class="stringliteral">&quot;[CWIST] cwist_mw_jwt_auth: empty secret rejected\n&quot;</span>);</div>
+<div class="line"><a id="l00871" name="l00871"></a><span class="lineno">  871</span>        <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00872" name="l00872"></a><span class="lineno">  872</span>    }</div>
+<div class="line"><a id="l00873" name="l00873"></a><span class="lineno">  873</span>    <span class="keywordflow">if</span> (strlen(secret) &lt; 32) {</div>
+<div class="line"><a id="l00874" name="l00874"></a><span class="lineno">  874</span>        fprintf(stderr,</div>
+<div class="line"><a id="l00875" name="l00875"></a><span class="lineno">  875</span>                <span class="stringliteral">&quot;[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes &quot;</span></div>
+<div class="line"><a id="l00876" name="l00876"></a><span class="lineno">  876</span>                <span class="stringliteral">&quot;(RFC 7518 section 3.2 requires at least 256 bits)\n&quot;</span>);</div>
+<div class="line"><a id="l00877" name="l00877"></a><span class="lineno">  877</span>    }</div>
+<div class="line"><a id="l00878" name="l00878"></a><span class="lineno">  878</span> </div>
+<div class="line"><a id="l00879" name="l00879"></a><span class="lineno">  879</span>    pthread_mutex_lock(&amp;s_jwt_cfg_mutex);</div>
+<div class="line"><a id="l00880" name="l00880"></a><span class="lineno">  880</span> </div>
+<div class="line"><a id="l00881" name="l00881"></a><span class="lineno">  881</span>    <span class="comment">/* Reuse existing slot for the same secret */</span></div>
+<div class="line"><a id="l00882" name="l00882"></a><span class="lineno">  882</span>    <span class="keywordflow">for</span> (<span class="keywordtype">int</span> i = 0; i &lt; s_jwt_cfg_count; i++) {</div>
+<div class="line"><a id="l00883" name="l00883"></a><span class="lineno">  883</span>        <span class="keywordflow">if</span> (s_jwt_cfgs[i].secret &amp;&amp; strcmp(s_jwt_cfgs[i].secret, secret) == 0) {</div>
+<div class="line"><a id="l00884" name="l00884"></a><span class="lineno">  884</span>            pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
+<div class="line"><a id="l00885" name="l00885"></a><span class="lineno">  885</span>            <span class="keywordflow">return</span> s_jwt_wrappers[i];</div>
+<div class="line"><a id="l00886" name="l00886"></a><span class="lineno">  886</span>        }</div>
 <div class="line"><a id="l00887" name="l00887"></a><span class="lineno">  887</span>    }</div>
 <div class="line"><a id="l00888" name="l00888"></a><span class="lineno">  888</span> </div>
-<div class="line"><a id="l00889" name="l00889"></a><span class="lineno">  889</span>    <span class="keywordtype">int</span> slot = s_jwt_cfg_count++;</div>
-<div class="line"><a id="l00890" name="l00890"></a><span class="lineno">  890</span>    s_jwt_cfgs[slot].secret = secret;</div>
-<div class="line"><a id="l00891" name="l00891"></a><span class="lineno">  891</span> </div>
-<div class="line"><a id="l00892" name="l00892"></a><span class="lineno">  892</span>    pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
-<div class="line"><a id="l00893" name="l00893"></a><span class="lineno">  893</span>    <span class="keywordflow">return</span> s_jwt_wrappers[slot];</div>
-<div class="line"><a id="l00894" name="l00894"></a><span class="lineno">  894</span><span class="preprocessor">#else</span></div>
-<div class="line"><a id="l00895" name="l00895"></a><span class="lineno">  895</span>    <span class="comment">/* JWT compiled out (CWIST_JWT=0): no wrapper can verify tokens. */</span></div>
-<div class="line"><a id="l00896" name="l00896"></a><span class="lineno">  896</span>    (void)secret;</div>
-<div class="line"><a id="l00897" name="l00897"></a><span class="lineno">  897</span>    <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00898" name="l00898"></a><span class="lineno">  898</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00899" name="l00899"></a><span class="lineno">  899</span>}</div>
-</div>
-<div class="line"><a id="l00900" name="l00900"></a><span class="lineno">  900</span> </div>
-<div class="foldopen" id="foldopen00907" data-start="{" data-end="}">
-<div class="line"><a id="l00907" name="l00907"></a><span class="lineno"><a class="line" href="../../d3/d30/sys_2app_2middleware_8h.html#a4e08ffed838908a792a6b7f431cdca4e">  907</a></span><span class="keyword">const</span> <a class="code hl_typedef" href="../../d5/d6c/jwt_8h.html#a3d2807564663ad54f5921a3ce6d95aa0">cwist_jwt_claims</a> *<a class="code hl_function" href="../../d9/dc9/middleware_8c.html#a4e08ffed838908a792a6b7f431cdca4e">cwist_mw_jwt_get_claims</a>(<span class="keyword">const</span> <a class="code hl_struct" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req) {</div>
-<div class="line"><a id="l00908" name="l00908"></a><span class="lineno">  908</span>    <span class="keywordflow">if</span> (!req) <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00909" name="l00909"></a><span class="lineno">  909</span>    <span class="keywordflow">for</span> (<span class="keyword">const</span> <a class="code hl_typedef" href="../../d9/dc9/middleware_8c.html#a18b3d7e7f6f3fc0396e2027aca9a68ec">cwist_jwt_ctx_t</a> *ctx = t_jwt_ctx; ctx; ctx = ctx-&gt;outer) {</div>
-<div class="line"><a id="l00910" name="l00910"></a><span class="lineno">  910</span>        <span class="keywordflow">if</span> (ctx-&gt;req == req) <span class="keywordflow">return</span> ctx-&gt;claims;</div>
-<div class="line"><a id="l00911" name="l00911"></a><span class="lineno">  911</span>    }</div>
+<div class="line"><a id="l00889" name="l00889"></a><span class="lineno">  889</span>    <span class="keywordflow">if</span> (s_jwt_cfg_count &gt;= CWIST_JWT_MAX_SECRETS) {</div>
+<div class="line"><a id="l00890" name="l00890"></a><span class="lineno">  890</span>        pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
+<div class="line"><a id="l00891" name="l00891"></a><span class="lineno">  891</span>        fprintf(stderr, <span class="stringliteral">&quot;[CWIST] cwist_mw_jwt_auth: maximum secret slots exceeded\n&quot;</span>);</div>
+<div class="line"><a id="l00892" name="l00892"></a><span class="lineno">  892</span>        <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00893" name="l00893"></a><span class="lineno">  893</span>    }</div>
+<div class="line"><a id="l00894" name="l00894"></a><span class="lineno">  894</span> </div>
+<div class="line"><a id="l00895" name="l00895"></a><span class="lineno">  895</span>    <span class="comment">/* The caller&#39;s buffer may be gone when a request arrives (a binding</span></div>
+<div class="line"><a id="l00896" name="l00896"></a><span class="lineno">  896</span><span class="comment">     * passes a temporary string): keep our own copy. It lives as long as</span></div>
+<div class="line"><a id="l00897" name="l00897"></a><span class="lineno">  897</span><span class="comment">     * the wrapper can run, which is the rest of the process. */</span></div>
+<div class="line"><a id="l00898" name="l00898"></a><span class="lineno">  898</span>    <span class="keywordtype">char</span> *copy = <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a59e88ae09b889a715cfdec6966d9cb43">cwist_strdup</a>(secret);</div>
+<div class="line"><a id="l00899" name="l00899"></a><span class="lineno">  899</span>    <span class="keywordflow">if</span> (!copy) {</div>
+<div class="line"><a id="l00900" name="l00900"></a><span class="lineno">  900</span>        pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
+<div class="line"><a id="l00901" name="l00901"></a><span class="lineno">  901</span>        <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00902" name="l00902"></a><span class="lineno">  902</span>    }</div>
+<div class="line"><a id="l00903" name="l00903"></a><span class="lineno">  903</span>    <span class="keywordtype">int</span> slot = s_jwt_cfg_count;</div>
+<div class="line"><a id="l00904" name="l00904"></a><span class="lineno">  904</span>    s_jwt_cfgs[slot].secret = copy;</div>
+<div class="line"><a id="l00905" name="l00905"></a><span class="lineno">  905</span>    s_jwt_cfg_count = slot + 1;</div>
+<div class="line"><a id="l00906" name="l00906"></a><span class="lineno">  906</span> </div>
+<div class="line"><a id="l00907" name="l00907"></a><span class="lineno">  907</span>    pthread_mutex_unlock(&amp;s_jwt_cfg_mutex);</div>
+<div class="line"><a id="l00908" name="l00908"></a><span class="lineno">  908</span>    <span class="keywordflow">return</span> s_jwt_wrappers[slot];</div>
+<div class="line"><a id="l00909" name="l00909"></a><span class="lineno">  909</span><span class="preprocessor">#else</span></div>
+<div class="line"><a id="l00910" name="l00910"></a><span class="lineno">  910</span>    <span class="comment">/* JWT compiled out (CWIST_JWT=0): no wrapper can verify tokens. */</span></div>
+<div class="line"><a id="l00911" name="l00911"></a><span class="lineno">  911</span>    (void)secret;</div>
 <div class="line"><a id="l00912" name="l00912"></a><span class="lineno">  912</span>    <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00913" name="l00913"></a><span class="lineno">  913</span>}</div>
+<div class="line"><a id="l00913" name="l00913"></a><span class="lineno">  913</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00914" name="l00914"></a><span class="lineno">  914</span>}</div>
+</div>
+<div class="line"><a id="l00915" name="l00915"></a><span class="lineno">  915</span> </div>
+<div class="foldopen" id="foldopen00922" data-start="{" data-end="}">
+<div class="line"><a id="l00922" name="l00922"></a><span class="lineno"><a class="line" href="../../d3/d30/sys_2app_2middleware_8h.html#a4e08ffed838908a792a6b7f431cdca4e">  922</a></span><span class="keyword">const</span> <a class="code hl_typedef" href="../../d5/d6c/jwt_8h.html#a3d2807564663ad54f5921a3ce6d95aa0">cwist_jwt_claims</a> *<a class="code hl_function" href="../../d9/dc9/middleware_8c.html#a4e08ffed838908a792a6b7f431cdca4e">cwist_mw_jwt_get_claims</a>(<span class="keyword">const</span> <a class="code hl_struct" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req) {</div>
+<div class="line"><a id="l00923" name="l00923"></a><span class="lineno">  923</span>    <span class="keywordflow">if</span> (!req) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00924" name="l00924"></a><span class="lineno">  924</span>    <span class="keywordflow">for</span> (<span class="keyword">const</span> <a class="code hl_typedef" href="../../d9/dc9/middleware_8c.html#a18b3d7e7f6f3fc0396e2027aca9a68ec">cwist_jwt_ctx_t</a> *ctx = t_jwt_ctx; ctx; ctx = ctx-&gt;outer) {</div>
+<div class="line"><a id="l00925" name="l00925"></a><span class="lineno">  925</span>        <span class="keywordflow">if</span> (ctx-&gt;req == req) <span class="keywordflow">return</span> ctx-&gt;claims;</div>
+<div class="line"><a id="l00926" name="l00926"></a><span class="lineno">  926</span>    }</div>
+<div class="line"><a id="l00927" name="l00927"></a><span class="lineno">  927</span>    <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00928" name="l00928"></a><span class="lineno">  928</span>}</div>
 </div>
 <div class="ttc" id="aalloc_8c_html_a083b2e840cc4afee2f08f66c46f4d64d"><div class="ttname"><a href="../../d9/d39/alloc_8c.html#a083b2e840cc4afee2f08f66c46f4d64d">__attribute__</a></div><div class="ttdeci">__attribute__((constructor))</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00064">alloc.c:64</a></div></div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
@@ -920,8 +932,8 @@ $(document).ready(function(){initNavTree('d9/dc9/middleware_8c_source.html','../
 <div class="ttc" id="ahttp_8h_html_aa7eeb74d97e9a5416ffc3cd53366683da0eb90278e49edd8a2323bd4294d158b1"><div class="ttname"><a href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683da0eb90278e49edd8a2323bd4294d158b1">CWIST_HTTP_OPTIONS</a></div><div class="ttdeci">@ CWIST_HTTP_OPTIONS</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00023">http.h:23</a></div></div>
 <div class="ttc" id="ahttp_8h_html_ab75bffc747ca7b55ac62f581702f1e2a"><div class="ttname"><a href="../../dd/d56/http_8h.html#ab75bffc747ca7b55ac62f581702f1e2a">cwist_http_header_add</a></div><div class="ttdeci">cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *key, const char *value)</div><div class="ttdoc">Add a header to the list.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d43/http_8c_source.html#l02313">http.c:2313</a></div></div>
 <div class="ttc" id="ahttp_8h_html_adde639ceb53c7811c918fc8ceb0a655b"><div class="ttname"><a href="../../dd/d56/http_8h.html#adde639ceb53c7811c918fc8ceb0a655b">cwist_http_method_to_string</a></div><div class="ttdeci">const char * cwist_http_method_to_string(cwist_http_method_t method)</div><div class="ttdoc">Convert method enum to string.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d43/http_8c_source.html#l01988">http.c:1988</a></div></div>
-<div class="ttc" id="ajwt_8h_html_a22f0ad8ebf932941f73e52625fbf78da"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a22f0ad8ebf932941f73e52625fbf78da">cwist_jwt_claims_destroy</a></div><div class="ttdeci">void cwist_jwt_claims_destroy(cwist_jwt_claims *claims)</div><div class="ttdoc">Free a claims object.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d80/jwt_8c_source.html#l00886">jwt.c:886</a></div></div>
-<div class="ttc" id="ajwt_8h_html_a3d2807564663ad54f5921a3ce6d95aa0"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a3d2807564663ad54f5921a3ce6d95aa0">cwist_jwt_claims</a></div><div class="ttdeci">struct cwist_jwt_claims cwist_jwt_claims</div><div class="ttdoc">Opaque JWT claims object returned after successful verification.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d6c/jwt_8h_source.html#l00025">jwt.h:25</a></div></div>
+<div class="ttc" id="ajwt_8h_html_a22f0ad8ebf932941f73e52625fbf78da"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a22f0ad8ebf932941f73e52625fbf78da">cwist_jwt_claims_destroy</a></div><div class="ttdeci">void cwist_jwt_claims_destroy(cwist_jwt_claims *claims)</div><div class="ttdoc">Free a claims object.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d80/jwt_8c_source.html#l00890">jwt.c:890</a></div></div>
+<div class="ttc" id="ajwt_8h_html_a3d2807564663ad54f5921a3ce6d95aa0"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a3d2807564663ad54f5921a3ce6d95aa0">cwist_jwt_claims</a></div><div class="ttdeci">struct cwist_jwt_claims cwist_jwt_claims</div><div class="ttdoc">Opaque JWT claims object returned after successful verification.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d6c/jwt_8h_source.html#l00026">jwt.h:26</a></div></div>
 <div class="ttc" id="ajwt_8h_html_a7ebdc506413955dc760508df1943b0ca"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a7ebdc506413955dc760508df1943b0ca">cwist_jwt_verify</a></div><div class="ttdeci">cwist_jwt_claims * cwist_jwt_verify(const char *token, const char *secret)</div><div class="ttdoc">Verify a JWT token and return the decoded claims.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d80/jwt_8c_source.html#l00850">jwt.c:850</a></div></div>
 <div class="ttc" id="alog__async_8c_html_a322344c51ccd91d70f8434d1aa2d9275"><div class="ttname"><a href="../../df/dff/log__async_8c.html#a322344c51ccd91d70f8434d1aa2d9275">cwist_log_async_submit</a></div><div class="ttdeci">bool cwist_log_async_submit(int fd, const char *line, size_t len)</div><div class="ttdoc">Queue one complete line for fd (STDOUT_FILENO or STDERR_FILENO).</div><div class="ttdef"><b>Definition</b> <a href="../../df/dff/log__async_8c_source.html#l00272">log_async.c:272</a></div></div>
 <div class="ttc" id="alog__async_8h_html"><div class="ttname"><a href="../../de/da3/log__async_8h.html">log_async.h</a></div><div class="ttdoc">Internal hook from the log call sites into the async log writer.</div></div>
@@ -937,9 +949,9 @@ $(document).ready(function(){initNavTree('d9/dc9/middleware_8c_source.html','../
 <div class="ttc" id="amiddleware_8c_html_a191277779bc3efb796dad9be0b0ab8b7"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a191277779bc3efb796dad9be0b0ab8b7">cwist_mw_metrics</a></div><div class="ttdeci">cwist_middleware_func cwist_mw_metrics(void)</div><div class="ttdoc">Return the built-in metrics collection middleware.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00436">middleware.c:436</a></div></div>
 <div class="ttc" id="amiddleware_8c_html_a3688309aaa7f8e13d5e889d4187f13ca"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a3688309aaa7f8e13d5e889d4187f13ca">CWIST_CORS_DEFINE_WRAPPER</a></div><div class="ttdeci">#define CWIST_CORS_DEFINE_WRAPPER(N)</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00681">middleware.c:681</a></div></div>
 <div class="ttc" id="amiddleware_8c_html_a48d6e1ee5e0431412e7421e08d29750e"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a48d6e1ee5e0431412e7421e08d29750e">CWIST_RATE_LIMIT_DEFINE_WRAPPER</a></div><div class="ttdeci">#define CWIST_RATE_LIMIT_DEFINE_WRAPPER(N)</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00576">middleware.c:576</a></div></div>
-<div class="ttc" id="amiddleware_8c_html_a49bd9e920c1ec6ff450b7225b544ff40"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a49bd9e920c1ec6ff450b7225b544ff40">cwist_mw_jwt_auth</a></div><div class="ttdeci">cwist_middleware_func cwist_mw_jwt_auth(const char *secret)</div><div class="ttdoc">Register a JWT secret in a static slot and return the matching middleware wrapper.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00858">middleware.c:858</a></div></div>
+<div class="ttc" id="amiddleware_8c_html_a49bd9e920c1ec6ff450b7225b544ff40"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a49bd9e920c1ec6ff450b7225b544ff40">cwist_mw_jwt_auth</a></div><div class="ttdeci">cwist_middleware_func cwist_mw_jwt_auth(const char *secret)</div><div class="ttdoc">Register a JWT secret in a static slot and return the matching middleware wrapper.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00864">middleware.c:864</a></div></div>
 <div class="ttc" id="amiddleware_8c_html_a4b6f6d40a953fcbe496f65902a7f0797"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a4b6f6d40a953fcbe496f65902a7f0797">cwist_mw_request_id</a></div><div class="ttdeci">cwist_middleware_func cwist_mw_request_id(const char *header_name)</div><div class="ttdoc">Return the built-in request ID middleware.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00124">middleware.c:124</a></div></div>
-<div class="ttc" id="amiddleware_8c_html_a4e08ffed838908a792a6b7f431cdca4e"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a4e08ffed838908a792a6b7f431cdca4e">cwist_mw_jwt_get_claims</a></div><div class="ttdeci">const cwist_jwt_claims * cwist_mw_jwt_get_claims(const cwist_http_request *req)</div><div class="ttdoc">Retrieve the claims the JWT middleware decoded for a request.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00907">middleware.c:907</a></div></div>
+<div class="ttc" id="amiddleware_8c_html_a4e08ffed838908a792a6b7f431cdca4e"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a4e08ffed838908a792a6b7f431cdca4e">cwist_mw_jwt_get_claims</a></div><div class="ttdeci">const cwist_jwt_claims * cwist_mw_jwt_get_claims(const cwist_http_request *req)</div><div class="ttdoc">Retrieve the claims the JWT middleware decoded for a request.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00922">middleware.c:922</a></div></div>
 <div class="ttc" id="amiddleware_8c_html_a502f7df4b6e4faeb32a3dac05175359d"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a502f7df4b6e4faeb32a3dac05175359d">cwist_mw_cors</a></div><div class="ttdeci">cwist_middleware_func cwist_mw_cors(void)</div><div class="ttdoc">Same-origin-only middleware with no cross-origin access by default.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00728">middleware.c:728</a></div></div>
 <div class="ttc" id="amiddleware_8c_html_a7e7e2cdaf79a541f93fbeaf6026a83a5"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a7e7e2cdaf79a541f93fbeaf6026a83a5">IP_BUCKET_IDLE_MS</a></div><div class="ttdeci">#define IP_BUCKET_IDLE_MS</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00448">middleware.c:448</a></div></div>
 <div class="ttc" id="amiddleware_8c_html_a8d401085a579b095544a9690f150c170"><div class="ttname"><a href="../../d9/dc9/middleware_8c.html#a8d401085a579b095544a9690f150c170">CWIST_CORS_MAX_CFGS</a></div><div class="ttdeci">#define CWIST_CORS_MAX_CFGS</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dc9/middleware_8c_source.html#l00676">middleware.c:676</a></div></div>

@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['범위와_20안전_20수칙_0',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md662',1,'']]],
-  ['범위와_20원인_1',['범위와 원인',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html#autotoc_md767',1,'']]],
-  ['범위_2',['범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md657',1,'릴리스 노트의 플랫폼 지원 범위'],['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md718',1,'릴리스 범위'],['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md708',1,'범위'],['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md710',1,'성능 주장의 범위'],['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md715',1,'테스트 범위']]]
+  ['번들_0',['임베디드 번들',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md791',1,'']]],
+  ['번들_20사용하기_1',['fat 번들 사용하기',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md688',1,'']]],
+  ['번들_20크기에_20미치는_20영향_2',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md612',1,'']]],
+  ['번호_20매기기_3',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md882',1,'']]]
 ];

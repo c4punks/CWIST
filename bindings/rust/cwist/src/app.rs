@@ -40,6 +40,10 @@ type RegisterFn = unsafe extern "C" fn(
 /// threads, which is why they must be `Send + Sync`.
 pub struct App {
     pub(crate) raw: NonNull<sys::cwist_app>,
+    /// State that has to outlive the C app without a destroy hook of its
+    /// own (the NukeDB guard, for example). Dropped
+    /// after `cwist_app_destroy`, when no callback can run any more.
+    pub(crate) keep: Vec<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 impl App {
@@ -48,7 +52,10 @@ impl App {
         // SAFETY: no preconditions; NULL means allocation failed.
         let raw = unsafe { sys::cwist_app_create() };
         NonNull::new(raw)
-            .map(|raw| App { raw })
+            .map(|raw| App {
+                raw,
+                keep: Vec::new(),
+            })
             .ok_or(Error::AppCreate)
     }
 
@@ -367,13 +374,7 @@ unsafe extern "C" fn middleware_trampoline_ex(
         let request = unsafe { Request::from_raw(req) };
         let mut response = unsafe { Response::from_raw(res) };
         let mut request = request;
-        let next = Next {
-            next,
-            req,
-            res,
-            _chain: std::marker::PhantomData,
-        };
-        (ctx.middleware)(&mut request, &mut response, next);
+        (ctx.middleware)(&mut request, &mut response, Next::new(next, req, res));
     });
     if !ran {
         // Do not continue the chain: a panicking middleware has no way to
@@ -394,7 +395,21 @@ pub struct Next<'c> {
     _chain: std::marker::PhantomData<&'c mut ()>,
 }
 
-impl Next<'_> {
+impl<'c> Next<'c> {
+    /// The chain continuation of one middleware call.
+    pub(crate) fn new(
+        next: sys::cwist_handler_func,
+        req: NonNull<sys::cwist_http_request>,
+        res: NonNull<sys::cwist_http_response>,
+    ) -> Next<'c> {
+        Next {
+            next,
+            req,
+            res,
+            _chain: std::marker::PhantomData,
+        }
+    }
+
     /// Runs the rest of the chain (later middleware, then the route
     /// handler) on `req` and `res`, which must be the request and response
     /// this middleware was called with.

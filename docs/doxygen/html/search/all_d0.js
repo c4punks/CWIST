@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['전에_0',['프로덕션용으로 바꾸기 전에',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md667',1,'']]],
-  ['전역_20스위치_1',['1. cwist_full_gc(bool): 전역 스위치',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md697',1,'']]]
+  ['적합성_20감사_0',['RFC 적합성 감사',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html',1,'']]]
 ];
