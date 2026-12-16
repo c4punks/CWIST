@@ -134,6 +134,14 @@ Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요�
 cwist_app_use(app, cwist_mw_metrics());
 ```
 
+엔드포인트가 읽는 레지스트리는 직접 갱신할 수도 있습니다(`cwist/sys/metrics/metrics.h`). `cwist_metric_set()`과 `cwist_metric_observe()`는 `long double`을 받는데, 이 타입은 C 밖에서 통용되는 표현이 없습니다. `cwist_metric_set_f64()`와 `cwist_metric_observe_f64()`는 `double`을 받으며 그 밖의 동작은 같습니다. 값은 `round(value * 1000)`으로 저장되고, NaN이나 무한대, 범위를 벗어난 값은 무시됩니다. 두 함수 모두 락 없이 동작하며 어느 스레드에서든 호출할 수 있습니다.
+```c
+void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+
+cwist_metric_set_f64(cwist_metrics_registry(), CWIST_METRIC_FLOW_WINDOW_HEALTH, 87.5);
+```
+
 ### JWT 인증 미들웨어
 `Authorization` 헤더의 `Bearer` 토큰을 HMAC-SHA256으로 검증합니다. 검증에 실패하면 `401 Unauthorized`로 응답하고 체인을 중단합니다. 디코딩한 클레임은 뒤따르는 핸들러에서 `cwist_mw_jwt_get_claims()`로 가져올 수 있습니다.
 ```c

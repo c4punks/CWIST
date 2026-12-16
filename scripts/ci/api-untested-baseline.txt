@@ -61,7 +61,6 @@ cwist_is_ram_critical
 cwist_job_id
 cwist_log_write
 cwist_malloc_shim
-cwist_metric_observe
 cwist_nats_dispatch
 cwist_nats_native
 cwist_nats_publish_string

@@ -546,7 +546,9 @@ cwist_metric_add: raw only: cwist/sys/metrics/metrics.h
 cwist_metric_inc: raw only: cwist/sys/metrics/metrics.h
 cwist_metric_load: raw only: cwist/sys/metrics/metrics.h
 cwist_metric_observe: raw only: cwist/sys/metrics/metrics.h
+cwist_metric_observe_f64: new in 4.5.1, wrapper pending
 cwist_metric_set: raw only: cwist/sys/metrics/metrics.h
+cwist_metric_set_f64: new in 4.5.1, wrapper pending
 cwist_metrics_registry: raw only: cwist/sys/metrics/metrics.h
 cwist_metrics_render_prometheus: raw only: cwist/sys/metrics/metrics.h
 cwist_metrics_reset: raw only: cwist/sys/metrics/metrics.h

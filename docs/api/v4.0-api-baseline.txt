@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (893) ==
+== functions (895) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -574,7 +574,9 @@ cwist_metric_add
 cwist_metric_inc
 cwist_metric_load
 cwist_metric_observe
+cwist_metric_observe_f64
 cwist_metric_set
+cwist_metric_set_f64
 cwist_metrics_registry
 cwist_metrics_render_prometheus
 cwist_metrics_reset
@@ -899,7 +901,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (894) ==
+== function signatures (896) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1470,7 +1472,9 @@ cwist_metric_add: void (cwist_metrics_registry_t *, cwist_metric_id_t, uintmax_t
 cwist_metric_inc: void (cwist_metrics_registry_t *, cwist_metric_id_t)
 cwist_metric_load: uintmax_t (const cwist_metrics_registry_t *, cwist_metric_id_t)
 cwist_metric_observe: void (cwist_metrics_registry_t *, cwist_metric_id_t, long double)
+cwist_metric_observe_f64: void (cwist_metrics_registry_t *, cwist_metric_id_t, double)
 cwist_metric_set: void (cwist_metrics_registry_t *, cwist_metric_id_t, long double)
+cwist_metric_set_f64: void (cwist_metrics_registry_t *, cwist_metric_id_t, double)
 cwist_metrics_registry: cwist_metrics_registry_t * (void)
 cwist_metrics_render_prometheus: char * (const cwist_metrics_registry_t *)
 cwist_metrics_reset: void (cwist_metrics_registry_t *)

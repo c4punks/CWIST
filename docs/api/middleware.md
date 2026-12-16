@@ -147,6 +147,14 @@ Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request co
 cwist_app_use(app, cwist_mw_metrics());
 ```
 
+The registry behind the endpoint can also be updated directly (`cwist/sys/metrics/metrics.h`). `cwist_metric_set()` and `cwist_metric_observe()` take a `long double`, which has no portable representation outside C. `cwist_metric_set_f64()` and `cwist_metric_observe_f64()` take a `double` and behave the same way otherwise: the value is stored as `round(value * 1000)`, and a NaN, an infinity or an out-of-range value is ignored. They are lock-free and safe from any thread.
+```c
+void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+
+cwist_metric_set_f64(cwist_metrics_registry(), CWIST_METRIC_FLOW_WINDOW_HEALTH, 87.5);
+```
+
 ### JWT Auth Middleware
 Validates a `Bearer` token in the `Authorization` header using HMAC-SHA256. Responds with `401 Unauthorized` and short-circuits the chain on failure. Decoded claims are available to downstream handlers via `cwist_mw_jwt_get_claims()`.
 ```c
