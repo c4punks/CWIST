@@ -10,7 +10,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
-  (`src/http.zig`, `src/html.zig`, `src/web.zig`) add a Zig layer on top:
+  (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`, `src/realtime.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -121,6 +121,15 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `App` (more) | Context-free forms (`routeSimple`, `useSimple`, `useOrPoison`, `onErrorSimple`, `onStatusSimple`, `websocketSimple`), `websocketWith`, `urlFor`, assets (`assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl`), `enableMetrics`, `enableHealthz`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, sessions (`useSession`, `setSessionName`, `setSessionMaxAge`), `useDb`, `useNukeDb`, `useDbPool`, `useRedis`, `useScheduler`, `autoRdbms`, `mountRdbms`, TLS (`reloadTls`, `usePqcLayer`, `setTlsGroups`), `configureBdr`, `setMaxMemspace`, `listenWith`, `listenFromEnv`, `multiport`, `multiportApp`, `dispatchRequest`, `dispatchStream` |
 | `middleware` (more) | `compressWith`, `resetCompressionBackends`, `csrf`, `wafLite`, `session`, `otelTrace`, `rateLimitReset` |
 | `Request` (app) | `session`, `csrfToken`, `otelTraceId`, `endpointOptions`, flash messages (`flashSet`, `flashGet`, `flashPeek`, `flashPopAllJson`) |
+| `App.websocketAsync`, `AsyncWebSocket` | WebSocket route on the callback-shaped (reactor) path |
+| `WebSocket` (more) | `sendFragments`, `sendSequenced`, `recvSequenced`, `close` |
+| `OwnedWebSocket`, `realtime.upgradeResponse` | Standalone upgrade on a socket the caller owns, and the 101 answer without sending |
+| `Json`, `JsonValue` | Owned JSON trees and borrowed read-only nodes (cJSON) |
+| `graphql.Schema` | Query and mutation resolvers, `execute`, `serve` |
+| `graphql.Subscriptions`, `graphql.EventSource`, `graphql.publish` | graphql-ws endpoint, subscription resolvers and the in-process broker |
+| `Reactor` | A reactor the application runs, for graphql-ws and `webrtc.Context.initOn` |
+| `livemsg` | Message runtime over WebSocket or WebRTC (`Runtime`, `Peer`, `Reply`, `serve`, `serveArgs`) |
+| `webrtc.Context`, `webrtc.Conn` | DataChannel server: SDP answers, message, channel and close callbacks |
 | `web.Mux` | Standalone router with groups and per-route middleware |
 | `web.Session` | Signed cookie session of a request |
 | `web.Config` | Configuration from the environment and `.env` files |
@@ -207,6 +216,17 @@ in the C headers; Zig does not manage their lifetimes automatically.
   handler is a comptime function, so each registration gets its own C entry
   point and no state is kept in globals or tables. Those C forms return
   nothing, so a failed registration is not reported.
+* Realtime callbacks (`websocketAsync`, GraphQL subscription resolvers,
+  `livemsg` handlers, WebRTC callbacks) run on a CWIST reactor thread, not
+  on the thread that registered them. An `AsyncWebSocket` is valid inside
+  the callback it was passed to: CWIST's public API has no close
+  notification for that path.
+* graphql-ws connections are served on a `Reactor` the application runs,
+  from a socket the application upgraded itself
+  (`graphql.Subscriptions.upgrade`, then `attach`). CWIST has no app route
+  for that endpoint.
+* A GraphQL resolver that returns an error resolves its field to `null`;
+  CWIST's resolver interface cannot add an entry to `errors`.
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.

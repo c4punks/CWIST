@@ -54,6 +54,7 @@ test "multiport serves the app on two ports and a detached sub-app on one" {
     try sub.get("/admin", {}, admin);
 
     cwist.c.g_cwist_drain_timeout_sec = 0;
+    t.quietStdout();
     self.thread = try std.Thread.spawn(.{}, t.Server.runPublic, .{self});
     defer self.stop();
     var tries: u32 = 0;

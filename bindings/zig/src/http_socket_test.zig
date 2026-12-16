@@ -111,6 +111,7 @@ test "live SSE, chunked bodies, files and peer address over a socket" {
     var len: usize = 0;
     while (len < buf.len) {
         const n = sys.recv(fd, buf[len..].ptr, buf.len - len, 0);
+        if (t.interrupted(n)) continue;
         if (n <= 0) break;
         len += @intCast(n);
     }

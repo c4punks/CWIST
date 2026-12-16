@@ -11,6 +11,7 @@ const testing = std.testing;
 test {
     _ = @import("http_socket_test.zig");
     _ = @import("app_socket_test.zig");
+    _ = @import("realtime_socket_test.zig");
 }
 
 /// A port the kernel reports free: bind 127.0.0.1:0 and read it back.
@@ -39,6 +40,21 @@ pub fn scratchDir(buf: []u8, comptime name: []const u8) ![:0]const u8 {
 pub fn removeDir(dir: [:0]const u8) void {
     var cmd: [256]u8 = undefined;
     _ = sys.system((std.mem.printSentinel(&cmd, "rm -rf {s}", .{dir}, 0) catch return).ptr);
+}
+
+var stdout_quiet: std.atomic.Value(bool) = .init(false);
+
+/// Points C's `stdout` stream at /dev/null. The servers print a banner
+/// there, and the test runner talks to the build system over fd 1: once
+/// stdio's buffer filled up, the banners landed in that conversation.
+pub fn quietStdout() void {
+    if (stdout_quiet.swap(true, .acq_rel)) return;
+    const sink = sys.fopen("/dev/null", "w") orelse return;
+    if (@hasDecl(sys, "__stdoutp")) {
+        sys.__stdoutp = sink;
+    } else if (!@typeInfo(@TypeOf(&sys.stdout)).pointer.attrs.@"const") {
+        sys.stdout = sink;
+    }
 }
 
 pub fn sleepMs(ms: u32) void {
@@ -79,6 +95,7 @@ pub const Server = struct {
     /// `start` through another listen entry point. `port` 0 picks one.
     pub fn startHow(app: *cwist.App, tls: bool, how: How, port: u16) !*Server {
         cwist.c.g_cwist_drain_timeout_sec = 0;
+        quietStdout();
         const self = try testing.allocator.create(Server);
         self.* = .{ .thread = undefined, .app = app, .port = if (port != 0) port else try pickPort(), .how = how };
         if (how == .multiport) self.extra_port = try pickPort();
@@ -128,10 +145,18 @@ pub fn connect(port: u16) ?c_int {
     return fd;
 }
 
+/// True when a socket call failed only because a signal arrived. CWIST's
+/// runtime signals its threads, so a blocking call in the test's client
+/// can be interrupted.
+pub fn interrupted(n: isize) bool {
+    return n < 0 and std.c._errno().* == @backingInt(std.c.E.INTR);
+}
+
 pub fn sendAll(fd: c_int, bytes: []const u8) !void {
     var off: usize = 0;
     while (off < bytes.len) {
         const n = sys.send(fd, bytes.ptr + off, bytes.len - off, 0);
+        if (interrupted(n)) continue;
         if (n <= 0) return error.Send;
         off += @intCast(n);
     }
@@ -141,6 +166,7 @@ pub fn recvExact(fd: c_int, out: []u8) !void {
     var off: usize = 0;
     while (off < out.len) {
         const n = sys.recv(fd, out.ptr + off, out.len - off, 0);
+        if (interrupted(n)) continue;
         if (n <= 0) return error.Recv;
         off += @intCast(n);
     }
@@ -154,6 +180,7 @@ pub fn request(buf: []u8, port: u16, raw: []const u8) ![]const u8 {
     var len: usize = 0;
     while (len < buf.len) {
         const n = sys.recv(fd, buf.ptr + len, buf.len - len, 0);
+        if (interrupted(n)) continue;
         if (n <= 0) break;
         len += @intCast(n);
     }

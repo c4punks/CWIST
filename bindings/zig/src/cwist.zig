@@ -39,6 +39,8 @@ pub const c = support.c;
 pub const http = @import("http.zig");
 pub const web = @import("web.zig");
 pub const html = @import("html.zig");
+pub const json = @import("json.zig");
+pub const realtime = @import("realtime.zig");
 
 pub const SString = http.SString;
 pub const CwistString = http.CwistString;
@@ -53,6 +55,14 @@ pub const HeaderList = http.HeaderList;
 pub const OwnedRequest = http.OwnedRequest;
 pub const SseEvent = http.SseEvent;
 pub const SseStream = http.SseStream;
+pub const Json = json.Json;
+pub const JsonValue = json.Value;
+pub const AsyncWebSocket = realtime.AsyncWebSocket;
+pub const OwnedWebSocket = realtime.OwnedWebSocket;
+pub const Reactor = realtime.Reactor;
+pub const graphql = realtime.graphql;
+pub const livemsg = realtime.livemsg;
+pub const webrtc = realtime.webrtc;
 pub const Element = html.Element;
 pub const Component = html.Component;
 
@@ -99,6 +109,9 @@ pub const Error = error{
     Rejected,
     /// The output buffer passed in is too small.
     BufferTooSmall,
+    /// A non-blocking send was refused because the peer is not draining
+    /// its queue.
+    Backpressure,
     /// The connection, stream or handle is closed.
     Closed,
 };
@@ -1162,6 +1175,42 @@ pub const WebSocket = struct {
     pub fn sendBinary(self: *WebSocket, bytes: []const u8) Error!void {
         if (c.cwist_websocket_send(self.raw, c.CWIST_WS_FRAME_BINARY, bytes.ptr, bytes.len) < 0) return error.Config;
     }
+
+    /// Sends one message as RFC 6455 fragments at the given boundaries
+    /// (at most 64). Fragments may be empty; no fragment sends one empty
+    /// message. Nothing is written when the arguments are refused. After
+    /// a write failure the peer holds an unfinished message: close the
+    /// connection.
+    pub fn sendFragments(self: *WebSocket, kind: Message.Kind, fragments: []const []const u8) Error!void {
+        var list: [64]c.cwist_ws_fragment = undefined;
+        if (fragments.len > list.len) return error.BufferTooSmall;
+        for (fragments, 0..) |f, i| list[i] = .{ .data = if (f.len == 0) null else f.ptr, .len = f.len };
+        const opcode: c.cwist_ws_opcode_t = if (kind == .text) c.CWIST_WS_FRAME_TEXT else c.CWIST_WS_FRAME_BINARY;
+        const ptr: [*c]const c.cwist_ws_fragment = if (fragments.len == 0) null else &list;
+        if (c.cwist_websocket_send_fragments(self.raw, opcode, ptr, fragments.len) != 0) return error.Config;
+    }
+
+    /// Sends `bytes` as binary frames of at most `chunk_size` payload
+    /// bytes, each with CWIST's sequence header, for `recvSequenced` on
+    /// the other side.
+    pub fn sendSequenced(self: *WebSocket, bytes: []const u8, chunk_size: u16) Error!void {
+        if (chunk_size == 0) return error.Config;
+        if (c.cwist_websocket_send_sequenced(self.raw, bytes.ptr, bytes.len, chunk_size) != 0) return error.Config;
+    }
+
+    /// Blocks until every chunk of one sequenced message arrived and
+    /// returns the reassembled payload, owned by the caller. Null on
+    /// error or when the connection closed first.
+    pub fn recvSequenced(self: *WebSocket) ?CwistString {
+        var len: usize = 0;
+        return CwistString.takeLen(c.cwist_websocket_receive_sequenced(self.raw, &len), len);
+    }
+
+    /// Sends a close frame and marks the connection closed. Later sends
+    /// fail. The socket itself is closed by its owner.
+    pub fn close(self: *WebSocket) void {
+        c.cwist_websocket_close(self.raw);
+    }
 };
 
 /// A CWIST application: routes plus the C app object that serves them.
@@ -1349,6 +1398,19 @@ pub const App = struct {
         };
         const err = c.cwist_app_ws_ex(self.raw, p, &WsTrampoline(Context, handler).call, ctxPtr(context), destroy);
         if (!consume(err)) return error.Route;
+    }
+
+    /// Registers a WebSocket route on the callback-shaped path: instead
+    /// of a blocking handler per connection, the reactor calls
+    /// `handler(context, AsyncWebSocket, Message)` for each complete text
+    /// or binary message, on a reactor thread. The message is released
+    /// when the handler returns. The context is borrowed and must outlive
+    /// the app. This path needs the reactor server (`listen`, or
+    /// `listenWith` with `.reactor`). The C call returns nothing, so a
+    /// failed registration is not reported.
+    pub fn websocketAsync(self: *App, path: [:0]const u8, context: anytype, comptime handler: anytype) Error!void {
+        const T = realtime.AsyncWsTrampoline(@TypeOf(context), handler);
+        c.cwist_app_ws_async(self.raw, try support.z(path), &T.call, ctxPtr(context));
     }
 
     /// Restricts the `Origin` values a WebSocket route accepts: exact
@@ -1803,6 +1865,7 @@ const bodyOf = test_util.bodyOf;
 test {
     _ = @import("http_test.zig");
     _ = @import("web_test.zig");
+    _ = @import("realtime_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {
