@@ -228,7 +228,14 @@ int main(void) {
     assert(cwist_scheduler_schedule(s, increment_job, alloc_arg(10), 150));
     assert(cwist_scheduler_pending_count(s) == 1);
 
-    usleep(300000);
+    /* A loaded host can run the job much later than its 150 ms delay. */
+    for (int i = 0; i < 500; i++) {
+        pthread_mutex_lock(&g_mutex);
+        int c = g_counter;
+        pthread_mutex_unlock(&g_mutex);
+        if (c == 16 && cwist_scheduler_pending_count(s) == 0) break;
+        usleep(10000);
+    }
 
     pthread_mutex_lock(&g_mutex);
     assert(g_counter == 16);
