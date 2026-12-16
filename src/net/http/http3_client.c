@@ -1011,6 +1011,28 @@ static void h3c_process_io(cwist_http3_client *client, int timeout_ms) {
     lsquic_engine_process_conns(engine);
 }
 
+/* True while @p status still allows a new request stream on the connection. */
+static bool h3c_conn_usable(enum LSQUIC_CONN_STATUS status) {
+    return status == LSCONN_ST_HSK_IN_PROGRESS || status == LSCONN_ST_CONNECTED;
+}
+
+/**
+ * @brief Close the client's connection and wait until the engine reaps it.
+ *
+ * h3c_on_conn_closed() clears client->conn. A connection that does not
+ * close in an orderly way within about two seconds is aborted.
+ */
+static void h3c_drop_conn(cwist_http3_client *client) {
+    if (!client->conn) return;
+    lsquic_conn_close(client->conn);
+    for (int i = 0; i < 100 && client->conn; ++i) h3c_process_io(client, 20);
+    if (client->conn) {
+        lsquic_conn_abort(client->conn);
+        for (int i = 0; i < 100 && client->conn; ++i) h3c_process_io(client, 20);
+    }
+    client->conn = NULL;
+}
+
 /**
  * @brief lsquic SSL-context callback: hand lsquic the client SSL_CTX.
  *
@@ -1148,15 +1170,7 @@ int cwist_http3_client_set_server(cwist_http3_client *client, const char *host, 
     char *copy = strdup(host);
     if (!copy) return -1; /* keep the previous server */
 
-    if (client->conn) {
-        lsquic_conn_close(client->conn);
-        for (int i = 0; i < 100 && client->conn; ++i) h3c_process_io(client, 20);
-        if (client->conn) {
-            lsquic_conn_abort(client->conn);
-            for (int i = 0; i < 100 && client->conn; ++i) h3c_process_io(client, 20);
-        }
-        client->conn = NULL;
-    }
+    h3c_drop_conn(client);
     if (client->udp_fd >= 0) {
         close(client->udp_fd);
         client->udp_fd = -1;
@@ -1270,10 +1284,9 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
     while (attempt < max_attempts) {
         /* Ensure connection is healthy */
         if (client->conn) {
-            enum LSQUIC_CONN_STATUS st_status = lsquic_conn_status(client->conn, NULL, 0);
-            if (st_status == LSCONN_ST_CLOSED || st_status == LSCONN_ST_TIMED_OUT ||
-                st_status == LSCONN_ST_ERROR || st_status == LSCONN_ST_RESET ||
-                st_status == LSCONN_ST_HSK_FAILURE) {
+            /* Any other status (failed, closing, going away, aborted) takes
+             * no new stream: connect again. */
+            if (!h3c_conn_usable(lsquic_conn_status(client->conn, NULL, 0))) {
                 client->conn = NULL; /* lsquic will clean it up via engine */
             }
         }
@@ -1323,9 +1336,7 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
              * h3c_on_conn_closed() NULLs client->conn once the engine
              * tears the connection down. */
             if (!client->conn) break;
-            enum LSQUIC_CONN_STATUS cst = lsquic_conn_status(client->conn, NULL, 0);
-            if (cst == LSCONN_ST_HSK_FAILURE || cst == LSCONN_ST_ERROR || cst == LSCONN_ST_CLOSED ||
-                cst == LSCONN_ST_TIMED_OUT || cst == LSCONN_ST_RESET) {
+            if (!h3c_conn_usable(lsquic_conn_status(client->conn, NULL, 0))) {
                 /* The engine owns and may already have destroyed the failed
                  * connection; drop our pointer before the next attempt. */
                 client->conn = NULL;
@@ -1339,6 +1350,11 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
             }
         }
         if (!st) {
+            /* No stream within the connect timeout: the handshake did not
+             * finish. Leaving the half-open connection in place made the
+             * next attempt and the next request wait on it again, and kept
+             * the client "connected" for the setters that need it idle. */
+            h3c_drop_conn(client);
             err.error.err_i16 = -1;
             goto retry_backoff;
         }

@@ -5875,6 +5875,14 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
                     continue;
                 }
 
+                /* The listeners are non-blocking. On macOS and the BSDs an
+                 * accepted socket inherits that, and the blocking handlers
+                 * below would end the connection on the first EAGAIN, before
+                 * the request arrived. Linux never inherits it. */
+                int client_fl = fcntl(client_fd, F_GETFL, 0);
+                if (client_fl >= 0 && (client_fl & O_NONBLOCK))
+                    fcntl(client_fd, F_SETFL, client_fl & ~O_NONBLOCK);
+
                 int nodelay = 1;
                 setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
