@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (895) ==
+== functions (896) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -726,6 +726,7 @@ cwist_reactor_add_out
 cwist_reactor_create
 cwist_reactor_del
 cwist_reactor_destroy
+cwist_reactor_ignore_global_shutdown
 cwist_reactor_mod
 cwist_reactor_post
 cwist_reactor_run
@@ -901,7 +902,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (896) ==
+== function signatures (897) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1624,6 +1625,7 @@ cwist_reactor_add_out: bool (cwist_reactor_t *, int, cwist_reactor_cb_t, const v
 cwist_reactor_create: cwist_reactor_t * (void)
 cwist_reactor_del: bool (cwist_reactor_t *, int)
 cwist_reactor_destroy: void (cwist_reactor_t *)
+cwist_reactor_ignore_global_shutdown: void (cwist_reactor_t *)
 cwist_reactor_mod: bool (cwist_reactor_t *, int, cwist_reactor_cb_t, const void *, size_t)
 cwist_reactor_post: bool (cwist_reactor_t *, cwist_reactor_post_t *)
 cwist_reactor_run: void (cwist_reactor_t *)

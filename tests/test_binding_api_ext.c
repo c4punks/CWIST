@@ -21,6 +21,11 @@
 #include <cwist/net/http/http3.h>
 #endif
 #include <cwist/core/mem/alloc.h>
+#include <cwist/sys/io/reactor.h>
+#include <cwist/sys/app/shutdown.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -613,6 +618,55 @@ static void test_app_http3_context(void) {
 }
 #endif
 
+/* --- cwist_reactor_ignore_global_shutdown ------------------------------------- */
+
+static atomic_int g_reactor_returned;
+static void *reactor_run_thread(void *arg) {
+    cwist_reactor_run((cwist_reactor_t *)arg);
+    atomic_fetch_add(&g_reactor_returned, 1);
+    return NULL;
+}
+
+static bool wait_returned(int want, int max_ms) {
+    for (int i = 0; i < max_ms / 10 && atomic_load(&g_reactor_returned) != want; i++)
+        usleep(10000);
+    return atomic_load(&g_reactor_returned) == want;
+}
+
+static void test_reactor_ignore_global_shutdown(void) {
+    cwist_reactor_ignore_global_shutdown(NULL);
+    cwist_reactor_t *plain = cwist_reactor_create();
+    cwist_reactor_t *kept = cwist_reactor_create();
+    REQUIRE(plain && kept);
+    cwist_reactor_ignore_global_shutdown(kept);
+
+    int was_running = atomic_load(&g_cwist_running);
+    atomic_store(&g_cwist_running, 1);
+    atomic_store(&g_reactor_returned, 0);
+    pthread_t plain_thread, kept_thread;
+    REQUIRE(pthread_create(&plain_thread, NULL, reactor_run_thread, plain) == 0);
+    REQUIRE(pthread_create(&kept_thread, NULL, reactor_run_thread, kept) == 0);
+    usleep(50000);
+    REQUIRE(atomic_load(&g_reactor_returned) == 0);
+
+    /* The process-wide shutdown flag ends the default reactor only. */
+    atomic_store(&g_cwist_running, 0);
+    REQUIRE(wait_returned(1, 3000));
+    REQUIRE(pthread_join(plain_thread, NULL) == 0);
+    usleep(400000);
+    REQUIRE(atomic_load(&g_reactor_returned) == 1);
+
+    /* The other one runs until it is stopped. */
+    cwist_reactor_stop(kept);
+    REQUIRE(wait_returned(2, 3000));
+    REQUIRE(pthread_join(kept_thread, NULL) == 0);
+    atomic_store(&g_cwist_running, was_running);
+
+    cwist_reactor_destroy(plain);
+    cwist_reactor_destroy(kept);
+    printf("Passed reactor that ignores the global shutdown flag\n");
+}
+
 /* --- cwist_http_request_app / cwist_http_request_db --------------------------- */
 
 static cwist_app *g_seen_app;
@@ -669,6 +723,7 @@ int main(void) {
 #endif
     test_grpc_release();
     test_request_app_and_db();
+    test_reactor_ignore_global_shutdown();
 #ifdef CWIST_JWT
     test_jwt_claims_json();
 #endif

@@ -674,6 +674,7 @@ cwist_reactor_add_out: raw only: cwist/sys/io/reactor.h
 cwist_reactor_create: raw only: cwist/sys/io/reactor.h
 cwist_reactor_del: raw only: cwist/sys/io/reactor.h
 cwist_reactor_destroy: raw only: cwist/sys/io/reactor.h
+cwist_reactor_ignore_global_shutdown: new in 4.5.1, wrapper pending
 cwist_reactor_mod: raw only: cwist/sys/io/reactor.h
 cwist_reactor_post: raw only: cwist/sys/io/reactor.h
 cwist_reactor_run: raw only: cwist/sys/io/reactor.h

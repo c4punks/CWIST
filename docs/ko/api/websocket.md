@@ -259,3 +259,36 @@ cwist_graphql_publish("counter", payload); /* -> next {data:{counter: payload}} 
 
 클라이언트가 `complete {id}`를 보내든 소켓이 닫히든 구독은 누수 없이 정리됩니다. socketpair로
 구동하는 리액터에서 돌아가는 엔드투엔드 예제는 `tests/test_graphql_subscriptions.c`에 있습니다.
+
+## 리액터를 직접 실행할 때
+
+`cwist_graphql_ws_attach()`는 호출자가 `cwist_reactor_create()`로 만들고 `cwist_reactor_run()`으로 실행하는 리액터를 받습니다(`cwist/sys/io/reactor.h`). 이런 리액터에는 두 가지 규칙이 적용됩니다.
+
+### `cwist_reactor_ignore_global_shutdown`
+```c
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
+```
+기본 동작에서 `cwist_reactor_run()`은 `cwist_reactor_stop()`이 호출되거나 프로세스 전역 실행 플래그가 꺼지면(SIGTERM, SIGINT, `cwist_shutdown_request()`) 반환합니다. 후자의 경우 연결이 붙어 있는 채로 루프가 끝나고, 그 연결들의 종료 콜백은 실행되지 않습니다. 이 함수를 호출하면 리액터는 전역 플래그를 무시하고 `cwist_reactor_stop()`이 호출될 때만 멈춥니다. `cwist_reactor_run()`을 호출하기 전에, 리액터를 설정하는 스레드에서 호출하세요. 한 번 설정하면 되돌릴 수 없으며 `NULL`은 무시합니다.
+
+### 해제 순서
+리액터는 디스크립터를 일회성 콜백에 연결해 줄 뿐입니다. 어떤 연결이 붙어 있는지 알지 못하므로 연결을 한꺼번에 닫는 함수가 없고, `cwist_reactor_destroy()`는 디스크립터를 닫지도 종료 콜백을 실행하지도 않습니다. 연결을 붙인 코드가 다음 순서로 정리해야 합니다.
+
+1. 새 연결을 붙이는 일을 멈춥니다.
+2. 리액터가 실행 중일 때 붙어 있는 연결을 모두 종료합니다. 그래야 종료 콜백이 실행 스레드에서 호출되어 연결 상태를 해제합니다. 실행 스레드에서 연결을 닫거나 상대방이 닫기를 기다리면 됩니다.
+3. 마지막 종료 콜백이 반환한 뒤 `cwist_reactor_stop()`을 호출합니다. 어느 스레드에서든 호출할 수 있으며 실행 루프는 100ms 안에 이를 알아챕니다.
+4. `cwist_reactor_run()`을 호출한 스레드를 join합니다.
+5. `cwist_reactor_destroy()`를 호출한 다음, 연결이 참조하던 것을 해제합니다. 엔드포인트라면 `cwist_graphql_ws_destroy()`를 호출합니다.
+
+연결이 붙어 있는 리액터를 파괴하면 연결 상태와 디스크립터가 누수됩니다. 비동기 WebSocket 연결이라면 해제 후 사용 오류까지 생깁니다. `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC`와 `CWIST_WS_PING_INTERVAL_SEC`가 모두 `0`인 경우가 아니면, 연결이 하나라도 남아 있는 동안 워치독 스레드가 유휴 스윕을 그 리액터에 계속 게시하기 때문입니다.
+
+```c
+cwist_reactor_t *reactor = cwist_reactor_create();
+cwist_reactor_ignore_global_shutdown(reactor);
+pthread_create(&thread, NULL, run_reactor, reactor); /* cwist_reactor_run() */
+/* ... attach connections, serve ... */
+/* every connection has closed: */
+cwist_reactor_stop(reactor);
+pthread_join(thread, NULL);
+cwist_reactor_destroy(reactor);
+cwist_graphql_ws_destroy(gws);
+```
