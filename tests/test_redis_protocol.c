@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #ifdef CWIST_TEST_WRAP
@@ -162,6 +163,159 @@ static void test_send_failure_is_an_error(void) {
     cwist_redis_close(redis);
 }
 
+/* A '-' reply to a typed helper is a failure: the caller gets no reply to
+ * inspect, so success would hide refused credentials or a refused write. */
+static void test_typed_helpers_fail_on_error_reply(void) {
+    static const char refused[] = "-WRONGPASS invalid username-password pair\r\n";
+    static const char noauth[] = "-NOAUTH Authentication required.\r\n";
+    mock_server server;
+    cwist_redis_t *redis;
+    cwist_error_t err;
+    char *out = NULL;
+
+    mock_start(&server, refused);
+    redis = mock_connect(&server);
+    err = cwist_redis_auth(redis, NULL, "wrong");
+    assert(err.error.err_i16 == -EPROTO);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    mock_start(&server, refused);
+    redis = mock_connect(&server);
+    err = cwist_redis_auth(redis, "user", "wrong");
+    assert(err.error.err_i16 == -EPROTO);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    mock_start(&server, "-ERR DB index is out of range\r\n");
+    redis = mock_connect(&server);
+    err = cwist_redis_select(redis, 999);
+    assert(err.error.err_i16 == -EPROTO);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    mock_start(&server, noauth);
+    redis = mock_connect(&server);
+    err = cwist_redis_set(redis, "key", "value");
+    assert(err.error.err_i16 == -EPROTO);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    mock_start(&server, noauth);
+    redis = mock_connect(&server);
+    err = cwist_redis_get(redis, "key", &out);
+    assert(err.error.err_i16 == -EPROTO && out == NULL);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    /* The generic command keeps the legacy form. */
+    mock_start(&server, noauth);
+    redis = mock_connect(&server);
+    const void *args[] = {"GET", "key"};
+    size_t lens[] = {3, 3};
+    err = cwist_redis_command_argv(redis, 2, args, lens, &out, NULL);
+    assert(err.error.err_i16 == 0 && out == NULL);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    mock_start(&server, "+OK\r\n");
+    redis = mock_connect(&server);
+    err = cwist_redis_auth(redis, NULL, "right");
+    assert(err.error.err_i16 == 0);
+    cwist_redis_close(redis);
+    mock_join(&server);
+}
+
+/* A mock that behaves like a server reading inline commands: it answers
+ * only once a complete line has arrived, and keeps what it received. */
+typedef struct {
+    int listen_fd;
+    uint16_t port;
+    const char *wire;
+    pthread_t thread;
+    char request[256];
+    size_t request_len;
+} line_server;
+
+static void *line_server_main(void *arg) {
+    line_server *server = arg;
+    int fd = accept(server->listen_fd, NULL, NULL);
+    if (fd >= 0) {
+        struct timeval tv = {.tv_sec = 1};
+        (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        while (server->request_len < sizeof(server->request) - 1 &&
+               !memchr(server->request, '\n', server->request_len)) {
+            ssize_t n = recv(fd, server->request + server->request_len,
+                             sizeof(server->request) - 1 - server->request_len, 0);
+            if (n <= 0) break;
+            server->request_len += (size_t)n;
+        }
+        if (memchr(server->request, '\n', server->request_len))
+            (void)send_all(fd, server->wire, strlen(server->wire));
+        close(fd);
+    }
+    close(server->listen_fd);
+    return NULL;
+}
+
+static void line_server_start(line_server *server, const char *wire) {
+    memset(server, 0, sizeof(*server));
+    server->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(server->listen_fd >= 0);
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    assert(bind(server->listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(server->listen_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server->port = ntohs(addr.sin_port);
+    assert(listen(server->listen_fd, 1) == 0);
+    server->wire = wire;
+    assert(pthread_create(&server->thread, NULL, line_server_main, server) == 0);
+}
+
+/* cwist_redis_command() takes plain text such as "GET foo": the line
+ * terminator is added, so the server sees a complete inline command. Text
+ * that already ends in a newline (a RESP frame, or a terminated line) is
+ * sent as written. */
+static void test_command_plain_text_is_terminated(void) {
+    static const struct {
+        const char *cmd;
+        const char *sent;
+    } cases[] = {
+        {"GET foo", "GET foo\r\n"},
+        {"GET foo\r\n", "GET foo\r\n"},
+        {"GET foo\n", "GET foo\n"},
+        {"*2\r\n$3\r\nGET\r\n$3\r\nfoo\r\n", "*2\r\n$3\r\nGET\r\n$3\r\nfoo\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        line_server server;
+        line_server_start(&server, "$3\r\nbar\r\n");
+        cwist_redis_t *redis = cwist_redis_connect("127.0.0.1", server.port);
+        assert(redis);
+        char *out = NULL;
+        cwist_error_t err = cwist_redis_command(redis, cases[i].cmd, &out);
+        assert(err.error.err_i16 == 0 && out && strcmp(out, "bar") == 0);
+        cwist_free(out);
+        cwist_redis_close(redis);
+        assert(pthread_join(server.thread, NULL) == 0);
+        assert(server.request_len == strlen(cases[i].sent));
+        assert(memcmp(server.request, cases[i].sent, server.request_len) == 0);
+    }
+
+    /* Nothing to send: an empty or blank command gets no reply from a
+     * server, so it is refused instead of waiting for the timeout. */
+    mock_server idle;
+    mock_start(&idle, "+OK\r\n");
+    cwist_redis_t *redis = mock_connect(&idle);
+    char *out = (char *)1;
+    cwist_error_t err = cwist_redis_command(redis, "", &out);
+    assert(err.error.err_i16 == -EINVAL && out == NULL);
+    out = (char *)1;
+    err = cwist_redis_command(redis, " \t", &out);
+    assert(err.error.err_i16 == -EINVAL && out == NULL);
+    cwist_redis_close(redis);
+    mock_join(&idle);
+}
+
 #ifdef CWIST_TEST_WRAP
 static void test_command_allocation_failure(void) {
     mock_server server;
@@ -184,6 +338,10 @@ int main(void) {
     test_malformed_replies();
     test_pubsub_consumes_nested_extras();
     test_send_failure_is_an_error();
+    test_typed_helpers_fail_on_error_reply();
+    test_command_plain_text_is_terminated();
+    test_subscribe_closed_from_callback();
+    test_subscribe_closed_from_other_thread();
     puts("strict RESP and pub/sub framing: ok");
     return 0;
 }
