@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (880) ==
+== functions (897) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -35,14 +35,18 @@ cwist_app_get_named
 cwist_app_get_opt
 cwist_app_get_redis_pool
 cwist_app_get_scheduler
+cwist_app_graphql_ws
 cwist_app_grpc_health
 cwist_app_grpc_health_set_status
 cwist_app_grpc_health_watchers
 cwist_app_grpc_reflection
 cwist_app_grpc_stream
+cwist_app_grpc_stream_ex
 cwist_app_grpc_unary
+cwist_app_grpc_unary_ex
 cwist_app_grpc_unregister
 cwist_app_healthz
+cwist_app_http3_context
 cwist_app_http_handler
 cwist_app_http_handler_async
 cwist_app_listen
@@ -95,6 +99,7 @@ cwist_app_use_session
 cwist_app_ws
 cwist_app_ws_allow_origins
 cwist_app_ws_async
+cwist_app_ws_async_ex
 cwist_app_ws_ex
 cwist_app_ws_opt
 cwist_app_ws_opt_ex
@@ -298,6 +303,7 @@ cwist_h2_async_queue_enqueue
 cwist_h2_async_queue_release
 cwist_heal_result_free
 cwist_healthz_register
+cwist_healthz_register_ex
 cwist_healthz_run
 cwist_healthz_unregister
 cwist_html_component_create
@@ -358,6 +364,7 @@ cwist_http3_init_context_ephemeral
 cwist_http3_last_close_error
 cwist_http3_push_resource
 cwist_http3_reload_context
+cwist_http3_request_conn
 cwist_http3_send_datagram
 cwist_http3_server_loop
 cwist_http3_set_datagram_callback
@@ -408,9 +415,11 @@ cwist_http_pool_submit
 cwist_http_pool_submit_async
 cwist_http_receive_request
 cwist_http_receive_request_nb
+cwist_http_request_app
 cwist_http_request_body
 cwist_http_request_client_ip
 cwist_http_request_create
+cwist_http_request_db
 cwist_http_request_destroy
 cwist_http_request_foreach_header
 cwist_http_request_fragment_target
@@ -523,6 +532,7 @@ cwist_json_schema_align
 cwist_jwt_chunks_free
 cwist_jwt_claims_destroy
 cwist_jwt_claims_get
+cwist_jwt_claims_json
 cwist_jwt_join_chunks
 cwist_jwt_sign
 cwist_jwt_sign_chunks
@@ -565,7 +575,9 @@ cwist_metric_add
 cwist_metric_inc
 cwist_metric_load
 cwist_metric_observe
+cwist_metric_observe_f64
 cwist_metric_set
+cwist_metric_set_f64
 cwist_metrics_registry
 cwist_metrics_render_prometheus
 cwist_metrics_reset
@@ -581,7 +593,9 @@ cwist_mux_find_route
 cwist_mux_group_create
 cwist_mux_group_destroy
 cwist_mux_group_handle
+cwist_mux_group_handle_ex
 cwist_mux_handle
+cwist_mux_handle_ex
 cwist_mux_route_use
 cwist_mux_router_create
 cwist_mux_router_destroy
@@ -713,6 +727,7 @@ cwist_reactor_add_out
 cwist_reactor_create
 cwist_reactor_del
 cwist_reactor_destroy
+cwist_reactor_ignore_global_shutdown
 cwist_reactor_mod
 cwist_reactor_post
 cwist_reactor_run
@@ -781,6 +796,7 @@ cwist_seq_split
 cwist_session_commit
 cwist_session_delete
 cwist_session_destroy
+cwist_session_detach
 cwist_session_get
 cwist_session_invalidate
 cwist_session_set
@@ -825,6 +841,7 @@ cwist_sstring_substr
 cwist_sstring_trim
 cwist_strdup
 cwist_stream_req_begin
+cwist_stream_req_destroy
 cwist_stream_req_dispatch
 cwist_stream_req_end
 cwist_stream_req_feed
@@ -886,7 +903,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (881) ==
+== function signatures (898) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -918,14 +935,18 @@ cwist_app_get_named: void (cwist_app *, const char *, const char *, cwist_handle
 cwist_app_get_opt: void (cwist_app *, const char *, cwist_handler_func, cwist_endpoint_opt_t)
 cwist_app_get_redis_pool: cwist_redis_pool_t * (cwist_app *)
 cwist_app_get_scheduler: cwist_scheduler_t * (cwist_app *)
+cwist_app_graphql_ws: cwist_error_t (struct cwist_app *, const char *, cwist_graphql_ws_t *)
 cwist_app_grpc_health: int (struct cwist_app *)
 cwist_app_grpc_health_set_status: int (struct cwist_app *, const char *, int)
 cwist_app_grpc_health_watchers: int (struct cwist_app *)
 cwist_app_grpc_reflection: int (struct cwist_app *)
 cwist_app_grpc_stream: int (struct cwist_app *, const char *, const char *, cwist_grpc_stream_handler_func, void *)
+cwist_app_grpc_stream_ex: int (struct cwist_app *, const char *, const char *, cwist_grpc_stream_handler_func, void *, cwist_grpc_release_func)
 cwist_app_grpc_unary: int (struct cwist_app *, const char *, const char *, cwist_grpc_unary_handler_func, void *)
+cwist_app_grpc_unary_ex: int (struct cwist_app *, const char *, const char *, cwist_grpc_unary_handler_func, void *, cwist_grpc_release_func)
 cwist_app_grpc_unregister: int (struct cwist_app *, const char *, const char *, cwist_grpc_release_func)
 cwist_app_healthz: void (cwist_http_response *)
+cwist_app_http3_context: struct cwist_http3_context * (cwist_app *)
 cwist_app_http_handler: void (int, void *)
 cwist_app_http_handler_async: cwist_async_action_t (int, cwist_http_async_conn_t *)
 cwist_app_listen: int (cwist_app *, int)
@@ -978,6 +999,7 @@ cwist_app_use_session: int (cwist_app *, const char *)
 cwist_app_ws: void (cwist_app *, const char *, cwist_ws_handler_func)
 cwist_app_ws_allow_origins: bool (cwist_app *, const char *, const char *const *, size_t)
 cwist_app_ws_async: void (cwist_app *, const char *, cwist_ws_on_message_t, void *)
+cwist_app_ws_async_ex: cwist_error_t (cwist_app *, const char *, cwist_ws_on_open_t, cwist_ws_on_message_t, cwist_ws_on_close_t, void *, cwist_handler_ctx_destroy_func)
 cwist_app_ws_ex: cwist_error_t (cwist_app *, const char *, cwist_ws_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_app_ws_opt: void (cwist_app *, const char *, cwist_ws_handler_func, cwist_endpoint_opt_t)
 cwist_app_ws_opt_ex: cwist_error_t (cwist_app *, const char *, cwist_ws_handler_ex_func, cwist_endpoint_opt_t, void *, cwist_handler_ctx_destroy_func)
@@ -1181,6 +1203,7 @@ cwist_h2_async_queue_enqueue: int (cwist_h2_async_queue *, uint32_t, cwist_http_
 cwist_h2_async_queue_release: void (cwist_h2_async_queue *)
 cwist_heal_result_free: void (cwist_heal_result_t *)
 cwist_healthz_register: bool (const char *, cwist_health_probe_fn, void *)
+cwist_healthz_register_ex: bool (const char *, cwist_health_probe_fn, void *, void (*)(void *ctx))
 cwist_healthz_run: void (cwist_health_probe_t *, size_t, size_t *, cwist_health_status_t *)
 cwist_healthz_unregister: void (const char *)
 cwist_html_component_create: cwist_html_component_t * (const char *, cwist_html_component_render_fn)
@@ -1241,6 +1264,7 @@ cwist_http3_init_context_ephemeral: cwist_error_t (cwist_http3_context **)
 cwist_http3_last_close_error: int (const cwist_http3_context *, bool *, uint64_t *, char *, size_t)
 cwist_http3_push_resource: int (cwist_http_request *, const char *, const char *)
 cwist_http3_reload_context: cwist_error_t (cwist_http3_context *, const char *, const char *)
+cwist_http3_request_conn: void * (const cwist_http_request *)
 cwist_http3_send_datagram: int (void *, const void *, size_t)
 cwist_http3_server_loop: cwist_error_t (int, cwist_http3_context *, cwist_http3_request_handler_func, void *)
 cwist_http3_set_datagram_callback: void (cwist_http3_context *, void (*)(const void *data, size_t len, void *user_ctx), void *)
@@ -1291,9 +1315,11 @@ cwist_http_pool_submit: void (int, void (*)(int, void *), void *)
 cwist_http_pool_submit_async: bool (int, cwist_async_handler_t, void *)
 cwist_http_receive_request: cwist_http_request * (int, char *, size_t, size_t *, cwist_http_parse_error_t *)
 cwist_http_receive_request_nb: cwist_recv_status_t (cwist_http_async_conn_t *, cwist_http_request **, cwist_http_parse_error_t *)
+cwist_http_request_app: struct cwist_app * (const cwist_http_request *)
 cwist_http_request_body: const char * (const cwist_http_request *, size_t *)
 cwist_http_request_client_ip: cwist_sstring * (const cwist_http_request *)
 cwist_http_request_create: cwist_http_request * (void)
+cwist_http_request_db: cwist_db * (const cwist_http_request *)
 cwist_http_request_destroy: void (cwist_http_request *)
 cwist_http_request_foreach_header: size_t (const cwist_http_request *, cwist_http_header_visit_fn, void *)
 cwist_http_request_fragment_target: const char * (const cwist_http_request *)
@@ -1406,6 +1432,7 @@ cwist_json_schema_align: int (cJSON *, const cwist_schema_t *, char *, size_t)
 cwist_jwt_chunks_free: void (cwist_jwt_chunk_t *, size_t)
 cwist_jwt_claims_destroy: void (cwist_jwt_claims *)
 cwist_jwt_claims_get: const char * (const cwist_jwt_claims *, const char *)
+cwist_jwt_claims_json: const cJSON * (const cwist_jwt_claims *)
 cwist_jwt_join_chunks: char * (const cwist_jwt_chunk_t *, size_t)
 cwist_jwt_sign: char * (const char *, const char *, long)
 cwist_jwt_sign_chunks: cwist_jwt_chunk_t * (const char *, const char *, long, uint16_t, size_t *)
@@ -1448,7 +1475,9 @@ cwist_metric_add: void (cwist_metrics_registry_t *, cwist_metric_id_t, uintmax_t
 cwist_metric_inc: void (cwist_metrics_registry_t *, cwist_metric_id_t)
 cwist_metric_load: uintmax_t (const cwist_metrics_registry_t *, cwist_metric_id_t)
 cwist_metric_observe: void (cwist_metrics_registry_t *, cwist_metric_id_t, long double)
+cwist_metric_observe_f64: void (cwist_metrics_registry_t *, cwist_metric_id_t, double)
 cwist_metric_set: void (cwist_metrics_registry_t *, cwist_metric_id_t, long double)
+cwist_metric_set_f64: void (cwist_metrics_registry_t *, cwist_metric_id_t, double)
 cwist_metrics_registry: cwist_metrics_registry_t * (void)
 cwist_metrics_render_prometheus: char * (const cwist_metrics_registry_t *)
 cwist_metrics_reset: void (cwist_metrics_registry_t *)
@@ -1464,7 +1493,9 @@ cwist_mux_find_route: cwist_mux_route * (cwist_mux_router *, cwist_http_method_t
 cwist_mux_group_create: cwist_mux_group * (cwist_mux_router *, const char *)
 cwist_mux_group_destroy: void (cwist_mux_group *)
 cwist_mux_group_handle: void (cwist_mux_group *, cwist_http_method_t, const char *, cwist_http_handler_func)
+cwist_mux_group_handle_ex: bool (cwist_mux_group *, cwist_http_method_t, const char *, cwist_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_mux_handle: void (cwist_mux_router *, cwist_http_method_t, const char *, cwist_http_handler_func)
+cwist_mux_handle_ex: bool (cwist_mux_router *, cwist_http_method_t, const char *, cwist_handler_ex_func, void *, cwist_handler_ctx_destroy_func)
 cwist_mux_route_use: void (cwist_mux_route *, cwist_middleware_func)
 cwist_mux_router_create: cwist_mux_router * (void)
 cwist_mux_router_destroy: void (cwist_mux_router *)
@@ -1596,6 +1627,7 @@ cwist_reactor_add_out: bool (cwist_reactor_t *, int, cwist_reactor_cb_t, const v
 cwist_reactor_create: cwist_reactor_t * (void)
 cwist_reactor_del: bool (cwist_reactor_t *, int)
 cwist_reactor_destroy: void (cwist_reactor_t *)
+cwist_reactor_ignore_global_shutdown: void (cwist_reactor_t *)
 cwist_reactor_mod: bool (cwist_reactor_t *, int, cwist_reactor_cb_t, const void *, size_t)
 cwist_reactor_post: bool (cwist_reactor_t *, cwist_reactor_post_t *)
 cwist_reactor_run: void (cwist_reactor_t *)
@@ -1664,6 +1696,7 @@ cwist_seq_split: bool (const uint8_t *, size_t, uint16_t, cwist_seq_message_t *)
 cwist_session_commit: int (cwist_session_t *, cwist_http_response *)
 cwist_session_delete: void (cwist_session_t *, const char *)
 cwist_session_destroy: void (cwist_session_t *)
+cwist_session_detach: cwist_session_t * (cwist_http_request *)
 cwist_session_get: const char * (cwist_session_t *, const char *)
 cwist_session_invalidate: void (cwist_session_t *)
 cwist_session_set: int (cwist_session_t *, const char *, const char *)
@@ -1708,6 +1741,7 @@ cwist_sstring_substr: cwist_sstring * (cwist_sstring *, int, int)
 cwist_sstring_trim: cwist_error_t (cwist_sstring *)
 cwist_strdup: char * (const char *)
 cwist_stream_req_begin: cwist_stream_req_t * (const char *, size_t)
+cwist_stream_req_destroy: void (cwist_stream_req_t *)
 cwist_stream_req_dispatch: int (cwist_stream_req_t *, cwist_app *, cwist_stream_write_fn, void *)
 cwist_stream_req_end: int (cwist_stream_req_t *)
 cwist_stream_req_feed: int (cwist_stream_req_t *, const char *, size_t)
@@ -1959,7 +1993,7 @@ prim__cwist_error_t
 quic_conn_fc
 quic_stream_fc
 
-== typedefs (225) ==
+== typedefs (226) ==
 bdr_blob_t
 bdr_entry_t
 custom
@@ -2176,6 +2210,7 @@ cwist_ws_handler_ex_func
 cwist_ws_handler_func
 cwist_ws_on_close_t
 cwist_ws_on_message_t
+cwist_ws_on_open_t
 cwist_ws_opcode_t
 cwist_zod_error_t
 cwist_zod_result_t

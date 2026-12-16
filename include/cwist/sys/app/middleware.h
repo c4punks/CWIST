@@ -87,12 +87,19 @@ cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin);
  * On success the decoded claims are available via cwist_mw_jwt_get_claims().
  * On failure responds with 401 Unauthorized and short-circuits the chain.
  *
- * @param secret HMAC-SHA256 signing secret (null-terminated, must outlive the
- *               middleware invocations - typically a static/global string).
+ * The secret is copied: the caller's buffer need not outlive this call.
+ * One copy is kept per distinct secret for the life of the process (the
+ * returned function may stay installed in an app that long), and a call
+ * with a secret that is already registered returns the same function
+ * without allocating, so repeated calls do not grow memory. The copies are
+ * never released. Thread-safe.
+ *
+ * @param secret HMAC-SHA256 signing secret (null-terminated).
  * @return Middleware function pointer, or NULL when @p secret is NULL or
- *         empty, or eight distinct secrets are already registered in this
- *         process. Secrets shorter than 32 bytes are accepted with a warning
- *         (RFC 7518 section 3.2 asks for at least 256 bits).
+ *         empty, eight distinct secrets are already registered in this
+ *         process, or the copy cannot be allocated. Secrets shorter than 32
+ *         bytes are accepted with a warning (RFC 7518 section 3.2 asks for
+ *         at least 256 bits).
  */
 cwist_middleware_func cwist_mw_jwt_auth(const char *secret);
 

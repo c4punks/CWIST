@@ -70,6 +70,7 @@ struct cwist_websocket_async {
     cwist_ws_on_message_t on_message;
     cwist_ws_on_close_t on_close;
     void *user_data;
+    void *protocol_data; /* cwist_ws_internal_async_set_protocol_data() */
 
     /* Read stash: raw bytes not yet consumed by the incremental parser. */
     uint8_t *stash;
@@ -976,6 +977,18 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
  * @param ws Async connection to close. Safe to call with NULL.
  * @param code RFC 6455 close status code (big-endian on the wire).
  */
+cwist_reactor_t *cwist_ws_internal_async_reactor(const cwist_websocket_async *ws) {
+    return ws ? ws->reactor : NULL;
+}
+
+void cwist_ws_internal_async_set_protocol_data(cwist_websocket_async *ws, void *data) {
+    if (ws) ws->protocol_data = data;
+}
+
+void *cwist_ws_internal_async_protocol_data(const cwist_websocket_async *ws) {
+    return ws ? ws->protocol_data : NULL;
+}
+
 void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) {
     if (!ws || ws->closed || !cwist_ws_internal_close_code_valid(code)) return;
     ws->closed = true;
@@ -1480,6 +1493,7 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->on_message = on_message;
     ws->on_close = on_close;
     ws->user_data = user_data;
+    ws->protocol_data = NULL;
     ws->stash = NULL;
     ws->stash_len = ws->stash_cap = 0;
     ws->max_message_bytes = max_message_bytes ? max_message_bytes : WS_ASYNC_MAX_MESSAGE_BYTES;

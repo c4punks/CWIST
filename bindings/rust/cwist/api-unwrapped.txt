@@ -167,3 +167,20 @@ cwist_webtransport_read  # raw only by design: WebTransport is not bound (projec
 cwist_webtransport_send_datagram  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_set_new_stream_handler  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_write  # raw only by design: WebTransport is not bound (project decision)
+cwist_app_graphql_ws  # new in 4.5.1, wrapper pending
+cwist_app_grpc_stream_ex  # new in 4.5.1, wrapper pending
+cwist_app_grpc_unary_ex  # new in 4.5.1, wrapper pending
+cwist_app_http3_context  # new in 4.5.1, wrapper pending
+cwist_app_ws_async_ex  # new in 4.5.1, wrapper pending
+cwist_healthz_register_ex  # new in 4.5.1, wrapper pending
+cwist_http3_request_conn  # new in 4.5.1, wrapper pending
+cwist_http_request_app  # new in 4.5.1, wrapper pending
+cwist_http_request_db  # new in 4.5.1, wrapper pending
+cwist_jwt_claims_json  # new in 4.5.1, wrapper pending
+cwist_metric_observe_f64  # new in 4.5.1, wrapper pending
+cwist_metric_set_f64  # new in 4.5.1, wrapper pending
+cwist_mux_group_handle_ex  # new in 4.5.1, wrapper pending
+cwist_mux_handle_ex  # new in 4.5.1, wrapper pending
+cwist_reactor_ignore_global_shutdown  # new in 4.5.1, wrapper pending
+cwist_session_detach  # new in 4.5.1, wrapper pending
+cwist_stream_req_destroy  # new in 4.5.1, wrapper pending

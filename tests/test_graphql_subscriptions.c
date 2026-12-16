@@ -7,6 +7,7 @@
  * (ASan/LSAN gate).
  */
 #include <cwist/net/graphql/graphql_ws.h>
+#include <cwist/sys/app/app.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -418,6 +419,44 @@ static void test_subscription_argument_validation(void) {
         "subscription { counter(topic: \"prefix\\u0000suffix\") }", NULL, field, sizeof(field),
         &args));
     assert(args == NULL);
+}
+
+/* cwist_app_graphql_ws(): arguments and endpoint ownership. The route holds
+ * its own reference, so the caller may drop its own at once, and replacing
+ * the route or destroying the app releases the route's (the sanitizer runs
+ * check that nothing is freed early or leaked). The protocol over a real
+ * socket is covered by tests/test_websocket_app_modes.c. */
+static void test_app_route_registration(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app);
+    cwist_graphql_ws_t *first = cwist_graphql_ws_create(g_schema);
+    cwist_graphql_ws_t *second = cwist_graphql_ws_create(g_schema);
+    assert(first && second);
+    assert(cwist_graphql_ws_add_subscription(first, "counter", counter_subscribe, NULL));
+    assert(cwist_graphql_ws_add_subscription(second, "counter", counter_subscribe, NULL));
+
+    assert(cwist_app_graphql_ws(NULL, "/graphql", first).error.err_i16 == -1);
+    assert(cwist_app_graphql_ws(app, NULL, first).error.err_i16 == -1);
+    assert(cwist_app_graphql_ws(app, "/graphql", NULL).error.err_i16 == -1);
+
+    assert(cwist_app_graphql_ws(app, "/graphql", first).error.err_i16 == 0);
+    /* The caller's reference is no longer needed: the route keeps it. */
+    cwist_graphql_ws_destroy(first);
+    assert(cwist_graphql_ws_add_subscription(first, "other", counter_subscribe, NULL));
+    /* The same endpoint again on the same path, then on a second path. */
+    assert(cwist_app_graphql_ws(app, "/graphql", first).error.err_i16 == 0);
+    assert(cwist_app_graphql_ws(app, "/graphql2", first).error.err_i16 == 0);
+    /* Replacing the first route leaves the endpoint to the second path. */
+    assert(cwist_app_graphql_ws(app, "/graphql", second).error.err_i16 == 0);
+    assert(cwist_graphql_ws_add_subscription(first, "third", counter_subscribe, NULL));
+    /* The route options of a WebSocket route apply to it. */
+    assert(cwist_app_ws_set_deflate(app, "/graphql", false));
+
+    cwist_app_destroy(app);
+    /* The app is gone; the caller's own reference still holds this one. */
+    assert(cwist_graphql_ws_add_subscription(second, "late", counter_subscribe, NULL));
+    cwist_graphql_ws_destroy(second);
+    printf("app route registration and endpoint ownership: ok\n");
 }
 
 int main(void) {
@@ -853,6 +892,7 @@ int main(void) {
     cwist_reactor_destroy(reactor);
 
     test_init_timeout();
+    test_app_route_registration();
     cwist_graphql_ws_destroy(g_gws);
     cwist_graphql_schema_destroy(g_schema);
 

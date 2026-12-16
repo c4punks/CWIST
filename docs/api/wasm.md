@@ -180,6 +180,11 @@ below):
   (large uploads without one contiguous host buffer); `Content-Length` is
   required and enforced, then `cwist_stream_req_dispatch` dispatches with
   a streaming response.
+- `cwist_stream_req_destroy(req)` releases a request that was begun, and
+  maybe fed, but will not be dispatched, for example after a cancelled
+  upload or a failed feed. `cwist_stream_req_dispatch` always consumes the
+  handle, also when it fails, so call exactly one of the two and never
+  `cwist_stream_req_destroy` after a dispatch. NULL is a no-op.
 
 For the standard entry macro, `CWIST_WASM_DEFINE_ENTRY` also exports
 `_cwist_wasm_dispatch_stream`, which pumps each chunk through

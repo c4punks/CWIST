@@ -36,6 +36,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <cwist/sys/app/app.h>
+#include "../../sys/app/app_route_internal.h"
 #include "../websocket/ws_async_internal.h"
 #include "../websocket/ws_tls.h"
 #include "../../core/utils/json_internal.h"
@@ -1008,6 +1010,85 @@ bool cwist_graphql_ws_attach_ex(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t
     /* Drain anything queued by inline initial-bytes delivery. */
     gql_ws_post_flush(conn);
     return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Application route                                                   */
+/* ------------------------------------------------------------------ */
+
+/* Context of one registration. A fresh one per cwist_app_graphql_ws() call,
+ * so that registering the same endpoint on the same path again replaces
+ * (and releases) the old context instead of being taken for the same one. */
+typedef struct gql_ws_route {
+    cwist_graphql_ws_t *gws; /* holds a reference */
+} gql_ws_route_t;
+
+/* The route's callbacks all receive the registration; the per-connection
+ * state hangs off the WebSocket connection. on_open runs on the reactor
+ * thread before the first message, so the state exists for every message. */
+static void gql_ws_route_open(cwist_websocket_async *ws, void *user_data) {
+    cwist_graphql_ws_t *gws = ((gql_ws_route_t *)user_data)->gws;
+    gql_ws_conn_t *conn = gql_ws_conn_create(gws, cwist_ws_internal_async_reactor(ws));
+    if (!conn) {
+        /* 1011: the server cannot serve this connection. */
+        cwist_websocket_async_close_code(ws, 1011);
+        return;
+    }
+    pthread_mutex_lock(&g_broker_lock);
+    conn->ws = ws;
+    pthread_mutex_unlock(&g_broker_lock);
+    cwist_ws_internal_async_set_protocol_data(ws, conn);
+    /* Already on the run thread: arm the connection_init timer directly. */
+    conn->init_timeout_us = (uint64_t)GQL_WS_INIT_TIMEOUT_MS * 1000;
+    if (!cwist_reactor_timer_arm(conn->reactor, &conn->init_timer, conn->init_timeout_us))
+        cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_INIT_TIMEOUT);
+}
+
+static void gql_ws_route_message(cwist_websocket_async *ws, cwist_ws_frame *frame,
+                                 void *user_data) {
+    (void)user_data;
+    gql_ws_conn_t *conn = (gql_ws_conn_t *)cwist_ws_internal_async_protocol_data(ws);
+    if (!conn) {
+        /* on_open could not create the state and is closing the connection. */
+        cwist_websocket_frame_destroy(frame);
+        return;
+    }
+    gql_ws_on_message(ws, frame, conn);
+}
+
+static void gql_ws_route_close(cwist_websocket_async *ws, void *user_data) {
+    (void)user_data;
+    gql_ws_conn_t *conn = (gql_ws_conn_t *)cwist_ws_internal_async_protocol_data(ws);
+    if (!conn) return;
+    cwist_ws_internal_async_set_protocol_data(ws, NULL);
+    gql_ws_conn_dispose(conn);
+}
+
+/* Releases the registration and the reference it holds on its endpoint. */
+static void gql_ws_route_release(void *user_ctx) {
+    gql_ws_route_t *route = (gql_ws_route_t *)user_ctx;
+    gql_ws_endpoint_unref(route->gws);
+    cwist_free(route);
+}
+
+cwist_error_t cwist_app_graphql_ws(cwist_app *app, const char *path, cwist_graphql_ws_t *gws) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    if (!app || !path || !gws) return err;
+    /* The route keeps the endpoint alive until it is replaced or its app is
+     * destroyed; a failed registration drops the reference again. */
+    gql_ws_route_t *route = (gql_ws_route_t *)cwist_alloc(sizeof(*route));
+    if (!route) return err;
+    /* It lives until the route is replaced or the app destroyed, not for
+     * the unit of work that registers it. */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(route);
+    gql_ws_endpoint_ref(gws);
+    route->gws = gws;
+    if (cwist_app_internal_ws_async_proto(app, path, gql_ws_route_message, gql_ws_route_open,
+                                          gql_ws_route_close, route, gql_ws_route_release,
+                                          "graphql-transport-ws"))
+        err.error.err_i16 = 0;
+    return err;
 }
 
 bool cwist_graphql_ws_attach(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t *reactor,
