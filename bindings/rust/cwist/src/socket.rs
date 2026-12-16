@@ -322,11 +322,9 @@ impl Drop for TlsContext {
 /// One accepted TLS connection. Dropping it sends `close_notify` and
 /// closes the socket. `Send`, not `Sync`.
 ///
-/// Writes fail while the process is shutting down
-/// ([`shutdown`](crate::shutdown)), and also after an [`App`](crate::App)
-/// that served TLS or cleartext HTTP/2 has stopped in the same process:
-/// CWIST then leaves its HTTPS pool marked as shut down, which cancels
-/// every TLS write until another such app listens.
+/// A write that is in progress at the moment an [`App`](crate::App)
+/// serving TLS or cleartext HTTP/2 stops in the same process is
+/// cancelled and fails; writes started after that work as before.
 pub struct TlsConnection<'ctx> {
     raw: std::ptr::NonNull<sys::cwist_https_connection>,
     _ctx: std::marker::PhantomData<&'ctx TlsContext>,

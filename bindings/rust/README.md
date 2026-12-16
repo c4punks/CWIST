@@ -13,11 +13,16 @@ version (0.3 to 0.4) and everything else is a patch release.
 ## Building
 
 `cwist-sys` links an installed libcwist through `cwist.pc`, so build and
-install CWIST, then point pkg-config at it. Version 0.4.0 needs CWIST 4.5 or
-newer and below 5: the safe wrapper uses the request/response accessors and
-the context-carrying `_ex` registrations that v4.5 added
+install CWIST, then point pkg-config at it. Version 0.4.0 needs CWIST 4.5.1
+or newer and below 5: the safe wrapper uses the request/response accessors
+and the context-carrying `_ex` registrations that v4.5 added
 (`cwist_app_route_ex`, `cwist_app_ws_ex`, `cwist_app_set_error_handler_ex`,
-...). From a source tree:
+...) and the release hooks and accessors that 4.5.1 added
+(`cwist_app_ws_async_ex`, `cwist_app_grpc_unary_ex`,
+`cwist_healthz_register_ex`, `cwist_app_http3_context`, ...). `cwist.pc`
+of 4.5.0 and of 4.5.1 both say 4.5, so the build script also checks the
+installed headers and stops with `needs CWIST 4.5.1 or newer` when
+`cwist_app_ws_async_ex` is not declared. From a source tree:
 
 ```sh
 make -j"$(nproc)"
@@ -116,8 +121,10 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
 * `App::static_dir` serves a directory (ETag, Last-Modified, 304, optional
   Cache-Control).
 * `App::use_https`, `use_https2`, `use_https3`, `use_http2`, `use_http3`,
-  `use_pqc_layer`, `set_tls_groups`, `use_ech` configure the listener;
-  `TlsStats::read` returns the TLS counters.
+  `use_pqc_layer`, `set_tls_groups` configure the listener;
+  `TlsStats::read` returns the TLS counters. `use_ech` fails unless the
+  TLS library CWIST was built with has ECH, which no supported backend
+  has today.
 
 ### HTTP core
 
@@ -155,8 +162,10 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   They take a function item or a closure that captures nothing (a closure
   with captures fails to compile), allocate nothing and have nothing to
   release. `App::websocket_opt` is the closure form with endpoint options.
-* `Router`, `Group`, `Route`: the standalone mux (`cwist_mux_*`) with the
-  same context-free handlers and per-route middleware.
+* `Router`, `Group`, `Route`: the standalone mux (`cwist_mux_*`).
+  `Router::handle` and `Group::handle` take closures the router owns and
+  drops with itself; `handle_fn` and the per-route middleware take
+  context-free functions.
 * `App::url_for`, `asset_prefix`/`asset_add`/`asset_add_file`/`asset_url`,
   `enable_swagger`, `enable_metrics`, `enable_healthz`, `set_max_memspace`,
   `configure_bdr`.
@@ -166,7 +175,14 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   messages (`Request::flash_set`, `flash_get`, `flash_peek`,
   `flash_pop_all_json`), `middleware::csrf` with `Request::csrf_token`,
   `middleware::waf_lite`, `waf_is_safe`, `sanitize_html`,
-  `App::use_compression`, `rate_limit_reset`, `Request::jwt_claim`.
+  `App::use_compression`, `rate_limit_reset`. `Request::detach_session`
+  (in a middleware) takes the session off the request as an
+  `OwnedSession` that outlives it; its owner commits it.
+* JWT: `Request::jwt_claim` returns a string claim, `jwt_claim_i64`,
+  `jwt_claim_json` and `jwt_claims_json` read claims of any type, and
+  `Claims` has the same as `get_i64`, `get_f64`, `get_bool`, `get_json`
+  and `json`. `middleware::jwt_auth` takes any `&str`: CWIST copies the
+  secret.
 * Dispatch without a socket: `dispatch_request` (parsed request, caller's
   response), `dispatch_stream` (response delivered to a sink in pieces) and
   `StreamRequest` (request body fed in chunks). A sink that returns `false`
@@ -178,11 +194,11 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   process per worker.
 * `Config`, `Logger` (messages are written verbatim, never as a printf
   format), `Bdr`/`BdrCursor` (the response cache; `Send + Sync`, lookups
-  return copies), `healthz::register`/`unregister`/`run`, `metrics::inc`,
-  `add`, `load`, `reset`, `render_prometheus`.
-* A health probe's name and closure are leaked at registration: the C
-  registry calls probes outside its lock and cannot report when a probe has
-  finished for the last time.
+  return copies), `healthz::register`/`register_fn`/`unregister`/`run`,
+  `metrics::inc`, `add`, `set`, `observe`, `load`, `reset`,
+  `render_prometheus`.
+* The health registry owns a probe closure and drops it when the probe is
+  unregistered or replaced, after a running evaluation has finished.
 
 ### Realtime
 
@@ -192,20 +208,26 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   connection and the socket; `Response::websocket_accept` fills the 101
   answer without sending it. Both take an optional `Origin` allow-list.
 * `App::websocket_async(path, |ws, message| ..)` is the reactor route
-  (`cwist_app_ws_async`). The app keeps the closure until it is dropped.
-  The connection is borrowed for the callback only, because the C API does
-  not report when it closes (see `needs C API` below).
+  with a message callback; `App::websocket_async_handler` takes an
+  `AsyncWsHandler` with `on_open`, `on_message` and `on_close`
+  (`cwist_app_ws_async_ex`). The app owns the handler and drops it with
+  itself or when the path is registered again. A connection is borrowed
+  for each callback; `AsyncWebSocket::id` tells connections apart.
 * `GraphqlSchema` (`add_query`, `add_mutation`, `execute`, `serve`) with
   JSON as text at the boundary; `parse_subscription`. A resolver that
   returns `None` or invalid JSON, or panics, resolves its field to `null`.
 * `GraphqlWs` for `graphql-transport-ws` subscriptions: `add_subscription`
   returns an `EventSource`, `graphql_publish` fans events out from any
-  thread, `GraphqlWs::upgrade`/`upgrade_response` do the handshake and
-  `attach` hands the socket to an `EventLoop`.
-* `EventLoop` is a CWIST reactor on its own thread. It cannot be stopped:
-  CWIST has no call that closes the connections a reactor drives, so the
-  loop and what is attached to it live until the process exits. It pauses
-  while a graceful shutdown is pending.
+  thread. `App::graphql_ws(path, &endpoint)` serves the endpoint on an
+  app route; `GraphqlWs::upgrade`/`upgrade_response` and `attach` do the
+  same by hand on a socket the caller accepted, with an `EventLoop`.
+* `EventLoop` is a CWIST reactor on its own thread. It ignores the
+  process-wide shutdown flag, so stopping a server does not pause it.
+  `EventLoop::shutdown` stops, joins and destroys it in the order
+  `reactor.h` asks for, and only when nothing can still be attached: every
+  `WebRtc` context bound to it has been dropped and no connection was
+  attached with `GraphqlWs::attach` (CWIST does not hand those connections
+  out or report their close, so such a loop runs until the process exits).
 * `WebRtc` (data channels): handlers are set on the builder, `handle_offer`
   answers SDP offers from any thread, `RtcConn` is the connection inside a
   callback and `RtcConn::retain` gives an `RtcPeer` that is `Send + Sync`.
@@ -234,6 +256,13 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   The connection owns the socket and closes it on drop.
 * `Request::http2_push` pushes a resource from a route handler of an
   HTTP/2 request and fails for any other request.
+* `App::http3()` gives the HTTP/3 settings of an app that enabled HTTP/3
+  (`AppHttp3`: early data, push, datagrams and their callbacks, timeouts,
+  last close error); it borrows the app mutably, so it is used before
+  `listen`. In a handler, `Request::quic_conn` names the QUIC connection
+  of an HTTP/3 request for `QuicConn::send_datagram`, and
+  `Request::http3_push` promises a resource; both refuse a request that
+  is not the HTTP/3 request being handled on the calling thread.
 * `grpc`: `App::grpc_unary` and `App::grpc_stream` register methods
   (`ServerStream` has `recv`, `send`, `close`, metadata, deadline and
   cancellation), plus `grpc_health`, `grpc_reflection` and
@@ -242,8 +271,10 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   retry policy and service config. A failing call is a `GrpcError` with
   the status and message. `encode_message`, `decode_message`,
   `decode_next_message` and `Decoder` handle the framing.
-  A streaming handler closure is leaked, because CWIST runs it on a
-  detached thread and has no release hook at registration.
+  CWIST owns a handler closure and drops it once no call can use it:
+  after `grpc_unregister`, a replacement or the app's destruction, and
+  after the calls that were running then. `grpc_unary_fn` and
+  `grpc_stream_fn` take plain functions.
 * `protobuf`: `Writer` and `Reader` for the wire format, `zigzag_encode`
   and `zigzag_decode`.
 * `proxy::Proxy`: the reverse proxy settings and rules (`route`,
@@ -284,8 +315,12 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   `last_error`. `Send`, not `Sync`.
 * `Redis`: one connection (`get`, `set`, `setex`, `del`, `expire`,
   `publish`, `auth`, `select`, `command`, `command_argv`, `command_reply`
-  with a `RedisReply` tree, and the blocking `subscribe`). `RedisPool`:
-  the same commands on pooled connections, `Send + Sync`.
+  with a `RedisReply` tree, and the blocking `subscribe`). The typed
+  commands fail on a Redis error reply; `command` and `command_argv`
+  return no value for one, and `command_reply` returns it as
+  `RedisReply::Error` with the server's text. `subscribe` consumes the
+  connection and ends when its callback returns `ControlFlow::Break`.
+  `RedisPool`: the same commands on pooled connections, `Send + Sync`.
   `middleware::rate_limit_ip_redis` is the per-IP limiter shared through
   Redis; it needs a `&'static RedisPool` because CWIST keeps the
   configuration for the rest of the process.
@@ -331,17 +366,16 @@ the test binary.
 
 ### Not wrapped
 
-`cwist/api-unwrapped.txt` lists the 159 baseline functions the safe crate
-does not call, each with its reason:
-
-* `raw only by design` (155): allocator and GC internals, the reactor and
-  io_uring primitives, the accept loops and per-connection entry points
-  behind `App::listen`, HTTP/2 flow control and stream takeover hooks,
-  the `writer_fast.h` primitives, WebTransport (not bound by project
-  decision), and the lwIP bare-metal port.
-* `needs C API` (4): `cwist_metric_set` and `cwist_metric_observe` take a
-  `long double`, which Rust cannot pass; `cwist_reactor_stop` and
-  `cwist_reactor_destroy` would leave attached connections dangling.
+The safe crate calls 778 of the 934 baseline functions.
+`cwist/api-unwrapped.txt` lists the other 156, each with its reason. All
+are `raw only by design`: allocator and GC internals, the reactor fd and
+timer primitives and io_uring, the accept loops and per-connection entry
+points behind `App::listen`, HTTP/2 flow control and stream takeover
+hooks, the `writer_fast.h` primitives, WebTransport (not bound by project
+decision), the lwIP bare-metal port, and `cwist_metric_set` and
+`cwist_metric_observe`, whose `long double` parameter Rust cannot pass
+(`metrics::set` and `metrics::observe` call the `_f64` forms). No entry
+is waiting for a C API change.
 
 ## Memory
 

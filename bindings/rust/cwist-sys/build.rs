@@ -60,6 +60,11 @@ const OPAQUE: &[&str] = &[
 const MIN_VERSION: &str = "4.5";
 const MAX_VERSION_EXCLUSIVE: &str = "5";
 
+/// A function CWIST 4.5.1 added. No 4.5.1 release exists yet, so the
+/// pkg-config version cannot tell a 4.5.0 install from a current one; the
+/// generated bindings can. The check is skipped for the pre-generated copy.
+const NEEDS_4_5_1: &str = "cwist_app_ws_async_ex";
+
 /// Committed copy of the generated bindings, used where no libcwist is
 /// installed: docs.rs builds (`DOCS_RS`) and `CWIST_SYS_PREGENERATED=1`.
 /// Regenerate with `CWIST_SYS_WRITE_PREGENERATED=1 cargo build -p cwist-sys`.
@@ -229,6 +234,14 @@ fn main() {
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
         .generate()
         .expect("cwist-sys: bindgen could not generate bindings from wrapper.h");
+    if !bindings.to_string().contains(&format!("fn {NEEDS_4_5_1}(")) {
+        panic!(
+            "cwist-sys: needs CWIST 4.5.1 or newer: the installed headers ({}) do not declare \
+             {NEEDS_4_5_1}().\n\
+             Build and install a current CWIST, then point PKG_CONFIG_PATH at it.",
+            cwist.version
+        );
+    }
     bindings
         .write_to_file(out.join("bindings.rs"))
         .expect("cwist-sys: could not write bindings.rs");

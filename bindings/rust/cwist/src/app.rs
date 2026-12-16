@@ -40,9 +40,9 @@ type RegisterFn = unsafe extern "C" fn(
 /// threads, which is why they must be `Send + Sync`.
 pub struct App {
     pub(crate) raw: NonNull<sys::cwist_app>,
-    /// Callback state for registrations whose C form has no destroy hook
-    /// (`cwist_app_ws_async`). Dropped after `cwist_app_destroy`, when no
-    /// callback can run any more.
+    /// State that has to outlive the C app without a destroy hook of its
+    /// own (the NukeDB guard, for example). Dropped
+    /// after `cwist_app_destroy`, when no callback can run any more.
     pub(crate) keep: Vec<Box<dyn std::any::Any + Send + Sync>>,
 }
 

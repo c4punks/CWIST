@@ -59,6 +59,213 @@ impl Request<'_> {
     }
 }
 
+impl Request<'_> {
+    /// Promises `GET path` to the client with HTTP/3 server push.
+    ///
+    /// Works only inside the handler of a request that arrived over
+    /// HTTP/3, on the thread running that handler, with push enabled
+    /// ([`AppHttp3::set_push_enabled`], [`Http3Server::set_push_enabled`])
+    /// and accepted by the client. Anywhere else it fails: for a request
+    /// that came over HTTP/1.1 or HTTP/2, and in the completion of a
+    /// deferred response.
+    pub fn http3_push(&self, path: &str, content_type: Option<&str>) -> Result<(), Error> {
+        let path = cstr(path, "path")?;
+        let content_type = opt_cstr(content_type, "content type")?;
+        // SAFETY: the request is live; CWIST refuses any request that is
+        // not the HTTP/3 request being handled on this thread. The strings
+        // are read during the call.
+        rc(
+            unsafe {
+                sys::cwist_http3_push_resource(
+                    self.raw().as_ptr(),
+                    path.as_ptr(),
+                    opt_ptr(&content_type),
+                )
+            },
+            "cwist_http3_push_resource",
+        )
+    }
+
+    /// The QUIC connection this request arrived on, for sending the
+    /// client a datagram with [`QuicConn::send_datagram`] now or later.
+    /// `None` unless this is an HTTP/3 request and the call is made
+    /// inside its handler, on the thread running it.
+    pub fn quic_conn(&self) -> Option<QuicConn> {
+        // SAFETY: the request is live; the result is an identifier that
+        // is never dereferenced here.
+        let conn = unsafe { sys::cwist_http3_request_conn(self.raw().as_ptr()) };
+        (!conn.is_null()).then_some(QuicConn(conn as usize))
+    }
+}
+
+type AppDatagramFn = Box<dyn Fn(&[u8]) + Send + Sync>;
+type AppDatagramConnFn = Box<dyn Fn(QuicConn, &[u8]) + Send + Sync>;
+
+/// The HTTP/3 settings of an [`App`](crate::App) that
+/// [`App::use_http3`](crate::App::use_http3) or
+/// [`App::use_https3`](crate::App::use_https3) enabled; from
+/// [`App::http3`](crate::App::http3).
+///
+/// It borrows the app mutably, so nothing here can be called while the
+/// app is listening: the server loop reads these settings without
+/// synchronization, some only when it starts. A later `use_http3`,
+/// `use_https3` or `use_https` call creates a new HTTP/3 context with
+/// default settings, so configure after the last of them.
+///
+/// [`App::listen_forking`](crate::App::listen_forking) serves in worker
+/// processes, each with a copy of these settings; a multiport listener
+/// copies them when it starts.
+pub struct AppHttp3<'a> {
+    app: &'a mut crate::App,
+    raw: NonNull<sys::cwist_http3_context>,
+}
+
+impl crate::App {
+    /// The HTTP/3 settings of this app. `None` when HTTP/3 is not enabled
+    /// on it (or CWIST was built without HTTP/3).
+    pub fn http3(&mut self) -> Option<AppHttp3<'_>> {
+        // SAFETY: the app is live; the context is borrowed from it and
+        // stays valid while the app is mutably borrowed by the view,
+        // which rules out the calls that recreate it.
+        let raw = NonNull::new(unsafe { sys::cwist_app_http3_context(self.raw.as_ptr()) })?;
+        Some(AppHttp3 { app: self, raw })
+    }
+}
+
+impl AppHttp3<'_> {
+    fn raw(&self) -> *mut sys::cwist_http3_context {
+        self.raw.as_ptr()
+    }
+
+    /// Accepts 0-RTT early data (default: off). Early data can be
+    /// replayed by an attacker; see [`AppHttp3::set_early_data_guard`].
+    pub fn set_early_data(&mut self, enabled: bool) {
+        // SAFETY: the context is live and no server loop runs on it (the
+        // app is exclusively borrowed).
+        unsafe { sys::cwist_http3_set_early_data(self.raw(), enabled) };
+    }
+
+    /// With the guard on (the default once early data is enabled), a
+    /// request that arrived as early data is served only when its method
+    /// is idempotent.
+    pub fn set_early_data_guard(&mut self, enabled: bool) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_early_data_guard(self.raw(), enabled.into()) };
+    }
+
+    /// Enables HTTP/3 server push (default: off); see
+    /// [`Request::http3_push`].
+    pub fn set_push_enabled(&mut self, enabled: bool) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_push_enabled(self.raw(), enabled.into()) };
+    }
+
+    /// Enables the QUIC datagram extension (default: off).
+    pub fn set_datagram_enabled(&mut self, enabled: bool) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_datagram_enabled(self.raw(), enabled.into()) };
+    }
+
+    /// Closes connections idle for longer than this; see
+    /// [`Http3Server::set_idle_timeout`].
+    pub fn set_idle_timeout(&mut self, timeout: Duration) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_idle_timeout(self.raw(), millis(timeout)) };
+    }
+
+    /// Drops connections whose handshake takes longer than this (zero:
+    /// lsquic default, 10 s).
+    pub fn set_handshake_timeout(&mut self, timeout: Duration) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_handshake_timeout(self.raw(), millis(timeout)) };
+    }
+
+    /// Sends keep-alive PING frames at this interval (zero: none).
+    pub fn set_ping_period(&mut self, period: Duration) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_ping_period(self.raw(), millis(period)) };
+    }
+
+    /// Ends connections that make no progress for this long (zero: lsquic
+    /// default, 60 s).
+    pub fn set_noprogress_timeout(&mut self, timeout: Duration) {
+        // SAFETY: as in set_early_data.
+        unsafe { sys::cwist_http3_set_noprogress_timeout(self.raw(), millis(timeout)) };
+    }
+
+    fn keep<T: Any + Send + Sync>(&mut self, hook: Box<T>) -> *mut c_void {
+        let ptr: *const T = &*hook;
+        self.app.keep.push(hook);
+        ptr.cast_mut().cast()
+    }
+
+    /// Calls `f` with the payload of every received datagram, on the
+    /// HTTP/3 loop thread (in the worker process that received it). A
+    /// later registration replaces this one. A panic in `f` is contained.
+    ///
+    /// The app keeps the closure until it is dropped, also when the
+    /// callback has been replaced.
+    pub fn on_datagram<F>(&mut self, f: F)
+    where
+        F: Fn(&[u8]) + Send + Sync + 'static,
+    {
+        unsafe extern "C" fn tramp(data: *const c_void, len: usize, user_ctx: *mut c_void) {
+            // SAFETY: user_ctx is the boxed closure the app keeps until
+            // after cwist_app_destroy; data holds len bytes for the call.
+            let (f, data) = unsafe {
+                (
+                    &*user_ctx.cast::<AppDatagramFn>(),
+                    crate::support::bytes(data.cast(), len),
+                )
+            };
+            catch_leak(|| f(data));
+        }
+        let user_ctx = self.keep::<AppDatagramFn>(Box::new(Box::new(f)));
+        // SAFETY: the context is live and not served; user_ctx stays
+        // valid until after the app, and so every context of it, is
+        // destroyed.
+        unsafe { sys::cwist_http3_set_datagram_callback(self.raw(), Some(tramp), user_ctx) };
+    }
+
+    /// As [`AppHttp3::on_datagram`], also naming the connection, so the
+    /// callback (or any thread, later) can answer with
+    /// [`QuicConn::send_datagram`]. While this callback is set, raw and
+    /// datagram-channel payloads go only here.
+    pub fn on_datagram_conn<F>(&mut self, f: F)
+    where
+        F: Fn(QuicConn, &[u8]) + Send + Sync + 'static,
+    {
+        unsafe extern "C" fn tramp(
+            conn: *mut c_void,
+            data: *const c_void,
+            len: usize,
+            user_ctx: *mut c_void,
+        ) {
+            // SAFETY: as in on_datagram.
+            let (f, data) = unsafe {
+                (
+                    &*user_ctx.cast::<AppDatagramConnFn>(),
+                    crate::support::bytes(data.cast(), len),
+                )
+            };
+            catch_leak(|| f(QuicConn(conn as usize), data));
+        }
+        let user_ctx = self.keep::<AppDatagramConnFn>(Box::new(Box::new(f)));
+        // SAFETY: as in on_datagram.
+        unsafe { sys::cwist_http3_set_datagram_conn_callback(self.raw(), Some(tramp), user_ctx) };
+    }
+
+    /// The last `CONNECTION_CLOSE` frame a peer sent, for diagnostics
+    /// after a listen call has returned. `None` when no peer closed a
+    /// connection with a frame, and always in the parent of
+    /// [`App::listen_forking`](crate::App::listen_forking): the frame is
+    /// recorded in the process that served the connection.
+    pub fn last_close_error(&self) -> Option<QuicCloseError> {
+        // SAFETY: the context is live and no loop runs on it.
+        unsafe { last_close_error(self.raw()) }
+    }
+}
+
 fn millis(d: Duration) -> c_int {
     c_int::try_from(d.as_millis()).unwrap_or(c_int::MAX)
 }
@@ -90,7 +297,8 @@ impl Drop for Ctx {
     }
 }
 
-/// The last `CONNECTION_CLOSE` frame a peer sent to an [`Http3Server`].
+/// The last `CONNECTION_CLOSE` frame a peer sent to an [`Http3Server`] or
+/// to the HTTP/3 listener of an app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuicCloseError {
     /// `true` for an HTTP/3 application error, `false` for a QUIC
@@ -102,7 +310,8 @@ pub struct QuicCloseError {
     pub reason: String,
 }
 
-/// A QUIC connection named by a datagram callback, used to answer with
+/// A QUIC connection named by a datagram callback or by
+/// [`Request::quic_conn`], used to send it a datagram with
 /// [`QuicConn::send_datagram`].
 ///
 /// It is an identifier, not an owner: it may be kept and used from any
@@ -147,25 +356,10 @@ impl<'a> Deref for Http3Request<'a> {
 }
 
 impl Http3Request<'_> {
-    /// Promises `GET path` to the client with HTTP/3 server push. Push
-    /// must be enabled ([`Http3Server::set_push_enabled`]) and accepted by
-    /// the client.
+    /// Promises `GET path` to the client with HTTP/3 server push; the
+    /// same call as [`Request::http3_push`].
     pub fn push(&self, path: &str, content_type: Option<&str>) -> Result<(), Error> {
-        let path = cstr(path, "path")?;
-        let content_type = opt_cstr(content_type, "content type")?;
-        // SAFETY: this request came straight from the HTTP/3 server loop,
-        // so its transport handle is the QUIC stream the C function
-        // expects, live for the handler call.
-        rc(
-            unsafe {
-                sys::cwist_http3_push_resource(
-                    self.req.raw().as_ptr(),
-                    path.as_ptr(),
-                    opt_ptr(&content_type),
-                )
-            },
-            "cwist_http3_push_resource",
-        )
+        self.req.http3_push(path, content_type)
     }
 }
 
@@ -438,28 +632,38 @@ impl Http3Server {
     /// after [`Http3Server::serve`] has returned. `None` when no peer
     /// closed a connection with a frame.
     pub fn last_close_error(&self) -> Option<QuicCloseError> {
-        let mut application = false;
-        let mut code = 0u64;
-        let mut reason = [0u8; 256];
         // SAFETY: the context is live and no loop runs (serve borrows the
-        // server mutably); the outputs are writable for their sizes.
-        let rc = unsafe {
-            sys::cwist_http3_last_close_error(
-                self.raw(),
-                &mut application,
-                &mut code,
-                reason.as_mut_ptr().cast(),
-                reason.len(),
-            )
-        };
-        if rc != 0 {
-            return None;
-        }
-        let end = reason.iter().position(|&b| b == 0).unwrap_or(reason.len());
-        Some(QuicCloseError {
-            application,
-            code,
-            reason: String::from_utf8_lossy(&reason[..end]).into_owned(),
-        })
+        // server mutably).
+        unsafe { last_close_error(self.raw()) }
     }
+}
+
+/// Reads the recorded close frame of a context.
+///
+/// # Safety
+/// `ctx` is a live context no server loop is running on.
+unsafe fn last_close_error(ctx: *const sys::cwist_http3_context) -> Option<QuicCloseError> {
+    let mut application = false;
+    let mut code = 0u64;
+    let mut reason = [0u8; 256];
+    // SAFETY: guaranteed by the caller; the outputs are writable for
+    // their sizes.
+    let rc = unsafe {
+        sys::cwist_http3_last_close_error(
+            ctx,
+            &mut application,
+            &mut code,
+            reason.as_mut_ptr().cast(),
+            reason.len(),
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    let end = reason.iter().position(|&b| b == 0).unwrap_or(reason.len());
+    Some(QuicCloseError {
+        application,
+        code,
+        reason: String::from_utf8_lossy(&reason[..end]).into_owned(),
+    })
 }

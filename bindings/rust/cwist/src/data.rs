@@ -367,9 +367,9 @@ unsafe fn borrowed_scheduler<'a>(
 
 impl Request<'_> {
     fn app_ptr(&self) -> *mut sys::cwist_app {
-        // SAFETY: the request is live; `app` is a plain field CWIST sets
-        // before dispatch (NULL for a request without an app).
-        unsafe { self.raw().as_ref().app }
+        // SAFETY: the request is live; the result is NULL or the app
+        // dispatching it.
+        unsafe { sys::cwist_http_request_app(self.raw().as_ptr()) }
     }
 
     /// The shared database of the app serving this request
@@ -377,9 +377,9 @@ impl Request<'_> {
     /// thread; SQLite serializes the calls. Use [`Request::db_pool`] for
     /// one connection per handler.
     pub fn db(&self) -> Option<Borrowed<'_, Db>> {
-        // SAFETY: the request is live; its `db` field is the app's
-        // database, which outlives the handler call.
-        unsafe { borrowed_db(self.raw().as_ref().db) }
+        // SAFETY: the request is live; the handle is the app's database,
+        // which outlives the handler call.
+        unsafe { borrowed_db(sys::cwist_http_request_db(self.raw().as_ptr())) }
     }
 
     /// The database pool of the app serving this request
@@ -624,9 +624,7 @@ impl Nuke {
 
     /// Replaces the database contents with a raw SQLite image (from
     /// [`Nuke::serialize`], [`Db::serialize`] or a sync pull). The image
-    /// is written to the file and to the mirror. The image is copied; a
-    /// WAL-mode image is accepted (its header marker is reset in the
-    /// copy).
+    /// is written to the file and to the mirror. The image is copied.
     pub fn deserialize(&mut self, image: &[u8]) -> Result<(), Error> {
         if image.is_empty() {
             return Err(Error::Call("cwist_nuke_deserialize"));
@@ -639,22 +637,6 @@ impl Nuke {
         }
         // SAFETY: both buffers hold image.len() bytes and do not overlap.
         unsafe { ptr::copy_nonoverlapping(image.as_ptr(), copy, image.len()) };
-        // An image taken from a WAL-mode database (NukeDB's own file is
-        // one) carries the WAL format marker in header bytes 18 and 19.
-        // An in-memory connection cannot open such an image
-        // (SQLITE_CANTOPEN), and CWIST loads the image into one, so mark
-        // the copy as a rollback-journal database, as the SQLite
-        // documentation describes for sqlite3_deserialize().
-        if image.len() >= 20 && image.starts_with(b"SQLite format 3\0") {
-            for offset in [18, 19] {
-                // SAFETY: the copy holds at least 20 bytes.
-                unsafe {
-                    if *copy.add(offset) == 2 {
-                        *copy.add(offset) = 1;
-                    }
-                }
-            }
-        }
         let len =
             sys::sqlite3_int64::try_from(image.len()).map_err(|_| Error::Call("image too large"));
         let len = match len {

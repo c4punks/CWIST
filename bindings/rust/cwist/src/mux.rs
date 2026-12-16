@@ -1,10 +1,12 @@
 //! The standalone mux router: method and path routing without an [`App`],
 //! with route groups and per-route middleware.
 //!
-//! The mux takes plain C function pointers with no context, so handlers
-//! and middleware are function items or closures that capture nothing (see
-//! [`App::route_fn`](crate::App::route_fn)).
+//! Handlers are closures the router owns ([`Router::handle`]) or plain
+//! functions ([`Router::handle_fn`]). Route middleware is a plain C
+//! function pointer with no context, so it is a function item or a closure
+//! that captures nothing (see [`App::route_fn`](crate::App::route_fn)).
 
+use crate::app::{drop_route_ctx, route_trampoline, RouteCtx};
 use crate::http::{ParsedRequest, Request, Response};
 use crate::support::cstr;
 use crate::{Error, Method, Next};
@@ -39,8 +41,46 @@ impl Router {
             .ok_or(Error::Call("cwist_mux_router_create"))
     }
 
-    /// Registers `handler` for `method` and `path`, which may contain
-    /// `:param` segments or end with `*`.
+    /// Registers the closure `handler` for `method` and `path`, which may
+    /// contain `:param` segments or end with `*`. Registering the same
+    /// method and path again adds a second route; the first one keeps
+    /// serving.
+    ///
+    /// The router owns the closure and drops it exactly once: when the
+    /// router is dropped, or before this returns an error. It runs on
+    /// whichever thread calls [`Router::serve`]. A panic in it answers
+    /// 500.
+    pub fn handle<F>(&mut self, method: Method, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        let path = cstr(path, "route path")?;
+        let ctx = Box::into_raw(Box::new(RouteCtx {
+            handler: Box::new(handler),
+        }))
+        .cast();
+        // SAFETY: the router is live; the path is copied; the router owns
+        // ctx from here and calls drop_route_ctx exactly once, at its
+        // destroy or right away when the registration fails.
+        let registered = unsafe {
+            sys::cwist_mux_handle_ex(
+                self.raw.as_ptr(),
+                method.to_sys(),
+                path.as_ptr(),
+                Some(route_trampoline),
+                ctx,
+                Some(drop_route_ctx),
+            )
+        };
+        if registered {
+            Ok(())
+        } else {
+            Err(Error::Call("cwist_mux_handle_ex"))
+        }
+    }
+
+    /// Registers a plain function for `method` and `path`; see
+    /// [`Router::handle`] for the path syntax.
     pub fn handle_fn<F>(&mut self, method: Method, path: &str, handler: F) -> Result<(), Error>
     where
         F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,
@@ -124,8 +164,39 @@ impl Route<'_> {
 }
 
 impl Group<'_> {
-    /// Registers `handler` under the group prefix; prefix and `path` are
-    /// joined with exactly one `/`.
+    /// Registers the closure `handler` under the group prefix; prefix and
+    /// `path` are joined with exactly one `/`. The router owns the closure
+    /// as for [`Router::handle`].
+    pub fn handle<F>(&mut self, method: Method, path: &str, handler: F) -> Result<(), Error>
+    where
+        F: Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static,
+    {
+        let path = cstr(path, "route path")?;
+        let ctx = Box::into_raw(Box::new(RouteCtx {
+            handler: Box::new(handler),
+        }))
+        .cast();
+        // SAFETY: the group and its router are live; the path is copied
+        // during the call; the router owns ctx as in Router::handle.
+        let registered = unsafe {
+            sys::cwist_mux_group_handle_ex(
+                self.raw.as_ptr(),
+                method.to_sys(),
+                path.as_ptr(),
+                Some(route_trampoline),
+                ctx,
+                Some(drop_route_ctx),
+            )
+        };
+        if registered {
+            Ok(())
+        } else {
+            Err(Error::Call("cwist_mux_group_handle_ex"))
+        }
+    }
+
+    /// Registers a plain function under the group prefix; see
+    /// [`Group::handle`].
     pub fn handle_fn<F>(&mut self, method: Method, path: &str, handler: F) -> Result<(), Error>
     where
         F: Fn(&Request<'_>, &mut Response<'_>) + Copy + Send + Sync + 'static,

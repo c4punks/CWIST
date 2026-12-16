@@ -4,7 +4,8 @@
 use crate::support::{catch_leak, cstr};
 use crate::{Error, Response};
 use cwist_sys as sys;
-use std::ffi::{c_void, CStr};
+use std::cell::RefCell;
+use std::ffi::{c_void, CStr, CString};
 use std::os::raw::c_char;
 
 /// Health of one subsystem, or of all of them together.
@@ -50,22 +51,63 @@ pub struct ProbeResult {
 type Probe = dyn Fn() -> (HealthStatus, Option<&'static CStr>) + Send + Sync + 'static;
 
 struct ProbeCtx {
-    name: *const c_char,
+    name: CString,
     probe: Box<Probe>,
 }
 
+/// How many probe names a thread keeps. The registry holds at most 16
+/// probes, so one evaluation writes at most 16 slots.
+const NAME_SLOTS: usize = 64;
+
+thread_local! {
+    /// The names this thread reported last. CWIST reads the `name` of a
+    /// probe result after every probe has run, when the probe's context
+    /// may already be released, so the name cannot point into the
+    /// context: each call copies it into the next slot here, which stays
+    /// untouched for the following `NAME_SLOTS - 1` probe calls of this
+    /// thread.
+    static NAMES: RefCell<(Vec<CString>, usize)> = const { RefCell::new((Vec::new(), 0)) };
+}
+
+fn park_name(name: &CStr) -> *const c_char {
+    NAMES.with(|names| {
+        let (slots, next) = &mut *names.borrow_mut();
+        let at = *next;
+        *next = (at + 1) % NAME_SLOTS;
+        if at < slots.len() {
+            slots[at] = name.to_owned();
+        } else {
+            slots.push(name.to_owned());
+        }
+        slots[at].as_ptr()
+    })
+}
+
 unsafe extern "C" fn probe_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t {
-    // SAFETY: ctx is the leaked ProbeCtx of this registration; it is never
-    // freed.
+    // SAFETY: ctx is the ProbeCtx of this registration, alive until
+    // drop_probe runs, which CWIST does only after the last call.
     let ctx = unsafe { &*ctx.cast::<ProbeCtx>() };
     // A panicking probe reports FAIL.
     let mut result = (HealthStatus::Fail, None);
-    catch_leak(|| result = (ctx.probe)());
+    // Never NULL: CWIST prints it without a check.
+    let mut name: *const c_char = b"\0".as_ptr().cast();
+    catch_leak(|| {
+        name = park_name(&ctx.name);
+        result = (ctx.probe)();
+    });
     sys::cwist_health_probe_t {
-        name: ctx.name,
+        name,
         status: result.0.to_sys(),
         message: result.1.map_or(std::ptr::null(), CStr::as_ptr),
     }
+}
+
+unsafe extern "C" fn drop_probe(ctx: *mut c_void) {
+    catch_leak(|| {
+        // SAFETY: ctx came from Box::into_raw in `register`; CWIST calls
+        // this hook exactly once per registration.
+        drop(unsafe { Box::from_raw(ctx.cast::<ProbeCtx>()) });
+    });
 }
 
 /// Registers a probe in the process-wide registry, or replaces the probe
@@ -75,28 +117,63 @@ unsafe extern "C" fn probe_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t 
 /// The probe returns its status and an optional static message. A panic in
 /// it reports [`HealthStatus::Fail`].
 ///
-/// The name and the closure are leaked on purpose: CWIST calls probes
-/// outside its registry lock and has no way to tell a caller that a probe
-/// has finished for the last time, so freeing them at [`unregister`] could
-/// free a closure that is still running. Register long-lived probes once.
-/// Fails when the registry is full.
+/// The registry owns the closure and drops it exactly once: at
+/// [`unregister`], when another probe replaces it under the same name, or
+/// before this returns an error (the registry is full). CWIST waits for a
+/// running call of the probe before it drops it. A probe that is still
+/// registered when the process exits is never dropped, because the
+/// registry is never torn down.
 pub fn register<F>(name: &str, probe: F) -> Result<(), Error>
 where
     F: Fn() -> (HealthStatus, Option<&'static CStr>) + Send + Sync + 'static,
 {
-    let name: &'static CStr = Box::leak(cstr(name, "probe name")?.into_boxed_c_str());
-    let ctx: &'static ProbeCtx = Box::leak(Box::new(ProbeCtx {
-        name: name.as_ptr(),
+    let name = cstr(name, "probe name")?;
+    let name_ptr = name.as_ptr();
+    let ctx = Box::into_raw(Box::new(ProbeCtx {
+        name,
         probe: Box::new(probe),
     }));
-    // SAFETY: name and ctx live for the rest of the process, as the
-    // registry requires; the trampoline contains panics.
+    // SAFETY: CWIST copies the name (name_ptr points into the boxed
+    // context, which is live here); the registry owns ctx from this call
+    // on and runs drop_probe exactly once, right away on failure.
     let registered = unsafe {
-        sys::cwist_healthz_register(
-            name.as_ptr(),
-            Some(probe_tramp),
-            (ctx as *const ProbeCtx).cast_mut().cast(),
-        )
+        sys::cwist_healthz_register_ex(name_ptr, Some(probe_tramp), ctx.cast(), Some(drop_probe))
+    };
+    if registered {
+        Ok(())
+    } else {
+        Err(Error::Call("cwist_healthz_register_ex"))
+    }
+}
+
+/// A probe given as a plain function ([`register_fn`]).
+pub type ProbeFn = fn() -> (HealthStatus, &'static CStr, Option<&'static CStr>);
+
+unsafe extern "C" fn probe_fn_tramp(ctx: *mut c_void) -> sys::cwist_health_probe_t {
+    // SAFETY: ctx is the function pointer register_fn stored, and function
+    // and data pointers have the same size and representation on every
+    // platform CWIST supports.
+    let probe = unsafe { std::mem::transmute::<*mut c_void, ProbeFn>(ctx) };
+    let mut result: (HealthStatus, &'static CStr, Option<&'static CStr>) =
+        (HealthStatus::Fail, Default::default(), None);
+    catch_leak(|| result = probe());
+    sys::cwist_health_probe_t {
+        name: result.1.as_ptr(),
+        status: result.0.to_sys(),
+        message: result.2.map_or(std::ptr::null(), CStr::as_ptr),
+    }
+}
+
+/// [`register`] for a plain function: nothing is allocated and nothing
+/// has to be released. The function returns its status, the name to
+/// report (normally the one it is registered under) and an optional
+/// message, all static.
+pub fn register_fn(name: &str, probe: ProbeFn) -> Result<(), Error> {
+    let name = cstr(name, "probe name")?;
+    // SAFETY: the name is copied; the context is the function pointer
+    // itself, valid for the life of the program.
+    let registered = unsafe {
+        sys::cwist_healthz_register(name.as_ptr(), Some(probe_fn_tramp), probe as *mut c_void)
     };
     if registered {
         Ok(())
@@ -105,7 +182,7 @@ where
     }
 }
 
-/// Deactivates the probe registered under `name`.
+/// Removes the probe registered under `name` and drops its closure.
 pub fn unregister(name: &str) -> Result<(), Error> {
     let name = cstr(name, "probe name")?;
     // SAFETY: the name is only compared for the call.

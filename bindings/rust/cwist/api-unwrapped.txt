@@ -4,6 +4,7 @@
 #   raw only by design: <reason>   an internal or low-level entry point that an
 #                                  application using the safe crate does not call
 #   needs C API: <what is missing> cannot be wrapped soundly without a C change
+#                                  (no entry at present)
 # The list may only shrink: scripts/ci/check_rust_binding_coverage.py fails on a
 # listed function that is wrapped, and (with --base-ref) on a new entry for an
 # existing function.
@@ -118,8 +119,8 @@ cwist_lwip_tls_create  # raw only by design: lwIP bare-metal port, not part of h
 cwist_lwip_tls_destroy  # raw only by design: lwIP bare-metal port, not part of hosted builds and not generated (cwist-sys/blocklist.txt)
 cwist_malloc  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
 cwist_malloc_shim  # raw only by design: allocator interception shims for C libraries linked into CWIST
-cwist_metric_observe  # needs C API: the value parameter is long double, which bindgen binds as u128 (wrong ABI); add void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) and void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value)
-cwist_metric_set  # needs C API: the value parameter is long double, which bindgen binds as u128 (wrong ABI); add void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value) and void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value)
+cwist_metric_observe  # raw only by design: the value parameter is long double, which bindgen binds as u128 (wrong ABI); metrics::set and metrics::observe call cwist_metric_set_f64 and cwist_metric_observe_f64, which store the same value
+cwist_metric_set  # raw only by design: the value parameter is long double, which bindgen binds as u128 (wrong ABI); metrics::set and metrics::observe call cwist_metric_set_f64 and cwist_metric_observe_f64, which store the same value
 cwist_nats_native  # raw only by design: returns the cnats natsConnection, a type of a library this crate does not bind
 cwist_nuke_signal_handler  # raw only by design: the signal handler cwist_nuke_init installs itself; not for applications to call
 cwist_orm_socketpair_cloexec  # raw only by design: socket-level helper behind cwist_db_transfer_sqlite_to_socket; Rust has UnixStream::pair
@@ -128,9 +129,7 @@ cwist_port_monotonic_ns  # raw only by design: bare-metal port hooks the firmwar
 cwist_reactor_add  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
 cwist_reactor_add_out  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
 cwist_reactor_del  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
-cwist_reactor_destroy  # needs C API: stopping or destroying a reactor leaves the WebSocket and graphql-ws connections it drives pointing at freed memory; add void cwist_reactor_close_all(cwist_reactor_t *reactor) that tears down every attached connection (running its on_close) before the reactor is destroyed
 cwist_reactor_mod  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
-cwist_reactor_stop  # needs C API: stopping or destroying a reactor leaves the WebSocket and graphql-ws connections it drives pointing at freed memory; add void cwist_reactor_close_all(cwist_reactor_t *reactor) that tears down every attached connection (running its on_close) before the reactor is destroyed
 cwist_reactor_timer_arm  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
 cwist_reactor_timer_armed  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
 cwist_reactor_timer_cancel  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
@@ -142,7 +141,6 @@ cwist_reg_ptr_sized  # raw only by design: epoch GC, connection registry and rel
 cwist_release_guard_acquire  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_release_guard_init  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_sched_p2c_select_worker  # raw only by design: writer_fast.h hot-path primitives of the server (speculative socket writes, worker selection, cached clock)
-cwist_session_destroy  # raw only by design: the request owns the session cwist_session_start() attaches and destroys it with itself; a second destroy from Rust would be a double free
 cwist_strdup  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
 cwist_strndup  # raw only by design: allocator entry points; Rust code allocates with its own allocator and releases CWIST buffers through cwist_free
 cwist_template_render  # raw only by design: same result as cwist_template_render_ex / cwist_template_render_file_ex without the diagnostic; the wrapper calls the _ex forms
@@ -167,20 +165,3 @@ cwist_webtransport_read  # raw only by design: WebTransport is not bound (projec
 cwist_webtransport_send_datagram  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_set_new_stream_handler  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_write  # raw only by design: WebTransport is not bound (project decision)
-cwist_app_graphql_ws  # new in 4.5.1, wrapper pending
-cwist_app_grpc_stream_ex  # new in 4.5.1, wrapper pending
-cwist_app_grpc_unary_ex  # new in 4.5.1, wrapper pending
-cwist_app_http3_context  # new in 4.5.1, wrapper pending
-cwist_app_ws_async_ex  # new in 4.5.1, wrapper pending
-cwist_healthz_register_ex  # new in 4.5.1, wrapper pending
-cwist_http3_request_conn  # new in 4.5.1, wrapper pending
-cwist_http_request_app  # new in 4.5.1, wrapper pending
-cwist_http_request_db  # new in 4.5.1, wrapper pending
-cwist_jwt_claims_json  # new in 4.5.1, wrapper pending
-cwist_metric_observe_f64  # new in 4.5.1, wrapper pending
-cwist_metric_set_f64  # new in 4.5.1, wrapper pending
-cwist_mux_group_handle_ex  # new in 4.5.1, wrapper pending
-cwist_mux_handle_ex  # new in 4.5.1, wrapper pending
-cwist_reactor_ignore_global_shutdown  # new in 4.5.1, wrapper pending
-cwist_session_detach  # new in 4.5.1, wrapper pending
-cwist_stream_req_destroy  # new in 4.5.1, wrapper pending

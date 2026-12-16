@@ -125,22 +125,9 @@ impl StreamRequest {
 
 impl Drop for StreamRequest {
     fn drop(&mut self) {
-        // The C API has no separate destroy: dispatching against no app
-        // fails at once and releases the handle, which is how an abandoned
-        // request is freed.
-        unsafe extern "C" fn discard(_: *mut c_void, _: *const c_char, _: usize) -> c_int {
-            1
-        }
-        // SAFETY: the handle is live and owned; dispatch frees it on every
-        // outcome, and with a NULL app nothing is dispatched.
-        unsafe {
-            sys::cwist_stream_req_dispatch(
-                self.raw.as_ptr(),
-                std::ptr::null_mut(),
-                Some(discard),
-                std::ptr::null_mut(),
-            )
-        };
+        // SAFETY: the handle is live, owned and was not dispatched
+        // (dispatch takes `self` and skips this Drop).
+        unsafe { sys::cwist_stream_req_destroy(self.raw.as_ptr()) };
     }
 }
 

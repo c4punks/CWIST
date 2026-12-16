@@ -14,6 +14,7 @@ use cwist::{
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -567,8 +568,10 @@ fn fake_redis_connection(state: Arc<FakeRedis>, stream: TcpStream) {
         state.commands.lock().unwrap().push(name.clone());
         let mut out = Vec::new();
         match name.as_str() {
+            _ if args.get(1).map(Vec::as_slice) == Some(b"wrongtype") => {
+                out.extend_from_slice(b"-WRONGTYPE not a string\r\n")
+            }
             "PING" => out.extend_from_slice(b"+PONG\r\n"),
-            "AUTH" | "SELECT" => out.extend_from_slice(b"+OK\r\n"),
             "SET" => {
                 state
                     .keys
@@ -585,6 +588,11 @@ fn fake_redis_connection(state: Arc<FakeRedis>, stream: TcpStream) {
                     .insert(args[1].clone(), args[3].clone());
                 out.extend_from_slice(b"+OK\r\n");
             }
+            "AUTH" if args.last().map(Vec::as_slice) == Some(b"bad") => {
+                out.extend_from_slice(b"-WRONGPASS invalid password\r\n")
+            }
+            "SELECT" if args[1] == b"99" => out.extend_from_slice(b"-ERR DB index\r\n"),
+            "AUTH" | "SELECT" => out.extend_from_slice(b"+OK\r\n"),
             "GET" => match state.keys.lock().unwrap().get(&args[1]) {
                 Some(v) => bulk(&mut out, v),
                 None => out.extend_from_slice(b"$-1\r\n"),
@@ -621,6 +629,12 @@ fn fake_redis_connection(state: Arc<FakeRedis>, stream: TcpStream) {
                     bulk(&mut out, text.as_bytes());
                 }
                 let _ = writer.write_all(&out);
+                if args[1] == b"hold" {
+                    // Keep the connection open until the client closes it.
+                    let mut rest = Vec::new();
+                    let _ = std::io::Read::read_to_end(&mut reader, &mut rest);
+                    state.commands.lock().unwrap().push("CLOSED".into());
+                }
                 // Closing the connection ends the subscriber's loop.
                 return;
             }
@@ -712,8 +726,31 @@ fn redis_connection_commands_and_replies() {
         redis.command_reply(&[b"GET", b"none"]).unwrap(),
         RedisReply::Nil
     );
-    // A top-level error reply fails the call.
-    assert!(redis.command_reply(&[b"NOPE"]).is_err());
+    // A top-level error reply is returned with its text.
+    assert_eq!(
+        redis.command_reply(&[b"NOPE"]).unwrap(),
+        RedisReply::Error("ERR unknown command".into())
+    );
+
+    // The typed commands fail on an error reply and stay in sync.
+    assert!(redis.auth(None, "bad").is_err());
+    assert!(redis.auth(Some("user"), "bad").is_err());
+    assert!(redis.select(99).is_err());
+    assert!(redis.get("wrongtype").is_err());
+    assert!(redis.set("wrongtype", "v").is_err());
+    assert!(redis
+        .setex("wrongtype", "v", Duration::from_secs(1))
+        .is_err());
+    assert!(redis.del("wrongtype").is_err());
+    assert!(redis.expire("wrongtype", Duration::from_secs(1)).is_err());
+    assert!(redis.publish("wrongtype", "m").is_err());
+    // The text form keeps the legacy result: no value.
+    assert_eq!(redis.command("GET wrongtype").unwrap(), None);
+    // A complete RESP frame is sent as written.
+    assert_eq!(
+        redis.command("*1\r\n$4\r\nPING\r\n").unwrap().as_deref(),
+        Some(&b"PONG"[..])
+    );
     // The connection is still in sync.
     assert_eq!(
         redis.command_reply(&[b"PING"]).unwrap(),
@@ -754,16 +791,49 @@ fn redis_subscribe_delivers_until_the_connection_ends() {
             // A panic is contained and the loop goes on.
             assert_ne!(message, "boom", "callback failure");
             seen.push(format!("{channel}:{message}"));
+            ControlFlow::Continue(())
         })
         .unwrap();
     assert_eq!(seen, ["news:first", "sport:last"]);
 
-    let mut redis = Redis::connect("127.0.0.1", port).unwrap();
-    assert!(redis.subscribe(&[], |_, _| {}).is_err());
+    let redis = Redis::connect("127.0.0.1", port).unwrap();
+    assert!(redis
+        .subscribe(&[], |_, _| ControlFlow::Continue(()))
+        .is_err());
+    let redis = Redis::connect("127.0.0.1", port).unwrap();
     assert!(matches!(
-        redis.subscribe(&["a\0b"], |_, _| {}),
+        redis.subscribe(&["a\0b"], |_, _| ControlFlow::Continue(())),
         Err(Error::InteriorNul(_))
     ));
+}
+
+#[test]
+fn redis_subscribe_stops_when_the_callback_breaks() {
+    let (port, state) = fake_redis();
+    // The server keeps this connection open, so only the callback's Break
+    // (which closes the connection from inside the callback) can end the
+    // loop before the 30 s read timeout.
+    let redis = Redis::connect("127.0.0.1", port).unwrap();
+    let mut seen = Vec::new();
+    let started = std::time::Instant::now();
+    redis
+        .subscribe(&["hold", "other"], |channel, message| {
+            seen.push(format!("{channel}:{message}"));
+            ControlFlow::Break(())
+        })
+        .unwrap();
+    // Messages already buffered are not delivered after the Break.
+    assert_eq!(seen, ["hold:first"]);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    // The server saw the connection close.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !state.commands.lock().unwrap().iter().any(|c| c == "CLOSED") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "connection not closed"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]

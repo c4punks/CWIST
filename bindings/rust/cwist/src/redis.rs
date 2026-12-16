@@ -4,6 +4,7 @@ use crate::support::{bytes, cstr, opt_cstr, opt_ptr, Borrowed, CBuf};
 use crate::Error;
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr};
+use std::ops::ControlFlow;
 use std::os::raw::{c_char, c_int, c_uint};
 use std::ptr::{self, NonNull};
 use std::time::Duration;
@@ -48,7 +49,7 @@ impl Argv {
 pub enum RedisReply {
     /// A simple string (`+OK`).
     Status(String),
-    /// An error reply (`-ERR ...`) nested in an array.
+    /// An error reply (`-ERR ...`).
     Error(String),
     /// An integer.
     Integer(i64),
@@ -169,21 +170,15 @@ impl Redis {
         )
     }
 
-    /// Runs a command given as one space-separated string (`"GET foo"`)
-    /// and returns a string reply, if there is one. An array reply and a
-    /// Redis error reply both give `Ok(None)`; use
-    /// [`Redis::command_reply`] to tell them apart. Arguments cannot
-    /// contain spaces; use [`Redis::command_argv`] for arbitrary data.
-    ///
-    /// The text is sent as a Redis inline command. CWIST sends it without
-    /// a line terminator, so the wrapper appends `\r\n` when the text
-    /// does not end in a newline.
+    /// Runs a command given as text and returns a string or integer
+    /// reply, if there is one. The text is an inline command, words
+    /// separated by spaces (`"GET foo"`), or a complete RESP frame. An
+    /// array reply and a Redis error reply both give `Ok(None)`; use
+    /// [`Redis::command_reply`] to tell them apart. An inline command
+    /// cannot carry spaces or binary data; use [`Redis::command_argv`]
+    /// for those.
     pub fn command(&mut self, command: &str) -> Result<Option<Vec<u8>>, Error> {
-        let command = if command.ends_with('\n') {
-            cstr(command, "command")?
-        } else {
-            cstr(&format!("{command}\r\n"), "command")?
-        };
+        let command = cstr(command, "command")?;
         let mut out = ptr::null_mut();
         // SAFETY: see set_timeout; `out` receives a string this call owns.
         let err =
@@ -220,9 +215,9 @@ impl Redis {
     }
 
     /// Runs a command and returns the whole reply tree, as needed for
-    /// array replies. A Redis error reply to the command itself is an
-    /// `Err` (CWIST drops its text); [`RedisReply::Error`] appears only
-    /// inside arrays.
+    /// array replies. A Redis error reply to the command itself is
+    /// returned as `Ok(RedisReply::Error(text))`; `Err` means the command
+    /// could not be sent or the reply not read.
     pub fn command_reply(&mut self, args: &[&[u8]]) -> Result<RedisReply, Error> {
         let argv = Argv::new(args)?;
         let mut reply = ptr::null_mut();
@@ -236,13 +231,22 @@ impl Redis {
                 &mut reply,
             )
         };
-        // SAFETY: reply is NULL or a tree this call owns.
+        // SAFETY: reply is NULL or a tree this call owns, on success and
+        // on failure (an error reply fails the call and still hands out
+        // its tree); take frees it in every case.
         let reply = unsafe { RedisReply::take(reply) };
-        ok(err, "cwist_redis_command_argv_reply")?;
-        reply.ok_or(Error::Call("cwist_redis_command_argv_reply"))
+        let sent = ok(err, "cwist_redis_command_argv_reply");
+        match reply {
+            Some(reply @ RedisReply::Error(_)) => Ok(reply),
+            Some(reply) => sent.map(|()| reply),
+            None => Err(sent
+                .err()
+                .unwrap_or(Error::Call("cwist_redis_command_argv_reply"))),
+        }
     }
 
-    /// `GET key`: `None` when the key does not exist.
+    /// `GET key`: `None` when the key does not exist. Like the other
+    /// typed commands below, it fails on a Redis error reply.
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, Error> {
         let key = cstr(key, "key")?;
         let mut out = ptr::null_mut();
@@ -314,42 +318,63 @@ impl Redis {
     }
 
     /// Subscribes to `channels` and calls `on_message(channel, message)`
-    /// for every message, on this thread, until reading from the
-    /// connection fails. It then returns `Ok`; the connection is in
-    /// subscriber state and should be dropped.
+    /// for every message, on this thread. The connection is consumed: a
+    /// connection in subscriber state cannot run commands.
     ///
-    /// The read fails when the server closes the connection and when no
-    /// message arrives within the timeout ([`Redis::set_timeout`], 30 s by
-    /// default). To stop on demand, use a short timeout and subscribe
-    /// again in a loop that checks a flag: CWIST has no call that
-    /// interrupts the loop without freeing the connection under it.
+    /// The call returns `Ok` when
+    ///
+    /// * `on_message` returns [`ControlFlow::Break`]: the connection is
+    ///   closed and no further message is delivered, or
+    /// * reading fails: the server closed the connection, or no message
+    ///   arrived within the timeout ([`Redis::set_timeout`], 30 s by
+    ///   default).
+    ///
+    /// To stop on demand from another thread, set a flag the callback
+    /// checks and use a timeout short enough for it to be noticed.
     ///
     /// An error means the subscription itself failed. A panic in the
-    /// callback is contained and the message dropped.
-    pub fn subscribe<F>(&mut self, channels: &[&str], mut on_message: F) -> Result<(), Error>
+    /// callback is contained; the message is dropped and the loop goes
+    /// on.
+    pub fn subscribe<F>(self, channels: &[&str], on_message: F) -> Result<(), Error>
     where
-        F: FnMut(&str, &str),
+        F: FnMut(&str, &str) -> ControlFlow<()>,
     {
+        struct Ctx<F> {
+            on_message: F,
+            raw: *mut sys::cwist_redis_t,
+            closed: bool,
+        }
         unsafe extern "C" fn tramp<F>(
             channel: *const c_char,
             message: *const c_char,
             ctx: *mut c_void,
         ) where
-            F: FnMut(&str, &str),
+            F: FnMut(&str, &str) -> ControlFlow<()>,
         {
             if channel.is_null() || message.is_null() {
                 return;
             }
-            // SAFETY: ctx is the `&mut F` of the running subscribe call;
+            // SAFETY: ctx is the `Ctx<F>` of the running subscribe call;
             // both strings are valid C strings for this callback.
-            let (f, channel, message) = unsafe {
+            let (ctx, channel, message) = unsafe {
                 (
-                    &mut *ctx.cast::<F>(),
+                    &mut *ctx.cast::<Ctx<F>>(),
                     CStr::from_ptr(channel).to_string_lossy(),
                     CStr::from_ptr(message).to_string_lossy(),
                 )
             };
-            crate::support::catch_leak(|| f(&channel, &message));
+            if ctx.closed {
+                return;
+            }
+            let mut stop = false;
+            crate::support::catch_leak(|| stop = (ctx.on_message)(&channel, &message).is_break());
+            if stop {
+                ctx.closed = true;
+                // SAFETY: closing from the subscribe callback is
+                // supported: the loop ends after this callback and frees
+                // the handle when it has left it.
+                unsafe { sys::cwist_redis_close(ctx.raw) };
+            }
         }
         if channels.is_empty() {
             return Err(Error::Call("cwist_redis_subscribe"));
@@ -360,19 +385,28 @@ impl Redis {
             .collect::<Result<Vec<_>, _>>()?;
         let mut ptrs: Vec<*const c_char> = names.iter().map(|n| n.as_ptr()).collect();
         ptrs.push(ptr::null());
-        // SAFETY: see set_timeout; the NULL-terminated array and its
-        // strings live for the call, and the callback runs only inside it.
-        ok(
-            unsafe {
-                sys::cwist_redis_subscribe(
-                    self.raw.as_ptr(),
-                    ptrs.as_mut_ptr(),
-                    Some(tramp::<F>),
-                    (&mut on_message as *mut F).cast(),
-                )
-            },
-            "cwist_redis_subscribe",
-        )
+        let mut ctx = Ctx {
+            on_message,
+            raw: self.raw.as_ptr(),
+            closed: false,
+        };
+        // SAFETY: the connection is live and owned; the NULL-terminated
+        // array and its strings live for the call, and the callback runs
+        // only inside it.
+        let err = unsafe {
+            sys::cwist_redis_subscribe(
+                self.raw.as_ptr(),
+                ptrs.as_mut_ptr(),
+                Some(tramp::<F>),
+                (&mut ctx as *mut Ctx<F>).cast(),
+            )
+        };
+        if ctx.closed {
+            // The callback closed the connection and the loop freed the
+            // handle: nothing is left for Drop.
+            std::mem::forget(self);
+        }
+        ok(err, "cwist_redis_subscribe")
     }
 }
 
@@ -504,8 +538,9 @@ impl RedisPool {
 
     /// Runs a command under one deadline that covers waiting for a
     /// connection, reconnecting, sending and reading the whole reply, and
-    /// returns the reply tree. Error replies are handled as in
-    /// [`Redis::command_reply`]. A zero timeout is rejected.
+    /// returns the reply tree. A Redis error reply to the command itself
+    /// fails the call here ([`RedisReply::Error`] appears only inside
+    /// arrays). A zero timeout is rejected.
     pub fn command_reply(&self, args: &[&[u8]], timeout: Duration) -> Result<RedisReply, Error> {
         let argv = Argv::new(args)?;
         let timeout = c_uint::try_from(timeout.as_millis()).unwrap_or(c_uint::MAX);

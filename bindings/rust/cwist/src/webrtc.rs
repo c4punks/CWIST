@@ -114,7 +114,7 @@ impl WebRtcBuilder {
     /// Binds UDP `port` and runs the context on `event_loop`, without a
     /// thread of its own. The context is created on the loop's thread;
     /// this call waits for it and fails when the loop does not answer
-    /// within five seconds (it is paused while a shutdown is pending).
+    /// within five seconds (a callback is blocking it).
     pub fn bind_on(self, event_loop: &EventLoop, port: u16) -> Result<WebRtc, Error> {
         struct Ctx(*mut sys::cwist_webrtc_ctx);
         // SAFETY: a new context has no thread affinity until it is used.
@@ -126,8 +126,10 @@ impl WebRtcBuilder {
         let created = event_loop.on_loop(move || {
             let reactor = reactor;
             // SAFETY: this is the reactor's run thread, where registering
-            // the UDP socket is valid; the reactor never stops, so it
-            // keeps running until after cwist_webrtc_ctx_free.
+            // the UDP socket is valid. The WebRtc value holds a handle to
+            // the loop, and the loop is stopped only when no handle but
+            // one is left, so the reactor keeps running until after
+            // cwist_webrtc_ctx_free.
             Ctx(unsafe { sys::cwist_webrtc_ctx_new_on(reactor.0, port) })
         })?;
         self.finish(created.0, Some(event_loop.clone()))
@@ -323,7 +325,10 @@ impl Drop for WebRtc {
             // Dropped from inside a WebRTC callback or on an event loop
             // thread: the free would wait for the thread it is running
             // on. Leave the context running (and its handler state alive)
-            // instead.
+            // instead, and with it the loop it runs on.
+            if let Some(event_loop) = &self._event_loop {
+                event_loop.keep_forever();
+            }
             std::mem::forget(self.shared.clone());
             return;
         }

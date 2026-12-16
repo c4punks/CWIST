@@ -1,21 +1,19 @@
 //! Work package 4: socket-level TLS (`TlsContext`, `TlsConnection`) with
 //! HTTP/1.1 and HTTP/2 on caller-owned sockets, and HTTP/2 push.
 //!
-//! These tests have a test binary of their own: once an `App` that uses
-//! the HTTPS pool (TLS or h2c) has shut down in a process, CWIST refuses
-//! standalone TLS writes there, so they must not share a process with
-//! such a server.
+//! One test stops an `App` that used the HTTPS pool first: standalone TLS
+//! writes keep working in a process where such a server has shut down.
 
 use cwist::socket::{self, TlsContext, TlsOptions, TlsProtocol};
-use cwist::{HttpClient, Method, OwnedResponse};
+use cwist::{App, HttpClient, Method, OwnedResponse};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn repo_file(path: &str) -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -46,8 +44,81 @@ fn tls_client() -> HttpClient {
     client
 }
 
+/// One test stops a server, which cancels the TLS writes in progress at
+/// that moment, so the tests run one at a time.
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+#[test]
+fn tls_writes_work_after_an_app_has_stopped() {
+    let _serial = serial();
+    // An app that serves cleartext HTTP/2 runs the HTTPS pool; stop it.
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut app = App::new().unwrap();
+        app.use_http2(true).unwrap();
+        app.get("/ping", |_, res| res.set_body("pong").unwrap())
+            .unwrap();
+        let _ = tx.send(app.listen(port));
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+            let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+            let _ = s.write_all(b"GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            if out.ends_with("pong") {
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "the app did not start");
+        thread::sleep(Duration::from_millis(20));
+    }
+    cwist::shutdown();
+    rx.recv_timeout(Duration::from_secs(15))
+        .expect("listen did not return")
+        .expect("listen failed");
+
+    // A standalone TLS exchange in the same process.
+    let ctx = TlsContext::new(&cert(), &key()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::scope(|scope| {
+        let ctx = &ctx;
+        let server = scope.spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut conn = ctx.accept(OwnedFd::from(stream)).unwrap();
+            let req = conn.receive_request().expect("request");
+            let mut res = OwnedResponse::new().unwrap();
+            res.set_body(format!("after stop {}", req.path().unwrap_or("")))
+                .unwrap();
+            conn.send_response(&mut res)
+        });
+        let client = tls_client();
+        let res = client
+            .request(
+                Method::Get,
+                &format!("https://localhost:{port}/x"),
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!((res.status(), text(&res).as_str()), (200, "after stop /x"));
+        server.join().unwrap().unwrap();
+    });
+}
+
 #[test]
 fn tls_context_serves_http1_on_a_caller_owned_socket() {
+    let _serial = serial();
     let ctx = TlsContext::new(&cert(), &key()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -113,6 +184,7 @@ fn tls_context_serves_http1_on_a_caller_owned_socket() {
 
 #[test]
 fn tls_context_serves_http2_with_a_borrowed_handler() {
+    let _serial = serial();
     let options = TlsOptions {
         http2: true,
         http3: false,

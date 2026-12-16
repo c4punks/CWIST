@@ -7,7 +7,7 @@ use std::slice;
 /// A bump allocator backed by a recycled generation buffer: many small
 /// allocations, one bulk release on drop.
 ///
-/// An allocation returns `None` when the active generation is exhausted —
+/// An allocation returns `None` when the active generation is exhausted:
 /// CWIST's contract is that the caller then falls back to the heap.
 ///
 /// Allocations take `&mut self` and return references tied to that borrow,

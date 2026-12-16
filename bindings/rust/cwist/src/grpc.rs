@@ -421,7 +421,15 @@ impl Response<'_> {
 
 type UnaryFn =
     Box<dyn Fn(&Request<'_>, &mut Response<'_>, &[u8]) -> Result<Vec<u8>, GrpcError> + Send + Sync>;
+type UnaryDyn = dyn Fn(&Request<'_>, &mut Response<'_>, &[u8]) -> Result<Vec<u8>, GrpcError>;
 type StreamFn = Box<dyn Fn(&mut ServerStream<'_>) + Send + Sync>;
+
+/// A unary handler given as a plain function ([`App::grpc_unary_fn`]).
+pub type UnaryHandlerFn = fn(&Request<'_>, &mut Response<'_>, &[u8]) -> Result<Vec<u8>, GrpcError>;
+
+/// A streaming handler given as a plain function
+/// ([`App::grpc_stream_fn`]).
+pub type StreamHandlerFn = fn(&mut ServerStream<'_>);
 
 unsafe extern "C" fn unary_tramp(
     req: *mut sys::cwist_http_request,
@@ -429,15 +437,40 @@ unsafe extern "C" fn unary_tramp(
     message: *const sys::cwist_grpc_message,
     user_ctx: *mut c_void,
 ) {
+    // SAFETY: user_ctx is the registered closure, which CWIST releases
+    // only after every call using it has returned; the rest is passed on
+    // as received.
+    unsafe { run_unary(&**user_ctx.cast::<UnaryFn>(), req, res, message) };
+}
+
+unsafe extern "C" fn unary_fn_tramp(
+    req: *mut sys::cwist_http_request,
+    res: *mut sys::cwist_http_response,
+    message: *const sys::cwist_grpc_message,
+    user_ctx: *mut c_void,
+) {
+    // SAFETY: user_ctx is the function pointer App::grpc_unary_fn stored,
+    // and function and data pointers have the same size and
+    // representation on every platform CWIST supports.
+    let f = unsafe { std::mem::transmute::<*mut c_void, UnaryHandlerFn>(user_ctx) };
+    // SAFETY: the rest is passed on as received.
+    unsafe { run_unary(&f, req, res, message) };
+}
+
+/// # Safety
+/// `req`, `res` and `message` are the arguments of a unary handler call.
+unsafe fn run_unary(
+    f: &UnaryDyn,
+    req: *mut sys::cwist_http_request,
+    res: *mut sys::cwist_http_response,
+    message: *const sys::cwist_grpc_message,
+) {
     let (Some(req), Some(res_ptr)) = (NonNull::new(req), NonNull::new(res)) else {
         return;
     };
-    // SAFETY: user_ctx is the boxed closure the owning App keeps until
-    // after cwist_app_destroy; req, res and message are live and unshared
-    // for the call.
-    let (f, req, mut res, data) = unsafe {
+    // SAFETY: req, res and message are live and unshared for the call.
+    let (req, mut res, data) = unsafe {
         (
-            &*user_ctx.cast::<UnaryFn>(),
             Request::from_raw(req),
             Response::from_raw(res_ptr),
             message
@@ -468,14 +501,42 @@ unsafe extern "C" fn unary_tramp(
     }
 }
 
+unsafe extern "C" fn release_unary(user_ctx: *mut c_void) {
+    catch_leak(|| {
+        // SAFETY: user_ctx came from Box::into_raw in App::grpc_unary;
+        // CWIST calls the hook exactly once, after the last call.
+        drop(unsafe { Box::from_raw(user_ctx.cast::<UnaryFn>()) });
+    });
+}
+
+unsafe extern "C" fn release_stream(user_ctx: *mut c_void) {
+    catch_leak(|| {
+        // SAFETY: as in release_unary, for App::grpc_stream.
+        drop(unsafe { Box::from_raw(user_ctx.cast::<StreamFn>()) });
+    });
+}
+
 unsafe extern "C" fn stream_tramp(stream: *mut sys::cwist_grpc_stream, user_ctx: *mut c_void) {
+    // SAFETY: user_ctx is the registered closure, which CWIST releases
+    // only after every call using it has returned.
+    unsafe { run_stream(&**user_ctx.cast::<StreamFn>(), stream) };
+}
+
+unsafe extern "C" fn stream_fn_tramp(stream: *mut sys::cwist_grpc_stream, user_ctx: *mut c_void) {
+    // SAFETY: as in unary_fn_tramp, for App::grpc_stream_fn.
+    let f = unsafe { std::mem::transmute::<*mut c_void, StreamHandlerFn>(user_ctx) };
+    // SAFETY: the stream is passed on as received.
+    unsafe { run_stream(&f, stream) };
+}
+
+/// # Safety
+/// `stream` is the stream of a streaming handler call.
+unsafe fn run_stream(f: &dyn Fn(&mut ServerStream<'_>), stream: *mut sys::cwist_grpc_stream) {
     let Some(raw) = NonNull::new(stream) else {
         return;
     };
-    // SAFETY: user_ctx is a leaked closure, valid for the rest of the
-    // process; the stream is live and used only by this handler thread
-    // until the handler returns.
-    let f = unsafe { &*user_ctx.cast::<StreamFn>() };
+    // The stream is live and used only by this handler thread until the
+    // handler returns.
     let mut stream = ServerStream {
         raw,
         close_message: None,
@@ -607,7 +668,11 @@ impl App {
     /// panic is answered with [`Status::Internal`]. Registering a method
     /// again replaces it.
     ///
-    /// The app keeps the closure until it is dropped.
+    /// CWIST owns the closure and drops it exactly once, when no call can
+    /// use it any more: after [`App::grpc_unregister`], after the method
+    /// is registered again, when the app is dropped, or before this
+    /// returns an error. Calls that are running at that point finish with
+    /// the closure first, so the drop can happen on a server thread.
     pub fn grpc_unary<F>(&mut self, service: &str, method: &str, handler: F) -> Result<(), Error>
     where
         F: Fn(&Request<'_>, &mut Response<'_>, &[u8]) -> Result<Vec<u8>, GrpcError>
@@ -617,23 +682,22 @@ impl App {
     {
         let service = cstr(service, "service")?;
         let method = cstr(method, "method")?;
-        let mut ctx: Box<UnaryFn> = Box::new(Box::new(handler));
-        let user_ctx: *mut UnaryFn = &mut *ctx;
-        self.keep.push(Box::new(ctx));
-        // SAFETY: the app is live; the names are copied; user_ctx points
-        // into a box `keep` holds until after cwist_app_destroy, and unary
-        // handlers run on server threads that have stopped by then.
+        let ctx: *mut UnaryFn = Box::into_raw(Box::new(Box::new(handler)));
+        // SAFETY: the app is live; the names are copied; CWIST owns ctx
+        // from this call on and runs release_unary exactly once, after
+        // the last call that uses it (right away when this call fails).
         rc(
             unsafe {
-                sys::cwist_app_grpc_unary(
+                sys::cwist_app_grpc_unary_ex(
                     self.raw.as_ptr(),
                     service.as_ptr(),
                     method.as_ptr(),
                     Some(unary_tramp),
-                    user_ctx.cast(),
+                    ctx.cast(),
+                    Some(release_unary),
                 )
             },
-            "cwist_app_grpc_unary",
+            "cwist_app_grpc_unary_ex",
         )
     }
 
@@ -642,27 +706,78 @@ impl App {
     /// call through its [`ServerStream`]. A panic ends the call with
     /// [`Status::Internal`].
     ///
-    /// The closure is leaked: CWIST runs streaming handlers on detached
-    /// threads that may outlive the app and offers no release hook at
-    /// registration, so there is no point at which it could be freed
-    /// safely. Register a method once per process, not per request.
+    /// CWIST owns the closure as for [`App::grpc_unary`]. A streaming call
+    /// can outlive the app: the closure is then dropped on the thread of
+    /// the last call, when that call ends.
     pub fn grpc_stream<F>(&mut self, service: &str, method: &str, handler: F) -> Result<(), Error>
     where
         F: Fn(&mut ServerStream<'_>) + Send + Sync + 'static,
     {
         let service = cstr(service, "service")?;
         let method = cstr(method, "method")?;
-        let ctx: &'static mut StreamFn = Box::leak(Box::new(Box::new(handler)));
+        let ctx: *mut StreamFn = Box::into_raw(Box::new(Box::new(handler)));
+        // SAFETY: as in grpc_unary, with release_stream.
+        rc(
+            unsafe {
+                sys::cwist_app_grpc_stream_ex(
+                    self.raw.as_ptr(),
+                    service.as_ptr(),
+                    method.as_ptr(),
+                    Some(stream_tramp),
+                    ctx.cast(),
+                    Some(release_stream),
+                )
+            },
+            "cwist_app_grpc_stream_ex",
+        )
+    }
+
+    /// [`App::grpc_unary`] for a plain function: nothing is allocated and
+    /// nothing has to be released.
+    pub fn grpc_unary_fn(
+        &mut self,
+        service: &str,
+        method: &str,
+        handler: UnaryHandlerFn,
+    ) -> Result<(), Error> {
+        let service = cstr(service, "service")?;
+        let method = cstr(method, "method")?;
         // SAFETY: the app is live; the names are copied; the context is
-        // leaked and so valid for every later call.
+        // the function pointer itself, which is valid for the life of the
+        // program and owns nothing.
+        rc(
+            unsafe {
+                sys::cwist_app_grpc_unary(
+                    self.raw.as_ptr(),
+                    service.as_ptr(),
+                    method.as_ptr(),
+                    Some(unary_fn_tramp),
+                    handler as *mut c_void,
+                )
+            },
+            "cwist_app_grpc_unary",
+        )
+    }
+
+    /// [`App::grpc_stream`] for a plain function: nothing is allocated
+    /// and nothing has to be released.
+    pub fn grpc_stream_fn(
+        &mut self,
+        service: &str,
+        method: &str,
+        handler: StreamHandlerFn,
+    ) -> Result<(), Error> {
+        let service = cstr(service, "service")?;
+        let method = cstr(method, "method")?;
+        // SAFETY: as in grpc_unary_fn.
         rc(
             unsafe {
                 sys::cwist_app_grpc_stream(
                     self.raw.as_ptr(),
                     service.as_ptr(),
                     method.as_ptr(),
-                    Some(stream_tramp),
-                    (ctx as *mut StreamFn).cast(),
+                    Some(stream_fn_tramp),
+                    handler as *mut c_void,
                 )
             },
             "cwist_app_grpc_stream",
@@ -670,13 +785,14 @@ impl App {
     }
 
     /// Removes a registered method: new calls fail with
-    /// [`Status::Unimplemented`], running calls finish normally. Fails
-    /// when the method is not registered.
+    /// [`Status::Unimplemented`], running calls finish normally, and the
+    /// handler closure is dropped after the last of them. Fails when the
+    /// method is not registered.
     pub fn grpc_unregister(&mut self, service: &str, method: &str) -> Result<(), Error> {
         let service = cstr(service, "service")?;
         let method = cstr(method, "method")?;
-        // SAFETY: the app is live; no release callback is passed, because
-        // the closure is owned by the app (unary) or leaked (streaming).
+        // SAFETY: the app is live; with no release passed here, CWIST
+        // runs the hook the method was registered with.
         rc(
             unsafe {
                 sys::cwist_app_grpc_unregister(
@@ -982,6 +1098,8 @@ pub enum ChannelState {
 }
 
 /// A retry policy (gRFC A6). Retries are off without one.
+/// [`Channel::connect`] fails for a policy outside the limits given on
+/// the fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RetryPolicy {
     /// Attempts including the first: at least 2, clamped to 5.
@@ -992,11 +1110,12 @@ pub struct RetryPolicy {
     pub max_backoff: Duration,
     /// The factor the delay grows by per retry (greater than 0).
     pub backoff_multiplier: f64,
-    /// The statuses that are retried.
+    /// The statuses that are retried (at least one).
     pub retryable: Vec<Status>,
 }
 
-/// Retry throttling (gRFC A6), per channel.
+/// Retry throttling (gRFC A6), per channel. [`Channel::connect`] fails
+/// for values outside the limits given on the fields.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RetryThrottle {
     /// The token bucket size, in (0, 1000].
@@ -1047,6 +1166,9 @@ impl Channel {
     /// Resolves `target` and creates a channel. Targets:
     /// `dns:[//authority/]host[:port]`, `ipv4:addr[:port][,...]`,
     /// `ipv6:[addr][:port][,...]`, or `host[:port]` (DNS).
+    ///
+    /// Fails for a target that cannot be parsed and for a retry policy or
+    /// throttle outside its limits.
     pub fn connect(target: &str, options: &ChannelOptions) -> Result<Channel, Error> {
         let target = cstr(target, "target")?;
         let authority = opt_cstr(options.authority.as_deref(), "authority")?;

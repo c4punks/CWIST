@@ -499,6 +499,11 @@ enum Rule {
 
 /// One field of a [`BindSchema`]: the key, the type to convert to and the
 /// rules the raw value must pass.
+///
+/// Only [`BindField::required`] tests presence. When the key is absent
+/// from the payload (or is JSON `null`), every other rule is skipped and
+/// the field gets the zero value of its type. The other rules run on any
+/// value that is sent, an empty string included.
 pub struct BindField {
     key: String,
     kind: Kind,
@@ -601,8 +606,8 @@ impl BindField {
         self.rule(Rule::Email)
     }
 
-    /// The value must satisfy `check`. A panic in it fails the rule. A
-    /// missing value fails the rule without calling it.
+    /// The value must satisfy `check`. A panic in it fails the rule. It
+    /// is not called for a field that is absent.
     pub fn custom(self, check: impl Fn(&str) -> bool + Send + Sync + 'static) -> BindField {
         self.rule(Rule::Custom(Box::new(check)))
     }

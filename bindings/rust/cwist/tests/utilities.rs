@@ -758,6 +758,29 @@ fn request_binding_converts_and_validates() {
         low.contains("age=value too small: minimum value is 0"),
         "{low}"
     );
+    // Rules other than `required` are skipped for an absent field (and
+    // for JSON null), which then has the zero value of its type.
+    let calls_before = custom_calls.load(Ordering::SeqCst);
+    let sparse = send(
+        &app,
+        "POST",
+        "/json",
+        json,
+        r#"{"name":"Ada","age":36,"email":null}"#,
+    );
+    assert_eq!(status(&sparse), 200, "{sparse}");
+    assert_eq!(body(&sparse), "Ada|36|0|0|false|||-|");
+    assert_eq!(custom_calls.load(Ordering::SeqCst), calls_before);
+    // A value that is sent is checked, the empty string included.
+    let empty = send(
+        &app,
+        "POST",
+        "/json",
+        json,
+        r#"{"name":"Ada","age":36,"email":""}"#,
+    );
+    assert_eq!(status(&empty), 400, "{empty}");
+    assert!(empty.contains("email=bad email"), "{empty}");
     // A panic in a custom rule fails that rule only.
     let boom = send(
         &app,

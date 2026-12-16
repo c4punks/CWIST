@@ -155,19 +155,13 @@ pub fn cors_allow_origin(origin: &str) -> Result<BuiltinMiddleware, Error> {
 /// authentication it asked for. A secret containing a NUL byte returns
 /// [`Error::InteriorNul`].
 ///
-/// # Safety / Lifetime
-///
-/// The C factory borrows `secret` for the lifetime of the application. The
-/// safe API therefore requires `&'static str`. If you need a dynamic secret,
-/// leak a [`CString`] with `into_raw` and accept that it will live until the
-/// process exits.
-pub fn jwt_auth(secret: &'static str) -> Result<BuiltinMiddleware, Error> {
+/// The secret is copied: it does not have to outlive the call.
+pub fn jwt_auth(secret: &str) -> Result<BuiltinMiddleware, Error> {
     let secret = CString::new(secret).map_err(|_| Error::InteriorNul("JWT secret"))?;
-    // SAFETY: cwist_mw_jwt_auth returns a static function pointer (or NULL
-    // when its secret slots are full) and borrows the secret for the
-    // application lifetime. We leak the CString to satisfy that contract.
-    let ptr = secret.into_raw();
-    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_jwt_auth(ptr) }).ok_or(Error::Middleware)
+    // SAFETY: cwist_mw_jwt_auth copies the secret and returns a static
+    // function pointer, or NULL when its secret slots are full.
+    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_jwt_auth(secret.as_ptr()) })
+        .ok_or(Error::Middleware)
 }
 
 /// Response compression middleware.

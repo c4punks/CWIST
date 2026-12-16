@@ -89,6 +89,22 @@ pub fn load(metric: Metric) -> u64 {
     unsafe { sys::cwist_metric_load(registry(), metric.to_sys()) }.into()
 }
 
+/// Sets a gauge to `value`. The value is stored as `round(value * 1000)`;
+/// NaN, an infinity or a value outside the storable range is ignored.
+/// Thread-safe (atomic).
+pub fn set(metric: Metric, value: f64) {
+    // SAFETY: as in inc.
+    unsafe { sys::cwist_metric_set_f64(registry(), metric.to_sys(), value) };
+}
+
+/// Records one sample of a summary metric: `value` is added to the
+/// metric's value and sum and its count goes up by one. NaN, an infinity
+/// or a value outside the storable range is ignored. Thread-safe (atomic).
+pub fn observe(metric: Metric, value: f64) {
+    // SAFETY: as in inc.
+    unsafe { sys::cwist_metric_observe_f64(registry(), metric.to_sys(), value) };
+}
+
 /// Resets every metric to zero.
 pub fn reset() {
     // SAFETY: as in inc.

@@ -511,8 +511,7 @@ fn grpc_client_calls_unary_and_streaming_methods() {
     drop(call);
 
     // The standard health service: 1 SERVING, 2 NOT_SERVING.
-    // 3 is SERVICE_UNKNOWN.
-    for (service, expect) in [("", 1), ("test.Up", 1), ("test.Echo", 2), ("nobody", 3)] {
+    for (service, expect) in [("", 1), ("test.Up", 1), ("test.Echo", 2)] {
         let mut call = client
             .call(
                 "/grpc.health.v1.Health/Check",
@@ -524,14 +523,36 @@ fn grpc_client_calls_unary_and_streaming_methods() {
         assert_eq!(health_status(&response), expect, "service {service:?}");
         assert_eq!(call.finish(), Ok(()));
     }
+    // A service with no recorded status is NOT_FOUND.
+    let mut call = client
+        .call(
+            "/grpc.health.v1.Health/Check",
+            &health_request("nobody"),
+            None,
+        )
+        .unwrap();
+    assert_eq!(call.finish().unwrap_err().status, Status::NotFound);
+    drop(call);
     // Interior NUL in a method name is refused before any C call.
     assert!(matches!(
         client.call("/a\0b", b"", None),
         Err(Error::InteriorNul(_))
     ));
-    // A call dropped before it ended is cancelled. It is the last use of
-    // this connection: frames of the cancelled stream may still be in flight.
+    // A call dropped before it ended is cancelled, and the connection
+    // serves the next call: frames of the cancelled stream are skipped.
     drop(client.call("/test.Echo/Count", b"abcdef", None).unwrap());
+    let mut call = client
+        .call("/test.Echo/Say", b"after cancel", None)
+        .unwrap();
+    assert_eq!(call.recv().unwrap(), Some(&b"echo:after cancel"[..]));
+    assert_eq!(call.finish(), Ok(()));
+    drop(call);
+    // A request larger than the initial 65535-byte window.
+    let big = vec![b'x'; 200_000];
+    let mut call = client.call("/test.Echo/Say", &big, None).unwrap();
+    assert_eq!(call.recv().unwrap().map(<[u8]>::len), Some(big.len() + 5));
+    assert_eq!(call.finish(), Ok(()));
+    drop(call);
     drop(client);
 
     // Nothing listens here.
@@ -608,9 +629,13 @@ fn grpc_channel_balances_and_retries() {
         Ok(Some(b"second time".to_vec()))
     );
     assert_eq!(flaky.load(Ordering::SeqCst), 2);
-    // A call dropped before its end is cancelled. It is the last use of
-    // this channel: frames of the cancelled stream may still be in flight.
+    // A call dropped before its end is cancelled, and the channel serves
+    // the next call.
     drop(plain.call("/test.Echo/Count", b"abcdef", None).unwrap());
+    assert_eq!(
+        plain.unary("/test.Echo/Say", b"next", Some(Duration::from_secs(5))),
+        Ok(Some(b"echo:next".to_vec()))
+    );
     drop(plain);
 
     // The same policy through the options, observed on a call.
@@ -641,6 +666,65 @@ fn grpc_channel_balances_and_retries() {
     drop(call);
     drop(retrying);
 
+    // A retry policy or throttle outside the gRFC A6 limits is refused.
+    let good_policy = grpc::RetryPolicy {
+        max_attempts: 3,
+        initial_backoff: Duration::from_millis(10),
+        max_backoff: Duration::from_millis(50),
+        backoff_multiplier: 2.0,
+        retryable: vec![Status::Unavailable],
+    };
+    let bad_policies = [
+        grpc::RetryPolicy {
+            max_attempts: 1,
+            ..good_policy.clone()
+        },
+        grpc::RetryPolicy {
+            initial_backoff: Duration::ZERO,
+            ..good_policy.clone()
+        },
+        grpc::RetryPolicy {
+            max_backoff: Duration::ZERO,
+            ..good_policy.clone()
+        },
+        grpc::RetryPolicy {
+            backoff_multiplier: 0.0,
+            ..good_policy.clone()
+        },
+        grpc::RetryPolicy {
+            backoff_multiplier: f64::NAN,
+            ..good_policy.clone()
+        },
+        grpc::RetryPolicy {
+            retryable: Vec::new(),
+            ..good_policy.clone()
+        },
+    ];
+    for policy in bad_policies {
+        let options = grpc::ChannelOptions {
+            retry_policy: Some(policy.clone()),
+            ..Default::default()
+        };
+        assert!(
+            grpc::Channel::connect(&target, &options).is_err(),
+            "{policy:?}"
+        );
+    }
+    for (max_tokens, token_ratio) in [(0.0, 0.5), (1001.0, 0.5), (10.0, 0.0), (f64::NAN, 0.5)] {
+        let options = grpc::ChannelOptions {
+            retry_policy: Some(good_policy.clone()),
+            retry_throttle: Some(grpc::RetryThrottle {
+                max_tokens,
+                token_ratio,
+            }),
+            ..Default::default()
+        };
+        assert!(
+            grpc::Channel::connect(&target, &options).is_err(),
+            "throttle {max_tokens} {token_ratio}"
+        );
+    }
+
     // Bad targets are refused; a dead backend fails fast.
     assert!(grpc::Channel::connect("unknown-scheme:x", &grpc::ChannelOptions::default()).is_err());
     assert!(grpc::Channel::connect("a\0b", &grpc::ChannelOptions::default()).is_err());
@@ -657,6 +741,222 @@ fn grpc_channel_balances_and_retries() {
         Status::Unavailable
     );
     assert_eq!(dead.state(), grpc::ChannelState::TransientFailure);
+}
+
+struct DropCounter(Arc<AtomicUsize>);
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn plain_unary(
+    _: &cwist::Request<'_>,
+    _: &mut cwist::Response<'_>,
+    message: &[u8],
+) -> Result<Vec<u8>, GrpcError> {
+    if message == b"deny" {
+        return Err(Status::FailedPrecondition.into());
+    }
+    let mut out = b"fn:".to_vec();
+    out.extend_from_slice(message);
+    Ok(out)
+}
+
+fn plain_stream(stream: &mut grpc::ServerStream<'_>) {
+    let request = stream
+        .recv()
+        .unwrap()
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default();
+    for chunk in request.chunks(2) {
+        if stream.send(chunk).is_err() {
+            return;
+        }
+    }
+}
+
+#[test]
+fn grpc_handlers_are_released_when_their_registration_ends() {
+    let _s = serial();
+    let port = free_port();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let entered = Arc::new(AtomicUsize::new(0));
+    let (dropped, running) = (drops.clone(), entered.clone());
+    let server = serve(port, move |app| {
+        app.use_http2(true).unwrap();
+        let unary = |drops: &Arc<AtomicUsize>, tag: &'static str| {
+            let guard = DropCounter(drops.clone());
+            move |_: &cwist::Request<'_>, _: &mut cwist::Response<'_>, _: &[u8]| {
+                let _keep = &guard;
+                Ok(tag.as_bytes().to_vec())
+            }
+        };
+        // Registering a method again releases the handler it replaces.
+        app.grpc_unary("test.Own", "Twice", unary(&dropped, "first"))
+            .unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 0);
+        app.grpc_unary("test.Own", "Twice", unary(&dropped, "second"))
+            .unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+        // Unregistering releases it at once when no call is running.
+        app.grpc_unary("test.Own", "Gone", unary(&dropped, "gone"))
+            .unwrap();
+        app.grpc_unregister("test.Own", "Gone").unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 2);
+        // A refused registration releases the handler before it returns:
+        // an empty name here, a name CWIST never sees there.
+        assert!(app.grpc_unary("", "X", unary(&dropped, "x")).is_err());
+        assert_eq!(dropped.load(Ordering::SeqCst), 3);
+        assert!(app
+            .grpc_unary("bad\0svc", "X", unary(&dropped, "x"))
+            .is_err());
+        assert_eq!(dropped.load(Ordering::SeqCst), 4);
+
+        let guard = DropCounter(dropped.clone());
+        app.grpc_stream("test.Own", "Slow", move |stream| {
+            let _keep = &guard;
+            running.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.recv();
+            // Outlive the server: the closure must stay valid until this
+            // returns.
+            thread::sleep(Duration::from_millis(400));
+            let _ = stream.send(b"late");
+            running.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+        let guard = DropCounter(dropped.clone());
+        assert!(app
+            .grpc_stream("", "X", move |_| {
+                let _keep = &guard;
+            })
+            .is_err());
+        assert_eq!(dropped.load(Ordering::SeqCst), 5);
+
+        // Plain functions own nothing.
+        app.grpc_unary_fn("test.Fn", "Say", plain_unary).unwrap();
+        app.grpc_stream_fn("test.Fn", "Split", plain_stream)
+            .unwrap();
+        assert!(app.grpc_unary_fn("bad\0svc", "X", plain_unary).is_err());
+        assert!(app.grpc_stream_fn("bad\0svc", "X", plain_stream).is_err());
+    });
+
+    let options = grpc::ClientOptions::default();
+    let mut client = grpc::Client::connect("127.0.0.1", port, &options).unwrap();
+    let mut call = client.call("/test.Own/Twice", b"", None).unwrap();
+    assert_eq!(call.recv().unwrap(), Some(&b"second"[..]));
+    assert_eq!(call.finish(), Ok(()));
+    drop(call);
+    let mut call = client.call("/test.Own/Gone", b"", None).unwrap();
+    assert_eq!(call.finish().unwrap_err().status, Status::Unimplemented);
+    drop(call);
+    let mut call = client.call("/test.Fn/Say", b"hi", None).unwrap();
+    assert_eq!(call.recv().unwrap(), Some(&b"fn:hi"[..]));
+    assert_eq!(call.finish(), Ok(()));
+    drop(call);
+    let mut call = client.call("/test.Fn/Say", b"deny", None).unwrap();
+    assert_eq!(
+        call.finish().unwrap_err().status,
+        Status::FailedPrecondition
+    );
+    drop(call);
+    let mut call = client.call("/test.Fn/Split", b"abcde", None).unwrap();
+    let mut parts = Vec::new();
+    while let Some(m) = call.recv().unwrap() {
+        parts.push(m.to_vec());
+    }
+    assert_eq!(parts, [&b"ab"[..], b"cd", b"e"]);
+    assert_eq!(call.finish(), Ok(()));
+    drop(call);
+
+    // Start a streaming call and stop the server while its handler runs.
+    let call = client.call("/test.Own/Slow", b"go", None).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while entered.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "the handler did not start");
+        thread::sleep(Duration::from_millis(5));
+    }
+    drop(call);
+    drop(client);
+    assert_eq!(drops.load(Ordering::SeqCst), 5);
+    drop(server);
+    // The replaced unary handler and the streaming handler are released
+    // once the app is gone and the last call has returned, never before
+    // the handler has finished.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while drops.load(Ordering::SeqCst) < 7 {
+        assert!(Instant::now() < deadline, "handlers were not released");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(entered.load(Ordering::SeqCst), 2);
+    assert_eq!(drops.load(Ordering::SeqCst), 7);
+}
+
+#[test]
+fn app_http3_route_reaches_the_quic_connection() {
+    let _s = serial();
+    let port = free_port();
+    let datagrams = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+    let seen = Arc::clone(&datagrams);
+    let _server = serve(port, move |app| {
+        app.use_http3(true).unwrap();
+        let mut h3 = app.http3().expect("HTTP/3 context");
+        h3.set_datagram_enabled(true);
+        h3.set_push_enabled(true);
+        h3.set_idle_timeout(Duration::from_secs(5));
+        h3.on_datagram_conn(move |conn, data| {
+            let mut reply = b"re:".to_vec();
+            reply.extend_from_slice(data);
+            let _ = conn.send_datagram(&reply);
+            seen.lock().unwrap().push(data.to_vec());
+        });
+        app.get("/h3", |req, res| {
+            let conn = req.quic_conn();
+            let sent = conn.map(|c| c.send_datagram(b"from-handler").is_ok());
+            let pushed = req.http3_push("/pushed.css", Some("text/css")).is_ok();
+            res.set_body(format!("{:?} {pushed}", sent)).unwrap();
+        })
+        .unwrap();
+    });
+
+    // Over HTTP/1.1 the same route has no QUIC connection.
+    let client = HttpClient::new().unwrap();
+    let res = client
+        .request(
+            Method::Get,
+            &format!("http://127.0.0.1:{port}/h3"),
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(text(&res), "None false");
+
+    let mut h3 = Http3Client::new().unwrap();
+    h3.set_server("127.0.0.1", port).unwrap();
+    h3.set_insecure(true);
+    h3.set_timeout(Duration::from_secs(10));
+    h3.set_connect_timeout(Duration::from_secs(5));
+    h3.enable_datagrams(true).unwrap();
+    let res = h3.request(Method::Get, "/h3", None, None).unwrap();
+    assert_eq!(res.status(), 200);
+    let body = text(&res);
+    assert!(body.starts_with("Some(true)"), "{body}");
+
+    // The handler's datagram and the echo of ours arrive; requests drive
+    // the client engine.
+    h3.send_datagram(b"ping").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    while !(got.contains(&b"from-handler".to_vec()) && got.contains(&b"re:ping".to_vec())) {
+        assert!(Instant::now() < deadline, "datagrams missing: {got:?}");
+        let _ = h3.request(Method::Get, "/ping", None, None).unwrap();
+        while let Some(d) = h3.recv_datagram(1200) {
+            got.push(d);
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(*datagrams.lock().unwrap(), [b"ping".to_vec()]);
 }
 
 // ---------------------------------------------------------------------

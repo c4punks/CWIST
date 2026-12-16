@@ -886,3 +886,369 @@ fn app_switches_and_system_information() {
     assert!(!cwist::is_ram_critical(1));
     assert!(cwist::is_ram_critical(u64::MAX));
 }
+
+struct DropCounter(Arc<AtomicUsize>);
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn mux_closure_handlers_are_owned_by_the_router() {
+    let drops = Arc::new(AtomicUsize::new(0));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let mut router = Router::new().unwrap();
+    let (guard, counter) = (DropCounter(drops.clone()), hits.clone());
+    router
+        .handle(Method::Get, "/items/:id", move |req, res| {
+            let _keep = &guard;
+            let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            res.set_body(format!("{n}:{}", req.param("id").unwrap_or("?")))
+                .unwrap();
+        })
+        .unwrap();
+    {
+        let mut api = router.group("/api").unwrap();
+        let guard = DropCounter(drops.clone());
+        api.handle(Method::Post, "things", move |req, res| {
+            let _keep = &guard;
+            res.set_body(req.body()).unwrap();
+        })
+        .unwrap();
+        let guard = DropCounter(drops.clone());
+        api.handle(Method::Get, "boom", move |_, _| {
+            let _keep = &guard;
+            panic!("mux handler failure");
+        })
+        .unwrap();
+        // A path that cannot be passed to C: the closure is dropped here.
+        let guard = DropCounter(drops.clone());
+        assert!(matches!(
+            api.handle(Method::Get, "x\0", move |_, _| {
+                let _keep = &guard;
+            }),
+            Err(Error::InteriorNul(_))
+        ));
+    }
+    let guard = DropCounter(drops.clone());
+    assert!(matches!(
+        router.handle(Method::Get, "y\0", move |_, _| {
+            let _keep = &guard;
+        }),
+        Err(Error::InteriorNul(_))
+    ));
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    // Route middleware attaches to a closure route as to any other.
+    router
+        .find_route(Method::Get, "/items/1")
+        .expect("route")
+        .use_middleware_fn(tag);
+
+    for expected in ["1:7", "2:7"] {
+        let mut req = ParsedRequest::parse(&request("GET", "/items/7", "", "")).unwrap();
+        let mut res = OwnedResponse::new().unwrap();
+        assert!(router.serve(&mut req, &mut res));
+        assert_eq!(res.body(), expected.as_bytes());
+        assert_eq!(res.header("X-Tag"), Some("fn"));
+    }
+    let mut req = ParsedRequest::parse(&request("POST", "/api/things", "", "payload")).unwrap();
+    let mut res = OwnedResponse::new().unwrap();
+    assert!(router.serve(&mut req, &mut res));
+    assert_eq!(res.body(), b"payload");
+    // A panicking handler answers 500 and the router keeps serving.
+    let mut req = ParsedRequest::parse(&request("GET", "/api/boom", "", "")).unwrap();
+    let mut res = OwnedResponse::new().unwrap();
+    assert!(router.serve(&mut req, &mut res));
+    assert_eq!(res.status(), 500);
+
+    // The three registered closures are released with the router, once.
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    drop(router);
+    assert_eq!(drops.load(Ordering::SeqCst), 5);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+}
+
+fn static_probe() -> (HealthStatus, &'static CStr, Option<&'static CStr>) {
+    (
+        HealthStatus::Degraded,
+        CStr::from_bytes_with_nul(b"rs-static\0").unwrap(),
+        Some(CStr::from_bytes_with_nul(b"from a function\0").unwrap()),
+    )
+}
+
+#[test]
+fn health_probe_closures_are_released_by_the_registry() {
+    let _global = global();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let probe = |drops: &Arc<AtomicUsize>, status: HealthStatus| {
+        let guard = DropCounter(drops.clone());
+        move || {
+            let _keep = &guard;
+            (status, None)
+        }
+    };
+    healthz::register("rs-owned", probe(&drops, HealthStatus::Ok)).unwrap();
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+    // A replacement releases the probe it replaces.
+    healthz::register("rs-owned", probe(&drops, HealthStatus::Degraded)).unwrap();
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    let (_, probes) = healthz::run();
+    let owned = probes.iter().find(|p| p.name == "rs-owned").expect("probe");
+    assert_eq!(owned.status, HealthStatus::Degraded);
+    // Unregistering releases it; a second unregister finds nothing.
+    healthz::unregister("rs-owned").unwrap();
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    healthz::unregister("rs-owned").unwrap();
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    assert!(healthz::run().1.iter().all(|p| p.name != "rs-owned"));
+
+    // A name that cannot be passed to C: the closure is dropped here.
+    assert!(healthz::register("n\0", probe(&drops, HealthStatus::Ok)).is_err());
+    assert_eq!(drops.load(Ordering::SeqCst), 3);
+
+    // The registry holds 16 probes; the one that does not fit is released
+    // before the call returns.
+    let before = healthz::run().1.len();
+    let names: Vec<String> = (before..16).map(|i| format!("rs-fill-{i}")).collect();
+    for name in &names {
+        healthz::register(name, probe(&drops, HealthStatus::Ok)).unwrap();
+    }
+    assert_eq!(drops.load(Ordering::SeqCst), 3);
+    assert!(healthz::register("rs-overflow", probe(&drops, HealthStatus::Ok)).is_err());
+    assert_eq!(drops.load(Ordering::SeqCst), 4);
+    // Every name is reported from the run, in order.
+    let reported: Vec<String> = healthz::run().1.into_iter().map(|p| p.name).collect();
+    assert_eq!(&reported[before..], &names[..]);
+    for name in &names {
+        healthz::unregister(name).unwrap();
+    }
+    assert_eq!(drops.load(Ordering::SeqCst), 4 + names.len());
+
+    // A plain function owns nothing.
+    healthz::register_fn("rs-static", static_probe).unwrap();
+    let (_, probes) = healthz::run();
+    let fixed = probes
+        .iter()
+        .find(|p| p.name == "rs-static")
+        .expect("probe");
+    assert_eq!(fixed.status, HealthStatus::Degraded);
+    assert_eq!(fixed.message.as_deref(), Some("from a function"));
+    let mut app = App::new().unwrap();
+    app.enable_healthz();
+    let out = send(&app, "GET", "/healthz", "", "");
+    assert!(body(&out).contains("rs-static"), "{out}");
+    healthz::unregister("rs-static").unwrap();
+    assert!(healthz::register_fn("n\0", static_probe).is_err());
+}
+
+#[test]
+fn metrics_take_gauge_and_sample_values() {
+    let _global = global();
+    metrics::reset();
+    // Values are stored scaled by 1000.
+    metrics::set(Metric::FlowWindowHealth, 42.5);
+    assert_eq!(metrics::load(Metric::FlowWindowHealth), 42_500);
+    metrics::set(Metric::FlowWindowHealth, 7.0);
+    assert_eq!(metrics::load(Metric::FlowWindowHealth), 7_000);
+    // Values that cannot be stored are ignored.
+    metrics::set(Metric::FlowWindowHealth, f64::NAN);
+    metrics::set(Metric::FlowWindowHealth, f64::INFINITY);
+    assert_eq!(metrics::load(Metric::FlowWindowHealth), 7_000);
+    metrics::observe(Metric::ValidationErrors, 1.5);
+    metrics::observe(Metric::ValidationErrors, 0.25);
+    metrics::observe(Metric::ValidationErrors, f64::NAN);
+    assert_eq!(metrics::load(Metric::ValidationErrors), 1_750);
+    metrics::reset();
+    assert_eq!(metrics::load(Metric::FlowWindowHealth), 0);
+}
+
+#[test]
+fn jwt_payload_gives_claims_of_every_type() {
+    let secret = "rs-binding-secret";
+    let payload =
+        r#"{"sub":"ada","admin":true,"level":7,"ratio":1.5,"roles":["a","b"],"nested":{"k":null}}"#;
+    let token = cwist::sign(payload, secret, 60).unwrap();
+    let claims = cwist::verify(&token, secret).unwrap();
+    assert_eq!(claims.get("sub"), Some("ada"));
+    assert_eq!(claims.get("level"), None, "get returns string claims only");
+    assert_eq!(claims.get_i64("level"), Some(7));
+    assert_eq!(claims.get_f64("ratio"), Some(1.5));
+    assert_eq!(claims.get_i64("ratio"), None);
+    assert_eq!(claims.get_bool("admin"), Some(true));
+    assert_eq!(claims.get_bool("level"), None);
+    assert_eq!(claims.get_f64("sub"), None);
+    assert_eq!(claims.get_json("roles").as_deref(), Some(r#"["a","b"]"#));
+    assert_eq!(claims.get_json("nested").as_deref(), Some(r#"{"k":null}"#));
+    assert_eq!(claims.get_json("sub").as_deref(), Some(r#""ada""#));
+    assert_eq!(claims.get_json("absent"), None);
+    assert_eq!(claims.get_json("a\0b"), None);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let exp = claims.get_i64("exp").expect("exp");
+    let iat = claims.get_i64("iat").expect("iat");
+    assert!((now + 50..=now + 70).contains(&exp), "{exp} vs {now}");
+    assert!((now - 10..=now + 10).contains(&iat));
+    let all = claims.json().unwrap();
+    assert!(
+        all.contains(r#""roles":["a","b"]"#) && all.contains(r#""exp":"#),
+        "{all}"
+    );
+
+    // The same through the middleware. The secret is copied by CWIST: it
+    // does not have to outlive the call.
+    let mut app = App::new().unwrap();
+    {
+        let owned_secret = String::from(secret);
+        app.use_builtin_middleware(middleware::jwt_auth(&owned_secret).unwrap())
+            .unwrap();
+    }
+    app.get("/me", |req, res| {
+        let all = req.jwt_claims_json().unwrap_or_default();
+        assert!(all.contains(r#""admin":true"#), "{all}");
+        res.set_body(format!(
+            "{}|{}|{}|{}",
+            req.jwt_claim_i64("level").unwrap_or(-1),
+            req.jwt_claim_json("roles").unwrap_or_default(),
+            req.jwt_claim_i64("exp").is_some(),
+            req.jwt_claim_json("absent").is_none(),
+        ))
+        .unwrap();
+    })
+    .unwrap();
+    let out = send(
+        &app,
+        "GET",
+        "/me",
+        &format!("Authorization: Bearer {token}\r\n"),
+        "",
+    );
+    assert_eq!(
+        (status(&out), body(&out)),
+        (200, r#"7|["a","b"]|true|true"#)
+    );
+
+    // Outside the middleware there are no claims.
+    let req = ParsedRequest::parse(&request("GET", "/", "", "")).unwrap();
+    assert_eq!(req.jwt_claims_json(), None);
+    assert_eq!(req.jwt_claim_json("sub"), None);
+    assert_eq!(req.jwt_claim_i64("exp"), None);
+}
+
+#[test]
+fn a_detached_session_outlives_its_request() {
+    let kept: Arc<Mutex<Vec<cwist::OwnedSession>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new().unwrap();
+    app.use_session(Some("0123456789abcdef0123456789abcdef"))
+        .unwrap();
+    let slot = kept.clone();
+    app.use_middleware(move |req, res, next| {
+        if req.path() == Some("/detach") {
+            assert!(req.detach_session().is_none(), "no session yet");
+            req.start_session(res)
+                .expect("session")
+                .set("user", "ada")
+                .unwrap();
+            let mut owned = req.detach_session().expect("the started session");
+            // The request has forgotten it.
+            assert!(req.session().is_none());
+            assert!(req.detach_session().is_none());
+            assert_eq!(owned.get("user").as_deref(), Some("ada"));
+            owned.set("visits", "1").unwrap();
+            owned.set("temp", "x").unwrap();
+            owned.delete("temp").unwrap();
+            // Nothing else commits a detached session.
+            owned.commit(req, res).unwrap();
+            slot.lock().unwrap().push(owned);
+        }
+        next.run(req, res);
+    })
+    .unwrap();
+    app.get("/detach", |req, res| {
+        assert!(req.session().is_none());
+        res.set_body("detached").unwrap();
+    })
+    .unwrap();
+    app.get("/read", |req, res| {
+        let session = req.start_session(res).expect("session");
+        res.set_body(format!(
+            "{}|{}|{}",
+            session.get("user").unwrap_or_default(),
+            session.get("visits").unwrap_or_default(),
+            session.get("temp").unwrap_or_else(|| "-".into()),
+        ))
+        .unwrap();
+    })
+    .unwrap();
+
+    let mut client = TestClient::new(&app).unwrap();
+    assert_eq!(client.get("/detach").unwrap().body(), b"detached");
+    // The commit reached the client: the next request loads the values.
+    assert_eq!(client.get("/read").unwrap().body(), b"ada|1|-");
+    drop(client);
+
+    // The session is still usable after its request is gone.
+    let mut owned = kept.lock().unwrap().pop().expect("kept session");
+    assert_eq!(owned.get("user").as_deref(), Some("ada"));
+    owned.set("later", "yes").unwrap();
+    owned.invalidate();
+    // A request that no app is serving cannot take the commit.
+    let stray = ParsedRequest::parse(&request("GET", "/", "", "")).unwrap();
+    let mut res = OwnedResponse::new().unwrap();
+    assert!(owned.commit(&stray, &mut res).is_err());
+    // SAFETY: the app that started the session is alive.
+    unsafe { owned.commit_unchecked(&mut res) }.unwrap();
+    assert!(res.header("Set-Cookie").is_some());
+
+    // Dropping it after the app is gone is fine: only a commit needs the
+    // app.
+    drop(app);
+    drop(owned);
+}
+
+#[test]
+fn http3_settings_of_an_app() {
+    let mut app = App::new().unwrap();
+    assert!(app.http3().is_none(), "HTTP/3 is not enabled yet");
+    app.use_http3(true).unwrap();
+    let mut h3 = app.http3().expect("HTTP/3 context");
+    h3.set_early_data(false);
+    h3.set_early_data_guard(true);
+    h3.set_push_enabled(true);
+    h3.set_datagram_enabled(true);
+    h3.set_idle_timeout(std::time::Duration::from_secs(5));
+    h3.set_handshake_timeout(std::time::Duration::from_secs(5));
+    h3.set_ping_period(std::time::Duration::ZERO);
+    h3.set_noprogress_timeout(std::time::Duration::from_secs(30));
+    h3.on_datagram(|_| {});
+    h3.on_datagram_conn(|_, _| {});
+    assert!(h3.last_close_error().is_none());
+
+    // A request that did not arrive over HTTP/3 has no QUIC connection
+    // and cannot push.
+    app.get("/plain", |req, res| {
+        assert!(req.quic_conn().is_none());
+        assert!(req.http3_push("/style.css", Some("text/css")).is_err());
+        assert!(req.http3_push("a\0b", None).is_err());
+        res.set_body("plain").unwrap();
+    })
+    .unwrap();
+    assert_eq!(body(&send(&app, "GET", "/plain", "", "")), "plain");
+    app.use_http3(false).unwrap();
+    assert!(app.http3().is_none());
+}
+
+#[test]
+fn ech_is_refused_by_a_tls_library_without_it() {
+    let mut app = App::new().unwrap();
+    // No supported TLS backend implements ECH: the call must fail instead
+    // of reporting a protection that is not there.
+    assert!(app.use_ech("/nonexistent/ech.key", "/nonexistent").is_err());
+    assert!(matches!(
+        app.use_ech("a\0b", "/nonexistent"),
+        Err(Error::InteriorNul(_))
+    ));
+}

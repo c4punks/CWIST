@@ -8,9 +8,9 @@
 
 use cwist::socket::RequestReader;
 use cwist::{
-    graphql_publish, parse_subscription, App, AsyncSend, DataType, Error, EventLoop, EventSource,
-    GraphqlSchema, GraphqlWs, LiveCodec, LiveMessage, LiveMsg, LiveReply, Message, OwnedResponse,
-    OwnedWebSocket, ParsedRequest, WebRtc,
+    graphql_publish, parse_subscription, App, AsyncSend, AsyncWebSocket, DataType, Error,
+    EventLoop, EventSource, GraphqlSchema, GraphqlWs, LiveCodec, LiveMessage, LiveMsg, LiveReply,
+    Message, OwnedResponse, OwnedWebSocket, ParsedRequest, WebRtc,
 };
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -328,6 +328,154 @@ fn reactor_route_delivers_messages_to_a_closure() {
     stop(rx);
 }
 
+/// Records what a reactor route saw, per connection.
+struct Recorder {
+    events: Arc<Mutex<Vec<String>>>,
+    open: Mutex<Vec<usize>>,
+    _guard: DropCounter,
+}
+
+struct DropCounter(Arc<AtomicUsize>);
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl cwist::AsyncWsHandler for Recorder {
+    fn on_open(&self, ws: &mut AsyncWebSocket<'_>) {
+        self.open.lock().unwrap().push(ws.id());
+        let path = ws.request().and_then(|r| r.path().map(str::to_owned));
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("open {}", path.unwrap_or_default()));
+        assert_eq!(ws.send_text("welcome").unwrap(), AsyncSend::Queued);
+    }
+
+    fn on_message(&self, ws: &mut AsyncWebSocket<'_>, message: Message) {
+        // The id is the one on_open saw.
+        assert!(self.open.lock().unwrap().contains(&ws.id()));
+        match message {
+            Message::Text(t) if t == "bye" => ws.close(),
+            Message::Text(t) if t == "boom" => panic!("async handler failure"),
+            Message::Text(t) => {
+                self.events.lock().unwrap().push(format!("message {t}"));
+                ws.send_text(&t.to_uppercase()).unwrap();
+            }
+            Message::Binary(b) => {
+                ws.send_binary(&b).unwrap();
+            }
+        }
+    }
+
+    fn on_close(&self, ws: &mut AsyncWebSocket<'_>) {
+        let id = ws.id();
+        let mut open = self.open.lock().unwrap();
+        let before = open.len();
+        open.retain(|&o| o != id);
+        assert_eq!(open.len() + 1, before, "close for a connection that opened");
+        // A send here is allowed; whether it still reaches the peer is
+        // not defined.
+        let _ = ws.send_text("late");
+        self.events.lock().unwrap().push("close".into());
+    }
+}
+
+fn shout(ws: &mut AsyncWebSocket<'_>, message: Message) {
+    if let Message::Text(t) = message {
+        let _ = ws.send_text(&format!("fn:{t}"));
+    }
+}
+
+#[test]
+fn reactor_route_reports_open_and_close_to_an_owned_handler() {
+    let _serial = serial();
+    let port = free_port();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let drops = Arc::new(AtomicUsize::new(0));
+    let (seen, dropped) = (events.clone(), drops.clone());
+    let rx = serve(port, move |app| {
+        let handler = |events: &Arc<Mutex<Vec<String>>>, drops: &Arc<AtomicUsize>| Recorder {
+            events: events.clone(),
+            open: Mutex::new(Vec::new()),
+            _guard: DropCounter(drops.clone()),
+        };
+        // Registering the path again releases the handler it replaces.
+        app.websocket_async_handler("/events", handler(&seen, &dropped))
+            .unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 0);
+        app.websocket_async_handler("/events", handler(&seen, &dropped))
+            .unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+        // A path that cannot be passed to C: the handler is dropped here.
+        assert!(matches!(
+            app.websocket_async_handler("/nul\0", handler(&seen, &dropped)),
+            Err(Error::InteriorNul(_))
+        ));
+        assert_eq!(dropped.load(Ordering::SeqCst), 2);
+        app.websocket_async_fn("/fn", shout).unwrap();
+        assert!(app.websocket_async_fn("/nul\0", shout).is_err());
+    });
+    let closes = || {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| *e == "close")
+            .count()
+    };
+
+    // Open, two messages, close handshake.
+    let mut s = ws_connect(port, "/events");
+    assert_eq!(read_frame(&mut s), (0x81, b"welcome".to_vec()));
+    s.write_all(&masked(0x81, b"one")).unwrap();
+    assert_eq!(read_frame(&mut s), (0x81, b"ONE".to_vec()));
+    s.write_all(&masked(0x82, &[1, 2, 3])).unwrap();
+    assert_eq!(read_frame(&mut s), (0x82, vec![1, 2, 3]));
+    s.write_all(&masked(0x81, b"bye")).unwrap();
+    assert_eq!(read_frame(&mut s).0, 0x88);
+    drop(s);
+    wait_until("the first close", || closes() == 1);
+    assert_eq!(
+        *events.lock().unwrap(),
+        ["open /events", "message one", "close"]
+    );
+
+    // A peer that disconnects without a close frame, and a connection
+    // whose callback panics, are closed and reported as well.
+    let mut s = ws_connect(port, "/events");
+    assert_eq!(read_frame(&mut s), (0x81, b"welcome".to_vec()));
+    drop(s);
+    let mut s = ws_connect(port, "/events");
+    assert_eq!(read_frame(&mut s), (0x81, b"welcome".to_vec()));
+    s.write_all(&masked(0x81, b"boom")).unwrap();
+    assert_eq!(read_frame(&mut s).0, 0x88);
+    drop(s);
+    wait_until("the other closes", || closes() == 3);
+    assert_eq!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e.starts_with("open"))
+            .count(),
+        3
+    );
+
+    // The plain-function form.
+    let mut s = ws_connect(port, "/fn");
+    s.write_all(&masked(0x81, b"hi")).unwrap();
+    assert_eq!(read_frame(&mut s), (0x81, b"fn:hi".to_vec()));
+    drop(s);
+
+    // The handler is released when the app is dropped, after listen.
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    stop(rx);
+    wait_until("the handler release", || drops.load(Ordering::SeqCst) == 3);
+}
+
 fn schema() -> GraphqlSchema {
     let mut schema = GraphqlSchema::new().unwrap();
     schema
@@ -461,8 +609,6 @@ fn read_json(s: &mut impl Read) -> String {
 
 #[test]
 fn graphql_ws_subscriptions_over_an_event_loop() {
-    // Reactors pause while a shutdown is pending, so this shares SERIAL
-    // with the tests that stop a server.
     let _serial = serial();
     let schema = Arc::new(schema());
     let mut gws = GraphqlWs::new(schema).unwrap();
@@ -607,6 +753,140 @@ fn graphql_ws_subscriptions_over_an_event_loop() {
     assert!(read_json(&mut early).contains("connection_ack"));
 }
 
+#[test]
+fn graphql_ws_is_served_on_an_app_route() {
+    let _serial = serial();
+    let port = free_port();
+    let resolver_drops = Arc::new(AtomicUsize::new(0));
+    let guard = DropCounter(resolver_drops.clone());
+    let rx = serve(port, move |app| {
+        let mut gws = GraphqlWs::new(Arc::new(schema())).unwrap();
+        gws.add_subscription("counter", move |_args, _variables| {
+            let _keep = &guard;
+            EventSource::topic("rs-route").ok()
+        })
+        .unwrap();
+        let gws = Arc::new(gws);
+        app.graphql_ws("/graphql", &gws).unwrap();
+        assert!(matches!(
+            app.graphql_ws("/nul\0", &gws),
+            Err(Error::InteriorNul(_))
+        ));
+        // The app keeps the endpoint: the caller's handle may go now.
+        drop(gws);
+    });
+
+    // An upgrade that does not offer the subprotocol is refused.
+    let mut plain = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    plain
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    plain
+        .write_all(upgrade_request("/graphql", "").as_bytes())
+        .unwrap();
+    assert!(read_head(&mut plain).starts_with("HTTP/1.1 400"));
+
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let offered = "Sec-WebSocket-Protocol: graphql-transport-ws\r\n";
+    s.write_all(upgrade_request("/graphql", offered).as_bytes())
+        .unwrap();
+    let head = read_head(&mut s);
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("sec-websocket-protocol: graphql-transport-ws"),
+        "{head}"
+    );
+    s.write_all(&masked(0x81, br#"{"type":"connection_init"}"#))
+        .unwrap();
+    assert!(read_json(&mut s).contains("connection_ack"));
+    s.write_all(&masked(
+        0x81,
+        br#"{"id":"1","type":"subscribe","payload":{"query":"subscription { counter }"}}"#,
+    ))
+    .unwrap();
+    // The server runs in this process, so a publish from here reaches it.
+    wait_until("the subscription", || {
+        graphql_publish("rs-route", Some(r#"{"value":5}"#)).unwrap() == 1
+    });
+    let next = read_json(&mut s);
+    assert!(
+        next.contains(r#""type":"next""#) && next.contains(r#""counter":{"value":5}"#),
+        "{next}"
+    );
+    s.write_all(&masked(0x81, br#"{"id":"1","type":"complete"}"#))
+        .unwrap();
+    wait_until("the unsubscribe", || {
+        graphql_publish("rs-route", Some("1")).unwrap() == 0
+    });
+    s.write_all(&masked(0x88, &1000u16.to_be_bytes())).unwrap();
+    // Events published before the unsubscribe landed may still arrive.
+    while read_frame(&mut s).0 != 0x88 {}
+    drop(s);
+
+    assert_eq!(resolver_drops.load(Ordering::SeqCst), 0);
+    stop(rx);
+    // The endpoint and its resolver go with the app.
+    wait_until("the endpoint release", || {
+        resolver_drops.load(Ordering::SeqCst) == 1
+    });
+}
+
+#[test]
+fn event_loop_shutdown_follows_the_teardown_order() {
+    let _serial = serial();
+    // An empty loop stops, joins and is destroyed.
+    let event_loop = EventLoop::spawn().unwrap();
+    assert!(event_loop.shutdown().is_ok());
+
+    // Another handle keeps the loop.
+    let event_loop = EventLoop::spawn().unwrap();
+    let clone = event_loop.clone();
+    let event_loop = event_loop.shutdown().expect_err("a clone exists");
+    drop(clone);
+
+    // A WebRTC context bound to the loop holds a handle; dropping it
+    // closes its connections and frees the loop to stop.
+    let rtc = WebRtc::builder().bind_on(&event_loop, 0).unwrap();
+    let event_loop = event_loop.shutdown().expect_err("a context is bound");
+    drop(rtc);
+    assert!(event_loop.shutdown().is_ok());
+
+    // A graphql-ws connection attached by hand cannot be closed or
+    // observed from here, so its loop is kept for good.
+    let event_loop = EventLoop::spawn().unwrap();
+    let mut gws = GraphqlWs::new(Arc::new(schema())).unwrap();
+    gws.add_subscription("counter", |_, _| None).unwrap();
+    let gws = Arc::new(gws);
+    let (server, mut client) = UnixStream::pair().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    gws.attach(server, &event_loop, &[], None).unwrap();
+    client
+        .write_all(&masked(0x81, br#"{"type":"connection_init"}"#))
+        .unwrap();
+    assert!(read_json(&mut client).contains("connection_ack"));
+    let event_loop = event_loop.shutdown().expect_err("a connection is attached");
+    // The loop still serves the connection.
+    client
+        .write_all(&masked(0x81, br#"{"type":"ping"}"#))
+        .unwrap();
+    assert!(read_json(&mut client).contains("pong"));
+    drop(event_loop);
+
+    // The loop ignores the process-wide shutdown flag: it keeps working
+    // while a server is being stopped and after it.
+    let port = free_port();
+    let rx = serve(port, |_| {});
+    let event_loop = EventLoop::spawn().unwrap();
+    stop(rx);
+    let rtc = WebRtc::builder().bind_on(&event_loop, 0).unwrap();
+    drop(rtc);
+    assert!(event_loop.shutdown().is_ok());
+}
+
 const OFFER: &str = "v=0\r\n\
 o=- 1234 2 IN IP4 192.0.2.1\r\n\
 s=-\r\n\
@@ -712,7 +992,11 @@ fn livemsg_over_websocket_replies_and_broadcasts() {
     let runner = live.clone();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ = tx.send(runner.run());
+        let result = runner.run();
+        // Release this handle before reporting, so that the test thread
+        // holds the last one and its drop is what destroys the runtime.
+        drop(runner);
+        let _ = tx.send(result);
     });
     wait_until("the livemsg listener", || {
         TcpStream::connect(("127.0.0.1", port)).is_ok()
@@ -749,7 +1033,11 @@ fn livemsg_over_websocket_replies_and_broadcasts() {
     drop(b);
     drop(live);
     // The peer still connected at destroy is reported too.
-    assert_eq!(disconnects.lock().unwrap().len(), 2);
+    let (connected, gone) = (
+        ids.lock().unwrap().clone(),
+        disconnects.lock().unwrap().clone(),
+    );
+    assert_eq!(gone.len(), 2, "connected {connected:?}, gone {gone:?}");
 }
 
 #[test]
@@ -775,7 +1063,11 @@ fn livemsg_json_codec_validates_and_replies_as_text() {
     let runner = live.clone();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ = tx.send(runner.run());
+        let result = runner.run();
+        // Release this handle before reporting, so that the test thread
+        // holds the last one and its drop is what destroys the runtime.
+        drop(runner);
+        let _ = tx.send(result);
     });
     wait_until("the livemsg listener", || {
         TcpStream::connect(("127.0.0.1", port)).is_ok()

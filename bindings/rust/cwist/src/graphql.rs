@@ -7,7 +7,7 @@
 use crate::event_loop::EventLoop;
 use crate::http::{ParsedRequest, Request, Response};
 use crate::support::{catch_leak, check, cstr, take_sstring, CBuf, CStrArray};
-use crate::Error;
+use crate::{App, Error};
 use cwist_sys as sys;
 use std::ffi::{c_void, CStr, CString};
 use std::os::fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd};
@@ -481,9 +481,12 @@ impl GraphqlWs {
     /// Hands an upgraded socket to the endpoint, driven by `event_loop`.
     /// The socket belongs to CWIST from here on, on success and on failure.
     /// The registration runs on the loop's thread; this call waits for it
-    /// (up to five seconds while the loop is paused by a pending shutdown,
-    /// after which it fails and the socket is attached when the loop
-    /// resumes).
+    /// (up to five seconds while a callback blocks the loop, after which
+    /// it fails and the socket is attached when the loop gets to it).
+    ///
+    /// A loop that had a connection attached this way can no longer be
+    /// stopped ([`EventLoop::shutdown`]). [`App::graphql_ws`] serves the
+    /// endpoint on an app route without an event loop.
     ///
     /// `initial` holds bytes already read past the upgrade request.
     /// `init_timeout` is how long the client has to send `connection_init`
@@ -496,7 +499,10 @@ impl GraphqlWs {
         initial: &[u8],
         init_timeout: Option<Duration>,
     ) -> Result<(), Error> {
-        // The reactor must not outlive the endpoint its connections use.
+        // The connection cannot be closed or observed from here, so the
+        // loop must run for good, and the endpoint its connections use
+        // must live as long.
+        event_loop.keep_forever();
         event_loop.pin(self.clone());
         let conn: OwnedFd = conn.into();
         let endpoint = self.clone();
@@ -549,11 +555,51 @@ struct SendPtr(*mut sys::cwist_reactor_t);
 // names, which the job's EventLoop keeps alive.
 unsafe impl Send for SendPtr {}
 
+impl App {
+    /// Serves `endpoint` at GET `path` as a `graphql-transport-ws`
+    /// WebSocket route: the app upgrades the socket and drives the
+    /// connection on its own reactors. An upgrade request that does not
+    /// offer the subprotocol is answered with 400. Middleware runs for
+    /// the upgrade request, and [`App::ws_allow_origins`] and
+    /// [`App::ws_deflate`] apply to `path`. Registering `path` again
+    /// replaces the route.
+    ///
+    /// The route needs the reactor server ([`App::listen`]; under
+    /// [`App::listen_forking`] with `CWIST_C1M_MODE=0` an upgrade is
+    /// answered with 501).
+    ///
+    /// The app keeps a reference to the endpoint (and through it to the
+    /// schema and the subscription resolvers) until it is dropped.
+    /// Resolvers run on reactor threads. [`graphql_publish`] reaches the
+    /// connections of the calling process only: under
+    /// [`App::listen_forking`] publish from the worker that holds the
+    /// connection, for example from a request handler.
+    pub fn graphql_ws(&mut self, path: &str, endpoint: &Arc<GraphqlWs>) -> Result<(), Error> {
+        let c_path = cstr(path, "route path")?;
+        // SAFETY: the app and the endpoint are live; the path is copied.
+        // The route takes its own reference on the C endpoint; the Rust
+        // side of it (resolvers, schema) is kept below until after
+        // cwist_app_destroy.
+        let err = unsafe {
+            sys::cwist_app_graphql_ws(self.raw.as_ptr(), c_path.as_ptr(), endpoint.raw.as_ptr())
+        };
+        if !crate::http::consume(err) {
+            return Err(Error::Route {
+                path: path.to_owned(),
+            });
+        }
+        self.keep.push(Box::new(endpoint.clone()));
+        Ok(())
+    }
+}
+
 impl Drop for GraphqlWs {
     fn drop(&mut self) {
-        // An attached endpoint is pinned by its event loop and never gets
-        // here, so no connection refers to it.
-        // SAFETY: the endpoint is live and owned by this value.
+        // This releases the reference cwist_graphql_ws_create returned.
+        // An endpoint attached to an event loop is pinned by it and never
+        // gets here; one served by an app route is kept by the app until
+        // after cwist_app_destroy, when no resolver can run any more.
+        // SAFETY: the endpoint is live and this value owns one reference.
         unsafe { sys::cwist_graphql_ws_destroy(self.raw.as_ptr()) };
     }
 }

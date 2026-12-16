@@ -199,8 +199,8 @@ pub enum AsyncSend {
 }
 
 /// A connection on a callback-shaped WebSocket route
-/// ([`App::websocket_async`]), borrowed for one callback on the reactor
-/// thread. Sends never block.
+/// ([`App::websocket_async`], [`App::websocket_async_handler`]), borrowed
+/// for one callback on the reactor thread. Sends never block.
 pub struct AsyncWebSocket<'c> {
     raw: NonNull<sys::cwist_websocket_async>,
     _conn: PhantomData<&'c mut sys::cwist_websocket_async>,
@@ -240,6 +240,13 @@ impl AsyncWebSocket<'_> {
         unsafe { sys::cwist_websocket_async_close(self.raw.as_ptr()) };
     }
 
+    /// A number that identifies this connection among the open ones, the
+    /// same in every callback of the connection. A later connection can
+    /// get the number of one that has closed.
+    pub fn id(&self) -> usize {
+        self.raw.as_ptr() as usize
+    }
+
     /// The upgrade request (no body), valid for the connection's life.
     pub fn request(&self) -> Option<Request<'_>> {
         // SAFETY: the connection is live for the callback; CWIST keeps the
@@ -249,20 +256,107 @@ impl AsyncWebSocket<'_> {
     }
 }
 
-type OnMessage = dyn Fn(&mut AsyncWebSocket<'_>, Message) + Send + Sync + 'static;
+/// The callbacks of a callback-shaped WebSocket route
+/// ([`App::websocket_async_handler`]). One value serves every connection
+/// of the route, so it keeps per-connection state in a map keyed by
+/// [`AsyncWebSocket::id`], behind its own lock.
+///
+/// For one connection the calls never overlap and come in this order:
+/// `on_open` once, `on_message` per complete text or binary message,
+/// `on_close` once. Connections live on different reactor threads, so
+/// calls for different connections run at the same time. No callback may
+/// block.
+pub trait AsyncWsHandler: Send + Sync + 'static {
+    /// A connection finished its upgrade.
+    fn on_open(&self, ws: &mut AsyncWebSocket<'_>) {
+        let _ = ws;
+    }
 
-/// Keeps one `websocket_async` closure alive in `App::keep`; `user_data`
-/// points at the inner box.
-struct AsyncCtx(Box<Box<OnMessage>>);
+    /// A complete text or binary message arrived.
+    fn on_message(&self, ws: &mut AsyncWebSocket<'_>, message: Message);
 
-unsafe extern "C" fn on_message_tramp(
+    /// The connection is gone: after the close handshake, a protocol
+    /// error, a peer disconnect or an idle timeout. It is the last call
+    /// for the connection; a message sent here may not reach the peer. It
+    /// runs exactly once for
+    /// every connection `on_open` ran for, with one exception: a
+    /// connection that is still open when the server stops is not torn
+    /// down and gets no `on_close`.
+    fn on_close(&self, ws: &mut AsyncWebSocket<'_>) {
+        let _ = ws;
+    }
+}
+
+/// [`App::websocket_async`]: a message closure as a handler.
+struct MessageOnly<F>(F);
+
+impl<F> AsyncWsHandler for MessageOnly<F>
+where
+    F: Fn(&mut AsyncWebSocket<'_>, Message) + Send + Sync + 'static,
+{
+    fn on_message(&self, ws: &mut AsyncWebSocket<'_>, message: Message) {
+        (self.0)(ws, message);
+    }
+}
+
+/// What CWIST holds as the route's `user_data`: a thin pointer to the
+/// boxed handler.
+type AsyncCtx = Box<dyn AsyncWsHandler>;
+
+/// Runs one handler callback for `ws`; a panic closes the connection.
+///
+/// # Safety
+/// `user_data` is the live `AsyncCtx` of the route and `ws` is NULL or the
+/// connection this callback was invoked for.
+unsafe fn with_conn(
     ws: *mut sys::cwist_websocket_async,
-    frame: *mut sys::cwist_ws_frame,
     user_data: *mut c_void,
+    call: impl FnOnce(&dyn AsyncWsHandler, &mut AsyncWebSocket<'_>),
 ) {
-    // The callback owns the frame: copy it out and release it first, so no
-    // path below can leak it.
-    let message = NonNull::new(frame).and_then(|frame| {
+    let Some(ws) = NonNull::new(ws) else {
+        return;
+    };
+    let ran = catch_leak(|| {
+        // SAFETY: guaranteed by the caller.
+        let handler = unsafe { &*user_data.cast::<AsyncCtx>() };
+        let mut conn = AsyncWebSocket {
+            raw: ws,
+            _conn: PhantomData,
+        };
+        call(&**handler, &mut conn);
+    });
+    if !ran {
+        // SAFETY: ws is live for this call; closing is idempotent.
+        unsafe { sys::cwist_websocket_async_close(ws.as_ptr()) };
+    }
+}
+
+unsafe extern "C" fn on_open_tramp(ws: *mut sys::cwist_websocket_async, user_data: *mut c_void) {
+    // SAFETY: user_data is the AsyncCtx registered with the route, which
+    // the app releases only after the server has stopped; ws is live.
+    unsafe { with_conn(ws, user_data, |handler, conn| handler.on_open(conn)) };
+}
+
+unsafe extern "C" fn on_close_tramp(ws: *mut sys::cwist_websocket_async, user_data: *mut c_void) {
+    // SAFETY: as in on_open_tramp; ws is valid until this returns.
+    unsafe { with_conn(ws, user_data, |handler, conn| handler.on_close(conn)) };
+}
+
+unsafe extern "C" fn drop_async_ctx(user_data: *mut c_void) {
+    catch_leak(|| {
+        // SAFETY: user_data came from Box::into_raw in
+        // App::websocket_async_handler; CWIST runs the hook exactly once.
+        drop(unsafe { Box::from_raw(user_data.cast::<AsyncCtx>()) });
+    });
+}
+
+/// Copies a text or binary message out of `frame` and releases the frame.
+/// `None` for NULL and for other frame kinds.
+///
+/// # Safety
+/// `frame` is NULL or a frame the caller owns; it is not used afterwards.
+unsafe fn take_frame(frame: *mut sys::cwist_ws_frame) -> Option<Message> {
+    NonNull::new(frame).and_then(|frame| {
         // SAFETY: CWIST passes a valid frame this callback owns.
         let f = unsafe { frame.as_ref() };
         let data = if f.payload.is_null() || f.payload_len == 0 {
@@ -282,61 +376,137 @@ unsafe extern "C" fn on_message_tramp(
             sys::CWIST_WS_FRAME_BINARY => Some(Message::Binary(data)),
             _ => None,
         }
-    });
-    let (Some(ws), Some(message)) = (NonNull::new(ws), message) else {
+    })
+}
+
+unsafe extern "C" fn on_message_tramp(
+    ws: *mut sys::cwist_websocket_async,
+    frame: *mut sys::cwist_ws_frame,
+    user_data: *mut c_void,
+) {
+    // SAFETY: frame is the frame this callback owns.
+    let message = unsafe { take_frame(frame) };
+    let Some(message) = message else {
         return;
     };
+    // SAFETY: as in on_open_tramp.
+    unsafe {
+        with_conn(ws, user_data, |handler, conn| {
+            handler.on_message(conn, message)
+        })
+    };
+}
+
+/// A message callback given as a plain function
+/// ([`App::websocket_async_fn`]).
+pub type AsyncWsMessageFn = fn(&mut AsyncWebSocket<'_>, Message);
+
+unsafe extern "C" fn on_message_fn_tramp(
+    ws: *mut sys::cwist_websocket_async,
+    frame: *mut sys::cwist_ws_frame,
+    user_data: *mut c_void,
+) {
+    // SAFETY: frame is the frame this callback owns.
+    let Some(message) = (unsafe { take_frame(frame) }) else {
+        return;
+    };
+    let Some(ws) = NonNull::new(ws) else {
+        return;
+    };
+    // SAFETY: user_data is the function pointer App::websocket_async_fn
+    // stored, and function and data pointers have the same size and
+    // representation on every platform CWIST supports.
+    let f = unsafe { std::mem::transmute::<*mut c_void, AsyncWsMessageFn>(user_data) };
     let ran = catch_leak(|| {
-        // SAFETY: user_data is the boxed closure the owning App keeps until
-        // after cwist_app_destroy; ws is live for this call.
-        let handler = unsafe { &*user_data.cast::<Box<OnMessage>>() };
         let mut conn = AsyncWebSocket {
             raw: ws,
             _conn: PhantomData,
         };
-        handler(&mut conn, message);
+        f(&mut conn, message);
     });
     if !ran {
-        // A panicking handler closes its connection.
         // SAFETY: ws is live for this call.
         unsafe { sys::cwist_websocket_async_close(ws.as_ptr()) };
     }
 }
 
 impl App {
-    /// Registers a callback-shaped WebSocket route (`cwist_app_ws_async`).
-    ///
-    /// `on_message` runs on the reactor thread once per complete text or
-    /// binary message and must not block. [`App::listen`] always serves on
-    /// the reactor; under [`App::listen_forking`] with `CWIST_C1M_MODE=0`
-    /// (the thread-pool server) the route answers 501, and
-    /// [`App::websocket`] is the form to use.
-    ///
-    /// The connection is only reachable inside the callback: CWIST does not
-    /// report when it closes, so no handle outlives a call. A panic in the
-    /// callback closes that connection. The app keeps the closure until it
-    /// is dropped. The C registration returns nothing, so a failed one
-    /// (out of memory) is not reported.
-    pub fn websocket_async<F>(&mut self, path: &str, on_message: F) -> Result<(), Error>
-    where
-        F: Fn(&mut AsyncWebSocket<'_>, Message) + Send + Sync + 'static,
-    {
+    /// [`App::websocket_async`] for a plain function: nothing is
+    /// allocated and nothing has to be released. The C registration
+    /// returns nothing, so a failed one (out of memory) is not reported.
+    pub fn websocket_async_fn(
+        &mut self,
+        path: &str,
+        on_message: AsyncWsMessageFn,
+    ) -> Result<(), Error> {
         let c_path = cstr(path, "WebSocket path")?;
-        let ctx = AsyncCtx(Box::new(Box::new(on_message)));
-        let user_data = (&*ctx.0 as *const Box<OnMessage>)
-            .cast_mut()
-            .cast::<c_void>();
-        self.keep.push(Box::new(ctx));
-        // SAFETY: the app is live; the path is copied; user_data points
-        // into a box `keep` holds until after cwist_app_destroy.
+        // SAFETY: the app is live; the path is copied; the context is the
+        // function pointer itself, valid for the life of the program.
         unsafe {
             sys::cwist_app_ws_async(
                 self.raw.as_ptr(),
                 c_path.as_ptr(),
-                Some(on_message_tramp),
-                user_data,
+                Some(on_message_fn_tramp),
+                on_message as *mut c_void,
             )
         };
         Ok(())
+    }
+
+    /// Registers a callback-shaped WebSocket route with a message
+    /// callback only; see [`App::websocket_async_handler`], which this
+    /// calls, for the rules.
+    pub fn websocket_async<F>(&mut self, path: &str, on_message: F) -> Result<(), Error>
+    where
+        F: Fn(&mut AsyncWebSocket<'_>, Message) + Send + Sync + 'static,
+    {
+        self.websocket_async_handler(path, MessageOnly(on_message))
+    }
+
+    /// Registers a callback-shaped WebSocket route with open, message and
+    /// close callbacks.
+    ///
+    /// The callbacks run on reactor threads and must not block.
+    /// [`App::listen`] always serves on the reactor; under
+    /// [`App::listen_forking`] with `CWIST_C1M_MODE=0` (the thread-pool
+    /// server) the route answers 501, and [`App::websocket`] is the form
+    /// to use.
+    ///
+    /// A connection is only reachable inside its callbacks; tell
+    /// connections apart with [`AsyncWebSocket::id`]. A panic in a
+    /// callback closes that connection.
+    ///
+    /// The app owns the handler and drops it exactly once: when the app
+    /// is dropped, when the same path is registered again as a GET or
+    /// WebSocket route, or before this returns an error.
+    pub fn websocket_async_handler<H>(&mut self, path: &str, handler: H) -> Result<(), Error>
+    where
+        H: AsyncWsHandler,
+    {
+        let c_path = cstr(path, "WebSocket path")?;
+        let ctx: *mut AsyncCtx = Box::into_raw(Box::new(Box::new(handler)));
+        // SAFETY: the app is live; the path is copied; the app owns ctx
+        // from this call on and runs drop_async_ctx exactly once (right
+        // away on failure). Registration needs `&mut App`, so no server
+        // is running on this app and no callback can still use a context
+        // this call replaces.
+        let err = unsafe {
+            sys::cwist_app_ws_async_ex(
+                self.raw.as_ptr(),
+                c_path.as_ptr(),
+                Some(on_open_tramp),
+                Some(on_message_tramp),
+                Some(on_close_tramp),
+                ctx.cast(),
+                Some(drop_async_ctx),
+            )
+        };
+        if crate::http::consume(err) {
+            Ok(())
+        } else {
+            Err(Error::Route {
+                path: path.to_owned(),
+            })
+        }
     }
 }
