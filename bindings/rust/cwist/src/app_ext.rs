@@ -7,7 +7,6 @@ use crate::support::{bytes, catch_leak, check, cstr, opt_cstr, opt_ptr, take_cwi
 use crate::{App, Error};
 use cwist_sys as sys;
 use std::ffi::c_void;
-use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::os::raw::{c_char, c_int};
@@ -150,7 +149,7 @@ impl Drop for StreamRequest {
 /// the root owns and destroys it.
 pub struct SubApp<'root> {
     app: ManuallyDrop<App>,
-    _root: PhantomData<&'root mut App>,
+    root: &'root mut App,
 }
 
 impl Deref for SubApp<'_> {
@@ -163,6 +162,14 @@ impl Deref for SubApp<'_> {
 impl DerefMut for SubApp<'_> {
     fn deref_mut(&mut self) -> &mut App {
         &mut self.app
+    }
+}
+
+impl Drop for SubApp<'_> {
+    fn drop(&mut self) {
+        // The root destroys the C sub-app, so callback state registered
+        // through this view has to live as long as the root.
+        self.root.keep.append(&mut self.app.keep);
     }
 }
 
@@ -378,8 +385,11 @@ impl App {
         // a sub-app the root's port group owns.
         let sub = NonNull::new(unsafe { sys::cwist_multiport_get_app(&mut root, port) })?;
         Some(SubApp {
-            app: ManuallyDrop::new(App { raw: sub }),
-            _root: PhantomData,
+            app: ManuallyDrop::new(App {
+                raw: sub,
+                keep: Vec::new(),
+            }),
+            root: self,
         })
     }
 

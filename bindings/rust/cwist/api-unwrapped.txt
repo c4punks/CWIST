@@ -30,7 +30,6 @@ cwist_app_use_nuke_db  # raw only: cwist/sys/app/app.h
 cwist_app_use_redis  # raw only: cwist/sys/app/app.h
 cwist_app_use_scheduler  # raw only: cwist/sys/app/app.h
 cwist_app_use_webtransport  # webtransport: not wrapped by design
-cwist_app_ws_async  # raw only: cwist/sys/app/app.h
 cwist_async_dispatch_ack  # raw only by design: documented as internal to dispatch; calling it twice or early breaks the deferred handoff
 cwist_async_server_loop  # raw only by design: reactor server loop over a raw listening fd; App::listen runs it
 cwist_bind_write_error_response  # raw only: cwist/core/validation/bind.h
@@ -94,27 +93,6 @@ cwist_gc_scope_pending_count  # raw only: cwist/core/mem/gc.h
 cwist_gc_scope_track  # raw only: cwist/core/mem/gc.h
 cwist_gc_scope_untrack  # raw only: cwist/core/mem/gc.h
 cwist_gc_shutdown  # raw only: cwist/core/mem/gc.h
-cwist_graphql_add_mutation  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_add_query  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_event_source_add_topic  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_event_source_create  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_event_source_destroy  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_execute  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_parse_subscription  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_publish  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_schema_create  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_schema_destroy  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_serve  # raw only: cwist/net/graphql/graphql.h
-cwist_graphql_ws_add_subscription  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_attach  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_attach_ex  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_create  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_destroy  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_set_max_operations  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_upgrade  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_upgrade_ex  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_upgrade_response  # raw only: cwist/net/graphql/graphql_ws.h
-cwist_graphql_ws_upgrade_response_ex  # raw only: cwist/net/graphql/graphql_ws.h
 cwist_grpc_call_await_headers  # raw only: cwist/net/grpc/grpc_client.h
 cwist_grpc_call_cancel  # raw only: cwist/net/grpc/grpc_client.h
 cwist_grpc_call_committed  # raw only: cwist/net/grpc/grpc_client.h
@@ -302,20 +280,8 @@ cwist_jwt_sign_chunks  # raw only: cwist/security/jwt/jwt.h
 cwist_jwt_split_chunks  # raw only: cwist/security/jwt/jwt.h
 cwist_jwt_verify_chunks  # raw only: cwist/security/jwt/jwt.h
 cwist_jwt_verify_with_leeway  # raw only: cwist/security/jwt/jwt.h
-cwist_livemsg_alloc  # raw only: cwist/livemsg.h
-cwist_livemsg_config_init  # raw only: cwist/livemsg.h
-cwist_livemsg_create  # raw only: cwist/livemsg.h
-cwist_livemsg_destroy  # raw only: cwist/livemsg.h
-cwist_livemsg_foreach_peer  # raw only: cwist/livemsg.h
-cwist_livemsg_peer_ctx  # raw only: cwist/livemsg.h
-cwist_livemsg_reply_set_json  # raw only: cwist/livemsg.h
-cwist_livemsg_reply_write  # raw only: cwist/livemsg.h
-cwist_livemsg_run  # raw only: cwist/livemsg.h
-cwist_livemsg_send_json  # raw only: cwist/livemsg.h
-cwist_livemsg_send_raw  # raw only: cwist/livemsg.h
-cwist_livemsg_serve  # raw only: cwist/livemsg.h
-cwist_livemsg_serve_args  # raw only: cwist/livemsg.h
-cwist_livemsg_webrtc_offer  # raw only: cwist/livemsg.h
+cwist_livemsg_serve  # raw only by design: process entry points that take a context-free C function returning the config by value; LiveMsg::websocket/webrtc + run is the safe form
+cwist_livemsg_serve_args  # raw only by design: process entry points that take a context-free C function returning the config by value; LiveMsg::websocket/webrtc + run is the safe form
 cwist_log_init  # raw only: cwist/core/log.h
 cwist_log_write  # raw only: cwist/core/log.h
 cwist_lwip_active_connections  # baremetal-port: not in hosted builds
@@ -421,19 +387,16 @@ cwist_proxy_udp_forward  # raw only: cwist/net/proxy/proxy.h
 cwist_rdbms_mount_runtime  # raw only: cwist/sys/app/app.h
 cwist_rdbms_probe_port  # raw only: cwist/sys/app/app.h
 cwist_rdbms_provider_name  # raw only: cwist/sys/app/app.h
-cwist_reactor_add  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_add_out  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_create  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_del  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_destroy  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_mod  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_post  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_run  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_stop  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_timer_arm  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_timer_armed  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_timer_cancel  # raw only: cwist/sys/io/reactor.h
-cwist_reactor_timer_init  # raw only: cwist/sys/io/reactor.h
+cwist_reactor_add  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
+cwist_reactor_add_out  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
+cwist_reactor_del  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
+cwist_reactor_destroy  # needs C API: stopping or destroying a reactor leaves the WebSocket and graphql-ws connections it drives pointing at freed memory; add void cwist_reactor_close_all(cwist_reactor_t *reactor) that tears down every attached connection (running its on_close) before the reactor is destroyed
+cwist_reactor_mod  # raw only by design: reactor fd primitives (raw fds, C callbacks over inline payload copies, run-thread only); EventLoop hosts the transports that need a reactor
+cwist_reactor_stop  # needs C API: stopping or destroying a reactor leaves the WebSocket and graphql-ws connections it drives pointing at freed memory; add void cwist_reactor_close_all(cwist_reactor_t *reactor) that tears down every attached connection (running its on_close) before the reactor is destroyed
+cwist_reactor_timer_arm  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
+cwist_reactor_timer_armed  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
+cwist_reactor_timer_cancel  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
+cwist_reactor_timer_init  # raw only by design: reactor timer primitives over caller-owned intrusive nodes, valid on the run thread only
 cwist_realloc  # raw only: cwist/core/mem/alloc.h
 cwist_realloc_shim  # raw only: cwist/core/mem/intercept.h
 cwist_redis_auth  # raw only: cwist/net/redis/cwist_redis.h
@@ -493,33 +456,6 @@ cwist_template_render_file  # raw only: cwist/core/template/template.h
 cwist_template_render_file_ex  # raw only: cwist/core/template/template.h
 cwist_template_render_file_rooted  # raw only: cwist/core/template/template.h
 cwist_template_render_rooted  # raw only: cwist/core/template/template.h
-cwist_webrtc_conn_buffered_amount  # raw only: cwist/net/webrtc.h
-cwist_webrtc_conn_close  # raw only: cwist/net/webrtc.h
-cwist_webrtc_conn_release  # raw only: cwist/net/webrtc.h
-cwist_webrtc_conn_retain  # raw only: cwist/net/webrtc.h
-cwist_webrtc_conn_send  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_connection_count  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_fingerprint  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_free  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_new  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_new_on  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_port  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_set_channel_handler  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_set_close_handler  # raw only: cwist/net/webrtc.h
-cwist_webrtc_ctx_set_message_handler  # raw only: cwist/net/webrtc.h
-cwist_webrtc_handle_offer  # raw only: cwist/net/webrtc.h
-cwist_websocket_async_close  # raw only: cwist/net/websocket/websocket_async.h
-cwist_websocket_async_request  # raw only: callback-shaped WebSocket (cwist_app_ws_async) is not wrapped
-cwist_websocket_async_send  # raw only: cwist/net/websocket/websocket_async.h
-cwist_websocket_close  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_destroy  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_receive_sequenced  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_send_fragments  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_send_sequenced  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_upgrade  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_upgrade_ex  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_upgrade_response  # raw only: cwist/net/websocket/websocket.h
-cwist_websocket_upgrade_response_ex  # raw only: cwist/net/websocket/websocket.h
 cwist_webtransport_client_close  # webtransport: not wrapped by design
 cwist_webtransport_client_is_open  # webtransport: not wrapped by design
 cwist_webtransport_client_open_bidi  # webtransport: not wrapped by design

@@ -182,6 +182,35 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   registry calls probes outside its lock and cannot report when a probe has
   finished for the last time.
 
+### Realtime
+
+* `WebSocket`: `send_text_fragments`, `send_binary_fragments`,
+  `send_sequenced`, `recv_sequenced`, `close`. `OwnedWebSocket::upgrade`
+  performs the handshake on a socket the caller accepted and owns the
+  connection and the socket; `Response::websocket_accept` fills the 101
+  answer without sending it. Both take an optional `Origin` allow-list.
+* `App::websocket_async(path, |ws, message| ..)` is the reactor route
+  (`cwist_app_ws_async`). The app keeps the closure until it is dropped.
+  The connection is borrowed for the callback only, because the C API does
+  not report when it closes (see `needs C API` below).
+* `GraphqlSchema` (`add_query`, `add_mutation`, `execute`, `serve`) with
+  JSON as text at the boundary; `parse_subscription`. A resolver that
+  returns `None` or invalid JSON, or panics, resolves its field to `null`.
+* `GraphqlWs` for `graphql-transport-ws` subscriptions: `add_subscription`
+  returns an `EventSource`, `graphql_publish` fans events out from any
+  thread, `GraphqlWs::upgrade`/`upgrade_response` do the handshake and
+  `attach` hands the socket to an `EventLoop`.
+* `EventLoop` is a CWIST reactor on its own thread. It cannot be stopped:
+  CWIST has no call that closes the connections a reactor drives, so the
+  loop and what is attached to it live until the process exits. It pauses
+  while a graceful shutdown is pending.
+* `WebRtc` (data channels): handlers are set on the builder, `handle_offer`
+  answers SDP offers from any thread, `RtcConn` is the connection inside a
+  callback and `RtcConn::retain` gives an `RtcPeer` that is `Send + Sync`.
+* `LiveMsg::websocket(port)` / `LiveMsg::webrtc(port)`: one closure maps a
+  message to an optional reply; `LivePeer::send_raw`, `send_json` and
+  `for_each_peer` push messages.
+
 ## Memory
 
 Rust allocations stay outside `cwist_alloc`: CWIST's full GC and

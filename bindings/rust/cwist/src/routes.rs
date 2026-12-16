@@ -83,6 +83,10 @@ impl<'c> WebSocket<'c> {
         }
     }
 
+    pub(crate) fn raw_ptr(&self) -> *mut sys::cwist_websocket {
+        self.raw.as_ptr()
+    }
+
     /// Blocks for the next text or binary message (control frames are
     /// handled by CWIST). `None` when the peer closed or the connection
     /// failed.

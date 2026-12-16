@@ -49,10 +49,15 @@ mod logger;
 mod mux;
 mod session;
 mod test_client;
+mod webrtc;
+mod websocket;
 mod async_response;
 mod cookie;
 mod db;
 mod error;
+mod event_loop;
+mod graphql;
+mod livemsg;
 mod html;
 mod http;
 mod json;
@@ -84,6 +89,15 @@ pub use app_ext::{
 };
 pub use bdr::{Bdr, BdrCursor};
 pub use config::Config;
+pub use event_loop::EventLoop;
+pub use graphql::{
+    graphql_publish, parse_subscription, EventSource, GraphqlSchema, GraphqlWs, SubscriptionField,
+};
+pub use livemsg::{
+    LiveCodec, LiveMessage, LiveMsg, LiveMsgBuilder, LivePeer, LiveReply, LiveSendError,
+};
+pub use webrtc::{DataType, RtcConn, RtcPeer, WebRtc, WebRtcBuilder};
+pub use websocket::{AsyncSend, AsyncWebSocket, OwnedWebSocket};
 pub use logger::{LogLevel, Logger};
 pub use mux::{Group, Route, Router};
 pub use session::Session;

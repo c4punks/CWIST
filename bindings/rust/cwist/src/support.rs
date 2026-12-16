@@ -122,3 +122,34 @@ pub(crate) unsafe fn bytes<'a>(p: *const c_char, len: usize) -> &'a [u8] {
         unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len) }
     }
 }
+
+/// An array of C strings for the `const char *const *list, size_t count`
+/// parameters (origin allow-lists and the like).
+pub(crate) struct CStrArray {
+    _owned: Vec<CString>,
+    ptrs: Vec<*const c_char>,
+}
+
+impl CStrArray {
+    pub(crate) fn new(items: &[&str], what: &'static str) -> Result<CStrArray, Error> {
+        let owned = items
+            .iter()
+            .map(|s| cstr(s, what))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs = owned.iter().map(|s| s.as_ptr()).collect();
+        Ok(CStrArray {
+            _owned: owned,
+            ptrs,
+        })
+    }
+
+    /// The array pointer; never NULL, so an empty list stays an empty list
+    /// (C treats a NULL list as "use the default").
+    pub(crate) fn as_ptr(&self) -> *const *const c_char {
+        self.ptrs.as_ptr()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.ptrs.len()
+    }
+}
