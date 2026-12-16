@@ -207,3 +207,4 @@ example/stm32f769/build/
 conformance-server
 cwist-conformance
 test_binding_api_ext
+test_http3_app_request

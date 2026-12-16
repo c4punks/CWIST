@@ -17,6 +17,9 @@
 #include <cwist/net/grpc/grpc.h>
 #include <cwist/security/jwt/jwt.h>
 #include <cjson/cJSON.h>
+#ifdef CWIST_HTTP3
+#include <cwist/net/http/http3.h>
+#endif
 #include <cwist/core/mem/alloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -537,6 +540,52 @@ static void test_jwt_claims_json(void) {
 }
 #endif
 
+/* --- HTTP/3 calls on a request from another transport ------------------------ */
+
+#ifdef CWIST_HTTP3
+static int g_push_rc;
+static void push_handler(cwist_http_request *req, cwist_http_response *res) {
+    /* Inside a route handler req->private_data is the app's middleware
+     * executor. cwist_http3_push_resource() used to treat it as an lsquic
+     * stream; this request did not even arrive over HTTP/3. */
+    g_push_rc = cwist_http3_push_resource(req, "/style.css", "text/css");
+    cwist_sstring_assign(res->body, "done");
+}
+static void pass_mw(cwist_http_request *req, cwist_http_response *res, cwist_handler_func next) {
+    next(req, res);
+}
+
+static void test_http3_push_on_other_transport(void) {
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+    cwist_app_get(app, "/push", push_handler);
+    cwist_test_client *client = cwist_test_client_create(app);
+    REQUIRE(client);
+    for (int with_mw = 0; with_mw <= 1; with_mw++) {
+        if (with_mw) cwist_app_use(app, pass_mw);
+        g_push_rc = 99;
+        cwist_http_response *res = cwist_test_client_get(client, "/push");
+        REQUIRE(res && res->status_code == CWIST_HTTP_OK);
+        REQUIRE(g_push_rc == -1);
+        cwist_http_response_destroy(res);
+    }
+    /* A request no handler is running for, with and without private_data. */
+    cwist_http_request *req = cwist_http_request_create();
+    REQUIRE(req);
+    REQUIRE(cwist_http3_push_resource(req, "/x", NULL) == -1);
+    int not_a_stream = 0;
+    req->private_data = &not_a_stream;
+    REQUIRE(cwist_http3_push_resource(req, "/x", NULL) == -1);
+    req->private_data = NULL;
+    REQUIRE(cwist_http3_push_resource(NULL, "/x", NULL) == -1);
+    REQUIRE(cwist_http3_push_resource(req, NULL, NULL) == -1);
+    cwist_http_request_destroy(req);
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+    printf("Passed HTTP/3 push refused for a request from another transport\n");
+}
+#endif
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
@@ -548,6 +597,9 @@ int main(void) {
     test_grpc_release();
 #ifdef CWIST_JWT
     test_jwt_claims_json();
+#endif
+#ifdef CWIST_HTTP3
+    test_http3_push_on_other_transport();
 #endif
     printf("All binding API (second set) tests passed!\n");
     return 0;

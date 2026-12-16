@@ -1679,9 +1679,30 @@ static void cwist_h3_on_conncloseframe_received(lsquic_conn_t *conn, int app_err
     __atomic_store_n(&h3_ctx->last_close_received, 1, __ATOMIC_RELEASE);
 }
 
+/* The request whose handler is running on this thread, with the stream it
+ * arrived on. req->private_data cannot be used for that: the app router
+ * points it at its middleware executor while a route handler runs and
+ * clears it afterwards, so inside an app handler it is not a stream, and
+ * neither is it for a request that did not arrive over HTTP/3. */
+static _Thread_local const cwist_http_request *t_h3_handler_req;
+static _Thread_local lsquic_stream_t *t_h3_handler_stream;
+
+/* Stream of @p req when it is the HTTP/3 request being handled on this
+ * thread, else NULL. */
+static lsquic_stream_t *h3_handler_stream(const cwist_http_request *req) {
+    return (req && req == t_h3_handler_req) ? t_h3_handler_stream : NULL;
+}
+
 cwist_sstring *cwist_http3_request_client_ip(const cwist_http_request *req) {
-    if (!req || !req->private_data) return NULL;
-    lsquic_conn_t *conn = lsquic_stream_conn((const lsquic_stream_t *)req->private_data);
+    if (!req) return NULL;
+    /* Inside the handler the stream comes from the handler bracket. Outside
+     * of it private_data is still the stream of a request that the app
+     * router has not dispatched (the caller checked the version is HTTP/3),
+     * and NULL after it has. */
+    const lsquic_stream_t *stream = h3_handler_stream(req);
+    if (!stream) stream = (const lsquic_stream_t *)req->private_data;
+    if (!stream) return NULL;
+    lsquic_conn_t *conn = lsquic_stream_conn(stream);
     if (!conn) return NULL;
     const struct sockaddr *local = NULL;
     const struct sockaddr *peer = NULL;
@@ -3124,7 +3145,13 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                     h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
                     cwist_tls_info_h3_set(st->req, cc ? cc->tls_group : 0);
                     cwist_async_h3_begin(st->req, aq, pending);
+                    const cwist_http_request *outer_req = t_h3_handler_req;
+                    lsquic_stream_t *outer_stream = t_h3_handler_stream;
+                    t_h3_handler_req = st->req;
+                    t_h3_handler_stream = stream;
                     h3_ctx->handler(h3_ctx->user_ctx, st->req, st->res);
+                    t_h3_handler_req = outer_req;
+                    t_h3_handler_stream = outer_stream;
                     bool deferred = cwist_async_h3_end();
                     cwist_tls_info_h3_clear();
                     if (deferred) {
@@ -5116,21 +5143,26 @@ int cwist_http3_method_is_idempotent(const char *method_str) {
 
 /**
  * @brief Promise a pushed resource from inside a request handler.
- * @param req Request whose stream anchors the push (must carry the lsquic
- *            stream in private_data).
+ * @param req Request whose stream anchors the push: the HTTP/3 request
+ *            being handled on this thread.
  * @param path Request path for the pushed resource.
  * @param content_type Ignored; a response field, not valid in a push
  *                     request set.
  * @retval 0 Push stream created.
- * @retval -1 Bad arguments, no connection, or push not negotiated.
+ * @retval -1 Bad arguments, a request that is not the one being handled,
+ *         no connection, or push not negotiated.
  *
  * Builds a request header set (:method GET, :scheme https, :path from
  * @p path, :authority copied from the original request's Host or
  * "localhost").
  */
 int cwist_http3_push_resource(cwist_http_request *req, const char *path, const char *content_type) {
-    if (!req || !req->private_data || !path) return -1;
-    lsquic_stream_t *stream = (lsquic_stream_t *)req->private_data;
+    if (!req || !path) return -1;
+    /* Only the HTTP/3 request being handled on this thread has a stream to
+     * push on. req->private_data is not one inside an app route handler,
+     * nor for a request from another transport. */
+    lsquic_stream_t *stream = h3_handler_stream(req);
+    if (!stream) return -1;
     lsquic_conn_t *conn = lsquic_stream_conn(stream);
     if (!conn || !lsquic_conn_is_push_enabled(conn)) return -1;
     (void)content_type; /* response field; not valid in a push request set */
