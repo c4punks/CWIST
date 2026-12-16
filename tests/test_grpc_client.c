@@ -77,6 +77,38 @@ static void cli_block(cwist_grpc_stream *stream, void *user_ctx) {
     cwist_grpc_stream_close(stream, stream->status, stream->status_message);
 }
 
+#define SPAM_MESSAGES 20000
+#define BIG_MESSAGE_BYTES 300000
+
+/* Sends many small messages as fast as it can, until the client cancels. */
+static void cli_spam(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    cwist_grpc_message msg;
+    while (cwist_grpc_stream_recv(stream, &msg) == 1);
+    for (int i = 0; i < SPAM_MESSAGES && !cwist_grpc_stream_cancelled(stream); i++) {
+        cwist_pb_writer w;
+        cwist_pb_writer_init(&w);
+        assert(cwist_pb_write_string_field(&w, 1, "spam-spam-spam-spam-spam-spam-spam") == 0);
+        int rc = cwist_grpc_stream_send(stream, w.data, w.len);
+        cwist_pb_writer_free(&w);
+        if (rc != 0) break;
+    }
+    cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
+}
+
+/* Sends one message several flow-control windows long. */
+static void cli_big(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    cwist_grpc_message msg;
+    while (cwist_grpc_stream_recv(stream, &msg) == 1);
+    char *big = cwist_alloc(BIG_MESSAGE_BYTES);
+    assert(big != NULL);
+    memset(big, 'b', BIG_MESSAGE_BYTES);
+    (void)cwist_grpc_stream_send(stream, big, BIG_MESSAGE_BYTES);
+    cwist_free(big);
+    cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
+}
+
 static void cli_bridge(void *user_ctx, cwist_http_request *req, cwist_http_response *res) {
     cwist_app *app = user_ctx;
     req->app = app;
@@ -302,6 +334,44 @@ static void test_deadline(uint16_t port) {
     nanosleep(&settle, NULL);
 }
 
+/* A stream of many small messages arrives whole. The client used to answer
+ * every DATA frame with two WINDOW_UPDATE frames, which the server's
+ * control-frame limit ended with GOAWAY(ENHANCE_YOUR_CALM) part way. */
+static void test_many_small_messages(uint16_t port) {
+    printf("  server streaming, many small messages...\n");
+    cwist_grpc_client *client = cwist_grpc_client_connect("127.0.0.1", port, NULL);
+    assert(client != NULL);
+    cwist_grpc_call *call = cwist_grpc_call_start(client, "/cwist.test.Cli/Spam", NULL, 0, 30000);
+    assert(call != NULL);
+
+    cwist_grpc_message msg;
+    int count = 0;
+    int rc;
+    while ((rc = cwist_grpc_call_recv(call, &msg)) == 1) count++;
+    const char *status_message = NULL;
+    cwist_grpc_status_t status = cwist_grpc_call_finish(call, &status_message);
+    if (rc != 0 || count != SPAM_MESSAGES || status != CWIST_GRPC_OK) {
+        fprintf(stderr, "received %d of %d, recv=%d status=%d message=%s\n", count, SPAM_MESSAGES,
+                rc, (int)status, status_message ? status_message : "(none)");
+        assert(!"stream of small messages was cut short");
+    }
+    assert(!cwist_grpc_client_dead(client));
+    cwist_grpc_call_destroy(call);
+
+    /* Credit is returned in batches: a message several windows long must
+     * still arrive whole on the same connection. */
+    call = cwist_grpc_call_start(client, "/cwist.test.Cli/Big", NULL, 0, 30000);
+    assert(call != NULL);
+    assert(cwist_grpc_call_recv(call, &msg) == 1);
+    assert(msg.len == BIG_MESSAGE_BYTES);
+    assert(msg.data[0] == 'b' && msg.data[BIG_MESSAGE_BYTES - 1] == 'b');
+    assert(cwist_grpc_call_recv(call, &msg) == 0);
+    assert(cwist_grpc_call_finish(call, &status_message) == CWIST_GRPC_OK);
+    cwist_grpc_call_destroy(call);
+
+    cwist_grpc_client_close(client);
+}
+
 static void test_tls_hostname_verification(uint16_t port) {
     setenv("SSL_CERT_FILE", TEST_CERT, 1);
     cwist_grpc_client_options options = {.use_tls = 1, .verify_peer = 1};
@@ -350,6 +420,8 @@ int main(void) {
     assert(cwist_app_grpc_unary(g_app, "cwist.test.Cli", "Fail", cli_fail, NULL) == 0);
     assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Lots", cli_lots, NULL) == 0);
     assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Block", cli_block, NULL) == 0);
+    assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Spam", cli_spam, NULL) == 0);
+    assert(cwist_app_grpc_stream(g_app, "cwist.test.Cli", "Big", cli_big, NULL) == 0);
 
     uint16_t port = start_server();
 
@@ -357,6 +429,7 @@ int main(void) {
     test_server_streaming(port);
     test_error_status(port);
     test_deadline(port);
+    test_many_small_messages(port);
 
     stop_server();
     g_use_tls = true;
