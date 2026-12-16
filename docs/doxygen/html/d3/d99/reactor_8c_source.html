@@ -1845,59 +1845,59 @@ $(document).ready(function(){initNavTree('d3/d99/reactor_8c_source.html','../../
 <div class="line"><a id="l01797" name="l01797"></a><span class="lineno"> 1797</span><span class="comment">             * unbounded enter would be restarted after SIGTERM and hang an</span></div>
 <div class="line"><a id="l01798" name="l01798"></a><span class="lineno"> 1798</span><span class="comment">             * idle reactor forever.  It passes to_submit=0, so it consumes</span></div>
 <div class="line"><a id="l01799" name="l01799"></a><span class="lineno"> 1799</span><span class="comment">             * nothing and needs no lock. */</span></div>
-<div class="line"><a id="l01800" name="l01800"></a><span class="lineno"> 1800</span>            <span class="comment">/* CQ grace: completions that land while the previous batch is</span></div>
-<div class="line"><a id="l01801" name="l01801"></a><span class="lineno"> 1801</span><span class="comment">             * dispatching would otherwise force a fresh wake. After the</span></div>
-<div class="line"><a id="l01802" name="l01802"></a><span class="lineno"> 1802</span><span class="comment">             * locked submit enter below, peek the CQ ring from userspace for</span></div>
-<div class="line"><a id="l01803" name="l01803"></a><span class="lineno"> 1803</span><span class="comment">             * a bounded window; completions caught in time are dispatched in</span></div>
-<div class="line"><a id="l01804" name="l01804"></a><span class="lineno"> 1804</span><span class="comment">             * the current round and the wait enter is skipped. Re-arms are</span></div>
-<div class="line"><a id="l01805" name="l01805"></a><span class="lineno"> 1805</span><span class="comment">             * safe either way: the submit enter above already flushed them.</span></div>
-<div class="line"><a id="l01806" name="l01806"></a><span class="lineno"> 1806</span><span class="comment">             * The deadline bounds the spin; on expiry (or when disabled) the</span></div>
-<div class="line"><a id="l01807" name="l01807"></a><span class="lineno"> 1807</span><span class="comment">             * code falls through to the bounded wait below. */</span></div>
-<div class="line"><a id="l01808" name="l01808"></a><span class="lineno"> 1808</span>            <span class="keywordtype">bool</span> cq_pending = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l01809" name="l01809"></a><span class="lineno"> 1809</span>            <span class="keywordflow">if</span> (cq_grace_ns &gt; 0) {</div>
-<div class="line"><a id="l01810" name="l01810"></a><span class="lineno"> 1810</span>                uint32_t ph = __atomic_load_n(reactor-&gt;impl.cq_head, __ATOMIC_ACQUIRE);</div>
-<div class="line"><a id="l01811" name="l01811"></a><span class="lineno"> 1811</span>                <span class="keywordflow">if</span> (ph == *reactor-&gt;impl.cq_tail) {</div>
-<div class="line"><a id="l01812" name="l01812"></a><span class="lineno"> 1812</span>                    <span class="keyword">struct </span>timespec gs;</div>
-<div class="line"><a id="l01813" name="l01813"></a><span class="lineno"> 1813</span>                    clock_gettime(CLOCK_MONOTONIC, &amp;gs);</div>
-<div class="line"><a id="l01814" name="l01814"></a><span class="lineno"> 1814</span>                    uint64_t g_end =</div>
-<div class="line"><a id="l01815" name="l01815"></a><span class="lineno"> 1815</span>                        (uint64_t)gs.tv_sec * 1000000000ull + (uint64_t)gs.tv_nsec + cq_grace_ns;</div>
-<div class="line"><a id="l01816" name="l01816"></a><span class="lineno"> 1816</span>                    uint32_t spins = 0;</div>
-<div class="line"><a id="l01817" name="l01817"></a><span class="lineno"> 1817</span>                    <span class="keywordflow">while</span> (ph == *reactor-&gt;impl.cq_tail) {</div>
-<div class="line"><a id="l01818" name="l01818"></a><span class="lineno"> 1818</span>                        <a class="code hl_define" href="../../d3/d99/reactor_8c.html#ab07ddcd7951f46911f013db77e2bbc96">reactor_cpu_relax</a>();</div>
-<div class="line"><a id="l01819" name="l01819"></a><span class="lineno"> 1819</span>                        <span class="keywordflow">if</span> (((++spins) &amp; 31u) == 0) {</div>
-<div class="line"><a id="l01820" name="l01820"></a><span class="lineno"> 1820</span>                            clock_gettime(CLOCK_MONOTONIC, &amp;gs);</div>
-<div class="line"><a id="l01821" name="l01821"></a><span class="lineno"> 1821</span>                            uint64_t now =</div>
-<div class="line"><a id="l01822" name="l01822"></a><span class="lineno"> 1822</span>                                (uint64_t)gs.tv_sec * 1000000000ull + (uint64_t)gs.tv_nsec;</div>
-<div class="line"><a id="l01823" name="l01823"></a><span class="lineno"> 1823</span>                            <span class="keywordflow">if</span> (now &gt;= g_end) <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l01824" name="l01824"></a><span class="lineno"> 1824</span>                        }</div>
-<div class="line"><a id="l01825" name="l01825"></a><span class="lineno"> 1825</span>                        ph = __atomic_load_n(reactor-&gt;impl.cq_head, __ATOMIC_ACQUIRE);</div>
-<div class="line"><a id="l01826" name="l01826"></a><span class="lineno"> 1826</span>                    }</div>
-<div class="line"><a id="l01827" name="l01827"></a><span class="lineno"> 1827</span>                    cq_pending = (ph != *reactor-&gt;impl.cq_tail);</div>
-<div class="line"><a id="l01828" name="l01828"></a><span class="lineno"> 1828</span>                }</div>
-<div class="line"><a id="l01829" name="l01829"></a><span class="lineno"> 1829</span>            }</div>
-<div class="line"><a id="l01830" name="l01830"></a><span class="lineno"> 1830</span> </div>
-<div class="line"><a id="l01831" name="l01831"></a><span class="lineno"> 1831</span>            <span class="comment">/* Bounded by the idle wait, shortened to the next timer, and to</span></div>
-<div class="line"><a id="l01832" name="l01832"></a><span class="lineno"> 1832</span><span class="comment">             * 1 ms while kept-back SQEs still wait for room in the SQ. */</span></div>
-<div class="line"><a id="l01833" name="l01833"></a><span class="lineno"> 1833</span>            uint64_t wait_ns = reactor_wait_ns(reactor);</div>
-<div class="line"><a id="l01834" name="l01834"></a><span class="lineno"> 1834</span>            <span class="keywordflow">if</span> (reactor-&gt;deferred_n &amp;&amp; wait_ns &gt; 1000000ull) wait_ns = 1000000ull;</div>
-<div class="line"><a id="l01835" name="l01835"></a><span class="lineno"> 1835</span>            <span class="keyword">const</span> <span class="keyword">struct </span>__kernel_timespec idle_ts = {</div>
-<div class="line"><a id="l01836" name="l01836"></a><span class="lineno"> 1836</span>                .tv_sec = (<span class="keywordtype">long</span> long)(wait_ns / 1000000000ull),</div>
-<div class="line"><a id="l01837" name="l01837"></a><span class="lineno"> 1837</span>                .tv_nsec = (<span class="keywordtype">long</span> long)(wait_ns % 1000000000ull)};</div>
-<div class="line"><a id="l01838" name="l01838"></a><span class="lineno"> 1838</span>            uint32_t to_submit = reactor-&gt;sq_unsubmitted;</div>
-<div class="line"><a id="l01839" name="l01839"></a><span class="lineno"> 1839</span>            reactor-&gt;sq_unsubmitted = 0;</div>
-<div class="line"><a id="l01840" name="l01840"></a><span class="lineno"> 1840</span>            <span class="keywordflow">if</span> (to_submit &gt; 0) {</div>
-<div class="line"><a id="l01841" name="l01841"></a><span class="lineno"> 1841</span>                pthread_mutex_lock(&amp;reactor-&gt;impl.sq_lock);</div>
-<div class="line"><a id="l01842" name="l01842"></a><span class="lineno"> 1842</span>                <span class="keywordtype">int</span> sret = sys_io_uring_enter(reactor-&gt;impl.ring_fd, to_submit, 0, 0, NULL);</div>
-<div class="line"><a id="l01843" name="l01843"></a><span class="lineno"> 1843</span>                pthread_mutex_unlock(&amp;reactor-&gt;impl.sq_lock);</div>
-<div class="line"><a id="l01844" name="l01844"></a><span class="lineno"> 1844</span>                <span class="keywordflow">if</span> (sret &lt; 0) {</div>
-<div class="line"><a id="l01845" name="l01845"></a><span class="lineno"> 1845</span>                    <span class="comment">/* Submission state is unknown on EINTR; anything else</span></div>
-<div class="line"><a id="l01846" name="l01846"></a><span class="lineno"> 1846</span><span class="comment">                     * failed before consuming.  Either way the SQEs are</span></div>
-<div class="line"><a id="l01847" name="l01847"></a><span class="lineno"> 1847</span><span class="comment">                     * still in the SQ (the kernel caps resubmission at what</span></div>
-<div class="line"><a id="l01848" name="l01848"></a><span class="lineno"> 1848</span><span class="comment">                     * is actually there), so restore the count and let the</span></div>
-<div class="line"><a id="l01849" name="l01849"></a><span class="lineno"> 1849</span><span class="comment">                     * next round retry. */</span></div>
-<div class="line"><a id="l01850" name="l01850"></a><span class="lineno"> 1850</span>                    reactor-&gt;sq_unsubmitted += to_submit;</div>
-<div class="line"><a id="l01851" name="l01851"></a><span class="lineno"> 1851</span>                }</div>
-<div class="line"><a id="l01852" name="l01852"></a><span class="lineno"> 1852</span>            }</div>
+<div class="line"><a id="l01800" name="l01800"></a><span class="lineno"> 1800</span>            uint32_t to_submit = reactor-&gt;sq_unsubmitted;</div>
+<div class="line"><a id="l01801" name="l01801"></a><span class="lineno"> 1801</span>            reactor-&gt;sq_unsubmitted = 0;</div>
+<div class="line"><a id="l01802" name="l01802"></a><span class="lineno"> 1802</span>            <span class="keywordflow">if</span> (to_submit &gt; 0) {</div>
+<div class="line"><a id="l01803" name="l01803"></a><span class="lineno"> 1803</span>                pthread_mutex_lock(&amp;reactor-&gt;impl.sq_lock);</div>
+<div class="line"><a id="l01804" name="l01804"></a><span class="lineno"> 1804</span>                <span class="keywordtype">int</span> sret = sys_io_uring_enter(reactor-&gt;impl.ring_fd, to_submit, 0, 0, NULL);</div>
+<div class="line"><a id="l01805" name="l01805"></a><span class="lineno"> 1805</span>                pthread_mutex_unlock(&amp;reactor-&gt;impl.sq_lock);</div>
+<div class="line"><a id="l01806" name="l01806"></a><span class="lineno"> 1806</span>                <span class="keywordflow">if</span> (sret &lt; 0) {</div>
+<div class="line"><a id="l01807" name="l01807"></a><span class="lineno"> 1807</span>                    <span class="comment">/* Submission state is unknown on EINTR; anything else</span></div>
+<div class="line"><a id="l01808" name="l01808"></a><span class="lineno"> 1808</span><span class="comment">                     * failed before consuming.  Either way the SQEs are</span></div>
+<div class="line"><a id="l01809" name="l01809"></a><span class="lineno"> 1809</span><span class="comment">                     * still in the SQ (the kernel caps resubmission at what</span></div>
+<div class="line"><a id="l01810" name="l01810"></a><span class="lineno"> 1810</span><span class="comment">                     * is actually there), so restore the count and let the</span></div>
+<div class="line"><a id="l01811" name="l01811"></a><span class="lineno"> 1811</span><span class="comment">                     * next round retry. */</span></div>
+<div class="line"><a id="l01812" name="l01812"></a><span class="lineno"> 1812</span>                    reactor-&gt;sq_unsubmitted += to_submit;</div>
+<div class="line"><a id="l01813" name="l01813"></a><span class="lineno"> 1813</span>                }</div>
+<div class="line"><a id="l01814" name="l01814"></a><span class="lineno"> 1814</span>            }</div>
+<div class="line"><a id="l01815" name="l01815"></a><span class="lineno"> 1815</span>            <span class="comment">/* CQ grace: completions that land while the previous batch is</span></div>
+<div class="line"><a id="l01816" name="l01816"></a><span class="lineno"> 1816</span><span class="comment">             * dispatching would otherwise force a fresh wake. After the</span></div>
+<div class="line"><a id="l01817" name="l01817"></a><span class="lineno"> 1817</span><span class="comment">             * locked submit enter above, peek the CQ ring from userspace for</span></div>
+<div class="line"><a id="l01818" name="l01818"></a><span class="lineno"> 1818</span><span class="comment">             * a bounded window; completions caught in time are dispatched in</span></div>
+<div class="line"><a id="l01819" name="l01819"></a><span class="lineno"> 1819</span><span class="comment">             * the current round and the wait enter is skipped. Re-arms are</span></div>
+<div class="line"><a id="l01820" name="l01820"></a><span class="lineno"> 1820</span><span class="comment">             * safe either way: the submit enter above already flushed them.</span></div>
+<div class="line"><a id="l01821" name="l01821"></a><span class="lineno"> 1821</span><span class="comment">             * The deadline bounds the spin; on expiry (or when disabled) the</span></div>
+<div class="line"><a id="l01822" name="l01822"></a><span class="lineno"> 1822</span><span class="comment">             * code falls through to the bounded wait below. */</span></div>
+<div class="line"><a id="l01823" name="l01823"></a><span class="lineno"> 1823</span>            <span class="keywordtype">bool</span> cq_pending = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l01824" name="l01824"></a><span class="lineno"> 1824</span>            <span class="keywordflow">if</span> (cq_grace_ns &gt; 0) {</div>
+<div class="line"><a id="l01825" name="l01825"></a><span class="lineno"> 1825</span>                uint32_t ph = __atomic_load_n(reactor-&gt;impl.cq_head, __ATOMIC_ACQUIRE);</div>
+<div class="line"><a id="l01826" name="l01826"></a><span class="lineno"> 1826</span>                <span class="keywordflow">if</span> (ph == *reactor-&gt;impl.cq_tail) {</div>
+<div class="line"><a id="l01827" name="l01827"></a><span class="lineno"> 1827</span>                    <span class="keyword">struct </span>timespec gs;</div>
+<div class="line"><a id="l01828" name="l01828"></a><span class="lineno"> 1828</span>                    clock_gettime(CLOCK_MONOTONIC, &amp;gs);</div>
+<div class="line"><a id="l01829" name="l01829"></a><span class="lineno"> 1829</span>                    uint64_t g_end =</div>
+<div class="line"><a id="l01830" name="l01830"></a><span class="lineno"> 1830</span>                        (uint64_t)gs.tv_sec * 1000000000ull + (uint64_t)gs.tv_nsec + cq_grace_ns;</div>
+<div class="line"><a id="l01831" name="l01831"></a><span class="lineno"> 1831</span>                    uint32_t spins = 0;</div>
+<div class="line"><a id="l01832" name="l01832"></a><span class="lineno"> 1832</span>                    <span class="keywordflow">while</span> (ph == *reactor-&gt;impl.cq_tail) {</div>
+<div class="line"><a id="l01833" name="l01833"></a><span class="lineno"> 1833</span>                        <a class="code hl_define" href="../../d3/d99/reactor_8c.html#ab07ddcd7951f46911f013db77e2bbc96">reactor_cpu_relax</a>();</div>
+<div class="line"><a id="l01834" name="l01834"></a><span class="lineno"> 1834</span>                        <span class="keywordflow">if</span> (((++spins) &amp; 31u) == 0) {</div>
+<div class="line"><a id="l01835" name="l01835"></a><span class="lineno"> 1835</span>                            clock_gettime(CLOCK_MONOTONIC, &amp;gs);</div>
+<div class="line"><a id="l01836" name="l01836"></a><span class="lineno"> 1836</span>                            uint64_t now =</div>
+<div class="line"><a id="l01837" name="l01837"></a><span class="lineno"> 1837</span>                                (uint64_t)gs.tv_sec * 1000000000ull + (uint64_t)gs.tv_nsec;</div>
+<div class="line"><a id="l01838" name="l01838"></a><span class="lineno"> 1838</span>                            <span class="keywordflow">if</span> (now &gt;= g_end) <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l01839" name="l01839"></a><span class="lineno"> 1839</span>                        }</div>
+<div class="line"><a id="l01840" name="l01840"></a><span class="lineno"> 1840</span>                        ph = __atomic_load_n(reactor-&gt;impl.cq_head, __ATOMIC_ACQUIRE);</div>
+<div class="line"><a id="l01841" name="l01841"></a><span class="lineno"> 1841</span>                    }</div>
+<div class="line"><a id="l01842" name="l01842"></a><span class="lineno"> 1842</span>                    cq_pending = (ph != *reactor-&gt;impl.cq_tail);</div>
+<div class="line"><a id="l01843" name="l01843"></a><span class="lineno"> 1843</span>                }</div>
+<div class="line"><a id="l01844" name="l01844"></a><span class="lineno"> 1844</span>            }</div>
+<div class="line"><a id="l01845" name="l01845"></a><span class="lineno"> 1845</span> </div>
+<div class="line"><a id="l01846" name="l01846"></a><span class="lineno"> 1846</span>            <span class="comment">/* Bounded by the idle wait, shortened to the next timer, and to</span></div>
+<div class="line"><a id="l01847" name="l01847"></a><span class="lineno"> 1847</span><span class="comment">             * 1 ms while kept-back SQEs still wait for room in the SQ. */</span></div>
+<div class="line"><a id="l01848" name="l01848"></a><span class="lineno"> 1848</span>            uint64_t wait_ns = reactor_wait_ns(reactor);</div>
+<div class="line"><a id="l01849" name="l01849"></a><span class="lineno"> 1849</span>            <span class="keywordflow">if</span> (reactor-&gt;deferred_n &amp;&amp; wait_ns &gt; 1000000ull) wait_ns = 1000000ull;</div>
+<div class="line"><a id="l01850" name="l01850"></a><span class="lineno"> 1850</span>            <span class="keyword">const</span> <span class="keyword">struct </span>__kernel_timespec idle_ts = {</div>
+<div class="line"><a id="l01851" name="l01851"></a><span class="lineno"> 1851</span>                .tv_sec = (<span class="keywordtype">long</span> long)(wait_ns / 1000000000ull),</div>
+<div class="line"><a id="l01852" name="l01852"></a><span class="lineno"> 1852</span>                .tv_nsec = (<span class="keywordtype">long</span> long)(wait_ns % 1000000000ull)};</div>
 <div class="line"><a id="l01853" name="l01853"></a><span class="lineno"> 1853</span>            <span class="keywordflow">if</span> (!cq_pending) {</div>
 <div class="line"><a id="l01854" name="l01854"></a><span class="lineno"> 1854</span>                <span class="keywordtype">int</span> ret = sys_io_uring_enter_timeout(reactor-&gt;impl.ring_fd, 0, 1,</div>
 <div class="line"><a id="l01855" name="l01855"></a><span class="lineno"> 1855</span>                                                     IORING_ENTER_GETEVENTS, &amp;idle_ts);</div>
