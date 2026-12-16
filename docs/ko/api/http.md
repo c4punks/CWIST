@@ -137,6 +137,36 @@ static void echo(void *ctx, cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
+### `cwist_mux_handle_ex` / `cwist_mux_group_handle_ex`
+핸들러가 컨텍스트 포인터도 함께 받는 라우트를 `cwist_mux_router`(`cwist/net/http/mux.h`)에
+등록합니다. 동작은 `cwist_mux_handle()`, `cwist_mux_group_handle()`과 같고, 핸들러는
+`handler(user_ctx, req, res)` 형태로 호출됩니다.
+
+```c
+bool cwist_mux_handle_ex(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                         cwist_handler_ex_func handler, void *user_ctx,
+                         cwist_handler_ctx_destroy_func destroy);
+bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t method,
+                               const char *path, cwist_handler_ex_func handler, void *user_ctx,
+                               cwist_handler_ctx_destroy_func destroy);
+```
+
+- `destroy`가 NULL이 아니면 라우터가 `user_ctx`를 소유하고 `destroy(user_ctx)`를 정확히 한 번
+  호출합니다. 호출 시점은 `cwist_mux_router_destroy()`가 실행될 때이고, 등록이 실패해
+  `false`를 반환하는 경우에는 함수가 반환하기 전입니다. 라우터에는 라우트 하나만 제거하거나
+  교체하는 함수가 없으므로 그보다 일찍 해제되는 일은 없습니다. 같은 메서드와 경로를 다시
+  등록하면 라우트가 하나 더 추가되며, 두 컨텍스트 모두 라우터가 파괴될 때까지 유지됩니다.
+- `destroy`가 NULL이면 소유권은 호출자에게 남고, `user_ctx`는 라우터보다 오래 유지되어야 합니다.
+- 그룹으로 등록한 라우트의 컨텍스트도 라우터가 소유합니다. `cwist_mux_group_destroy()`는 이
+  컨텍스트를 해제하지 않습니다.
+- 이 함수들이 만든 `cwist_mux_route`의 `handler` 필드는 NULL입니다. `cwist_mux_serve()`로
+  디스패치해야 하며, `cwist_mux_find_route()`가 돌려준 라우트의 `route->handler`를 직접 호출하면
+  안 됩니다.
+- 등록 과정은 동기화되지 않습니다. 어떤 스레드든 라우터로 요청을 처리하기 전에 등록을 마쳐야
+  합니다. 핸들러는 `cwist_mux_serve()`를 호출한 스레드에서 실행되므로, 공유 컨텍스트는 직접
+  동기화해야 합니다.
+
+
 ## 서버 코어
 
 ### Keep-alive 처리

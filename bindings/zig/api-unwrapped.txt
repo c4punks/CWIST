@@ -540,7 +540,9 @@ cwist_mux_find_route: raw only: cwist/net/http/mux.h
 cwist_mux_group_create: raw only: cwist/net/http/mux.h
 cwist_mux_group_destroy: raw only: cwist/net/http/mux.h
 cwist_mux_group_handle: raw only: cwist/net/http/mux.h
+cwist_mux_group_handle_ex: new in 4.5.1, wrapper pending
 cwist_mux_handle: raw only: cwist/net/http/mux.h
+cwist_mux_handle_ex: new in 4.5.1, wrapper pending
 cwist_mux_route_use: raw only: cwist/net/http/mux.h
 cwist_mux_router_create: raw only: cwist/net/http/mux.h
 cwist_mux_router_destroy: raw only: cwist/net/http/mux.h

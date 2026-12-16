@@ -140,6 +140,39 @@ static void echo(void *ctx, cwist_http_request *req, cwist_http_response *res) {
 }
 ```
 
+### `cwist_mux_handle_ex` / `cwist_mux_group_handle_ex`
+Register a route on a `cwist_mux_router` (`cwist/net/http/mux.h`) whose
+handler also receives a context pointer. They behave like
+`cwist_mux_handle()` and `cwist_mux_group_handle()`; the handler is called as
+`handler(user_ctx, req, res)`.
+
+```c
+bool cwist_mux_handle_ex(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                         cwist_handler_ex_func handler, void *user_ctx,
+                         cwist_handler_ctx_destroy_func destroy);
+bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t method,
+                               const char *path, cwist_handler_ex_func handler, void *user_ctx,
+                               cwist_handler_ctx_destroy_func destroy);
+```
+
+- When `destroy` is not NULL the router owns `user_ctx` and calls
+  `destroy(user_ctx)` exactly once: from `cwist_mux_router_destroy()`, or
+  before the call returns when the registration fails (`false`). A router has
+  no call that removes or replaces one route, so there is no earlier release.
+  Registering the same method and path again adds a second route, and both
+  contexts live until the router is destroyed.
+- With `destroy` NULL the caller keeps ownership and `user_ctx` must outlive
+  the router.
+- The router owns the context of a group route too.
+  `cwist_mux_group_destroy()` does not release it.
+- The `handler` field of the `cwist_mux_route` these functions create is
+  NULL. Dispatch through `cwist_mux_serve()`; do not call `route->handler` on
+  a route returned by `cwist_mux_find_route()`.
+- Registration is not synchronized. Register before any thread serves
+  requests through the router. The handler runs on the thread that calls
+  `cwist_mux_serve()`, so a shared context needs its own synchronization.
+
+
 ## Server Core
 
 ### Keep-alive handling

@@ -1556,6 +1556,7 @@ TEST_TARGETS = test_worker_affinity \
                test_multiport \
                test_route_ctx \
                test_binding_api \
+               test_binding_api_ext \
                test_middleware_ctx \
                test_builtin_mw_chain \
                test_grpc \
@@ -2858,6 +2859,10 @@ test_route_ctx: $(LIB_NAME) tests/test_route_ctx.c
 test_binding_api: $(LIB_NAME) tests/test_binding_api.c
 	$(CC) $(CFLAGS) -o test_binding_api tests/test_binding_api.c $(LIB_NAME) $(LIBS)
 	./test_binding_api
+
+test_binding_api_ext: $(LIB_NAME) tests/test_binding_api_ext.c
+	$(CC) $(CFLAGS) -o test_binding_api_ext tests/test_binding_api_ext.c $(LIB_NAME) $(LIBS)
+	./test_binding_api_ext
 
 test_middleware_ctx: $(LIB_NAME) tests/test_middleware_ctx.c
 	$(CC) $(CFLAGS) -o test_middleware_ctx tests/test_middleware_ctx.c $(LIB_NAME) $(LIBS)
