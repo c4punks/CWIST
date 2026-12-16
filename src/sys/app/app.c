@@ -542,8 +542,8 @@ typedef struct cwist_ws_route_policy {
 } cwist_ws_route_policy;
 
 /** Handler half of a route registration: exactly one of handler, handler_ex,
- *  ws_handler or ws_handler_ex is set (or none, for cwist_app_ws_async()).
- *  user_ctx and ctx_destroy belong to handler_ex or ws_handler_ex. */
+ *  ws_handler, ws_handler_ex or ws_async_on_message is set. user_ctx and
+ *  ctx_destroy belong to handler_ex, ws_handler_ex or the async callbacks. */
 typedef struct {
     cwist_handler_func handler;
     cwist_handler_ex_func handler_ex;
@@ -551,6 +551,12 @@ typedef struct {
     cwist_handler_ctx_destroy_func ctx_destroy;
     cwist_ws_handler_func ws_handler;
     cwist_ws_handler_ex_func ws_handler_ex;
+    /** Async WebSocket route: on_message set, the hooks optional. Its
+     *  callbacks receive user_ctx, which ctx_destroy releases when set. */
+    cwist_ws_on_message_t ws_async_on_message;
+    cwist_ws_on_open_t ws_async_on_open;
+    cwist_ws_on_close_t ws_async_on_close;
+    size_t ws_async_max_message_bytes;
     /** Shared (not owned) WebSocket policy, for multiport clones. */
     cwist_ws_route_policy *ws_policy;
 } cwist_route_target;
@@ -662,11 +668,11 @@ static void cwist_route_entry_set_target(cwist_route_entry *entry,
     entry->ctx_destroy = target->ctx_destroy;
     entry->ws_handler = target->ws_handler;
     entry->ws_handler_ex = target->ws_handler_ex;
-    entry->ws_async_on_message = NULL;
-    entry->ws_async_on_open = NULL;
-    entry->ws_async_on_close = NULL;
-    entry->ws_async_user_data = NULL;
-    entry->ws_async_max_message_bytes = 0;
+    entry->ws_async_on_message = target->ws_async_on_message;
+    entry->ws_async_on_open = target->ws_async_on_open;
+    entry->ws_async_on_close = target->ws_async_on_close;
+    entry->ws_async_user_data = target->ws_async_on_message ? target->user_ctx : NULL;
+    entry->ws_async_max_message_bytes = target->ws_async_max_message_bytes;
 }
 
 static cwist_route_entry *cwist_route_entry_create(const char *path, const char *name,
@@ -3040,23 +3046,43 @@ void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t 
     (void)cwist_app_internal_ws_async(app, path, on_message, NULL, NULL, user_data, 0);
 }
 
+#ifdef CWIST_WS
+/* Register an async WebSocket route. Takes ownership of @p user_data when
+ * @p destroy is set: on failure the destructor has run. */
+static bool app_ws_async_insert(cwist_app *app, const char *path, cwist_ws_on_message_t on_message,
+                                cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
+                                void *user_data, cwist_handler_ctx_destroy_func destroy,
+                                size_t max_message_bytes) {
+    if (!app || !app->router || !path || !on_message) {
+        if (destroy) destroy(user_data);
+        return false;
+    }
+    const cwist_route_target target = {.user_ctx = user_data,
+                                       .ctx_destroy = destroy,
+                                       .ws_async_on_message = on_message,
+                                       .ws_async_on_open = on_open,
+                                       .ws_async_on_close = on_close,
+                                       .ws_async_max_message_bytes = max_message_bytes};
+    /* On failure the table has already released the context. */
+    return cwist_route_table_insert(app->router, path, NULL, CWIST_HTTP_GET, &target,
+                                    CWIST_ENDPOINT_DEFAULT);
+}
+
+/* The WebSocket layer reports a failure right after on_open through
+ * on_close only when an on_open was given. A route with just on_close gets
+ * this one, so its on_close still runs for every connection that opened. */
+static void app_ws_async_open_noop(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+}
+#endif
+
 bool cwist_app_internal_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t on_message,
                                  cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
                                  void *user_data, size_t max_message_bytes) {
 #ifdef CWIST_WS
-    if (!app || !app->router || !path || !on_message) return false;
-    const cwist_route_target target = {0};
-    if (!cwist_route_table_insert(app->router, path, NULL, CWIST_HTTP_GET, &target,
-                                  CWIST_ENDPOINT_DEFAULT))
-        return false;
-    cwist_route_entry *entry = cwist_route_table_lookup(app->router, CWIST_HTTP_GET, path);
-    if (!entry) return false;
-    entry->ws_async_on_message = on_message;
-    entry->ws_async_on_open = on_open;
-    entry->ws_async_on_close = on_close;
-    entry->ws_async_user_data = user_data;
-    entry->ws_async_max_message_bytes = max_message_bytes;
-    return true;
+    return app_ws_async_insert(app, path, on_message, on_open, on_close, user_data, NULL,
+                               max_message_bytes);
 #else
     (void)app;
     (void)path;
@@ -3067,6 +3093,28 @@ bool cwist_app_internal_ws_async(cwist_app *app, const char *path, cwist_ws_on_m
     (void)max_message_bytes;
     return false;
 #endif
+}
+
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path, cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+#ifdef CWIST_WS
+    if (!on_open && on_close) on_open = app_ws_async_open_noop;
+    if (app_ws_async_insert(app, path, on_message, on_open, on_close, user_data, destroy, 0))
+        err.error.err_i16 = 0;
+#else
+    /* WebSocket compiled out (CWIST_WS=0): nothing can be registered. */
+    (void)app;
+    (void)path;
+    (void)on_open;
+    (void)on_message;
+    (void)on_close;
+    if (destroy) destroy(user_data);
+#endif
+    return err;
 }
 
 /* Forwards to the inline helper so the two can never disagree. */
@@ -5542,6 +5590,11 @@ static cwist_route_target cwist_route_clone_target(const cwist_route_entry *entr
                                  .ctx_destroy = NULL,
                                  .ws_handler = entry->ws_handler,
                                  .ws_handler_ex = entry->ws_handler_ex,
+                                 .ws_async_on_message = entry->ws_async_on_message,
+                                 .ws_async_on_open = entry->ws_async_on_open,
+                                 .ws_async_on_close = entry->ws_async_on_close,
+                                 .ws_async_max_message_bytes =
+                                     entry->ws_async_max_message_bytes,
                                  .ws_policy = entry->ws_policy};
     return target;
 }

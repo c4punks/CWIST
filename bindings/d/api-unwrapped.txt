@@ -82,6 +82,7 @@ cwist_app_use_session: raw only: cwist/net/http/session.h
 cwist_app_use_webtransport: raw only: cwist/sys/app/app.h
 cwist_app_ws: raw only: cwist/sys/app/app.h
 cwist_app_ws_async: raw only: cwist/sys/app/app.h
+cwist_app_ws_async_ex: new in 4.5.1, wrapper pending
 cwist_app_ws_ex: raw only: cwist/sys/app/app.h
 cwist_app_ws_opt: raw only: cwist/sys/app/app.h
 cwist_apply_profile: raw only: cwist/sys/app/app.h

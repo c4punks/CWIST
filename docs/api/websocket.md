@@ -155,6 +155,47 @@ reactor invokes `on_message(ws, frame, user_data)` on the reactor thread.
 `user_data` is an opaque pointer passed through unchanged; use it for
 per-handler state (broadcast list, room context, etc.).
 
+### `cwist_app_ws_async_ex`
+```c
+typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
+typedef void (*cwist_ws_on_close_t)(cwist_websocket_async *ws, void *user_data);
+
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path,
+                                    cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy);
+```
+`cwist_app_ws_async()` with open and close notification and an owned context.
+`on_open` and `on_close` may be NULL. For each connection the callbacks run
+on the reactor thread that owns it: `on_open` once, `on_message` per complete
+message, `on_close` once. `on_open` may already send on the connection and
+read `cwist_websocket_async_request()`.
+
+- `on_close` runs exactly once for every connection for which `on_open` ran,
+  or would have run when `on_open` is NULL: after a close handshake, a
+  protocol error, a dropped peer or an idle timeout. It is the last callback
+  of the connection, and `ws` is invalid once it returns.
+- A refused upgrade (403, 426, a middleware answer) is not a connection, so
+  neither hook runs for it.
+- A connection that is still open when the server stops is not torn down, and
+  its `on_close` does not run. Close the connections first when that matters.
+- `destroy`, when not NULL, is called as `destroy(user_data)` exactly once:
+  when the app is destroyed, when the same path is registered again as a GET
+  or WebSocket route (unless the new registration passes the same non-NULL
+  pointer), or before the call returns when it fails. Multiport sub-apps
+  share the context without owning it.
+- Open connections do not keep `user_data` alive. Replace the route or
+  destroy the app only after its connections have closed and the server has
+  stopped.
+- Connections live on different reactor threads, so `user_data` is used from
+  several threads at once.
+
+It returns INT16 `0`, or INT16 `-1` (after releasing the context) when `app`,
+`path` or `on_message` is NULL, the route cannot be allocated, or WebSocket
+support is compiled out (`CWIST_WS=0`).
+
+
 ### `cwist_ws_on_message_t`
 ```c
 typedef void (*cwist_ws_on_message_t)(cwist_websocket_async *ws,

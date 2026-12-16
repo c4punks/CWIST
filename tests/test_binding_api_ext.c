@@ -274,11 +274,82 @@ static void test_stream_req_destroy(void) {
     printf("Passed streaming request release\n");
 }
 
+/* --- Async WebSocket route with an owned context ----------------------------- */
+
+static bool ok(cwist_error_t err) {
+    bool r = cwist_error_is_ok(&err) && err.error.err_i16 == 0;
+    cwist_error_dispose(&err);
+    return r;
+}
+
+#ifdef CWIST_WS
+static void ws_noop_open(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+}
+static void ws_noop_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    cwist_websocket_frame_destroy(frame);
+}
+static void plain_get(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cwist_sstring_assign(res->body, "plain");
+}
+
+/* Registration and ownership; the callbacks run over real sockets in
+ * test_websocket_app_modes.c. */
+static void test_ws_async_ex_registration(void) {
+    test_ctx a = {"a", 0, 0}, b = {"b", 0, 0}, c = {"c", 0, 0}, p = {"p", 0, 0};
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+
+    REQUIRE(ok(cwist_app_ws_async_ex(app, "/ws", ws_noop_open, ws_noop_message, ws_noop_open, &a,
+                                     ctx_destroy)));
+    /* It is a WebSocket route: the policy setters accept it. */
+    REQUIRE(cwist_app_ws_set_deflate(app, "/ws", false));
+    /* The same context again keeps it; a different one releases the old. */
+    REQUIRE(ok(cwist_app_ws_async_ex(app, "/ws", NULL, ws_noop_message, NULL, &a, ctx_destroy)));
+    REQUIRE(a.destroyed == 0);
+    REQUIRE(ok(cwist_app_ws_async_ex(app, "/ws", NULL, ws_noop_message, ws_noop_open, &b,
+                                     ctx_destroy)));
+    REQUIRE(a.destroyed == 1 && b.destroyed == 0);
+    /* Replaced by a plain GET route: released, and no longer a WebSocket route. */
+    cwist_app_get(app, "/ws", plain_get);
+    REQUIRE(b.destroyed == 1);
+    REQUIRE(!cwist_app_ws_set_deflate(app, "/ws", false));
+
+    /* A :param path works, and the hooks are optional. */
+    REQUIRE(ok(cwist_app_ws_async_ex(app, "/rooms/:id", NULL, ws_noop_message, NULL, &p,
+                                     ctx_destroy)));
+    REQUIRE(cwist_app_ws_set_deflate(app, "/rooms/:id", false));
+    REQUIRE(ok(cwist_app_ws_async_ex(app, "/c", NULL, ws_noop_message, NULL, &c, ctx_destroy)));
+
+    /* Failed registrations release the context at once. */
+    test_ctx bad = {"bad", 0, 0};
+    REQUIRE(!ok(cwist_app_ws_async_ex(NULL, "/x", NULL, ws_noop_message, NULL, &bad, ctx_destroy)));
+    REQUIRE(!ok(cwist_app_ws_async_ex(app, NULL, NULL, ws_noop_message, NULL, &bad, ctx_destroy)));
+    REQUIRE(!ok(cwist_app_ws_async_ex(app, "/x", ws_noop_open, NULL, ws_noop_open, &bad,
+                                      ctx_destroy)));
+    REQUIRE(bad.destroyed == 3);
+    REQUIRE(!ok(cwist_app_ws_async_ex(app, NULL, NULL, ws_noop_message, NULL, &bad, NULL)));
+    REQUIRE(bad.destroyed == 3);
+
+    REQUIRE(c.destroyed == 0 && p.destroyed == 0);
+    cwist_app_destroy(app);
+    REQUIRE(c.destroyed == 1 && p.destroyed == 1 && a.destroyed == 1 && b.destroyed == 1);
+    printf("Passed async WebSocket route with an owned context\n");
+}
+#endif
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
     test_healthz_register_ex();
     test_stream_req_destroy();
+#ifdef CWIST_WS
+    test_ws_async_ex_registration();
+#endif
     printf("All binding API (second set) tests passed!\n");
     return 0;
 }

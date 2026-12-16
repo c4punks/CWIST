@@ -22,6 +22,11 @@
  * Handlers read the upgrade request (path, query, headers) through
  * cwist_websocket_request() and cwist_websocket_async_request() after the
  * HTTP layer released it.
+ *
+ * cwist_app_ws_async_ex() (#36): on_open runs before the first message and
+ * can send, every callback gets the route's context, and on_close runs once
+ * per opened connection, for a close handshake and for a dropped peer, also
+ * on a route registered without on_open.
  */
 
 #include <cwist/app.h>
@@ -39,6 +44,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdatomic.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -98,6 +105,51 @@ static void async_echo(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     if (frame->opcode == CWIST_WS_FRAME_TEXT || frame->opcode == CWIST_WS_FRAME_BINARY)
         cwist_websocket_async_send(ws, frame->opcode, frame->payload, frame->payload_len);
     cwist_websocket_frame_destroy(frame);
+}
+
+/* Context of the cwist_app_ws_async_ex() routes. It lives in memory shared
+ * with the forked server and its workers, so the test process can read the
+ * counters. */
+typedef struct {
+    char prefix[8];
+    atomic_int opens;
+    atomic_int messages;
+    atomic_int closes;
+    atomic_int bad_ctx;
+} async_ex_ctx;
+
+static async_ex_ctx *g_ex;      /* route with on_open and on_close */
+static async_ex_ctx *g_ex_only; /* route with on_close only */
+
+static void async_ex_open(cwist_websocket_async *ws, void *user_data) {
+    async_ex_ctx *c = (async_ex_ctx *)user_data;
+    if (c != g_ex) atomic_fetch_add(&g_ex->bad_ctx, 1);
+    atomic_fetch_add(&c->opens, 1);
+    /* The upgrade request is readable and the connection can send already. */
+    const cwist_http_request *req = cwist_websocket_async_request(ws);
+    char hello[64];
+    int n = snprintf(hello, sizeof(hello), "open:%s%s", c->prefix,
+                     req && req->path && req->path->data ? req->path->data : "?");
+    cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)hello, (size_t)n);
+}
+
+static void async_ex_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    async_ex_ctx *c = (async_ex_ctx *)user_data;
+    atomic_fetch_add(&c->messages, 1);
+    if ((frame->opcode == CWIST_WS_FRAME_TEXT || frame->opcode == CWIST_WS_FRAME_BINARY) &&
+        frame->payload_len < 64) {
+        uint8_t out[128];
+        size_t plen = strlen(c->prefix);
+        memcpy(out, c->prefix, plen);
+        memcpy(out + plen, frame->payload, frame->payload_len);
+        cwist_websocket_async_send(ws, frame->opcode, out, plen + frame->payload_len);
+    }
+    cwist_websocket_frame_destroy(frame);
+}
+
+static void async_ex_close(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    atomic_fetch_add(&((async_ex_ctx *)user_data)->closes, 1);
 }
 
 /* "path|query|X-Token|room" from the upgrade request a handler sees. */
@@ -177,6 +229,13 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
                             opt_ex_prefix, NULL)
                 .error.err_i16 != 0)
         _exit(7);
+    if (cwist_app_ws_async_ex(app, "/async-ex", async_ex_open, async_ex_message, async_ex_close,
+                              g_ex, NULL)
+                .error.err_i16 != 0 ||
+        cwist_app_ws_async_ex(app, "/async-ex-close", NULL, async_ex_message, async_ex_close,
+                              g_ex_only, NULL)
+                .error.err_i16 != 0)
+        _exit(8);
     cwist_app_ws_async(app, "/async-plain", async_echo, NULL);
     if (!cwist_app_ws_set_deflate(app, "/ws-plain", false) ||
         !cwist_app_ws_set_deflate(app, "/async-plain", false))
@@ -399,6 +458,82 @@ static void check_ctx_session(int port, int tls, const char *path, const char *e
     client_close(&c);
 }
 
+/* Wait until @p counter reaches @p want (the server runs in another process). */
+static void await_count(atomic_int *counter, int want) {
+    for (int i = 0; i < 400 && atomic_load(counter) != want; i++) usleep(10 * 1000);
+    if (atomic_load(counter) != want)
+        fprintf(stderr, "counter is %d, want %d\n", atomic_load(counter), want);
+    assert(atomic_load(counter) == want);
+}
+
+/* cwist_app_ws_async_ex(): open greeting, context echo, one on_close per
+ * connection whether the peer completes the close handshake or just drops. */
+static void check_async_ex(int port, int tls) {
+    int opens = atomic_load(&g_ex->opens), closes = atomic_load(&g_ex->closes);
+    int messages = atomic_load(&g_ex->messages);
+    uint8_t head0, payload[128];
+    size_t len;
+    client_t c;
+
+    assert(upgrade_with(&c, port, tls, "/async-ex", NULL, NULL, 0) == 101);
+    read_frame(&c, &head0, payload, &len); /* sent from on_open */
+    assert(head0 == 0x81 && len == 17 && memcmp(payload, "open:ex:/async-ex", 17) == 0);
+    send_frame(&c, 0x81, "hello", 5);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81 && len == 8 && memcmp(payload, "ex:hello", 8) == 0);
+    assert(atomic_load(&g_ex->opens) == opens + 1 && atomic_load(&g_ex->closes) == closes);
+    const uint8_t code[2] = {0x03, 0xE8}; /* 1000 */
+    send_frame(&c, 0x88, code, sizeof(code));
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x88);
+    client_close(&c);
+    await_count(&g_ex->closes, closes + 1);
+    assert(atomic_load(&g_ex->messages) == messages + 1);
+
+    /* A peer that drops the connection without a Close frame. */
+    assert(upgrade_with(&c, port, tls, "/async-ex", NULL, NULL, 0) == 101);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81);
+    client_close(&c);
+    await_count(&g_ex->closes, closes + 2);
+    assert(atomic_load(&g_ex->opens) == opens + 2);
+
+    /* A frame pipelined with the upgrade is parsed inside the attach, after
+     * on_open; its protocol error (unmasked) ends the connection there. */
+    assert(client_connect(&c, port, tls) == 0);
+    char req[512];
+    int req_len = snprintf(req, sizeof(req), upgrade_req_fmt, "/async-ex");
+    static const uint8_t unmasked[] = {0x81, 0x01, 'x'};
+    memcpy(req + req_len, unmasked, sizeof(unmasked));
+    client_send(&c, req, (size_t)req_len + sizeof(unmasked));
+    await_count(&g_ex->closes, closes + 3);
+    assert(atomic_load(&g_ex->opens) == opens + 3);
+    client_close(&c);
+
+    /* No on_open: on_close still runs once per connection. */
+    int only = atomic_load(&g_ex_only->closes);
+    assert(upgrade_with(&c, port, tls, "/async-ex-close", NULL, NULL, 0) == 101);
+    send_frame(&c, 0x81, "hi", 2);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81 && len == 7 && memcmp(payload, "only:hi", 7) == 0);
+    client_close(&c);
+    await_count(&g_ex_only->closes, only + 1);
+    assert(client_connect(&c, port, tls) == 0);
+    req_len = snprintf(req, sizeof(req), upgrade_req_fmt, "/async-ex-close");
+    memcpy(req + req_len, unmasked, sizeof(unmasked));
+    client_send(&c, req, (size_t)req_len + sizeof(unmasked));
+    await_count(&g_ex_only->closes, only + 2);
+    client_close(&c);
+    assert(atomic_load(&g_ex_only->opens) == 0);
+
+    /* A refused upgrade is not a connection: no hook runs. */
+    assert(upgrade_status(port, tls, "/async-ex", "Origin: https://evil.example\r\n") == 403);
+    assert(upgrade_status(port, tls, "/async-ex", "X-Deny: 1\r\n") == 401);
+    usleep(50 * 1000);
+    assert(atomic_load(&g_ex->opens) == opens + 3 && atomic_load(&g_ex->closes) == closes + 3);
+    assert(atomic_load(&g_ex->bad_ctx) == 0);
+}
+
 static void check_mode(int c1m, int tls) {
     int port = free_tcp_port();
     assert(port > 0);
@@ -421,6 +556,10 @@ static void check_mode(int c1m, int tls) {
     check_ctx_session(port, tls, "/ws-opt-ex", "optex:hello");
     /* The async route needs the C1M reactor; classic mode answers 501. */
     if (c1m) check_echo_session(port, tls, "/async");
+    if (c1m)
+        check_async_ex(port, tls);
+    else
+        assert(upgrade_status(port, tls, "/async-ex", NULL) == 501);
 
     if (c1m) {
         /* A frame sent before the 101 is a protocol error. */
@@ -582,6 +721,13 @@ static void check_policy(int c1m, int tls) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    async_ex_ctx *shared = mmap(NULL, 2 * sizeof(*shared), PROT_READ | PROT_WRITE,
+                                MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    assert(shared != MAP_FAILED);
+    g_ex = &shared[0];
+    g_ex_only = &shared[1];
+    snprintf(g_ex->prefix, sizeof(g_ex->prefix), "ex:");
+    snprintf(g_ex_only->prefix, sizeof(g_ex_only->prefix), "only:");
     for (int tls = 0; tls <= 1; tls++) {
         check_mode(1, tls);
         check_mode(0, tls);

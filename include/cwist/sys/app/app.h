@@ -622,6 +622,65 @@ void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t 
                         void *user_data);
 
 /**
+ * @brief cwist_app_ws_async() with open and close notification and an owned
+ *        context.
+ *
+ * Registers a reactor-driven WebSocket route (C1M mode; classic mode
+ * answers 501, as for cwist_app_ws_async()). For every connection the
+ * callbacks run on the reactor thread that owns it, in this order:
+ * @p on_open once, @p on_message once per complete message, @p on_close
+ * once. All three receive @p user_data.
+ *
+ * @p on_close runs exactly once for every connection for which @p on_open
+ * ran, or would have run when @p on_open is NULL: at teardown after the
+ * close handshake, a protocol error, a peer disconnect or an idle timeout,
+ * and also when the connection fails right after the upgrade. It is the
+ * last callback of the connection; the cwist_websocket_async pointer is
+ * invalid once it returns. A connection whose upgrade was refused (403,
+ * 426, a middleware answer) or whose state could not be allocated never
+ * existed: neither hook runs for it. A connection that is still open when
+ * the server stops is not torn down, so its @p on_close does not run; close
+ * the connections first (cwist_websocket_async_close()) when that matters.
+ *
+ * Ownership of @p user_data follows cwist_app_get_ex(): when @p destroy is
+ * not NULL it is called as `destroy(user_data)` exactly once, when the app
+ * is destroyed, when the same path is registered again as any GET or
+ * WebSocket route (unless the new registration passes the same non-NULL
+ * pointer), or before this call returns when it fails. The route's
+ * connections do not keep @p user_data alive: callbacks of a connection
+ * that is still open keep receiving the pointer after the route was
+ * replaced, so replace a route or destroy the app only after its
+ * connections have closed and the server has stopped. Multiport sub-apps
+ * share the context without owning it.
+ *
+ * Thread safety: register before cwist_app_listen(). The callbacks of one
+ * connection never overlap, but connections live on different reactor
+ * threads, so @p user_data is used from several threads at once and needs
+ * its own synchronization. @p destroy runs on the thread that destroys the
+ * app or registers the replacement.
+ *
+ * cwist_app_ws_allow_origins() and cwist_app_ws_set_deflate() work on the
+ * route, and middleware runs on its upgrade request.
+ *
+ * @param app Application being configured.
+ * @param path Route path; copied.
+ * @param on_open Optional open hook.
+ * @param on_message Message callback; must not be NULL. It owns the frame
+ *        and releases it with cwist_websocket_frame_destroy().
+ * @param on_close Optional close hook.
+ * @param user_data Pointer passed to the callbacks; may be NULL.
+ * @param destroy Releases @p user_data; may be NULL (the caller keeps
+ *        ownership and the pointer must outlive the app's connections).
+ * @return INT16 0 on success; INT16 -1 (after releasing the context) when
+ *         @p app, @p path or @p on_message is NULL, the route cannot be
+ *         allocated, or WebSocket support is compiled out (CWIST_WS=0).
+ */
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path, cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy);
+
+/**
  * @brief Restrict the Origin header values a WebSocket route accepts.
  *
  * A browser sends the page's origin with every WebSocket handshake and

@@ -59,9 +59,6 @@ cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *
  *  wire, mirroring cwist_websocket_async_close() teardown semantics. */
 void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code);
 
-/** Called after connection state is ready and before initial bytes are parsed. */
-typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
-
 /** Attach with open notification and a lower per-message receive limit.
  *  @p req, when not NULL, is copied and served by
  *  cwist_websocket_async_request() for the connection's lifetime. */

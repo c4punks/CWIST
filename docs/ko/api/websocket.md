@@ -146,6 +146,44 @@ void cwist_app_ws_async(cwist_app *app, const char *path,
 `on_message(ws, frame, user_data)`를 호출합니다. `user_data`는 그대로 전달하는 불투명
 포인터이며, 핸들러별 상태(브로드캐스트 목록, 방 컨텍스트 등)를 담는 데 씁니다.
 
+### `cwist_app_ws_async_ex`
+```c
+typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
+typedef void (*cwist_ws_on_close_t)(cwist_websocket_async *ws, void *user_data);
+
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path,
+                                    cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy);
+```
+`cwist_app_ws_async()`에 연결 열림과 닫힘 알림, 그리고 앱이 소유하는 컨텍스트를 더한 함수입니다.
+`on_open`과 `on_close`는 NULL이어도 됩니다. 콜백은 연결마다 그 연결을 맡은 리액터 스레드에서
+실행됩니다. `on_open`이 한 번, `on_message`가 완성된 메시지마다 한 번, `on_close`가 한 번
+호출됩니다. `on_open` 안에서 이미 그 연결로 메시지를 보낼 수 있고
+`cwist_websocket_async_request()`도 읽을 수 있습니다.
+
+- `on_close`는 `on_open`이 실행된 연결마다 정확히 한 번 실행됩니다. `on_open`이 NULL이면
+  `on_open`이 실행되었을 연결이 기준입니다. 종료 핸드셰이크, 프로토콜 오류, 상대방의 연결 끊김,
+  유휴 타임아웃 뒤에 모두 호출됩니다. 그 연결의 마지막 콜백이며, 반환한 뒤에는 `ws`를 쓸 수
+  없습니다.
+- 업그레이드가 거부된 요청(403, 426, 미들웨어의 응답)은 연결이 아니므로 두 훅 모두 실행되지
+  않습니다.
+- 서버가 멈출 때까지 열려 있던 연결은 정리되지 않으며 `on_close`도 실행되지 않습니다. 이 점이
+  문제가 된다면 연결을 먼저 닫으세요.
+- `destroy`가 NULL이 아니면 `destroy(user_data)`가 정확히 한 번 호출됩니다. 호출 시점은 앱이
+  파괴될 때, 같은 경로를 GET 라우트나 WebSocket 라우트로 다시 등록할 때, 그리고 호출이 실패한
+  경우에는 반환하기 전입니다. 단, 새 등록이 NULL이 아닌 같은 포인터를 넘기면 호출되지 않습니다.
+  멀티포트 서브 앱은 컨텍스트를 소유하지 않고 공유합니다.
+- 열려 있는 연결이 `user_data`를 살려 두지는 않습니다. 라우트를 교체하거나 앱을 파괴하는 일은
+  연결이 모두 닫히고 서버가 멈춘 뒤에 하세요.
+- 연결은 서로 다른 리액터 스레드에 있으므로 `user_data`는 여러 스레드에서 동시에 사용됩니다.
+
+성공하면 INT16 `0`을 반환합니다. `app`, `path`, `on_message` 중 하나가 NULL이거나, 라우트를
+할당하지 못했거나, WebSocket 지원이 빠진 빌드(`CWIST_WS=0`)이면 컨텍스트를 해제한 뒤 INT16
+`-1`을 반환합니다.
+
+
 ### `cwist_ws_on_message_t`
 ```c
 typedef void (*cwist_ws_on_message_t)(cwist_websocket_async *ws,
