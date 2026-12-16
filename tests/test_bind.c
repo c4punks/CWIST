@@ -656,6 +656,38 @@ static void test_bind_absent_optional_fields(void) {
     cwist_http_request_destroy(req);
 }
 
+/* rule_count bounds the entries read and counts the sentinel: N + 1 for N
+ * rules passes, N stops before the sentinel and fails. */
+static void test_bind_rule_count_includes_sentinel(void) {
+    typedef struct {
+        char name[16];
+    } rc_t;
+    CWIST_BIND_RULES(rules, CWIST_RULE_REQUIRED(), CWIST_RULE_MIN_LEN(2));
+    for (size_t count = 2; count <= 3; count++) {
+        const cwist_bind_field_t fields[] = {
+            {.json_key = "name",
+             .target_type = CWIST_BIND_STRING,
+             .target_offset = offsetof(rc_t, name),
+             .target_size = sizeof(((rc_t *)0)->name),
+             .rules = rules,
+             .rule_count = count},
+        };
+        const cwist_bind_schema_t schema = {fields, 1, sizeof(rc_t)};
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, "{\"name\":\"ok\"}");
+        rc_t out = {0};
+        cwist_bind_result_t result;
+        bool ok = cwist_app_req_bind_json(req, &schema, &out, &result);
+        if (count == 3) {
+            assert(ok && strcmp(out.name, "ok") == 0);
+        } else {
+            assert(!ok && result.error_count == 1);
+            assert(strcmp(result.errors[0].message, "rule list is missing its sentinel") == 0);
+        }
+        cwist_http_request_destroy(req);
+    }
+}
+
 int main(void) {
     test_bind_small_integers();
     test_bind_nul_and_precision();
@@ -675,6 +707,7 @@ int main(void) {
     test_bind_defensive_bounds();
     test_bind_query();
     test_bind_absent_optional_fields();
+    test_bind_rule_count_includes_sentinel();
     printf("All bind tests passed.\n");
     return 0;
 }
