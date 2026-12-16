@@ -144,6 +144,14 @@ const cwist_jwt_claims *claims = cwist_mw_jwt_get_claims(req);
 ```
 `secret`은 널로 끝나는 문자열이어야 하며, 미들웨어가 호출되는 동안 계속 유효해야 합니다. 보통 static 문자열이나 전역 문자열을 씁니다.
 
+`cwist_jwt_claims_get(claims, key)`는 문자열 클레임만 반환합니다. `cwist_jwt_claims_json()`(`cwist/security/jwt/jwt.h`)은 검증된 페이로드 전체를 cJSON 객체로 반환하므로 숫자, 불리언, 배열, 중첩 객체도 읽을 수 있습니다.
+```c
+const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
+
+const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims), "exp");
+```
+이 객체는 `cwist_jwt_claims_destroy()`가 호출될 때까지 빌려 쓰는 것이며, 미들웨어가 만든 클레임이라면 체인이 JWT 미들웨어로 돌아올 때 파괴됩니다. 수정하거나 삭제하면 안 되고, 더 오래 보관하려면 `cJSON_Duplicate()`로 복사하세요. `claims`가 NULL이면 NULL을 반환합니다.
+
 ### 압축 미들웨어
 `Accept-Encoding`을 확인하고, 등록된 백엔드(gzip 또는 zstd)로 응답 본문을 압축한 뒤 `Content-Encoding`을 추가합니다. 본문이 `min_body_size` 바이트 이상일 때만 압축합니다. `cwist_async_defer()`로 지연시킨 응답은 압축하지 않고 보냅니다. 핸들러가 응답을 지연시키는 순간부터 그 응답은 완료 처리 쪽 소유이기 때문입니다.
 ```c

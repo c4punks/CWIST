@@ -10,6 +10,7 @@
 #ifndef __CWIST_SECURITY_JWT_H__
 #define __CWIST_SECURITY_JWT_H__
 
+#include <cjson/cJSON.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -67,6 +68,27 @@ cwist_jwt_claims *cwist_jwt_verify_with_leeway(const char *token, const char *se
  *         The pointer is valid until cwist_jwt_claims_destroy() is called.
  */
 const char *cwist_jwt_claims_get(const cwist_jwt_claims *claims, const char *key);
+
+/**
+ * @brief The whole verified payload as a JSON object.
+ *
+ * cwist_jwt_claims_get() only returns string claims. This gives read access
+ * to every claim, whatever its type (numbers such as "exp", booleans,
+ * arrays, nested objects), through the cJSON API.
+ *
+ * Ownership and lifetime: the object is borrowed from @p claims and stays
+ * valid until cwist_jwt_claims_destroy(). For claims from
+ * cwist_mw_jwt_get_claims() that is when the middleware chain returns to
+ * the JWT middleware. Do not modify it and do not pass it to
+ * cJSON_Delete(); copy it with cJSON_Duplicate() to keep it longer.
+ *
+ * Thread safety: reading is safe from several threads as long as none of
+ * them destroys @p claims.
+ *
+ * @param claims  Claims object returned by one of the verify functions.
+ * @return The payload object, or NULL when @p claims is NULL.
+ */
+const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
 
 /**
  * @brief Free a claims object.

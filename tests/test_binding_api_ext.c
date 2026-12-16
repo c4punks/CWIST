@@ -15,6 +15,8 @@
 #include <cwist/net/http/mux.h>
 #include <cwist/sys/health/healthz.h>
 #include <cwist/net/grpc/grpc.h>
+#include <cwist/security/jwt/jwt.h>
+#include <cjson/cJSON.h>
 #include <cwist/core/mem/alloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -496,6 +498,45 @@ static void test_grpc_release(void) {
     printf("Passed gRPC registrations with a release hook\n");
 }
 
+/* --- JWT payload as JSON ------------------------------------------------------ */
+
+#ifdef CWIST_JWT
+static void test_jwt_claims_json(void) {
+    static const char secret[] = "binding-api-test-secret-of-32-bytes!";
+    char *token = cwist_jwt_sign(
+        "{\"sub\":\"alice\",\"admin\":true,\"level\":7,\"roles\":[\"a\",\"b\"],"
+        "\"org\":{\"id\":42}}",
+        secret, 3600);
+    REQUIRE(token);
+    cwist_jwt_claims *claims = cwist_jwt_verify(token, secret);
+    REQUIRE(claims);
+
+    const cJSON *json = cwist_jwt_claims_json(claims);
+    REQUIRE(json && cJSON_IsObject(json));
+    /* The same object every time, and the same strings cwist_jwt_claims_get() returns. */
+    REQUIRE(cwist_jwt_claims_json(claims) == json);
+    const cJSON *sub = cJSON_GetObjectItemCaseSensitive(json, "sub");
+    REQUIRE(cJSON_IsString(sub) && sub->valuestring == cwist_jwt_claims_get(claims, "sub"));
+    /* What cwist_jwt_claims_get() cannot return: non-string claims. */
+    REQUIRE(cwist_jwt_claims_get(claims, "level") == NULL);
+    REQUIRE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "admin")));
+    const cJSON *level = cJSON_GetObjectItemCaseSensitive(json, "level");
+    REQUIRE(cJSON_IsNumber(level) && level->valueint == 7);
+    const cJSON *roles = cJSON_GetObjectItemCaseSensitive(json, "roles");
+    REQUIRE(cJSON_IsArray(roles) && cJSON_GetArraySize(roles) == 2);
+    const cJSON *org = cJSON_GetObjectItemCaseSensitive(json, "org");
+    REQUIRE(cJSON_IsObject(org) &&
+            cJSON_GetObjectItemCaseSensitive(org, "id")->valueint == 42);
+    /* The automatic expiry claim is part of the payload. */
+    REQUIRE(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(json, "exp")));
+
+    REQUIRE(cwist_jwt_claims_json(NULL) == NULL);
+    cwist_jwt_claims_destroy(claims);
+    cwist_free(token);
+    printf("Passed JWT payload as JSON\n");
+}
+#endif
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
@@ -505,6 +546,9 @@ int main(void) {
     test_ws_async_ex_registration();
 #endif
     test_grpc_release();
+#ifdef CWIST_JWT
+    test_jwt_claims_json();
+#endif
     printf("All binding API (second set) tests passed!\n");
     return 0;
 }

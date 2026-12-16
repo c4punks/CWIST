@@ -493,6 +493,7 @@ cwist_json_schema_align: raw only: cwist/core/utils/json_heal.h
 cwist_jwt_chunks_free: raw only: cwist/security/jwt/jwt.h
 cwist_jwt_claims_destroy: raw only: cwist/security/jwt/jwt.h
 cwist_jwt_claims_get: raw only: cwist/security/jwt/jwt.h
+cwist_jwt_claims_json: new in 4.5.1, wrapper pending
 cwist_jwt_join_chunks: raw only: cwist/security/jwt/jwt.h
 cwist_jwt_sign: raw only: cwist/security/jwt/jwt.h
 cwist_jwt_sign_chunks: raw only: cwist/security/jwt/jwt.h

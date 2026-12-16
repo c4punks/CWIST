@@ -157,6 +157,14 @@ const cwist_jwt_claims *claims = cwist_mw_jwt_get_claims(req);
 ```
 `secret` must be a null-terminated string that outlives the middleware invocations (typically a static or global string).
 
+`cwist_jwt_claims_get(claims, key)` returns string claims only. `cwist_jwt_claims_json()` (`cwist/security/jwt/jwt.h`) returns the whole verified payload as a cJSON object, which also gives numbers, booleans, arrays and nested objects:
+```c
+const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
+
+const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims), "exp");
+```
+The object is borrowed until `cwist_jwt_claims_destroy()`, which for middleware claims happens when the chain returns to the JWT middleware. Do not modify or delete it; use `cJSON_Duplicate()` to keep a copy. It returns NULL when `claims` is NULL.
+
 ### Compression Middleware
 Inspects `Accept-Encoding`, compresses the response body with a registered backend (gzip/zstd), and adds `Content-Encoding`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
 ```c
