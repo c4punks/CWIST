@@ -51,7 +51,7 @@ const OPAQUE: &[&str] = &[
 ];
 
 /// Lowest supported libcwist, and the first major version that is not.
-const MIN_VERSION: &str = "4.4.12";
+const MIN_VERSION: &str = "4.5";
 const MAX_VERSION_EXCLUSIVE: &str = "5";
 
 /// Committed copy of the generated bindings, used where no libcwist is

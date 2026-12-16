@@ -12,12 +12,11 @@ Experimental: crate version 0.x, published to crates.io as `cwist` and
 ## Building
 
 `cwist-sys` links an installed libcwist through `cwist.pc`, so build and
-install CWIST, then point pkg-config at it. Version 0.3.0 accepts CWIST
-4.4.12 or newer and below 5. The safe wrapper also uses the request/response
-accessors and the context-carrying `_ex` registrations added on `dev` after
-v4.4.12 (`cwist_app_route_ex`, `cwist_app_ws_ex`,
-`cwist_app_set_error_handler_ex`, ...); until a tagged release contains them,
-build CWIST from `dev`:
+install CWIST, then point pkg-config at it. Version 0.3.0 needs CWIST 4.5 or
+newer and below 5: the safe wrapper uses the request/response accessors and
+the context-carrying `_ex` registrations that v4.5 added
+(`cwist_app_route_ex`, `cwist_app_ws_ex`, `cwist_app_set_error_handler_ex`,
+...). From a source tree:
 
 ```sh
 make -j"$(nproc)"

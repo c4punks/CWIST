@@ -101,4 +101,7 @@ raw API.
   `docs/api/v4.0-api-baseline.txt` is declared in `cwist.c`, except those in
   `api-unbound.txt` (bare-metal port functions). The list may only shrink.
 - `scripts/ci/check_binding_coverage.py d` runs the same check without a D
-  compiler on every PR.
+  compiler on every PR. It also checks the idiomatic layer: every declared
+  function must be called by `source/cwist/*.d` or be listed in
+  `api-unwrapped.txt` (reachable through `cwist.c` only). That list may only
+  shrink too.

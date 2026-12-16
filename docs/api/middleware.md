@@ -147,6 +147,14 @@ Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request co
 cwist_app_use(app, cwist_mw_metrics());
 ```
 
+The registry behind the endpoint can also be updated directly (`cwist/sys/metrics/metrics.h`). `cwist_metric_set()` and `cwist_metric_observe()` take a `long double`, which has no portable representation outside C. `cwist_metric_set_f64()` and `cwist_metric_observe_f64()` take a `double` and behave the same way otherwise: the value is stored as `round(value * 1000)`, and a NaN, an infinity or an out-of-range value is ignored. They are lock-free and safe from any thread.
+```c
+void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+
+cwist_metric_set_f64(cwist_metrics_registry(), CWIST_METRIC_FLOW_WINDOW_HEALTH, 87.5);
+```
+
 ### JWT Auth Middleware
 Validates a `Bearer` token in the `Authorization` header using HMAC-SHA256. Responds with `401 Unauthorized` and short-circuits the chain on failure. Decoded claims are available to downstream handlers via `cwist_mw_jwt_get_claims()`.
 ```c
@@ -155,7 +163,15 @@ cwist_app_use(app, cwist_mw_jwt_auth("my-secret"));
 // Inside a handler behind the middleware:
 const cwist_jwt_claims *claims = cwist_mw_jwt_get_claims(req);
 ```
-`secret` must be a null-terminated string that outlives the middleware invocations (typically a static or global string).
+`secret` is a null-terminated string. It is copied, so the caller's buffer need not outlive the call. One copy is kept per distinct secret for the life of the process, and registering the same secret again returns the same middleware without allocating. At most eight distinct secrets can be registered in one process.
+
+`cwist_jwt_claims_get(claims, key)` returns string claims only. `cwist_jwt_claims_json()` (`cwist/security/jwt/jwt.h`) returns the whole verified payload as a cJSON object, which also gives numbers, booleans, arrays and nested objects:
+```c
+const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
+
+const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims), "exp");
+```
+The object is borrowed until `cwist_jwt_claims_destroy()`, which for middleware claims happens when the chain returns to the JWT middleware. Do not modify or delete it; use `cJSON_Duplicate()` to keep a copy. It returns NULL when `claims` is NULL.
 
 ### Compression Middleware
 Inspects `Accept-Encoding`, compresses the response body with a registered backend (gzip/zstd), and adds `Content-Encoding`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.

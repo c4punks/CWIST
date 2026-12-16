@@ -155,6 +155,47 @@ reactor invokes `on_message(ws, frame, user_data)` on the reactor thread.
 `user_data` is an opaque pointer passed through unchanged; use it for
 per-handler state (broadcast list, room context, etc.).
 
+### `cwist_app_ws_async_ex`
+```c
+typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
+typedef void (*cwist_ws_on_close_t)(cwist_websocket_async *ws, void *user_data);
+
+cwist_error_t cwist_app_ws_async_ex(cwist_app *app, const char *path,
+                                    cwist_ws_on_open_t on_open,
+                                    cwist_ws_on_message_t on_message,
+                                    cwist_ws_on_close_t on_close, void *user_data,
+                                    cwist_handler_ctx_destroy_func destroy);
+```
+`cwist_app_ws_async()` with open and close notification and an owned context.
+`on_open` and `on_close` may be NULL. For each connection the callbacks run
+on the reactor thread that owns it: `on_open` once, `on_message` per complete
+message, `on_close` once. `on_open` may already send on the connection and
+read `cwist_websocket_async_request()`.
+
+- `on_close` runs exactly once for every connection for which `on_open` ran,
+  or would have run when `on_open` is NULL: after a close handshake, a
+  protocol error, a dropped peer or an idle timeout. It is the last callback
+  of the connection, and `ws` is invalid once it returns.
+- A refused upgrade (403, 426, a middleware answer) is not a connection, so
+  neither hook runs for it.
+- A connection that is still open when the server stops is not torn down, and
+  its `on_close` does not run. Close the connections first when that matters.
+- `destroy`, when not NULL, is called as `destroy(user_data)` exactly once:
+  when the app is destroyed, when the same path is registered again as a GET
+  or WebSocket route (unless the new registration passes the same non-NULL
+  pointer), or before the call returns when it fails. Multiport sub-apps
+  share the context without owning it.
+- Open connections do not keep `user_data` alive. Replace the route or
+  destroy the app only after its connections have closed and the server has
+  stopped.
+- Connections live on different reactor threads, so `user_data` is used from
+  several threads at once.
+
+It returns INT16 `0`, or INT16 `-1` (after releasing the context) when `app`,
+`path` or `on_message` is NULL, the route cannot be allocated, or WebSocket
+support is compiled out (`CWIST_WS=0`).
+
+
 ### `cwist_ws_on_message_t`
 ```c
 typedef void (*cwist_ws_on_message_t)(cwist_websocket_async *ws,
@@ -237,3 +278,58 @@ cwist_graphql_publish("counter", payload); /* -> next {data:{counter: payload}} 
 Client `complete {id}` and socket close both tear the subscription down
 without leaking. See `tests/test_graphql_subscriptions.c` for an end-to-end
 example over a socketpair-driven reactor.
+
+### `cwist_app_graphql_ws`
+```c
+cwist_error_t cwist_app_graphql_ws(cwist_app *app, const char *path, cwist_graphql_ws_t *gws);
+```
+Serves an endpoint on an app route, so the application neither upgrades the socket nor finds a reactor. The app does what `cwist_graphql_ws_upgrade()` and `cwist_graphql_ws_attach()` do by hand.
+
+- An upgrade request that does not offer the `graphql-transport-ws` subprotocol gets `400`. An accepted one gets the subprotocol in its `101`. An incomplete `connection_init` handshake closes with `4408` after 5 seconds.
+- It is an ordinary route: middleware runs for the upgrade request, `cwist_app_ws_allow_origins()` and `cwist_app_ws_set_deflate()` apply to `path`, and registering `path` again replaces it.
+- The route needs the C1M (reactor) mode, like `cwist_app_ws_async()`. In classic mode an upgrade gets `501`.
+- The route takes its own reference on `gws`, and so does every connection. The caller still calls `cwist_graphql_ws_destroy()` for the reference from `cwist_graphql_ws_create()`, at any time after registering. The endpoint is freed when the last reference goes. The schema is not owned and must outlive the endpoint.
+- `cwist_graphql_publish()` reaches the connections of the calling process only. `cwist_app_listen()` forks its workers, so publish from the worker that should deliver (a request handler, or a thread started in that worker), or run a single worker.
+- It returns an int16 error: `0` on success, `-1` when an argument is NULL or the route cannot be registered.
+
+```c
+cwist_graphql_ws_t *gws = cwist_graphql_ws_create(schema);
+cwist_graphql_ws_add_subscription(gws, "counter", counter_subscribe, NULL);
+cwist_app_graphql_ws(app, "/graphql", gws);
+cwist_graphql_ws_destroy(gws); /* the route keeps the endpoint */
+cwist_app_listen(app, 8080);
+```
+
+
+## Running your own reactor
+
+`cwist_graphql_ws_attach()` takes a reactor that the caller created with `cwist_reactor_create()` and runs with `cwist_reactor_run()` (`cwist/sys/io/reactor.h`). Two rules apply to such a reactor.
+
+### `cwist_reactor_ignore_global_shutdown`
+```c
+void cwist_reactor_ignore_global_shutdown(cwist_reactor_t *reactor);
+```
+By default `cwist_reactor_run()` returns when `cwist_reactor_stop()` is called or when the process-wide running flag clears (SIGTERM, SIGINT or `cwist_shutdown_request()`). In the second case the loop returns with connections still attached, and their close callbacks never run. After this call the reactor ignores the global flag and stops only on `cwist_reactor_stop()`. Call it before `cwist_reactor_run()`, from the thread that sets the reactor up. It cannot be undone, and `NULL` is ignored.
+
+### Teardown order
+A reactor only maps descriptors to one-shot callbacks. It does not know which connections are attached to it, so there is no call that closes them all, and `cwist_reactor_destroy()` neither closes descriptors nor runs a close callback. The code that attaches connections tears them down in this order:
+
+1. Stop attaching new connections.
+2. End every attached connection while the reactor is still running, so that its close callback runs on the run thread and releases its state. Close it from the run thread, or let the peer close it.
+3. Once the last close callback has returned, call `cwist_reactor_stop()`. It may be called from any thread, and the run loop notices within 100 ms.
+4. Join the thread that called `cwist_reactor_run()`.
+5. Call `cwist_reactor_destroy()`, then release what the connections referred to, such as the endpoint with `cwist_graphql_ws_destroy()`.
+
+Destroying a reactor that still has connections attached leaks their state and descriptors. For async WebSocket connections it is also a use after free: unless both `CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC` and `CWIST_WS_PING_INTERVAL_SEC` are `0`, a watchdog thread keeps posting the idle sweep to the reactor for as long as one of its connections exists.
+
+```c
+cwist_reactor_t *reactor = cwist_reactor_create();
+cwist_reactor_ignore_global_shutdown(reactor);
+pthread_create(&thread, NULL, run_reactor, reactor); /* cwist_reactor_run() */
+/* ... attach connections, serve ... */
+/* every connection has closed: */
+cwist_reactor_stop(reactor);
+pthread_join(thread, NULL);
+cwist_reactor_destroy(reactor);
+cwist_graphql_ws_destroy(gws);
+```

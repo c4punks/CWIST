@@ -35,8 +35,22 @@ typedef void (*cwist_ws_on_message_t)(cwist_websocket_async *ws, cwist_ws_frame 
                                       void *user_data);
 
 /**
+ * @brief Optional open hook of an async WebSocket route (see
+ *        cwist_app_ws_async_ex()).
+ *
+ * Called once per connection on the reactor thread, after the upgrade
+ * completed and the connection state is ready, before any on_message call.
+ * cwist_websocket_async_send(), cwist_websocket_async_close() and
+ * cwist_websocket_async_request() may be called on @p ws.
+ *
+ * @param ws The new connection. It stays valid until on_close returns.
+ * @param user_data Opaque pointer registered with the route.
+ */
+typedef void (*cwist_ws_on_open_t)(cwist_websocket_async *ws, void *user_data);
+
+/**
  * @brief Optional teardown hook for the callback-shaped WS path (see
- *        cwist_websocket_async_attach_ex in ws_async_internal.h).
+ *        cwist_app_ws_async_ex()).
  * @param ws Connection being torn down; do not send on it.
  * @param user_data Opaque pointer registered at attach time.
  */

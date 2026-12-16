@@ -99,6 +99,8 @@ size_t cwist_http_request_foreach_header(const cwist_http_request *req,
                                          cwist_http_header_visit_fn fn, void *ctx);
 const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name);
 const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name);
+struct cwist_app *cwist_http_request_app(const cwist_http_request *req);
+cwist_db *cwist_http_request_db(const cwist_http_request *req);
 
 cwist_http_status_t cwist_http_response_status(const cwist_http_response *res);
 void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status);
@@ -120,6 +122,12 @@ typedef int (*cwist_http_header_visit_fn)(void *ctx, const char *name, size_t na
   `cwist_http_request_foreach_header()`는 목록 순서대로 헤더를 순회하다가 콜백이 0이 아닌 값을
   반환하면 멈추고, 순회한 헤더 수를 반환합니다.
 - `cwist_http_request_path_param()`은 `:param` 라우트가 요청을 처리하는 동안에만 값을 찾습니다.
+- `cwist_http_request_app()`은 요청을 처리하는 앱을, `cwist_http_request_db()`는 그 앱의 공유
+  데이터베이스 핸들(`cwist_app_get_db()`가 반환하는 것과 같은 핸들)을 반환합니다. 둘 다 빌려 쓰는
+  포인터이며 앱이 소유하므로 호출자가 파괴하거나 닫으면 안 됩니다. 앱이 디스패치하지 않은 요청이면
+  둘 다 NULL이고, 앱에 데이터베이스가 없으면 `cwist_http_request_db()`가 NULL입니다. 이 핸들은
+  프로세스의 모든 요청이 함께 씁니다. `cwist_app_use_db_pool()`로 연결한 커넥션 풀은 요청에서 바로
+  얻을 수 없으므로 `cwist_app_get_db_pool(cwist_http_request_app(req))`를 쓰세요.
 - `cwist_http_response_set_body()`는 바이트를 복사합니다. 제로 카피 본문이 있으면 정리 훅을
   실행한 뒤 교체하고, 대기 중인 `cwist_http_response_send_file()` 스트림도 취소합니다. 교체될
   본문에서 복사해 와도 됩니다. 성공하면 `0`을 반환하고, `res`가 NULL이거나 `len`이 0이 아닌데
@@ -136,6 +144,60 @@ static void echo(void *ctx, cwist_http_request *req, cwist_http_response *res) {
     cwist_http_response_set_body(res, body, len);
 }
 ```
+
+### `cwist_mux_handle_ex` / `cwist_mux_group_handle_ex`
+핸들러가 컨텍스트 포인터도 함께 받는 라우트를 `cwist_mux_router`(`cwist/net/http/mux.h`)에
+등록합니다. 동작은 `cwist_mux_handle()`, `cwist_mux_group_handle()`과 같고, 핸들러는
+`handler(user_ctx, req, res)` 형태로 호출됩니다.
+
+```c
+bool cwist_mux_handle_ex(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                         cwist_handler_ex_func handler, void *user_ctx,
+                         cwist_handler_ctx_destroy_func destroy);
+bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t method,
+                               const char *path, cwist_handler_ex_func handler, void *user_ctx,
+                               cwist_handler_ctx_destroy_func destroy);
+```
+
+- `destroy`가 NULL이 아니면 라우터가 `user_ctx`를 소유하고 `destroy(user_ctx)`를 정확히 한 번
+  호출합니다. 호출 시점은 `cwist_mux_router_destroy()`가 실행될 때이고, 등록이 실패해
+  `false`를 반환하는 경우에는 함수가 반환하기 전입니다. 라우터에는 라우트 하나만 제거하거나
+  교체하는 함수가 없으므로 그보다 일찍 해제되는 일은 없습니다. 같은 메서드와 경로를 다시
+  등록하면 라우트가 하나 더 추가되며, 두 컨텍스트 모두 라우터가 파괴될 때까지 유지됩니다.
+- `destroy`가 NULL이면 소유권은 호출자에게 남고, `user_ctx`는 라우터보다 오래 유지되어야 합니다.
+- 그룹으로 등록한 라우트의 컨텍스트도 라우터가 소유합니다. `cwist_mux_group_destroy()`는 이
+  컨텍스트를 해제하지 않습니다.
+- 이 함수들이 만든 `cwist_mux_route`의 `handler` 필드는 NULL입니다. `cwist_mux_serve()`로
+  디스패치해야 하며, `cwist_mux_find_route()`가 돌려준 라우트의 `route->handler`를 직접 호출하면
+  안 됩니다.
+- 등록 과정은 동기화되지 않습니다. 어떤 스레드든 라우터로 요청을 처리하기 전에 등록을 마쳐야
+  합니다. 핸들러는 `cwist_mux_serve()`를 호출한 스레드에서 실행되므로, 공유 컨텍스트는 직접
+  동기화해야 합니다.
+
+
+## 세션
+
+### `cwist_session_detach`
+```c
+cwist_session_t *cwist_session_detach(cwist_http_request *req);
+```
+요청에 연결된 세션을 요청에서 떼어 내 반환합니다. `cwist_session_start()`는 세션을 요청에 저장하고, `cwist_http_request_destroy()`는 요청과 함께 그 세션을 파괴합니다. 떼어 낸 뒤에는 호출자가 세션을 소유하며 `cwist_session_destroy()`로 정확히 한 번 해제해야 합니다. 세션이 요청보다 오래 살아야 할 때 씁니다. 핸들러가 세션 객체를 계속 들고 있을 수 있는 언어 바인딩이 그런 경우입니다. `req`가 NULL이거나 요청에 세션이 없으면 NULL을 반환합니다.
+
+- 호출 뒤에는 요청에 세션이 없습니다. 세션 미들웨어는 요청이 아직 들고 있는 세션만 커밋하므로, 떼어 낸 세션에 대해서는 쿠키를 쓰지 않습니다. 변경 내용을 클라이언트에 전달해야 한다면 응답을 보내기 전에 `cwist_session_commit()`을 직접 호출하세요.
+- 플래시 헬퍼는 요청의 세션을 거쳐 동작하므로 이 요청이 끝날 때까지 아무 일도 하지 않습니다.
+- 세션은 자신을 시작한 앱의 포인터를 계속 가지고 있습니다. `cwist_app_destroy()`를 호출하기 전에 세션을 파괴하세요.
+- 요청을 처리하는 스레드에서 호출하세요. 세션에는 동기화가 없습니다. 떼어 낸 뒤에는 다른 스레드에서 써도 되지만 한 번에 한 스레드만 사용해야 합니다.
+
+```c
+static void handler(cwist_http_request *req, cwist_http_response *res) {
+    cwist_session_t *session = cwist_session_detach(req);
+    if (!session) return;
+    cwist_session_set(session, "user", "alice");
+    cwist_session_commit(session, res);
+    keep_for_later(session); /* cwist_session_destroy() when done */
+}
+```
+
 
 ## 서버 코어
 

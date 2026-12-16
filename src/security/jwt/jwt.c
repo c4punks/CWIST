@@ -879,6 +879,10 @@ const char *cwist_jwt_claims_get(const cwist_jwt_claims *claims, const char *key
     return NULL;
 }
 
+const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims) {
+    return claims ? claims->json : NULL;
+}
+
 /**
  * @brief Destroy a verified claims object and its parsed JSON payload.
  * @param claims Claims object to destroy.
