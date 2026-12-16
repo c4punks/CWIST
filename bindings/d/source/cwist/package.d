@@ -18,16 +18,20 @@ module cwist;
 
 public import cwist.c;
 public import cwist.client;
+public import cwist.db;
 public import cwist.grpc;
 
 public import cwist.app;
 public import cwist.base;
 public import cwist.http;
+public import cwist.jobs;
 public import cwist.json;
 public import cwist.middleware;
 public import cwist.mux;
+public import cwist.nats;
 public import cwist.ops;
 public import cwist.proxy;
 public import cwist.realtime;
+public import cwist.redis;
 public import cwist.tls;
 public import cwist.websocket;

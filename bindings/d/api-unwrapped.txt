@@ -5,11 +5,6 @@
 
 cwist_accept_socket: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
 cwist_alloc_array: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
-cwist_app_auto_rdbms: raw only: cwist/sys/app/app.h
-cwist_app_get_db: raw only: cwist/sys/app/app.h
-cwist_app_get_db_pool: raw only: cwist/sys/app/app.h
-cwist_app_get_redis_pool: raw only: cwist/sys/app/app.h
-cwist_app_get_scheduler: raw only: cwist/sys/app/app.h
 cwist_app_http_handler: by design: per-connection entry points the server loops call with a raw fd; App.listen drives them
 cwist_app_http_handler_async: by design: per-connection entry points the server loops call with a raw fd; App.listen drives them
 cwist_app_req_bind_form: raw only: cwist/core/validation/bind.h
@@ -17,11 +12,6 @@ cwist_app_req_bind_json: raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_json_or_400: raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_query: raw only: cwist/core/validation/bind.h
 cwist_app_req_bind_query_or_400: raw only: cwist/core/validation/bind.h
-cwist_app_use_db: raw only: cwist/sys/app/app.h
-cwist_app_use_db_pool: raw only: cwist/sys/app/app.h
-cwist_app_use_nuke_db: raw only: cwist/sys/app/app.h
-cwist_app_use_redis: raw only: cwist/sys/app/app.h
-cwist_app_use_scheduler: raw only: cwist/sys/app/app.h
 cwist_app_use_webtransport: by design: WebTransport is not bound (project decision)
 cwist_async_dispatch_ack: by design: internal to dispatch (the header marks it internal); calling it from a handler breaks the handoff
 cwist_async_server_loop: by design: low-level accept loop over a caller-made socket; App.listen and App.serve run the server
@@ -51,29 +41,6 @@ cwist_css_scope_class: raw only: cwist/core/html/css_composer.h
 cwist_css_scope_destroy: raw only: cwist/core/html/css_composer.h
 cwist_css_scope_generate_stylesheet: raw only: cwist/core/html/css_composer.h
 cwist_css_scope_init: raw only: cwist/core/html/css_composer.h
-cwist_db_close: raw only: cwist/core/db/sql.h
-cwist_db_crypt_open: raw only: cwist/security/db_crypt/db_crypt.h
-cwist_db_crypt_open_legacy: raw only: cwist/security/db_crypt/db_crypt.h
-cwist_db_crypt_seal: raw only: cwist/security/db_crypt/db_crypt.h
-cwist_db_exec: raw only: cwist/core/db/sql.h
-cwist_db_insert_healed: raw only: cwist/core/db/sql.h
-cwist_db_open: raw only: cwist/core/db/sql.h
-cwist_db_open_memory: raw only: cwist/core/db/sql.h
-cwist_db_pool_acquire: raw only: cwist/core/db/pool.h
-cwist_db_pool_acquire_timeout: raw only: cwist/core/db/pool.h
-cwist_db_pool_create: raw only: cwist/core/db/pool.h
-cwist_db_pool_destroy: raw only: cwist/core/db/pool.h
-cwist_db_pool_destroy_timeout: raw only: cwist/core/db/pool.h
-cwist_db_pool_exec: raw only: cwist/core/db/pool.h
-cwist_db_pool_in_use: raw only: cwist/core/db/pool.h
-cwist_db_pool_query: raw only: cwist/core/db/pool.h
-cwist_db_pool_release: raw only: cwist/core/db/pool.h
-cwist_db_query: raw only: cwist/core/db/sql.h
-cwist_db_query_strict: raw only: cwist/core/db/sql.h
-cwist_db_serialize: raw only: cwist/core/db/sql.h
-cwist_db_sync_pull: raw only: cwist/net/db_sync/db_sync.h
-cwist_db_sync_serve: raw only: cwist/net/db_sync/db_sync.h
-cwist_db_transfer_sqlite_to_socket: raw only: cwist/core/orm/orm_socket.h
 cwist_ebr_alloc: raw only: cwist/core/mem/gc.h
 cwist_ebr_free: raw only: cwist/core/mem/gc.h
 cwist_fast_monotonic_sec: raw only: cwist/net/http/writer_fast.h
@@ -180,19 +147,6 @@ cwist_io_uring_destroy_sqpoll: raw only: cwist/sys/io/uring_sqpoll.h
 cwist_io_uring_init_sqpoll: raw only: cwist/sys/io/uring_sqpoll.h
 cwist_io_uring_sqpoll_send: raw only: cwist/sys/io/uring_sqpoll.h
 cwist_is_ram_critical: raw only: cwist/sys/sys_info.h
-cwist_job_attempts: raw only: cwist/sys/job/durable_queue.h
-cwist_job_destroy: raw only: cwist/sys/job/durable_queue.h
-cwist_job_id: raw only: cwist/sys/job/durable_queue.h
-cwist_job_payload: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_ack: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_claim: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_create_nats: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_create_redis: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_dead_count: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_destroy: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_enqueue: raw only: cwist/sys/job/durable_queue.h
-cwist_job_queue_nack: raw only: cwist/sys/job/durable_queue.h
-cwist_job_type: raw only: cwist/sys/job/durable_queue.h
 cwist_json_heal: raw only: cwist/core/utils/json_heal.h
 cwist_json_schema_align: raw only: cwist/core/utils/json_heal.h
 cwist_jwt_chunks_free: raw only: cwist/security/jwt/jwt.h
@@ -217,76 +171,14 @@ cwist_make_socket_dual: by design: socket-level helper for hand-written accept l
 cwist_make_socket_ipv4: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
 cwist_malloc: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_malloc_shim: raw only: cwist/core/mem/intercept.h
-cwist_migrate_down: raw only: cwist/core/db/migrate.h
-cwist_migrate_up: raw only: cwist/core/db/migrate.h
-cwist_migrate_version: raw only: cwist/core/db/migrate.h
 cwist_mw_jwt_get_claims: raw only: cwist/sys/app/middleware.h
-cwist_mw_rate_limit_ip_redis: raw only: cwist/sys/app/middleware.h
-cwist_mysql_begin: raw only: cwist/core/db/mysql.h
-cwist_mysql_commit: raw only: cwist/core/db/mysql.h
-cwist_mysql_connect: raw only: cwist/core/db/mysql.h
-cwist_mysql_disconnect: raw only: cwist/core/db/mysql.h
-cwist_mysql_exec: raw only: cwist/core/db/mysql.h
-cwist_mysql_exec_params: raw only: cwist/core/db/mysql.h
-cwist_mysql_is_connected: raw only: cwist/core/db/mysql.h
-cwist_mysql_last_error: raw only: cwist/core/db/mysql.h
-cwist_mysql_rollback: raw only: cwist/core/db/mysql.h
-cwist_nats_connect: raw only: cwist/net/nats/cwist_nats.h
-cwist_nats_destroy: raw only: cwist/net/nats/cwist_nats.h
-cwist_nats_dispatch: raw only: cwist/net/nats/cwist_nats.h
-cwist_nats_native: raw only: cwist/net/nats/cwist_nats.h
-cwist_nats_publish_string: raw only: cwist/net/nats/cwist_nats.h
-cwist_nats_subscribe: raw only: cwist/net/nats/cwist_nats.h
-cwist_nuke_close: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_deserialize: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_force_disk_mode: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_get_db: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_init: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_serialize: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_signal_handler: raw only: cwist/core/db/nuke_db.h
-cwist_nuke_sync: raw only: cwist/core/db/nuke_db.h
-cwist_orm_close_socket: raw only: cwist/core/orm/orm.h
-cwist_orm_commit: raw only: cwist/core/orm/orm.h
-cwist_orm_delete: raw only: cwist/core/orm/orm.h
-cwist_orm_exec: raw only: cwist/core/orm/orm.h
-cwist_orm_immediate_commit: raw only: cwist/core/orm/orm.h
-cwist_orm_insert: raw only: cwist/core/orm/orm.h
-cwist_orm_insert_returning_i64: raw only: cwist/core/orm/orm.h
-cwist_orm_insert_returning_int: raw only: cwist/core/orm/orm.h
-cwist_orm_insert_returning_json: raw only: cwist/core/orm/orm.h
-cwist_orm_insert_returning_llong: raw only: cwist/core/orm/orm.h
-cwist_orm_insert_returning_long: raw only: cwist/core/orm/orm.h
-cwist_orm_open_socket: raw only: cwist/core/orm/orm.h
-cwist_orm_query: raw only: cwist/core/orm/orm.h
-cwist_orm_query_typed: raw only: cwist/core/orm/orm.h
-cwist_orm_result_cell: raw only: cwist/core/orm/orm.h
-cwist_orm_result_column_index: raw only: cwist/core/orm/orm.h
-cwist_orm_result_free: raw only: cwist/core/orm/orm.h
-cwist_orm_rollback: raw only: cwist/core/orm/orm.h
-cwist_orm_select: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_double: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_i64: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_int: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_json: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_llong: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_long: raw only: cwist/core/orm/orm.h
-cwist_orm_select_one_string: raw only: cwist/core/orm/orm.h
-cwist_orm_socketpair_cloexec: raw only: cwist/core/orm/orm_socket.h
-cwist_orm_update: raw only: cwist/core/orm/orm.h
-cwist_orm_use_dialect: raw only: cwist/core/orm/orm.h
+cwist_nuke_signal_handler: by design: internal signal handler installed by cwist_nuke_init
+cwist_orm_insert_returning_llong: by design: C long and long long variants of one call; Orm.insertReturning!long and selectOne!long use the exact int64 variants
+cwist_orm_insert_returning_long: by design: C long and long long variants of one call; Orm.insertReturning!long and selectOne!long use the exact int64 variants
+cwist_orm_select_one_llong: by design: C long and long long variants of one call; Orm.insertReturning!long and selectOne!long use the exact int64 variants
+cwist_orm_select_one_long: by design: C long and long long variants of one call; Orm.insertReturning!long and selectOne!long use the exact int64 variants
+cwist_orm_socketpair_cloexec: by design: socket-level helper used by the SQL socket factory; Orm.open creates the socket
 cwist_pb_write_string_field: by design: NUL-terminated variant; PbWriter.text uses the length-carrying cwist_pb_write_bytes_field
-cwist_pg_begin: raw only: cwist/core/db/pg.h
-cwist_pg_commit: raw only: cwist/core/db/pg.h
-cwist_pg_connect: raw only: cwist/core/db/pg.h
-cwist_pg_disconnect: raw only: cwist/core/db/pg.h
-cwist_pg_exec: raw only: cwist/core/db/pg.h
-cwist_pg_exec_params: raw only: cwist/core/db/pg.h
-cwist_pg_is_connected: raw only: cwist/core/db/pg.h
-cwist_pg_last_error: raw only: cwist/core/db/pg.h
-cwist_pg_rollback: raw only: cwist/core/db/pg.h
-cwist_rdbms_mount_runtime: raw only: cwist/sys/app/app.h
-cwist_rdbms_probe_port: raw only: cwist/sys/app/app.h
-cwist_rdbms_provider_name: raw only: cwist/sys/app/app.h
 cwist_reactor_add: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
 cwist_reactor_add_out: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
 cwist_reactor_del: by design: reactor fd primitives (one-shot slots with inline payloads); Reactor wraps create/run/stop/post only
@@ -297,42 +189,11 @@ cwist_reactor_timer_cancel: by design: reactor timer primitives on caller-owned 
 cwist_reactor_timer_init: by design: reactor timer primitives on caller-owned timer structs, run-thread only
 cwist_realloc: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_realloc_shim: raw only: cwist/core/mem/intercept.h
-cwist_redis_auth: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_close: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_command: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_command_argv: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_command_argv_reply: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_connect: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_del: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_expire: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_get: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_command_argv: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_command_argv_reply_timeout: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_create: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_del: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_destroy: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_get: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_publish: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_set: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_pool_setex: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_publish: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_reply_free: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_select: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_set: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_set_timeout_ms: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_setex: raw only: cwist/net/redis/cwist_redis.h
-cwist_redis_subscribe: raw only: cwist/net/redis/cwist_redis.h
 cwist_reg_ptr: raw only: cwist/core/mem/gc.h
 cwist_reg_ptr_sized: raw only: cwist/core/mem/gc.h
 cwist_release_guard_acquire: raw only: cwist/core/mem/gc.h
 cwist_release_guard_init: raw only: cwist/core/mem/gc.h
 cwist_sched_p2c_select_worker: raw only: cwist/net/http/writer_fast.h
-cwist_scheduler_cancel_pending: raw only: cwist/sys/job/scheduler.h
-cwist_scheduler_create: raw only: cwist/sys/job/scheduler.h
-cwist_scheduler_destroy: raw only: cwist/sys/job/scheduler.h
-cwist_scheduler_pending_count: raw only: cwist/sys/job/scheduler.h
-cwist_scheduler_schedule: raw only: cwist/sys/job/scheduler.h
-cwist_scheduler_submit: raw only: cwist/sys/job/scheduler.h
 cwist_seq_assembler_create: raw only: cwist/core/seq/seq.h
 cwist_seq_assembler_create_limited: raw only: cwist/core/seq/seq.h
 cwist_seq_assembler_destroy: raw only: cwist/core/seq/seq.h

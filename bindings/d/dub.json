@@ -1,6 +1,6 @@
 {
   "name": "cwist",
-  "description": "D bindings for the CWIST C web framework (ImportC raw API plus an idiomatic layer)",
+  "description": "Experimental D bindings for the CWIST C web framework (ImportC raw API plus an idiomatic layer); the API may still change between releases",
   "license": "MIT",
   "targetType": "library",
   "toolchainRequirements": {

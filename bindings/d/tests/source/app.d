@@ -417,6 +417,12 @@ void main()
     testHttp3();
     testGrpc();
     testProxy();
+    import t_data;
+
+    testNukeAndSync();
+    testRedis();
+    testNats();
+    testSqlServers();
     testStaticFiles();
     testWebSocket();
     testHttps();

@@ -1,6 +1,9 @@
-# CWIST for D
+# CWIST for D (experimental)
 
-D bindings for CWIST, in two layers:
+D bindings for CWIST. The binding ships with CWIST v4.5.1 and is
+experimental: its API may still change between releases.
+
+It has two layers:
 
 - `cwist.c`: the complete C API. `source/cwist/c.c` includes every canonical
   CWIST header and the D compiler translates it with ImportC, so declarations,
@@ -70,6 +73,10 @@ void main()
 | Stand-alone TLS and HTTP/3 (`cwist.tls`) | `HttpsContext` (`create`, `reload`), `HttpsConnection` (`accept`, `receive`, `send`, `sendHead`, `serveHttp2`, `protocol`), `Http3Server` (`serve`, `stop`, `onDatagram`, timeouts, `reload`, `lastCloseError`), `Http3Peer.send`, `pushHttp2`, `pushHttp3`, `tlsStats` |
 | gRPC (`cwist.grpc`) | server: `app.grpcUnary`, `grpcStream` with `GrpcStream`, `grpcUnregister`, `grpcHealth`, `grpcHealthStatus`, `grpcReflection`, `grpcMetadata`; clients: `GrpcClient` with `GrpcCall`, `GrpcChannel` with `GrpcChannelCall` (load balancing, retry policy, service config); framing: `grpcEncode`, `grpcDecode`, `GrpcDecoder`; protobuf: `PbWriter`, `PbReader` |
 | Reverse proxy (`cwist.proxy`) | `proxyConfigure`, `proxyRoute`, `proxyPortForward`, `proxyTcpForward`, `proxyUdpForward`, `proxyListen`, `proxyReset` |
+| Databases (`cwist.db`) | SQLite: `Db` (`open`, `openMemory`, `exec`, `query`, `queryStrict`, `insertHealed`, `serialize`), `DbPool` with `PooledDb` leases, `app.useDb`/`db`/`useDbPool`/`dbPool`/`useNukeDb`, NukeDB (`nukeInit`, `nukeSync`, `nukeSerialize`, `nukeDeserialize`, `nukeClose`), `migrateUp`/`migrateDown`/`migrateVersion`, sealed snapshots (`dbSeal`, `dbOpen`, `dbSyncServe`, `dbSyncPull`); servers: `Postgres`, `MySql`, `rdbmsProbePort`, `app.autoRdbms`; `Orm` (`insert`, `insertReturning`, `update`, `remove`, `select`, `selectOne`, `query`, `queryTyped` with `OrmResult`) |
+| Redis (`cwist.redis`) | `Redis` (commands, binary-safe arguments, `reply` trees, `subscribe`), `RedisPool`, `app.useRedis`/`redisPool`, `redisRateLimitMiddleware` |
+| NATS (`cwist.nats`) | `Nats` (`connect`, `subscribe`, `publish`, `dispatch`) |
+| Jobs (`cwist.jobs`) | `Scheduler` (`submit`, `schedule`, `cancelPending`), `app.useScheduler`/`scheduler`, durable `JobQueue` over Redis or NATS with `Job` (`claim`, `ack`, `nack`, `deadCount`) |
 | TLS and protocols | `useHttps`, `reloadTls`, `useHttp2`, `useHttps2`, `useHttp3`, `useHttps3`, `usePqc`, `tlsGroups`, `useEch` |
 | Static files and assets | `staticDir` (with optional Cache-Control), `maxMemSpace`, `assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl` |
 | Built-in endpoints | `enableHealthz`, `enableMetrics`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, `configureBdr` |
