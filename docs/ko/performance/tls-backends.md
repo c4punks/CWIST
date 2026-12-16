@@ -42,7 +42,7 @@ ALPN(HTTP/2), SNI, 세션 캐시, prefork 공유 세션 티켓, 인증서 핫 �
 | JWT EdDSA (Ed25519) | 서명과 검증이 런타임에 실패합니다. HS256과 ES256은 동작합니다 (mbedTLS 3.6에는 Ed25519가 없음) |
 | 세션 재개 카운터 | `cwist_https_tls_handshakes_resumed_total()`이 0으로 유지됩니다 (mbedTLS에는 연결별 공개 플래그가 없음) |
 | AIA 중간 인증서 자동 로드 (`tls_chain.c`) | 아무 동작도 하지 않습니다. 중간 인증서가 이미 들어 있는 PEM을 제공하세요 |
-| ECH (`cwist_app_use_ech`) | 아무 동작도 하지 않습니다 (BoringSSL 또는 OpenSSL 3.2 이상 필요) |
+| ECH (`cwist_app_use_ech`) | `CWIST_FAILURE`로 실패합니다. BoringSSL 빌드에서도 마찬가지입니다. 이 호출은 `SSL_OP_ENABLE_ECH`를 정의하는 TLS 라이브러리가 있어야 하는데, 두 백엔드 모두 정의하지 않습니다 |
 | 하이브리드 PQC 그룹 (`cwist_app_use_pqc_layer`) | 경고를 출력하고 고전 그룹으로 TLS 1.3을 강제합니다 (mbedTLS 3.6에는 X25519MLKEM768이 없음) |
 
 ## 임베디드 번들
