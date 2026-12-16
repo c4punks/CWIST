@@ -170,9 +170,21 @@ test "NukeDB: one handle, image out and in" {
     const image = data.nuke.serialize() orelse return error.NoImage;
     defer image.deinit();
     try testing.expect(image.len > 0);
-    // The mirror's image is marked as WAL format, which SQLite does not
-    // load from memory: CWIST refuses its own image.
-    try testing.expectError(error.Rejected, data.nuke.deserialize(image.bytes()));
+    // NukeDB loads its own image back, WAL marker included.
+    try db.exec("DELETE FROM kv");
+    try data.nuke.deserialize(image.bytes());
+    {
+        const rows = try db.query("SELECT v FROM kv WHERE k = 'a'");
+        defer rows.deinit();
+        try testing.expectEqualStrings("1", rows.value().at(0).?.get("v").?.string().?);
+    }
+    {
+        const copy = try data.Db.openMemory(image.bytes(), true);
+        defer copy.close();
+        const rows = try copy.query("SELECT v FROM kv");
+        defer rows.deinit();
+        try testing.expectEqual(@as(usize, 1), rows.value().len());
+    }
 
     const plain = try data.Db.open(":memory:");
     defer plain.close();

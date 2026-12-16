@@ -36,8 +36,8 @@ fn PlainHandler(comptime handler: anytype) type {
 /// requests itself instead of through an `App`.
 ///
 /// Handlers are `fn (Request, Response) void` (or `!void`; an error
-/// answers 500). The C router stores a bare function pointer, so a handler
-/// takes no context. Owned by the caller; routes and groups must be set up
+/// answers 500) with `handle`, or carry a context with `handleWith`.
+/// Owned by the caller; routes and groups must be set up
 /// before requests are served, and `serve` may then run on several threads.
 pub const Mux = struct {
     raw: *c.cwist_mux_router,
@@ -58,6 +58,26 @@ pub const Mux = struct {
     pub fn handle(self: Mux, method: root.Method, path: [:0]const u8, comptime handler: anytype) Error!void {
         const m = method.toC() orelse return error.Route;
         c.cwist_mux_handle(self.raw, m, try z(path), &PlainHandler(handler).call);
+    }
+
+    /// Registers `handler`, `fn (Context, Request, Response) void` (or
+    /// `!void`), with a context. `deinit_fn` is null for a borrowed
+    /// context that must outlive the router, or a function taking the
+    /// context: it then runs once, in `deinit` of the router, or before
+    /// this call returns an error. The handler runs on whichever thread
+    /// calls `serve`, possibly several at once.
+    pub fn handleWith(self: Mux, method: root.Method, path: [:0]const u8, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+        const Context = @TypeOf(context);
+        const destroy = root.Destructor(Context, deinit_fn);
+        const p = z(path) catch |e| {
+            if (destroy) |d| d(support.ctxPtr(context));
+            return e;
+        };
+        const m = method.toC() orelse {
+            if (destroy) |d| d(support.ctxPtr(context));
+            return error.Route;
+        };
+        if (!c.cwist_mux_handle_ex(self.raw, m, p, &root.Trampoline(Context, handler).call, support.ctxPtr(context), destroy)) return error.Route;
     }
 
     /// The route registered for `method` and `path`, for `Route.use`.
@@ -117,6 +137,22 @@ pub const Mux = struct {
             const m = method.toC() orelse return error.Route;
             c.cwist_mux_group_handle(self.raw, m, try z(path), &PlainHandler(handler).call);
         }
+
+        /// `Mux.handleWith` under the group prefix. The router owns the
+        /// context, not the group.
+        pub fn handleWith(self: Group, method: root.Method, path: [:0]const u8, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+            const Context = @TypeOf(context);
+            const destroy = root.Destructor(Context, deinit_fn);
+            const p = z(path) catch |e| {
+                if (destroy) |d| d(support.ctxPtr(context));
+                return e;
+            };
+            const m = method.toC() orelse {
+                if (destroy) |d| d(support.ctxPtr(context));
+                return error.Route;
+            };
+            if (!c.cwist_mux_group_handle_ex(self.raw, m, p, &root.Trampoline(Context, handler).call, support.ctxPtr(context), destroy)) return error.Route;
+        }
     };
 };
 
@@ -125,7 +161,7 @@ pub const Mux = struct {
 /// The signed cookie session of one request.
 ///
 /// A view: the session belongs to the request and is freed with it, so
-/// there is no `deinit`. Values returned by `get` are borrowed until the
+/// there is no `deinit`; `detach` turns it into an `OwnedSession`. Values returned by `get` are borrowed until the
 /// key changes or the request ends. Used by the request's thread only.
 pub const Session = struct {
     raw: *c.cwist_session_t,
@@ -163,6 +199,27 @@ pub const Session = struct {
     /// middleware calls this after the handler.
     pub fn commit(self: Session, res: Response) Error!void {
         if (c.cwist_session_commit(self.raw, res.raw) != 0) return error.Rejected;
+    }
+
+    /// Takes the session away from `req`, for code that needs it longer
+    /// than the request. Null when the request has no session. The
+    /// request then has none: the session middleware writes no cookie
+    /// for it (call `commit` yourself before the response is sent), and
+    /// the flash helpers do nothing for the rest of the request.
+    pub fn detach(req: Request) ?OwnedSession {
+        const raw = c.cwist_session_detach(req.raw) orelse return null;
+        return .{ .session = .{ .raw = raw } };
+    }
+};
+
+/// A session detached from its request. `deinit` frees it, exactly once,
+/// and before the app that started it is destroyed. Not synchronized: it
+/// may move to another thread, used by one thread at a time.
+pub const OwnedSession = struct {
+    session: Session,
+
+    pub fn deinit(self: OwnedSession) void {
+        c.cwist_session_destroy(self.session.raw);
     }
 };
 
@@ -380,6 +437,29 @@ pub const health = struct {
         return c.cwist_healthz_register(name.ptr, &Tramp.call, support.ctxPtr(context));
     }
 
+    /// `register` with an owned context: `deinit_fn(context)` runs
+    /// exactly once when the registration ends, which is `unregister`, a
+    /// later registration of the same name, or this call failing (it
+    /// then runs before the call returns). It may run on a thread that is
+    /// evaluating probes, after `unregister` returned. The registry is
+    /// never torn down: a probe still registered at exit is not released.
+    /// A `Report.message` must not point into storage `deinit_fn` frees.
+    pub fn registerWith(comptime name: [:0]const u8, context: anytype, comptime probe: anytype, comptime deinit_fn: anytype) bool {
+        const Context = @TypeOf(context);
+        support.checkContext(Context);
+        const Tramp = struct {
+            fn call(ctx: ?*anyopaque) callconv(.c) c.cwist_health_probe_t {
+                const report: Report = probe(support.ctxCast(Context, ctx));
+                return .{
+                    .name = name.ptr,
+                    .status = report.status.toC(),
+                    .message = if (report.message) |m| m.ptr else null,
+                };
+            }
+        };
+        return c.cwist_healthz_register_ex(name.ptr, &Tramp.call, support.ctxPtr(context), root.Destructor(Context, deinit_fn));
+    }
+
     pub fn unregister(name: [:0]const u8) void {
         if (support.hasNul(name)) return;
         c.cwist_healthz_unregister(name.ptr);
@@ -457,12 +537,12 @@ pub const metrics = struct {
 
     /// Sets a gauge to an absolute value.
     pub fn set(id: Id, value: f64) void {
-        c.cwist_metric_set(c.cwist_metrics_registry(), @backingInt(id), value);
+        c.cwist_metric_set_f64(c.cwist_metrics_registry(), @backingInt(id), value);
     }
 
     /// Records one observation of a histogram-like metric.
     pub fn observe(id: Id, value: f64) void {
-        c.cwist_metric_observe(c.cwist_metrics_registry(), @backingInt(id), value);
+        c.cwist_metric_observe_f64(c.cwist_metrics_registry(), @backingInt(id), value);
     }
 
     /// The raw stored value: counters and gauges are scaled by 1000.
@@ -866,7 +946,7 @@ pub const StreamRequest = struct {
 
     /// Frees the request without dispatching it.
     pub fn abort(self: StreamRequest) void {
-        _ = c.cwist_stream_req_dispatch(self.raw, null, null, null);
+        c.cwist_stream_req_destroy(self.raw);
     }
 };
 

@@ -241,19 +241,14 @@ pub const heal = struct {
     /// fields changed; `log_buf`, when given, receives a NUL-terminated
     /// description.
     pub fn alignSchema(tree: Json, with: Schema, log_buf: ?[]u8) Error!usize {
-        // The C code appends to the text already in the buffer.
-        if (log_buf) |b| {
-            if (b.len > 0) b[0] = 0;
-        }
         const n = c.cwist_json_schema_align(tree.raw, with, if (log_buf) |b| b.ptr else null, if (log_buf) |b| b.len else 0);
         if (n < 0) return error.Rejected;
         return @intCast(n);
     }
 };
 
-/// A validation rule of a bound field. `min_len`, `min`, `max`, `regex`,
-/// `email` and `custom` also refuse a field that is absent; only
-/// `max_len` lets it pass.
+/// A validation rule of a bound field. Every rule but `required` skips
+/// a field that is absent.
 pub const Rule = union(enum) {
     /// Present and not empty.
     required,

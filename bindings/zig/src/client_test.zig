@@ -356,6 +356,7 @@ test "server push and ECH outside their transports" {
     const out = try app.dispatch(testing.allocator, util.testRequest("GET /push", "", ""));
     defer testing.allocator.free(out);
     try testing.expectEqualStrings("Rejected", util.bodyOf(out));
-    try app.useEch(null, null);
+    // ECH is not implemented on the supported TLS backends.
+    try testing.expectError(error.Config, app.useEch(null, null));
     try testing.expectError(error.InteriorNul, app.useEch("k\x00", null));
 }

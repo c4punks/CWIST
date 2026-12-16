@@ -145,6 +145,25 @@ pub fn upgradeResponse(req: root.Request, res: root.Response, origins: ?[]const 
 ///
 /// `run` blocks its thread; `stop` may be called from any thread. Only
 /// the loop is wrapped: the fd, timer and post primitives stay in `c`.
+///
+/// Teardown with attached connections. A reactor does not know its
+/// connections: `deinit` closes none of them and runs no close callback,
+/// and there is no call that closes them all. Whoever attaches
+/// connections ends them, in this order:
+///
+/// 1. Stop attaching new connections.
+/// 2. End every attached connection while the reactor still runs (close
+///    it from the run thread, or let the peer close it), so that its
+///    close callback runs and releases its state.
+/// 3. After the last close callback returned, call `stop`.
+/// 4. Join the thread that called `run`.
+/// 5. Call `deinit`, then free what the connections referred to (a
+///    `graphql.Subscriptions`, for example).
+///
+/// A reactor that must outlive a process-wide shutdown request to do
+/// this calls `ignoreGlobalShutdown` before `run`. Destroying a reactor
+/// with connections still attached leaks them, and for async WebSocket
+/// connections it is a use after free.
 pub const Reactor = struct {
     raw: *c.cwist_reactor_t,
     state: *State,
@@ -166,6 +185,15 @@ pub const Reactor = struct {
 
     fn stopOnLoop(ctx: ?*anyopaque) callconv(.c) void {
         c.cwist_reactor_stop(@ptrCast(ctx));
+    }
+
+    /// Makes `run` return only on `stop`, not when the process-wide
+    /// shutdown flag clears (SIGTERM, SIGINT, `cwist.shutdown`). A
+    /// reactor with attached connections needs it to follow the teardown
+    /// order in the type's documentation. Call it before `run`, on the
+    /// thread that sets the reactor up; it cannot be undone.
+    pub fn ignoreGlobalShutdown(self: Reactor) void {
+        c.cwist_reactor_ignore_global_shutdown(self.raw);
     }
 
     /// Runs the loop on the calling thread until `stop`.
@@ -352,6 +380,22 @@ pub const graphql = struct {
         pub fn addSubscription(self: Subscriptions, field: [:0]const u8, context: anytype, comptime resolver: anytype) Error!void {
             const T = SubscribeTrampoline(@TypeOf(context), resolver);
             if (!c.cwist_graphql_ws_add_subscription(self.raw, try z(field), &T.call, ctxPtr(context))) return error.Rejected;
+        }
+
+        /// Serves the endpoint on an app route, for example "/graphql":
+        /// the app upgrades the connection and drives it on its reactor,
+        /// so no reactor, upgrade or `attach` of your own is needed.
+        /// Middleware, `App.wsAllowOrigins` and `App.wsDeflate` apply to
+        /// the route. Needs the reactor server mode; in classic mode an
+        /// upgrade is answered with 501.
+        ///
+        /// The route and each of its connections hold their own
+        /// reference: `deinit` may be called any time after this call and
+        /// the endpoint is freed when the last reference goes. The schema
+        /// must outlive all of that. Register before `listen`. `publish`
+        /// reaches the connections of the calling process only.
+        pub fn route(self: Subscriptions, app: *root.App, path: [:0]const u8) Error!void {
+            if (!support.consume(c.cwist_app_graphql_ws(app.raw, try z(path), self.raw))) return error.Route;
         }
 
         /// `upgradeResponse` that also requires and selects the
@@ -778,4 +822,134 @@ pub const webrtc = struct {
             c.cwist_webrtc_ctx_set_close_handler(self.raw, &T.call, ctxPtr(context));
         }
     };
+};
+
+/// The HTTP/3 context of an app, from `App.http3`. Borrowed: the app owns
+/// it and replaces it on every `useHttp3`, `useHttps3` and `useHttps`
+/// call, so do not keep it across them.
+///
+/// The setters write plain fields the server loop reads without
+/// synchronization: call them before `listen`, on the thread that
+/// configures the app, never while the app is listening. `listen` forks
+/// workers that each serve a copy of the context.
+pub const Http3Context = struct {
+    raw: *c.cwist_http3_context,
+
+    /// Accepts 0-RTT early data (default off: early data can be
+    /// replayed). The replay guard stays on unless disabled.
+    pub fn setEarlyData(self: Http3Context, enabled: bool) void {
+        c.cwist_http3_set_early_data(self.raw, enabled);
+    }
+
+    /// The 0-RTT replay guard (default on): early requests reach the
+    /// handler only when they are GET, HEAD or OPTIONS without a body,
+    /// the others get 425. Disabling it accepts the replay risk.
+    pub fn setEarlyDataGuard(self: Http3Context, enabled: bool) void {
+        c.cwist_http3_set_early_data_guard(self.raw, @intFromBool(enabled));
+    }
+
+    /// Server push (default off), for `Request.pushResourceHttp3`.
+    pub fn setPushEnabled(self: Http3Context, enabled: bool) void {
+        c.cwist_http3_set_push_enabled(self.raw, @intFromBool(enabled));
+    }
+
+    /// The QUIC datagram extension (default off).
+    pub fn setDatagramEnabled(self: Http3Context, enabled: bool) void {
+        c.cwist_http3_set_datagram_enabled(self.raw, @intFromBool(enabled));
+    }
+
+    /// Handshake timeout in milliseconds; 0 for the default.
+    pub fn setHandshakeTimeoutMs(self: Http3Context, ms: u31) void {
+        c.cwist_http3_set_handshake_timeout(self.raw, ms);
+    }
+
+    /// Idle timeout in milliseconds, rounded up to whole seconds and
+    /// capped at 600 s; 0 for the default. It cannot be disabled.
+    pub fn setIdleTimeoutMs(self: Http3Context, ms: u31) void {
+        c.cwist_http3_set_idle_timeout(self.raw, ms);
+    }
+
+    /// Time without forward progress after which a connection is
+    /// terminated; 0 for the default.
+    pub fn setNoProgressTimeoutMs(self: Http3Context, ms: u31) void {
+        c.cwist_http3_set_noprogress_timeout(self.raw, ms);
+    }
+
+    /// Keep-alive PING interval, rounded up to whole seconds; 0 for none.
+    pub fn setPingPeriodMs(self: Http3Context, ms: u31) void {
+        c.cwist_http3_set_ping_period(self.raw, ms);
+    }
+
+    /// Calls `on_datagram(context, bytes)` for received datagrams, on the
+    /// server loop's thread. The bytes are valid for the call; the
+    /// context is borrowed and must outlive the app. While a callback
+    /// from `onDatagramConn` is set, raw and channel datagrams go there
+    /// instead.
+    pub fn onDatagram(self: Http3Context, context: anytype, comptime on_datagram: anytype) void {
+        const Context = @TypeOf(context);
+        checkContext(Context);
+        const T = struct {
+            fn call(bytes: ?*const anyopaque, len: usize, user: ?*anyopaque) callconv(.c) void {
+                const slice: []const u8 = if (bytes) |b| @as([*]const u8, @ptrCast(b))[0..len] else "";
+                on_datagram(ctxCast(Context, user), slice);
+            }
+        };
+        c.cwist_http3_set_datagram_callback(self.raw, &T.call, ctxPtr(context));
+    }
+
+    /// Calls `on_datagram(context, Http3Conn, bytes)` for raw datagrams
+    /// and datagram-channel payloads, with the connection they arrived
+    /// on, so the handler can answer with `Http3Conn.sendDatagram`.
+    pub fn onDatagramConn(self: Http3Context, context: anytype, comptime on_datagram: anytype) void {
+        const Context = @TypeOf(context);
+        checkContext(Context);
+        const T = struct {
+            fn call(conn: ?*anyopaque, bytes: ?*const anyopaque, len: usize, user: ?*anyopaque) callconv(.c) void {
+                const handle = conn orelse return;
+                const slice: []const u8 = if (bytes) |b| @as([*]const u8, @ptrCast(b))[0..len] else "";
+                on_datagram(ctxCast(Context, user), Http3Conn{ .raw = handle }, slice);
+            }
+        };
+        c.cwist_http3_set_datagram_conn_callback(self.raw, &T.call, ctxPtr(context));
+    }
+
+    /// Removes the callback set with `onDatagramConn`.
+    pub fn clearDatagramConn(self: Http3Context) void {
+        c.cwist_http3_set_datagram_conn_callback(self.raw, null, null);
+    }
+
+    pub const CloseError = struct {
+        /// True for an application-level close, false for a transport
+        /// one.
+        app_error: bool,
+        code: u64,
+        /// The peer's reason phrase, in the buffer given to the call.
+        reason: []const u8,
+    };
+
+    /// The last CONNECTION_CLOSE a peer sent to this context; null when
+    /// none was received. Call it after `listen` has returned, in the
+    /// process that served the connection.
+    pub fn lastCloseError(self: Http3Context, reason_buf: []u8) ?CloseError {
+        var app_error = false;
+        var code: u64 = 0;
+        if (reason_buf.len > 0) reason_buf[0] = 0;
+        if (c.cwist_http3_last_close_error(self.raw, &app_error, &code, if (reason_buf.len > 0) reason_buf.ptr else null, reason_buf.len) != 0) return null;
+        const reason = reason_buf[0 .. std.mem.indexOfScalar(u8, reason_buf, 0) orelse 0];
+        return .{ .app_error = app_error, .code = code, .reason = reason };
+    }
+};
+
+/// A QUIC connection handle, from `Request.http3Conn` or a datagram
+/// callback. It identifies the connection and may be kept and used from
+/// any thread, with `sendDatagram` only.
+pub const Http3Conn = struct {
+    raw: *anyopaque,
+
+    /// Queues an unreliable datagram (copied). `error.Rejected` when the
+    /// connection has closed, the payload exceeds the peer's limit, or
+    /// the per-connection queue (1024 datagrams or 1 MiB) is full.
+    pub fn sendDatagram(self: Http3Conn, bytes: []const u8) Error!void {
+        if (c.cwist_http3_send_datagram(self.raw, bytes.ptr, bytes.len) != 0) return error.Rejected;
+    }
 };

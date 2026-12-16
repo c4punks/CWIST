@@ -294,7 +294,8 @@ test "JSON repair fixes syntax, aligns to a schema and calls a recovery function
     {
         const tree = try Json.parse("{\"uid\":\"3\",\"name\":\"x\",\"is_active\":\"true\"}");
         defer tree.deinit();
-        var log: [256]u8 = undefined;
+        // The log is written from the start of the buffer.
+        var log: [256]u8 = @splat('x');
         try testing.expect(try validation.heal.alignSchema(tree, user_schema, &log) >= 2);
         try testing.expect(std.mem.indexOfScalar(u8, &log, 0).? > 0);
         try testing.expectEqual(@as(?i64, 3), tree.value().get("user_id").?.int(i64));
@@ -439,11 +440,11 @@ test "regex and custom rules" {
         try testing.expectEqualStrings("code", result.issue(0).?.key);
     }
     {
-        // Both rules also refuse a field that is absent.
+        // Rules other than `required` skip a field that is absent.
         const owned = try request("POST /c", "{}");
         defer owned.deinit();
-        try testing.expect(!CouponBind.fromJson(owned.request(), &out, &result));
-        try testing.expectEqual(@as(usize, 2), result.count());
+        try testing.expect(CouponBind.fromJson(owned.request(), &out, &result));
+        try testing.expectEqual(@as(usize, 0), result.count());
     }
 }
 
@@ -551,8 +552,12 @@ test "HS256 tokens: sign, verify, tamper, expire" {
         defer claims.deinit();
         try testing.expectEqualStrings("42", claims.get("sub").?);
         try testing.expectEqualStrings("admin", claims.get("role").?);
-        // Only string claims are readable.
+        // `get` reads string claims; `json` reads the whole payload.
         try testing.expect(claims.get("exp") == null);
+        const payload = claims.json() orelse return error.NoPayload;
+        try testing.expect(payload.get("exp").?.int(i64).? > 1_700_000_000);
+        try testing.expect(payload.get("iat").?.int(i64).? > 1_700_000_000);
+        try testing.expectEqualStrings("42", payload.get("sub").?.string().?);
         try testing.expect(claims.get("absent") == null);
         try testing.expect(claims.get("s\x00ub") == null);
     }
@@ -652,6 +657,9 @@ test "tokens travel as chunks in any order" {
 
 fn whoami(_: void, req: cwist.Request, res: cwist.Response) !void {
     const claims = req.jwtClaims() orelse return error.NoClaims;
+    const payload = claims.json() orelse return error.NoPayload;
+    if (payload.get("level").?.int(i64) != 3) return error.WrongLevel;
+    if (payload.get("roles").?.len() != 2) return error.WrongRoles;
     try res.setBody(claims.get("sub") orelse "?");
 }
 
@@ -665,7 +673,7 @@ test "a handler behind the JWT middleware reads the claims" {
         defer app.deinit();
         try app.useBuiltinMiddleware(try cwist.middleware.jwtAuth("s3cret"));
         try app.get("/me", {}, whoami);
-        const token = try jwt.sign("{\"sub\":\"ada\"}", "s3cret", 60);
+        const token = try jwt.sign("{\"sub\":\"ada\",\"level\":3,\"roles\":[\"a\",\"b\"]}", "s3cret", 60);
         defer token.deinit();
         var buf: [1024]u8 = undefined;
         const raw = try std.fmt.bufPrint(&buf, "GET /me HTTP/1.1\r\nHost: h\r\nAuthorization: Bearer {s}\r\n\r\n", .{token.bytes()});

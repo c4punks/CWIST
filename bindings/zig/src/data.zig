@@ -254,10 +254,8 @@ pub const nuke = struct {
     }
 
     /// Replaces the database with `image` (copied into memory SQLite
-    /// owns), on disk and in the mirror. The image must not be marked as
-    /// WAL format: one from `Db.serialize` of a rollback-journal or
-    /// in-memory database loads, one from `nuke.serialize` is refused by
-    /// CWIST 4.5 because the mirror keeps the WAL marker of the file.
+    /// owns), on disk and in the mirror. Images from `nuke.serialize`
+    /// and `Db.serialize` both load.
     pub fn deserialize(image: []const u8) Error!void {
         if (image.len == 0) return error.Config;
         const copy: [*]u8 = @ptrCast(c.sqlite3_malloc64(image.len) orelse return error.NoMemory);
@@ -705,7 +703,9 @@ pub const RedisReply = struct {
 };
 
 /// One Redis connection (RESP2). Not thread safe, except that `close`
-/// from another thread ends a blocking `subscribe`.
+/// from another thread ends a blocking `subscribe`. The typed helpers
+/// (`auth`, `select`, `get`, `set`, `setex`, `del`, `expire`, `publish`)
+/// fail with `error.Rejected` on a server error reply.
 pub const Redis = struct {
     raw: *c.cwist_redis_t,
 
@@ -727,9 +727,8 @@ pub const Redis = struct {
     }
 
     /// AUTH. Sent in clear text: CWIST refuses non-loopback peers unless
-    /// `CWIST_REDIS_ALLOW_INSECURE_AUTH=1`. CWIST 4.5 reports success
-    /// also when the server refuses the credentials; on a server that
-    /// requires authentication the following commands then fail.
+    /// `CWIST_REDIS_ALLOW_INSECURE_AUTH=1`. `error.Rejected` when the
+    /// server refuses the credentials; the connection stays usable.
     pub fn auth(self: Redis, username: ?[:0]const u8, password: [:0]const u8) Error!void {
         return check(c.cwist_redis_auth(self.raw, try zOpt(username), try z(password)));
     }
@@ -738,10 +737,10 @@ pub const Redis = struct {
         return check(c.cwist_redis_select(self.raw, database));
     }
 
-    /// Sends `cmd`, a complete RESP-encoded command (an inline command
-    /// must end with "\r\n"; without it the call waits for the timeout),
-    /// and returns the reply text. Null for a null, array or error reply:
-    /// use `commandReply` to tell them apart. Owned by the caller.
+    /// Sends `cmd`, a plain text command such as "GET foo" (CWIST adds
+    /// the line end) or a complete RESP frame, and returns the reply
+    /// text. Null for a null, array or error reply: use `commandReply` to
+    /// tell them apart. Owned by the caller.
     pub fn command(self: Redis, cmd: [:0]const u8) Error!?CwistString {
         var out: [*c]u8 = null;
         const ok = consume(c.cwist_redis_command(self.raw, try z(cmd), &out));
@@ -815,9 +814,9 @@ pub const Redis = struct {
 
     /// Subscribes to up to 16 channels and blocks, calling
     /// `on_message(context, channel, message)` on this thread for every
-    /// message. Returns when another thread calls `close` on this
-    /// connection or the connection fails; use a dedicated connection on
-    /// a background thread.
+    /// message. Returns when `close` is called on this connection, from
+    /// another thread or from `on_message` itself, or the connection
+    /// fails; use a dedicated connection on a background thread.
     pub fn subscribe(self: Redis, channels: []const [:0]const u8, context: anytype, comptime on_message: anytype) Error!void {
         const Context = @TypeOf(context);
         checkContext(Context);

@@ -220,16 +220,9 @@ pub const Stream = struct {
     }
 };
 
-/// Registers a unary method. `handler` is
-/// `fn (Context, Request, Response, Message) !void`: it reads the request
-/// message (borrowed for the call) and answers with `setResponse` or
-/// `setError`. An error it returns becomes an INTERNAL status carrying
-/// the error name. The context is borrowed until the method is
-/// unregistered or the app is destroyed. Handlers run on server threads.
-pub fn unary(app: *root.App, service: [:0]const u8, method: [:0]const u8, context: anytype, comptime handler: anytype) Error!void {
-    const Context = @TypeOf(context);
+fn UnaryTrampoline(comptime Context: type, comptime handler: anytype) type {
     checkContext(Context);
-    const T = struct {
+    return struct {
         fn call(req: [*c]c.cwist_http_request, res: [*c]c.cwist_http_response, message: [*c]const c.cwist_grpc_message, user: ?*anyopaque) callconv(.c) void {
             if (req == null or res == null) return;
             const msg: Message = if (message == null) .{ .data = "" } else Message.fromC(message.*);
@@ -238,17 +231,11 @@ pub fn unary(app: *root.App, service: [:0]const u8, method: [:0]const u8, contex
             };
         }
     };
-    if (c.cwist_app_grpc_unary(app.raw, try z(service), try z(method), &T.call, ctxPtr(context)) != 0) return error.Route;
 }
 
-/// Registers a streaming method (client, server or bidirectional).
-/// `handler` is `fn (Context, Stream) !void` and runs on a server thread
-/// for the whole call. An error it returns closes the call with INTERNAL
-/// and the error name.
-pub fn stream(app: *root.App, service: [:0]const u8, method: [:0]const u8, context: anytype, comptime handler: anytype) Error!void {
-    const Context = @TypeOf(context);
+fn StreamTrampoline(comptime Context: type, comptime handler: anytype) type {
     checkContext(Context);
-    const T = struct {
+    return struct {
         fn call(raw: [*c]c.cwist_grpc_stream, user: ?*anyopaque) callconv(.c) void {
             if (raw == null) return;
             handler(ctxCast(Context, user), Stream{ .raw = raw }) catch |err| {
@@ -256,7 +243,54 @@ pub fn stream(app: *root.App, service: [:0]const u8, method: [:0]const u8, conte
             };
         }
     };
+}
+
+/// Registers a unary method. `handler` is
+/// `fn (Context, Request, Response, Message) !void`: it reads the request
+/// message (borrowed for the call) and answers with `setResponse` or
+/// `setError`. An error it returns becomes an INTERNAL status carrying
+/// the error name. The context is borrowed until the method is
+/// unregistered or the app is destroyed. Handlers run on server threads.
+pub fn unary(app: *root.App, service: [:0]const u8, method: [:0]const u8, context: anytype, comptime handler: anytype) Error!void {
+    const T = UnaryTrampoline(@TypeOf(context), handler);
+    if (c.cwist_app_grpc_unary(app.raw, try z(service), try z(method), &T.call, ctxPtr(context)) != 0) return error.Route;
+}
+
+/// `unary` with an owned context: `deinit_fn(context)` runs exactly once
+/// when the registration ends (the method is unregistered or registered
+/// again, the app is destroyed, or this call fails), after the last
+/// running call of the method has returned. It can run on a server
+/// thread.
+pub fn unaryWith(app: *root.App, service: [:0]const u8, method: [:0]const u8, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+    const Context = @TypeOf(context);
+    const T = UnaryTrampoline(Context, handler);
+    const release = root.Destructor(Context, deinit_fn);
+    if (support.hasNul(service) or support.hasNul(method)) {
+        if (release) |r| r(ctxPtr(context));
+        return error.InteriorNul;
+    }
+    if (c.cwist_app_grpc_unary_ex(app.raw, service.ptr, method.ptr, &T.call, ctxPtr(context), release) != 0) return error.Route;
+}
+
+/// Registers a streaming method (client, server or bidirectional).
+/// `handler` is `fn (Context, Stream) !void` and runs on a server thread
+/// for the whole call. An error it returns closes the call with INTERNAL
+/// and the error name.
+pub fn stream(app: *root.App, service: [:0]const u8, method: [:0]const u8, context: anytype, comptime handler: anytype) Error!void {
+    const T = StreamTrampoline(@TypeOf(context), handler);
     if (c.cwist_app_grpc_stream(app.raw, try z(service), try z(method), &T.call, ctxPtr(context)) != 0) return error.Route;
+}
+
+/// `stream` with an owned context, released as in `unaryWith`.
+pub fn streamWith(app: *root.App, service: [:0]const u8, method: [:0]const u8, context: anytype, comptime handler: anytype, comptime deinit_fn: anytype) Error!void {
+    const Context = @TypeOf(context);
+    const T = StreamTrampoline(Context, handler);
+    const release = root.Destructor(Context, deinit_fn);
+    if (support.hasNul(service) or support.hasNul(method)) {
+        if (release) |r| r(ctxPtr(context));
+        return error.InteriorNul;
+    }
+    if (c.cwist_app_grpc_stream_ex(app.raw, service.ptr, method.ptr, &T.call, ctxPtr(context), release) != 0) return error.Route;
 }
 
 /// Removes a method: new calls get UNIMPLEMENTED, running calls finish.

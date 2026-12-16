@@ -10,14 +10,9 @@
 cwist_accept_socket: raw only by design: socket-level helper on a caller-made fd; App.listen and Request.clientIp cover the application use
 cwist_alloc: raw only by design: allocator internals; Zig code uses its own allocators and frees CWIST memory through the owning wrapper
 cwist_alloc_array: raw only by design: allocator internals; Zig code uses its own allocators and frees CWIST memory through the owning wrapper
-cwist_app_graphql_ws: new in 4.5.1, wrapper pending
-cwist_app_grpc_stream_ex: new in 4.5.1, wrapper pending
-cwist_app_grpc_unary_ex: new in 4.5.1, wrapper pending
-cwist_app_http3_context: new in 4.5.1, wrapper pending
 cwist_app_http_handler: raw only by design: per-connection entry points the server loop passes to the handler pool; they take a raw client fd
 cwist_app_http_handler_async: raw only by design: per-connection entry points the server loop passes to the handler pool; they take a raw client fd
 cwist_app_use_webtransport: raw only by design: WebTransport is not bound (project decision, issue #17)
-cwist_app_ws_async_ex: new in 4.5.1, wrapper pending
 cwist_async_server_loop: raw only by design: socket-level helper on a caller-made fd; App.listen and Request.clientIp cover the application use
 cwist_bdr_get: raw only by design: returns a pointer a concurrent writer may free; Bdr.getPinned and Bdr.copyGet are the safe forms
 cwist_bdr_get_pinned_cursor: raw only by design: per-connection fast path of the reactor (needs the connection cursor); Bdr.getPinned has the same semantics
@@ -57,7 +52,6 @@ cwist_grpc_stream_set_writer: raw only by design: transport glue between the gRP
 cwist_h2_async_queue_acquire: raw only by design: HTTP/2 connection and stream internals driven by the server; Request.pushResource and the grpc wrappers cover the application use
 cwist_h2_async_queue_enqueue: raw only by design: HTTP/2 connection and stream internals driven by the server; Request.pushResource and the grpc wrappers cover the application use
 cwist_h2_async_queue_release: raw only by design: HTTP/2 connection and stream internals driven by the server; Request.pushResource and the grpc wrappers cover the application use
-cwist_healthz_register_ex: new in 4.5.1, wrapper pending
 cwist_http2_flow_control_add_send_window: raw only by design: HTTP/2 flow-control window accounting used inside the HTTP/2 server and client
 cwist_http2_flow_control_add_send_window_checked: raw only by design: HTTP/2 flow-control window accounting used inside the HTTP/2 server and client
 cwist_http2_flow_control_consume: raw only by design: HTTP/2 flow-control window accounting used inside the HTTP/2 server and client
@@ -83,22 +77,8 @@ cwist_http3_client_webtransport_connect: raw only by design: WebTransport is not
 cwist_http3_destroy_context: raw only by design: standalone QUIC listener on a caller-made UDP socket; App.useHttps3 and App.reloadTls cover the application use
 cwist_http3_init_context: raw only by design: standalone QUIC listener on a caller-made UDP socket; App.useHttps3 and App.reloadTls cover the application use
 cwist_http3_init_context_ephemeral: raw only by design: standalone QUIC listener on a caller-made UDP socket; App.useHttps3 and App.reloadTls cover the application use
-cwist_http3_last_close_error: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_push_resource: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
 cwist_http3_reload_context: raw only by design: standalone QUIC listener on a caller-made UDP socket; App.useHttps3 and App.reloadTls cover the application use
-cwist_http3_request_conn: new in 4.5.1, wrapper pending
-cwist_http3_send_datagram: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
 cwist_http3_server_loop: raw only by design: standalone QUIC listener on a caller-made UDP socket; App.useHttps3 and App.reloadTls cover the application use
-cwist_http3_set_datagram_callback: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_datagram_conn_callback: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_datagram_enabled: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_early_data: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_early_data_guard: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_handshake_timeout: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_idle_timeout: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_noprogress_timeout: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_ping_period: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
-cwist_http3_set_push_enabled: needs C API: these act on a cwist_http3_context, and an app's context cannot be reached without reading struct cwist_app; a standalone context needs the socket-level cwist_http3_server_loop; proposed: cwist_http3_context *cwist_app_http3_context(cwist_app *app)
 cwist_http3_set_stream_priority: raw only by design: kept for ABI compatibility; the C function always refuses and returns -1
 cwist_http3_set_webtransport_handler: raw only by design: WebTransport is not bound (project decision, issue #17)
 cwist_http_async_conn_fill: raw only by design: connection-level I/O on a raw fd and reactor connection shell; handlers use Response instead
@@ -118,8 +98,6 @@ cwist_http_pool_submit: raw only by design: handler pool internals driven by the
 cwist_http_pool_submit_async: raw only by design: handler pool internals driven by the server loop, not by applications
 cwist_http_receive_request: raw only by design: connection-level I/O on a raw fd and reactor connection shell; handlers use Response instead
 cwist_http_receive_request_nb: raw only by design: connection-level I/O on a raw fd and reactor connection shell; handlers use Response instead
-cwist_http_request_app: new in 4.5.1, wrapper pending
-cwist_http_request_db: new in 4.5.1, wrapper pending
 cwist_http_send_error_response: raw only by design: connection-level I/O on a raw fd and reactor connection shell; handlers use Response instead
 cwist_http_send_response: raw only by design: connection-level I/O on a raw fd and reactor connection shell; handlers use Response instead
 cwist_http_send_response_async: raw only by design: connection-level I/O on a raw fd and reactor connection shell; handlers use Response instead
@@ -146,21 +124,17 @@ cwist_https_server_loop: raw only by design: TLS listener internals on a caller-
 cwist_io_uring_destroy_sqpoll: raw only by design: io_uring SQPOLL ring primitives on a raw fd (Linux only), used by the server loop
 cwist_io_uring_init_sqpoll: raw only by design: io_uring SQPOLL ring primitives on a raw fd (Linux only), used by the server loop
 cwist_io_uring_sqpoll_send: raw only by design: io_uring SQPOLL ring primitives on a raw fd (Linux only), used by the server loop
-cwist_jwt_claims_json: new in 4.5.1, wrapper pending
 cwist_make_socket_dual: raw only by design: socket-level helper on a caller-made fd; App.listen and Request.clientIp cover the application use
 cwist_make_socket_ipv4: raw only by design: socket-level helper on a caller-made fd; App.listen and Request.clientIp cover the application use
 cwist_malloc: raw only by design: allocator internals; Zig code uses its own allocators and frees CWIST memory through the owning wrapper
 cwist_malloc_shim: raw only by design: malloc interception shims for C sources compiled with intercept.h
-cwist_metric_observe_f64: new in 4.5.1, wrapper pending
-cwist_metric_set_f64: new in 4.5.1, wrapper pending
-cwist_mux_group_handle_ex: new in 4.5.1, wrapper pending
-cwist_mux_handle_ex: new in 4.5.1, wrapper pending
+cwist_metric_observe: raw only by design: takes a C long double, which has no portable ABI; metrics.set and metrics.observe call the f64 variants
+cwist_metric_set: raw only by design: takes a C long double, which has no portable ABI; metrics.set and metrics.observe call the f64 variants
 cwist_nuke_signal_handler: raw only by design: the SIGINT/SIGTERM handler that nuke.init installs itself; it syncs and then exits the process
 cwist_orm_socketpair_cloexec: raw only by design: socket-level helper used by the SQL socket worker; Orm.openSqlite covers the application use
 cwist_reactor_add: raw only by design: reactor fd and timer primitives; Reactor wraps the loop an application runs (create, run, stop from any thread, destroy)
 cwist_reactor_add_out: raw only by design: reactor fd and timer primitives; Reactor wraps the loop an application runs (create, run, stop from any thread, destroy)
 cwist_reactor_del: raw only by design: reactor fd and timer primitives; Reactor wraps the loop an application runs (create, run, stop from any thread, destroy)
-cwist_reactor_ignore_global_shutdown: new in 4.5.1, wrapper pending
 cwist_reactor_mod: raw only by design: reactor fd and timer primitives; Reactor wraps the loop an application runs (create, run, stop from any thread, destroy)
 cwist_reactor_timer_arm: raw only by design: reactor fd and timer primitives; Reactor wraps the loop an application runs (create, run, stop from any thread, destroy)
 cwist_reactor_timer_armed: raw only by design: reactor fd and timer primitives; Reactor wraps the loop an application runs (create, run, stop from any thread, destroy)
@@ -170,10 +144,7 @@ cwist_realloc: raw only by design: allocator internals; Zig code uses its own al
 cwist_realloc_shim: raw only by design: malloc interception shims for C sources compiled with intercept.h
 cwist_reg_ptr: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
 cwist_reg_ptr_sized: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
-cwist_session_destroy: needs C API: a session from cwist_session_start is attached to the request and freed by cwist_http_request_destroy, and there is no way to detach it, so calling this from a wrapper would free it twice; proposed: cwist_session_t *cwist_session_detach(cwist_http_request *req)
-cwist_session_detach: new in 4.5.1, wrapper pending
 cwist_strdup: raw only by design: allocator internals; Zig code uses its own allocators and frees CWIST memory through the owning wrapper
-cwist_stream_req_destroy: new in 4.5.1, wrapper pending
 cwist_strndup: raw only by design: allocator internals; Zig code uses its own allocators and frees CWIST memory through the owning wrapper
 cwist_webtransport_client_close: raw only by design: WebTransport is not bound (project decision, issue #17)
 cwist_webtransport_client_is_open: raw only by design: WebTransport is not bound (project decision, issue #17)

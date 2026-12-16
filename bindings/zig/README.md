@@ -6,7 +6,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   (`b.addTranslateC`, see `src/cwist.h`) and available as `cwist.c`.
   `src/cwist.h` includes every canonical header (all of
   `include/cwist/<area>/`, plus `openapi.h` and `livemsg.h`; not the WASM,
-  WASI or bare-metal port headers), so `cwist.c` has 907 of the 917
+  WASI or bare-metal port headers), so `cwist.c` has 924 of the 934
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
@@ -147,10 +147,10 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `webrtc.Context`, `webrtc.Conn` | DataChannel server: SDP answers, message, channel and close callbacks |
 | `HttpClient` | HTTP/1.1 and HTTP/2 client (libcurl): redirects, timeout, CA bundle, Alt-Svc, `file://` root |
 | `Http3Client` | HTTP/3 client over QUIC: server, trust, timeouts, retries, 0-RTT, datagrams |
-| `grpc` | Server methods (`unary`, `stream`, `unregister`, `health`, `reflection`), `Stream`, `Client` and `Call`, `Channel` and `ChannelCall` (load balancing, retries, service config), framing (`encodeMessage`, `decodeMessage`, `Decoder`), metadata |
+| `grpc` | Server methods (`unary`, `stream`, `unaryWith`, `streamWith`, `unregister`, `health`, `reflection`), `Stream`, `Client` and `Call`, `Channel` and `ChannelCall` (load balancing, retries, service config), framing (`encodeMessage`, `decodeMessage`, `Decoder`), metadata |
 | `grpc.pb` | Protobuf wire format `Writer` and `Reader` |
 | `proxy` | Reverse proxy rules (`route`, `portForward`, `tcpForward`, `udpForward`), `configure`, `listen`, `reset` |
-| `tls.stats`, `App.useEch`, `Request.pushResource` | TLS listener counters, ECH, HTTP/2 server push |
+| `tls.stats`, `App.useEch`, `Request.pushResource` | TLS listener counters, ECH (the call fails unless the TLS library has ECH), HTTP/2 server push |
 | `Db`, `DbPool`, `data.nuke`, `data.migrate` | SQLite connection, connection pool, NukeDB and schema migrations |
 | `Orm` | ORM over a SQL socket: JSON and typed results, insert/update/delete/select helpers |
 | `Pg`, `MySql` | PostgreSQL and MySQL connections (need a CWIST built with them) |
@@ -169,31 +169,39 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `siphash` | SipHash-2-4 |
 | `sys.log`, `sys.availableRam`, `sys.isRamCritical`, `sys.IoQueue` | Internal log level, memory headroom, platform job queue |
 | `CwistBytes` | Binary data owned by the caller (`deinit` frees with `cwist_free`) |
-| `web.Mux` | Standalone router with groups and per-route middleware |
-| `web.Session` | Signed cookie session of a request |
+| `web.Mux` | Standalone router with groups and per-route middleware; `handleWith` for handlers with a context the router can own |
+| `web.Session`, `web.OwnedSession` | Signed cookie session of a request; `Session.detach` takes it out of the request |
 | `web.Config` | Configuration from the environment and `.env` files |
 | `web.Logger`, `web.log_async` | Leveled logging and the background log writer |
-| `web.health`, `web.metrics` | Readiness probes and the Prometheus registry |
+| `web.health`, `web.metrics` | Readiness probes (`registerWith` for an owned context) and the Prometheus registry |
 | `web.TestClient` | In-process HTTP client with a cookie jar |
 | `web.Bdr` | Response cache (Big Dumb Reply) |
 | `web.StreamRequest` | Request fed in pieces, dispatched with a streaming response |
+| `App.http3`, `Http3Context`, `Http3Conn` | HTTP/3 settings of an app (early data, push, timeouts, datagram callbacks, last close error) and datagrams on the connection of a request (`Request.http3Conn`) |
+| `Request.pushResourceHttp3`, `Request.app`, `Request.db` | HTTP/3 server push for the request being handled; the app and the database that serve a request |
+| `App.websocketAsyncWith` | Async WebSocket route with open and close hooks and an owned context |
+| `graphql.Subscriptions.route` | graphql-ws on a route of the app |
+| `Reactor.ignoreGlobalShutdown` | A reactor that keeps running through `shutdown()` |
+| `jwt.Claims.json` | The whole claims payload as JSON (numbers, arrays, objects) |
 | `web.wafIsSafe`, `web.sanitizeHtml`, `web.RdbmsProvider`, `web.applyProfile`, `web.installSignalHandlers` | Helpers |
 | `WebSocket`, `Message` | Blocking WebSocket connection and received messages |
 | `shutdown` | Graceful shutdown from any thread |
 
 ## Raw-only functions
 
-736 of the 907 bound functions are used by the Zig layer. `api-unwrapped.txt`
-lists the other 171 with the reason; they stay reachable through `cwist.c`:
+765 of the 924 bound functions are used by the Zig layer. `api-unwrapped.txt`
+lists the other 159 with the reason; they stay reachable through `cwist.c`.
+All 159 are raw only by design; no entry waits for a C API change:
 
-* 157 are raw only by design: allocator, garbage collector and malloc
+* Allocator, garbage collector and malloc
   interception internals, reactor and io_uring primitives, HTTP/2 and QUIC
   internals and flow control, the fast-path writer, TLS and QUIC listeners on
   a caller-made socket, socket-level helpers, and WebTransport (declared, not
   wrapped, and no wrapper is planned).
-* 14 are marked `needs C API`: they cannot be wrapped safely until the C API
-  gains what the reason names (the HTTP/3 context of an app, and a way to
-  detach a session from its request).
+* `cwist_metric_set` and `cwist_metric_observe` take a C `long double`,
+  which has no portable ABI: `web.metrics.set` and `web.metrics.observe`
+  call the `f64` variants (`cwist_metric_set_f64`,
+  `cwist_metric_observe_f64`).
 
 Include paths are those of `include/cwist/` in the repository; `src/cwist.h`
 lists them.
@@ -241,8 +249,13 @@ in the C headers; Zig does not manage their lifetimes automatically.
   and later ones return false. Call `deinit` exactly once; it answers 500 if
   the exchange is still pending. (0.2.0 changed this from a copyable value,
   where completing two copies released the C handle twice.)
-* `middleware.jwtAuth(secret)` copies the secret into memory that lives for
-  the rest of the process, because CWIST keeps the pointer.
+* `middleware.jwtAuth(secret)` passes the secret to CWIST, which copies it
+  (since CWIST 4.5.1; the binding no longer keeps its own copy).
+* The `...With` forms that take a `deinit` function (`Mux.handleWith`,
+  `health.registerWith`, `App.websocketAsyncWith`, `grpc.unaryWith`,
+  `grpc.streamWith`) hand the context to CWIST: `deinit` runs exactly once,
+  when the registration ends or when the registration call fails. Pass
+  `null` to keep ownership.
 * CWIST runs handlers on several worker threads at once, so a context must
   be safe to use from any thread.
 * No Zig error crosses into C, and a panic aborts the process (Zig does not

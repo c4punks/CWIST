@@ -14,6 +14,7 @@ test {
     _ = @import("realtime_socket_test.zig");
     _ = @import("client_socket_test.zig");
     _ = @import("data_socket_test.zig");
+    _ = @import("round2_socket_test.zig");
 }
 
 /// A port the kernel reports free: bind 127.0.0.1:0 and read it back.

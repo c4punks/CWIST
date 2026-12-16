@@ -95,10 +95,12 @@ test "Redis: commands on one connection" {
     defer redis.close();
     try redis.setTimeoutMs(5000);
     try redis.select(0);
-    // The server refuses these credentials. The reply tree reports it;
-    // cwist_redis_auth does not (see the doc comment of Redis.auth).
+    // The server refuses these credentials: AUTH fails, and the
+    // connection stays usable.
     try testing.expectError(error.Rejected, redis.commandReply(&.{ "AUTH", "cwist-zig-nobody", "wrong" }));
-    try redis.auth("cwist-zig-nobody", "wrong");
+    try testing.expectError(error.Rejected, redis.auth("cwist-zig-nobody", "wrong"));
+    try testing.expectError(error.Rejected, redis.auth(null, "wrong"));
+    try testing.expectError(error.Rejected, redis.select(99999));
     var kbuf: [64]u8 = undefined;
     const key = try keyName(&kbuf, "plain");
     try redis.set(key, "value");
@@ -118,7 +120,8 @@ test "Redis: commands on one connection" {
     try testing.expect((try redis.get(key)) == null);
     try testing.expectError(error.InteriorNul, redis.set("a\x00b", "v"));
     {
-        const pong = (try redis.command("PING\r\n")) orelse return error.Missing;
+        // Plain text; CWIST adds the line end.
+        const pong = (try redis.command("PING")) orelse return error.Missing;
         defer pong.deinit();
         try testing.expectEqualStrings("PONG", pong.bytes());
     }
@@ -136,6 +139,19 @@ test "Redis: commands on one connection" {
     // The flattened reply of an error or an array is null.
     try testing.expect((try redis.commandArgs(&.{"NOSUCHCOMMAND"})) == null);
     try testing.expect((try redis.command("*1\r\n$13\r\nNOSUCHCOMMAND\r\n")) == null);
+    try testing.expect((try redis.command("NOSUCHCOMMAND")) == null);
+    {
+        // The typed helpers fail on a server error reply: the key holds
+        // a list, so GET answers WRONGTYPE.
+        var lbuf: [64]u8 = undefined;
+        const list = try keyName(&lbuf, "list");
+        const pushed = try redis.commandArgs(&.{ "RPUSH", list, "a" });
+        if (pushed) |o| o.deinit();
+        try testing.expectError(error.Rejected, redis.get(list));
+        // The connection is still in sync.
+        try redis.del(list);
+        try testing.expect((try redis.get(list)) == null);
+    }
     {
         const reply = try redis.commandReply(&.{ "MGET", key, "cwist-zig:absent" });
         defer reply.deinit();
@@ -189,6 +205,40 @@ test "Redis: publish reaches a subscriber, close ends it" {
     inbox.conn.close();
     thread.join();
     try testing.expect(inbox.matched.load(.acquire));
+}
+
+const SelfClosing = struct {
+    conn: data.Redis,
+    channel: [:0]const u8,
+    seen: std.atomic.Value(u32) = .init(0),
+    done: std.atomic.Value(bool) = .init(false),
+
+    fn onMessage(self: *SelfClosing, _: [:0]const u8, _: [:0]const u8) void {
+        // Closing from inside the callback ends the subscription.
+        if (self.seen.fetchAdd(1, .release) == 0) self.conn.close();
+    }
+
+    fn run(self: *SelfClosing) void {
+        self.conn.subscribe(&.{self.channel}, self, onMessage) catch {};
+        self.done.store(true, .release);
+    }
+};
+
+test "Redis: a subscriber may close its connection from the callback" {
+    const target = redisTarget() orelse return error.SkipZigTest;
+    var cbuf: [64]u8 = undefined;
+    var sub: SelfClosing = .{ .conn = try data.Redis.connect(target.host, target.port), .channel = try keyName(&cbuf, "self") };
+    const thread = try std.Thread.spawn(.{}, SelfClosing.run, .{&sub});
+    const publisher = try data.Redis.connect(target.host, target.port);
+    defer publisher.close();
+    var tries: u32 = 0;
+    while (!sub.done.load(.acquire) and tries < 200) : (tries += 1) {
+        try publisher.publish(sub.channel, "stop");
+        t.sleepMs(25);
+    }
+    thread.join();
+    try testing.expect(sub.done.load(.acquire));
+    try testing.expectEqual(@as(u32, 1), sub.seen.load(.acquire));
 }
 
 test "Redis: the pool" {

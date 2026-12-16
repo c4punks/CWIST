@@ -4,6 +4,7 @@
 const std = @import("std");
 const support = @import("support.zig");
 const root = @import("cwist.zig");
+const json_mod = @import("json.zig");
 
 const c = support.c;
 const Error = root.Error;
@@ -24,11 +25,17 @@ pub const jwt = struct {
         }
 
         /// The value of a string claim; null when the token has none or
-        /// the claim is not a string (numeric claims such as "exp" cannot
-        /// be read through the C API).
+        /// the claim is not a string. `json` reads the other types.
         pub fn get(self: Claims, key: [:0]const u8) ?[:0]const u8 {
             if (support.hasNul(key)) return null;
             return support.cString(c.cwist_jwt_claims_get(self.raw, key.ptr));
+        }
+
+        /// The whole payload as a JSON object, for claims of any type
+        /// ("exp", numbers, booleans, arrays). Borrowed from the claims:
+        /// read only, valid until `deinit`; `Value.dupe` keeps a copy.
+        pub fn json(self: Claims) ?json_mod.Value {
+            return json_mod.Value.fromC(c.cwist_jwt_claims_json(self.raw));
         }
     };
 
@@ -40,6 +47,11 @@ pub const jwt = struct {
         pub fn get(self: RequestClaims, key: [:0]const u8) ?[:0]const u8 {
             if (support.hasNul(key)) return null;
             return support.cString(c.cwist_jwt_claims_get(self.raw, key.ptr));
+        }
+
+        /// The whole payload, as `Claims.json`; valid inside the handler.
+        pub fn json(self: RequestClaims) ?json_mod.Value {
+            return json_mod.Value.fromC(c.cwist_jwt_claims_json(self.raw));
         }
     };
 

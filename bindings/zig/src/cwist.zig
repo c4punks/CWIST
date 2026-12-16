@@ -54,6 +54,8 @@ pub const seq = security.seq;
 pub const seq_auth = security.seq_auth;
 pub const siphash = security.siphash;
 pub const CwistBytes = support.CwistBytes;
+pub const Http3Context = realtime.Http3Context;
+pub const Http3Conn = realtime.Http3Conn;
 
 pub const SString = http.SString;
 pub const CwistString = http.CwistString;
@@ -292,17 +294,13 @@ pub const middleware = struct {
 
     /// JWT bearer-token authentication middleware.
     ///
-    /// CWIST keeps the secret pointer for the rest of the process, so the
-    /// secret is copied into memory that is never freed; the caller's slice
-    /// only has to live for this call. One copy per call: create the
-    /// middleware once, not per request.
+    /// CWIST copies the secret (since 4.5.1), so the caller's slice only
+    /// has to live for this call. Create the middleware once, not per
+    /// request.
     pub fn jwtAuth(secret: [:0]const u8) Error!BuiltinMiddleware {
-        const owned = std.heap.page_allocator.dupeSentinel(u8, secret, 0) catch return error.Middleware;
-        const func = c.cwist_mw_jwt_auth(owned.ptr);
-        if (func == null) {
-            std.heap.page_allocator.free(owned);
-            return error.Middleware;
-        }
+        if (support.hasNul(secret)) return error.Middleware;
+        const func = c.cwist_mw_jwt_auth(secret.ptr);
+        if (func == null) return error.Middleware;
         return .{ .func = func };
     }
 
@@ -429,6 +427,37 @@ pub const Request = struct {
     pub fn pushResource(self: Request, path_in: [:0]const u8, content_type: ?[:0]const u8, payload: []const u8) Error!void {
         const rc = c.cwist_http2_push_resource(self.raw, try support.z(path_in), try support.zOpt(content_type), payload.ptr, payload.len);
         if (rc != 0) return error.Rejected;
+    }
+
+    /// HTTP/3 server push of the resource at `path` on this request's
+    /// stream. Only inside the handler of a request that arrived over
+    /// HTTP/3, on the thread running it, and with push enabled
+    /// (`Http3Context.setPushEnabled`) and accepted by the client;
+    /// `error.Rejected` otherwise.
+    pub fn pushResourceHttp3(self: Request, path_in: [:0]const u8, content_type: ?[:0]const u8) Error!void {
+        if (c.cwist_http3_push_resource(self.raw, try support.z(path_in), try support.zOpt(content_type)) != 0) return error.Rejected;
+    }
+
+    /// The QUIC connection of the HTTP/3 request being handled, for
+    /// `Http3Conn.sendDatagram`. Null outside the handler of an HTTP/3
+    /// request. The handle may be kept after the handler returns.
+    pub fn http3Conn(self: Request) ?realtime.Http3Conn {
+        return .{ .raw = c.cwist_http3_request_conn(self.raw) orelse return null };
+    }
+
+    /// The app that is serving this request, as a view: do not `deinit`
+    /// it. Null for a request that was not dispatched through an app.
+    pub fn app(self: Request) ?App {
+        const raw = c.cwist_http_request_app(self.raw);
+        return if (raw == null) null else .{ .raw = raw };
+    }
+
+    /// The app's shared database connection (`App.useDb`), borrowed. One
+    /// connection for every request of the process: handlers on other
+    /// threads use the same one.
+    pub fn db(self: Request) ?data.Db {
+        const raw = c.cwist_http_request_db(self.raw);
+        return if (raw == null) null else .{ .raw = raw };
     }
 
     /// The request body (may contain NUL bytes).
@@ -1028,10 +1057,10 @@ const RegisterFn = *const fn (
 
 /// The C entry point for a route: turns CWIST's user context back into the
 /// handler's context and calls it.
-fn Trampoline(comptime Context: type, comptime handler: anytype) type {
+pub fn Trampoline(comptime Context: type, comptime handler: anytype) type {
     checkContext(Context);
     return struct {
-        fn call(
+        pub fn call(
             user_ctx: ?*anyopaque,
             req: [*c]c.cwist_http_request,
             res: [*c]c.cwist_http_response,
@@ -1062,7 +1091,7 @@ fn finish(res: Response, result: anytype) void {
 
 /// The C destructor for an owned context: calls `deinit_fn(context)`.
 /// `deinit_fn` is null for a borrowed context, which has no destructor.
-fn Destructor(comptime Context: type, comptime deinit_fn: anytype) c.cwist_handler_ctx_destroy_func {
+pub fn Destructor(comptime Context: type, comptime deinit_fn: anytype) c.cwist_handler_ctx_destroy_func {
     if (@TypeOf(deinit_fn) == @TypeOf(null)) return null;
     if (Context == void) @compileError("a void context has nothing to deinit");
     return &struct {
@@ -1483,6 +1512,61 @@ pub const App = struct {
         c.cwist_app_ws_async(self.raw, try support.z(path), &T.call, ctxPtr(context));
     }
 
+    /// `websocketAsync` with open and close notification and an optional
+    /// owned context. `handlers` is a struct type with
+    /// `pub fn message(Context, AsyncWebSocket, Message) void` and,
+    /// optionally, `pub fn open(Context, AsyncWebSocket) void` and
+    /// `pub fn close(Context, AsyncWebSocket) void`.
+    ///
+    /// `close` runs exactly once for every connection `open` ran for (or
+    /// would have), as the last callback of the connection; the
+    /// `AsyncWebSocket` is invalid when it returns. A connection still
+    /// open when the server stops gets no `close`.
+    ///
+    /// `deinit_fn` is null for a borrowed context, or a function taking
+    /// the context: it then runs once, when the app is destroyed, when
+    /// the path is registered again, or before this call returns an
+    /// error. The callbacks of one connection never overlap, but
+    /// connections live on several reactor threads, so the context needs
+    /// its own synchronization. Register before `listen`.
+    pub fn websocketAsyncWith(self: *App, path: [:0]const u8, context: anytype, comptime handlers: type, comptime deinit_fn: anytype) Error!void {
+        const Context = @TypeOf(context);
+        const destroy = Destructor(Context, deinit_fn);
+        const p = z(path) catch |e| {
+            if (destroy) |d| d(ctxPtr(context));
+            return e;
+        };
+        const T = realtime.AsyncWsTrampoline(Context, handlers.message);
+        const Hooks = struct {
+            fn open(ws: ?*c.cwist_websocket_async, user: ?*anyopaque) callconv(.c) void {
+                const conn = ws orelse return;
+                handlers.open(support.ctxCast(Context, user), realtime.AsyncWebSocket{ .raw = conn });
+            }
+            fn close(ws: ?*c.cwist_websocket_async, user: ?*anyopaque) callconv(.c) void {
+                const conn = ws orelse return;
+                handlers.close(support.ctxCast(Context, user), realtime.AsyncWebSocket{ .raw = conn });
+            }
+        };
+        const err = c.cwist_app_ws_async_ex(
+            self.raw,
+            p,
+            if (@hasDecl(handlers, "open")) &Hooks.open else null,
+            &T.call,
+            if (@hasDecl(handlers, "close")) &Hooks.close else null,
+            ctxPtr(context),
+            destroy,
+        );
+        if (!consume(err)) return error.Route;
+    }
+
+    /// The HTTP/3 context of this app; null when HTTP/3 is not enabled.
+    /// Fetch it after the last `useHttp3`, `useHttps3` or `useHttps`
+    /// call: each of them replaces the context.
+    pub fn http3(self: *App) ?realtime.Http3Context {
+        const raw = c.cwist_app_http3_context(self.raw);
+        return if (raw == null) null else .{ .raw = raw };
+    }
+
     /// Restricts the `Origin` values a WebSocket route accepts: exact
     /// origins or "same-origin" (RFC 6455 section 10.2). An empty list
     /// removes the restriction. At most 32 origins.
@@ -1529,10 +1613,10 @@ pub const App = struct {
         if (!consume(c.cwist_app_use_http2(self.raw, enabled))) return error.Config;
     }
 
-    /// Asks for Encrypted Client Hello on an HTTPS app. The current C
-    /// implementation only sets the TLS library's ECH option where one
-    /// exists and does not read `ech_key` or `ech_dir`; with a TLS
-    /// library without that option the call succeeds and changes nothing.
+    /// Asks for Encrypted Client Hello on an HTTPS app. ECH is not
+    /// implemented in CWIST 4.5.1: the call fails (`error.Config`) unless
+    /// the TLS library CWIST was built with has ECH support, and the two
+    /// arguments are not used.
     pub fn useEch(self: *App, ech_key: ?[:0]const u8, ech_dir: ?[:0]const u8) Error!void {
         if (!consume(c.cwist_app_use_ech(self.raw, try support.zOpt(ech_key), try support.zOpt(ech_dir)))) return error.Config;
     }
@@ -1968,6 +2052,7 @@ test {
     _ = @import("client_test.zig");
     _ = @import("data_test.zig");
     _ = @import("tools_test.zig");
+    _ = @import("round2_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {
