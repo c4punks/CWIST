@@ -4029,6 +4029,55 @@ static void test_http2_server_push_large_body(void) {
     printf("Passed HTTP/2 server push past the initial window.\n");
 }
 
+/* Send `frame` `total` times and return the GOAWAY error code that answers it,
+ * or UINT32_MAX when the connection stays open (or closes without one).
+ *
+ * Sends in chunks, each ending in a PING, and reads up to its ACK (or the
+ * GOAWAY) before writing more. The PING goes out in the same write as the
+ * chunk: the budget can run out partway through a chunk, and a separate PING
+ * write could then race the server's close (EPIPE). The server handles frames
+ * in order and only acts on bytes it has read, so it never closes while a
+ * write is still in flight, which would leave the TLS session unusable before
+ * the GOAWAY is read. */
+static uint32_t test_http2_flood(SSL *client, const unsigned char *frame, size_t frame_len,
+                                 size_t total) {
+    enum { CHUNK = 100 };
+    static const unsigned char sync_ping[17] = {0,   0,   8,   0x6, 0,   0,   0,   0,  0,
+                                                'f', 'l', 'o', 'o', 'd', 's', 'y', 'n'};
+    size_t burst_len = frame_len * CHUNK + sizeof(sync_ping);
+    unsigned char *burst = malloc(burst_len);
+    assert(burst != NULL);
+    for (size_t i = 0; i < CHUNK; i++) memcpy(burst + i * frame_len, frame, frame_len);
+    memcpy(burst + frame_len * CHUNK, sync_ping, sizeof(sync_ping));
+    uint32_t err = UINT32_MAX;
+    bool open = true;
+    for (size_t sent = 0; sent < total && open && err == UINT32_MAX; sent += CHUNK) {
+        if (ssl_write_all(client, burst, burst_len) != 0) break;
+        for (;;) {
+            unsigned char hdr[9], body[64];
+            if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) {
+                open = false;
+                break;
+            }
+            uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            assert(len <= sizeof(body));
+            if (len && ssl_read_exact(client, body, len) != 0) {
+                open = false;
+                break;
+            }
+            if (hdr[3] == 0x07 && len >= 8) {
+                err = ((uint32_t)body[4] << 24) | ((uint32_t)body[5] << 16) |
+                      ((uint32_t)body[6] << 8) | body[7];
+                break;
+            }
+            if (hdr[3] == 0x06 && (hdr[4] & 0x1) && len == 8 && memcmp(body, sync_ping + 9, 8) == 0)
+                break;
+        }
+    }
+    free(burst);
+    return err;
+}
+
 /* SETTINGS, empty DATA, WINDOW_UPDATE and PRIORITY floods exhaust the
  * control-frame budget and close the connection with ENHANCE_YOUR_CALM
  * (CVE-2019-9515 / CVE-2019-9518, #1536). */
@@ -4047,7 +4096,6 @@ static void test_http2_control_frame_flood(void) {
                  {empty_data, sizeof(empty_data)},
                  {window, sizeof(window)},
                  {priority, sizeof(priority)}};
-    enum { FLOOD = 5000, CHUNK = 100 };
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
         int sv[2];
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
@@ -4058,54 +4106,78 @@ static void test_http2_control_frame_flood(void) {
         assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
         test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
         test_http2_write_frame(client, 0x1, 0x4, 1, post, sizeof(post));
-        /* Send in chunks, each ending in a PING, and read up to its ACK (or
-         * the GOAWAY) before writing more. The PING goes out in the same
-         * write as the chunk: the budget can run out partway through a
-         * chunk, and a separate PING write could then race the server's
-         * close (EPIPE). The server handles frames in order and only acts
-         * on bytes it has read, so it never closes while a write is still
-         * in flight, which would leave the TLS session unusable before the
-         * GOAWAY is read. */
-        static const unsigned char sync_ping[17] = {0,   0,   8,   0x6, 0,   0,   0,   0,  0,
-                                                    'f', 'l', 'o', 'o', 'd', 's', 'y', 'n'};
-        size_t burst_len = cases[c].len * CHUNK + sizeof(sync_ping);
-        unsigned char *burst = malloc(burst_len);
-        assert(burst != NULL);
-        for (size_t i = 0; i < CHUNK; i++)
-            memcpy(burst + i * cases[c].len, cases[c].frame, cases[c].len);
-        memcpy(burst + cases[c].len * CHUNK, sync_ping, sizeof(sync_ping));
-        uint32_t err = UINT32_MAX;
-        bool open = true;
-        for (size_t sent = 0; sent < FLOOD && open && err == UINT32_MAX; sent += CHUNK) {
-            if (ssl_write_all(client, burst, burst_len) != 0) break;
-            for (;;) {
-                unsigned char hdr[9], body[64];
-                if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) {
-                    open = false;
-                    break;
-                }
-                uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
-                assert(len <= sizeof(body));
-                if (len && ssl_read_exact(client, body, len) != 0) {
-                    open = false;
-                    break;
-                }
-                if (hdr[3] == 0x07 && len >= 8) {
-                    err = ((uint32_t)body[4] << 24) | ((uint32_t)body[5] << 16) |
-                          ((uint32_t)body[6] << 8) | body[7];
-                    break;
-                }
-                if (hdr[3] == 0x06 && (hdr[4] & 0x1) && len == 8 &&
-                    memcmp(body, sync_ping + 9, 8) == 0)
-                    break;
-            }
-        }
-        free(burst);
+        uint32_t err = test_http2_flood(client, cases[c].frame, cases[c].len, 5000);
         if (err != 0xb) fprintf(stderr, "flood case %zu: GOAWAY error %u\n", c, err);
         assert(err == 0xb);
         test_http2_stop_client(client, sv[1], tid);
     }
     printf("Passed HTTP/2 control frame flood limits.\n");
+}
+
+enum { WU_CREDIT_BODY = 4 * 1024 * 1024 };
+
+static void http2_wu_credit_handler(void *user_ctx, cwist_http_request *req,
+                                    cwist_http_response *res) {
+    (void)user_ctx;
+    (void)req;
+    char *body = malloc(WU_CREDIT_BODY);
+    assert(body != NULL);
+    memset(body, 'w', WU_CREDIT_BODY);
+    cwist_sstring_assign_len(res->body, body, WU_CREDIT_BODY);
+    free(body);
+}
+
+/* A client that takes a whole 4 MiB body and then returns the credit 2 KiB at
+ * a time only acknowledges data it was sent, so it must not be treated as a
+ * flood (#1627). What the body earned is finite, and only WINDOW_UPDATE may
+ * spend it: both floods that follow still end in ENHANCE_YOUR_CALM. The frame
+ * counts keep the sync PINGs below the separate PING limit of 100. */
+static void test_http2_window_update_credit(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* SETTINGS_INITIAL_WINDOW_SIZE and a connection credit of 16 MiB. */
+    static const unsigned char initial_window[] = {0, 4, 0x01, 0, 0, 0};
+    static const unsigned char conn_credit[] = {0x01, 0, 0, 0};
+    static const unsigned char get[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    static const unsigned char ack_2k[13] = {0, 0, 4, 0x8, 0, 0, 0, 0, 0, 0, 0, 0x08, 0};
+    static const unsigned char window[13] = {0, 0, 4, 0x8, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    static const unsigned char settings[9] = {0, 0, 0, 0x4, 0, 0, 0, 0, 0};
+    for (int flood = 0; flood < 2; flood++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_wu_credit_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, initial_window, sizeof(initial_window));
+        test_http2_write_frame(client, 0x8, 0, 0, conn_credit, sizeof(conn_credit));
+        test_http2_write_frame(client, 0x1, 0x5, 1, get, sizeof(get));
+
+        size_t received = 0;
+        for (bool end = false; !end;) {
+            unsigned char hdr[9], payload[16384];
+            assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+            uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            assert(len <= sizeof(payload));
+            if (len) assert(ssl_read_exact(client, payload, len) == 0);
+            assert(hdr[3] != 0x3 && hdr[3] != 0x7); /* no RST_STREAM, no GOAWAY */
+            if (hdr[3] != 0x0) continue;
+            received += len;
+            end = (hdr[4] & 0x1) != 0;
+        }
+        assert(received == WU_CREDIT_BODY);
+
+        uint32_t err = test_http2_flood(client, ack_2k, sizeof(ack_2k), WU_CREDIT_BODY / 2048);
+        if (err != UINT32_MAX) fprintf(stderr, "acknowledging the body: GOAWAY error %u\n", err);
+        assert(err == UINT32_MAX);
+
+        err = flood == 0 ? test_http2_flood(client, window, sizeof(window), 6000)
+                         : test_http2_flood(client, settings, sizeof(settings), 5000);
+        if (err != 0xb) fprintf(stderr, "flood %d after a download: GOAWAY error %u\n", flood, err);
+        assert(err == 0xb);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 WINDOW_UPDATE credit for sent DATA.\n");
 }
 
 static void test_hpack_integer_boundaries(void) {
@@ -4177,6 +4249,7 @@ int main(void) {
     test_http2_refused_stream_keeps_hpack_state();
     test_http2_rapid_reset();
     test_http2_control_frame_flood();
+    test_http2_window_update_credit();
     test_http2_idle_stream_rst();
     test_http2_continuation_flood();
     test_http2_closed_stream_reuse(false);
