@@ -1004,7 +1004,95 @@ static void run_keepalive_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
+static void park_only_cb(void *ctx) {
+    cwist_websocket_async *ws = (cwist_websocket_async *)ctx;
+    size_t len = 1024 * 1024;
+    uint8_t *big = (uint8_t *)cwist_alloc(len);
+    assert(big);
+    memset(big, 'B', len);
+    assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_BINARY, big, len) == 0);
+    cwist_free(big);
+}
+
+static atomic_int g_reap_closes;
+
+static void reap_on_close(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_fetch_add(&g_reap_closes, 1);
+}
+
+/* The idle sweep ends a connection whose read and write slots are both
+ * armed. shutdown() wakes both; the connection must be torn down exactly
+ * once: on_close runs once for each connection and nothing is freed twice. */
+static void run_reap_both_slots_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "1", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    enum { CONNS = 8 };
+    int fds[CONNS][2];
+    static cwist_reactor_post_t nodes[CONNS];
+    int small = 4096;
+    for (int i = 0; i < CONNS; i++) {
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, fds[i]) == 0);
+        assert(setsockopt(fds[i][0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+        cwist_websocket_async *ws =
+            cwist_websocket_async_attach_ex(fds[i][0], reactor, on_message, reap_on_close, NULL,
+                                            NULL, 0);
+        assert(ws);
+        nodes[i].cb = park_only_cb;
+        nodes[i].ctx = ws;
+    }
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+    /* The peers never read: each message stays parked with the write slot
+     * armed next to the read slot. */
+    for (int i = 0; i < CONNS; i++) assert(cwist_reactor_post(reactor, &nodes[i]));
+
+    uint8_t *buf = (uint8_t *)cwist_alloc(65536);
+    assert(buf);
+    for (int i = 0; i < CONNS; i++) {
+        struct timespec t0, now;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        /* No byte is read until the sweep had time to reap the connection,
+         * so the queue stays parked until then. */
+        struct timespec nap = {.tv_sec = i == 0 ? 3 : 0, .tv_nsec = 0};
+        nanosleep(&nap, NULL);
+        for (;;) {
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            assert(now.tv_sec - t0.tv_sec < 30);
+            struct pollfd pfd = {.fd = fds[i][1], .events = POLLIN};
+            assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+            ssize_t n = read(fds[i][1], buf, 65536);
+            if (n == 0) break;
+            if (n < 0) {
+                assert(errno == ECONNRESET);
+                break;
+            }
+        }
+        close(fds[i][1]);
+    }
+    cwist_free(buf);
+    for (int tries = 0; atomic_load(&g_reap_closes) < CONNS && tries < 500; tries++) {
+        struct timespec nap = {.tv_sec = 0, .tv_nsec = 10 * 1000 * 1000};
+        nanosleep(&nap, NULL);
+    }
+    if (atomic_load(&g_reap_closes) != CONNS) {
+        fprintf(stderr, "reaped connections torn down: %d of %d\n", atomic_load(&g_reap_closes),
+                CONNS);
+        abort();
+    }
+    printf("idle reap with both slots armed tears down once: ok\n");
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+}
+
 static void test_server_close_first(void) {
+    run_in_child(run_reap_both_slots_child);
     run_in_child(run_close_reply_child);
     run_in_child(run_close_teardown_child);
     run_in_child(run_close_no_sweep_child);

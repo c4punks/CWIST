@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -2634,7 +2635,8 @@ static void test_http2_async_defer_rst_drops(void) {
     printf("Passed HTTP/2 async defer RST drop.\n");
 }
 
-static int http2_request_count;
+/* Bumped on the handler pool threads, read on the test thread. */
+static atomic_int http2_request_count;
 
 static void http2_counting_handler(void *user_ctx, cwist_http_request *req,
                                    cwist_http_response *res) {
