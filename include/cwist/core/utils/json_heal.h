@@ -142,7 +142,8 @@ cwist_heal_result_t cwist_json_heal(const char *input, const cwist_heal_config_t
  *
  * @param obj     cJSON object to modify in place.
  * @param schema  Schema descriptor.
- * @param log     Optional output buffer for change description.
+ * @param log     Optional output buffer for the change description; it is
+ *                written from its start and need not be initialized.
  * @param log_sz  Size of log buffer.
  * @return        Number of fields modified, or -1 on error.
  */
