@@ -96,7 +96,7 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 | HTTP/1.1 + HTTP/2 Client | ✅ | libcurl based, sync & async APIs |
 | HTTP/3 Client | ✅ | lsquic based, async stream callbacks, auto-retry with exponential backoff, conn timeout knobs |
 | WebSocket Server | ✅ | Upgrade, frame parsing, ping/pong |
-| TLS 1.3 / HTTPS | ✅ | BoringSSL, ECH, persistent HTTP/1.1 requests, split header/body writes, and shared prefork session-ticket keys |
+| TLS 1.3 / HTTPS | ✅ | BoringSSL, persistent HTTP/1.1 requests, split header/body writes, and shared prefork session-ticket keys |
 | Alt-Svc Header Injection | ✅ | HTTP/3 upgrade advertisement from HTTP/1.1/2 |
 | **io_uring Backend** | ✅ | io_uring readiness multiplexer in `src/sys/io/reactor.c` (one-shot POLL_ADD wait layer, epoll fallback); request I/O hot path stays synchronous |
 | **kqueue Backend** | ✅ | `src/sys/io/kqueue.c`, BSD/macOS I/O multiplexing event loop, integration tests in GitHub Actions CI gate |
@@ -148,7 +148,7 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 |---------|--------|-------|
 | JWT (encode/decode/verify) | ✅ | HS256 / RS256 |
 | Database Encryption | ✅ | `db_crypt` layer |
-| ECH (Encrypted Client Hello) | ✅ | BoringSSL ECH |
+| ECH (Encrypted Client Hello) | ⏳ | Not implemented: `cwist_app_use_ech` loads no ECH key or ECHConfig and returns `CWIST_FAILURE` on the supported TLS backends |
 | **PQC Hybrid KEM (TLS)** | ✅ | `cwist_app_use_pqc_layer` forces `X25519MLKEM768:X25519:P-256`, TLS 1.3 only |
 | **CSRF Protection** | ✅ | 256-bit double-submit cookie, constant-time comparison, strict SameSite, header and URL-encoded form support |
 | **Secure Headers** | ✅ | Automatic injection of HSTS, CSP, X-Frame-Options, Referrer-Policy, CORP via `cwist_http_response_add_security_headers()` |

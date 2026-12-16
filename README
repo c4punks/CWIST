@@ -113,7 +113,7 @@ ships with the entire stack:
 Protocols       HTTP/1.1, HTTP/2 (h2/h2c), HTTP/3 (QUIC),
                 WebSocket, WebTransport
 
-TLS / Security  BoringSSL, PQC hybrid groups, ECH, JWT,
+TLS / Security  BoringSSL, PQC hybrid groups, JWT,
                 DB Crypt, Monocypher
 
 Database        SQLite3 + ORM, Nuke DB (in-memory + WAL sync),
