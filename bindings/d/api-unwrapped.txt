@@ -793,6 +793,7 @@ cwist_sstring_substr: raw only: cwist/core/sstring/sstring.h
 cwist_sstring_trim: raw only: cwist/core/sstring/sstring.h
 cwist_strdup: raw only: cwist/core/mem/alloc.h
 cwist_stream_req_begin: raw only: cwist/sys/app/app.h
+cwist_stream_req_destroy: new in 4.5.1, wrapper pending
 cwist_stream_req_dispatch: raw only: cwist/sys/app/app.h
 cwist_stream_req_end: raw only: cwist/sys/app/app.h
 cwist_stream_req_feed: raw only: cwist/sys/app/app.h

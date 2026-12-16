@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (883) ==
+== functions (884) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -828,6 +828,7 @@ cwist_sstring_substr
 cwist_sstring_trim
 cwist_strdup
 cwist_stream_req_begin
+cwist_stream_req_destroy
 cwist_stream_req_dispatch
 cwist_stream_req_end
 cwist_stream_req_feed
@@ -889,7 +890,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (884) ==
+== function signatures (885) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1714,6 +1715,7 @@ cwist_sstring_substr: cwist_sstring * (cwist_sstring *, int, int)
 cwist_sstring_trim: cwist_error_t (cwist_sstring *)
 cwist_strdup: char * (const char *)
 cwist_stream_req_begin: cwist_stream_req_t * (const char *, size_t)
+cwist_stream_req_destroy: void (cwist_stream_req_t *)
 cwist_stream_req_dispatch: int (cwist_stream_req_t *, cwist_app *, cwist_stream_write_fn, void *)
 cwist_stream_req_end: int (cwist_stream_req_t *)
 cwist_stream_req_feed: int (cwist_stream_req_t *, const char *, size_t)

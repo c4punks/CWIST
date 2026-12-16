@@ -3692,6 +3692,12 @@ int cwist_stream_req_end(cwist_stream_req_t *r) {
     return 0;
 }
 
+void cwist_stream_req_destroy(cwist_stream_req_t *r) {
+    if (!r) return;
+    cwist_free(r->wire);
+    cwist_free(r);
+}
+
 int cwist_stream_req_dispatch(cwist_stream_req_t *r, cwist_app *app, cwist_stream_write_fn write_fn,
                               void *write_ctx) {
     if (!r) return -1;
@@ -3702,8 +3708,7 @@ int cwist_stream_req_dispatch(cwist_stream_req_t *r, cwist_app *app, cwist_strea
         rc =
             cwist_app_dispatch_stream(app, r->wire, r->head_len + r->body_len, write_fn, write_ctx);
     }
-    cwist_free(r->wire);
-    cwist_free(r);
+    cwist_stream_req_destroy(r);
     return rc;
 }
 

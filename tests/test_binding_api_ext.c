@@ -245,10 +245,40 @@ static void test_healthz_register_ex(void) {
     printf("Passed health probes with a release hook\n");
 }
 
+/* --- Streaming request that is never dispatched ------------------------------ */
+
+static void test_stream_req_destroy(void) {
+    static const char head[] = "POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 2097152\r\n\r\n";
+    /* Begun only. */
+    cwist_stream_req_t *sr = cwist_stream_req_begin(head, sizeof(head) - 1);
+    REQUIRE(sr);
+    cwist_stream_req_destroy(sr);
+
+    /* Begun and fed past the eagerly reserved size, so the buffer grew;
+     * the body is still short. Run under ASan/LSan this proves the release. */
+    sr = cwist_stream_req_begin(head, sizeof(head) - 1);
+    REQUIRE(sr);
+    char chunk[4096];
+    memset(chunk, 'a', sizeof(chunk));
+    for (int i = 0; i < 64; i++) REQUIRE(cwist_stream_req_feed(sr, chunk, sizeof(chunk)) == 0);
+    REQUIRE(cwist_stream_req_end(sr) == -1);
+    cwist_stream_req_destroy(sr);
+
+    /* Complete but not dispatched. */
+    static const char small[] = "POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\n";
+    sr = cwist_stream_req_begin(small, sizeof(small) - 1);
+    REQUIRE(sr && cwist_stream_req_feed(sr, "abc", 3) == 0 && cwist_stream_req_end(sr) == 0);
+    cwist_stream_req_destroy(sr);
+
+    cwist_stream_req_destroy(NULL);
+    printf("Passed streaming request release\n");
+}
+
 int main(void) {
     printf("Testing the binding C API, second set...\n");
     test_mux_handle_ex();
     test_healthz_register_ex();
+    test_stream_req_destroy();
     printf("All binding API (second set) tests passed!\n");
     return 0;
 }

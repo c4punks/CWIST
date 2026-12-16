@@ -954,4 +954,25 @@ int cwist_stream_req_end(cwist_stream_req_t *req);
 int cwist_stream_req_dispatch(cwist_stream_req_t *req, cwist_app *app,
                               cwist_stream_write_fn write_fn, void *write_ctx);
 
+/**
+ * @brief Release an incremental request that will not be dispatched.
+ *
+ * For a handle from cwist_stream_req_begin() that was abandoned, for
+ * example because the upload was cancelled or a cwist_stream_req_feed() or
+ * cwist_stream_req_end() call failed. Frees the handle and the bytes
+ * assembled so far.
+ *
+ * Ownership: the caller owns the handle from cwist_stream_req_begin() until
+ * it passes it to exactly one of cwist_stream_req_dispatch(), which always
+ * consumes it (also when it returns an error), or this function. Do not
+ * call this after cwist_stream_req_dispatch(), and do not use the handle
+ * after either call.
+ *
+ * Thread safety: a handle is not synchronized; use it from one thread at a
+ * time. Different handles are independent.
+ *
+ * @param req Handle to release; NULL is a no-op.
+ */
+void cwist_stream_req_destroy(cwist_stream_req_t *req);
+
 #endif
