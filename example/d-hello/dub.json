@@ -1,0 +1,9 @@
+{
+  "name": "d-hello",
+  "description": "CWIST hello world in D",
+  "license": "MIT",
+  "targetType": "executable",
+  "dependencies": {
+    "cwist": { "path": "../../bindings/d" }
+  }
+}

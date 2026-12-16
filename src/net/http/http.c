@@ -2931,6 +2931,103 @@ void cwist_http_response_set_body_ptr_managed(cwist_http_response *res, const vo
     res->ptr_body_cleanup_ctx = ctx;
 }
 
+/* --- Field accessors (stable ABI surface for language bindings) --- */
+
+static const char *http_sstring_view(const cwist_sstring *str, size_t *out_len) {
+    if (!str || !str->data) {
+        if (out_len) *out_len = 0;
+        return NULL;
+    }
+    if (out_len) *out_len = str->size;
+    return str->data;
+}
+
+cwist_http_method_t cwist_http_request_method(const cwist_http_request *req) {
+    return req ? req->method : CWIST_HTTP_UNKNOWN;
+}
+
+const char *cwist_http_request_path(const cwist_http_request *req, size_t *out_len) {
+    return http_sstring_view(req ? req->path : NULL, out_len);
+}
+
+const char *cwist_http_request_query(const cwist_http_request *req, size_t *out_len) {
+    const char *q = http_sstring_view(req ? req->query : NULL, out_len);
+    if (q && q[0] == '\0') q = NULL;
+    return q;
+}
+
+const char *cwist_http_request_version(const cwist_http_request *req, size_t *out_len) {
+    return http_sstring_view(req ? req->version : NULL, out_len);
+}
+
+const char *cwist_http_request_body(const cwist_http_request *req, size_t *out_len) {
+    const char *b = http_sstring_view(req ? req->body : NULL, out_len);
+    if (!b && req && req->body) b = "";
+    return b;
+}
+
+const char *cwist_http_request_header(const cwist_http_request *req, const char *name) {
+    if (!req || !name) return NULL;
+    return cwist_http_header_get(req->headers, name);
+}
+
+size_t cwist_http_request_foreach_header(const cwist_http_request *req,
+                                         cwist_http_header_visit_fn fn, void *ctx) {
+    if (!req || !fn) return 0;
+    size_t n = 0;
+    for (const cwist_http_header_node *h = req->headers; h; h = h->next) {
+        if (!h->key || !h->key->data) continue;
+        const char *v = (h->value && h->value->data) ? h->value->data : "";
+        size_t vlen = (h->value && h->value->data) ? h->value->size : 0;
+        n++;
+        if (fn(ctx, h->key->data, h->key->size, v, vlen) != 0) break;
+    }
+    return n;
+}
+
+const char *cwist_http_request_query_param(const cwist_http_request *req, const char *name) {
+    if (!req || !name || !req->query_params) return NULL;
+    return cwist_query_map_get(req->query_params, name);
+}
+
+const char *cwist_http_request_path_param(const cwist_http_request *req, const char *name) {
+    if (!req || !name || !req->path_params) return NULL;
+    return cwist_query_map_get(req->path_params, name);
+}
+
+cwist_http_status_t cwist_http_response_status(const cwist_http_response *res) {
+    return res ? res->status_code : (cwist_http_status_t)0;
+}
+
+void cwist_http_response_set_status(cwist_http_response *res, cwist_http_status_t status) {
+    if (res) res->status_code = status;
+}
+
+int cwist_http_response_set_body(cwist_http_response *res, const void *data, size_t len) {
+    if (!res || !res->body || (!data && len > 0)) return -1;
+    /* Copy first: data may point into the current (zero-copy) body. */
+    cwist_error_t err = cwist_sstring_assign_len(res->body, data ? (const char *)data : "", len);
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    if (!ok) return -1;
+    cwist_http_response_release_file_stream(res);
+    cwist_http_response_release_ptr_body(res);
+    return 0;
+}
+
+const void *cwist_http_response_body(const cwist_http_response *res, size_t *out_len) {
+    if (res && res->is_ptr_body) {
+        if (out_len) *out_len = res->ptr_body_len;
+        return res->ptr_body ? res->ptr_body : "";
+    }
+    return http_sstring_view(res ? res->body : NULL, out_len);
+}
+
+const char *cwist_http_response_header(const cwist_http_response *res, const char *name) {
+    if (!res || !name) return NULL;
+    return cwist_http_header_get(res->headers, name);
+}
+
 /**
  * @brief Set the Alt-Svc header value for HTTP/3 upgrade advertisement.
  * @param res Response object to modify.
@@ -5084,8 +5181,36 @@ cwist_sstring *cwist_http_stringify_response(cwist_http_response *res) {
     return s;
 }
 
+bool cwist_http_expect_continue_due(const cwist_http_request *req, size_t body_received) {
+    if (!req || !req->expect_100_seen) return false;
+    /* RFC 9110 section 10.1.1: the client is holding back content. */
+    if ((size_t)req->content_length > body_received ||
+        (req->te_chunked_seen && req->content_length == 0))
+        return true;
+    /* RFC 9110 section 7.8: with Upgrade and Expect: 100-continue, the 100
+     * MUST precede a 101. Whether the upgrade is taken is only known once
+     * the route runs, and section 10.1.1 lets a server send 100 even when
+     * the framing shows no content, so send it whenever Upgrade is there. */
+    return cwist_http_header_get(req->headers, "Upgrade") != NULL;
+}
+
 static bool http_is_token_char(unsigned char c) {
     return c != 0 && (isalnum(c) || strchr("!#$%&'*+-.^_`|~", c) != NULL);
+}
+
+/* Longest method CWIST implements: "OPTIONS" and "CONNECT". Every other
+ * method is answered 501 before routing (internal_route_handler). */
+#define HTTP_MAX_METHOD_LEN 7
+
+bool cwist_http_method_overlong(const char *buf, size_t len) {
+    if (!buf) return false;
+    size_t i = 0;
+    while (i + 1 < len && buf[i] == '\r' && buf[i + 1] == '\n') i += 2;
+    if (len - i <= HTTP_MAX_METHOD_LEN) return false;
+    for (size_t n = 0; n <= HTTP_MAX_METHOD_LEN; n++) {
+        if (!http_is_token_char((unsigned char)buf[i + n])) return false;
+    }
+    return true;
 }
 
 static bool http_ipv4_is_valid(const char *s, size_t len) {
@@ -5390,9 +5515,22 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         const char *path_end = sp2;
         size_t target_len = (size_t)(path_end - path_start);
         if (target_len == 0 || memchr(path_start, '#', target_len)) goto malformed_request;
+        /* RFC 9112 section 3: an invalid request-line SHOULD get 400.
+         * Octets above 0x7e and the backslash are outside the URI grammar
+         * (RFC 3986 sections 2 and 3.3). Some servers read a backslash as
+         * a path separator, and recipients differ on whether raw non-ASCII
+         * octets are encoded, passed on or refused, so a request behind
+         * the reverse proxy could be routed differently here and upstream.
+         * Other printable octets outside the grammar ("|", "{", "^", ...)
+         * are still accepted: common clients send them unencoded in
+         * queries. A "%" must start a pct-encoded triplet (RFC 3986
+         * section 2.1), as the HTTP/2 and HTTP/3 :path check requires. */
         for (size_t i = 0; i < target_len; i++) {
             unsigned char c = (unsigned char)path_start[i];
-            if (c < 0x20 || c == 0x7f) goto malformed_request;
+            if (c < 0x20 || c >= 0x7f || c == '\\') goto malformed_request;
+            if (c == '%' && (i + 2 >= target_len || !isxdigit((unsigned char)path_start[i + 1]) ||
+                             !isxdigit((unsigned char)path_start[i + 2])))
+                goto malformed_request;
         }
         if (path_start[0] != '/' && !(target_len == 1 && path_start[0] == '*' &&
                                       req->method == CWIST_HTTP_OPTIONS) &&
@@ -5505,6 +5643,8 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
     bool te_seen = false;
     bool expect_100 = false, expect_bad = false;
     bool connection_close = false, connection_keep_alive = false;
+    const char *ctype_value = NULL; /* first Content-Type value, in raw_request */
+    size_t ctype_len = 0;
     const bool is_http11 = req->version->data && req->version->size == 8 &&
                            memcmp(req->version->data, "HTTP/1.1", 8) == 0;
 
@@ -5607,6 +5747,19 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                             req->content_length = len;
                         }
                     }
+                }
+            } else if (key_len == 12 && (k0 == 'C' || k0 == 'c')) {
+                if (strncasecmp(line_start, "Content-Type", 12) == 0) {
+                    /* RFC 9110 sections 5.3 and 8.3: Content-Type is a
+                     * singleton field. Two lines with different values give
+                     * the application, and any upstream the request is
+                     * forwarded to, two ways to read the content; identical
+                     * repeats are harmless and still accepted. */
+                    if (ctype_value &&
+                        (ctype_len != val_len || memcmp(ctype_value, val_start, val_len) != 0))
+                        goto malformed_request;
+                    ctype_value = val_start;
+                    ctype_len = val_len;
                 }
             } else if (key_len == 4 && (k0 == 'H' || k0 == 'h')) {
                 if (strncasecmp(line_start, "Host", 4) == 0) {
@@ -6228,6 +6381,12 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
             if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
             return NULL;
         }
+        /* RFC 9112 section 3: a method longer than any implemented gets
+         * 501, without first reading up to the header limit. */
+        if (cwist_http_method_overlong(read_buf, total_received)) {
+            if (err_out) *err_out = CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED;
+            return NULL;
+        }
         if (total_received >= buf_size - 1) {
             /* Fat Cookie/Authorization combinations can legitimately push a
              * header block past the read buffer; without this trail the drop
@@ -6286,12 +6445,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
     /* RFC 9110 section 10.1.1: the parser already validated that any Expect value is
      * exactly "100-continue"; answer it before waiting on the body. Flags were
      * recorded during the header pass — no second walk needed. */
-    const bool te = req->te_chunked_seen;
-    const bool expect = req->expect_100_seen;
-    if (expect &&
-        ((size_t)req->content_length > body_received || (te && req->content_length == 0))) {
-        http_send_100_continue(client_fd);
-    }
+    if (cwist_http_expect_continue_due(req, body_received)) http_send_100_continue(client_fd);
 
     // 2. Read body based on Content-Length or Transfer-Encoding
     if (req->content_length > 0) {
@@ -6370,7 +6524,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
     } else {
         /* A surviving Transfer-Encoding header was validated by the parser as
          * chunked-only with chunked final, so presence alone selects framing. */
-        if (te) {
+        if (req->te_chunked_seen) {
             if (body_received > 0) {
                 memmove(read_buf, header_end + 4, body_received);
             }
@@ -6591,6 +6745,13 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
                 return CWIST_RECV_FATAL;
             }
+            /* RFC 9112 section 3: 501 for a method longer than any
+             * implemented, before the header limit is reached. */
+            if (cwist_http_method_overlong(conn->rbuf + lead, conn->len - lead)) {
+                if (st) http_nb_state_free(st);
+                if (err_out) *err_out = CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED;
+                return CWIST_RECV_FATAL;
+            }
             if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
                 cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
                 CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
@@ -6637,11 +6798,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
 
         /* RFC 9110 section 10.1.1: answer a validated Expect: 100-continue once, before
          * the stash accumulates the full body. Flags come from the header pass. */
-        const bool te = req->te_chunked_seen;
-        const bool expect = req->expect_100_seen;
         size_t body_received = conn->len - header_len;
-        if (expect && !conn->expect_continue_sent &&
-            ((size_t)req->content_length > body_received || (te && req->content_length == 0))) {
+        if (!conn->expect_continue_sent && cwist_http_expect_continue_due(req, body_received)) {
             /* Buffered coalesced responses must drain first: the client holds
              * the body until this interim reply arrives. */
             cwist_http_coalesce_flush_blocking(conn->fd, conn);

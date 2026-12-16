@@ -1,0 +1,14 @@
+{
+  "name": "cwist",
+  "description": "D bindings for the CWIST C web framework (ImportC raw API plus an idiomatic layer)",
+  "license": "MIT",
+  "targetType": "library",
+  "toolchainRequirements": {
+    "frontend": ">=2.106"
+  },
+  "sourcePaths": ["source"],
+  "importPaths": ["source"],
+  "preGenerateCommands": ["sh \"$PACKAGE_DIR/tools/cwist-flags.sh\" \"$PACKAGE_DIR/.dub/cwist\""],
+  "dflags": ["@$PACKAGE_DIR/.dub/cwist/cwist-dflags.rsp"],
+  "lflags": ["@$PACKAGE_DIR/.dub/cwist/cwist-lflags.rsp"]
+}

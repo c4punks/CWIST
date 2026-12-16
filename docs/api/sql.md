@@ -46,7 +46,7 @@ Every non-NULL value is a JSON string whatever its SQLite type (`"id":"1"`,
 not `"id":1`), and NULL is JSON `null`. Convert numbers yourself, or use the
 ORM, which keeps column types.
 
-Integrate the handle with the framework via `cwist_app_use_db(app, "app.db");` — every incoming `cwist_http_request` then exposes the pointer at `req->db`.
+Integrate the handle with the framework via `cwist_app_use_db(app, "app.db");` - every incoming `cwist_http_request` then exposes the pointer at `req->db`.
 
 ## Schema Migrations
 

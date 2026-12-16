@@ -62,6 +62,30 @@ typedef void (*cwist_error_handler_func)(cwist_http_request *req, cwist_http_res
                                          cwist_http_status_t status);
 
 /**
+ * @brief WebSocket handler that also receives the context it was registered with.
+ *
+ * Registered through cwist_app_ws_ex() and cwist_app_ws_opt_ex(). @p user_ctx
+ * comes first, matching cwist_handler_ex_func.
+ * @param user_ctx The pointer passed at registration.
+ * @param ws Pointer to the WebSocket context.
+ */
+typedef void (*cwist_ws_handler_ex_func)(void *user_ctx, cwist_websocket *ws);
+
+/**
+ * @brief Error handler that also receives the context it was registered with.
+ *
+ * Registered through cwist_app_set_error_handler_ex() and
+ * cwist_app_register_error_handler_ex().
+ * @param user_ctx The pointer passed at registration.
+ * @param req Request that produced the error.
+ * @param res Response to fill in.
+ * @param status Status code being reported.
+ */
+typedef void (*cwist_error_handler_ex_func)(void *user_ctx, cwist_http_request *req,
+                                            cwist_http_response *res,
+                                            cwist_http_status_t status);
+
+/**
  * @brief Callback function type for handling WebTransport sessions over HTTP/3.
  *
  * @param req    Parsed HTTP request object (CONNECT with :protocol=webtransport).
@@ -339,6 +363,55 @@ cwist_error_t cwist_app_use_ex(cwist_app *app, cwist_middleware_func mw,
 void cwist_app_set_error_handler(cwist_app *app, cwist_error_handler_func handler);
 void cwist_app_register_error_handler(cwist_app *app, cwist_http_status_t status,
                                       cwist_error_handler_func handler);
+
+/**
+ * @brief Install the global error handler with a user context.
+ *
+ * Context-carrying form of cwist_app_set_error_handler(). The handler runs
+ * for the framework-generated errors (400 for an unusable request target,
+ * 404, 405) when no per-status handler matches. It replaces any global
+ * handler installed before, by either function; a replaced context is
+ * released with its destructor. A later cwist_app_set_error_handler() call
+ * (or a direct assignment to cwist_app.error_handler) takes precedence over
+ * this one.
+ *
+ * Ownership of @p user_ctx passes to the app. When @p destroy is not NULL it
+ * runs exactly once with @p user_ctx: when the app is destroyed, when the
+ * global handler is replaced, or immediately if the call fails. Multiport
+ * sub-apps share the context without owning it.
+ *
+ * @param app Application being configured.
+ * @param handler Handler to install; NULL removes the context-carrying
+ *        global handler (and releases its context).
+ * @param user_ctx Opaque pointer passed to @p handler (may be NULL).
+ * @param destroy Optional destructor for @p user_ctx.
+ * @return INT16 0 on success; INT16 -1 when @p app is NULL or memory ran out.
+ */
+cwist_error_t cwist_app_set_error_handler_ex(cwist_app *app, cwist_error_handler_ex_func handler,
+                                             void *user_ctx,
+                                             cwist_handler_ctx_destroy_func destroy);
+
+/**
+ * @brief Install an error handler for one status code with a user context.
+ *
+ * Context-carrying form of cwist_app_register_error_handler(). It replaces
+ * any handler registered for @p status before, by either function; a replaced
+ * context is released with its destructor. Per-status handlers take
+ * precedence over the global one. Ownership of @p user_ctx follows the rules
+ * of cwist_app_set_error_handler_ex().
+ *
+ * @param app Application being configured.
+ * @param status Status code the handler is for.
+ * @param handler Handler to install (must not be NULL).
+ * @param user_ctx Opaque pointer passed to @p handler (may be NULL).
+ * @param destroy Optional destructor for @p user_ctx.
+ * @return INT16 0 on success; INT16 -1 when @p app or @p handler is NULL or
+ *         memory ran out.
+ */
+cwist_error_t cwist_app_register_error_handler_ex(cwist_app *app, cwist_http_status_t status,
+                                                  cwist_error_handler_ex_func handler,
+                                                  void *user_ctx,
+                                                  cwist_handler_ctx_destroy_func destroy);
 /** @} */
 
 /**
@@ -557,11 +630,18 @@ void cwist_app_ws_async(cwist_app *app, const char *path, cwist_ws_on_message_t 
  * cwist_app_use() runs on the upgrade request before this check.
  *
  * Each entry is an exact origin such as "https://app.example.com" or
- * "http://localhost:5173", or "same-origin", which accepts an Origin whose
- * host and port equal the request's Host header. With a list set, a
- * handshake without an Origin header, or with one not on the list, gets
- * 403. Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same entries,
- * comma-separated) when it is set, and otherwise accept any Origin.
+ * "http://localhost:5173", "same-origin", which accepts an Origin with the
+ * request's scheme (https on TLS, http otherwise) whose host and port equal
+ * the request's Host header (a default port may be omitted), or "*", which
+ * accepts any Origin and a handshake without one. With a list set, a handshake without
+ * an Origin header, or with one not on the list, gets 403 (unless the list
+ * has "*"). Routes without a list use CWIST_WS_ALLOWED_ORIGINS (the same
+ * entries, comma-separated) when it is set. When neither is set, a
+ * handshake with an Origin must be same-origin and one without Origin is
+ * accepted: browsers always send Origin, while clients that send none
+ * (CLI tools, servers) carry no browser cookies for a foreign page.
+ * X-Forwarded-Proto is not trusted: behind a TLS-terminating proxy the
+ * request is plain, so list the page's https origin explicitly.
  *
  * The strings are copied. Call after the route was registered with
  * cwist_app_ws(), cwist_app_ws_opt() or cwist_app_ws_async(); pass NULL and
@@ -594,6 +674,64 @@ void cwist_app_patch_opt(cwist_app *app, const char *path, cwist_handler_func ha
                          cwist_endpoint_opt_t opts);
 void cwist_app_ws_opt(cwist_app *app, const char *path, cwist_ws_handler_func handler,
                       cwist_endpoint_opt_t opts);
+
+/**
+ * @brief Register a WebSocket route whose handler receives a user context.
+ *
+ * Behaves like cwist_app_ws(), but the handler is called as
+ * `handler(user_ctx, ws)`. Ownership of @p user_ctx follows the rules of
+ * cwist_app_get_ex(). On the C1M path the blocking handler runs on its own
+ * thread and may still be running when cwist_app_destroy() releases the
+ * context, exactly as a cwist_app_ws() handler may outlive the app; stop the
+ * server and let WebSocket handlers return before destroying the app.
+ *
+ * @param app Application being configured.
+ * @param path GET route that should upgrade to WebSocket.
+ * @param handler WebSocket handler invoked after a successful upgrade.
+ * @param user_ctx Opaque pointer passed to @p handler (may be NULL).
+ * @param destroy Optional destructor for @p user_ctx.
+ * @return INT16 0 on success; INT16 -1 when @p app, @p path or @p handler is
+ *         NULL, the route could not be allocated, or WebSocket support is
+ *         compiled out (CWIST_WS=0).
+ */
+cwist_error_t cwist_app_ws_ex(cwist_app *app, const char *path, cwist_ws_handler_ex_func handler,
+                              void *user_ctx, cwist_handler_ctx_destroy_func destroy);
+
+/**
+ * @brief cwist_app_ws_ex() with explicit endpoint options.
+ *
+ * @p opts 0 means CWIST_ENDPOINT_DEFAULT, as for cwist_app_ws_opt().
+ */
+cwist_error_t cwist_app_ws_opt_ex(cwist_app *app, const char *path,
+                                  cwist_ws_handler_ex_func handler, cwist_endpoint_opt_t opts,
+                                  void *user_ctx, cwist_handler_ctx_destroy_func destroy);
+
+/**
+ * @brief Register an HTTP route with a user context, endpoint options and an
+ * optional name.
+ *
+ * The general form of the routing functions: it covers what the `_ex`,
+ * `_opt` and `_named` families do separately, so a caller can combine a
+ * closure with endpoint options and a name for cwist_url_for(). The handler
+ * is called as `handler(user_ctx, req, res)`. Ownership of @p user_ctx follows
+ * the rules of cwist_app_get_ex().
+ *
+ * @param app Application being configured.
+ * @param method HTTP method of the route (CWIST_HTTP_GET, ...). CWIST_HTTP_UNKNOWN
+ *        is rejected.
+ * @param path Route path; may contain `:param` segments.
+ * @param name Route name for cwist_url_for(), or NULL. The string is copied.
+ * @param opts Endpoint flags; 0 means CWIST_ENDPOINT_DEFAULT.
+ * @param handler Handler invoked for matching requests.
+ * @param user_ctx Opaque pointer passed to @p handler (may be NULL).
+ * @param destroy Optional destructor for @p user_ctx.
+ * @return INT16 0 on success; INT16 -1 when @p app, @p path or @p handler is
+ *         NULL, @p method is out of range, or the route could not be allocated.
+ */
+cwist_error_t cwist_app_route_ex(cwist_app *app, cwist_http_method_t method, const char *path,
+                                 const char *name, cwist_endpoint_opt_t opts,
+                                 cwist_handler_ex_func handler, void *user_ctx,
+                                 cwist_handler_ctx_destroy_func destroy);
 
 void cwist_app_enable_metrics(cwist_app *app);
 void cwist_app_enable_healthz(cwist_app *app);

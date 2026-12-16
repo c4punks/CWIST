@@ -422,6 +422,44 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     pthread_mutex_unlock(&g_https_pool.mutex);
 }
 
+/* The pool context of the cleartext connections this pool serves (h2c,
+ * #1584). It marks them for teardown, which must not count them as TLS
+ * connections; nothing reads it as a TLS context. */
+static cwist_https_context g_https_cleartext_ctx;
+
+bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
+                                 void (*handler)(cwist_https_connection *, void *),
+                                 void *user_ctx) {
+    if (fd < 0 || !handler || !g_https_pool_initialized) return false;
+    cwist_https_connection *conn = (cwist_https_connection *)cwist_alloc(sizeof(*conn));
+    if (!conn) return false;
+    memset(conn, 0, sizeof(*conn));
+    conn->fd = fd;
+    conn->negotiated_http2 = true;
+    conn->negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2;
+    conn->pool_ctx = &g_https_cleartext_ctx;
+    if (replay && replay_len > 0) {
+        /* Bytes the accept path already read (the preface and whatever
+         * followed it); the HTTP/2 layer reads them before the socket. */
+        conn->read_buf = (char *)cwist_alloc(replay_len);
+        if (!conn->read_buf) {
+            cwist_free(conn);
+            return false;
+        }
+        memcpy(conn->read_buf, replay, replay_len);
+        conn->buf_len = replay_len;
+    }
+    if (cwist_full_gc_enabled()) {
+        /* Same handoff as https_wrap_established: the registry, not this
+         * thread's sweep list, owns the connection from here. */
+        cwist_gc_scope_disown(conn);
+        cwist_gc_scope_disown(conn->read_buf);
+        cwist_conn_registry_track(conn, https_close_conn_cb);
+    }
+    https_pool_submit_conn(conn, &g_https_cleartext_ctx, handler, user_ctx);
+    return true;
+}
+
 /**
  * @brief Shut down the global HTTPS thread pool: signal workers to exit,
  *        join them, close any connections still queued, and destroy the
@@ -790,8 +828,9 @@ bool cwist_https_yield(cwist_https_connection *conn) {
 }
 
 bool cwist_https_conn_idle(cwist_https_connection *conn) {
-    if (!conn || !conn->ssl || conn->buf_len > 0) return false;
-    if (SSL_pending(conn->ssl) > 0) return false;
+    if (!conn || conn->fd < 0 || conn->buf_len > 0) return false;
+    /* A cleartext connection (h2c) has no TLS buffer, only the socket. */
+    if (conn->ssl && SSL_pending(conn->ssl) > 0) return false;
     struct pollfd pfd = {.fd = conn->fd, .events = POLLIN};
     return poll(&pfd, 1, 0) == 0;
 }
@@ -2018,8 +2057,10 @@ static void https_connection_teardown(cwist_https_connection *conn) {
     if (conn) {
         /* Balances the increment at wrap time; teardown is the single exit
          * point for every established connection (public close and the
-         * full-GC registry sweep alike). */
-        atomic_fetch_sub_explicit(&g_tls_connections_active, 1, memory_order_relaxed);
+         * full-GC registry sweep alike). Cleartext h2c connections were
+         * never counted. */
+        if (conn->pool_ctx != &g_https_cleartext_ctx)
+            atomic_fetch_sub_explicit(&g_tls_connections_active, 1, memory_order_relaxed);
         if (conn->proto_state && conn->proto_state_free) {
             conn->proto_state_free(conn->proto_state);
             conn->proto_state = NULL;
@@ -2142,6 +2183,13 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
             }
         }
 
+        /* RFC 9112 section 3: 501 for a method longer than any
+         * implemented, before the header limit is reached. */
+        if (cwist_http_method_overlong(conn->read_buf, total_received)) {
+            *perr = CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED;
+            return NULL;
+        }
+
         if (total_received >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
             *perr = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
             return NULL;
@@ -2208,11 +2256,7 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
 
     /* RFC 9110 section 10.1.1: the parser accepted Expect: 100-continue;
      * answer it before waiting for a body the client is holding back. */
-    if (req->expect_100_seen &&
-        ((size_t)req->content_length > body_received ||
-         (req->te_chunked_seen && req->content_length == 0))) {
-        https_send_continue(conn);
-    }
+    if (cwist_http_expect_continue_due(req, body_received)) https_send_continue(conn);
 
     if (req->content_length > 0) {
         if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
@@ -2429,6 +2473,7 @@ static void https_send_parse_error(cwist_https_connection *conn, cwist_http_pars
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: status = 431; break;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: status = 501; break;
         case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: status = 505; break;
+        case CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: status = 501; break;
         default: return;
     }
     if (!conn->ssl) return;
@@ -2746,6 +2791,20 @@ void cwist_tls_info_h3_clear(void) {
     t_h3_tls_group = 0;
 }
 
+static __thread const cwist_http_request *t_h2_tls_req;
+static __thread cwist_tls_info t_h2_tls;
+
+void cwist_tls_info_h2_set(const cwist_http_request *req, uint16_t version, uint16_t group) {
+    t_h2_tls_req = req;
+    t_h2_tls.version = version;
+    t_h2_tls.group = group;
+}
+
+void cwist_tls_info_h2_clear(void) {
+    t_h2_tls_req = NULL;
+    memset(&t_h2_tls, 0, sizeof(t_h2_tls));
+}
+
 bool cwist_tls_group_is_pq(uint16_t group) {
     switch (group) {
 #ifdef SSL_GROUP_X25519_MLKEM768
@@ -2766,6 +2825,11 @@ bool cwist_tls_group_is_pq(uint16_t group) {
 bool cwist_http_request_tls_info(const cwist_http_request *req, cwist_tls_info *out) {
     if (!req || !out) return false;
     memset(out, 0, sizeof(*out));
+    if (t_h2_tls_req == req) {
+        /* An HTTP/2 handler thread: the connection thread owns the SSL. */
+        *out = t_h2_tls;
+        return true;
+    }
     if (req->https_conn) {
         const cwist_https_connection *conn = (const cwist_https_connection *)req->https_conn;
         if (!conn->ssl) return false;

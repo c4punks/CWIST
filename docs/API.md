@@ -22,5 +22,5 @@ function signature.
 
 ## See also
 
-*   [docs/README.md](README.md) — documentation map (tutorials, guides, references).
-*   [Doxygen HTML](https://c4punks.github.io/CWIST/) — generated from annotated headers.
+*   [docs/README.md](README.md) - documentation map (tutorials, guides, references).
+*   [Doxygen HTML](https://c4punks.github.io/CWIST/) - generated from annotated headers.

@@ -74,6 +74,28 @@ jobs:
       # example/rust-hello is not a member of the bindings/rust workspace, so
       # cargo test above never builds it: build it against the installed
       # CWIST, run it and check real responses over HTTP.
+      # Shrink-only coverage gate: every API baseline function is bound in
+      # cwist-sys (or blocklisted) and wrapped in cwist (or listed in
+      # api-unwrapped.txt, which may not grow for existing functions).
+      - name: API coverage gate (cwist-sys and cwist)
+        shell: bash
+        run: |
+          bindings=$(find bindings/rust/target -path '*/out/bindings.rs' | head -1)
+          base=""
+          if [ -n "${{ github.base_ref }}" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+            base="--base-ref FETCH_HEAD"
+          fi
+          python3 scripts/ci/check_rust_binding_coverage.py --bindings "$bindings" $base
+
+      # What docs.rs does: no libcwist, DOCS_RS set, the committed bindings.
+      - name: docs.rs-equivalent build (no libcwist)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          env -u PKG_CONFIG_PATH DOCS_RS=1 CARGO_TARGET_DIR="$RUNNER_TEMP/docsrs" \
+            cargo doc --no-deps --manifest-path bindings/rust/Cargo.toml
+
       - name: example/rust-hello serves requests
         shell: bash
         run: |

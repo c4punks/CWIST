@@ -111,7 +111,7 @@ yet (for example, the wasip2 demo does not promise crash-durable writes).
 | **Rendering** | HTML builder, scoped-CSS components, template engine, JSON builder |
 | **Observability** | Structured access logs, metrics endpoint, healthz |
 | **Tooling** | `cwist` CLI: scaffolding, incremental hot reload, OpenAPI 3.1 from Doxygen annotations, proto3 codegen |
-| **Bindings** | [Rust](bindings/rust) and [Zig](bindings/zig) |
+| **Bindings** | [Rust](bindings/rust), [Zig](bindings/zig) and [D](bindings/d) |
 
 ## Performance: throughput, latency, and tails
 
@@ -456,7 +456,7 @@ with its default and v4 support status, is in
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CWIST_WORKERS` | `1` | Worker processes to fork before entering the event loop. |
+| `CWIST_WORKERS` | one per CPU | Worker processes to fork before entering the event loop (positive integer or `auto`). |
 | `CWIST_C1M_MODE` | `true` | `1` selects the CWIST reactor, `0` the Classic pool. |
 | `CWIST_HTTP_BATCH` | `16` | Pipelined HTTP/1.1 requests dispatched per event-loop turn (clamped to `[1, 1024]`). |
 | `CWIST_HTTP_YIELD_BATCH` | `16` | Dispatch yield granularity within a batch before re-posting the connection. |
@@ -570,7 +570,7 @@ Runnable demos under [example/](example/): a [minimal server](example/simple-ser
 [WebSocket Othello game](example/othello-web), [WebRTC](example/webrtc),
 [WebTransport](example/webtransport), the WASM hosts
 ([Service Worker](example/wasm-service-worker), [wasip2](example/wasip2-kv)),
-[Rust](example/rust-hello) and [Zig](example/zig-hello) hello-worlds, and the
+[Rust](example/rust-hello), [Zig](example/zig-hello) and [D](example/d-hello) hello-worlds, and the
 [rps-showcase](example/rps-showcase) throughput demo. The
 [examples table](docs/README.md#4-runnable-examples) lists them all.
 

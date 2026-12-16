@@ -92,7 +92,8 @@ fn write_header(res: &mut sys::cwist_http_response, name: &str, value: &str) -> 
     let value = CString::new(value).map_err(|_| Error::InteriorNul("header value"))?;
     // SAFETY: res.headers is the response's own list head; CWIST copies both
     // strings before returning.
-    let err = unsafe { sys::cwist_http_header_add(&mut res.headers, name.as_ptr(), value.as_ptr()) };
+    let err =
+        unsafe { sys::cwist_http_header_add(&mut res.headers, name.as_ptr(), value.as_ptr()) };
     if consume(err) {
         Ok(())
     } else {
@@ -102,8 +103,12 @@ fn write_header(res: &mut sys::cwist_http_response, name: &str, value: &str) -> 
 
 /// The request passed to a route handler.
 ///
-/// Borrows CWIST's request object for one handler call; values it returns
-/// cannot outlive that call.
+/// Borrows CWIST's request object for one handler call. Values its getters
+/// return borrow the `Request` itself, so they cannot outlive the call, and
+/// in middleware they cannot be held across [`Next::run`](crate::Next::run),
+/// which takes the request mutably: the rest of the chain may rewrite the
+/// fields they point into. Read them again after `run` returns, or copy them
+/// first with [`Request::to_owned`].
 pub struct Request<'a> {
     raw: NonNull<sys::cwist_http_request>,
     _borrow: PhantomData<&'a sys::cwist_http_request>,
@@ -111,10 +116,14 @@ pub struct Request<'a> {
 
 impl<'a> Request<'a> {
     /// # Safety
-    /// `raw` points to a request that CWIST keeps alive, and that nothing
-    /// else modifies, for `'a`.
+    /// `raw` points to a request that CWIST keeps alive for `'a`, and that
+    /// nothing else modifies while this value is borrowed (a `&mut Request`
+    /// handed to the rest of a middleware chain may modify it).
     pub(crate) unsafe fn from_raw(raw: NonNull<sys::cwist_http_request>) -> Self {
-        Request { raw, _borrow: PhantomData }
+        Request {
+            raw,
+            _borrow: PhantomData,
+        }
     }
 
     pub(crate) fn raw(&self) -> NonNull<sys::cwist_http_request> {
@@ -143,50 +152,120 @@ impl<'a> Request<'a> {
 
     /// The request path without the query string, e.g. `/users/7`, or
     /// `None` if it is not valid UTF-8.
-    pub fn path(&self) -> Option<&'a str> {
+    pub fn path(&self) -> Option<&str> {
         // SAFETY: the path sstring belongs to the request (from_raw's contract).
         std::str::from_utf8(unsafe { sstring_bytes(self.get().path) }).ok()
     }
 
     /// The request body.
-    pub fn body(&self) -> &'a [u8] {
+    pub fn body(&self) -> &[u8] {
         // SAFETY: the body sstring belongs to the request.
         unsafe { sstring_bytes(self.get().body) }
     }
 
     /// The value of a request header (case-insensitive name), if present and
     /// valid UTF-8.
-    pub fn header(&self, name: &str) -> Option<&'a str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         let name = CString::new(name).ok()?;
         // SAFETY: the header list belongs to the request; the returned value
         // is owned by that list.
-        unsafe { c_str(sys::cwist_http_header_get(self.get().headers, name.as_ptr())) }
+        unsafe {
+            c_str(sys::cwist_http_header_get(
+                self.get().headers,
+                name.as_ptr(),
+            ))
+        }
     }
 
     /// The 32-character OpenTelemetry trace ID for this request, if it is
     /// running behind [`middleware::otel_trace`](crate::middleware::otel_trace).
-    pub fn otel_trace_id(&self) -> Option<&'a str> {
+    pub fn otel_trace_id(&self) -> Option<&str> {
         // SAFETY: CWIST keeps the ID valid for this handler call.
         unsafe { c_str(sys::cwist_mw_otel_get_trace_id(self.raw.as_ptr())) }
     }
 
     /// A path parameter captured by a `:name` segment of the route.
-    pub fn param(&self, name: &str) -> Option<&'a str> {
+    pub fn param(&self, name: &str) -> Option<&str> {
         self.map_get(self.get().path_params, name)
     }
 
     /// A query-string parameter (`?name=value`).
-    pub fn query(&self, name: &str) -> Option<&'a str> {
+    pub fn query(&self, name: &str) -> Option<&str> {
         self.map_get(self.get().query_params, name)
     }
 
-    fn map_get(&self, map: *mut sys::cwist_query_map, name: &str) -> Option<&'a str> {
+    /// Every request header as `(name, value)` pairs, in the order CWIST
+    /// stores them. Pairs that are not valid UTF-8 are skipped.
+    pub fn headers(&self) -> Vec<(&str, &str)> {
+        let mut out = Vec::new();
+        let mut node = self.get().headers;
+        // SAFETY: the header list belongs to the request (from_raw's
+        // contract); every node and its sstrings live as long as it does.
+        while let Some(n) = unsafe { node.as_ref() } {
+            let key = std::str::from_utf8(unsafe { sstring_bytes(n.key) });
+            let value = std::str::from_utf8(unsafe { sstring_bytes(n.value) });
+            if let (Ok(k), Ok(v)) = (key, value) {
+                out.push((k, v));
+            }
+            node = n.next;
+        }
+        out
+    }
+
+    /// The raw query string without the leading `?`, e.g. `a=1&b=2`.
+    pub fn query_string(&self) -> Option<&str> {
+        // SAFETY: the query sstring belongs to the request.
+        std::str::from_utf8(unsafe { sstring_bytes(self.get().query) }).ok()
+    }
+
+    /// Copies the method, path, query string, headers and body, so they can
+    /// be kept past the handler call or across [`Next::run`](crate::Next::run).
+    pub fn to_owned(&self) -> OwnedRequest {
+        OwnedRequest {
+            method: self.method(),
+            path: self.path().unwrap_or_default().to_owned(),
+            query: self.query_string().unwrap_or_default().to_owned(),
+            headers: self
+                .headers()
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+            body: self.body().to_vec(),
+        }
+    }
+
+    fn map_get(&self, map: *mut sys::cwist_query_map, name: &str) -> Option<&str> {
         if map.is_null() {
             return None;
         }
         let name = CString::new(name).ok()?;
         // SAFETY: the map belongs to the request; the value is owned by it.
         unsafe { c_str(sys::cwist_query_map_get(map, name.as_ptr())) }
+    }
+}
+
+/// A copy of a request, made with [`Request::to_owned`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedRequest {
+    /// The request method.
+    pub method: Method,
+    /// The path without the query string.
+    pub path: String,
+    /// The raw query string without the leading `?`.
+    pub query: String,
+    /// Header `(name, value)` pairs in the order CWIST stored them.
+    pub headers: Vec<(String, String)>,
+    /// The request body.
+    pub body: Vec<u8>,
+}
+
+impl OwnedRequest {
+    /// The first header named `name`, compared case-insensitively.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -203,7 +282,10 @@ impl<'a> Response<'a> {
     /// `raw` points to a response that CWIST keeps alive, and that nothing
     /// else accesses, for `'a`.
     pub(crate) unsafe fn from_raw(raw: NonNull<sys::cwist_http_response>) -> Self {
-        Response { raw, _borrow: PhantomData }
+        Response {
+            raw,
+            _borrow: PhantomData,
+        }
     }
 
     pub(crate) fn raw(&self) -> NonNull<sys::cwist_http_response> {

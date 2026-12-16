@@ -13,7 +13,6 @@
 #include "../file_confine.h"
 #include "routes_internal.h"
 #include "app_route_internal.h"
-#include "h2c_slots_internal.h"
 /* Application headers (external) */
 #include <cwist/sys/app/app.h>
 #include <cwist/net/http/session.h>
@@ -521,6 +520,7 @@ typedef struct cwist_route_entry {
      *  or a multiport clone sharing the root app's context). */
     cwist_handler_ctx_destroy_func ctx_destroy;
     cwist_ws_handler_func ws_handler;
+    cwist_ws_handler_ex_func ws_handler_ex; ///< Set instead of ws_handler; called with user_ctx.
     cwist_ws_on_message_t ws_async_on_message;
     cwist_ws_on_open_t ws_async_on_open;
     cwist_ws_on_close_t ws_async_on_close;
@@ -541,22 +541,37 @@ typedef struct cwist_ws_route_policy {
     bool no_deflate;
 } cwist_ws_route_policy;
 
-/** Handler half of a route registration: exactly one of handler, handler_ex
- *  or ws_handler is set (or none, for cwist_app_ws_async()). */
+/** Handler half of a route registration: exactly one of handler, handler_ex,
+ *  ws_handler or ws_handler_ex is set (or none, for cwist_app_ws_async()).
+ *  user_ctx and ctx_destroy belong to handler_ex or ws_handler_ex. */
 typedef struct {
     cwist_handler_func handler;
     cwist_handler_ex_func handler_ex;
     void *user_ctx;
     cwist_handler_ctx_destroy_func ctx_destroy;
     cwist_ws_handler_func ws_handler;
+    cwist_ws_handler_ex_func ws_handler_ex;
     /** Shared (not owned) WebSocket policy, for multiport clones. */
     cwist_ws_route_policy *ws_policy;
 } cwist_route_target;
+
+/** Context-carrying error handler. cwist_app and cwist_error_handler_entry
+ *  are public structs with a frozen layout, so these live in the app's
+ *  (opaque) route table instead. */
+typedef struct cwist_error_handler_ex_entry {
+    bool global; ///< Global handler; status_code is then unused.
+    cwist_http_status_t status_code;
+    cwist_error_handler_ex_func handler;
+    void *user_ctx;
+    cwist_handler_ctx_destroy_func destroy; ///< NULL when not owned (multiport clone).
+    struct cwist_error_handler_ex_entry *next;
+} cwist_error_handler_ex_entry;
 
 struct cwist_route_table {
     size_t bucket_count;
     cwist_route_entry **buckets;
     cwist_route_entry *param_routes;
+    cwist_error_handler_ex_entry *error_ex;
 };
 
 struct cwist_static_dir {
@@ -646,6 +661,7 @@ static void cwist_route_entry_set_target(cwist_route_entry *entry,
     entry->user_ctx = target->user_ctx;
     entry->ctx_destroy = target->ctx_destroy;
     entry->ws_handler = target->ws_handler;
+    entry->ws_handler_ex = target->ws_handler_ex;
     entry->ws_async_on_message = NULL;
     entry->ws_async_on_open = NULL;
     entry->ws_async_on_close = NULL;
@@ -714,7 +730,59 @@ static cwist_route_table *cwist_route_table_create(void) {
     }
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(table->buckets);
     table->param_routes = NULL;
+    table->error_ex = NULL;
     return table;
+}
+
+static void error_ex_entry_free(cwist_error_handler_ex_entry *e) {
+    if (e->destroy) e->destroy(e->user_ctx);
+    cwist_free(e);
+}
+
+/* Unlink and release the context-carrying handler for @p status, or the
+ * global one. */
+static void error_ex_remove(cwist_route_table *table, bool global, cwist_http_status_t status) {
+    if (!table) return;
+    for (cwist_error_handler_ex_entry **link = &table->error_ex; *link; link = &(*link)->next) {
+        cwist_error_handler_ex_entry *e = *link;
+        if (e->global == global && (global || e->status_code == status)) {
+            *link = e->next;
+            error_ex_entry_free(e);
+            return;
+        }
+    }
+}
+
+static cwist_error_handler_ex_entry *error_ex_find(const cwist_route_table *table, bool global,
+                                                   cwist_http_status_t status) {
+    if (!table) return NULL;
+    for (cwist_error_handler_ex_entry *e = table->error_ex; e; e = e->next) {
+        if (e->global == global && (global || e->status_code == status)) return e;
+    }
+    return NULL;
+}
+
+/* Takes ownership of user_ctx: on failure the destructor runs here. */
+static bool error_ex_put(cwist_route_table *table, bool global, cwist_http_status_t status,
+                         cwist_error_handler_ex_func handler, void *user_ctx,
+                         cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_handler_ex_entry *e =
+        (cwist_error_handler_ex_entry *)cwist_alloc(sizeof(*e));
+    if (!e) {
+        if (destroy) destroy(user_ctx);
+        return false;
+    }
+    e->global = global;
+    e->status_code = status;
+    e->handler = handler;
+    e->user_ctx = user_ctx;
+    e->destroy = destroy;
+    cwist_error_handler_ex_entry *old = error_ex_find(table, global, status);
+    if (old && user_ctx && old->user_ctx == user_ctx) old->destroy = NULL;
+    error_ex_remove(table, global, status);
+    e->next = table->error_ex;
+    table->error_ex = e;
+    return true;
 }
 
 /**
@@ -738,6 +806,11 @@ static void cwist_route_table_destroy(cwist_route_table *table) {
         cwist_route_entry *next = param->next;
         cwist_route_entry_free(param);
         param = next;
+    }
+    while (table->error_ex) {
+        cwist_error_handler_ex_entry *next = table->error_ex->next;
+        error_ex_entry_free(table->error_ex);
+        table->error_ex = next;
     }
     cwist_free(table);
 }
@@ -1941,12 +2014,37 @@ void cwist_app_set_max_memspace(cwist_app *app, size_t size) {
  * @param handler Handler invoked for framework-generated errors such as 404 responses.
  */
 void cwist_app_set_error_handler(cwist_app *app, cwist_error_handler_func handler) {
-    if (app) app->error_handler = handler;
+    if (!app) return;
+    error_ex_remove(app->router, true, (cwist_http_status_t)0);
+    app->error_handler = handler;
+}
+
+cwist_error_t cwist_app_set_error_handler_ex(cwist_app *app, cwist_error_handler_ex_func handler,
+                                             void *user_ctx,
+                                             cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    if (!app || !app->router) {
+        if (destroy) destroy(user_ctx);
+        return err;
+    }
+    if (!handler) {
+        error_ex_remove(app->router, true, (cwist_http_status_t)0);
+        if (destroy) destroy(user_ctx);
+        err.error.err_i16 = 0;
+        return err;
+    }
+    if (!error_ex_put(app->router, true, (cwist_http_status_t)0, handler, user_ctx, destroy))
+        return err;
+    app->error_handler = NULL;
+    err.error.err_i16 = 0;
+    return err;
 }
 
 void cwist_app_register_error_handler(cwist_app *app, cwist_http_status_t status,
                                       cwist_error_handler_func handler) {
     if (!app || !handler) return;
+    error_ex_remove(app->router, false, status);
     cwist_error_handler_entry *curr = app->error_handlers;
     while (curr) {
         if (curr->status_code == status) {
@@ -1963,17 +2061,52 @@ void cwist_app_register_error_handler(cwist_app *app, cwist_http_status_t status
     app->error_handlers = entry;
 }
 
-static cwist_error_handler_func cwist_app_find_error_handler(cwist_app *app,
-                                                             cwist_http_status_t status) {
-    if (!app) return NULL;
-    cwist_error_handler_entry *curr = app->error_handlers;
-    while (curr) {
-        if (curr->status_code == status) {
-            return curr->handler;
-        }
-        curr = curr->next;
+cwist_error_t cwist_app_register_error_handler_ex(cwist_app *app, cwist_http_status_t status,
+                                                  cwist_error_handler_ex_func handler,
+                                                  void *user_ctx,
+                                                  cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    if (!app || !app->router || !handler) {
+        if (destroy) destroy(user_ctx);
+        return err;
     }
-    return app->error_handler;
+    if (!error_ex_put(app->router, false, status, handler, user_ctx, destroy)) return err;
+    for (cwist_error_handler_entry **link = &app->error_handlers; *link; link = &(*link)->next) {
+        cwist_error_handler_entry *e = *link;
+        if (e->status_code == status) {
+            *link = e->next;
+            cwist_free(e);
+            break;
+        }
+    }
+    err.error.err_i16 = 0;
+    return err;
+}
+
+/* Run the application's error handler for @p status, if one is installed.
+ * Per-status handlers come before the global one; a plain handler comes
+ * before a context-carrying one, which only matters when the caller assigned
+ * cwist_app.error_handler directly. */
+static bool cwist_app_run_error_handler(cwist_app *app, cwist_http_request *req,
+                                        cwist_http_response *res, cwist_http_status_t status) {
+    if (!app) return false;
+    for (cwist_error_handler_entry *curr = app->error_handlers; curr; curr = curr->next) {
+        if (curr->status_code == status) {
+            if (!curr->handler) return false;
+            curr->handler(req, res, status);
+            return true;
+        }
+    }
+    const cwist_error_handler_ex_entry *ex = error_ex_find(app->router, false, status);
+    if (!ex && app->error_handler) {
+        app->error_handler(req, res, status);
+        return true;
+    }
+    if (!ex) ex = error_ex_find(app->router, true, status);
+    if (!ex) return false;
+    ex->handler(ex->user_ctx, req, res, status);
+    return true;
 }
 
 /**
@@ -2987,6 +3120,57 @@ void cwist_app_patch_opt(cwist_app *app, const char *path, cwist_handler_func ha
  * @param handler WebSocket handler invoked after a successful upgrade.
  * @param opts Endpoint flags associated with the route.
  */
+cwist_error_t cwist_app_ws_opt_ex(cwist_app *app, const char *path,
+                                  cwist_ws_handler_ex_func handler, cwist_endpoint_opt_t opts,
+                                  void *user_ctx, cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+#ifdef CWIST_WS
+    if (!app || !app->router || !path || !handler) {
+        if (destroy) destroy(user_ctx);
+        return err;
+    }
+    const cwist_route_target target = {
+        .ws_handler_ex = handler, .user_ctx = user_ctx, .ctx_destroy = destroy};
+    /* On failure the table has already released the context. */
+    if (cwist_route_table_insert(app->router, path, NULL, CWIST_HTTP_GET, &target,
+                                 opts ? opts : CWIST_ENDPOINT_DEFAULT))
+        err.error.err_i16 = 0;
+#else
+    /* WebSocket compiled out (CWIST_WS=0): nothing can be registered. */
+    (void)app;
+    (void)path;
+    (void)handler;
+    (void)opts;
+    if (destroy) destroy(user_ctx);
+#endif
+    return err;
+}
+
+cwist_error_t cwist_app_ws_ex(cwist_app *app, const char *path, cwist_ws_handler_ex_func handler,
+                              void *user_ctx, cwist_handler_ctx_destroy_func destroy) {
+    return cwist_app_ws_opt_ex(app, path, handler, CWIST_ENDPOINT_DEFAULT, user_ctx, destroy);
+}
+
+cwist_error_t cwist_app_route_ex(cwist_app *app, cwist_http_method_t method, const char *path,
+                                 const char *name, cwist_endpoint_opt_t opts,
+                                 cwist_handler_ex_func handler, void *user_ctx,
+                                 cwist_handler_ctx_destroy_func destroy) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    if (!app || !app->router || !path || !handler || (int)method < 0 ||
+        method >= CWIST_HTTP_UNKNOWN) {
+        if (destroy) destroy(user_ctx);
+        return err;
+    }
+    const cwist_route_target target = {
+        .handler_ex = handler, .user_ctx = user_ctx, .ctx_destroy = destroy};
+    if (cwist_route_table_insert(app->router, path, name, method, &target,
+                                 opts ? opts : CWIST_ENDPOINT_DEFAULT))
+        err.error.err_i16 = 0;
+    return err;
+}
+
 void cwist_app_ws_opt(cwist_app *app, const char *path, cwist_ws_handler_func handler,
                       cwist_endpoint_opt_t opts) {
 #ifdef CWIST_WS
@@ -3019,7 +3203,7 @@ static cwist_route_entry *app_find_ws_route(cwist_app *app, const char *path) {
             }
         }
     }
-    if (!e || (!e->ws_handler && !e->ws_async_on_message)) return NULL;
+    if (!e || (!e->ws_handler && !e->ws_handler_ex && !e->ws_async_on_message)) return NULL;
     return e;
 }
 
@@ -3246,6 +3430,8 @@ char *cwist_url_for(cwist_app *app, const char *name, cwist_query_map *params) {
 typedef struct {
     cwist_websocket *ws;
     cwist_ws_handler_func handler;
+    cwist_ws_handler_ex_func handler_ex;
+    void *user_ctx;
     cwist_https_connection *tls; /* wss: the TLS connection, owned here */
 } app_ws_blocking_t;
 
@@ -3260,7 +3446,10 @@ static void app_ws_blocking_close(cwist_websocket *ws, cwist_https_connection *t
 static void *app_ws_blocking_main(void *arg) {
     app_ws_blocking_t *h = (app_ws_blocking_t *)arg;
     int fd = h->ws->fd;
-    h->handler(h->ws);
+    if (h->handler_ex)
+        h->handler_ex(h->user_ctx, h->ws);
+    else
+        h->handler(h->ws);
     app_ws_blocking_close(h->ws, h->tls, fd);
     cwist_free(h);
     return NULL;
@@ -3277,7 +3466,7 @@ static void *app_ws_blocking_main(void *arg) {
  * section 4.1); such a request gets 400 and no upgrade.
  */
 static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response *res,
-                                    cwist_ws_handler_func handler,
+                                    const cwist_route_entry *route,
                                     const cwist_ws_upgrade_policy *policy) {
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn->len > 0) {
@@ -3315,7 +3504,9 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
         return;
     }
     h->ws = ws;
-    h->handler = handler;
+    h->handler = route->ws_handler;
+    h->handler_ex = route->ws_handler_ex;
+    h->user_ctx = route->user_ctx;
     h->tls = tls;
     pthread_t tid;
     pthread_attr_t attr;
@@ -3607,6 +3798,27 @@ static void cwist_route_ex_handler(cwist_http_request *req, cwist_http_response 
     if (route && route->handler_ex) route->handler_ex(route->user_ctx, req, res);
 }
 
+/* RFC 9110 section 8.3: content SHOULD come with Content-Type, and without
+ * one a recipient MAY assume application/octet-stream. Label a route
+ * response the application left untyped with that type, so recipients are
+ * told what they could otherwise only guess. Only buffered content of a
+ * known, non-zero length counts: a HEAD answer keeps the GET body until it
+ * is written, so both carry the same fields (section 9.3.2); 1xx, 204, 205
+ * and 304 carry no content; streamed and deferred responses are left alone
+ * (their head may already be out). Proxied responses do not pass through
+ * here, so an upstream's missing Content-Type is forwarded as it is. */
+static void app_default_content_type(cwist_http_response *res) {
+    if (!res || cwist_async_res_deferred(res) || res->stream_mode ||
+        CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code))
+        return;
+    size_t len = res->use_file_stream ? res->file_stream_len
+                 : res->is_ptr_body   ? res->ptr_body_len
+                 : res->body          ? res->body->size
+                                      : 0;
+    if (len == 0 || cwist_http_header_get(res->headers, "Content-Type")) return;
+    (void)cwist_http_response_header_add_borrowed(res, "Content-Type", "application/octet-stream");
+}
+
 static void execute_route(cwist_app *app, cwist_http_request *req, cwist_http_response *res,
                           cwist_route_entry *route) {
     if (route->handler_ex) {
@@ -3614,6 +3826,7 @@ static void execute_route(cwist_app *app, cwist_http_request *req, cwist_http_re
     } else {
         execute_chain(app, req, res, route->handler, NULL);
     }
+    app_default_content_type(res);
 }
 
 static cwist_app_fallback_match_fn g_app_fallback_match;
@@ -3650,56 +3863,15 @@ static bool app_path_served_as_file(cwist_app *app, cwist_http_request *req) {
 static const char app_server_allow[] = "GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS";
 
 #ifdef CWIST_WS
-/* Upgrade policy for @p route: its own Origin list, else
- * CWIST_WS_ALLOWED_ORIGINS, else any Origin; and its deflate switch. */
-static char **g_app_ws_env_origins;
-static size_t g_app_ws_env_origin_count;
-static pthread_once_t g_app_ws_env_once = PTHREAD_ONCE_INIT;
-
-static void app_ws_env_origins_load(void) {
-    const char *env = getenv("CWIST_WS_ALLOWED_ORIGINS");
-    if (!env || !*env) return;
-    size_t cap = 1;
-    for (const char *c = env; *c; c++)
-        if (*c == ',') cap++;
-    char **list = (char **)cwist_alloc_array(cap, sizeof(char *));
-    if (!list) return;
-    size_t n = 0;
-    const char *p = env;
-    while (*p) {
-        const char *comma = strchr(p, ',');
-        const char *e = comma ? comma : p + strlen(p);
-        const char *b = p;
-        while (b < e && (*b == ' ' || *b == '\t')) b++;
-        const char *t = e;
-        while (t > b && (t[-1] == ' ' || t[-1] == '\t')) t--;
-        if (t > b) {
-            char *item = (char *)cwist_alloc((size_t)(t - b) + 1);
-            if (item) {
-                memcpy(item, b, (size_t)(t - b));
-                item[t - b] = '\0';
-                list[n++] = item;
-            }
-        }
-        p = comma ? comma + 1 : e;
-    }
-    /* A set but empty list still restricts: it accepts no Origin. */
-    g_app_ws_env_origins = list;
-    g_app_ws_env_origin_count = n;
-}
-
+/* Upgrade policy for @p route: its own Origin list, else none, which the
+ * WebSocket layer resolves to CWIST_WS_ALLOWED_ORIGINS or the same-origin
+ * default; and its deflate switch. */
 static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_policy *out) {
     memset(out, 0, sizeof(*out));
     const cwist_ws_route_policy *p = route->ws_policy;
     if (p && p->has_origins) {
         out->allowed_origins = (const char *const *)p->origins;
         out->origin_count = p->origin_count;
-    } else {
-        pthread_once(&g_app_ws_env_once, app_ws_env_origins_load);
-        if (g_app_ws_env_origins) {
-            out->allowed_origins = (const char *const *)g_app_ws_env_origins;
-            out->origin_count = g_app_ws_env_origin_count;
-        }
     }
     out->no_deflate = p && p->no_deflate;
 }
@@ -3707,6 +3879,15 @@ static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_p
 /* Upgrade one request on a WebSocket route. Runs as the final handler of
  * the middleware chain, so middleware sees (and can reject) the upgrade
  * request like any other request on the route (#1573). */
+#if defined(CWIST_PLATFORM_HOSTED)
+static void app_ws_call(const cwist_route_entry *route, cwist_websocket *ws) {
+    if (route->ws_handler_ex)
+        route->ws_handler_ex(route->user_ctx, ws);
+    else
+        route->ws_handler(ws);
+}
+#endif
+
 static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                             cwist_route_entry *route) {
     cwist_ws_upgrade_policy policy;
@@ -3738,12 +3919,12 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                           route->ws_async_on_message, route->ws_async_on_open,
                           route->ws_async_on_close, route->ws_async_user_data,
                           (const uint8_t *)aconn->rbuf, aconn->len,
-                          route->ws_async_max_message_bytes)
+                          route->ws_async_max_message_bytes, req)
                     : cwist_websocket_async_attach_full(
                           req->client_fd, aconn->reactor, route->ws_async_on_message,
                           route->ws_async_on_open, route->ws_async_on_close,
                           route->ws_async_user_data, (const uint8_t *)aconn->rbuf,
-                          aconn->len, route->ws_async_max_message_bytes);
+                          aconn->len, route->ws_async_max_message_bytes, req);
             if (attached) {
                 /* Bytes already read past the upgrade request were
                  * copied into the WS stash by attach.  The HTTP layer
@@ -3765,7 +3946,7 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
             cwist_sstring_assign(res->body, "WebSocket Upgrade Failed");
         }
 #endif
-    } else if (route->ws_handler) {
+    } else if (route->ws_handler || route->ws_handler_ex) {
 #if !defined(CWIST_PLATFORM_HOSTED)
         /* WebSocket upgrades need a live socket; in-memory dispatch has none. */
         res->status_code = CWIST_HTTP_BAD_REQUEST;
@@ -3782,7 +3963,7 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                  * a non-blocking fd, so the blocking handler would see
                  * EAGAIN at once and end the connection. Run it on its
                  * own thread instead. */
-                app_ws_blocking_handoff(req, res, route->ws_handler, &policy);
+                app_ws_blocking_handoff(req, res, route, &policy);
                 cwist_http_response_destroy(check);
                 return;
             }
@@ -3794,7 +3975,7 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                 cwist_websocket *tws =
                     cwist_ws_internal_upgrade_tls(req, req->https_conn, &policy);
                 if (tws) {
-                    route->ws_handler(tws);
+                    app_ws_call(route, tws);
                     cwist_websocket_destroy(tws);
                 }
                 req->ws_async_handoff = true;
@@ -3804,7 +3985,7 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
             cwist_websocket *ws =
                 valid ? cwist_ws_internal_upgrade(req, req->client_fd, &policy) : NULL;
             if (ws) {
-                route->ws_handler(ws);
+                app_ws_call(route, ws);
                 cwist_websocket_destroy(ws);
                 /* The HTTP layer closes the fd: send FIN and drain first
                  * so that close does not reset the connection. */
@@ -3872,9 +4053,8 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         if (!res) return;
         res->status_code = status;
         res->keep_alive = false;
-        cwist_error_handler_func eh = cwist_app_find_error_handler(app, status);
-        if (eh) {
-            eh(req, res, status);
+        if (cwist_app_run_error_handler(app, req, res, status)) {
+            /* The application answered. */
         } else if (status == CWIST_HTTP_BAD_REQUEST) {
             cwist_http_response_set_body_ptr(res, "400 Bad Request",
                                              sizeof("400 Bad Request") - 1);
@@ -3901,7 +4081,8 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         req->endpoint_opts = found_route->opts ? found_route->opts : CWIST_ENDPOINT_DEFAULT;
         if (res) res->endpoint_opts = req->endpoint_opts;
 #ifdef CWIST_WS
-        if (found_route->ws_handler || found_route->ws_async_on_message) {
+        if (found_route->ws_handler || found_route->ws_handler_ex ||
+            found_route->ws_async_on_message) {
             /* Middleware runs on the upgrade request too (#1573). */
             execute_chain(app, req, res, app_ws_route_final, found_route);
         } else {
@@ -3987,11 +4168,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
     if (allow_len) {
         res->status_code = CWIST_HTTP_METHOD_NOT_ALLOWED;
         cwist_http_header_add(&res->headers, "Allow", allow);
-        cwist_error_handler_func eh =
-            cwist_app_find_error_handler(app, CWIST_HTTP_METHOD_NOT_ALLOWED);
-        if (eh) {
-            eh(req, res, CWIST_HTTP_METHOD_NOT_ALLOWED);
-        } else {
+        if (!cwist_app_run_error_handler(app, req, res, CWIST_HTTP_METHOD_NOT_ALLOWED)) {
             cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
             cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
                                              sizeof("405 Method Not Allowed") - 1);
@@ -3999,10 +4176,7 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         return;
     }
 
-    cwist_error_handler_func eh = cwist_app_find_error_handler(app, CWIST_HTTP_NOT_FOUND);
-    if (eh) {
-        eh(req, res, CWIST_HTTP_NOT_FOUND);
-    } else {
+    if (!cwist_app_run_error_handler(app, req, res, CWIST_HTTP_NOT_FOUND)) {
         res->status_code = CWIST_HTTP_NOT_FOUND;
         cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
         cwist_http_response_set_body_ptr(res, "404 Not Found", 13);
@@ -4228,6 +4402,7 @@ static int app_parse_error_status(cwist_http_parse_error_t perr) {
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: return 431;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: return 501;
         case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: return 505;
+        case CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: return 501;
         default: return 0;
     }
 }
@@ -4773,59 +4948,6 @@ static unsigned int app_http_yield_batch(void) {
 }
 
 #ifndef CWIST_PLATFORM_NO_SOCKETS
-/* h2c connection handoff: the blocking HTTP/2 server runs on a detached
- * thread per connection so an abandoned connection's idle poll never pins
- * a reactor loop.  Owns the fd, the sniffed-byte replay, and the app. */
-#define CWIST_H2C_THREAD_STACK_SIZE (256 * 1024)
-/* Cap on concurrently serving handoff threads (#1523): each parks in the
- * blocking HTTP/2 loop for up to the idle budget, so an unauthenticated peer
- * must not be able to mint them without limit. */
-#define CWIST_H2C_MAX_THREADS 64
-static atomic_uint g_h2c_active;
-
-/* Eviction requests from refused h2c connections (#1584): at most
- * CWIST_H2C_EVICT_MAX_PENDING outstanding, and each batch expires
- * CWIST_H2C_EVICT_TTL_MS after the latest refusal. */
-#define CWIST_H2C_EVICT_MAX_PENDING 8
-#define CWIST_H2C_EVICT_TTL_MS 2000
-static atomic_uint g_h2c_evict_pending;
-static _Atomic uint64_t g_h2c_evict_at_ms;
-
-static uint64_t app_h2c_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
-void cwist_h2c_slots_note_refused(void) {
-    uint64_t now = app_h2c_now_ms();
-    uint64_t prev = atomic_exchange_explicit(&g_h2c_evict_at_ms, now, memory_order_relaxed);
-    /* Requests left over from an expired batch are not renewed. */
-    if (now - prev > CWIST_H2C_EVICT_TTL_MS)
-        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
-    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
-    while (cur < CWIST_H2C_EVICT_MAX_PENDING &&
-           !atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur + 1,
-                                                  memory_order_relaxed, memory_order_relaxed)) {
-    }
-}
-
-bool cwist_h2c_slots_claim_eviction(void) {
-    unsigned cur = atomic_load_explicit(&g_h2c_evict_pending, memory_order_relaxed);
-    if (cur == 0) return false;
-    uint64_t at = atomic_load_explicit(&g_h2c_evict_at_ms, memory_order_relaxed);
-    if (app_h2c_now_ms() - at > CWIST_H2C_EVICT_TTL_MS) {
-        atomic_store_explicit(&g_h2c_evict_pending, 0, memory_order_relaxed);
-        return false;
-    }
-    while (cur > 0) {
-        if (atomic_compare_exchange_weak_explicit(&g_h2c_evict_pending, &cur, cur - 1,
-                                                  memory_order_relaxed, memory_order_relaxed))
-            return true;
-    }
-    return false;
-}
-
 static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     static const char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     if (!buf || len < sizeof(preface) - 1) return false;
@@ -4866,30 +4988,24 @@ static bool app_h2c_preface_candidate(const char *buf, size_t len) {
     return false;
 }
 
-typedef struct {
-    int fd;
-    char *replay;
-    size_t replay_len;
-    cwist_app *app;
-} h2c_handoff_t;
-
-static void *h2c_handoff_main(void *arg) {
-    h2c_handoff_t *h = (h2c_handoff_t *)arg;
-    cwist_https_connection h2c = {.fd = h->fd,
-                                  .ssl = NULL,
-                                  .read_buf = h->replay,
-                                  .buf_len = h->replay_len,
-                                  .negotiated_http2 = true,
-                                  .negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2};
-    cwist_http2_serve_connection_ex(&h2c, h->app, static_http2_route_bridge,
+/* h2c connections are served by the HTTPS pool, as TLS HTTP/2 is: a pool
+ * thread runs the session while it is busy and an idle session is parked,
+ * holding no thread (#1584). */
+static void app_h2c_pool_handler(cwist_https_connection *conn, void *ctx) {
+    cwist_http2_serve_connection_ex(conn, (cwist_app *)ctx, static_http2_route_bridge,
                                     cwist_grpc_http2_hooks());
-    close(h->fd);
-    cwist_free(h->replay);
-    cwist_free(h);
-    atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
-    /* The connection held its inflight slot for the whole handoff (#1523). */
-    cwist_http_inflight_release();
-    return NULL;
+}
+
+/* GOAWAY(INTERNAL_ERROR) for an h2c connection the server cannot take. */
+static void app_h2c_refuse(int client_fd) {
+    static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                           0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02};
+#ifdef MSG_NOSIGNAL
+    (void)send(client_fd, goaway, sizeof(goaway), MSG_NOSIGNAL | MSG_DONTWAIT);
+#else
+    (void)send(client_fd, goaway, sizeof(goaway), MSG_DONTWAIT);
+#endif
+    close(client_fd);
 }
 
 cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_async_conn_t *conn) {
@@ -4917,67 +5033,16 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
         return CWIST_ASYNC_CLOSE;
     }
 
-    /* h2c preface: hand the whole connection to the blocking HTTP/2 server on
-     * a dedicated thread.  The h2 serve loop waits in poll() for up to the
-     * idle budget (300 s default) on a connection the peer has abandoned --
-     * running it inline here would pin this reactor for that long, and every
-     * other connection on the loop would stall behind it (surfaced as h2spec
-     * error-response timeouts cascading once a loop was pinned).  The thread
-     * owns fd and replay; the reactor never touches either again (DETACH).
-     * The connection keeps its inflight slot until the thread finishes, and
-     * at most CWIST_H2C_MAX_THREADS threads may run at once (#1523). */
+    /* h2c preface: hand the whole connection, with the bytes already read,
+     * to the HTTPS pool. Serving HTTP/2 inline would pin this reactor while
+     * the session lives, and every other connection on the loop would stall
+     * behind it. The pool owns the fd from here (DETACH: the reactor never
+     * touches it again, and the inflight slot is released, as for a TLS
+     * connection the pool serves). */
     if (!conn->https_conn && app->use_http2 && app_h2c_preface_candidate(conn->rbuf, conn->len)) {
-        unsigned prev_active =
-            atomic_fetch_add_explicit(&g_h2c_active, 1, memory_order_relaxed);
-        if (prev_active >= CWIST_H2C_MAX_THREADS) {
-            atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
-            /* Ask an idle h2c connection to give its slot up, so idle
-             * sockets cannot lock every other h2c client out (#1584). */
-            cwist_h2c_slots_note_refused();
-            /* Goaway (NO_ERROR): the peer reached the handoff-thread cap. */
-            static const unsigned char goaway[] = {0x00, 0x00, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00,
-                                                   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                                                   0x00};
-#ifdef MSG_NOSIGNAL
-            (void)send(client_fd, goaway, sizeof(goaway), MSG_NOSIGNAL | MSG_DONTWAIT);
-#else
-            (void)send(client_fd, goaway, sizeof(goaway), MSG_DONTWAIT);
-#endif
-            close(client_fd);
-            return CWIST_ASYNC_DETACH;
-        }
-        char *replay = cwist_alloc(conn->len);
-        h2c_handoff_t *handoff = replay ? cwist_alloc(sizeof(*handoff)) : NULL;
-        if (handoff) {
-            pthread_t tid;
-            pthread_attr_t attr;
-            pthread_attr_init(&attr);
-            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            /* The h2 serve loop's stack need is shallow; cap the reservation
-             * like the classic pool does so a burst of h2c connections cannot
-             * reserve 8 MiB apiece. */
-            if (pthread_attr_setstacksize(&attr, CWIST_H2C_THREAD_STACK_SIZE) != 0) {
-                pthread_attr_destroy(&attr);
-                pthread_attr_init(&attr);
-                pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            }
-            int rc;
-            memcpy(replay, conn->rbuf, conn->len);
-            handoff->fd = client_fd;
-            handoff->replay = replay;
-            handoff->replay_len = conn->len;
-            handoff->app = app;
-            rc = pthread_create(&tid, &attr, h2c_handoff_main, handoff);
-            pthread_attr_destroy(&attr);
-            if (rc == 0) return CWIST_ASYNC_DETACH_HELD;
-            cwist_free(handoff);
-        }
-        /* Thread creation failed: never serve h2 inline -- that pins this
-         * reactor for up to the idle budget (#1523).  Drop the connection
-         * instead; DETACH releases the inflight slot. */
-        atomic_fetch_sub_explicit(&g_h2c_active, 1, memory_order_relaxed);
-        if (replay) cwist_free(replay);
-        close(client_fd);
+        if (!cwist_https_serve_cleartext(client_fd, conn->rbuf, conn->len, app_h2c_pool_handler,
+                                         app))
+            app_h2c_refuse(client_fd);
         return CWIST_ASYNC_DETACH;
     }
 
@@ -5086,6 +5151,9 @@ static void app_http_handler_run(int client_fd, cwist_app *app, const char *init
         char peek_buf[64];
         ssize_t peeked = recv(client_fd, peek_buf, sizeof(peek_buf), MSG_PEEK);
         if (peeked > 0 && app_h2c_preface_candidate(peek_buf, (size_t)peeked)) {
+            /* The preface is still in the socket (MSG_PEEK). */
+            if (cwist_https_serve_cleartext(client_fd, NULL, 0, app_h2c_pool_handler, app)) return;
+            /* No HTTPS pool in this process: serve on this thread. */
             cwist_https_connection conn = {.fd = client_fd,
                                            .ssl = NULL,
                                            .negotiated_http2 = true,
@@ -5468,12 +5536,13 @@ static cwist_route_target cwist_route_clone_target(const cwist_route_entry *entr
                                  .user_ctx = entry->user_ctx,
                                  .ctx_destroy = NULL,
                                  .ws_handler = entry->ws_handler,
+                                 .ws_handler_ex = entry->ws_handler_ex,
                                  .ws_policy = entry->ws_policy};
     return target;
 }
 
 static bool cwist_route_is_http(const cwist_route_entry *entry) {
-    return !entry->ws_handler && !entry->ws_async_on_message;
+    return !entry->ws_handler && !entry->ws_handler_ex && !entry->ws_async_on_message;
 }
 
 void cwist_app_foreach_route(cwist_app *app, cwist_route_visit_fn visit, void *ctx) {
@@ -5505,6 +5574,13 @@ static cwist_route_table *cwist_route_table_clone(cwist_route_table *src) {
         cwist_route_target target = cwist_route_clone_target(entry);
         cwist_route_table_insert(dst, entry->path, entry->name, entry->method, &target,
                                  entry->opts);
+    }
+    /* Shared, not owned, like a cloned route's context. */
+    for (const cwist_error_handler_ex_entry *e = src->error_ex; e; e = e->next) {
+        if (!error_ex_put(dst, e->global, e->status_code, e->handler, e->user_ctx, NULL)) {
+            cwist_route_table_destroy(dst);
+            return NULL;
+        }
     }
     return dst;
 }
@@ -6074,7 +6150,8 @@ static bool cwist_multiport_needs_https_pool(cwist_multiport_group *group, cwist
                                              const unsigned short *bind_ports, size_t port_count) {
     for (size_t i = 0; i < port_count; i++) {
         cwist_app *port_app = cwist_multiport_bound_app(group, root, bind_ports[i]);
-        if (port_app && port_app->use_ssl) return true;
+        /* TLS, or cleartext HTTP/2, which the HTTPS pool serves too. */
+        if (port_app && (port_app->use_ssl || port_app->use_http2)) return true;
     }
     return false;
 }
@@ -6645,7 +6722,11 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
         } else {
             cwist_server_config config = {
                 .use_forking = false, .use_threading = true, .use_epoll = false};
+            /* h2c sessions go to the HTTPS pool (#1584); without it they are
+             * served on the classic pool thread. */
+            bool h2c_pool = app->use_http2 && https_pool_init() == 0;
             cwist_http_server_loop(server_fd, &config, cwist_app_http_handler, app);
+            if (h2c_pool) https_pool_destroy();
         }
 #endif
     }

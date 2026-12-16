@@ -32,7 +32,7 @@ Rationale:
 
 - Ticket resumption across a reload keeps working. With a fresh STEK, every
   client holding a ticket would fall back to a full handshake on its next
-  connection — a needless latency cliff exactly when an operator is rotating
+  connection - a needless latency cliff exactly when an operator is rotating
   certificates on a live fleet.
 - TLS 1.3 resumption (PSK mode) does not re-present the server certificate,
   so a resumed session after a reload cryptographically continues the

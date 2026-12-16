@@ -3,20 +3,19 @@ use crate::middleware::BuiltinMiddleware;
 use crate::support::catch_leak;
 use crate::Error;
 use cwist_sys as sys;
-use std::cell::Cell;
 use std::ffi::{c_void, CString};
 use std::os::raw::c_char;
 use std::ptr::{self, NonNull};
 use std::slice;
 
-type Handler = dyn Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static;
+pub(crate) type Handler = dyn Fn(&Request<'_>, &mut Response<'_>) + Send + Sync + 'static;
 
 /// What CWIST stores as a route's `user_ctx`: one boxed handler.
-struct RouteCtx {
-    handler: Box<Handler>,
+pub(crate) struct RouteCtx {
+    pub(crate) handler: Box<Handler>,
 }
 
-type Middleware = dyn Fn(&Request<'_>, &mut Response<'_>, &dyn Fn()) + Send + Sync + 'static;
+type Middleware = dyn Fn(&mut Request<'_>, &mut Response<'_>, Next<'_>) + Send + Sync + 'static;
 
 /// What CWIST stores as an extended middleware's `user_ctx`: one boxed middleware.
 struct MiddlewareCtx {
@@ -48,7 +47,9 @@ impl App {
     pub fn new() -> Result<App, Error> {
         // SAFETY: no preconditions; NULL means allocation failed.
         let raw = unsafe { sys::cwist_app_create() };
-        NonNull::new(raw).map(|raw| App { raw }).ok_or(Error::AppCreate)
+        NonNull::new(raw)
+            .map(|raw| App { raw })
+            .ok_or(Error::AppCreate)
     }
 
     /// Registers a `GET` route. `path` may contain `:name` segments, read in
@@ -96,12 +97,26 @@ impl App {
     /// Appends a middleware to the application chain.
     ///
     /// Middleware runs in registration order. Each middleware receives the
-    /// request, a mutable response, and a `next` closure that advances the
-    /// chain. Calling `next` invokes the next middleware or, at the end of the
-    /// chain, the matching route handler. A middleware may choose not to call
-    /// `next` to short-circuit the request. Only the first call to `next`
-    /// runs the rest of the chain; later calls do nothing. The response can
-    /// be changed both before and after `next`.
+    /// request, the response, and a [`Next`] that runs the rest of the chain:
+    /// the next middleware or, at the end, the matching route handler.
+    /// `next.run(req, res)` consumes the `Next`, so the chain runs at most
+    /// once; not calling it short-circuits the request. The response can be
+    /// changed both before and after `run`.
+    ///
+    /// `run` takes the request and the response mutably, because the rest of
+    /// the chain may rewrite them. Values borrowed from either one therefore
+    /// cannot be held across the call; read them again afterwards, or copy
+    /// them first ([`Request::to_owned`]).
+    ///
+    /// ```
+    /// let mut app = cwist::App::new()?;
+    /// app.use_middleware(|req, res, next| {
+    ///     let path = req.path().unwrap_or("/").to_owned();
+    ///     next.run(req, res);
+    ///     let _ = res.add_header("X-Path", &path);
+    /// })?;
+    /// # Ok::<(), cwist::Error>(())
+    /// ```
     ///
     /// The middleware is dropped exactly once, when the app is destroyed, or
     /// before this returns [`Error::Middleware`] if CWIST rejects it.
@@ -111,14 +126,16 @@ impl App {
     /// As with route handlers, a panic in a middleware is caught at the C
     /// boundary and the response becomes a `500 Internal Server Error`. The
     /// chain does not continue past a panicking middleware; if the panic
-    /// happens after `next`, the rest of the chain has already run and its
+    /// happens after `run`, the rest of the chain has already run and its
     /// response is replaced.
     pub fn use_middleware<F>(&mut self, middleware: F) -> Result<(), Error>
     where
-        F: Fn(&Request<'_>, &mut Response<'_>, &dyn Fn()) + Send + Sync + 'static,
+        F: Fn(&mut Request<'_>, &mut Response<'_>, Next<'_>) + Send + Sync + 'static,
     {
-        let ctx = Box::into_raw(Box::new(MiddlewareCtx { middleware: Box::new(middleware) }))
-            .cast::<c_void>();
+        let ctx = Box::into_raw(Box::new(MiddlewareCtx {
+            middleware: Box::new(middleware),
+        }))
+        .cast::<c_void>();
         // SAFETY: the app is live; ctx is a valid MiddlewareCtx whose ownership
         // passes to CWIST on every outcome, including failure (the destructor
         // then runs before this call returns), so Rust must not touch ctx again.
@@ -162,7 +179,12 @@ impl App {
         }
     }
 
-    fn route(&mut self, register: RegisterFn, path: &str, handler: Box<Handler>) -> Result<(), Error> {
+    fn route(
+        &mut self,
+        register: RegisterFn,
+        path: &str,
+        handler: Box<Handler>,
+    ) -> Result<(), Error> {
         // Checked before the handler is handed over: on this error it is
         // still ours and is simply dropped here.
         let c_path = CString::new(path).map_err(|_| Error::InteriorNul("route path"))?;
@@ -183,7 +205,9 @@ impl App {
         if consume(err) {
             Ok(())
         } else {
-            Err(Error::Route { path: path.to_owned() })
+            Err(Error::Route {
+                path: path.to_owned(),
+            })
         }
     }
 
@@ -194,7 +218,8 @@ impl App {
         let key = CString::new(key_path).map_err(|_| Error::InteriorNul("private key path"))?;
         // SAFETY: the app and paths are live for the call. CWIST validates the
         // new pair before replacing the current listener context.
-        let err = unsafe { sys::cwist_app_reload_tls(self.raw.as_ptr(), cert.as_ptr(), key.as_ptr()) };
+        let err =
+            unsafe { sys::cwist_app_reload_tls(self.raw.as_ptr(), cert.as_ptr(), key.as_ptr()) };
         if consume(err) {
             Ok(())
         } else {
@@ -282,7 +307,7 @@ impl Drop for App {
 
 /// C entry point for every route: calls the boxed handler, never letting a
 /// panic unwind into C.
-unsafe extern "C" fn route_trampoline(
+pub(crate) unsafe extern "C" fn route_trampoline(
     user_ctx: *mut c_void,
     req: *mut sys::cwist_http_request,
     res: *mut sys::cwist_http_response,
@@ -311,7 +336,7 @@ unsafe extern "C" fn route_trampoline(
 
 /// C destructor for a route context: drops the boxed handler. A panic in
 /// the handler's own Drop is contained.
-unsafe extern "C" fn drop_route_ctx(user_ctx: *mut c_void) {
+pub(crate) unsafe extern "C" fn drop_route_ctx(user_ctx: *mut c_void) {
     if user_ctx.is_null() {
         return;
     }
@@ -341,21 +366,14 @@ unsafe extern "C" fn middleware_trampoline_ex(
         // not touch them while the middleware runs.
         let request = unsafe { Request::from_raw(req) };
         let mut response = unsafe { Response::from_raw(res) };
-        // CWIST's next advances a per-request cursor, so a second call would
-        // skip ahead or run the route handler again; only the first one counts.
-        let called = Cell::new(false);
-        let next_fn = || {
-            if called.replace(true) {
-                return;
-            }
-            if let Some(f) = next {
-                // SAFETY: next is a valid CWIST chain function; req/res remain
-                // live for the call, and Response holds no reference into res
-                // that the rest of the chain could invalidate.
-                unsafe { f(req.as_ptr(), res.as_ptr()) };
-            }
+        let mut request = request;
+        let next = Next {
+            next,
+            req,
+            res,
+            _chain: std::marker::PhantomData,
         };
-        (ctx.middleware)(&request, &mut response, &next_fn);
+        (ctx.middleware)(&mut request, &mut response, next);
     });
     if !ran {
         // Do not continue the chain: a panicking middleware has no way to
@@ -363,6 +381,39 @@ unsafe extern "C" fn middleware_trampoline_ex(
         let mut response = unsafe { Response::from_raw(res) };
         response.set_status(500);
         let _ = response.set_body("Internal Server Error");
+    }
+}
+
+/// The rest of a middleware chain, passed to each middleware registered with
+/// [`App::use_middleware`]. [`Next::run`] consumes it, so the chain runs at
+/// most once per middleware call.
+pub struct Next<'c> {
+    next: sys::cwist_handler_func,
+    req: NonNull<sys::cwist_http_request>,
+    res: NonNull<sys::cwist_http_response>,
+    _chain: std::marker::PhantomData<&'c mut ()>,
+}
+
+impl Next<'_> {
+    /// Runs the rest of the chain (later middleware, then the route
+    /// handler) on `req` and `res`, which must be the request and response
+    /// this middleware was called with.
+    ///
+    /// # Panics
+    ///
+    /// If `req` or `res` is not the object this middleware was called with.
+    pub fn run(self, req: &mut Request<'_>, res: &mut Response<'_>) {
+        assert!(
+            req.raw() == self.req && res.raw() == self.res,
+            "Next::run must get the request and response of its own middleware call"
+        );
+        if let Some(f) = self.next {
+            // SAFETY: next is the CWIST chain function for this call; req
+            // and res are the live objects of the same call, borrowed
+            // mutably here, so no Rust borrow into them survives the call
+            // (the rest of the chain may rewrite them).
+            unsafe { f(self.req.as_ptr(), self.res.as_ptr()) };
+        }
     }
 }
 

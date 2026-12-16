@@ -290,12 +290,10 @@ var h1Cases = []h1{
 	// warning (RFC-permitted but not recommended), it is not accepted here.
 	{id: "h1-60", src: probe + " MAL-NON-ASCII-URL", rfc: "RFC 9112 section 3",
 		name: "raw non-ASCII octets in the target get 400 (SHOULD)", raw: "GET /caf\xc3\xa9 HTTP/1.1\r\nHost: x\r\n\r\n",
-		allowed: []int{400}, closeOK: true,
-		xfail: "CWIST routes the target and answers 404; RFC 9112 section 3 says an invalid request-line SHOULD get 400"},
+		allowed: []int{400}, closeOK: true},
 	{id: "h1-61", src: probe + " MAL-LONG-METHOD", rfc: "RFC 9112 section 3",
 		name: "100000-octet method gets 400 or 501 (SHOULD)", raw: strings.Repeat("A", 100000) + " / HTTP/1.1\r\nHost: x\r\n\r\n",
-		allowed: []int{400, 501}, closeOK: true,
-		xfail: "CWIST answers 431 (the request-line counts against the header-section limit); RFC 9112 section 3 says a method longer than any implemented SHOULD get 501"},
+		allowed: []int{400, 501}, closeOK: true},
 	{id: "h1-62", src: probe + " MAL-LONG-URL", rfc: "RFC 9112 section 3",
 		name: "100000-octet target is rejected (SHOULD 414)", raw: "GET /" + strings.Repeat("A", 100000) + " HTTP/1.1\r\nHost: x\r\n\r\n",
 		allowed: []int{400, 414, 431}, closeOK: true},
@@ -322,8 +320,7 @@ var h1Cases = []h1{
 		allowed: []int{200, 415}},
 	{id: "h1-70", src: probe + " COMP-DUPLICATE-CT", rfc: "RFC 9110 section 5.3",
 		name: "two different Content-Type fields are rejected (SHOULD)", raw: hP + "Content-Length: 5\r\nContent-Type: text/plain\r\nContent-Type: text/html\r\n\r\nhello",
-		allowed: []int{400}, closeOK: true,
-		xfail: "CWIST accepts the request (200); Content-Type is a singleton field (RFC 9110 sections 5.3, 8.3) and Http11Probe expects 400"},
+		allowed: []int{400}, closeOK: true},
 	{id: "h1-71", src: probe + " COMP-METHOD-CASE", rfc: "RFC 9110 section 9.1",
 		name: "lowercase get is not GET (SHOULD)", raw: "get / HTTP/1.1\r\nHost: x\r\n\r\n",
 		allowed: []int{400, 405, 501}},
@@ -335,8 +332,7 @@ var h1Cases = []h1{
 		allowed: []int{304}},
 	{id: "h1-75", src: probe + " MAL-URL-BACKSLASH", rfc: "RFC 9112 section 3",
 		name: "backslash in the target gets 400 (SHOULD)", raw: "GET /path\\file HTTP/1.1\r\nHost: x\r\n\r\n",
-		allowed: []int{400}, closeOK: true,
-		xfail: "CWIST routes the target and answers 404; a backslash is not a URI character (RFC 3986 section 2) and RFC 9112 section 3 says an invalid request-line SHOULD get 400"},
+		allowed: []int{400}, closeOK: true},
 	{id: "h1-76", src: probe + " COMP-REQUEST-LINE-TAB", rfc: "RFC 9112 section 3",
 		name: "tab as a request-line separator is rejected (SHOULD)", raw: "GET\t/ HTTP/1.1\r\nHost: x\r\n\r\n",
 		allowed: []int{400}},
@@ -414,8 +410,7 @@ func init() {
 				return checkStatus(ex, []int{200, 405, 501}, false)
 			}},
 		Case{ID: "h1-79", Source: probe + " COMP-CONTENT-TYPE", RFC: "RFC 9110 section 8.3",
-			Name:  "a 2xx with content carries Content-Type (SHOULD)",
-			XFail: "the conformance server's GET / handler sets no Content-Type and CWIST adds no default for application responses",
+			Name: "a 2xx with content carries Content-Type (SHOULD)",
 			Run: func(t string) error {
 				return wantHeader(t, "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 200, "content-type")
 			}},
@@ -506,8 +501,7 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h1-59", Source: cispa + " continue_before_upgrade", RFC: "RFC 9110 section 7.8",
-			Name:  "100 (Continue) before 101 when Expect and Upgrade are both present",
-			XFail: "CWIST answers 101 directly when the request has no content; RFC 9110 section 10.1.1 lets a server skip 100 when the framing shows no content, section 7.8 says 100 MUST precede 101",
+			Name: "100 (Continue) before 101 when Expect and Upgrade are both present",
 			Run: func(t string) error {
 				raw := "GET /sync HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" + wsKV +
 					"Expect: 100-continue\r\n\r\n"

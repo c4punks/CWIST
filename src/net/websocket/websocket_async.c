@@ -104,6 +104,12 @@ struct cwist_websocket_async {
     uint32_t park_deadline_sec;
 
     uint32_t last_active_sec; /* Monotonic timestamp of last frame activity (idle reaping). */
+    uint32_t last_ping_sec;   /* When the sweep last sent a keepalive Ping (0: never). */
+    /* Copy of the upgrade request (cwist_websocket_async_request()), or NULL. */
+    cwist_http_request *request;
+    /* Ends a connection whose Close went out outside a read turn; armed on
+     * the reactor thread, canceled at teardown. */
+    cwist_reactor_timer_t close_timer;
     ws_async_sweep_t *sweep;  /* Owning idle-sweep context (NULL when reaping is disabled). */
     struct cwist_websocket_async *sweep_next; /* Intrusive sweep list link. */
     bool closed;              /* CLOSE handshake initiated (send side). */
@@ -111,10 +117,14 @@ struct cwist_websocket_async {
     bool terminate_pending;   /* Connection must be torn down this turn. */
     bool read_armed;          /* A one-shot read slot is registered. */
     bool write_armed;         /* A one-shot write slot is registered. */
+    bool in_turn;             /* A read turn or the attach is running: it tears down itself. */
+    bool ping_failed;         /* The keepalive Ping could not be queued. */
 };
 
 static void ws_async_read_ready(int fd, void *ctx);
 static void ws_async_write_ready(int fd, void *ctx);
+static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opcode,
+                                const uint8_t *data, size_t len);
 
 /* One watchdog thread per reactor drives the idle sweep; see the comment
  * above ws_async_sweep_get.  Connections link into their reactor's sweep
@@ -206,20 +216,29 @@ static void ws_async_close_transport(int fd, void *tls, const cwist_ws_async_tls
         cwist_ws_internal_close_fd(fd);
 }
 
+/* Release the buffers and the struct; the transport is already closed. */
+static void ws_async_free(cwist_websocket_async *ws) {
+    cwist_free(ws->stash);
+    cwist_free(ws->frag_buf);
+    ws_async_park_clear(ws);
+    ws_deflate_destroy(ws->deflate);
+    cwist_http_request_destroy(ws->request);
+    cwist_free(ws);
+}
+
 static void ws_async_teardown(cwist_websocket_async *ws) {
     /* Protocol layers (e.g. graphql-ws) release per-connection state here;
      * runs before any memory is freed and exactly once per connection. */
     if (ws->on_close) ws->on_close(ws, ws->user_data);
+    /* After on_close, which may itself have closed the connection: no timer
+     * may fire into the freed state. */
+    cwist_reactor_timer_cancel(ws->reactor, &ws->close_timer);
     if (ws->fd >= 0 || ws->tls) {
         ws_async_close_transport(ws->fd, ws->tls, ws->tls_ops);
         ws->fd = -1;
         ws->tls = NULL;
     }
-    cwist_free(ws->stash);
-    cwist_free(ws->frag_buf);
-    ws_async_park_clear(ws);
-    ws_deflate_destroy(ws->deflate);
-    cwist_free(ws);
+    ws_async_free(ws);
 }
 
 /**
@@ -273,13 +292,13 @@ static void ws_async_terminate(cwist_websocket_async *ws) {
             return;
         }
     } else {
-        bool parked = ws->park_head != NULL || ws->write_armed;
-        if (ws->read_armed || parked) {
+        if (ws->read_armed || ws->write_armed) {
+            /* shutdown() wakes every armed slot. Each one clears its flag
+             * and the last one tears the connection down; a slot is never
+             * canceled here, because a readiness that beat the cancel is
+             * still delivered and both slots would then free the
+             * connection. */
             ws->closing = true;
-            if (ws->read_armed && parked) {
-                cwist_reactor_del(ws->reactor, ws->fd);
-                ws->write_armed = false;
-            }
             shutdown(ws->fd, SHUT_RDWR);
             return;
         }
@@ -421,14 +440,18 @@ static bool ws_async_idle_reap(cwist_websocket_async *ws) {
 /**
  * @brief Compute the watchdog sweep cadence.
  *
- * Half the idle timeout, clamped to [1, 60]s, so a silent connection is
- * reaped within roughly timeout + interval.
+ * Half the shorter of the idle timeout and the keepalive Ping interval
+ * (each when enabled), clamped to [1, 60]s, so a silent connection is reaped
+ * within roughly timeout + interval and pinged within 1.5 Ping intervals.
  *
- * @param timeout_sec Idle timeout in seconds.
+ * @param timeout_sec Idle timeout in seconds (0: disabled).
+ * @param ping_sec Keepalive Ping interval in seconds (0: disabled).
  * @return Sweep interval in seconds.
  */
-static uint32_t ws_async_sweep_interval(uint32_t timeout_sec) {
-    uint32_t interval = timeout_sec / 2;
+static uint32_t ws_async_sweep_interval(uint32_t timeout_sec, uint32_t ping_sec) {
+    uint32_t base = timeout_sec;
+    if (ping_sec > 0 && (base == 0 || ping_sec < base)) base = ping_sec;
+    uint32_t interval = base / 2;
     if (interval < 1) interval = 1;
     if (interval > 60) interval = 60;
     return interval;
@@ -483,17 +506,48 @@ static bool ws_async_close_drained(const cwist_websocket_async *ws) {
     return ws->closed && !ws->closing && ws->park_head == NULL && !ws->write_armed;
 }
 
+/* Keepalive Ping (#1577 follow-up): the async counterpart of the Ping the
+ * blocking path sends while a read waits. A connection that received
+ * nothing, and was not pinged, for CWIST_WS_PING_INTERVAL_SEC gets a Ping;
+ * a live peer's Pong is traffic and keeps it inside the idle timeout, and
+ * the Pong is consumed instead of reaching on_message. The Ping itself is
+ * not activity: a peer that never answers is still reaped. */
+static void ws_async_keepalive(cwist_websocket_async *ws, uint32_t now, uint32_t ping_sec) {
+    if (ws->closed || ws->closing || ws->terminate_pending || ws->ping_failed) return;
+    uint32_t since = ws->last_active_sec;
+    if (ws->last_ping_sec > since) since = ws->last_ping_sec;
+    if (now <= since || now - since < ping_sec) return;
+    uint32_t last_active = ws->last_active_sec;
+    int rc = ws_async_queue_frame(ws, CWIST_WS_FRAME_PING,
+                                  (const uint8_t *)CWIST_WS_KEEPALIVE_PAYLOAD,
+                                  CWIST_WS_KEEPALIVE_PAYLOAD_LEN);
+    ws->last_active_sec = last_active;
+    ws->last_ping_sec = now;
+    /* A full queue (rc 1) skips this Ping; the parked-write deadline deals
+     * with a peer that stopped reading. */
+    if (rc < 0) ws->ping_failed = true;
+}
+
 static void ws_async_sweep_post_cb(void *ctx) {
     ws_async_sweep_t *sweep = (ws_async_sweep_t *)ctx;
 
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
+    uint32_t ping_sec = cwist_ws_internal_ping_interval_sec();
     uint32_t now = cwist_fast_monotonic_sec();
+    if (ping_sec > 0) {
+        /* Queueing a frame never touches the sweep list, so this walk can
+         * hold the lock; a failure is reaped by the loop below. */
+        pthread_mutex_lock(&sweep->lock);
+        for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next)
+            ws_async_keepalive(ws, now, ping_sec);
+        pthread_mutex_unlock(&sweep->lock);
+    }
     for (;;) {
         pthread_mutex_lock(&sweep->lock);
         cwist_websocket_async *victim = NULL;
         for (cwist_websocket_async *ws = sweep->head; ws; ws = ws->sweep_next) {
             if ((timeout_sec > 0 && ws_async_idle_expired(ws, now, timeout_sec)) ||
-                ws_async_close_drained(ws)) {
+                ws->ping_failed || ws_async_close_drained(ws)) {
                 victim = ws;
                 break;
             }
@@ -582,7 +636,8 @@ out:
  */
 static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reactor) {
     uint32_t timeout_sec = ws_async_idle_timeout_sec();
-    if (timeout_sec == 0) return;
+    uint32_t ping_sec = cwist_ws_internal_ping_interval_sec();
+    if (timeout_sec == 0 && ping_sec == 0) return;
 
     pthread_mutex_lock(&g_ws_sweeps_lock);
     for (ws_async_sweep_t *s = g_ws_sweeps; s; s = s->next) {
@@ -605,7 +660,7 @@ static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reac
         return;
     }
     sweep->reactor = reactor;
-    sweep->interval_sec = ws_async_sweep_interval(timeout_sec);
+    sweep->interval_sec = ws_async_sweep_interval(timeout_sec, ping_sec);
     sweep->head = ws;
     sweep->dead = false;
     sweep->posts = 0;
@@ -784,7 +839,8 @@ static void ws_async_write_ready(int fd, void *ctx) {
     ws->write_armed = false;
 
     if (ws->closing) {
-        ws_async_teardown(ws);
+        /* The read slot, when still armed, wakes too and tears down. */
+        if (!ws->read_armed) ws_async_teardown(ws);
         return;
     }
     if (ws_async_idle_reap(ws)) return;
@@ -869,6 +925,27 @@ static void ws_async_sweep_kick(cwist_websocket_async *ws) {
     }
 }
 
+/* Timer callback: the Close went out outside a read turn and nothing else
+ * will end the connection (#1586 follow-up). A teardown already handed to
+ * a pending slot (closing) finishes there. */
+static void ws_async_close_timer_cb(void *ctx) {
+    cwist_websocket_async *ws = (cwist_websocket_async *)ctx;
+    if (ws->closing) return;
+    ws_async_terminate(ws);
+}
+
+/* Our Close is on the wire. Inside a read turn or the attach, the running
+ * code tears the connection down when it unwinds. Otherwise (a timer, a
+ * posted task, an on_close) a zero-delay reactor timer does, so the
+ * connection ends at once whether or not the idle sweep runs. The timer is
+ * canceled at teardown, so it never fires into freed state. If it cannot be
+ * armed, a sweep pass is the fallback. */
+static void ws_async_schedule_close(cwist_websocket_async *ws) {
+    ws->terminate_pending = true;
+    if (ws->in_turn) return;
+    if (!cwist_reactor_timer_arm(ws->reactor, &ws->close_timer, 0)) ws_async_sweep_kick(ws);
+}
+
 void cwist_websocket_async_close(cwist_websocket_async *ws) {
     if (!ws || ws->closed) return;
     ws->closed = true;
@@ -880,10 +957,9 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
     if (ws->parked_bytes == 0) {
         /* Nothing parked: the CLOSE frame is on the wire; tear down now.  The
          * enclosing read turn (we run on the reactor thread) performs the
-         * actual free via terminate_pending; outside a read turn the posted
-         * sweep pass does. */
-        ws->terminate_pending = true;
-        ws_async_sweep_kick(ws);
+         * actual free via terminate_pending; outside a read turn the close
+         * timer does. */
+        ws_async_schedule_close(ws);
     }
     /* Otherwise the parked-write completion terminates after draining. */
 }
@@ -911,8 +987,7 @@ void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) 
     if (ws->parked_bytes == 0) {
         /* CLOSE frame drained: the enclosing reactor turn performs the free
          * via terminate_pending, mirroring cwist_websocket_async_close(). */
-        ws->terminate_pending = true;
-        ws_async_sweep_kick(ws);
+        ws_async_schedule_close(ws);
     }
 }
 
@@ -1117,6 +1192,13 @@ static int ws_async_process_frame(cwist_websocket_async *ws, bool fin, bool rsv1
          * nothing else is sent (section 5.5.1). */
         ws_async_queue_frame(ws, CWIST_WS_FRAME_PONG, payload, payload_len);
     }
+    if (opcode == CWIST_WS_FRAME_PONG && payload_len == CWIST_WS_KEEPALIVE_PAYLOAD_LEN &&
+        memcmp(payload, CWIST_WS_KEEPALIVE_PAYLOAD, CWIST_WS_KEEPALIVE_PAYLOAD_LEN) == 0) {
+        /* The answer to our keepalive Ping: on_message never sees it, as on
+         * the blocking path. Receiving it already counted as activity. */
+        cwist_free(payload);
+        return 0;
+    }
 
     cwist_ws_frame *frame = (cwist_ws_frame *)cwist_alloc(sizeof(cwist_ws_frame));
     if (!frame) {
@@ -1289,10 +1371,10 @@ static void ws_async_read_ready(int fd, void *ctx) {
     ws->read_armed = false;
 
     /* Deferred termination (sweep reap / async_close with slots pending):
-     * shutdown() already signalled the peer; this woken slot is the only one
-     * left, so it performs the real teardown. */
+     * shutdown() already signalled the peer. The last woken slot performs
+     * the real teardown; with the write slot still armed, that one does. */
     if (ws->closing) {
-        ws_async_teardown(ws);
+        if (!ws->write_armed) ws_async_teardown(ws);
         return;
     }
 
@@ -1300,6 +1382,9 @@ static void ws_async_read_ready(int fd, void *ctx) {
      * work so an event arriving after the deadline closes the connection
      * without touching the stash. */
     if (ws_async_idle_reap(ws)) return;
+
+    /* A Close sent from on_message is handled by this turn below. */
+    ws->in_turn = true;
 
     /* Drain everything the kernel has without blocking. */
     for (;;) {
@@ -1327,6 +1412,7 @@ static void ws_async_read_ready(int fd, void *ctx) {
     /* Bytes on the wire (and therefore every complete frame, PING/PONG
      * included) count as activity for the idle reaper. */
     if (got_bytes && !err && !eof) ws_async_touch(ws);
+    ws->in_turn = false;
 
     /* CLOSE-from-peer, async_close() from the callback, EOF and errors all
      * converge here: tear the connection down exactly once. */
@@ -1370,7 +1456,8 @@ static void ws_async_read_ready(int fd, void *ctx) {
 static cwist_websocket_async *ws_async_attach_common(
     int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
-    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req) {
     /* Take the permessage-deflate decision the upgrade response parked for
      * this fd first, so no failure path below can leave it behind (#1507). */
     ws_deflate_negotiation neg;
@@ -1407,6 +1494,11 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->parked_bytes = 0;
     ws->park_deadline_sec = 0;
     ws->last_active_sec = cwist_fast_monotonic_sec();
+    ws->last_ping_sec = 0;
+    ws->request = NULL;
+    cwist_reactor_timer_init(&ws->close_timer, ws_async_close_timer_cb, ws);
+    ws->in_turn = true; /* until attach returns */
+    ws->ping_failed = false;
     ws->sweep = NULL;
     ws->sweep_next = NULL;
     ws->closed = false;
@@ -1418,13 +1510,21 @@ static cwist_websocket_async *ws_async_attach_common(
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
-    /* Build the codec for the decision taken above before any frame can be
-     * delivered. */
+    /* Build the codec for the decision taken above, and keep the upgrade
+     * request, before any callback can run. */
     if (have_neg && neg.enabled) {
         ws->deflate = ws_deflate_create(&neg);
         if (!ws->deflate) {
             ws_async_close_transport(fd, tls, tls_ops);
             cwist_free(ws);
+            return NULL;
+        }
+    }
+    if (req) {
+        ws->request = cwist_ws_internal_request_copy(req);
+        if (!ws->request) {
+            ws_async_close_transport(fd, tls, tls_ops);
+            ws_async_free(ws);
             return NULL;
         }
     }
@@ -1451,19 +1551,25 @@ static cwist_websocket_async *ws_async_attach_common(
     if (fail || ws->terminate_pending) {
         if (opened && on_close) on_close(ws, user_data);
         if (ws->write_armed) {
-            cwist_reactor_del(reactor, fd);
-            ws->write_armed = false;
+            /* The armed write slot still fires, even after a cancel that
+             * its readiness beat, so it must find the connection: hand it
+             * the teardown. on_close already ran above. */
+            ws->on_close = NULL;
+            ws->closing = true;
+            shutdown(fd, SHUT_RDWR);
+            return NULL;
         }
+        /* Ownership of a TLS connection moved here, on failure too. */
         ws_async_close_transport(fd, tls, tls_ops);
-        cwist_free(ws->stash);
-        cwist_free(ws->frag_buf);
-        ws_async_park_clear(ws);
-        ws_deflate_destroy(ws->deflate);
-        cwist_free(ws);
+        ws_async_free(ws);
         return NULL;
     }
 
-    /* Once the slot is added, only the reactor thread may mutate ws. */
+    /* No callback runs from here until the slot is armed. Clear in_turn
+     * before the sweep can see ws: once it is linked and the slot is added,
+     * only the reactor thread may touch ws, and attach may run on another
+     * thread. */
+    ws->in_turn = false;
     ws_async_sweep_link(ws, reactor);
     ws->read_armed = true;
 
@@ -1471,13 +1577,11 @@ static cwist_websocket_async *ws_async_attach_common(
     if (!cwist_reactor_add(reactor, fd, ws_async_read_ready, &slot, sizeof(slot))) {
         ws->read_armed = false;
         ws_async_sweep_unlink(ws);
+        /* A Close from on_close must not arm the timer: ws is freed below. */
+        ws->in_turn = true;
         if (opened && on_close) on_close(ws, user_data);
         ws_async_close_transport(fd, tls, tls_ops);
-        cwist_free(ws->stash);
-        cwist_free(ws->frag_buf);
-        ws_async_park_clear(ws);
-        ws_deflate_destroy(ws->deflate);
-        cwist_free(ws);
+        ws_async_free(ws);
         return NULL;
     }
     return ws;
@@ -1486,17 +1590,23 @@ static cwist_websocket_async *ws_async_attach_common(
 cwist_websocket_async *cwist_websocket_async_attach_full(
     int fd, cwist_reactor_t *reactor, cwist_ws_on_message_t on_message,
     cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close, void *user_data,
-    const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req) {
     return ws_async_attach_common(fd, NULL, NULL, reactor, on_message, on_open, on_close,
-                                  user_data, initial, initial_len, max_message_bytes);
+                                  user_data, initial, initial_len, max_message_bytes, req);
 }
 
 cwist_websocket_async *cwist_websocket_async_attach_tls(
     int fd, void *tls, const cwist_ws_async_tls_ops *tls_ops, cwist_reactor_t *reactor,
     cwist_ws_on_message_t on_message, cwist_ws_on_open_t on_open, cwist_ws_on_close_t on_close,
-    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes) {
+    void *user_data, const uint8_t *initial, size_t initial_len, size_t max_message_bytes,
+    const cwist_http_request *req) {
     return ws_async_attach_common(fd, tls, tls_ops, reactor, on_message, on_open, on_close,
-                                  user_data, initial, initial_len, max_message_bytes);
+                                  user_data, initial, initial_len, max_message_bytes, req);
+}
+
+const cwist_http_request *cwist_websocket_async_request(const cwist_websocket_async *ws) {
+    return ws ? ws->request : NULL;
 }
 
 cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *reactor,
@@ -1505,7 +1615,7 @@ cwist_websocket_async *cwist_websocket_async_attach_ex(int fd, cwist_reactor_t *
                                                        void *user_data, const uint8_t *initial,
                                                        size_t initial_len) {
     return cwist_websocket_async_attach_full(fd, reactor, on_message, NULL, on_close, user_data,
-                                             initial, initial_len, 0);
+                                             initial, initial_len, 0, NULL);
 }
 
 void cwist_websocket_async_debug_sweeps(FILE *out) {

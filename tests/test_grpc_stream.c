@@ -22,8 +22,25 @@ void *__real_cwist_alloc(size_t size);
 
 static _Atomic int fail_health_watch_copy;
 
+/* test_deadline_outcome: hold the transport thread between cancelling the
+ * call and sending its DEADLINE_EXCEEDED trailers, at the allocation that
+ * encodes "deadline exceeded" (17 bytes * 3 + 1), until the handler has
+ * closed the stream. */
+#define DEADLINE_MESSAGE_ENCODE_SIZE 52
+static _Atomic int hold_deadline_trailers;
+static pthread_t hold_thread;
+static atomic_int ok_handler_closed;
+
 void *__wrap_cwist_alloc(size_t size) {
     if (atomic_load(&fail_health_watch_copy) && size == 64) return NULL;
+    if (size == DEADLINE_MESSAGE_ENCODE_SIZE && atomic_load(&hold_deadline_trailers) &&
+        pthread_equal(pthread_self(), hold_thread) &&
+        atomic_exchange(&hold_deadline_trailers, 0)) {
+        for (int i = 0; i < 300 && !atomic_load(&ok_handler_closed); i++) {
+            struct timespec ts = {0, 10000000};
+            nanosleep(&ts, NULL);
+        }
+    }
     return __real_cwist_alloc(size);
 }
 #endif
@@ -409,8 +426,58 @@ static void test_deadline(cwist_app *app, live_state *st) {
     assert(frame_payload_contains(&f, "4")); /* DEADLINE_EXCEEDED */
 
     stop_server(cfd, &ctx, tid);
+    /* The transport sends the trailers when the deadline fires; the handler
+     * thread sees the cancellation on its own schedule. */
+    for (int i = 0; i < 200 && !atomic_load(&st->cancelled_seen); i++) {
+        struct timespec ts = {0, 10000000};
+        nanosleep(&ts, NULL);
+    }
     assert(atomic_load(&st->cancelled_seen) == 1);
 }
+
+#ifdef CWIST_TEST_WRAP
+/* Closes with OK once it sees the cancellation, ignoring stream->status. */
+static void wire_close_ok(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    for (int i = 0; i < 500 && !cwist_grpc_stream_cancelled(stream); i++) {
+        struct timespec ts = {0, 10000000};
+        nanosleep(&ts, NULL);
+    }
+    cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
+    atomic_store(&ok_handler_closed, 1);
+}
+
+/* --- 3b. the deadline outcome does not depend on which thread ends the
+ * call. The transport cancels the call at the deadline and then sends
+ * DEADLINE_EXCEEDED trailers; a handler that closes in between must not
+ * turn the call into an OK response (two writers for the end of one
+ * stream). The transport is held at that point, so the handler always
+ * gets there first. --- */
+static void test_deadline_outcome(cwist_app *app) {
+    printf("  deadline outcome when the handler closes first...\n");
+    atomic_store(&ok_handler_closed, 0);
+    server_ctx ctx;
+    pthread_t tid;
+    int cfd = start_server(app, &ctx, &tid);
+    hold_thread = tid;
+    atomic_store(&hold_deadline_trailers, 1);
+
+    const char *extra[][2] = {{"grpc-timeout", "80m"}};
+    uint8_t block[4096];
+    size_t blen = build_request_block(block, "/cwist.test.Wire/CloseOk", extra, 1);
+    fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+    test_frame f;
+    assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+    assert(f.flags & 0x01); /* Trailers-Only: one HEADERS with END_STREAM */
+    assert(frame_payload_contains(&f, "grpc-status"));
+    assert(frame_payload_contains(&f, "4")); /* DEADLINE_EXCEEDED */
+
+    stop_server(cfd, &ctx, tid);
+    assert(atomic_load(&ok_handler_closed) == 1);
+    assert(atomic_load(&hold_deadline_trailers) == 0); /* the hold was hit */
+}
+#endif
 
 /* --- 4. client RST_STREAM cancels the handler --- */
 static void test_cancellation(cwist_app *app, live_state *st) {
@@ -930,6 +997,10 @@ int main(void) {
     test_unary_trailers(app);
     test_streaming_incremental(app, &live_st);
     test_deadline(app, &deadline_st);
+#ifdef CWIST_TEST_WRAP
+    assert(cwist_app_grpc_stream(app, "cwist.test.Wire", "CloseOk", wire_close_ok, NULL) == 0);
+    test_deadline_outcome(app);
+#endif
     test_health_watch(app);
 #ifdef CWIST_TEST_WRAP
     test_health_watch_alloc_failure(app);

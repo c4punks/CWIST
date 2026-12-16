@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -2634,7 +2635,8 @@ static void test_http2_async_defer_rst_drops(void) {
     printf("Passed HTTP/2 async defer RST drop.\n");
 }
 
-static int http2_request_count;
+/* Bumped on the handler pool threads, read on the test thread. */
+static atomic_int http2_request_count;
 
 static void http2_counting_handler(void *user_ctx, cwist_http_request *req,
                                    cwist_http_response *res) {
@@ -2808,6 +2810,23 @@ static void test_http2_closed_stream_reuse(bool after_higher_stream) {
     assert(ssl_write_all(client, headers_stream1, sizeof(headers_stream1)) == 0);
     if (after_higher_stream)
         assert(ssl_write_all(client, headers_stream3, sizeof(headers_stream3)) == 0);
+    /* Handlers run on handler threads, so a stream stays half-closed
+     * (remote) until its response is out; there a second HEADERS is a
+     * STREAM_CLOSED stream error. Reuse the ID only once it is closed. */
+    int open_streams = after_higher_stream ? 2 : 1;
+    for (int i = 0; i < 32 && open_streams > 0; ++i) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        unsigned char payload[4096];
+        assert(len < sizeof(payload));
+        if (len > 0) assert(ssl_read_exact(client, payload, len) == 0);
+        uint32_t sid = ((uint32_t)(hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                       ((uint32_t)hdr[7] << 8) | hdr[8];
+        if ((hdr[3] == 0x00 || hdr[3] == 0x01) && (hdr[4] & 0x01) && (sid == 1 || sid == 3))
+            open_streams--;
+    }
+    assert(open_streams == 0);
     assert(ssl_write_all(client, headers_stream1, sizeof(headers_stream1)) == 0);
 
     bool saw_goaway = false;
