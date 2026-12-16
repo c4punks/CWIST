@@ -7,12 +7,18 @@
  * and the client address lookup used to read it as an lsquic stream there.
  * A real HTTP/3 client talks to a forked cwist_app server; the handlers
  * report what the calls returned.
+ *
+ * Also the two accessors a binding needs to send a datagram from a route
+ * handler (#36): cwist_app_http3_context() to turn datagrams on for the
+ * app's listener, and cwist_http3_request_conn() for the connection of the
+ * request being handled.
  */
 
 #include <cwist/net/http/http3.h>
 #include <cwist/net/http/http3_client.h>
 #include <cwist/sys/app/app.h>
 
+#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +62,15 @@ static void push_handler(cwist_http_request *req, cwist_http_response *res) {
     cwist_sstring_assign(res->body, body);
 }
 
+/* Sends a datagram to the client that made this request. */
+static void dgram_handler(cwist_http_request *req, cwist_http_response *res) {
+    void *conn = cwist_http3_request_conn(req);
+    char body[32];
+    snprintf(body, sizeof(body), "dgram=%d",
+             conn ? cwist_http3_send_datagram(conn, "pong", 4) : -2);
+    cwist_sstring_assign(res->body, body);
+}
+
 static void pass_mw(cwist_http_request *req, cwist_http_response *res, cwist_handler_func next) {
     next(req, res);
 }
@@ -64,10 +79,15 @@ static void run_server(void) {
     setenv("CWIST_WORKERS", "1", 1);
     cwist_app *app = cwist_app_create();
     if (!app || cwist_app_use_http3(app, true).error.err_i16 != 0) _exit(2);
+    /* The app's own HTTP/3 context: datagrams are off by default. */
+    cwist_http3_context *h3 = cwist_app_http3_context(app);
+    if (!h3 || h3 != app->h3_ctx) _exit(4);
+    cwist_http3_set_datagram_enabled(h3, 1);
     cwist_app_use(app, pass_mw);
     cwist_app_get(app, "/ready", ready_handler);
     cwist_app_get(app, "/ip", ip_handler);
     cwist_app_get(app, "/push", push_handler);
+    cwist_app_get(app, "/dgram", dgram_handler);
     _exit(cwist_app_listen(app, TEST_PORT) == 0 ? 0 : 3);
 }
 
@@ -77,6 +97,7 @@ static cwist_http3_client *new_client(void) {
     cwist_http3_client *c = cwist_http3_client_create();
     if (!c) exit(1);
     cwist_http3_client_set_insecure(c, 1);
+    cwist_http3_client_enable_datagrams(c, 1);
     cwist_http3_client_set_server(c, "127.0.0.1", TEST_PORT);
     cwist_http3_client_set_timeout_ms(c, 5000);
     cwist_http3_client_set_conn_timeout_ms(c, 5000);
@@ -134,6 +155,20 @@ int main(void) {
 
     status = h3_get(c, "/push", body, sizeof(body));
     CHECK(status == 200 && strcmp(body, "push=-1") == 0, "push refused while push is disabled");
+
+    /* The handler reaches its own connection and the datagram arrives. */
+    status = h3_get(c, "/dgram", body, sizeof(body));
+    CHECK(status == 200 && strcmp(body, "dgram=0") == 0, "datagram queued from a route handler");
+    char pong[8];
+    ssize_t pong_len = -1;
+    for (int i = 0; i < 20 && pong_len != 4; i++) {
+        pong_len = cwist_http3_client_recv_datagram(c, pong, sizeof(pong));
+        if (pong_len == 4) break;
+        /* Receiving runs with the client's request loop. */
+        char skip[64];
+        (void)h3_get(c, "/ready", skip, sizeof(skip));
+    }
+    CHECK(pong_len == 4 && memcmp(pong, "pong", 4) == 0, "datagram reached the client");
 
     status = h3_get(c, "/ready", body, sizeof(body));
     CHECK(status == 200, "server healthy afterwards");

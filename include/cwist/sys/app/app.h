@@ -470,6 +470,49 @@ cwist_error_t cwist_app_use_http2(cwist_app *app, bool enabled);
 cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled);
 
 /**
+ * @brief The HTTP/3 server context of an application.
+ *
+ * Gives code that treats cwist_app as opaque the context behind the
+ * `h3_ctx` field, for the http3.h configuration calls the app has no
+ * wrapper for (datagrams, server push, 0-RTT).
+ *
+ * Ownership and lifetime: borrowed; the app owns the context. It exists
+ * from the call that enabled HTTP/3 (cwist_app_use_http3() or
+ * cwist_app_use_https3()), not only once the listener runs, and it is
+ * destroyed by cwist_app_destroy(). Every later cwist_app_use_http3(),
+ * cwist_app_use_https3() or cwist_app_use_https() call destroys it and
+ * creates a new one, so fetch the pointer after the last of those calls
+ * and do not keep it across them. Never pass it to
+ * cwist_http3_destroy_context() or cwist_http3_server_loop().
+ *
+ * What may be called on it, and from which thread:
+ * - Before cwist_app_listen(), on the thread that configures the app: the
+ *   setters cwist_http3_set_early_data(), cwist_http3_set_early_data_guard(),
+ *   cwist_http3_set_push_enabled(), cwist_http3_set_datagram_enabled(),
+ *   cwist_http3_set_datagram_callback(),
+ *   cwist_http3_set_datagram_conn_callback() and
+ *   cwist_webtransport_set_new_stream_handler(). They write plain fields
+ *   that the server loop reads without synchronization, some of them only
+ *   when it starts, so do not call them while the app is listening.
+ *   cwist_app_use_webtransport() sets the WebTransport handler.
+ * - While the app is listening, from any thread:
+ *   cwist_http3_reload_context(), which cwist_app_reload_tls() also calls.
+ * - After cwist_app_listen() returned: cwist_http3_last_close_error().
+ *
+ * cwist_app_listen() forks worker processes, and each worker serves its own
+ * copy of the context; a multiport listener (cwist_app_multiport())
+ * serves a separate context that copies these settings when it starts.
+ * State the loop writes, such as the last close error, is therefore only
+ * visible in the process that served the connection.
+ *
+ * @param app Application.
+ * @return The context, or NULL when @p app is NULL, HTTP/3 is not enabled
+ *         on it, its context could not be created, or HTTP/3 is compiled
+ *         out (CWIST_HTTP3=0).
+ */
+struct cwist_http3_context *cwist_app_http3_context(cwist_app *app);
+
+/**
  * @brief Enable WebTransport over HTTP/3 on the application.
  *
  * This registers a WebTransport session handler.  The application must

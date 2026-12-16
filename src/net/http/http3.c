@@ -5635,6 +5635,11 @@ int cwist_http3_send_datagram(void *conn, const void *data, size_t len) {
     return rc;
 }
 
+void *cwist_http3_request_conn(const cwist_http_request *req) {
+    lsquic_stream_t *stream = h3_handler_stream(req);
+    return stream ? (void *)lsquic_stream_conn(stream) : NULL;
+}
+
 #ifdef CWIST_WEBTRANSPORT_SERVER
 
 #ifdef CWIST_WT_STOCK_LSQUIC

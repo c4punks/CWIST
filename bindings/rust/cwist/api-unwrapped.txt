@@ -37,6 +37,7 @@ cwist_app_grpc_unary  # raw only: cwist/net/grpc/grpc.h
 cwist_app_grpc_unary_ex  # new in 4.5.1, wrapper pending
 cwist_app_grpc_unregister  # raw only: cwist/net/grpc/grpc.h
 cwist_app_healthz  # raw only: cwist/sys/health/healthz.h
+cwist_app_http3_context  # new in 4.5.1, wrapper pending
 cwist_app_http_handler  # raw only: cwist/sys/app/app.h
 cwist_app_http_handler_async  # raw only: cwist/sys/app/app.h
 cwist_app_listen  # raw only: cwist/sys/app/app.h
@@ -307,6 +308,7 @@ cwist_http3_init_context_ephemeral  # raw only: cwist/net/http/http3.h
 cwist_http3_last_close_error  # raw only: cwist/net/http/http3.h
 cwist_http3_push_resource  # raw only: cwist/net/http/http3.h
 cwist_http3_reload_context  # raw only: cwist/net/http/http3.h
+cwist_http3_request_conn  # new in 4.5.1, wrapper pending
 cwist_http3_send_datagram  # raw only: cwist/net/http/http3.h
 cwist_http3_server_loop  # raw only: cwist/net/http/http3.h
 cwist_http3_set_datagram_callback  # raw only: cwist/net/http/http3.h

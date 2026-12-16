@@ -2510,6 +2510,10 @@ cwist_error_t cwist_app_use_http3(cwist_app *app, bool enabled) {
 #endif
 }
 
+struct cwist_http3_context *cwist_app_http3_context(cwist_app *app) {
+    return app ? app->h3_ctx : NULL;
+}
+
 void cwist_app_use_webtransport(cwist_app *app, cwist_webtransport_handler_func handler) {
     if (!app) return;
     app->wt_handler = handler;

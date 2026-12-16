@@ -544,11 +544,13 @@ static void test_jwt_claims_json(void) {
 
 #ifdef CWIST_HTTP3
 static int g_push_rc;
+static int g_conn_seen;
 static void push_handler(cwist_http_request *req, cwist_http_response *res) {
     /* Inside a route handler req->private_data is the app's middleware
      * executor. cwist_http3_push_resource() used to treat it as an lsquic
      * stream; this request did not even arrive over HTTP/3. */
     g_push_rc = cwist_http3_push_resource(req, "/style.css", "text/css");
+    if (cwist_http3_request_conn(req)) g_conn_seen++;
     cwist_sstring_assign(res->body, "done");
 }
 static void pass_mw(cwist_http_request *req, cwist_http_response *res, cwist_handler_func next) {
@@ -569,6 +571,8 @@ static void test_http3_push_on_other_transport(void) {
         REQUIRE(g_push_rc == -1);
         cwist_http_response_destroy(res);
     }
+    /* Likewise there is no QUIC connection to hand out. */
+    REQUIRE(g_conn_seen == 0);
     /* A request no handler is running for, with and without private_data. */
     cwist_http_request *req = cwist_http_request_create();
     REQUIRE(req);
@@ -577,12 +581,35 @@ static void test_http3_push_on_other_transport(void) {
     req->private_data = &not_a_stream;
     REQUIRE(cwist_http3_push_resource(req, "/x", NULL) == -1);
     req->private_data = NULL;
+    REQUIRE(cwist_http3_request_conn(req) == NULL);
+    req->private_data = NULL;
+    REQUIRE(cwist_http3_request_conn(req) == NULL && cwist_http3_request_conn(NULL) == NULL);
     REQUIRE(cwist_http3_push_resource(NULL, "/x", NULL) == -1);
     REQUIRE(cwist_http3_push_resource(req, NULL, NULL) == -1);
     cwist_http_request_destroy(req);
     cwist_test_client_destroy(client);
     cwist_app_destroy(app);
     printf("Passed HTTP/3 push refused for a request from another transport\n");
+}
+
+/* The app's HTTP/3 context exists from the enabling call, follows the
+ * public field, and goes away when HTTP/3 is turned off again. */
+static void test_app_http3_context(void) {
+    cwist_app *app = cwist_app_create();
+    REQUIRE(app);
+    REQUIRE(cwist_app_http3_context(app) == NULL);
+    REQUIRE(cwist_app_http3_context(NULL) == NULL);
+    REQUIRE(ok(cwist_app_use_http3(app, true)));
+    cwist_http3_context *ctx = cwist_app_http3_context(app);
+    REQUIRE(ctx != NULL && ctx == app->h3_ctx);
+    /* Usable with the http3.h setters before the app listens. */
+    REQUIRE(ctx->datagram_enabled == 0);
+    cwist_http3_set_datagram_enabled(ctx, 1);
+    REQUIRE(cwist_app_http3_context(app)->datagram_enabled == 1);
+    REQUIRE(ok(cwist_app_use_http3(app, false)));
+    REQUIRE(cwist_app_http3_context(app) == NULL);
+    cwist_app_destroy(app);
+    printf("Passed the app HTTP/3 context accessor\n");
 }
 #endif
 
@@ -600,6 +627,7 @@ int main(void) {
 #endif
 #ifdef CWIST_HTTP3
     test_http3_push_on_other_transport();
+    test_app_http3_context();
 #endif
     printf("All binding API (second set) tests passed!\n");
     return 0;

@@ -313,6 +313,36 @@ void cwist_http3_set_datagram_conn_callback(cwist_http3_context *ctx,
 int cwist_http3_send_datagram(void *conn, const void *data, size_t len);
 
 /**
+ * @brief The QUIC connection of the HTTP/3 request being handled.
+ *
+ * Returns the connection handle that cwist_http3_send_datagram() takes, so
+ * a request handler can send a datagram to the client that made the
+ * request. Nothing else in a cwist_http_request leads to it: the handle is
+ * the lsquic connection of the request's stream, which the HTTP/3 layer
+ * knows only while it is calling the handler.
+ *
+ * Call it from inside the request handler, on the thread that runs it, with
+ * the request that handler received (a cwist_app route handler or the
+ * handler given to cwist_http3_server_loop()).
+ *
+ * Lifetime: the handle is borrowed and identifies the connection, not the
+ * request. It may be kept after the handler returns and used from any
+ * thread, but only with cwist_http3_send_datagram(), which refuses a
+ * connection that has closed. Do not dereference or free it.
+ *
+ * The datagram is sent on the connection as cwist_http3_send_datagram()
+ * describes (a raw DATAGRAM frame, or the peer's datagram channel). It is
+ * not an HTTP Datagram bound to the request's own stream.
+ *
+ * @param req The request being handled.
+ * @return The connection handle, or NULL when @p req is NULL, did not
+ *         arrive over HTTP/3, or is not the request whose handler is
+ *         running on the calling thread (for example in the completion of
+ *         a deferred response).
+ */
+void *cwist_http3_request_conn(const cwist_http_request *req);
+
+/**
  * @brief Register a WebTransport session handler on the given HTTP/3 context.
  *
  * When an HTTP/3 CONNECT request with `:protocol=webtransport` is received,
