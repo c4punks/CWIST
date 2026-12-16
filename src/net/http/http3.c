@@ -1471,6 +1471,19 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
     return (lsquic_conn_ctx_t *)cc;
 }
 
+/* The request whose handler is running on this thread, with the stream it
+ * arrived on. req->private_data cannot be used for that: the app router
+ * points it at its middleware executor while a route handler runs and
+ * clears it afterwards. */
+static _Thread_local const cwist_http_request *t_h3_handler_req;
+static _Thread_local lsquic_stream_t *t_h3_handler_stream;
+
+/* Stream of @p req when it is the HTTP/3 request being handled on this
+ * thread, else NULL. */
+static lsquic_stream_t *h3_handler_stream(const cwist_http_request *req) {
+    return (req && req == t_h3_handler_req) ? t_h3_handler_stream : NULL;
+}
+
 /**
  * @brief on_conn_closed callback: log the close status and free the
  *        per-connection ctx, including any queued datagrams.
@@ -2723,7 +2736,13 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                     h3_json_error(st->res, 425 /* Too Early */,
                                   "{\"error\":\"too early, retry after handshake\"}");
                 } else {
+                    const cwist_http_request *outer_req = t_h3_handler_req;
+                    lsquic_stream_t *outer_stream = t_h3_handler_stream;
+                    t_h3_handler_req = st->req;
+                    t_h3_handler_stream = stream;
                     h3_ctx->handler(h3_ctx->user_ctx, st->req, st->res);
+                    t_h3_handler_req = outer_req;
+                    t_h3_handler_stream = outer_stream;
                 }
             }
         }
@@ -4519,8 +4538,8 @@ int cwist_http3_method_is_idempotent(const char *method_str) {
 
 /**
  * @brief Promise a pushed resource from inside a request handler.
- * @param req Request whose stream anchors the push (must carry the lsquic
- *            stream in private_data).
+ * @param req Request whose stream anchors the push: the HTTP/3 request
+ *            being handled on this thread.
  * @param path Request path for the pushed resource.
  * @param content_type Ignored; a response field, not valid in a push
  *                     request set.
@@ -4532,8 +4551,12 @@ int cwist_http3_method_is_idempotent(const char *method_str) {
  * "localhost").
  */
 int cwist_http3_push_resource(cwist_http_request *req, const char *path, const char *content_type) {
-    if (!req || !req->private_data || !path) return -1;
-    lsquic_stream_t *stream = (lsquic_stream_t *)req->private_data;
+    if (!req || !path) return -1;
+    /* Only the HTTP/3 request being handled on this thread has a stream to
+     * push on. req->private_data is not one inside an app route handler,
+     * nor for a request from another transport. */
+    lsquic_stream_t *stream = h3_handler_stream(req);
+    if (!stream) return -1;
     lsquic_conn_t *conn = lsquic_stream_conn(stream);
     if (!conn || !lsquic_conn_is_push_enabled(conn)) return -1;
     (void)content_type; /* response field; not valid in a push request set */

@@ -152,13 +152,19 @@ void cwist_http3_set_push_enabled(cwist_http3_context *ctx, int enabled);
 /**
  * @brief Push a resource to the client.
  *
- * This should be called from inside the request handler callback.
- * The push is associated with the current request stream.
+ * Call it from inside the request handler, on the thread that runs it,
+ * with the request that handler received. The push is associated with that
+ * request's stream. Any other request is refused: one that did not arrive
+ * over HTTP/3 (an app route is also served over HTTP/1.1 and HTTP/2), and
+ * an HTTP/3 request outside its handler, for example in the completion of
+ * a deferred response.
  *
- * @param req           The current request (used to find the underlying stream).
+ * @param req           The request being handled.
  * @param path          Resource path to push (e.g. "/style.css").
  * @param content_type  Optional Content-Type header value (may be NULL).
- * @return 0 on success, -1 on failure.
+ * @return 0 on success, -1 on failure: a NULL argument, a request that is
+ *         not the HTTP/3 request being handled on this thread, or push not
+ *         enabled or refused on the connection.
  */
 int cwist_http3_push_resource(cwist_http_request *req, const char *path, const char *content_type);
 
