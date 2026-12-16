@@ -1,7 +1,5 @@
 var searchData=
 [
-  ['서버_0',['서버',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md402',1,'최소 서버'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md436',1,'2. HTTP 서버']]],
-  ['서버_20띄우기_1',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md599',1,'']]],
-  ['서버_20만들기_2',['CWIST로 WebTransport 서버 만들기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html',1,'']]],
-  ['서버_20모드_3',['프로세스와 서버 모드',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md458',1,'']]]
+  ['되는_20wrk_20체크아웃에서_20빌드하기_0',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md763',1,'']]],
+  ['되돌림_1',['되돌림',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md751',1,'1.1 io_uring multishot accept: 부정적 (되돌림)'],['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md753',1,'1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)']]]
 ];

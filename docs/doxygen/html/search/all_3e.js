@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['레퍼런스_0',['레퍼런스',['../d3/d19/md_docs_2ko_2REFERENCE.html',1,'CWIST 라이브러리 레퍼런스'],['../d3/d38/md_docs_2ko_2api-quickref.html',1,'CWIST API 레퍼런스']]]
+  ['근거와_20소스_20위치_0',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md649',1,'']]],
+  ['근거_1',['근거',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md691',1,'']]]
 ];

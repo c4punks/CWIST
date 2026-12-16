@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['지원_0',['3. HTTPS 지원',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md437',1,'']]],
-  ['지원_20대상과_20검증_20범위_1',['지원 대상과 검증 범위',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md423',1,'']]]
+  ['백업_20복원_0',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md666',1,'']]],
+  ['백엔드_20cwist_5ftls_1',['교체 가능한 TLS 백엔드 (CWIST_TLS)',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html',1,'']]],
+  ['백프레셔_2',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md506',1,'']]]
 ];

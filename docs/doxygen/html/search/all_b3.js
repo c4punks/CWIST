@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['있는_20것_0',['WASM 빌드에 들어 있는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md556',1,'']]]
+  ['옮기지_20않는_20이유_0',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md692',1,'']]]
 ];

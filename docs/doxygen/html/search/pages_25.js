@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['설정_0',['런타임 설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'']]]
+  ['기아_20상태_2025_20후속_0',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
 ];

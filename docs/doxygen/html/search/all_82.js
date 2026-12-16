@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['코드가_20만들지_20않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md453',1,'']]],
-  ['코드에_20쓰인_20구성법_1',['2. 코드에 쓰인 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md449',1,'']]]
+  ['본문을_20청크_20단위로_20생성_0',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md592',1,'']]]
 ];

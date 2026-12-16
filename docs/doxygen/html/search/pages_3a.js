@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['블로그_20만들기_0',['CWIST로 CRUD 블로그 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html',1,'']]]
+  ['바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['히스토그램_0',['선택적 wrk 원시/보정 지연 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]]
+  ['트림_0',['트림',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md381',1,'']]]
 ];

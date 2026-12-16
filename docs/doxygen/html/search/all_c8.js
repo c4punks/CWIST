@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['청크_20단위로_20생성_0',['스트리밍 생산자 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md565',1,'']]]
+  ['임베디드_20번들_0',['임베디드 번들',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md761',1,'']]],
+  ['임베딩_1',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md507',1,'']]]
 ];

@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['협력적_20큐잉_20이슈_2025_0',['C1M 리액터 묶음 비우기에서의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]]
+  ['태그_0',['어노테이션 태그',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md837',1,'']]],
+  ['태그_20만들기_1',['main 릴리스 태그 만들기',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md727',1,'']]]
 ];

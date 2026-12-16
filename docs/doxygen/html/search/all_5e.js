@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['안전하게_20운영하기_0',['3. 안전하게 운영하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md474',1,'']]],
-  ['안정성_20게이트_20v4_20lts부터_1',['5. API 안정성 게이트 (v4 LTS부터)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md480',1,'']]]
+  ['레거시_20emscripten_0',['WASM에서 동작하는 CWIST (레거시 Emscripten)',['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'']]],
+  ['레퍼런스_1',['레퍼런스',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md773',1,'3. API 레퍼런스'],['../d3/d19/md_docs_2ko_2REFERENCE.html',1,'CWIST 라이브러리 레퍼런스'],['../d3/d38/md_docs_2ko_2api-quickref.html',1,'CWIST API 레퍼런스']]]
 ];

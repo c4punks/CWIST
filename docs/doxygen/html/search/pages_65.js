@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['후속_0',['Classic 풀의 버스트 기아 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
+  ['참고_20문헌_0',['참고 문헌',['../da/d05/md_docs_2ko_2references_2latin__square__references.html',1,'라틴방진 참고 문헌'],['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'Mux 알고리즘 참고 문헌']]]
 ];

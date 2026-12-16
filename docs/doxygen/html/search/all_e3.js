@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['평가_20완료_3a_20preview3_20shim_202026_2009_2023_0',['평가 완료: preview3-shim (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md547',1,'']]]
+  ['청크_20단위로_20생성_0',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md592',1,'']]]
 ];

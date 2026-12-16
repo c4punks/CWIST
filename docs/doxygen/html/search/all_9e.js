@@ -1,7 +1,8 @@
 var searchData=
 [
-  ['예제_0',['예제',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md414',1,'예제'],['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md436',1,'예제'],['../d8/d3f/md_docs_2ko_2api_2json.html#autotoc_md474',1,'예제'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md527',1,'예제'],['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md430',1,'핸들러 예제'],['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md681',1,'4. 실행 가능한 예제']]],
-  ['예제_20배포하기_1',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]],
-  ['예제_3a_20othello_20web_2',['예제: Othello Web',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md696',1,'']]],
-  ['예제_3a_20service_20worker_20앱_3',['실행 가능한 예제: Service Worker 앱',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md563',1,'']]]
+  ['쓰기_0',['쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md431',1,'쿠키 쓰기'],['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md844',1,'WebTransport와 raw 데이터그램 함께 쓰기']]],
+  ['쓰는_20구성법_1',['2. 코드에서 쓰는 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md793',1,'']]],
+  ['쓰는_20의사_20raii_2',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md700',1,'']]],
+  ['쓰이는_20곳_3',['메모리가 쓰이는 곳',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md737',1,'']]],
+  ['쓰임_3a_20테스트에서_20런타임_20설정값_20쌍_20커버하기_4',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md799',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['목차_0',['목차',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md598',1,'']]]
+  ['낙서_20마방진_20lo_20shu_20洛書_0',['1. 낙서 마방진(Lo Shu, 洛書)',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md801',1,'']]]
 ];

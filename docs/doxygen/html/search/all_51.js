@@ -1,5 +1,8 @@
 var searchData=
 [
-  ['사용_3a_20테스트에서_20런타임_20knob_20쌍_20덮기_0',['4. CWIST에서의 사용: 테스트에서 런타임 knob 쌍 덮기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md455',1,'']]],
-  ['사이드_20합성_1',['방법 B: React + WebAssembly (WASM) 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md611',1,'']]]
+  ['데이터그램_20함께_20쓰기_0',['WebTransport와 raw 데이터그램 함께 쓰기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md844',1,'']]],
+  ['데이터베이스와_20마이그레이션_20sqlite_1',['5. 데이터베이스와 마이그레이션 (SQLite)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md991',1,'']]],
+  ['데이터베이스_2',['WASM에서의 데이터베이스',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md586',1,'']]],
+  ['데이터베이스_20api_3',['데이터베이스 API',['../d5/d75/md_docs_2ko_2api_2sql.html',1,'']]],
+  ['데이터베이스_20sql_4',['5. 데이터베이스 (SQL)',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md783',1,'']]]
 ];

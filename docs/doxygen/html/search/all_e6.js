@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['표기_0',['4. 표기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md751',1,'']]],
-  ['표현을_20캐시하기_1',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md607',1,'']]],
-  ['표_3a_20gusuryak_209차_20쌍_2',['3. 역사적 표: Gusuryak 9차 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md706',1,'']]]
+  ['출력과_20해석_0',['출력과 해석',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md764',1,'']]],
+  ['출력_1',['비동기 로그 출력',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md515',1,'']]],
+  ['출처_20용량_20격리하기_2',['3. 소유권, 출처, 용량 격리하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md644',1,'']]],
+  ['출처_20정보_20표시_20방식_20이전_20결과_3',['출처 정보, 표시 방식, 이전 결과',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md859',1,'']]]
 ];

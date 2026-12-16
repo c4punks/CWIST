@@ -1,10 +1,6 @@
 var searchData=
 [
-  ['핸드오프로_20무중단_20재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
-  ['핸드오프_20순서_1',['핸드오프 순서',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md627',1,'']]],
-  ['핸들러가_20본문을_20청크_20단위로_20생성_2',['스트리밍 생산자 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md565',1,'']]],
-  ['핸들러_20설정하기_3',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md743',1,'']]],
-  ['핸들러_20예제_4',['핸들러 예제',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md430',1,'']]],
-  ['핸들러_20mux_20router_5',['2. 라우팅과 핸들러 (Mux Router)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md878',1,'']]],
-  ['핸들_20같은_20지역_20변수를_20위한_20의사_20raii_6',['4. 핸들 같은 지역 변수를 위한 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md657',1,'']]]
+  ['크기에_20미치는_20영향_0',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md587',1,'']]],
+  ['크기_20값_20다듬기_1',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md804',1,'']]],
+  ['크기_20산정_2',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md683',1,'']]]
 ];

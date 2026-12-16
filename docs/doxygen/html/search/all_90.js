@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['푸시_20백프레셔_0',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md405',1,'']]]
+  ['선형_20외삽_0',['5. 한 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md805',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['했던_20것_0',['preview1 빌드가 다르게 했던 것',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md541',1,'']]]
+  ['큰_20sqe_20배치와_20io_5furing_5fenter_20줄이기_3a_20이미_20구현됨_20나머지는_20보류_0',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md752',1,'']]]
 ];

@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['출력과_20해석_0',['출력과 해석',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md671',1,'']]],
-  ['출력_1',['비동기 로그 출력',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md488',1,'']]],
-  ['출처_20용량_20격리하기_2',['3. 소유권, 출처, 용량 격리하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md608',1,'']]]
+  ['자격_20경계_0',['1. 파싱을 거친 단일 자격 경계',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md642',1,'']]],
+  ['자동_20리소스_20회수_1',['Full GC: CWIST의 자동 리소스 회수',['../d1/dde/md_docs_2ko_2GC.html',1,'']]],
+  ['자료_2',['6. 참고 자료',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md776',1,'']]],
+  ['자원_20측정_3',['자원 측정',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md856',1,'']]]
 ];

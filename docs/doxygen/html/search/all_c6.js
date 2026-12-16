@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['처리_0',['처리',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md650',1,'계약이 복원될 때까지의 권장 처리'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md355',1,'에러 처리'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md392',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md693',1,'7. 에러 처리'],['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md448',1,'Keep-alive 처리']]]
+  ['일과_20남은_20과제_0',['하지 않은 일과 남은 과제',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md747',1,'']]],
+  ['일_1',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md690',1,'']]]
 ];

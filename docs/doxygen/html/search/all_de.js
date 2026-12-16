@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['투명한_20malloc_20가로채기_0',['5. 투명한 malloc 가로채기',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md658',1,'']]]
+  ['차수_209_20쌍_0',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md798',1,'']]],
+  ['차수_3a_20macneish_20곱_1',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md796',1,'']]]
 ];

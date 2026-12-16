@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['웹_20개발_20튜토리얼_20a_20to_20z_0',['CWIST 웹 개발 튜토리얼 (A to Z)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html',1,'']]]
+  ['동작하는_20cwist_0',['WASM 컴포넌트 모델에서 동작하는 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]],
+  ['동작하는_20cwist_20레거시_20emscripten_1',['WASM에서 동작하는 CWIST (레거시 Emscripten)',['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'']]],
+  ['동작_2',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]]
 ];

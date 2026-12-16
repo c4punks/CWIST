@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['레퍼런스_0',['레퍼런스',['../d3/d19/md_docs_2ko_2REFERENCE.html',1,'CWIST 라이브러리 레퍼런스'],['../d3/d38/md_docs_2ko_2api-quickref.html',1,'CWIST API 레퍼런스']]]
+  ['게이트_0',['게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'durable 큐 필수 게이트'],['../dc/d25/md_docs_2ko_2performance_2https-c100k.html',1,'HTTPS C100k 게이트']]]
 ];

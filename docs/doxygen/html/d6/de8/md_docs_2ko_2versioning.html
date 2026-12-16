@@ -6,19 +6,19 @@
 <meta http-equiv="X-UA-Compatible" content="IE=11"/>
 <meta name="generator" content="Doxygen 1.9.8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Release Codename Sequencing Specification - CWIST High-Performance C Web Framework</title>
+<title>릴리스 코드네임 순서 규격 - CWIST High-Performance C Web Framework</title>
 <meta name="description" content="CWIST: High-performance C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebTransport, WebSocket, PQC TLS) powered by io_uring and libttak."/>
 <meta name="keywords" content="C web framework, C17, HTTP3, QUIC, io_uring, web server, actix alternative, high performance, REST API in C, C web server"/>
 <meta name="author" content="c4punks"/>
 <meta name="robots" content="index, follow"/>
 <!-- Open Graph / Facebook -->
 <meta property="og:type" content="website"/>
-<meta property="og:title" content="Release Codename Sequencing Specification - CWIST Modern C Web Framework"/>
+<meta property="og:title" content="릴리스 코드네임 순서 규격 - CWIST Modern C Web Framework"/>
 <meta property="og:description" content="High-performance C17 web framework & application server with zero-copy io_uring reactor, PQC TLS, and HTTP/3 support."/>
 <meta property="og:url" content="https://c4punks.github.io/CWIST/"/>
 <!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image"/>
-<meta name="twitter:title" content="Release Codename Sequencing Specification - CWIST Modern C Web Framework"/>
+<meta name="twitter:title" content="릴리스 코드네임 순서 규격 - CWIST Modern C Web Framework"/>
 <meta name="twitter:description" content="High-performance C17 web framework & application server with zero-copy io_uring reactor, PQC TLS, and HTTP/3 support."/>
 <link href="../../tabs.css" rel="stylesheet" type="text/css"/>
 <script type="text/javascript" src="../../jquery.js"></script>
@@ -105,66 +105,66 @@ $(document).ready(function(){initNavTree('d6/de8/md_docs_2ko_2versioning.html','
 </div>
 
 <div><div class="header">
-  <div class="headertitle"><div class="title">Release Codename Sequencing Specification</div></div>
+  <div class="headertitle"><div class="title">릴리스 코드네임 순서 규격</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md475"></a> CWIST LTS 릴리즈의 코드네임은 의미적 해석이나 계층(Major, Minor 등)에 대한 구분 없이, 알파벳의 <b>순차적 후입 전파(Tail-In Sequential Propagation)</b> 규칙만을 따르는 상태 식별자입니다.</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md846"></a> CWIST LTS 릴리스의 코드네임은 상태 식별자입니다. 코드네임에는 아무 의미도, 메이저나 마이너 같은 등급도 담겨 있지 않으며, 알파벳의 <b>꼬리 진입 순차 전파(tail-in sequential propagation)</b> 규칙만 따릅니다.</p>
 <hr  />
-<h1><a class="anchor" id="autotoc_md476"></a>
-1. 기본 원칙</h1>
+<h1><a class="anchor" id="autotoc_md847"></a>
+1. 원칙</h1>
 <ul>
-<li>코드네임은 영문 대문자 ASCII로 구성됩니다.</li>
-<li>신규 알파벳은 항상 **가장 오른쪽(후미)**으로 진입합니다.</li>
-<li>다음 릴리즈마다 신규 알파벳이 왼쪽으로 한 자리씩 밀고 들어가며, 모든 자리가 해당 알파벳으로 채워지면 다음 알파벳으로 순환합니다.</li>
-<li>특정 알파벳 자리에 대한 기능적 의미나 버전 가중치는 두지 않습니다.</li>
+<li>코드네임은 ASCII 대문자로 이루어집니다.</li>
+<li>새 글자는 항상 <b>맨 오른쪽(꼬리)</b> 자리로 들어옵니다.</li>
+<li>그다음 릴리스마다 새 글자가 왼쪽으로 한 자리씩 밀고 들어갑니다. 모든 자리가 그 글자로 채워지면 다음 글자로 넘어갑니다.</li>
+<li>어느 자리에도 기능적 의미나 버전 가중치는 없습니다.</li>
 </ul>
 <hr  />
-<h1><a class="anchor" id="autotoc_md477"></a>
-2. 2자리 시퀀스 (기본)</h1>
+<h1><a class="anchor" id="autotoc_md848"></a>
+2. 두 글자 순서(기본)</h1>
 <p>$$\text{AA} \rightarrow \text{AB} \rightarrow \text{BA} \rightarrow \text{BB} \rightarrow \text{BC} \rightarrow \text{CB} \rightarrow \text{CC} \rightarrow \text{CD} \rightarrow \dots$$</p>
 <ol type="1">
 <li><code>AA</code></li>
-<li><code>AB</code> (<code>B</code> 후입)</li>
-<li><code>BA</code> (<code>B</code> 좌측 전파)</li>
-<li><code>BB</code> (<code>B</code> 완료)</li>
-<li><code>BC</code> (<code>C</code> 후입)</li>
-<li><code>CB</code> (<code>C</code> 좌측 전파)</li>
-<li><code>CC</code> (<code>C</code> 완료)</li>
+<li><code>AB</code>(<code>B</code>가 꼬리로 진입)</li>
+<li><code>BA</code>(<code>B</code>가 왼쪽으로 전파)</li>
+<li><code>BB</code>(<code>B</code> 완료)</li>
+<li><code>BC</code>(<code>C</code>가 꼬리로 진입)</li>
+<li><code>CB</code>(<code>C</code>가 왼쪽으로 전파)</li>
+<li><code>CC</code>(<code>C</code> 완료)</li>
 </ol>
 <hr  />
-<h1><a class="anchor" id="autotoc_md478"></a>
-3. 3자리 확장 시퀀스</h1>
-<p>3자리 확장은 2자리 시퀀스가 고갈되었을 때만 합니다. 3자리로 확장할 때도 2자리와 같은 방식입니다. 신규 알파벳은 항상 꼬리(가장 오른쪽)로 들어오고, 릴리즈마다 한 자리씩 왼쪽으로 전파되어 모든 자리를 채웁니다. 다 채워지면 다음 알파벳이 다시 꼬리로 들어옵니다:</p>
+<h1><a class="anchor" id="autotoc_md849"></a>
+3. 세 글자 확장</h1>
+<p>코드네임은 두 글자 순서를 모두 소진했을 때만 세 글자로 확장합니다. 세 글자 코드네임도 두 글자일 때와 같은 방식으로 늘어납니다. 새 글자는 항상 꼬리(맨 오른쪽 자리)로 들어오고, 모든 자리를 채울 때까지 릴리스마다 왼쪽으로 한 자리씩 전파됩니다. 그런 다음 다음 글자가 꼬리로 들어옵니다.</p>
 <p>$$\text{AAA} \rightarrow \text{AAB} \rightarrow \text{ABB} \rightarrow \text{BBB} \rightarrow \text{BBC} \rightarrow \text{BCC} \rightarrow \text{CCC} \rightarrow \dots$$</p>
 <ol type="1">
 <li><code>AAA</code></li>
-<li><code>AAB</code> (<code>B</code> 후입)</li>
-<li><code>ABB</code> (<code>B</code> 좌측 전파)</li>
-<li><code>BBB</code> (<code>B</code> 완료)</li>
-<li><code>BBC</code> (<code>C</code> 후입)</li>
-<li><code>BCC</code> (<code>C</code> 좌측 전파)</li>
-<li><code>CCC</code> (<code>C</code> 완료)</li>
+<li><code>AAB</code>(<code>B</code>가 꼬리로 진입)</li>
+<li><code>ABB</code>(<code>B</code>가 왼쪽으로 전파)</li>
+<li><code>BBB</code>(<code>B</code> 완료)</li>
+<li><code>BBC</code>(<code>C</code>가 꼬리로 진입)</li>
+<li><code>BCC</code>(<code>C</code>가 왼쪽으로 전파)</li>
+<li><code>CCC</code>(<code>C</code> 완료)</li>
 </ol>
 <hr  />
-<h1><a class="anchor" id="autotoc_md479"></a>
+<h1><a class="anchor" id="autotoc_md850"></a>
 4. 표기</h1>
-<p>빌드 바이너리 및 CLI 출력에 릴리즈 식별자로 병기됩니다:</p>
+<p>코드네임은 빌드 바이너리와 CLI 출력에서 릴리스 식별자 옆에 함께 표시합니다.</p>
 <div class="fragment"><div class="line">$ cwist --version</div>
 <div class="line">cwist 4.0.0-LTS (AA)</div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md480"></a>
-5. API 안정성 게이트 (v4 LTS부터)</h1>
-<p>코드네임과 별개로, v4부터 기존 공개 API는 바뀌지 않습니다(ROADMAP.md "API stability from v4.0"). CI는 <code>scripts/ci/check_api_baseline.py</code>로 이를 확인합니다.</p>
+<h1><a class="anchor" id="autotoc_md851"></a>
+5. API 안정성 게이트(v4 LTS부터)</h1>
+<p>코드네임과는 별개로, v4부터 기존 공개 API는 바뀌지 않습니다(ROADMAP.md "API stability from v4.0"). CI는 <code>scripts/ci/check_api_baseline.py</code>로 이를 검사합니다.</p>
 <ul>
-<li><code>docs/api/v4.0-api-baseline.txt</code>에는 공개 헤더의 이름, 함수 시그니처(파라미터 이름 제외), struct/union/enum 레이아웃이 기록됩니다.</li>
-<li>헤더가 이 파일과 다르면 CI가 실패합니다. 의도한 변경이면 <code>make api-baseline</code>으로 다시 생성해 같은 PR에 커밋합니다.</li>
-<li>LTS 태그 <code>v4</code>가 생긴 뒤에는, 그 태그의 baseline에 있는 보장 항목이 사라지거나 바뀌면 baseline을 다시 생성해도 실패합니다. 새 API 추가는 통과하고, experimental(WebTransport) 섹션은 검사하지 않습니다.</li>
+<li><code>docs/api/v4.0-api-baseline.txt</code>는 공개 헤더를 기록합니다. 기록 대상은 이름, 파라미터 이름을 뺀 함수 시그니처, struct와 union, enum의 레이아웃입니다.</li>
+<li>헤더가 이 파일과 일치하지 않으면 CI가 실패합니다. 의도한 변경이라면 <code>make api-baseline</code>으로 파일을 다시 생성해서 같은 PR에 커밋하세요.</li>
+<li>LTS 태그 <code>v4</code>가 생긴 뒤에는, 그 태그의 베이스라인에서 보장한 항목이 제거되거나 바뀌면 베이스라인을 다시 생성했더라도 CI가 실패합니다. 새 API는 통과하며, 실험적(WebTransport) 섹션은 검사하지 않습니다.</li>
 </ul>
 <hr  />
-<h1><a class="anchor" id="autotoc_md481"></a>
-6. 메이저 버전의 첫 상승</h1>
-<p>메이저 버전 라인이 처음 열릴 때(메이저 숫자가 올라갈 때), 그 라인의 릴리즈는 <code>v1</code>부터 순서대로 이름 붙입니다: <code>v1 → v2 → v3 → v4 → …</code>. 카운터는 항상 1에서 시작하며 건 넘기지 않습니다.</p>
-<p>이 규칙은 새 메이저 라인마다 독립적으로 적용됩니다: 다음 메이저의 첫 상승은 이전 라인이 어디까지 셌든 상관없이 다시 <code>v1</code>부터 시작합니다. 이전 라인의 카운터를 이어받지 않고, 편집기나 자동완성이 제안한다고 해서 (예: <code>.0</code> 스타일 이름으로) 건 넘어가지 않습니다. </p>
+<h1><a class="anchor" id="autotoc_md852"></a>
+6. 메이저 버전의 첫 번호 매기기</h1>
+<p>메이저 버전 라인이 처음 열리면, 즉 메이저 번호가 올라가면 그 라인의 릴리스에는 <code>v1</code>부터 순서대로 이름을 붙입니다. <code>v1 → v2 → v3 → v4 → …</code> 순서입니다. 카운터는 항상 1에서 시작하며 번호를 건너뛰지 않습니다.</p>
+<p>이 규칙은 새 메이저 라인마다 독립적으로 적용합니다. 다음 메이저의 첫 번호는 이전 라인이 어디까지 셌든 상관없이 다시 <code>v1</code>에서 시작합니다. 이전 라인의 카운터를 이어받지 마세요. 편집기나 자동 완성이 제안했다는 이유로 <code>.0</code> 형식의 이름 같은 것으로 건너뛰지도 마세요. </p>
 </div></div><!-- contents -->
 </div><!-- PageDoc -->
 </div><!-- doc-content -->

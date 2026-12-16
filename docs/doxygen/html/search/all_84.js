@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['쿼리_20파싱_0',['4. 쿼리 파싱',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md438',1,'']]]
+  ['분리하기_0',['2. 아티팩트와 상태 분리하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md664',1,'']]]
 ];

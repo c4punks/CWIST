@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['외부_20시그널링과_20임베딩_0',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md406',1,'']]]
+  ['맞게_20응답하기_0',['3. JSON을 검증하고 HTTP 의미에 맞게 응답하기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md829',1,'']]]
 ];

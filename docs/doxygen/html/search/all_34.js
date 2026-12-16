@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['내보낸_20inline_20도우미_0',['그 밖에 내보낸 inline 도우미',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md371',1,'']]]
+  ['고정_20버전_20변경은_20반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md722',1,'']]]
 ];

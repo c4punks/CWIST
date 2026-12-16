@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['밖에_20내보낸_20inline_20도우미_0',['그 밖에 내보낸 inline 도우미',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md371',1,'']]]
+  ['넘나드는_20스트리밍_0',['경계를 넘나드는 스트리밍',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md589',1,'']]]
 ];

@@ -19,6 +19,7 @@ var net_2websocket_2websocket_8h =
     [ "cwist_websocket_frame_destroy", "dd/dec/net_2websocket_2websocket_8h.html#ad0076021ccbab9a5990c269dca59df99", null ],
     [ "cwist_websocket_receive", "dd/dec/net_2websocket_2websocket_8h.html#a7c4cc8a5486ce33aab2199a8f5ec82d0", null ],
     [ "cwist_websocket_receive_sequenced", "dd/dec/net_2websocket_2websocket_8h.html#a89fcb0410ea4c7aabc529702bfcdd6a1", null ],
+    [ "cwist_websocket_request", "dd/dec/net_2websocket_2websocket_8h.html#a8ea7ce085a1dec53d3d6a17ca4e2a5a9", null ],
     [ "cwist_websocket_send", "dd/dec/net_2websocket_2websocket_8h.html#a84b014c343b059d06c899fd2b9285966", null ],
     [ "cwist_websocket_send_fragments", "dd/dec/net_2websocket_2websocket_8h.html#a58f86294769dd8985f88bcd25b51cf6b", null ],
     [ "cwist_websocket_send_sequenced", "dd/dec/net_2websocket_2websocket_8h.html#a4d6e2a770ce633eff74dafbf509fb4d6", null ],

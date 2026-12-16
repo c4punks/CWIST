@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md453',1,'']]]
+  ['같은_20뷰_20렌더링하기_0',['WASM에서 같은 뷰 렌더링하기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md460',1,'']]]
 ];

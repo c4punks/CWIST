@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['핵심_20도우미_0',['핵심 도우미',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md374',1,'']]]
+  ['솔버_0',['3. 계수 행렬과 연립일차방정식 솔버',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md803',1,'']]]
 ];

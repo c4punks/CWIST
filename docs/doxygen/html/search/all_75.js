@@ -1,6 +1,7 @@
 var searchData=
 [
-  ['제거_0',['공백 제거',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md375',1,'']]],
-  ['제공_1',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md608',1,'']]],
-  ['제한사항_2',['제한사항',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md432',1,'']]]
+  ['반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md722',1,'']]],
+  ['반복법으로_20크기_20값_20다듬기_1',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md804',1,'']]],
+  ['반영_20완료_3a_20스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_2',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md575',1,'']]],
+  ['반환_20코드_3',['반환 코드',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md533',1,'']]]
 ];

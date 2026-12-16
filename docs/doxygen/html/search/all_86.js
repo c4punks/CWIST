@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['클라이언트_20사이드_20합성_0',['방법 B: React + WebAssembly (WASM) 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md611',1,'']]]
+  ['브라우저_20런타임_20게이트_20wasi_200_202_0',['브라우저 런타임 게이트 (WASI 0.2)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md578',1,'']]],
+  ['브랜치_20정책_1',['릴리스 브랜치 정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md656',1,'']]]
 ];

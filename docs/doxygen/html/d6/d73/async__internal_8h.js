@@ -34,6 +34,7 @@ var async__internal_8h =
     [ "cwist_http_write_chunk", "d6/d73/async__internal_8h.html#aac7afd67b78f558b56a93458b836b754", null ],
     [ "cwist_http_write_raw", "d6/d73/async__internal_8h.html#af3514667216917594e87d46831f84d1f", null ],
     [ "cwist_https_reactor_handoff", "d6/d73/async__internal_8h.html#a552e7adb2bd82248f1a90729b316926e", null ],
+    [ "cwist_https_serve_cleartext", "d6/d73/async__internal_8h.html#aab3653051208035aa03830fdd02502e1", null ],
     [ "cwist_https_write_raw", "d6/d73/async__internal_8h.html#a4e59492fa528be80eb501a660c7d90fe", null ],
     [ "cwist_https_yield", "d6/d73/async__internal_8h.html#a00b59bd98491a500f7609db562da9a27", null ]
 ];

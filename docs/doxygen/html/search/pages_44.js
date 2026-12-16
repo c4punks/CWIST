@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['앱_20api_0',['프레임워크와 앱 API',['../da/dc3/md_docs_2ko_2api_2app.html',1,'']]]
+  ['비교_0',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]]
 ];

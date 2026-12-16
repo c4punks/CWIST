@@ -1,5 +1,7 @@
 var searchData=
 [
-  ['클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md398',1,'']]],
-  ['클라이언트_20사이드_20합성_1',['방법 B: React + WebAssembly (WASM) 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md889',1,'']]]
+  ['종료_0',['WASI preview1 (지원 종료)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md567',1,'']]],
+  ['종료_20스윕_1',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md699',1,'']]],
+  ['종류_2',['Opcode 종류',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md601',1,'']]],
+  ['종류_20감지_3',['종류 감지',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md565',1,'']]]
 ];

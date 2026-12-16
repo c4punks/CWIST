@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['하나의_20파싱된_20자격_20경계_0',['1. 하나의 파싱된 자격 경계',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md606',1,'']]],
-  ['하는_20일_1',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md647',1,'']]],
-  ['하이브리드_20키_20교환_2',['7. PQC TLS (양자내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md883',1,'']]]
+  ['커버하기_0',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md799',1,'']]],
+  ['커스텀_20미들웨어_20만들기_1',['커스텀 미들웨어 만들기',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md522',1,'']]]
 ];

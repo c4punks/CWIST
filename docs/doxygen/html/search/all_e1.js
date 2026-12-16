@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['펌웨어_20입력_20빌드_0',['펌웨어 입력 빌드',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md637',1,'']]]
+  ['처리_0',['처리',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md374',1,'에러 처리'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md415',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md785',1,'7. 에러 처리'],['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md474',1,'Keep-alive 처리']]],
+  ['처리_20방법_1',['권장 처리 방법',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md693',1,'']]]
 ];

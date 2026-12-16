@@ -6,19 +6,19 @@
 <meta http-equiv="X-UA-Compatible" content="IE=11"/>
 <meta name="generator" content="Doxygen 1.9.8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>WASI 대상 - CWIST High-Performance C Web Framework</title>
+<title>WASI 타깃 - CWIST High-Performance C Web Framework</title>
 <meta name="description" content="CWIST: High-performance C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebTransport, WebSocket, PQC TLS) powered by io_uring and libttak."/>
 <meta name="keywords" content="C web framework, C17, HTTP3, QUIC, io_uring, web server, actix alternative, high performance, REST API in C, C web server"/>
 <meta name="author" content="c4punks"/>
 <meta name="robots" content="index, follow"/>
 <!-- Open Graph / Facebook -->
 <meta property="og:type" content="website"/>
-<meta property="og:title" content="WASI 대상 - CWIST Modern C Web Framework"/>
+<meta property="og:title" content="WASI 타깃 - CWIST Modern C Web Framework"/>
 <meta property="og:description" content="High-performance C17 web framework & application server with zero-copy io_uring reactor, PQC TLS, and HTTP/3 support."/>
 <meta property="og:url" content="https://c4punks.github.io/CWIST/"/>
 <!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image"/>
-<meta name="twitter:title" content="WASI 대상 - CWIST Modern C Web Framework"/>
+<meta name="twitter:title" content="WASI 타깃 - CWIST Modern C Web Framework"/>
 <meta name="twitter:description" content="High-performance C17 web framework & application server with zero-copy io_uring reactor, PQC TLS, and HTTP/3 support."/>
 <link href="../../tabs.css" rel="stylesheet" type="text/css"/>
 <script type="text/javascript" src="../../jquery.js"></script>
@@ -105,71 +105,71 @@ $(document).ready(function(){initNavTree('d0/d3c/md_docs_2ko_2api_2wasi.html','.
 </div>
 
 <div><div class="header">
-  <div class="headertitle"><div class="title">WASI 대상</div></div>
+  <div class="headertitle"><div class="title">WASI 타깃</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md537"></a> WASI 0.2(<code>wasm32-wasip2</code>)가 지원되는 WASI 종류입니다. 실제 소켓을 바인딩하고 <code>wasi:sockets</code>로 HTTP를 제공하며, CI에서 <code>.github/workflows/wasm.yml</code>의 <code>wasip2</code> 작업(wasi-sdk 25 + wasmtime 25에서 <code>make wasip2-smoke</code>)이 관문 역할을 합니다. Preview1(<code>wasm32-wasi</code>)은 인메모리 디스패치 범위만 다루며 소켓 런타임이 없습니다. 특이 사항은 CWIST 쪽에서 처리합니다 (아래 참고).</p>
-<h1><a class="anchor" id="autotoc_md538"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md564"></a> 지원하는 WASI 종류는 WASI 0.2(<code>wasm32-wasip2</code>)입니다. 실제 소켓을 바인딩하고 <code>wasi:sockets</code>로 HTTP를 서빙하며, CI에서는 <code>.github/workflows/wasm.yml</code>의 <code>wasip2</code> 작업이 게이트입니다. 이 작업은 wasi-sdk 25와 wasmtime 25에서 <code>make wasip2-smoke</code>를 실행합니다. Preview1(<code>wasm32-wasi</code>)은 인메모리 디스패치 범위만 다루며 소켓 런타임이 없습니다. 플랫폼별 특이 사항은 아래에서 설명하듯 CWIST 쪽에서 처리합니다.</p>
+<h1><a class="anchor" id="autotoc_md565"></a>
 종류 감지</h1>
-<p><code>__wasi__</code>는 두 종류 모두에서 정의되지만 libc 능력이 크게 다르므로, CWIST는 sysroot가 실제로 제공하는 것을 기준으로 기능을 나눕니다 (<code><a class="el" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources.">include/cwist/sys/wasi.h</a></code>).</p>
+<p><code>__wasi__</code>는 두 종류 모두에서 정의되지만 libc가 제공하는 기능은 크게 다릅니다. 그래서 CWIST는 sysroot가 실제로 제공하는 기능을 기준으로 기능 게이트를 겁니다(<code><a class="el" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources.">include/cwist/sys/wasi.h</a></code>).</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone"></th><th class="markdownTableHeadNone">preview1   </th><th class="markdownTableHeadNone">wasip2    </th></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone">소켓 런타임 관문   </td><td class="markdownTableBodyNone"><code>CWIST_WASI_NO_SOCKETS</code>   </td><td class="markdownTableBodyNone"><code>CWIST_WASI_SOCKETS</code>    </td></tr>
+<td class="markdownTableBodyNone">소켓 런타임 게이트   </td><td class="markdownTableBodyNone"><code>CWIST_WASI_NO_SOCKETS</code>   </td><td class="markdownTableBodyNone"><code>CWIST_WASI_SOCKETS</code>    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">소켓   </td><td class="markdownTableBodyNone">자리만 있는 <code>sys/socket.h</code>   </td><td class="markdownTableBodyNone">완전한 <code>wasi:sockets</code> 표면    </td></tr>
+<td class="markdownTableBodyNone">소켓   </td><td class="markdownTableBodyNone">자리만 채운 <code>sys/socket.h</code>   </td><td class="markdownTableBodyNone"><code>wasi:sockets</code> 전체    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone">구분자   </td><td class="markdownTableBodyNone">-   </td><td class="markdownTableBodyNone"><code>&lt;netdb.h&gt;</code> (preview1에는 없음)    </td></tr>
+<td class="markdownTableBodyNone">판별 기준   </td><td class="markdownTableBodyNone">-   </td><td class="markdownTableBodyNone"><code>&lt;netdb.h&gt;</code>(preview1에는 없음)    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">fork / 신호 / rlimit / 스레드   </td><td class="markdownTableBodyNone">없음   </td><td class="markdownTableBodyNone">없음    </td></tr>
+<td class="markdownTableBodyNone">fork, 시그널, rlimit, 스레드   </td><td class="markdownTableBodyNone">없음   </td><td class="markdownTableBodyNone">없음    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>getpid</code>   </td><td class="markdownTableBodyNone">없음   </td><td class="markdownTableBodyNone"><code>libwasi-emulated-getpid</code>    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>sendmsg(2)</code>   </td><td class="markdownTableBodyNone">-   </td><td class="markdownTableBodyNone">없음: <code>send()</code>로 합침    </td></tr>
+<td class="markdownTableBodyNone"><code>sendmsg(2)</code>   </td><td class="markdownTableBodyNone">-   </td><td class="markdownTableBodyNone">없음. <code>send()</code> 한 번으로 합침    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone">UDP / TLS   </td><td class="markdownTableBodyNone">-   </td><td class="markdownTableBodyNone">UDP는 선택; TLS는 링크되지 않음 (평문)   </td></tr>
+<td class="markdownTableBodyNone">UDP, TLS   </td><td class="markdownTableBodyNone">-   </td><td class="markdownTableBodyNone">UDP는 선택 사항. TLS는 링크하지 않음(평문)   </td></tr>
 </table>
-<p>fork/신호/rlimit/스레드를 제외하는 가드는 그냥 <code>__wasi__</code>에 남고, 소켓 서버 런타임 주변의 가드는 <code>CWIST_WASI_(NO_)SOCKETS</code>를 기준으로 합니다.</p>
-<h1><a class="anchor" id="autotoc_md539"></a>
+<p>fork, 시그널, rlimit, 스레드를 제외하는 가드는 그대로 <code>__wasi__</code>를 기준으로 하고, 소켓 서버 런타임을 감싸는 가드는 <code>CWIST_WASI_(NO_)SOCKETS</code>를 기준으로 합니다.</p>
+<h1><a class="anchor" id="autotoc_md566"></a>
 WASI 0.2 소켓 서버</h1>
-<p>빌드, 배포, 재시작 전체 안내는 <a class="el" href="../../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html">Wasmtime 어플라이언스 가이드</a>를 보세요. 예제의 네트워크와 영속성 한계도 설명합니다.</p>
-<p><code>make wasip2-smoke</code>는 <code>libcwist_wasip2.a</code>를 빌드합니다. 여기에는 <code>WASM_SRCS</code>와 함께 <code><a class="el" href="../../d0/d5b/compat_8c.html" title="WASI (preview1) compatibility stubs for server-only subsystems.">src/sys/wasi/compat.c</a></code>, <code><a class="el" href="../../db/d59/metrics_8c.html" title="Lock-free metrics registry and Prometheus exposition.">metrics.c</a></code>, <code><a class="el" href="../../d5/d23/writer__fast_8c.html">writer_fast.c</a></code>, <code><a class="el" href="../../db/d84/async_8c.html" title="Deferred-response (async handler) implementation.">async.c</a></code>, <code><a class="el" href="../../d7/df8/log_8c.html" title="Macro-based logging implementation.">src/core/log/log.c</a></code>, <code><a class="el" href="../../d8/d99/sys__info_8c.html" title="Cross-platform helpers for estimating available RAM and low-memory pressure.">src/sys/sys_info.c</a></code>, 그리고 서빙 경로가 끌어오는 libttak 단위(<code>net/lattice.c</code>, <code>net/mols_control.c</code>, <code>shared/shared.c</code>, <code>timing/deadline.c</code>, <code>mem/epoch.c</code>, <code>mem/mem.c</code>, <code>mem/fastpath.c</code>, <code>mem/owner.c</code>, <code>mem/abstract.c</code>)가 들어갑니다. 그다음 다음 명령으로 <code>tests/wasip2_smoke.c</code>를 실행합니다.</p>
+<p>빌드, 배포, 재시작 과정을 처음부터 끝까지 따라 하려면 <a class="el" href="../../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html">Wasmtime 어플라이언스 가이드</a>를 보세요. 예제의 네트워크와 영속성 제약도 이 가이드에서 설명합니다.</p>
+<p><code>make wasip2-smoke</code>는 <code>libcwist_wasip2.a</code>를 빌드합니다. 이 라이브러리에는 <code>WASM_SRCS</code>와 <code><a class="el" href="../../d0/d5b/compat_8c.html" title="WASI (preview1) compatibility stubs for server-only subsystems.">src/sys/wasi/compat.c</a></code>, <code><a class="el" href="../../db/d59/metrics_8c.html" title="Lock-free metrics registry and Prometheus exposition.">metrics.c</a></code>, <code><a class="el" href="../../d5/d23/writer__fast_8c.html">writer_fast.c</a></code>, <code><a class="el" href="../../db/d84/async_8c.html" title="Deferred-response (async handler) implementation.">async.c</a></code>, <code><a class="el" href="../../d7/df8/log_8c.html" title="Macro-based logging implementation.">src/core/log/log.c</a></code>, <code><a class="el" href="../../d8/d99/sys__info_8c.html" title="Cross-platform helpers for estimating available RAM and low-memory pressure.">src/sys/sys_info.c</a></code>, 그리고 서빙 경로가 끌어오는 libttak 유닛(<code>net/lattice.c</code>, <code>net/mols_control.c</code>, <code>shared/shared.c</code>, <code>timing/deadline.c</code>, <code>mem/epoch.c</code>, <code>mem/mem.c</code>, <code>mem/fastpath.c</code>, <code>mem/owner.c</code>, <code>mem/abstract.c</code>)이 들어갑니다. 빌드가 끝나면 다음 명령으로 <code>tests/wasip2_smoke.c</code>를 실행합니다.</p>
 <div class="fragment"><div class="line">wasmtime run -S preview2=y -S tcp=y -S inherit-network=y \</div>
 <div class="line">    --env CWIST_C1M_MODE=0 wasip2_smoke.wasm</div>
-</div><!-- fragment --><p>스모크 바이너리는 인메모리 디스패치를 확인한 뒤, <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>으로 블로킹 accept 루프에서 평문 HTTP를 제공합니다 (단일 스레드 호스트: 워커 풀 없음, epoll 리액터 없음, fork 없음). Makefile 대상은 curl로 이를 확인하고 이후 wasmtime 프로세스를 종료합니다. 측정된 출력:</p>
+</div><!-- fragment --><p>스모크 바이너리는 인메모리 디스패치를 검증한 뒤 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>으로 블로킹 accept 루프에서 평문 HTTP를 서빙합니다. 호스트가 단일 스레드이므로 워커 풀도, epoll 리액터도, fork도 없습니다. Makefile 타깃은 curl로 서버를 확인한 다음 wasmtime 프로세스를 종료합니다. 실제로 측정한 출력은 다음과 같습니다.</p>
 <div class="fragment"><div class="line">wasip2: in-memory dispatch OK</div>
 <div class="line">wasip2: listening on port 18099</div>
 <div class="line">wasip2-smoke: PASS (socket server served /hello over wasi:sockets)</div>
-</div><!-- fragment --><p>wasip2에 대한 CWIST 쪽 특이 사항 처리:</p>
+</div><!-- fragment --><p>wasip2의 특이 사항을 CWIST 쪽에서 처리하는 방식은 다음과 같습니다.</p>
 <ul>
-<li>wasi-libc의 소켓 계층에는 <code>sendmsg</code>/<code>recvmsg</code>가 없습니다 (<code>wasi:sockets</code>에는 scatter-gather가 없음). <code>cwist_http_sendmsg_all()</code>과 <code><a class="el" href="../../d2/d7d/writer__fast_8h.html#a969d674be3d25584e3ec36e8f75a83d9" title="Speculative scatter/gather sendmsg without blocking poll().">cwist_http_sendmsg_speculative()</a></code>는 iov를 버퍼 하나로 합치고 평범한 <code>send()</code>를 씁니다.</li>
-<li>C1M 리액터는 epoll/eventfd 기반입니다. <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>은 <code>__wasi__</code>에서 블로킹 accept 대체 경로를 강제합니다 (그곳에서는 <code>CWIST_C1M_MODE</code>를 무시함).</li>
-<li>TLS 연결 핸들러는 컴파일에서 빠진 채로 남습니다 (BoringSSL 없음). WASI에서 SSL을 요청하면 분명한 에러와 함께 실패합니다. HTTP/3 UDP, 정적 캐시 감시 스레드, 워커 fork/회수는 꺼져 있습니다 (스레드/프로세스 없음).</li>
-<li>대기 쓰기/비동기 경로가 링크 시점에 참조하는 리액터 진입점은 <code><a class="el" href="../../d0/d5b/compat_8c.html" title="WASI (preview1) compatibility stubs for server-only subsystems.">src/sys/wasi/compat.c</a></code>의 평범한 C 스텁입니다. 그 파일의 metrics와 writer-fast 스텁은 실제 단위가 wasip2 빌드에 들어오므로 preview1 전용입니다.</li>
-<li>요청 처리 호출 체인은 스택을 96KB 가까이까지 씁니다. 이는 wasm-ld의 기본값 64KB를 넘으며, 넘침은 트랩되지 않고 선형 메모리를 조용히 손상시킵니다. wasip2 바이너리는 더 큰 스택으로 링크하세요 (<code>-Wl,-z,stack-size=...</code>, Makefile의 <code>WASIP2_STACK_BYTES</code>).</li>
+<li>wasi-libc의 소켓 계층에는 <code>sendmsg</code>와 <code>recvmsg</code>가 없습니다. <code>wasi:sockets</code>에 scatter-gather가 없기 때문입니다. 그래서 <code>cwist_http_sendmsg_all()</code>과 <code><a class="el" href="../../d2/d7d/writer__fast_8h.html#a969d674be3d25584e3ec36e8f75a83d9" title="Speculative scatter/gather sendmsg without blocking poll().">cwist_http_sendmsg_speculative()</a></code>는 iov를 버퍼 하나로 합친 뒤 일반 <code>send()</code>를 호출합니다.</li>
+<li>C1M 리액터는 epoll과 eventfd 기반입니다. <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>은 <code>__wasi__</code>에서 블로킹 accept 폴백을 강제하며, 이때 <code>CWIST_C1M_MODE</code>는 무시합니다.</li>
+<li>BoringSSL이 없으므로 TLS 연결 핸들러는 컴파일에서 빠진 상태로 둡니다. WASI에서 SSL을 요청하면 명확한 에러를 내며 실패합니다. 스레드와 프로세스가 없으므로 HTTP/3 UDP, 정적 캐시 감시 스레드, 워커 fork와 회수는 꺼져 있습니다.</li>
+<li>파킹된 쓰기 경로와 비동기 경로가 링크 시점에 참조하는 리액터 진입점은 <code><a class="el" href="../../d0/d5b/compat_8c.html" title="WASI (preview1) compatibility stubs for server-only subsystems.">src/sys/wasi/compat.c</a></code>에 있는 순수 C 스텁입니다. 같은 파일의 metrics 스텁과 writer-fast 스텁은 preview1 전용입니다. wasip2 빌드에는 실제 유닛이 들어가기 때문입니다.</li>
+<li>요청을 서빙하는 호출 체인은 스택을 최대 96KB 가까이 씁니다. wasm-ld 기본값인 64KB를 넘는 크기이며, 스택이 넘치면 트랩이 나지 않고 선형 메모리가 조용히 깨집니다. wasip2 바이너리는 더 큰 스택으로 링크하세요(<code>-Wl,-z,stack-size=…</code>, Makefile의 <code>WASIP2_STACK_BYTES</code>).</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md540"></a>
-WASI preview1 (폐기됨)</h1>
-<p>preview1 대상은 WASI 0.2로 대체되며 제거되었습니다. 0.2 빌드가 같은 인메모리 디스패치 범위를 다루면서 소켓 서버를 더하고, WASM 종류 세 가지는 얻는 것보다 비용이 컸기 때문입니다 (이슈 #203). 아래 내용은 preview1 빌드가 있었을 때의 동작을 기록한 것입니다.</p>
-<p><code>make wasi-smoke</code>는 wasi-sdk로 <code>WASM_SRCS</code> 부분 집합을 컴파일하고 wasmtime에서 디스패치 + 세션 스모크를 실행했습니다. <code>WASI_SDK</code>(기본값 <code>~/toolchains/wasi-sdk-25.0-x86_64-linux</code>)와 PATH의 <code>WASMTIME</code>, 그리고 <code>libwasi-emulated-pthread</code>가 필요했습니다.</p>
-<h2><a class="anchor" id="autotoc_md541"></a>
-preview1 빌드가 다르게 했던 것</h2>
+<h1><a class="anchor" id="autotoc_md567"></a>
+WASI preview1 (지원 종료)</h1>
+<p>preview1 타깃은 WASI 0.2로 대체하면서 제거했습니다. 0.2 빌드가 같은 인메모리 디스패치 범위를 다루면서 소켓 서버까지 제공하고, WASM 종류를 세 가지나 유지하는 비용이 얻는 것보다 컸기 때문입니다(이슈 #203). 아래 내용은 preview1 빌드가 있던 시절의 동작을 기록해 둔 것입니다.</p>
+<p><code>make wasi-smoke</code>는 wasi-sdk로 <code>WASM_SRCS</code> 부분 집합을 컴파일하고 wasmtime에서 디스패치와 세션 스모크를 실행했습니다. <code>WASI_SDK</code>(기본값 <code>~/toolchains/wasi-sdk-25.0-x86_64-linux</code>)와 PATH에 있는 <code>WASMTIME</code>, 그리고 <code>libwasi-emulated-pthread</code>가 필요했습니다.</p>
+<h2><a class="anchor" id="autotoc_md568"></a>
+preview1 빌드에서 달랐던 점</h2>
 <ul>
-<li><b>libttak</b>(업스트림 <code>c4punks/libttak</code> main): <code>ttak/compat/pthread.h</code>는 sysroot 자체의 <code>&lt;pthread.h&gt;</code>가 있으면 그것을 우선하고, 없으면 자체 포함된 단일 스레드 스텁으로 대체합니다. <code>ttak/mem/mem.h</code>는 <code>mincore</code>/<code>VirtualQuery</code>가 없는 대상에서 <code>page_base</code>를 조용히 처리합니다.</li>
-<li><b>소켓 서버 런타임</b>: <code><a class="el" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server-loop helpers.">http.c</a></code>/<code><a class="el" href="../../df/d7f/app_8c.html">app.c</a></code>의 소켓 장치는 <code>CWIST_WASI_NO_SOCKETS</code>에서 컴파일에서 빠집니다. <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>은 Emscripten처럼 -1을 반환하고, 호스트는 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code>로 요청을 처리합니다.</li>
-<li><b>암호</b>: <code><a class="el" href="../../de/d67/session_8c.html" title="Signed client-side session cookie implementation.">session.c</a></code>와 <code><a class="el" href="../../d0/d3c/seq__auth_8c.html">seq_auth.c</a></code>는 함께 들어 있는 헤더 전용 SHA-256/HMAC (<code><a class="el" href="../../d5/de3/sha256_8h.html" title="Minimal self-contained SHA-256 and HMAC-SHA256 (RFC 4634 style).">include/cwist/core/crypto/sha256.h</a></code>)을 씁니다. 엔트로피는 <code>getentropy()</code> (<code>__wasi_random_get</code>)에서 옵니다.</li>
-<li><b>할당</b>: <code><a class="el" href="../../d9/d39/alloc_8c.html">alloc.c</a></code>/<code><a class="el" href="../../de/d6c/arena_8c.html" title="Request-scoped arena allocator built on libttak arena generations.">arena.c</a></code>는 <code>__wasi__</code>에서 단일 스레드 비호스트 경로를 사용하며, 첫 사용 후 기본 arena 버퍼를 재활용합니다.</li>
-<li><b>링크 모델</b>: <code>-fvisibility=hidden -Wl,--gc-sections -Wl,--allow-undefined -lwasi-emulated-pthread</code>. Emscripten 링크가 시스템 스텁 라이브러리와 binaryen DCE로 같은 서버 전용 참조를 만족시키는 방식을 그대로 따릅니다.</li>
+<li><b>libttak</b>(업스트림 <code>c4punks/libttak</code> main): <code>ttak/compat/pthread.h</code>는 sysroot에 <code>&lt;pthread.h&gt;</code>가 있으면 그것을 우선 쓰고, 없으면 자체 내장한 단일 스레드 스텁으로 폴백합니다. <code>ttak/mem/mem.h</code>는 <code>mincore</code>나 <code>VirtualQuery</code>가 없는 타깃에서 <code>page_base</code> 경고가 나지 않게 처리합니다.</li>
+<li><b>소켓 서버 런타임</b>: <code><a class="el" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server-loop helpers.">http.c</a></code>와 <code><a class="el" href="../../df/d7f/app_8c.html">app.c</a></code>의 소켓 관련 코드는 <code>CWIST_WASI_NO_SOCKETS</code>에서 컴파일에서 빠집니다. <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code>은 Emscripten에서처럼 -1을 반환하고, 호스트는 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code>로 요청을 처리합니다.</li>
+<li><b>암호화</b>: <code><a class="el" href="../../de/d67/session_8c.html" title="Signed client-side session cookie implementation.">session.c</a></code>와 <code><a class="el" href="../../d0/d3c/seq__auth_8c.html">seq_auth.c</a></code>는 번들된 헤더 전용 SHA-256과 HMAC (<code><a class="el" href="../../d5/de3/sha256_8h.html" title="Minimal self-contained SHA-256 and HMAC-SHA256 (RFC 4634 style).">include/cwist/core/crypto/sha256.h</a></code>)을 씁니다. 엔트로피는 <code>getentropy()</code> (<code>__wasi_random_get</code>)에서 얻습니다.</li>
+<li><b>할당</b>: <code><a class="el" href="../../d9/d39/alloc_8c.html">alloc.c</a></code>와 <code><a class="el" href="../../de/d6c/arena_8c.html" title="Request-scoped arena allocator built on libttak arena generations.">arena.c</a></code>는 <code>__wasi__</code>에서 단일 스레드 비호스트 경로를 타며, 기본 아레나 버퍼를 처음 쓴 뒤부터 재활용합니다.</li>
+<li><b>링크 모델</b>: <code>-fvisibility=hidden -Wl,--gc-sections -Wl,--allow-undefined -lwasi-emulated-pthread</code>를 씁니다. Emscripten 링크가 시스템 스텁 라이브러리와 binaryen DCE로 같은 서버 전용 참조를 해결하는 방식을 그대로 따른 것입니다.</li>
 </ul>
-<h2><a class="anchor" id="autotoc_md542"></a>
-검증 (기록)</h2>
-<p><code>make wasi-smoke</code> 출력 (wasmtime):</p>
+<h2><a class="anchor" id="autotoc_md569"></a>
+검증 (과거 기록)</h2>
+<p><code>make wasi-smoke</code> 출력(wasmtime)은 다음과 같습니다.</p>
 <div class="fragment"><div class="line">WASI dispatch OK (73 bytes)</div>
 <div class="line">WASI 404 path handled (rc=-1, no trap)</div>
 <div class="line">WASI session secret OK</div>
 <div class="line">WASI SMOKE PASS</div>
-</div><!-- fragment --><p>(응답 버퍼 없이 404 rc=-1이 나오는 것은 Emscripten 대상에서도 원래 그런 계약입니다. 없는 라우트는 디스패치 실패가 아닙니다.) </p>
+</div><!-- fragment --><p>응답 버퍼 없이 404에서 rc=-1이 나오는 것은 Emscripten 타깃에서도 원래 그렇게 정한 계약입니다. 없는 라우트는 디스패치 실패가 아닙니다. </p>
 </div></div><!-- contents -->
 </div><!-- PageDoc -->
 </div><!-- doc-content -->

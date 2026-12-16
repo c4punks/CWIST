@@ -1,6 +1,4 @@
 var searchData=
 [
-  ['파싱과_20zod_20스키마_20검증_0',['3. JSON 파싱과 Zod 스키마 검증',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md601',1,'']]],
-  ['파싱_1',['4. 쿼리 파싱',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md438',1,'']]],
-  ['파일_20제공_2',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md608',1,'']]]
+  ['산정_0',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md683',1,'']]]
 ];

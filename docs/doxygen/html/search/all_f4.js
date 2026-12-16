@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['행렬과_20선형_20연립방정식_20풀이_0',['3. 계수 행렬과 선형 연립방정식 풀이',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md711',1,'']]]
+  ['클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md422',1,'']]],
+  ['클라이언트_20사이드_20합성_1',['방법 B: React + WebAssembly (WASM)로 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md999',1,'']]]
 ];

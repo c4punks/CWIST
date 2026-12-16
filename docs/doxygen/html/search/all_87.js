@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['키_20교환_0',['7. PQC TLS (양자내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md605',1,'']]]
+  ['블로그_20만들기_0',['CWIST로 CRUD 블로그 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html',1,'']]],
+  ['블록을_20단순히_20옮기지_20않는_20이유_1',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md692',1,'']]]
 ];

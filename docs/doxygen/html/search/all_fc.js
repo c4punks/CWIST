@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['효과_0',['측정된 효과',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md600',1,'']]]
+  ['투명한_20malloc_20가로채기_0',['5. 투명한 malloc 가로채기',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md701',1,'']]]
 ];

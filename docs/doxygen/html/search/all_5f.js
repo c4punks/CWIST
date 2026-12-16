@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md453',1,'']]]
+  ['렌더링하기_0',['WASM에서 같은 뷰 렌더링하기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md460',1,'']]],
+  ['렌더링_20ssr_1',['방법 A: 100% 서버 사이드 렌더링 (SSR)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md998',1,'']]]
 ];

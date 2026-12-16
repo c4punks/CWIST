@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['및_20db_20암호화_0',['6. 인증 (JWT 및 DB 암호화)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md604',1,'']]],
-  ['및_20ssr_1',['10. 동적 CSS 합성기 (WASM 및 SSR)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md609',1,'']]]
+  ['너머로_20확장하기_0',['단일 호스트에서 게이트 너머로 확장하기',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md738',1,'']]]
 ];

@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['폐기됨_0',['WASI preview1 (폐기됨)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md540',1,'']]]
+  ['체크리스트_0',['3. 신뢰성 체크리스트',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html#autotoc_md834',1,'']]],
+  ['체크아웃에서_20빌드하기_1',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md763',1,'']]]
 ];

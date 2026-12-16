@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['키_20교환_0',['7. PQC TLS (양자내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md883',1,'']]]
+  ['주의_20사항_0',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md706',1,'']]],
+  ['주장의_20범위_1',['성능 주장의 범위',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md710',1,'']]]
 ];

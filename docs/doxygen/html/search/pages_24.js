@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['서버_20만들기_0',['CWIST로 WebTransport 서버 만들기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html',1,'']]]
+  ['규격_0',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]]
 ];

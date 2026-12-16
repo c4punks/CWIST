@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['버전의_20첫_20상승_0',['6. 메이저 버전의 첫 상승',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md481',1,'']]]
+  ['다듬기_0',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md804',1,'']]],
+  ['다루지_20않는_20것_1',['아직 다루지 않는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md591',1,'']]],
+  ['다시_20실행하기_2',['다시 실행하기',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md660',1,'']]]
 ];

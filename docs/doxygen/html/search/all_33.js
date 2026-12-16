@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['기능_0',['LibTTAK 메모리 기능',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md443',1,'']]],
-  ['기본_1',['2. 2자리 시퀀스 (기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md477',1,'']]],
-  ['기본_20원칙_2',['1. 기본 원칙',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md476',1,'']]]
+  ['계수_20행렬과_20연립일차방정식_20솔버_0',['3. 계수 행렬과 연립일차방정식 솔버',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md803',1,'']]],
+  ['계약으로_20http_20응답_20캐싱_20복원하기_1',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['계약_2',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md681',1,'']]],
+  ['계약_20v2_3',['측정 계약 v2',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md854',1,'']]],
+  ['계층_20seam_4',['경계 계층(seam)',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md758',1,'']]]
 ];

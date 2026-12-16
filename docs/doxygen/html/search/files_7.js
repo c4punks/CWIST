@@ -2,7 +2,7 @@ var searchData=
 [
   ['gc_2ec_0',['gc.c',['../d8/d16/gc_8c.html',1,'']]],
   ['gc_2eh_1',['gc.h',['../d0/daa/gc_8h.html',1,'']]],
-  ['gc_2emd_2',['GC.md',['../d6/d91/GC_8md.html',1,'']]],
+  ['gc_2emd_2',['gc.md',['../d7/d51/ko_2GC_8md.html',1,'(Global Namespace)'],['../d6/d91/GC_8md.html',1,'(Global Namespace)']]],
   ['gc_5finternal_2eh_3',['gc_internal.h',['../d6/deb/gc__internal_8h.html',1,'']]],
   ['graphql_2ec_4',['graphql.c',['../dd/d92/graphql_8c.html',1,'']]],
   ['graphql_2eh_5',['graphql.h',['../d4/d77/graphql_8h.html',1,'(Global Namespace)'],['../d2/dc2/net_2graphql_2graphql_8h.html',1,'(Global Namespace)']]],

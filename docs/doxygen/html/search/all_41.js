@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['매니저_0',['매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md387',1,'매니저'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md384',1,'세션 매니저']]]
+  ['긴급_20수정은_20patches_20에_20둡니다_0',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md721',1,'']]]
 ];

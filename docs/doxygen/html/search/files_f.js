@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['openapi_2dswagger_2emd_0',['openapi-swagger.md',['../d3/dff/openapi-swagger_8md.html',1,'']]],
+  ['openapi_2dswagger_2emd_0',['openapi-swagger.md',['../d7/d23/ko_2tutorials_2openapi-swagger_8md.html',1,'(Global Namespace)'],['../d6/df3/tutorials_2openapi-swagger_8md.html',1,'(Global Namespace)']]],
   ['openapi_2ec_1',['openapi.c',['../d3/d8f/openapi_8c.html',1,'']]],
   ['openapi_2eh_2',['openapi.h',['../da/db7/openapi_8h.html',1,'']]],
   ['opensslv_2eh_3',['opensslv.h',['../d8/d51/opensslv_8h.html',1,'']]],

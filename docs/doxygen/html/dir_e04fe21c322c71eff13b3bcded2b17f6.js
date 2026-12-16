@@ -8,7 +8,6 @@ var dir_e04fe21c322c71eff13b3bcded2b17f6 =
     [ "compress.c", "d0/d6b/compress_8c.html", "d0/d6b/compress_8c" ],
     [ "config.c", "d3/d95/config_8c.html", "d3/d95/config_8c" ],
     [ "csrf.c", "df/d33/csrf_8c.html", "df/d33/csrf_8c" ],
-    [ "h2c_slots_internal.h", "d1/dbe/h2c__slots__internal_8h.html", "d1/dbe/h2c__slots__internal_8h" ],
     [ "log_async.c", "df/dff/log__async_8c.html", "df/dff/log__async_8c" ],
     [ "log_async.h", "de/da3/log__async_8h.html", "de/da3/log__async_8h" ],
     [ "logger.c", "d1/d22/logger_8c.html", "d1/d22/logger_8c" ],
