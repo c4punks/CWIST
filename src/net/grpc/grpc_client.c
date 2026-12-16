@@ -75,6 +75,7 @@ struct cwist_grpc_call {
     uint32_t stream_id;
     uint64_t deadline_ms;   /* monotonic; 0 = none */
     int64_t send_window;
+    uint32_t recv_unacked;  /* stream DATA bytes not yet returned by WINDOW_UPDATE */
     cwist_grpc_decoder decoder;
     grpc_client_msg *msg_head;
     grpc_client_msg *msg_tail;
@@ -105,6 +106,7 @@ struct cwist_grpc_client {
     uint32_t peer_max_streams;
     uint32_t peer_initial_window;
     int64_t conn_send_window;
+    uint32_t conn_recv_unacked; /* connection DATA bytes not yet returned by WINDOW_UPDATE */
     grpc_client_hpack_entry *hpack_head;
     size_t hpack_size;
     size_t hpack_cap;
@@ -959,6 +961,37 @@ static int grpc_client_read_header_block(cwist_grpc_client *c, cwist_grpc_call *
 }
 
 /**
+ * @brief Account received DATA bytes and return the credit in batches.
+ *
+ * The receive windows stay at the HTTP/2 default. Credit is returned once
+ * half a window has been consumed, not per DATA frame: a stream of many
+ * small messages would otherwise answer every frame with WINDOW_UPDATE
+ * frames, which a server limiting control frames (the in-tree one does)
+ * treats as a flood and ends with GOAWAY(ENHANCE_YOUR_CALM).
+ *
+ * @param stream_id 0 for the connection window, else the stream.
+ * @param unacked Counter of bytes received and not yet credited.
+ * @param len Wire payload length of the DATA frame, padding included.
+ * @retval 0 Accounted (and a WINDOW_UPDATE sent when due).
+ * @retval -1 The WINDOW_UPDATE could not be written.
+ */
+static int grpc_client_return_credit(cwist_grpc_client *c, uint32_t stream_id, uint32_t *unacked,
+                                     uint32_t len, uint64_t deadline_ms) {
+    *unacked += len;
+    if (*unacked < GRPC_CLIENT_DEFAULT_WINDOW / 2) return 0;
+    uint32_t inc = *unacked;
+    uint8_t upd[4];
+    upd[0] = (uint8_t)((inc >> 24) & 0x7f);
+    upd[1] = (uint8_t)(inc >> 16);
+    upd[2] = (uint8_t)(inc >> 8);
+    upd[3] = (uint8_t)inc;
+    if (grpc_client_write_frame(c, H2_FRAME_WINDOW_UPDATE, 0, stream_id, upd, 4, deadline_ms) != 0)
+        return -1;
+    *unacked = 0;
+    return 0;
+}
+
+/**
  * @brief Process one inbound frame during a call.
  *
  * Answers PING, applies SETTINGS, credits WINDOW_UPDATE, and tracks trailers,
@@ -1187,20 +1220,15 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     break;
                 }
             }
-            if (f.len) {
-                /* Return flow-control credit for the complete wire payload. */
-                uint8_t upd[4];
-                upd[0] = (uint8_t)((f.len >> 24) & 0x7f);
-                upd[1] = (uint8_t)(f.len >> 16);
-                upd[2] = (uint8_t)(f.len >> 8);
-                upd[3] = (uint8_t)f.len;
-                if (grpc_client_write_frame(c, H2_FRAME_WINDOW_UPDATE, 0, 0, upd, 4,
-                                            call->deadline_ms) != 0 ||
-                    grpc_client_write_frame(c, H2_FRAME_WINDOW_UPDATE, 0, call->stream_id, upd, 4,
-                                            call->deadline_ms) != 0) {
-                    rc = -1;
-                    break;
-                }
+            /* Return flow-control credit for the complete wire payload. A
+             * stream that END_STREAM closes needs no more stream credit. */
+            if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
+                                          call->deadline_ms) != 0 ||
+                (!(f.flags & H2_FLAG_END_STREAM) &&
+                 grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, f.len,
+                                           call->deadline_ms) != 0)) {
+                rc = -1;
+                break;
             }
             if (f.flags & H2_FLAG_END_STREAM) {
                 /* END_STREAM on DATA without trailers: tolerate, status stays
