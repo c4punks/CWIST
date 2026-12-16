@@ -21,16 +21,22 @@ const BLOCKLIST: &str = include_str!("blocklist.txt");
 /// * SQLite: `cwist_db` exposes its `sqlite3 *conn` (core/db/sql.h) and
 ///   CWIST links the bundled SQLite amalgamation. Prepared statements with
 ///   bound parameters go through these calls; CWIST has no parameter API of
-///   its own for SQLite.
+///   its own for SQLite. `cwist_nuke_serialize`/`cwist_nuke_deserialize`
+///   exchange `sqlite3_malloc` buffers, hence `sqlite3_malloc64` and
+///   `sqlite3_free`.
 /// * `siphash24` (core/siphash/siphash.h) and `make_error`
 ///   (sys/err/cwist_err.h) are public helpers without the prefix.
+/// * `free`: `cwist_metrics_render_prometheus` returns a `malloc` buffer
+///   that its header says to release with the C library's `free`.
 const EXTRA_FUNCTIONS: &[&str] = &[
     "cJSON_.*",
     "sqlite3_(prepare_v2|finalize|reset|clear_bindings|step|errmsg|errcode|changes|last_insert_rowid)",
+    "sqlite3_(malloc64|free)",
     "sqlite3_bind_(int64|double|text|blob|null|parameter_count|parameter_index)",
     "sqlite3_column_(count|name|type|int64|double|text|blob|bytes)",
     "siphash24",
     "make_error",
+    "free",
 ];
 
 /// Handle types used only through pointers. Keeping them opaque keeps their
@@ -53,6 +59,11 @@ const OPAQUE: &[&str] = &[
 /// Lowest supported libcwist, and the first major version that is not.
 const MIN_VERSION: &str = "4.5";
 const MAX_VERSION_EXCLUSIVE: &str = "5";
+
+/// A function CWIST 4.5.1 added. No 4.5.1 release exists yet, so the
+/// pkg-config version cannot tell a 4.5.0 install from a current one; the
+/// generated bindings can. The check is skipped for the pre-generated copy.
+const NEEDS_4_5_1: &str = "cwist_app_ws_async_ex";
 
 /// Committed copy of the generated bindings, used where no libcwist is
 /// installed: docs.rs builds (`DOCS_RS`) and `CWIST_SYS_PREGENERATED=1`.
@@ -223,6 +234,14 @@ fn main() {
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
         .generate()
         .expect("cwist-sys: bindgen could not generate bindings from wrapper.h");
+    if !bindings.to_string().contains(&format!("fn {NEEDS_4_5_1}(")) {
+        panic!(
+            "cwist-sys: needs CWIST 4.5.1 or newer: the installed headers ({}) do not declare \
+             {NEEDS_4_5_1}().\n\
+             Build and install a current CWIST, then point PKG_CONFIG_PATH at it.",
+            cwist.version
+        );
+    }
     bindings
         .write_to_file(out.join("bindings.rs"))
         .expect("cwist-sys: could not write bindings.rs");

@@ -44,6 +44,14 @@ unsafe impl Send for Scheduler {}
 unsafe impl Sync for Scheduler {}
 
 impl Scheduler {
+    /// A view of a scheduler some other owner destroys; see `Db::view`.
+    ///
+    /// # Safety
+    /// `raw` is a live scheduler for as long as the view is used.
+    pub(crate) unsafe fn view(raw: NonNull<sys::cwist_scheduler_t>) -> Scheduler {
+        Scheduler { raw }
+    }
+
     /// Creates a scheduler with `worker_count` worker threads and a queue of
     /// `capacity` entries. Returns `None` if the workers or the queue could
     /// not be created.
@@ -60,7 +68,8 @@ impl Scheduler {
         let arg = box_job(job);
         // SAFETY: the scheduler is live; arg is a valid Job box owned by the
         // queue on success.
-        let ok = unsafe { sys::cwist_scheduler_submit(self.raw.as_ptr(), Some(job_trampoline), arg) };
+        let ok =
+            unsafe { sys::cwist_scheduler_submit(self.raw.as_ptr(), Some(job_trampoline), arg) };
         accepted(ok, arg)
     }
 
@@ -94,10 +103,7 @@ impl Drop for Scheduler {
         // drops the boxed closure for each one so no memory leaks.
         // SAFETY: the scheduler is live; arg is a valid Job box.
         unsafe {
-            sys::cwist_scheduler_cancel_pending(
-                self.raw.as_ptr(),
-                Some(drop_job_trampoline),
-            );
+            sys::cwist_scheduler_cancel_pending(self.raw.as_ptr(), Some(drop_job_trampoline));
         }
         // SAFETY: the scheduler is live and owned by this struct; destroy
         // joins the workers, so no trampoline runs after this returns.
