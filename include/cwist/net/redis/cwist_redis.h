@@ -111,7 +111,10 @@ typedef struct cwist_redis_reply {
  *
  * Required for array-reply commands such as XREADGROUP/XAUTOCLAIM. On success
  * *@p reply is set (free with cwist_redis_reply_free()); on a Redis '-' error
- * the tree still describes the error but the returned error code is non-zero. */
+ * the tree still describes the error but the returned error code is non-zero
+ * (-EPROTO): *@p reply is a '-' node whose @c str is the server's error text,
+ * and the caller frees it too. On any other failure *@p reply is NULL.
+ * Passing the result to cwist_redis_reply_free() is correct in every case. */
 cwist_error_t cwist_redis_command_argv_reply(cwist_redis_t *r, size_t argc, const void *const *argv,
                                              const size_t *argv_lens, cwist_redis_reply_t **reply);
 

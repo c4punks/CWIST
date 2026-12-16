@@ -391,6 +391,36 @@ static void test_command_plain_text_is_terminated(void) {
     mock_join(&idle);
 }
 
+/* cwist_redis_command_argv_reply() fails on a '-' reply and still hands the
+ * caller the tree, so the server's error text is not lost. */
+static void test_argv_reply_keeps_error_text(void) {
+    mock_server server;
+    mock_start(&server, "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n");
+    cwist_redis_t *redis = mock_connect(&server);
+    const void *args[] = {"LPUSH", "key", "v"};
+    size_t lens[] = {5, 3, 1};
+    cwist_redis_reply_t *reply = NULL;
+    cwist_error_t err = cwist_redis_command_argv_reply(redis, 3, args, lens, &reply);
+    assert(err.error.err_i16 == -EPROTO);
+    assert(reply && reply->type == '-');
+    assert(reply->str &&
+           strcmp(reply->str, "WRONGTYPE Operation against a key holding the wrong kind of value") ==
+               0);
+    assert(reply->len == strlen(reply->str));
+    cwist_redis_reply_free(reply);
+    cwist_redis_close(redis);
+    mock_join(&server);
+
+    /* A transport failure or malformed reply leaves no tree. */
+    mock_start(&server, "?garbage\r\n");
+    redis = mock_connect(&server);
+    reply = (cwist_redis_reply_t *)1;
+    err = cwist_redis_command_argv_reply(redis, 3, args, lens, &reply);
+    assert(err.error.err_i16 != 0 && reply == NULL);
+    cwist_redis_close(redis);
+    mock_join(&server);
+}
+
 #ifdef CWIST_TEST_WRAP
 static void test_command_allocation_failure(void) {
     mock_server server;
@@ -415,6 +445,7 @@ int main(void) {
     test_send_failure_is_an_error();
     test_typed_helpers_fail_on_error_reply();
     test_command_plain_text_is_terminated();
+    test_argv_reply_keeps_error_text();
     test_subscribe_closed_from_callback();
     test_subscribe_closed_from_other_thread();
     puts("strict RESP and pub/sub framing: ok");

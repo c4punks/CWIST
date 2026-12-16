@@ -770,12 +770,13 @@ static bool redis_frame_append(cwist_sstring *frame, const void *data, size_t le
 
 /** Build a RESP2 frame from an argv array, send it, and return the raw reply
  * tree. Unlike the legacy string API, a Redis '-' error reply is surfaced as
- * a failure with *@p reply set to NULL.
+ * a failure (-EPROTO); *@p reply then holds the '-' node with the error text.
  * @param r Connection handle.
  * @param argc Number of command arguments.
  * @param argv Argument pointers.
  * @param argv_lens Length of each argument in bytes.
- * @param reply Out: reply tree on success (caller frees); always NULL on error.
+ * @param reply Out: reply tree on success or on a Redis error reply (caller
+ *        frees); NULL on every other failure.
  * @return Error value indicating success or failure. */
 cwist_error_t cwist_redis_command_argv_reply(cwist_redis_t *r, size_t argc, const void *const *argv,
                                              const size_t *argv_lens, cwist_redis_reply_t **reply) {
@@ -798,12 +799,9 @@ cwist_error_t cwist_redis_command_argv_reply(cwist_redis_t *r, size_t argc, cons
     cwist_error_t err = redis_command_frame_tree(r, frame->data, frame->size, reply);
     cwist_sstring_destroy(frame);
     /* Unlike the legacy string API, surface Redis '-' error replies as
-     * failure so callers can tell a server error from an empty array. */
-    if (cwist_error_is_ok(&err) && *reply && (*reply)->type == '-') {
-        cwist_redis_reply_free(*reply);
-        *reply = NULL;
-        return redis_fail(-EPROTO);
-    }
+     * failure so callers can tell a server error from an empty array. The
+     * tree stays with the caller: it holds the server's error text. */
+    if (cwist_error_is_ok(&err) && *reply && (*reply)->type == '-') return redis_fail(-EPROTO);
     return err;
 fail:
     cwist_sstring_destroy(frame);
