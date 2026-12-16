@@ -418,4 +418,27 @@ test "the HTTP/3 connection of a request: datagrams and push" {
     try testing.expect(got_handler);
     try testing.expect(quic.received.load(.acquire) >= 1);
     try testing.expect(got_echo);
+
+    // A second client closes its connection: the context records the
+    // peer's CONNECTION_CLOSE.
+    {
+        const other = try cwist.Http3Client.init();
+        try other.setServer("127.0.0.1", srv.port);
+        other.setTimeoutMs(5000);
+        other.setInsecure(true);
+        var res = try other.request("/pushed.css", .get, null, "");
+        res.deinit();
+        other.deinit();
+    }
+    var reason: [64]u8 = undefined;
+    var closed: ?cwist.Http3Context.CloseError = null;
+    var tries: u32 = 0;
+    while (closed == null and tries < 100) : (tries += 1) {
+        closed = h3.lastCloseError(&reason);
+        if (closed == null) t.sleepMs(10);
+    }
+    const close = closed orelse return error.NoCloseRecorded;
+    // The client ends with a transport close, NO_ERROR.
+    try testing.expect(!close.app_error);
+    try testing.expectEqual(@as(u64, 0), close.code);
 }

@@ -148,6 +148,8 @@ test "Redis: commands on one connection" {
         const pushed = try redis.commandArgs(&.{ "RPUSH", list, "a" });
         if (pushed) |o| o.deinit();
         try testing.expectError(error.Rejected, redis.get(list));
+        // SETEX fails on an expire time the server refuses.
+        try testing.expectError(error.Rejected, redis.setex(list, "v", 0));
         // The connection is still in sync.
         try redis.del(list);
         try testing.expect((try redis.get(list)) == null);
