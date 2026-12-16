@@ -89,6 +89,11 @@ typedef struct cwist_grpc_channel_options {
  *   host[:port]                   (no scheme = dns)
  * Returns NULL when the target is invalid, the scheme is unsupported
  * (unix/vsock/... are not implemented), or no address resolves.
+ * Also returns NULL when options->retry_policy or options->retry_throttle
+ * breaks the limits given on those structs (max_attempts below 2, a zero
+ * backoff, a multiplier or token value that is not positive and finite,
+ * max_tokens above 1000, or a status mask that is empty or names a code
+ * above 16), the validation the JSON service config applies.
  */
 cwist_grpc_channel *cwist_grpc_channel_connect(const char *target,
                                                const cwist_grpc_channel_options *options);
