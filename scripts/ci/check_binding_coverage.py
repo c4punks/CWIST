@@ -18,9 +18,15 @@ Usage: python3 scripts/ci/check_binding_coverage.py {d,zig} [repo_root]
        python3 scripts/ci/check_binding_coverage.py --list {d,zig}
          (print the reachable function names, one per line)
 
-api-unbound.txt format: one `name: reason` per line; `#` starts a comment.
-Reasons in use: baremetal-port (needs the lwIP/bare-metal port, not part of
-a hosted build), webtransport (WebTransport is not bound).
+The same rule holds one level up, for the idiomatic layer: every reachable
+function must be called by the binding's wrapper sources, or be listed in
+the binding's api-unwrapped.txt with a reason. A listed function that the
+wrapper calls, that is unbound, or that left the baseline fails too.
+
+api-unbound.txt and api-unwrapped.txt format: one `name: reason` per line;
+`#` starts a comment. Reasons in use for api-unbound.txt: baremetal-port
+(needs the lwIP/bare-metal port, not part of a hosted build), webtransport
+(WebTransport is not bound).
 """
 from __future__ import annotations
 
@@ -31,6 +37,15 @@ from pathlib import Path
 BINDINGS = {
     "d": ("bindings/d/source/cwist/c.c", "bindings/d/api-unbound.txt"),
     "zig": ("bindings/zig/src/cwist.h", "bindings/zig/api-unbound.txt"),
+}
+
+# Wrapper sources: (directory, glob, files left out, how a C call is spelled).
+WRAPPERS = {
+    "d": ("bindings/d/source/cwist", "*.d", (),
+          re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b"), "bindings/d/api-unwrapped.txt"),
+    "zig": ("bindings/zig/src", "*.zig", ("coverage.zig", "c_atomic.zig", "socket_test.zig"),
+            re.compile(r"\bc(?:_atomic)?\.([A-Za-z_][A-Za-z0-9_]*)\b"),
+            "bindings/zig/api-unwrapped.txt"),
 }
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"](cwist/[^>"]+)[>"]', re.M)
@@ -75,6 +90,42 @@ def reachable_functions(root: Path, binding: str) -> set[str]:
                      for p in reachable_headers(root, root / entry))
     names = baseline_functions(root)
     return {n for n in names if re.search(r"\b" + re.escape(n) + r"\s*\(", text)}
+
+
+def strip_strings(text: str) -> str:
+    return re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
+
+
+def wrapped_functions(root: Path, binding: str) -> set[str]:
+    directory, glob, skip, call_re, _ = WRAPPERS[binding]
+    names: set[str] = set()
+    for path in sorted((root / directory).rglob(glob)):
+        if path.name in skip or path.name.endswith("_test.zig"):
+            continue
+        names |= set(call_re.findall(strip_strings(strip_comments(path.read_text()))))
+    return names & set(baseline_functions(root))
+
+
+def check_wrapped(root: Path, binding: str) -> list[str]:
+    unwrapped_file = WRAPPERS[binding][4]
+    names = baseline_functions(root)
+    bound = reachable_functions(root, binding)
+    wrapped = wrapped_functions(root, binding)
+    unwrapped = read_unbound(root / unwrapped_file)
+    errors = []
+    for n in names:
+        if n in bound and n not in wrapped and n not in unwrapped:
+            errors.append(f"{n}: not called by the wrapper and not in {unwrapped_file}")
+    for n, reason in sorted(unwrapped.items()):
+        if not reason:
+            errors.append(f"{n}: listed in {unwrapped_file} without a reason")
+        if n in wrapped:
+            errors.append(f"{n}: wrapped now; remove it from {unwrapped_file}")
+        if n not in names:
+            errors.append(f"{n}: no longer in the API baseline; remove it from {unwrapped_file}")
+        elif n not in bound:
+            errors.append(f"{n}: not bound; it belongs in {BINDINGS[binding][1]} only")
+    return errors
 
 
 def read_unbound(path: Path) -> dict[str, str]:
@@ -122,16 +173,18 @@ def main(argv: list[str]) -> int:
         return 2
     binding = args[0]
     root = Path(args[1]) if len(args) > 1 else Path(__file__).resolve().parents[2]
-    errors = check(root, binding)
+    errors = check(root, binding) + check_wrapped(root, binding)
     total = len(baseline_functions(root))
     unbound = len(read_unbound(root / BINDINGS[binding][1]))
+    unwrapped = len(read_unbound(root / WRAPPERS[binding][4]))
     if errors:
         print(f"{binding} binding coverage check failed:")
         for e in errors:
             print("  - " + e)
         return 1
     print(f"{binding} binding: {total - unbound}/{total} baseline functions reachable, "
-          f"{unbound} listed as unbound")
+          f"{unbound} listed as unbound; "
+          f"{total - unbound - unwrapped} wrapped, {unwrapped} listed as raw only")
     return 0
 
 

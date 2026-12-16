@@ -7,7 +7,7 @@ This crate wraps the raw FFI provided by `cwist-sys` with an idiomatic Rust API
 for routing, middleware, request/response handling, and graceful shutdown.
 
 ```sh
-# Install CWIST 4.4.12 or newer (built from dev until a release has the _ex API); cwist-sys links it through pkg-config.
+# Install CWIST 4.5 or newer; cwist-sys links it through pkg-config.
 make && make install PREFIX=$HOME/.local
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 
