@@ -66,6 +66,12 @@ struct cwist_redis {
     size_t recv_len;
     atomic_int closing;
     pthread_mutex_t mtx;
+    /* cwist_redis_subscribe() state, written by the subscribing thread only:
+     * set while its message loop runs, and whether its own callback closed
+     * the handle (the loop then frees it on exit). */
+    atomic_int sub_active;
+    pthread_t sub_thread;
+    bool sub_close_deferred;
 };
 
 struct cwist_redis_pool {
@@ -702,10 +708,13 @@ static cwist_error_t redis_command_frame_tree(cwist_redis_t *r, const char *fram
  * out_value/out_len contract (arrays and errors yield NULL).
  * @return Error value; on success *@p out_value (if requested) is a
  *         heap-allocated value the caller must free. */
-static cwist_error_t redis_command_frame(cwist_redis_t *r, const char *frame, size_t frame_len,
-                                         char **out_value, size_t *out_len) {
+static cwist_error_t redis_command_frame_mode(cwist_redis_t *r, const char *frame,
+                                              size_t frame_len, char **out_value, size_t *out_len,
+                                              bool error_reply_fails) {
     cwist_redis_reply_t *tree = NULL;
     cwist_error_t err = redis_command_frame_tree(r, frame, frame_len, &tree);
+    if (cwist_error_is_ok(&err) && tree && tree->type == '-' && error_reply_fails)
+        err = redis_fail(-EPROTO);
     if (err.error.err_i16 != 0 || !tree) {
         cwist_redis_reply_free(tree);
         if (out_value) *out_value = NULL;
@@ -724,6 +733,26 @@ static cwist_error_t redis_command_frame(cwist_redis_t *r, const char *frame, si
     }
     cwist_redis_reply_free(tree);
     return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
+}
+
+/** Legacy flattening: a Redis '-' error reply comes back as success with a
+ * NULL value. cwist_redis_command() and cwist_redis_command_argv() keep it. */
+static cwist_error_t redis_command_frame(cwist_redis_t *r, const char *frame, size_t frame_len,
+                                         char **out_value, size_t *out_len) {
+    return redis_command_frame_mode(r, frame, frame_len, out_value, out_len, false);
+}
+
+/** For the typed helpers (AUTH, SELECT, GET, SET, ...): a Redis '-' error
+ * reply is a failure (-EPROTO), because the caller has no reply to inspect. */
+static cwist_error_t redis_typed_command(cwist_redis_t *r, const char *cmd, char **out) {
+    if (!r || !cmd) return redis_fail(-EINVAL);
+    char *value = NULL;
+    cwist_error_t err = redis_command_frame_mode(r, cmd, strlen(cmd), &value, NULL, true);
+    if (out)
+        *out = value;
+    else
+        cwist_free(value);
+    return err;
 }
 
 /**
@@ -803,6 +832,8 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
     r->port = port;
     r->recv_len = 0;
     atomic_init(&r->closing, 0);
+    atomic_init(&r->sub_active, 0);
+    r->sub_close_deferred = false;
     pthread_mutex_init(&r->mtx, NULL);
     return r;
 }
@@ -822,9 +853,8 @@ int cwist_redis_set_timeout_ms(cwist_redis_t *r, int timeout_ms) {
 /** Close a connection and free the handle. Shuts the socket down first to wake
  * a subscriber blocked in recv; this is the documented way to stop
  * cwist_redis_subscribe(). Safe to call with NULL. */
-void cwist_redis_close(cwist_redis_t *r) {
-    if (!r || atomic_exchange(&r->closing, 1)) return;
-    if (r->fd >= 0) (void)shutdown(r->fd, SHUT_RDWR);
+/* Close the socket and free the handle. The caller holds no lock. */
+static void redis_release(cwist_redis_t *r) {
     pthread_mutex_lock(&r->mtx);
     if (r->fd >= 0) {
         close(r->fd);
@@ -834,6 +864,21 @@ void cwist_redis_close(cwist_redis_t *r) {
     cwist_free(r->host);
     pthread_mutex_destroy(&r->mtx);
     cwist_free(r);
+}
+
+void cwist_redis_close(cwist_redis_t *r) {
+    if (!r || atomic_exchange(&r->closing, 1)) return;
+    if (r->fd >= 0) (void)shutdown(r->fd, SHUT_RDWR);
+    /* Called from the subscribe callback of this handle: the message loop
+     * still runs on this thread and holds the mutex. It frees the handle
+     * when it exits. */
+    if (atomic_load(&r->sub_active) && pthread_equal(pthread_self(), r->sub_thread)) {
+        r->sub_close_deferred = true;
+        return;
+    }
+    /* A subscribe loop on another thread holds the mutex until the shutdown
+     * above ends it; redis_release() waits for it. */
+    redis_release(r);
 }
 
 /* --- Command helpers ---------------------------------------------------- */
@@ -946,18 +991,18 @@ cwist_error_t cwist_redis_auth(cwist_redis_t *r, const char *username, const cha
         err.error.err_i16 = -EPERM;
         return err;
     }
-    char *reply = NULL;
+    cwist_redis_reply_t *reply = NULL;
     cwist_error_t err;
     if (username) {
         const void *args[3] = {"AUTH", username, password};
         size_t lengths[3] = {4, strlen(username), strlen(password)};
-        err = cwist_redis_command_argv(r, 3, args, lengths, &reply, NULL);
+        err = cwist_redis_command_argv_reply(r, 3, args, lengths, &reply);
     } else {
         const void *args[2] = {"AUTH", password};
         size_t lengths[2] = {4, strlen(password)};
-        err = cwist_redis_command_argv(r, 2, args, lengths, &reply, NULL);
+        err = cwist_redis_command_argv_reply(r, 2, args, lengths, &reply);
     }
-    cwist_free(reply);
+    cwist_redis_reply_free(reply);
     return err;
 }
 
@@ -970,9 +1015,9 @@ cwist_error_t cwist_redis_select(cwist_redis_t *r, unsigned int database) {
     snprintf(db, sizeof(db), "%u", database);
     const void *args[] = {"SELECT", db};
     size_t lengths[] = {6, strlen(db)};
-    char *reply = NULL;
-    cwist_error_t err = cwist_redis_command_argv(r, 2, args, lengths, &reply, NULL);
-    cwist_free(reply);
+    cwist_redis_reply_t *reply = NULL;
+    cwist_error_t err = cwist_redis_command_argv_reply(r, 2, args, lengths, &reply);
+    cwist_redis_reply_free(reply);
     return err;
 }
 
@@ -990,7 +1035,7 @@ cwist_error_t cwist_redis_get(cwist_redis_t *r, const char *key, char **out_valu
     APPEND_OR_FAIL(cmd, "*2\r\n");
     WRITE_BULK_OR_FAIL(cmd, "GET");
     WRITE_BULK_OR_FAIL(cmd, key);
-    cwist_error_t err = cwist_redis_command(r, cmd->data, out_value);
+    cwist_error_t err = redis_typed_command(r, cmd->data, out_value);
     cwist_sstring_destroy(cmd);
     return err;
 }
@@ -1009,7 +1054,7 @@ cwist_error_t cwist_redis_set(cwist_redis_t *r, const char *key, const char *val
     WRITE_BULK_OR_FAIL(cmd, key);
     WRITE_BULK_OR_FAIL(cmd, value);
     char *out = NULL;
-    cwist_error_t err = cwist_redis_command(r, cmd->data, &out);
+    cwist_error_t err = redis_typed_command(r, cmd->data, &out);
     cwist_free(out);
     cwist_sstring_destroy(cmd);
     return err;
@@ -1033,7 +1078,7 @@ cwist_error_t cwist_redis_setex(cwist_redis_t *r, const char *key, const char *v
     WRITE_BULK_OR_FAIL(cmd, sec);
     WRITE_BULK_OR_FAIL(cmd, value);
     char *out = NULL;
-    cwist_error_t err = cwist_redis_command(r, cmd->data, &out);
+    cwist_error_t err = redis_typed_command(r, cmd->data, &out);
     cwist_free(out);
     cwist_sstring_destroy(cmd);
     return err;
@@ -1051,7 +1096,7 @@ cwist_error_t cwist_redis_del(cwist_redis_t *r, const char *key) {
     WRITE_BULK_OR_FAIL(cmd, "DEL");
     WRITE_BULK_OR_FAIL(cmd, key);
     char *out = NULL;
-    cwist_error_t err = cwist_redis_command(r, cmd->data, &out);
+    cwist_error_t err = redis_typed_command(r, cmd->data, &out);
     cwist_free(out);
     cwist_sstring_destroy(cmd);
     return err;
@@ -1073,7 +1118,7 @@ cwist_error_t cwist_redis_expire(cwist_redis_t *r, const char *key, int seconds)
     snprintf(sec, sizeof(sec), "%d", seconds);
     WRITE_BULK_OR_FAIL(cmd, sec);
     char *out = NULL;
-    cwist_error_t err = cwist_redis_command(r, cmd->data, &out);
+    cwist_error_t err = redis_typed_command(r, cmd->data, &out);
     cwist_free(out);
     cwist_sstring_destroy(cmd);
     return err;
@@ -1093,7 +1138,7 @@ cwist_error_t cwist_redis_publish(cwist_redis_t *r, const char *channel, const c
     WRITE_BULK_OR_FAIL(cmd, channel);
     WRITE_BULK_OR_FAIL(cmd, message);
     char *out = NULL;
-    cwist_error_t err = cwist_redis_command(r, cmd->data, &out);
+    cwist_error_t err = redis_typed_command(r, cmd->data, &out);
     cwist_free(out);
     cwist_sstring_destroy(cmd);
     return err;
@@ -1136,8 +1181,15 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
         if (err.error.err_i16 != 0) return err;
     }
 
-    /* Blocking read loop for messages. */
-    while (1) {
+    /* Blocking read loop for messages. The loop holds the connection mutex:
+     * cwist_redis_close() from another thread shuts the socket down, then
+     * waits for this mutex before it frees the handle, so the loop never
+     * reads a freed handle. Nothing touches @p r after the unlock. */
+    pthread_mutex_lock(&r->mtx);
+    r->sub_thread = pthread_self();
+    atomic_store(&r->sub_active, 1);
+    /* A closed handle delivers nothing more, buffered messages included. */
+    while (!atomic_load(&r->closing)) {
         char line[CWIST_REDIS_LINE_MAX];
         if (redis_recv_line(r, line, sizeof(line)) != 0) break;
         if (line[0] != '*') continue;
@@ -1177,6 +1229,10 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
         cwist_free(channel);
         cwist_free(message);
     }
+    atomic_store(&r->sub_active, 0);
+    bool release = r->sub_close_deferred;
+    pthread_mutex_unlock(&r->mtx);
+    if (release) redis_release(r);
     return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
 }
 
