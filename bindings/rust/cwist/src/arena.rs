@@ -26,6 +26,10 @@ impl Arena {
         NonNull::new(raw).map(|raw| Arena { raw })
     }
 
+    pub(crate) fn as_ptr(&self) -> *mut sys::cwist_arena_t {
+        self.raw.as_ptr()
+    }
+
     /// Allocates `len` bytes and returns them as a zeroed slice (CWIST's
     /// chunks are uninitialized). Returns `None` when the arena is exhausted.
     pub fn alloc_bytes(&mut self, len: usize) -> Option<&mut [u8]> {

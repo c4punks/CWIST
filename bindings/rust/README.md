@@ -116,6 +116,34 @@ let response = app.dispatch(b"GET /users/7 HTTP/1.1\r\nHost: localhost\r\n\r\n")
   `use_pqc_layer`, `set_tls_groups`, `use_ech` configure the listener;
   `TlsStats::read` returns the TLS counters.
 
+### HTTP core
+
+* `Request`: `method`, `path`, `version`, `query_string`, `body`, `header`,
+  `headers`, `for_each_header`, `query`, `query_params`, `param`,
+  `path_params`, `client_ip`, `cookies`, `multipart`, `wants_fragment`,
+  `fragment_target`. All of them go through the C accessor functions; values
+  borrow the request.
+* `Response`: status, copied body (`set_body`), zero-copy bodies
+  (`set_body_static`, and `set_body_shared`, whose value CWIST drops exactly
+  once after sending), `add_header`, `header`, `remove_header`, `send_file`,
+  `set_cookie`/`delete_cookie`, security headers, `Alt-Svc`, `serialize`.
+  `OwnedResponse` and `ArenaResponse` dereference to it.
+* Streaming producer: `stream_begin`, `stream_write`, `stream_end`. On a
+  cleartext HTTP/1 socket each chunk is on the wire when `stream_write`
+  returns.
+* Server-Sent Events: `sse_init` plus `sse_event`/`sse_send`/`sse_comment`
+  buffer events in the body; `SseStream::open(req)` takes the connection
+  (cleartext HTTP/1.x only) and is `Send + Sync`, so it can outlive the
+  handler on another thread. Dropping it closes the socket.
+* HTML: `Element` trees, `Component<P>` render closures, and
+  `Response::set_html`, `set_view`, `add_oob`, `html_redirect` for
+  page/fragment answers. An element handed to a response or a parent is
+  consumed.
+* `ParsedRequest` (parse or create a request), `Headers`, `QueryMap`,
+  `Cookies`, `Multipart`, `JsonBuilder`, `SString`.
+* `cwist::socket`: listening sockets, `RequestReader`, `send_response` for
+  code that runs its own accept loop.
+
 ## Memory
 
 Rust allocations stay outside `cwist_alloc`: CWIST's full GC and

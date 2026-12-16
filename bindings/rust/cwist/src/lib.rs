@@ -42,16 +42,22 @@
 
 mod app;
 mod async_response;
+mod cookie;
 mod db;
 mod error;
+mod html;
 mod http;
+mod json;
 mod jwt;
+mod multipart;
 mod openapi;
 mod orm;
+mod query;
 mod routes;
 mod scheduler;
 mod server;
 mod siphash;
+mod sse;
 mod sstring;
 mod support;
 mod tls;
@@ -59,19 +65,29 @@ mod tls;
 mod arena;
 
 pub mod middleware;
+pub mod socket;
 
 pub use app::{App, Next};
 pub use arena::Arena;
 pub use async_response::AsyncResponse;
+pub use cookie::{cookie_decode, cookie_encode, CookieOptions, Cookies, SameSite};
 pub use db::{Db, Row, Value};
 pub use error::Error;
-pub use http::{Method, OwnedRequest, OwnedResponse, Request, Response};
+pub use html::{Component, Element};
+pub use http::{
+    format_http_date, parse_http_date, status_reason, ArenaResponse, Headers, Method, OwnedRequest,
+    OwnedResponse, ParsedRequest, Request, Response,
+};
+pub use json::JsonBuilder;
 pub use jwt::{sign, sign_ed25519, sign_es256, verify, verify_ed25519, verify_es256, Claims};
+pub use multipart::{Field, Fields, Multipart};
 pub use openapi::OpenApiMeta;
 pub use orm::{Orm, OrmResult, OrmValue};
+pub use query::{QueryMap, QueryMapRef};
 pub use routes::{EndpointOpts, Message, WebSocket};
 pub use scheduler::Scheduler;
-pub use server::shutdown;
+pub use server::{shutdown, ConnectionStats};
 pub use siphash::Key;
+pub use sse::{SseEvent, SseStream};
 pub use sstring::SString;
 pub use tls::TlsStats;

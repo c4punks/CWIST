@@ -18,17 +18,7 @@ fn cstr(s: &str, what: &'static str) -> Result<CString, Error> {
 }
 
 fn method_to_sys(method: Method) -> Option<sys::cwist_http_method_t> {
-    Some(match method {
-        Method::Get => sys::CWIST_HTTP_GET,
-        Method::Post => sys::CWIST_HTTP_POST,
-        Method::Put => sys::CWIST_HTTP_PUT,
-        Method::Delete => sys::CWIST_HTTP_DELETE,
-        Method::Patch => sys::CWIST_HTTP_PATCH,
-        Method::Head => sys::CWIST_HTTP_HEAD,
-        Method::Options => sys::CWIST_HTTP_OPTIONS,
-        Method::Connect => sys::CWIST_HTTP_CONNECT,
-        Method::Unknown => return None,
-    })
+    (method != Method::Unknown).then(|| method.to_sys())
 }
 
 /// Endpoint behaviour flags for [`App::route_with`] (`CWIST_ENDPOINT_*`).
