@@ -372,6 +372,11 @@ void main()
     g_cwist_drain_timeout_sec = 0;
     testDispatchAndOwnership();
     testHttpRoutes();
+    import t_http;
+
+    testHttpMessages();
+    testSseStream();
+    testDeferred();
     testStaticFiles();
     testWebSocket();
     testHttps();

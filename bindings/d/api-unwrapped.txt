@@ -3,9 +3,8 @@
 # shrink: scripts/ci/check_binding_coverage.py fails on a listed function
 # that the wrapper calls.
 
-cwist_accept_socket: raw only: cwist/net/http/http.h
-cwist_alloc: raw only: cwist/core/mem/alloc.h
-cwist_alloc_array: raw only: cwist/core/mem/alloc.h
+cwist_accept_socket: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
+cwist_alloc_array: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_app_asset_add: raw only: cwist/sys/app/assets.h
 cwist_app_asset_add_file: raw only: cwist/sys/app/assets.h
 cwist_app_asset_prefix: raw only: cwist/sys/app/assets.h
@@ -85,20 +84,8 @@ cwist_app_ws_async: raw only: cwist/sys/app/app.h
 cwist_app_ws_ex: raw only: cwist/sys/app/app.h
 cwist_app_ws_opt: raw only: cwist/sys/app/app.h
 cwist_apply_profile: raw only: cwist/sys/app/app.h
-cwist_arena_alloc: raw only: cwist/core/mem/alloc.h
-cwist_arena_create: raw only: cwist/core/mem/alloc.h
-cwist_arena_destroy: raw only: cwist/core/mem/alloc.h
-cwist_arena_owns: raw only: cwist/core/mem/arena.h
-cwist_async_abort: raw only: cwist/net/http/async.h
-cwist_async_defer: raw only: cwist/net/http/async.h
-cwist_async_dispatch_ack: raw only: cwist/net/http/async.h
-cwist_async_release: raw only: cwist/net/http/async.h
-cwist_async_respond: raw only: cwist/net/http/async.h
-cwist_async_respond_with: raw only: cwist/net/http/async.h
-cwist_async_retain: raw only: cwist/net/http/async.h
-cwist_async_server_loop: raw only: cwist/net/http/async_server.h
-cwist_async_set_timeout: raw only: cwist/net/http/async.h
-cwist_async_wait_dispatched: raw only: cwist/net/http/async.h
+cwist_async_dispatch_ack: by design: internal to dispatch (the header marks it internal); calling it from a handler breaks the handoff
+cwist_async_server_loop: by design: low-level accept loop over a caller-made socket; App.listen and App.serve run the server
 cwist_bdr_copy_get: raw only: cwist/sys/app/big_dumb_reply.h
 cwist_bdr_create: raw only: cwist/sys/app/big_dumb_reply.h
 cwist_bdr_destroy: raw only: cwist/sys/app/big_dumb_reply.h
@@ -136,15 +123,8 @@ cwist_conn_registry_pending_count: raw only: cwist/core/mem/gc.h
 cwist_conn_registry_sweep_all: raw only: cwist/core/mem/gc.h
 cwist_conn_registry_track: raw only: cwist/core/mem/gc.h
 cwist_conn_registry_untrack: raw only: cwist/core/mem/gc.h
-cwist_cookie_decode: raw only: cwist/net/http/cookie.h
-cwist_cookie_delete: raw only: cwist/net/http/cookie.h
-cwist_cookie_delete_ex: raw only: cwist/net/http/cookie.h
-cwist_cookie_encode: raw only: cwist/net/http/cookie.h
-cwist_cookie_get: raw only: cwist/net/http/cookie.h
-cwist_cookie_parse: raw only: cwist/net/http/cookie.h
-cwist_cookie_set: raw only: cwist/net/http/cookie.h
 cwist_create_multiport_from_array: raw only: cwist/sys/app/app.h
-cwist_create_owner: raw only: cwist/core/mem/alloc.h
+cwist_create_owner: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_csrf_token: raw only: cwist/sys/app/csrf.h
 cwist_css_bundle: raw only: cwist/core/html/css_composer.h
 cwist_css_config_init: raw only: cwist/core/html/css_composer.h
@@ -207,7 +187,7 @@ cwist_gc_scope_untrack: raw only: cwist/core/mem/gc.h
 cwist_gc_shutdown: raw only: cwist/core/mem/gc.h
 cwist_generate_hash_seed: raw only: cwist/core/siphash/siphash.h
 cwist_get_available_ram: raw only: cwist/sys/sys_info.h
-cwist_get_client_ip_from_fd: raw only: cwist/net/http/http.h
+cwist_get_client_ip_from_fd: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
 cwist_graphql_add_mutation: raw only: cwist/net/graphql/graphql.h
 cwist_graphql_add_query: raw only: cwist/net/graphql/graphql.h
 cwist_graphql_event_source_add_topic: raw only: cwist/net/graphql/graphql_ws.h
@@ -286,10 +266,8 @@ cwist_html_component_create: raw only: cwist/core/html/component.h
 cwist_html_component_destroy: raw only: cwist/core/html/component.h
 cwist_html_component_instantiate: raw only: cwist/core/html/component.h
 cwist_html_component_name: raw only: cwist/core/html/component.h
-cwist_html_element_add_attr: raw only: cwist/core/html/builder.h
 cwist_html_element_add_child: raw only: cwist/core/html/builder.h
 cwist_html_element_add_class: raw only: cwist/core/html/builder.h
-cwist_html_element_create: raw only: cwist/core/html/builder.h
 cwist_html_element_destroy: raw only: cwist/core/html/builder.h
 cwist_html_element_set_id: raw only: cwist/core/html/builder.h
 cwist_html_element_set_text: raw only: cwist/core/html/builder.h
@@ -355,9 +333,9 @@ cwist_http3_set_ping_period: raw only: cwist/net/http/http3.h
 cwist_http3_set_push_enabled: raw only: cwist/net/http/http3.h
 cwist_http3_set_stream_priority: raw only: cwist/net/http/http3.h
 cwist_http3_set_webtransport_handler: raw only: cwist/net/http/http3.h
-cwist_http_async_conn_fill: raw only: cwist/net/http/http.h
-cwist_http_async_rearm: raw only: cwist/net/http/http.h
-cwist_http_async_send_response: raw only: cwist/net/http/http.h
+cwist_http_async_conn_fill: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_async_rearm: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_async_send_response: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
 cwist_http_client_create: raw only: cwist/net/http/http_client.h
 cwist_http_client_destroy: raw only: cwist/net/http/http_client.h
 cwist_http_client_enable_altsvc: raw only: cwist/net/http/http_client.h
@@ -367,63 +345,31 @@ cwist_http_client_set_ca_bundle: raw only: cwist/net/http/http_client.h
 cwist_http_client_set_file_root: raw only: cwist/net/http/http_client.h
 cwist_http_client_set_follow_redirects: raw only: cwist/net/http/http_client.h
 cwist_http_client_set_timeout_ms: raw only: cwist/net/http/http_client.h
-cwist_http_coalesce_append: raw only: cwist/net/http/http.h
-cwist_http_coalesce_error_response: raw only: cwist/net/http/http.h
-cwist_http_coalesce_flush: raw only: cwist/net/http/http.h
-cwist_http_coalesce_flush_blocking: raw only: cwist/net/http/http.h
-cwist_http_continuation_shed_count: raw only: cwist/net/http/http.h
-cwist_http_format_date: raw only: cwist/net/http/http.h
-cwist_http_header_remove: raw only: cwist/net/http/http.h
-cwist_http_inflight_count: raw only: cwist/net/http/http.h
-cwist_http_inflight_release: raw only: cwist/net/http/http.h
-cwist_http_method_to_string: raw only: cwist/net/http/http.h
-cwist_http_parse_date: raw only: cwist/net/http/http.h
-cwist_http_parse_request: raw only: cwist/net/http/http.h
-cwist_http_parse_request_len: raw only: cwist/net/http/http.h
-cwist_http_pool_destroy: raw only: cwist/net/http/http.h
-cwist_http_pool_init: raw only: cwist/net/http/http.h
-cwist_http_pool_init_mode: raw only: cwist/net/http/http.h
-cwist_http_pool_limit_core: raw only: cwist/net/http/http.h
-cwist_http_pool_rearm_current: raw only: cwist/net/http/http.h
-cwist_http_pool_submit: raw only: cwist/net/http/http.h
-cwist_http_pool_submit_async: raw only: cwist/net/http/http.h
-cwist_http_receive_request: raw only: cwist/net/http/http.h
-cwist_http_receive_request_nb: raw only: cwist/net/http/http.h
-cwist_http_request_client_ip: raw only: cwist/net/http/http.h
-cwist_http_request_create: raw only: cwist/net/http/http.h
-cwist_http_request_destroy: raw only: cwist/net/http/http.h
-cwist_http_request_fragment_target: raw only: cwist/net/http/html_response.h
-cwist_http_request_wants_fragment: raw only: cwist/net/http/html_response.h
-cwist_http_response_add_hsts: raw only: cwist/net/http/http.h
-cwist_http_response_add_oob: raw only: cwist/net/http/html_response.h
-cwist_http_response_add_security_headers: raw only: cwist/net/http/http.h
-cwist_http_response_create: raw only: cwist/net/http/http.h
-cwist_http_response_create_in_arena: raw only: cwist/net/http/http.h
-cwist_http_response_destroy: raw only: cwist/net/http/http.h
-cwist_http_response_html_redirect: raw only: cwist/net/http/html_response.h
-cwist_http_response_send_file: raw only: cwist/net/http/http.h
-cwist_http_response_serialize: raw only: cwist/net/http/http.h
-cwist_http_response_set_alt_svc: raw only: cwist/net/http/http.h
-cwist_http_response_set_body_ptr: raw only: cwist/net/http/http.h
-cwist_http_response_set_body_ptr_managed: raw only: cwist/net/http/http.h
-cwist_http_response_set_html: raw only: cwist/net/http/html_response.h
-cwist_http_response_set_view: raw only: cwist/net/http/html_response.h
-cwist_http_response_stream_begin: raw only: cwist/net/http/http.h
-cwist_http_response_stream_end: raw only: cwist/net/http/http.h
-cwist_http_response_stream_write: raw only: cwist/net/http/http.h
-cwist_http_send_error_response: raw only: cwist/net/http/http.h
-cwist_http_send_response: raw only: cwist/net/http/http.h
-cwist_http_send_response_async: raw only: cwist/net/http/http.h
-cwist_http_send_response_coalesced: raw only: cwist/net/http/http.h
-cwist_http_send_response_head: raw only: cwist/net/http/http.h
+cwist_http_coalesce_append: by design: reactor write-coalescing internals
+cwist_http_coalesce_error_response: by design: reactor write-coalescing internals
+cwist_http_coalesce_flush: by design: reactor write-coalescing internals
+cwist_http_coalesce_flush_blocking: by design: reactor write-coalescing internals
+cwist_http_inflight_release: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_parse_request: by design: NUL-terminated twin of cwist_http_parse_request_len, which OwnedRequest.parse uses
+cwist_http_pool_destroy: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_pool_init: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_pool_init_mode: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_pool_limit_core: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_pool_rearm_current: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_pool_submit: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_pool_submit_async: by design: handler pool internals driven by the server loop, not by applications
+cwist_http_receive_request: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
+cwist_http_receive_request_nb: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_send_error_response: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
+cwist_http_send_response: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
+cwist_http_send_response_async: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_send_response_coalesced: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
+cwist_http_send_response_head: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
 cwist_http_send_speculative: raw only: cwist/net/http/writer_fast.h
 cwist_http_sendmsg_speculative: raw only: cwist/net/http/writer_fast.h
-cwist_http_serialize_headers: raw only: cwist/net/http/http.h
-cwist_http_server_loop: raw only: cwist/net/http/http.h
-cwist_http_status_reason: raw only: cwist/net/http/http.h
-cwist_http_string_to_method: raw only: cwist/net/http/http.h
-cwist_http_string_to_method_len: raw only: cwist/net/http/http.h
-cwist_http_stringify_response: raw only: cwist/net/http/http.h
+cwist_http_serialize_headers: by design: socket-level request/response I/O on a raw fd; handlers go through Request/Response and Response.serialize
+cwist_http_server_loop: by design: low-level accept loop over a caller-made socket; App.listen and App.serve run the server
+cwist_http_string_to_method: by design: NUL-terminated twin of cwist_http_string_to_method_len, which parseMethod uses
 cwist_https_accept: raw only: cwist/net/http/https.h
 cwist_https_close_connection: raw only: cwist/net/http/https.h
 cwist_https_conn_idle: raw only: cwist/net/http/https.h
@@ -472,18 +418,6 @@ cwist_job_queue_destroy: raw only: cwist/sys/job/durable_queue.h
 cwist_job_queue_enqueue: raw only: cwist/sys/job/durable_queue.h
 cwist_job_queue_nack: raw only: cwist/sys/job/durable_queue.h
 cwist_job_type: raw only: cwist/sys/job/durable_queue.h
-cwist_json_add_bool: raw only: cwist/core/utils/json_builder.h
-cwist_json_add_int: raw only: cwist/core/utils/json_builder.h
-cwist_json_add_null: raw only: cwist/core/utils/json_builder.h
-cwist_json_add_string: raw only: cwist/core/utils/json_builder.h
-cwist_json_begin_array: raw only: cwist/core/utils/json_builder.h
-cwist_json_begin_object: raw only: cwist/core/utils/json_builder.h
-cwist_json_begin_object_key: raw only: cwist/core/utils/json_builder.h
-cwist_json_builder_create: raw only: cwist/core/utils/json_builder.h
-cwist_json_builder_destroy: raw only: cwist/core/utils/json_builder.h
-cwist_json_end_array: raw only: cwist/core/utils/json_builder.h
-cwist_json_end_object: raw only: cwist/core/utils/json_builder.h
-cwist_json_get_raw: raw only: cwist/core/utils/json_builder.h
 cwist_json_heal: raw only: cwist/core/utils/json_heal.h
 cwist_json_schema_align: raw only: cwist/core/utils/json_heal.h
 cwist_jwt_chunks_free: raw only: cwist/security/jwt/jwt.h
@@ -529,9 +463,9 @@ cwist_logger_log: raw only: cwist/sys/app/logger.h
 cwist_logger_set_colors: raw only: cwist/sys/app/logger.h
 cwist_logger_set_level: raw only: cwist/sys/app/logger.h
 cwist_logger_warn: raw only: cwist/sys/app/logger.h
-cwist_make_socket_dual: raw only: cwist/net/http/http.h
-cwist_make_socket_ipv4: raw only: cwist/net/http/http.h
-cwist_malloc: raw only: cwist/core/mem/alloc.h
+cwist_make_socket_dual: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
+cwist_make_socket_ipv4: by design: socket-level helper for hand-written accept loops; App.listen owns the sockets and Request.clientIp gives the peer
+cwist_malloc: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_malloc_shim: raw only: cwist/core/mem/intercept.h
 cwist_metric_add: raw only: cwist/sys/metrics/metrics.h
 cwist_metric_inc: raw only: cwist/sys/metrics/metrics.h
@@ -545,9 +479,6 @@ cwist_metrics_serve_http: raw only: cwist/sys/metrics/metrics.h
 cwist_migrate_down: raw only: cwist/core/db/migrate.h
 cwist_migrate_up: raw only: cwist/core/db/migrate.h
 cwist_migrate_version: raw only: cwist/core/db/migrate.h
-cwist_multipart_extract_boundary: raw only: cwist/net/http/multipart.h
-cwist_multipart_parse: raw only: cwist/net/http/multipart.h
-cwist_multipart_result_destroy: raw only: cwist/net/http/multipart.h
 cwist_multiport_get_app: raw only: cwist/sys/app/app.h
 cwist_mux_find_route: raw only: cwist/net/http/mux.h
 cwist_mux_group_create: raw only: cwist/net/http/mux.h
@@ -665,16 +596,6 @@ cwist_proxy_reset: raw only: cwist/net/proxy/proxy.h
 cwist_proxy_route: raw only: cwist/net/proxy/proxy.h
 cwist_proxy_tcp_forward: raw only: cwist/net/proxy/proxy.h
 cwist_proxy_udp_forward: raw only: cwist/net/proxy/proxy.h
-cwist_query_map_clear: raw only: cwist/net/http/query.h
-cwist_query_map_create: raw only: cwist/net/http/query.h
-cwist_query_map_create_in_arena: raw only: cwist/net/http/query.h
-cwist_query_map_delete: raw only: cwist/net/http/query.h
-cwist_query_map_destroy: raw only: cwist/net/http/query.h
-cwist_query_map_foreach: raw only: cwist/net/http/query.h
-cwist_query_map_get: raw only: cwist/net/http/query.h
-cwist_query_map_parse: raw only: cwist/net/http/query.h
-cwist_query_map_parse_checked: raw only: cwist/net/http/query.h
-cwist_query_map_set: raw only: cwist/net/http/query.h
 cwist_rdbms_mount_runtime: raw only: cwist/sys/app/app.h
 cwist_rdbms_probe_port: raw only: cwist/sys/app/app.h
 cwist_rdbms_provider_name: raw only: cwist/sys/app/app.h
@@ -691,7 +612,7 @@ cwist_reactor_timer_arm: raw only: cwist/sys/io/reactor.h
 cwist_reactor_timer_armed: raw only: cwist/sys/io/reactor.h
 cwist_reactor_timer_cancel: raw only: cwist/sys/io/reactor.h
 cwist_reactor_timer_init: raw only: cwist/sys/io/reactor.h
-cwist_realloc: raw only: cwist/core/mem/alloc.h
+cwist_realloc: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_realloc_shim: raw only: cwist/core/mem/intercept.h
 cwist_redis_auth: raw only: cwist/net/redis/cwist_redis.h
 cwist_redis_close: raw only: cwist/net/redis/cwist_redis.h
@@ -757,44 +678,13 @@ cwist_session_set: raw only: cwist/net/http/session.h
 cwist_session_start: raw only: cwist/net/http/session.h
 cwist_shutdown_install_handlers: raw only: cwist/sys/app/shutdown.h
 cwist_shutdown_restore_handlers: raw only: cwist/sys/app/shutdown.h
-cwist_sse_response_comment: raw only: cwist/net/http/sse.h
-cwist_sse_response_event: raw only: cwist/net/http/sse.h
-cwist_sse_response_init: raw only: cwist/net/http/sse.h
-cwist_sse_response_write: raw only: cwist/net/http/sse.h
-cwist_sse_stream_close: raw only: cwist/net/http/sse.h
-cwist_sse_stream_comment: raw only: cwist/net/http/sse.h
-cwist_sse_stream_open: raw only: cwist/net/http/sse.h
-cwist_sse_stream_send: raw only: cwist/net/http/sse.h
-cwist_sse_stream_write: raw only: cwist/net/http/sse.h
-cwist_sstring_adopt_len: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_adopt_region: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_append: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_append_escaped: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_append_len: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_append_sstring: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_append_sstring_escaped: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_assign_len: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_borrow: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_change_size: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_compare: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_compare_sstring: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_copy: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_copy_sstring: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_get_size: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_init: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_init_escaped: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_ltrim: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_rtrim: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_seek: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_substr: raw only: cwist/core/sstring/sstring.h
-cwist_sstring_trim: raw only: cwist/core/sstring/sstring.h
-cwist_strdup: raw only: cwist/core/mem/alloc.h
+cwist_sstring_append: by design: NUL-terminated twin of cwist_sstring_append_len, which SString.append uses
+cwist_sstring_init: by design: initializes caller-provided struct storage; SString always uses cwist_sstring_create
+cwist_strdup: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_stream_req_begin: raw only: cwist/sys/app/app.h
 cwist_stream_req_dispatch: raw only: cwist/sys/app/app.h
 cwist_stream_req_end: raw only: cwist/sys/app/app.h
 cwist_stream_req_feed: raw only: cwist/sys/app/app.h
-cwist_strndup: raw only: cwist/core/mem/alloc.h
-cwist_tcp_cork_enabled: raw only: cwist/net/http/http.h
 cwist_template_render: raw only: cwist/core/template/template.h
 cwist_template_render_ex: raw only: cwist/core/template/template.h
 cwist_template_render_file: raw only: cwist/core/template/template.h

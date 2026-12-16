@@ -6,9 +6,31 @@
   "toolchainRequirements": {
     "frontend": ">=2.106"
   },
-  "sourcePaths": ["source"],
-  "importPaths": ["source"],
-  "preGenerateCommands": ["sh \"$PACKAGE_DIR/tools/cwist-flags.sh\" \"$PACKAGE_DIR/.dub/cwist\""],
-  "dflags": ["@$PACKAGE_DIR/.dub/cwist/cwist-dflags.rsp"],
-  "lflags": ["@$PACKAGE_DIR/.dub/cwist/cwist-lflags.rsp"]
+  "sourcePaths": [
+    "source"
+  ],
+  "importPaths": [
+    "source"
+  ],
+  "preGenerateCommands": [
+    "sh \"$PACKAGE_DIR/tools/cwist-flags.sh\" \"$PACKAGE_DIR/.dub/cwist\""
+  ],
+  "dflags": [
+    "@$PACKAGE_DIR/.dub/cwist/cwist-dflags.rsp"
+  ],
+  "lflags": [
+    "@$PACKAGE_DIR/.dub/cwist/cwist-lflags.rsp"
+  ],
+  "buildTypes": {
+    "unittest": {
+      "buildOptions": [
+        "unittests",
+        "debugMode",
+        "debugInfo"
+      ],
+      "dflags": [
+        "-checkaction=context"
+      ]
+    }
+  }
 }

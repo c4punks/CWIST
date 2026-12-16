@@ -66,13 +66,15 @@ void main()
 | WebSocket | `ws`, `wsAllowOrigins`, `wsDeflate`, `WebSocket.receive`/`send`/`sendText`/`sendBinary` |
 | TLS | `useHttps` |
 | Static files | `staticDir` (with optional Cache-Control) |
+| HTTP messages (`cwist.http`) | `Request`: `queryParams`, `pathParams`, `cookies`/`cookie`, `multipart`, `clientIp`, `wantsFragment`, `fragmentTarget`, `defer`, `sseOpen`. `Response`: `removeHeader`, `setCookie`/`deleteCookie`, `sendFile`, `bodyPinned`/`bodyBorrowed`, `streamBegin`/`streamWrite`/`streamEnd`, `sseInit`/`sseEvent`/`sseComment`, `setHtml`/`setView`/`addOob`/`htmlRedirect`, `addSecurityHeaders`, `addHsts`, `altSvc`, `serialize`, `stringify`. `OwnedRequest.parse`, `OwnedResponse`, `QueryMap`, `Multipart`, `parseCookies`, `encodeCookie`/`decodeCookie`, `statusReason`, `methodName`, `parseMethod`, `formatHttpDate`/`parseHttpDate` |
+| Deferred responses | `Request.defer` returns an `Async`: `respond`, `respondWith`, `abort`, `timeout`, `waitDispatched`, `forget` |
+| Server-Sent Events | response mode on `Response`; stream mode with `SseStream` (`send`, `comment`, `close`) |
+| JSON (`cwist.json`) | `JsonBuilder` |
+| Memory and strings (`cwist.base`) | `Arena`, `SString`, `cwistAlloc`/`cwistDup`/`cwistFree`, `cz` (NUL-checked C strings) |
 
-Every other area (HTTP/2 and HTTP/3, SSE, sessions and CSRF, JWT, cookies,
-multipart, databases and the ORM, Redis, NATS, gRPC, templates, the test
-client, the HTTP client, metrics, and the rest) is available through the raw
-`cwist.c` declarations only; there is no idiomatic wrapper for it yet. Each
-`App`, `Request`, `Response` and `WebSocket` exposes `ptr()` for calling the
-raw API.
+Areas without an idiomatic wrapper yet are listed, function by function, in
+`api-unwrapped.txt`; they stay callable through the raw `cwist.c`
+declarations. Each wrapper type exposes `ptr()` for calling the raw API.
 
 ## Ownership and threads
 
@@ -87,7 +89,13 @@ raw API.
   thread with the D runtime for the call (`thread_attachThis`) and removes it
   afterwards, so handlers may allocate from the GC.
 - A `Throwable` escaping a handler or middleware is caught and answered with
-  500; it never unwinds into C.
+  500; it never unwinds into C. An exception thrown inside a `foreach` over
+  request headers or a `QueryMap` is held until the C walk has returned.
+- Strings passed to C are checked: a `const(char)[]` with an interior NUL
+  byte throws `CwistException` instead of being cut short.
+- An `Async` holds its own reference to the C handle. The first of
+  `respond`/`respondWith`/`abort` wins; later calls return false and do not
+  touch C. An `SseStream` owns its socket until `close()`; later sends throw.
 - `listen` runs one worker on the C1M reactor and returns after `shutdown()`
   (or SIGTERM/SIGINT). CWIST keeps server state per process: run one server
   at a time.
