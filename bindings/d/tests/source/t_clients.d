@@ -376,7 +376,7 @@ void testHttp3()
 
 void testGrpc()
 {
-    shared int flaky, blocked;
+    shared int flaky, blocked, entered;
     auto srv = Server.start((ref App app) {
         app.useHttp2();
         app.grpcUnary("t.Svc", "Echo", (Request req, const(ubyte)[] msg) {
@@ -404,6 +404,7 @@ void testGrpc()
             s.close(GrpcStatus.ok, "done");
         });
         app.grpcStream("t.Svc", "Block", (GrpcStream s) {
+            atomicOp!"+="(entered, 1);
             scope (exit)
                 atomicOp!"+="(blocked, 1);
             const(ubyte)[] msg;
@@ -476,6 +477,11 @@ void testGrpc()
         }
         {
             auto call = c.call("/t.Svc/Block", "x", 5000);
+            // Cancelled and closed at once, the call may never reach the server.
+            const until = MonoTime.currTime + dur!"seconds"(4);
+            while (atomicLoad(entered) < 2 && MonoTime.currTime < until)
+                Thread.sleep(dur!"msecs"(5));
+            assert(atomicLoad(entered) == 2, "the second call must have reached its handler");
             call.cancel();
             assert(call.finish().status == GrpcStatus.cancelled);
         }
