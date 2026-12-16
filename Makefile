@@ -946,6 +946,7 @@ TEST_TARGETS = test_worker_affinity \
                test_multipart_overflow \
                test_classic_pool_scaling \
                test_reactor_wake \
+               test_reactor_cq_grace \
                test_reactor_timer \
                test_reactor_deferred_submit \
                test_rx_epoll \
@@ -1203,6 +1204,11 @@ test_classic_pool_scaling: $(LIB_NAME) tests/test_classic_pool_scaling.c
 # without pulling HTTP/TLS or libttak runtime state into the wake-up schedule.
 test_reactor_wake: tests/test_reactor_wake.c src/sys/io/reactor.c
 	$(CC) $(CFLAGS) -o $@ tests/test_reactor_wake.c -pthread
+	./$@
+
+# Parked re-arms reach the kernel before the CQ grace spin (#1643).
+test_reactor_cq_grace: tests/test_reactor_cq_grace.c src/sys/io/reactor.c
+	$(CC) $(CFLAGS) -o $@ tests/test_reactor_cq_grace.c -pthread
 	./$@
 
 # Reactor one-shot timers, on the default backend and on forced epoll.
