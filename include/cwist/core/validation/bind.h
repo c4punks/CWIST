@@ -29,7 +29,14 @@ extern "C" {
  * Validation rule descriptors
  * ---------------------------------------------------------------------- */
 
-/** @brief Supported validation constraint types. */
+/**
+ * @brief Supported validation constraint types.
+ *
+ * Only CWIST_BIND_RULE_REQUIRED tests presence. When the key is absent
+ * from the payload, or is JSON null, every other rule is skipped and the
+ * target is written as zero (an empty string, 0, false or NULL). The other
+ * rules run on any value that is sent, including an empty string.
+ */
 typedef enum cwist_bind_rule_type {
     CWIST_BIND_RULE_REQUIRED,   ///< Field must be present and non-empty.
     CWIST_BIND_RULE_MIN_LEN,    ///< Minimum UTF-8 code-point count.
