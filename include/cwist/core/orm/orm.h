@@ -103,22 +103,32 @@ void cwist_orm_use_dialect(cwist_orm_t *orm, cwist_orm_dialect_t dialect);
 /**
  * @brief Commit the current transaction.
  *
- * Has no effect when immediate commit is enabled.
+ * Sends @c COMMIT to the worker. The database rejects it when no
+ * transaction is open, and the call then fails. That includes a session
+ * with immediate commit enabled after a write inside the transaction: the
+ * write has already committed and closed it.
  *
  * @param orm Active ORM session.
- * @return cwist_error_t with err_i16 == 0 on success, or
- *         CWIST_ERROR_IO on socket failure.
+ * @return cwist_error_t with err_i16 == 0 on success,
+ *         CWIST_ERROR_INVALID_PARAM when @p orm is NULL, CWIST_ERROR_IO on
+ *         socket failure, or CWIST_ERROR_PROTOCOL when the database rejects
+ *         the statement (no transaction is open).
  */
 cwist_error_t cwist_orm_commit(cwist_orm_t *orm);
 
 /**
  * @brief Roll back the current transaction.
  *
- * Has no effect when immediate commit is enabled.
+ * Sends @c ROLLBACK to the worker. The database rejects it when no
+ * transaction is open, and the call then fails. With immediate commit
+ * enabled, a write inside the transaction has already committed and
+ * closed it, so nothing is left to roll back.
  *
  * @param orm Active ORM session.
- * @return cwist_error_t with err_i16 == 0 on success, or
- *         CWIST_ERROR_IO on socket failure.
+ * @return cwist_error_t with err_i16 == 0 on success,
+ *         CWIST_ERROR_INVALID_PARAM when @p orm is NULL, CWIST_ERROR_IO on
+ *         socket failure, or CWIST_ERROR_PROTOCOL when the database rejects
+ *         the statement (no transaction is open).
  */
 cwist_error_t cwist_orm_rollback(cwist_orm_t *orm);
 
