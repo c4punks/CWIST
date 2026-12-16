@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['완료_3a_20스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_0',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md575',1,'']]],
-  ['완료_3a_20preview3_20shim_202026_2009_2023_1',['평가 완료: preview3-shim (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md574',1,'']]]
+  ['와이어_20응답이_20아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md673',1,'']]],
+  ['와_20hpack_20rfc_207541_1',['HTTP/2 (RFC 9113)와 HPACK (RFC 7541)',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html#autotoc_md659',1,'']]]
 ];

@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['항목별_20결과_0',['항목별 결과',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md750',1,'']]],
-  ['항목_1',['측정 항목',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md823',1,'']]]
+  ['핫_20리로드는_20세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
 ];

@@ -1,12 +1,20 @@
 var searchData=
 [
-  ['시간_20분포_20차트_0',['지연 시간 분포 차트',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md863',1,'']]],
-  ['시간_20캐싱_3a_20이미_20구현됨_1',['1.4 시간 캐싱: 이미 구현됨',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md754',1,'']]],
-  ['시간_20히스토그램_2',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]],
-  ['시그널링과_20임베딩_3',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md507',1,'']]],
-  ['시맨틱과_20http_201_201_20rfc_209110_209111_209112_4',['HTTP 시맨틱과 HTTP/1.1 (RFC 9110, 9111, 9112)',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html#autotoc_md628',1,'']]],
-  ['시스템_20호출_20절감_20감사_20로컬_2012코어_20ryzen_205600x_5',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
-  ['시스템_20호출_20프로파일_6',['기준 시스템 호출 프로파일',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md749',1,'']]],
-  ['시작하고_20검증하기_7',['3. 시작하고 검증하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md665',1,'']]],
-  ['시작하기_8',['1. 시작하기',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md771',1,'']]]
+  ['스레드와_20프로세스_20종료_20스윕_0',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md729',1,'']]],
+  ['스레드_20안전성_1',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md438',1,'']]],
+  ['스레드_20풀_2',['Classic 스레드 풀',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md840',1,'']]],
+  ['스레드_202개_20동시_20연결_206000개_3',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md775',1,'']]],
+  ['스마트_20문자열_4',['1. SString (스마트 문자열)',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md809',1,'']]],
+  ['스위치_5',['1. cwist_full_gc(bool): 전역 스위치',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md727',1,'']]],
+  ['스위치_20열_20해석하기_6',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md885',1,'']]],
+  ['스윕_7',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md729',1,'']]],
+  ['스케줄러와_20io_20큐_20소유권_8',['스케줄러와 IO 큐 소유권',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md645',1,'']]],
+  ['스코프_20css_9',['스코프 CSS',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md463',1,'']]],
+  ['스코프_20css_20프래그먼트_20에셋_10',['HTML 컴포넌트, 스코프 CSS, 프래그먼트, 에셋',['../d1/df9/md_docs_2ko_2api_2html.html',1,'']]],
+  ['스키마_20검증_11',['3. JSON 파싱과 Zod 스키마 검증',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1024',1,'']]],
+  ['스키마_20마이그레이션_12',['스키마 마이그레이션',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md557',1,'']]],
+  ['스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_13',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md600',1,'']]],
+  ['스트리밍_14',['경계를 넘나드는 스트리밍',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md614',1,'']]],
+  ['스트리밍_20프로듀서_20핸들러가_20본문을_20청크_20단위로_20생성_15',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md617',1,'']]],
+  ['스트림_20모드_16',['스트림 모드',['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md572',1,'']]]
 ];

@@ -11,6 +11,7 @@ var http3_8h =
     [ "cwist_http3_last_close_error", "dd/dff/http3_8h.html#a511f4890034c06ca4e324385ce0c6613", null ],
     [ "cwist_http3_push_resource", "dd/dff/http3_8h.html#afe2dc023265c7f47f7f311b79e48973a", null ],
     [ "cwist_http3_reload_context", "dd/dff/http3_8h.html#a7bb102c8e1d282026b8103570713420e", null ],
+    [ "cwist_http3_request_conn", "dd/dff/http3_8h.html#ad9451cbcb4dba10bccf0183d1834e377", null ],
     [ "cwist_http3_send_datagram", "dd/dff/http3_8h.html#a99860db5e8d04b8134684ce9ae5ebbc1", null ],
     [ "cwist_http3_server_loop", "dd/dff/http3_8h.html#a8d60b85d41105c404f177a04a03f0d51", null ],
     [ "cwist_http3_set_datagram_callback", "dd/dff/http3_8h.html#a48b148a623a57a569bbf3b6601e4407a", null ],

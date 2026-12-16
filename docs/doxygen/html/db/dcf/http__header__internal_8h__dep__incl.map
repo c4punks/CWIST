@@ -1,17 +1,19 @@
 <map id="src/net/http/http_header_internal.h" name="src/net/http/http_header_internal.h">
-<area shape="rect" id="Node000001" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="489,5,667,45"/>
+<area shape="rect" id="Node000001" title="Private header&#45;list helpers shared between http.c and the app layer." alt="" coords="571,5,750,45"/>
 <area shape="rect" id="Node000002" href="$dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="5,93,143,119"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="475,45,143,97,142,91,474,40"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="558,43,154,96,143,97,143,92,154,91,557,37"/>
 <area shape="rect" id="Node000003" href="$d2/db0/http2_8c.html" title="Implementation of HTTP/2 protocol handler for CWIST." alt="" coords="167,93,312,119"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="484,51,289,96,288,91,483,46"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="559,48,301,96,300,91,558,43"/>
 <area shape="rect" id="Node000004" href="$de/daf/http3_8c.html" title="lsquic/BoringSSL&#45;based HTTP/3 server for CWIST." alt="" coords="336,93,481,119"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="526,53,435,96,433,91,524,49"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="588,52,446,96,445,91,587,47"/>
 <area shape="rect" id="Node000005" href="$d2/db2/https_8c.html" title="OpenSSL&#45;backed HTTPS accept, receive, send, and server&#45;loop helpers." alt="" coords="506,93,650,119"/>
-<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="581,59,581,93,575,93,575,59"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="633,57,592,95,589,91,629,53"/>
 <area shape="rect" id="Node000006" href="$dd/d49/mux_8c.html" title="Fixed&#45;bucket HTTP route dispatch using a lightweight path signature." alt="" coords="675,93,815,119"/>
-<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="631,49,721,91,719,96,629,54"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="693,53,734,91,730,95,689,57"/>
 <area shape="rect" id="Node000007" href="$df/d7f/app_8c.html" title=" " alt="" coords="839,93,973,119"/>
-<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="670,46,859,91,857,96,669,51"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="733,47,871,91,869,96,732,52"/>
 <area shape="rect" id="Node000008" href="$d3/d05/assets_8c.html" title="Content&#45;hashed in&#45;memory assets: registration, URL lookup and serving." alt="" coords="998,93,1150,119"/>
-<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="681,40,1002,91,1001,96,681,46"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="764,43,1014,91,1013,96,763,49"/>
+<area shape="rect" id="Node000009" href="$d7/d5d/lwip_8c.html" title="CWIST over lwIP&#39;s raw TCP API; see &lt;cwist/sys/port/lwip.h&gt;." alt="" coords="1174,93,1313,119"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="764,38,1162,91,1174,92,1173,98,1162,96,763,43"/>
 </map>

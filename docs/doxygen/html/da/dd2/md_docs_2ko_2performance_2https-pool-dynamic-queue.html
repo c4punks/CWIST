@@ -108,12 +108,12 @@ $(document).ready(function(){initNavTree('da/dd2/md_docs_2ko_2performance_2https
   <div class="headertitle"><div class="title">HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md740"></a> 커밋 <code>8d5a5958</code>("grow the pool task ring on demand instead of a 96 MiB static array")의 근거가 된 실험입니다. main에서는 <code>e7568313</code>입니다.</p>
-<h1><a class="anchor" id="autotoc_md741"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md770"></a> 커밋 <code>8d5a5958</code>("grow the pool task ring on demand instead of a 96 MiB static array")의 근거가 된 실험입니다. main에서는 <code>e7568313</code>입니다.</p>
+<h1><a class="anchor" id="autotoc_md771"></a>
 바뀐 점</h1>
 <p><code>https_thread_pool_t.queue</code>는 정적 배열 <code>https_pool_task_t[2097152]</code>였습니다. 작업 하나가 48바이트이므로 배열은 약 96 MiB였습니다. <code><a class="el" href="../../d7/d67/net_2http_2https_8h.html#a733cdf1eb87589d9f055ab20c80e12a5">https_pool_init()</a></code>이 풀 구조체 전체를 memset하기 때문에, 풀을 시작하는 모든 프로세스에서 첫 연결이 들어오기도 전에 이 96 MiB가 상주 메모리가 되었습니다. <code>CWIST_C1M_MODE=1</code>에서는 모든 워커 프로세스와 마스터가 여기에 해당합니다.</p>
 <p>이제 큐는 <code>queue</code>와 <code>queue_len</code>으로 이루어진 링입니다. 링은 빈 상태로 시작해 처음 쓸 때 <code>HTTPS_TASK_QUEUE_INITIAL</code>(1024)개의 슬롯을 잡고, 가득 차면 <code>resize_queue()</code>로 두 배씩 늘어납니다. 상한은 예전 한도인 <code>HTTPS_TASK_QUEUE_MAX</code>(2097152)입니다. 이 한도에 이르거나 할당이 실패하면 작업을 제출하는 쪽은 전과 같이 <code>cond_not_full</code>에서 블록됩니다. 링은 줄어들지 않습니다.</p>
-<h1><a class="anchor" id="autotoc_md742"></a>
+<h1><a class="anchor" id="autotoc_md772"></a>
 환경</h1>
 <ul>
 <li>AMD Ryzen 5 5600X(6코어 12스레드), Linux. 클라이언트와 서버는 루프백에서 실행.</li>
@@ -121,7 +121,7 @@ $(document).ready(function(){initNavTree('da/dd2/md_docs_2ko_2performance_2https
 <li>서버: HTTPS를 켠 최소한의 <code><a class="el" href="../../dc/da0/structcwist__app.html" title="Main Application Context.">cwist_app</a></code>(<code>GET /</code>가 <code>ok</code>를 반환)을 <code>CWIST_C1M_MODE=1</code>로 시작합니다.</li>
 <li>RSS는 마스터와 워커의 <code>VmRSS</code> 합계입니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md743"></a>
+<h1><a class="anchor" id="autotoc_md773"></a>
 1. https_pool_init()만의 RSS</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -132,7 +132,7 @@ $(document).ready(function(){initNavTree('da/dd2/md_docs_2ko_2performance_2https
 <td class="markdownTableBodyNone">확장 가능한 링   </td><td class="markdownTableBodyNone">10 104 KiB   </td><td class="markdownTableBodyNone">10 280 KiB   </td><td class="markdownTableBodyNone"><b>+176 KiB</b> (스레드 스택)   </td></tr>
 </table>
 <p><code>size(1)</code> 결과로는 서버 바이너리의 <code>.bss</code>가 100 861 061바이트에서 197 765바이트로 줄어듭니다.</p>
-<h1><a class="anchor" id="autotoc_md744"></a>
+<h1><a class="anchor" id="autotoc_md774"></a>
 2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)</h1>
 <p><code>CWIST_WORKERS=4</code>로 실행했습니다. 부하는 <code>wrk -t4 -c64 -d10s</code>(keep-alive), <code>ab -n 5000 -c 64</code>(요청마다 새 TLS 연결), <code>h2load --h1 -n 3000 -c 3000</code>(버스트) 순서로 걸었습니다.</p>
 <table class="markdownTable">
@@ -155,7 +155,7 @@ $(document).ready(function(){initNavTree('da/dd2/md_docs_2ko_2performance_2https
 <li>유휴 RSS가 약 393 MiB 줄어듭니다. 프로세스 5개 × 약 96 MiB에서 조금 모자라는 값입니다. 부하 중의 최대 RSS도 같은 만큼 줄어듭니다.</li>
 <li>처리량, churn 속도, 버스트 완료 시간은 실행 간 편차 범위 안에 있습니다. 2라운드의 keep-alive 차이는 1라운드와 3라운드에서 반대 방향으로 나타납니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md745"></a>
+<h1><a class="anchor" id="autotoc_md775"></a>
 3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개</h1>
 <p><code>CWIST_WORKERS=1 CWIST_WORKER_THREADS=2</code>로 시작한 다음 <code>h2load --h1 -n 6000 -c 6000 -t 8</code>을 실행했습니다.</p>
 <table class="markdownTable">
@@ -171,10 +171,10 @@ $(document).ready(function(){initNavTree('da/dd2/md_docs_2ko_2performance_2https
 <td class="markdownTableBodyNone">2   </td><td class="markdownTableBodyNone">확장 가능   </td><td class="markdownTableBodyNone">14 388 KiB   </td><td class="markdownTableBodyNone">62 244 KiB   </td><td class="markdownTableBodyNone">6000/6000, 실패 0   </td><td class="markdownTableBodyNone">6.46 s   </td></tr>
 </table>
 <p>실행 뒤에 확장 가능한 링 빌드의 워커를 gdb로 보니 <code>g_https_pool.queue_len = 4096</code>, <code>count = 0</code>이었습니다. 즉 버스트 때문에 링이 실제로 두 번 늘어났고(1024 → 2048 → 4096), 모든 작업이 처리되었으며, 큐가 드레인되었습니다.</p>
-<h1><a class="anchor" id="autotoc_md746"></a>
+<h1><a class="anchor" id="autotoc_md776"></a>
 4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c</h1>
 <p>풀 스레드 하나를 핸들러 안에 붙잡아 둔 채로 작업 5000개를 그 뒤에 쌓습니다. 링은 먼저 초기 크기에서 한 바퀴 돌아 wrap되고, wrap된 상태에서 여러 번 늘어납니다. 모든 작업에는 순번이 있으며, 제출한 순서대로 정확히 한 번씩 실행되어야 합니다. 이 테스트는 ASan과 UBSan에서 통과합니다. <code>test_https</code>, <code>test_https_park</code>, <code>test_https_park_full_gc</code>, <code>test_https_full_gc</code>, <code>test_http2</code>, <code>test_shutdown</code>도 이 변경을 적용한 상태로 ASan에서 통과합니다.</p>
-<h1><a class="anchor" id="autotoc_md747"></a>
+<h1><a class="anchor" id="autotoc_md777"></a>
 하지 않은 일과 남은 과제</h1>
 <ul>
 <li><b>축소.</b> 프로세스는 가장 컸던 버스트만큼의 용량을 계속 유지합니다. 슬롯 하나가 48바이트이므로 4096개 슬롯은 192 KiB이고, 2097152개 슬롯을 다 쓰면 다시 96 MiB가 됩니다. 링이 4분의 1 아래로 드레인될 때 줄이면 이 크기를 제한할 수 있습니다. 다만 크기 조정이 반복해서 일어나지 않게 막는 정책이 필요하므로 최소 변경에는 넣지 않았습니다.</li>

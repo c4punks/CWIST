@@ -416,9 +416,9 @@ Functions</h2></td></tr>
 <div class="line">     .target_offset = <a class="code hl_define" href="../../da/dc2/bind_8h.html#ab3cf5ab8fc7321e02a33149650ac948b">CWIST_BIND_OFFSET</a>(StructType, MemberName),      \</div>
 <div class="line">     .target_size = <a class="code hl_define" href="../../da/dc2/bind_8h.html#a592b5bbf485e97a586a3db5735fab508">CWIST_BIND_SIZEOF</a>(StructType, MemberName),        \</div>
 <div class="line">     .rules = (RulesArray)}</div>
-<div class="ttc" id="abind_8h_html_a592b5bbf485e97a586a3db5735fab508"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a592b5bbf485e97a586a3db5735fab508">CWIST_BIND_SIZEOF</a></div><div class="ttdeci">#define CWIST_BIND_SIZEOF(st, m)</div><div class="ttdoc">Compute the size of a struct member.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00243">bind.h:243</a></div></div>
-<div class="ttc" id="abind_8h_html_a6ac1901c6d1b84d3abf96f717d6e0631"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a6ac1901c6d1b84d3abf96f717d6e0631">CWIST_BIND_TYPEOF</a></div><div class="ttdeci">#define CWIST_BIND_TYPEOF(x)</div><div class="ttdoc">Internal helper that resolves the cwist_bind_field_type_t for a C expression.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00213">bind.h:213</a></div></div>
-<div class="ttc" id="abind_8h_html_ab3cf5ab8fc7321e02a33149650ac948b"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ab3cf5ab8fc7321e02a33149650ac948b">CWIST_BIND_OFFSET</a></div><div class="ttdeci">#define CWIST_BIND_OFFSET(st, m)</div><div class="ttdoc">Compute the byte offset of a member inside a struct type.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00238">bind.h:238</a></div></div>
+<div class="ttc" id="abind_8h_html_a592b5bbf485e97a586a3db5735fab508"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a592b5bbf485e97a586a3db5735fab508">CWIST_BIND_SIZEOF</a></div><div class="ttdeci">#define CWIST_BIND_SIZEOF(st, m)</div><div class="ttdoc">Compute the size of a struct member.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00262">bind.h:262</a></div></div>
+<div class="ttc" id="abind_8h_html_a6ac1901c6d1b84d3abf96f717d6e0631"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a6ac1901c6d1b84d3abf96f717d6e0631">CWIST_BIND_TYPEOF</a></div><div class="ttdeci">#define CWIST_BIND_TYPEOF(x)</div><div class="ttdoc">Internal helper that resolves the cwist_bind_field_type_t for a C expression.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00232">bind.h:232</a></div></div>
+<div class="ttc" id="abind_8h_html_ab3cf5ab8fc7321e02a33149650ac948b"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ab3cf5ab8fc7321e02a33149650ac948b">CWIST_BIND_OFFSET</a></div><div class="ttdeci">#define CWIST_BIND_OFFSET(st, m)</div><div class="ttdoc">Compute the byte offset of a member inside a struct type.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00257">bind.h:257</a></div></div>
 </div><!-- fragment -->
 <p>Helper to declare a field descriptor with automatic type inference. </p>
 <dl class="params"><dt>Parameters</dt><dd>
@@ -440,15 +440,15 @@ Functions</h2></td></tr>
 <div class="line">    <a class="code hl_define" href="../../da/dc2/bind_8h.html#a915cde2d874761e285316cab0344d4b2">CWIST_BIND_FIELD</a>(user_t, email, <span class="stringliteral">&quot;email&quot;</span>, email_rules),</div>
 <div class="line">    <a class="code hl_define" href="../../da/dc2/bind_8h.html#a915cde2d874761e285316cab0344d4b2">CWIST_BIND_FIELD</a>(user_t, age,   <span class="stringliteral">&quot;age&quot;</span>,   age_rules),</div>
 <div class="line">};</div>
-<div class="ttc" id="abind_8h_html_a915cde2d874761e285316cab0344d4b2"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a915cde2d874761e285316cab0344d4b2">CWIST_BIND_FIELD</a></div><div class="ttdeci">#define CWIST_BIND_FIELD(StructType, MemberName, JsonKey, RulesArray)</div><div class="ttdoc">Helper to declare a field descriptor with automatic type inference.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00283">bind.h:283</a></div></div>
-<div class="ttc" id="abind_8h_html_a9a3deb55cac799eafcbb636767f827d2"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9a3deb55cac799eafcbb636767f827d2">CWIST_RULE_MIN_VAL</a></div><div class="ttdeci">#define CWIST_RULE_MIN_VAL(v)</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00318">bind.h:318</a></div></div>
-<div class="ttc" id="abind_8h_html_ac0996efa1328c7de363f565f5092ba0c"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ac0996efa1328c7de363f565f5092ba0c">CWIST_RULE_MAX_VAL</a></div><div class="ttdeci">#define CWIST_RULE_MAX_VAL(v)</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00323">bind.h:323</a></div></div>
-<div class="ttc" id="abind_8h_html_ac8a487d8a1e6f89c59edb8dccee027cd"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ac8a487d8a1e6f89c59edb8dccee027cd">CWIST_BIND_RULES</a></div><div class="ttdeci">#define CWIST_BIND_RULES(name,...)</div><div class="ttdoc">Declare a static rule array suitable for use with CWIST_BIND_FIELD.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00258">bind.h:258</a></div></div>
-<div class="ttc" id="abind_8h_html_ad6cc14ff7aa08ee694ba1e9428bc5475"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ad6cc14ff7aa08ee694ba1e9428bc5475">CWIST_RULE_EMAIL</a></div><div class="ttdeci">#define CWIST_RULE_EMAIL()</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00333">bind.h:333</a></div></div>
-<div class="ttc" id="abind_8h_html_af7c9fa065c41b36002251e4ab34276b1"><div class="ttname"><a href="../../da/dc2/bind_8h.html#af7c9fa065c41b36002251e4ab34276b1">CWIST_RULE_REQUIRED</a></div><div class="ttdeci">#define CWIST_RULE_REQUIRED()</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00303">bind.h:303</a></div></div>
-<div class="ttc" id="astructcwist__bind__field_html"><div class="ttname"><a href="../../df/d21/structcwist__bind__field.html">cwist_bind_field</a></div><div class="ttdoc">Per-field binding descriptor.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00074">bind.h:74</a></div></div>
+<div class="ttc" id="abind_8h_html_a915cde2d874761e285316cab0344d4b2"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a915cde2d874761e285316cab0344d4b2">CWIST_BIND_FIELD</a></div><div class="ttdeci">#define CWIST_BIND_FIELD(StructType, MemberName, JsonKey, RulesArray)</div><div class="ttdoc">Helper to declare a field descriptor with automatic type inference.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00302">bind.h:302</a></div></div>
+<div class="ttc" id="abind_8h_html_a9a3deb55cac799eafcbb636767f827d2"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9a3deb55cac799eafcbb636767f827d2">CWIST_RULE_MIN_VAL</a></div><div class="ttdeci">#define CWIST_RULE_MIN_VAL(v)</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00337">bind.h:337</a></div></div>
+<div class="ttc" id="abind_8h_html_ac0996efa1328c7de363f565f5092ba0c"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ac0996efa1328c7de363f565f5092ba0c">CWIST_RULE_MAX_VAL</a></div><div class="ttdeci">#define CWIST_RULE_MAX_VAL(v)</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00342">bind.h:342</a></div></div>
+<div class="ttc" id="abind_8h_html_ac8a487d8a1e6f89c59edb8dccee027cd"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ac8a487d8a1e6f89c59edb8dccee027cd">CWIST_BIND_RULES</a></div><div class="ttdeci">#define CWIST_BIND_RULES(name,...)</div><div class="ttdoc">Declare a static rule array suitable for use with CWIST_BIND_FIELD.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00277">bind.h:277</a></div></div>
+<div class="ttc" id="abind_8h_html_ad6cc14ff7aa08ee694ba1e9428bc5475"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ad6cc14ff7aa08ee694ba1e9428bc5475">CWIST_RULE_EMAIL</a></div><div class="ttdeci">#define CWIST_RULE_EMAIL()</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00352">bind.h:352</a></div></div>
+<div class="ttc" id="abind_8h_html_af7c9fa065c41b36002251e4ab34276b1"><div class="ttname"><a href="../../da/dc2/bind_8h.html#af7c9fa065c41b36002251e4ab34276b1">CWIST_RULE_REQUIRED</a></div><div class="ttdeci">#define CWIST_RULE_REQUIRED()</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00322">bind.h:322</a></div></div>
+<div class="ttc" id="astructcwist__bind__field_html"><div class="ttname"><a href="../../df/d21/structcwist__bind__field.html">cwist_bind_field</a></div><div class="ttdoc">Per-field binding descriptor.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00081">bind.h:81</a></div></div>
 </div><!-- fragment --> 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00283">283</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00302">302</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -464,7 +464,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00096">96</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00115">115</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -480,7 +480,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00094">94</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00113">113</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -496,7 +496,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00095">95</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00114">114</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -528,7 +528,7 @@ Functions</h2></td></tr>
 
 <p>Compute the byte offset of a member inside a struct type. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00238">238</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00257">257</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -570,7 +570,7 @@ Functions</h2></td></tr>
 <div class="line">    <a class="code hl_define" href="../../da/dc2/bind_8h.html#af7c9fa065c41b36002251e4ab34276b1">CWIST_RULE_REQUIRED</a>(),</div>
 <div class="line">    <a class="code hl_define" href="../../da/dc2/bind_8h.html#ad6cc14ff7aa08ee694ba1e9428bc5475">CWIST_RULE_EMAIL</a>());</div>
 </div><!-- fragment --> 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00258">258</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00277">277</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -607,7 +607,7 @@ Functions</h2></td></tr>
 </div><!-- fragment -->
 <p>Build a schema descriptor from an array of field descriptors. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00293">293</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00312">312</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -639,7 +639,7 @@ Functions</h2></td></tr>
 
 <p>Compute the size of a struct member. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00243">243</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00262">262</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -678,20 +678,20 @@ Functions</h2></td></tr>
 <div class="line">        <a class="code hl_struct" href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a> *: <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eafef4850ce2d306cf60ceb44edd8fdb0a">CWIST_BIND_SSTRING</a>, \</div>
 <div class="line">        cJSON *: <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea19eb8b696814bfce943993c4d18d3143">CWIST_BIND_JSON_OBJECT</a>,     \</div>
 <div class="line">        default: <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ead147fa779d2617e189c92898ab8abce1">CWIST_BIND_STRING</a>)</div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea0d182600db19af0c3ea1726d83317f41"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea0d182600db19af0c3ea1726d83317f41">CWIST_BIND_DOUBLE</a></div><div class="ttdeci">@ CWIST_BIND_DOUBLE</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00067">bind.h:67</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea19eb8b696814bfce943993c4d18d3143"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea19eb8b696814bfce943993c4d18d3143">CWIST_BIND_JSON_OBJECT</a></div><div class="ttdeci">@ CWIST_BIND_JSON_OBJECT</div><div class="ttdoc">cJSON * (ownership transferred to caller).</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00070">bind.h:70</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea55126052af58b3d2e00bb3d9948661f8"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea55126052af58b3d2e00bb3d9948661f8">CWIST_BIND_INT</a></div><div class="ttdeci">@ CWIST_BIND_INT</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00064">bind.h:64</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea721b97cca167506ae5e2dadb005363c3"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea721b97cca167506ae5e2dadb005363c3">CWIST_BIND_UINT</a></div><div class="ttdeci">@ CWIST_BIND_UINT</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00065">bind.h:65</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203eaa9719311461926f2de2c4e8522d00e4b"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eaa9719311461926f2de2c4e8522d00e4b">CWIST_BIND_FLOAT</a></div><div class="ttdeci">@ CWIST_BIND_FLOAT</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00066">bind.h:66</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ead147fa779d2617e189c92898ab8abce1"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ead147fa779d2617e189c92898ab8abce1">CWIST_BIND_STRING</a></div><div class="ttdeci">@ CWIST_BIND_STRING</div><div class="ttdoc">Null-terminated C string (copied).</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00068">bind.h:68</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203eaf8089c10099ba6cbaa6451d1f0db37f8"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eaf8089c10099ba6cbaa6451d1f0db37f8">CWIST_BIND_BOOL</a></div><div class="ttdeci">@ CWIST_BIND_BOOL</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00063">bind.h:63</a></div></div>
-<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203eafef4850ce2d306cf60ceb44edd8fdb0a"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eafef4850ce2d306cf60ceb44edd8fdb0a">CWIST_BIND_SSTRING</a></div><div class="ttdeci">@ CWIST_BIND_SSTRING</div><div class="ttdoc">cwist_sstring target.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00069">bind.h:69</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea0d182600db19af0c3ea1726d83317f41"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea0d182600db19af0c3ea1726d83317f41">CWIST_BIND_DOUBLE</a></div><div class="ttdeci">@ CWIST_BIND_DOUBLE</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00074">bind.h:74</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea19eb8b696814bfce943993c4d18d3143"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea19eb8b696814bfce943993c4d18d3143">CWIST_BIND_JSON_OBJECT</a></div><div class="ttdeci">@ CWIST_BIND_JSON_OBJECT</div><div class="ttdoc">cJSON * (ownership transferred to caller).</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00077">bind.h:77</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea55126052af58b3d2e00bb3d9948661f8"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea55126052af58b3d2e00bb3d9948661f8">CWIST_BIND_INT</a></div><div class="ttdeci">@ CWIST_BIND_INT</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00071">bind.h:71</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ea721b97cca167506ae5e2dadb005363c3"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ea721b97cca167506ae5e2dadb005363c3">CWIST_BIND_UINT</a></div><div class="ttdeci">@ CWIST_BIND_UINT</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00072">bind.h:72</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203eaa9719311461926f2de2c4e8522d00e4b"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eaa9719311461926f2de2c4e8522d00e4b">CWIST_BIND_FLOAT</a></div><div class="ttdeci">@ CWIST_BIND_FLOAT</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00073">bind.h:73</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203ead147fa779d2617e189c92898ab8abce1"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203ead147fa779d2617e189c92898ab8abce1">CWIST_BIND_STRING</a></div><div class="ttdeci">@ CWIST_BIND_STRING</div><div class="ttdoc">Null-terminated C string (copied).</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00075">bind.h:75</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203eaf8089c10099ba6cbaa6451d1f0db37f8"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eaf8089c10099ba6cbaa6451d1f0db37f8">CWIST_BIND_BOOL</a></div><div class="ttdeci">@ CWIST_BIND_BOOL</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00070">bind.h:70</a></div></div>
+<div class="ttc" id="abind_8h_html_a9901987a92ff86a43cf3b62c8b95203eafef4850ce2d306cf60ceb44edd8fdb0a"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a9901987a92ff86a43cf3b62c8b95203eafef4850ce2d306cf60ceb44edd8fdb0a">CWIST_BIND_SSTRING</a></div><div class="ttdeci">@ CWIST_BIND_SSTRING</div><div class="ttdoc">cwist_sstring target.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00076">bind.h:76</a></div></div>
 <div class="ttc" id="astructcwist__sstring_html"><div class="ttname"><a href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a></div><div class="ttdef"><b>Definition</b> <a href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00014">sstring.h:14</a></div></div>
 </div><!-- fragment -->
 <p>Internal helper that resolves the cwist_bind_field_type_t for a C expression. </p>
 <p>Uses C11 _Generic to map common C types to the binding enum. This is the core mechanism that makes the macro API type-safe. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00213">213</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00232">232</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -724,9 +724,9 @@ Functions</h2></td></tr>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a232755ad434780c51a5294dcdd951422">CWIST_BIND_RULE_CUSTOM</a>, {.custom = {.fn = (fn_ptr), .ctx = (ctx_ptr)}}, NULL \</div>
 <div class="line">    }</div>
 <div class="ttc" id="abind_8h_html_a698d39aa5bf28a644edab885a90cd15c"><div class="ttname"><a href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a></div><div class="ttdeci">struct cwist_bind_rule cwist_bind_rule_t</div><div class="ttdoc">Single validation rule attached to a field.</div></div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a232755ad434780c51a5294dcdd951422"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a232755ad434780c51a5294dcdd951422">CWIST_BIND_RULE_CUSTOM</a></div><div class="ttdeci">@ CWIST_BIND_RULE_CUSTOM</div><div class="ttdoc">User-supplied predicate.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00041">bind.h:41</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a232755ad434780c51a5294dcdd951422"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a232755ad434780c51a5294dcdd951422">CWIST_BIND_RULE_CUSTOM</a></div><div class="ttdeci">@ CWIST_BIND_RULE_CUSTOM</div><div class="ttdoc">User-supplied predicate.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00048">bind.h:48</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00338">338</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00357">357</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -747,9 +747,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a4a4c290a4f2d3d1d691787627edbd562">CWIST_BIND_RULE_EMAIL</a>, {0}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a4a4c290a4f2d3d1d691787627edbd562"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a4a4c290a4f2d3d1d691787627edbd562">CWIST_BIND_RULE_EMAIL</a></div><div class="ttdeci">@ CWIST_BIND_RULE_EMAIL</div><div class="ttdoc">Must conform to a practical ASCII email subset.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00040">bind.h:40</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a4a4c290a4f2d3d1d691787627edbd562"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a4a4c290a4f2d3d1d691787627edbd562">CWIST_BIND_RULE_EMAIL</a></div><div class="ttdeci">@ CWIST_BIND_RULE_EMAIL</div><div class="ttdoc">Must conform to a practical ASCII email subset.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00047">bind.h:47</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00333">333</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00352">352</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -771,9 +771,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                               \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a2ca76c9a0f86837bdf1eedb1430c1f34">CWIST_BIND_RULE_MAX_LEN</a>, {.max_len = (n)}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a2ca76c9a0f86837bdf1eedb1430c1f34"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a2ca76c9a0f86837bdf1eedb1430c1f34">CWIST_BIND_RULE_MAX_LEN</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MAX_LEN</div><div class="ttdoc">Maximum UTF-8 code-point count.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00036">bind.h:36</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a2ca76c9a0f86837bdf1eedb1430c1f34"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a2ca76c9a0f86837bdf1eedb1430c1f34">CWIST_BIND_RULE_MAX_LEN</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MAX_LEN</div><div class="ttdoc">Maximum UTF-8 code-point count.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00043">bind.h:43</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00313">313</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00332">332</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -795,9 +795,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                               \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a449f5a141d7e3bea88d77c89e8dc5d2a">CWIST_BIND_RULE_MAX_VAL</a>, {.max_val = (v)}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a449f5a141d7e3bea88d77c89e8dc5d2a"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a449f5a141d7e3bea88d77c89e8dc5d2a">CWIST_BIND_RULE_MAX_VAL</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MAX_VAL</div><div class="ttdoc">Maximum numeric value.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00038">bind.h:38</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27a449f5a141d7e3bea88d77c89e8dc5d2a"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27a449f5a141d7e3bea88d77c89e8dc5d2a">CWIST_BIND_RULE_MAX_VAL</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MAX_VAL</div><div class="ttdoc">Maximum numeric value.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00045">bind.h:45</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00323">323</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00342">342</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -819,9 +819,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                               \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ad9a3ebf4b7c268763905c8e8f00e1f5d">CWIST_BIND_RULE_MIN_LEN</a>, {.min_len = (n)}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27ad9a3ebf4b7c268763905c8e8f00e1f5d"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ad9a3ebf4b7c268763905c8e8f00e1f5d">CWIST_BIND_RULE_MIN_LEN</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MIN_LEN</div><div class="ttdoc">Minimum UTF-8 code-point count.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00035">bind.h:35</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27ad9a3ebf4b7c268763905c8e8f00e1f5d"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ad9a3ebf4b7c268763905c8e8f00e1f5d">CWIST_BIND_RULE_MIN_LEN</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MIN_LEN</div><div class="ttdoc">Minimum UTF-8 code-point count.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00042">bind.h:42</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00308">308</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00327">327</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -843,9 +843,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                               \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ad987dfd3415e46223ca3eee7fd5f8d61">CWIST_BIND_RULE_MIN_VAL</a>, {.min_val = (v)}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27ad987dfd3415e46223ca3eee7fd5f8d61"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ad987dfd3415e46223ca3eee7fd5f8d61">CWIST_BIND_RULE_MIN_VAL</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MIN_VAL</div><div class="ttdoc">Minimum numeric value.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00037">bind.h:37</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27ad987dfd3415e46223ca3eee7fd5f8d61"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ad987dfd3415e46223ca3eee7fd5f8d61">CWIST_BIND_RULE_MIN_VAL</a></div><div class="ttdeci">@ CWIST_BIND_RULE_MIN_VAL</div><div class="ttdoc">Minimum numeric value.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00044">bind.h:44</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00318">318</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00337">337</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -867,9 +867,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                               \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27acc9e073c23737b48149e3fa5e4fdfa4f">CWIST_BIND_RULE_REGEX</a>, {.pattern = (pat)}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27acc9e073c23737b48149e3fa5e4fdfa4f"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27acc9e073c23737b48149e3fa5e4fdfa4f">CWIST_BIND_RULE_REGEX</a></div><div class="ttdeci">@ CWIST_BIND_RULE_REGEX</div><div class="ttdoc">Must fully match a POSIX extended regular expression.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00039">bind.h:39</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27acc9e073c23737b48149e3fa5e4fdfa4f"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27acc9e073c23737b48149e3fa5e4fdfa4f">CWIST_BIND_RULE_REGEX</a></div><div class="ttdeci">@ CWIST_BIND_RULE_REGEX</div><div class="ttdoc">Must fully match a POSIX extended regular expression.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00046">bind.h:46</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00328">328</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00347">347</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -890,9 +890,9 @@ Functions</h2></td></tr>
 <b>Value:</b><div class="fragment"><div class="line">    (<a class="code hl_typedef" href="../../da/dc2/bind_8h.html#a698d39aa5bf28a644edab885a90cd15c">cwist_bind_rule_t</a>) {                   \</div>
 <div class="line">        <a class="code hl_enumvalue" href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680">CWIST_BIND_RULE_REQUIRED</a>, {0}, NULL \</div>
 <div class="line">    }</div>
-<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680">CWIST_BIND_RULE_REQUIRED</a></div><div class="ttdeci">@ CWIST_BIND_RULE_REQUIRED</div><div class="ttdoc">Field must be present and non-empty.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00034">bind.h:34</a></div></div>
+<div class="ttc" id="abind_8h_html_ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680"><div class="ttname"><a href="../../da/dc2/bind_8h.html#ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680">CWIST_BIND_RULE_REQUIRED</a></div><div class="ttdeci">@ CWIST_BIND_RULE_REQUIRED</div><div class="ttdoc">Field must be present and non-empty.</div><div class="ttdef"><b>Definition</b> <a href="../../da/dc2/bind_8h_source.html#l00041">bind.h:41</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00303">303</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00322">322</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -990,6 +990,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Supported validation constraint types. </p>
+<p>Only CWIST_BIND_RULE_REQUIRED tests presence. When the key is absent from the payload, or is JSON null, every other rule is skipped and the target is written as zero (an empty string, 0, false or NULL). The other rules run on any value that is sent, including an empty string. </p>
 
 </div>
 </div>
@@ -1037,7 +1038,7 @@ Functions</h2></td></tr>
 </td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00062">62</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00069">69</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -1054,6 +1055,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Supported validation constraint types. </p>
+<p>Only CWIST_BIND_RULE_REQUIRED tests presence. When the key is absent from the payload, or is JSON null, every other rule is skipped and the target is written as zero (an empty string, 0, false or NULL). The other rules run on any value that is sent, including an empty string. </p>
 <table class="fieldtable">
 <tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680" name="ae88989dbb2cd23835e1c8d6c1b933a27ab40318c186cf82f9b2b5b75e6d780680"></a>CWIST_BIND_RULE_REQUIRED&#160;</td><td class="fielddoc"><p>Field must be present and non-empty. </p>
 </td></tr>
@@ -1073,7 +1075,7 @@ Functions</h2></td></tr>
 </td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00033">33</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dc2/bind_8h_source.html#l00040">40</a> of file <a class="el" href="../../da/dc2/bind_8h_source.html">bind.h</a>.</p>
 
 </div>
 </div>
@@ -1148,7 +1150,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00699">699</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00705">705</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00073">cwist_http_request::body</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>.</p>
 
@@ -1225,11 +1227,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00679">679</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00685">685</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00073">cwist_http_request::body</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00796">cwist_app_req_bind_json_or_400()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00802">cwist_app_req_bind_json_or_400()</a>.</p>
 
 </div>
 </div>
@@ -1303,9 +1305,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00796">796</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00802">802</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d6d/bind_8c_source.html#l00679">cwist_app_req_bind_json()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00736">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d6d/bind_8c_source.html#l00685">cwist_app_req_bind_json()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00742">cwist_bind_write_error_response()</a>.</p>
 
 </div>
 </div>
@@ -1371,11 +1373,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when every field passed validation, false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00714">714</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00720">720</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00068">cwist_http_request::query</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00815">cwist_app_req_bind_query_or_400()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00821">cwist_app_req_bind_query_or_400()</a>.</p>
 
 </div>
 </div>
@@ -1439,9 +1441,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when binding succeeded; false when an error response was written. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00815">815</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00821">821</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d6d/bind_8c_source.html#l00714">cwist_app_req_bind_query()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00736">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d6d/bind_8c_source.html#l00720">cwist_app_req_bind_query()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00742">cwist_bind_write_error_response()</a>.</p>
 
 </div>
 </div>
@@ -1490,11 +1492,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00736">736</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d6d/bind_8c_source.html#l00742">742</a> of file <a class="el" href="../../d6/d6d/bind_8c_source.html">bind.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00031">CWIST_HTTP_BAD_REQUEST</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00262">cwist_json_add_bool()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00228">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00200">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00164">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00022">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00038">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00216">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00189">cwist_json_end_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00289">cwist_json_get_raw()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00583">cwist_sstring_assign()</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00108">cwist_bind_result::error_count</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00107">cwist_bind_result::errors</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00100">cwist_bind_error::key</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00101">cwist_bind_error::message</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00031">CWIST_HTTP_BAD_REQUEST</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00262">cwist_json_add_bool()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00228">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00200">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00164">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00022">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00038">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00216">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00189">cwist_json_end_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00289">cwist_json_get_raw()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00583">cwist_sstring_assign()</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00127">cwist_bind_result::error_count</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00126">cwist_bind_result::errors</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00119">cwist_bind_error::key</a>, <a class="el" href="../../da/dc2/bind_8h_source.html#l00120">cwist_bind_error::message</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00796">cwist_app_req_bind_json_or_400()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00815">cwist_app_req_bind_query_or_400()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00802">cwist_app_req_bind_json_or_400()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00821">cwist_app_req_bind_query_or_400()</a>.</p>
 
 </div>
 </div>

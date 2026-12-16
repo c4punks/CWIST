@@ -1,9 +1,11 @@
 <map id="src/sys/io/reactor_rx.h" name="src/sys/io/reactor_rx.h">
-<area shape="rect" id="Node000001" title=" " alt="" coords="155,5,320,31"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="253,5,419,31"/>
 <area shape="rect" id="Node000002" href="$d0/d3d/async__server_8c.html" title=" " alt="" coords="5,79,144,119"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="203,39,115,81,113,76,200,34"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="286,37,138,81,137,76,284,32"/>
 <area shape="rect" id="Node000003" href="$dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="169,86,306,111"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="240,44,240,86,235,86,235,44"/>
-<area shape="rect" id="Node000004" href="$d3/d99/reactor_8c.html" title="Readiness multiplexer (io_uring / epoll / kqueue) driving CWIST&#39;s synchronous callback model." alt="" coords="330,86,473,111"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="275,34,379,84,376,88,272,39"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="312,41,254,88,250,84,309,37"/>
+<area shape="rect" id="Node000004" href="$d4/d57/websocket__async_8c.html" title="Reactor&#45;driven, callback&#45;shaped non&#45;blocking WebSocket path (C1M mode)." alt="" coords="330,79,542,119"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="363,37,414,76,410,81,360,41"/>
+<area shape="rect" id="Node000005" href="$d3/d99/reactor_8c.html" title="Readiness multiplexer (io_uring / epoll / kqueue) driving CWIST&#39;s synchronous callback model." alt="" coords="566,86,709,111"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="394,31,594,83,593,89,392,37"/>
 </map>

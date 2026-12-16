@@ -108,9 +108,9 @@ $(document).ready(function(){initNavTree('da/ddf/md_docs_2maintaining.html','../
   <div class="headertitle"><div class="title">Maintainer Policies</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md865"></a> This page records the working policies for cutting CWIST releases, handling vendored dependencies, and writing the docs. <code>CONTRIBUTING.md</code> covers what a contributor needs to open a PR; this page covers what a maintainer needs to ship one. Where the two overlap, <code>CONTRIBUTING.md</code> "Releases and patch
+<div class="textblock"><p><a class="anchor" id="autotoc_md895"></a> This page records the working policies for cutting CWIST releases, handling vendored dependencies, and writing the docs. <code>CONTRIBUTING.md</code> covers what a contributor needs to open a PR; this page covers what a maintainer needs to ship one. Where the two overlap, <code>CONTRIBUTING.md</code> "Releases and patch
 releases" lists the gates a release must pass and this page describes how the release is put together.</p>
-<h1><a class="anchor" id="autotoc_md866"></a>
+<h1><a class="anchor" id="autotoc_md896"></a>
 Release scope</h1>
 <p>Every known open fix goes into the release. Nothing is left out without the maintainer's explicit decision.</p>
 <p>Before a tag is created, list every open item for the release line:</p>
@@ -122,13 +122,13 @@ Release scope</h1>
 <p>Each item on that list is either fixed in the release or deferred by an explicit maintainer decision. A deferral is written down in the issue and in the release notes, with the reason. Describing an unfinished fix as a known limitation in the release notes does not replace that decision.</p>
 <p>Time pressure is not a reason to narrow the scope. A fix that is still in progress when the release is due is finished first, or the maintainer decides to release without it. Security fixes are never deferred this way.</p>
 <p>The WebTransport gaps described in "WebTransport" below are deferred by a standing decision and do not need to be raised again for each release.</p>
-<h1><a class="anchor" id="autotoc_md867"></a>
+<h1><a class="anchor" id="autotoc_md897"></a>
 Dependencies</h1>
 <p>Vendored dependencies are the Git submodules under <code>lib/</code>. The commit a submodule points at is its pin.</p>
-<h2><a class="anchor" id="autotoc_md868"></a>
+<h2><a class="anchor" id="autotoc_md898"></a>
 main and LTS track official upstream releases</h2>
 <p>On <code>main</code> and on the LTS line, each submodule pins an official upstream release of that dependency, unmodified. <code>lib/lsquic</code> follows upstream <code>litespeedtech/lsquic</code>. The only exception is an urgent fix that upstream has not shipped yet, and that fix is carried as a patch, not as a fork.</p>
-<h2><a class="anchor" id="autotoc_md869"></a>
+<h2><a class="anchor" id="autotoc_md899"></a>
 Urgent fixes live in patches/</h2>
 <p>A fix that upstream lacks is kept in the CWIST tree under <code>patches/&lt;dependency&gt;/</code>, for example <code>patches/lsquic/</code>. <code>patches/README.md</code> describes the file layout and the header each patch carries.</p>
 <ul>
@@ -137,15 +137,15 @@ Urgent fixes live in patches/</h2>
 <li>Every patch is upstream-first. It is small, it is written so that upstream can take it, and it is submitted upstream when it is added here.</li>
 <li>A patch is deleted as soon as the pinned upstream release contains the fix.</li>
 </ul>
-<h2><a class="anchor" id="autotoc_md870"></a>
+<h2><a class="anchor" id="autotoc_md900"></a>
 Pin changes are called out</h2>
 <p>Any change to a submodule pin on <code>main</code> or the LTS line is stated in the PR description and in the release notes: the dependency, the old and the new revision, and the reason. The same applies when a file under <code>patches/</code> is added, changed, or removed. A pin never moves as a side effect of another change.</p>
 <p>Before tagging, compare the pins with the previous release and check that every difference is in the release notes:</p>
 <div class="fragment"><div class="line">git diff --submodule=short &lt;previous-tag&gt; HEAD -- lib/</div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md871"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md901"></a>
 dev may carry an experimental fork</h2>
 <p><code>dev</code> pins a different <code>lib/lsquic</code> revision on purpose: a fork that carries the draft WebTransport work described in <code>DEV_LSQUIC.md</code>. This is intentional and is not aligned with <code>main</code>. A fix that <code>dev</code> receives through its lsquic fork does not reach <code>main</code> by copying the pin. It is ported to CWIST's own code or carried as a patch under <code>patches/lsquic/</code>.</p>
-<h1><a class="anchor" id="autotoc_md872"></a>
+<h1><a class="anchor" id="autotoc_md902"></a>
 WebTransport</h1>
 <p>Full WebTransport support (issue #17) is not pursued on <code>main</code>.</p>
 <ul>
@@ -154,12 +154,12 @@ WebTransport</h1>
 <li>WebTransport and datagram conformance gaps that would need changes to lsquic's draft code stay recorded as expected failures.</li>
 </ul>
 <p>The experimental WebTransport server and client stay on <code>dev</code>.</p>
-<h1><a class="anchor" id="autotoc_md873"></a>
+<h1><a class="anchor" id="autotoc_md903"></a>
 Release process</h1>
-<h2><a class="anchor" id="autotoc_md874"></a>
+<h2><a class="anchor" id="autotoc_md904"></a>
 From dev to main</h2>
 <p>Fixes land on <code>dev</code> through PRs. A maintainer then opens a PR against <code>main</code> that cherry-picks the reviewed commits. <code>main</code> and <code>dev</code> have diverged, so a cherry-pick may need to be ported to the code on <code>main</code>. The PR says so when it does.</p>
-<h2><a class="anchor" id="autotoc_md875"></a>
+<h2><a class="anchor" id="autotoc_md905"></a>
 Tagging a main release</h2>
 <ol type="1">
 <li>Create an annotated tag <code>vX.Y.Z</code> on <code>main</code> with the message <code>CWIST vX.Y.Z</code>.</li>
@@ -169,7 +169,7 @@ Tagging a main release</h2>
 </div><!-- fragment --><p class="startli">Upload <code>dist/cwist-X.Y.Z.tar.gz</code> to the release.</p>
 </li>
 </ol>
-<h2><a class="anchor" id="autotoc_md876"></a>
+<h2><a class="anchor" id="autotoc_md906"></a>
 LTS patch releases</h2>
 <p>The v4 LTS line receives the fixes that apply to it as dated patch releases.</p>
 <ul>
@@ -183,7 +183,7 @@ LTS patch releases</h2>
 <div class="fragment"><div class="line">make WERROR=1 test</div>
 <div class="line">make SANITIZE=address,undefined test</div>
 <div class="line">make tsan-test</div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md877"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md907"></a>
 Homebrew tap</h2>
 <p>The tap is the repository <code>c4punks/homebrew-cwist</code>.</p>
 <ul>
@@ -193,7 +193,7 @@ Homebrew tap</h2>
 <li><code>packaging/homebrew/cwist.rb</code> in this repository mirrors <code>Formula/cwist.rb</code> and is updated in the same step.</li>
 </ul>
 <p>Before pushing the tap, check that the uploaded tarball builds and installs with <code>CWIST_SQLITE_FTS5=1</code>, and that the test program in the formula links through <code>pkg-config</code>.</p>
-<h1><a class="anchor" id="autotoc_md878"></a>
+<h1><a class="anchor" id="autotoc_md908"></a>
 Docs language</h1>
 <p>English is the base language. Write or change the English page first. Everything in the repository outside the Korean docs is English and plain ASCII: source comments, commit messages, PR text, release notes, READMEs, and patch headers.</p>
 <p>Every page under <code>docs/</code> has a Korean edition under <code>docs/ko/</code> at the same relative path. The single-page tutorial <code><a class="el" href="../../d5/d46/cwist__tutorial_8md.html">docs/tutorial/cwist_tutorial.md</a></code> has its Korean edition at <code><a class="el" href="../../d5/da8/korean_2cwist__tutorial_8md.html">docs/tutorial/korean/cwist_tutorial.md</a></code>.</p>

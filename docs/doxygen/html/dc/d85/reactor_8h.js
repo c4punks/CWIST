@@ -12,6 +12,7 @@ var reactor_8h =
     [ "cwist_reactor_create", "dc/d85/reactor_8h.html#a9ff56888792460aa778107dde4e91bbe", null ],
     [ "cwist_reactor_del", "dc/d85/reactor_8h.html#a48813b43eecb4b6630de99cb0006f8df", null ],
     [ "cwist_reactor_destroy", "dc/d85/reactor_8h.html#a7596f973cbd936b017e527e3ddde5808", null ],
+    [ "cwist_reactor_ignore_global_shutdown", "dc/d85/reactor_8h.html#a1d7681154b5c39167359d5f02addd279", null ],
     [ "cwist_reactor_mod", "dc/d85/reactor_8h.html#ac41bb6897a1bfa0bf507bc50183f2311", null ],
     [ "cwist_reactor_post", "dc/d85/reactor_8h.html#a965d32de1ecfb28c970068b164dfe015", null ],
     [ "cwist_reactor_run", "dc/d85/reactor_8h.html#ac07bb3ce2393c0588f863eb97c4d6f5c", null ],

@@ -1,7 +1,5 @@
 var searchData=
 [
-  ['타깃과_20검증_0',['지원 타깃과 검증',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md679',1,'']]],
-  ['타깃_1',['WASI 타깃',['../d0/d3c/md_docs_2ko_2api_2wasi.html',1,'']]],
-  ['타임_20빌드_20옵션_2',['컴파일 타임 빌드 옵션',['../dc/d17/md_docs_2ko_2build-options.html',1,'']]],
-  ['타입_3',['타입',['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md539',1,'']]]
+  ['키_20교환_0',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1028',1,'']]],
+  ['키_20stek_20를_20바꾸지_20않는다_1',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
 ];

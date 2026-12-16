@@ -1,13 +1,9 @@
 var searchData=
 [
-  ['릴리스를_20따릅니다_0',['main과 LTS는 공식 업스트림 릴리스를 따릅니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md720',1,'']]],
-  ['릴리스_1',['LTS 패치 릴리스',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md728',1,'']]],
-  ['릴리스_20게이트_2',['구현과 릴리스 게이트',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md648',1,'']]],
-  ['릴리스_20노트의_20플랫폼_20지원_20범위_3',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md657',1,'']]],
-  ['릴리스_20범위_4',['릴리스 범위',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md718',1,'']]],
-  ['릴리스_20브랜치_20정책_5',['릴리스 브랜치 정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md656',1,'']]],
-  ['릴리스_20에셋_6',['사전 빌드 릴리스 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]],
-  ['릴리스_20절차_7',['릴리스 절차',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md725',1,'']]],
-  ['릴리스_20코드네임_20순서_20규격_8',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
-  ['릴리스_20태그_20만들기_9',['main 릴리스 태그 만들기',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md727',1,'']]]
+  ['리로드는_20세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
+  ['리비전_20빌드하기_1',['1. 확인된 리비전 빌드하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md693',1,'']]],
+  ['리소스_20회수_2',['Full GC: CWIST의 자동 리소스 회수',['../d1/dde/md_docs_2ko_2GC.html',1,'']]],
+  ['리액터를_20직접_20실행할_20때_3',['리액터를 직접 실행할 때',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md636',1,'']]],
+  ['리액터_4',['리액터',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md846',1,'']]],
+  ['리액터_20배치_20드레인의_20협력적_20큐잉_20이슈_2025_5',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]]
 ];

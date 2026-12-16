@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md422',1,'']]],
-  ['클라이언트_20사이드_20합성_1',['방법 B: React + WebAssembly (WASM)로 클라이언트 사이드 합성',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1004',1,'']]]
+  ['큰_20sqe_20배치와_20io_5furing_5fenter_20줄이기_3a_20이미_20구현됨_20나머지는_20보류_0',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md782',1,'']]]
 ];

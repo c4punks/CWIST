@@ -8,6 +8,7 @@ var session_8h =
     [ "cwist_session_commit", "da/d46/session_8h.html#aec4cfd2c6d88d909fa13822880cc6574", null ],
     [ "cwist_session_delete", "da/d46/session_8h.html#a588b73b8dcb77c80e023153474e3a181", null ],
     [ "cwist_session_destroy", "da/d46/session_8h.html#add2f4b7d3f0e2b4cce6e0042951f43a3", null ],
+    [ "cwist_session_detach", "da/d46/session_8h.html#a2bb704056bbcb123dba22edbffa3a09d", null ],
     [ "cwist_session_get", "da/d46/session_8h.html#aa2370fb1ec237c20caa71fcc0b0c7dd0", null ],
     [ "cwist_session_invalidate", "da/d46/session_8h.html#a4fe0e13df977d97143b3db339bd9ab1f", null ],
     [ "cwist_session_set", "da/d46/session_8h.html#ab08aea4f39df5d52d745973cf2aca6ab", null ],

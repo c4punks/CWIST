@@ -11,6 +11,8 @@ var graphql__ws_8c =
     [ "gql_ws_conn_t", "d7/d38/graphql__ws_8c.html#aef2c4a462e1681ff0e82f5ce20131036", null ],
     [ "gql_ws_flush_t", "d7/d38/graphql__ws_8c.html#aa30aba1917dea0d94356c11bb82792da", null ],
     [ "gql_ws_op_t", "d7/d38/graphql__ws_8c.html#a8b0510a302c350c07de6bef55384f43d", null ],
+    [ "gql_ws_route_t", "d7/d38/graphql__ws_8c.html#a0f28e68dd3979f6625263d02937ac3e0", null ],
+    [ "cwist_app_graphql_ws", "d7/d38/graphql__ws_8c.html#a2466c4c1714d744944ee6ade3489d9f2", null ],
     [ "cwist_graphql_event_source_add_topic", "d7/d38/graphql__ws_8c.html#a22fd1b885d1ca8f1c6689d71dc6610e0", null ],
     [ "cwist_graphql_event_source_create", "d7/d38/graphql__ws_8c.html#add137bbd8e154c3c007cfb8d2cbca0d5", null ],
     [ "cwist_graphql_event_source_destroy", "d7/d38/graphql__ws_8c.html#a1d170e2b98b9bb2a22d7789eb0cfce5b", null ],

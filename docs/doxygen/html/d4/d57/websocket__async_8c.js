@@ -19,5 +19,8 @@ var websocket__async_8c =
     [ "cwist_websocket_async_close_code", "d4/d57/websocket__async_8c.html#a599b5da71481d4e0f293ea4261c45561", null ],
     [ "cwist_websocket_async_debug_sweeps", "d4/d57/websocket__async_8c.html#ad7ade8e593801a252152e2830af6ee21", null ],
     [ "cwist_websocket_async_request", "d4/d57/websocket__async_8c.html#adfbc1ceb4569b1c6a32ccddad123ad12", null ],
-    [ "cwist_websocket_async_send", "d4/d57/websocket__async_8c.html#a3029917957e6cb47adc4d97dae14c7d7", null ]
+    [ "cwist_websocket_async_send", "d4/d57/websocket__async_8c.html#a3029917957e6cb47adc4d97dae14c7d7", null ],
+    [ "cwist_ws_internal_async_protocol_data", "d4/d57/websocket__async_8c.html#a790598d33bf3d624bf46c6bacc0c3d6b", null ],
+    [ "cwist_ws_internal_async_reactor", "d4/d57/websocket__async_8c.html#a7e3666b97b3d82f3e0603e5b2d72f716", null ],
+    [ "cwist_ws_internal_async_set_protocol_data", "d4/d57/websocket__async_8c.html#a2062c9d5c9840925cb0c6f978cd9e9e0", null ]
 ];
