@@ -11,6 +11,7 @@ module cwist.http;
 
 import cwist.base;
 import cwist.c;
+import cwist.html : Component, Element, htmlBody, htmlOob, htmlView;
 
 import core.atomic : atomicExchange, atomicLoad;
 
@@ -803,7 +804,7 @@ struct Response
         check(cwist_sse_response_comment(raw, cz(text)), "cwist_sse_response_comment");
     }
 
-    // --- HTML over the wire (raw element trees; see cwist.html for builders) ---
+    // --- HTML over the wire (raw element trees, then `cwist.html` values) ---
 
     /**
      * Renders an element tree as the HTML body. `root` is consumed
@@ -835,6 +836,34 @@ struct Response
     {
         if (cwist_http_response_add_oob(req.raw, raw, el) != 0)
             throw new CwistException("cwist_http_response_add_oob failed");
+    }
+
+    /// `setHtml` for an `Element`, which is consumed.
+    void setHtml(Element root, bool document = true) @safe
+    {
+        htmlBody(this, root, document);
+    }
+
+    /// `setView` for an `Element`, which is consumed.
+    void setView(Request req, Element content) @safe
+    {
+        htmlView(this, req, content);
+    }
+
+    /**
+     * `setView` with the full document wrapped by a D `Component`: its
+     * render delegate gets `layoutProps` and `content` as the only child.
+     * A layout that fails to render makes this throw.
+     */
+    void setView(Request req, Element content, ref Component layout, const(void)* layoutProps = null) @safe
+    {
+        htmlView(this, req, content, layout, layoutProps);
+    }
+
+    /// `addOob` for an `Element`, which is consumed.
+    void addOob(Request req, Element el) @safe
+    {
+        htmlOob(this, req, el);
     }
 
     /// Redirects so that both plain navigation and htmx requests follow (303 or HX-Redirect).

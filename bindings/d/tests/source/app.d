@@ -423,6 +423,10 @@ void main()
     testRedis();
     testNats();
     testSqlServers();
+    import t_util;
+
+    testHtmlAndBinding();
+    testJwtClaims();
     testStaticFiles();
     testWebSocket();
     testHttps();

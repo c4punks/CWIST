@@ -9,10 +9,14 @@ It has two layers:
   CWIST header and the D compiler translates it with ImportC, so declarations,
   struct layouts and constants always come from the installed headers. Nothing
   is hand-written, so nothing can drift.
-- `cwist`: an idiomatic layer (`public import`s `cwist.c`): an RAII `App`,
-  handlers and middleware as delegates, `Request`/`Response` views built on
-  the C accessor functions, WebSocket routes, error handlers, HTTPS, static
-  files and the in-memory dispatcher.
+- `cwist`: an idiomatic layer (`public import`s `cwist.c`) over the parts of
+  the C API an application calls: an RAII `App`, handlers and middleware as
+  delegates, `Request`/`Response` views built on the C accessor functions,
+  WebSocket, GraphQL, LiveMsg, gRPC, HTTP clients, TLS and HTTP/3, the
+  reverse proxy, databases and the ORM, Redis, NATS, jobs, HTML and
+  templates, validation, JWT and the sequenced-payload helpers. `import
+  cwist;` brings in all of it; each area is also its own module
+  (`cwist.app`, `cwist.http`, `cwist.db`, ...).
 
 ## Requirements
 
@@ -77,6 +81,11 @@ void main()
 | Redis (`cwist.redis`) | `Redis` (commands, binary-safe arguments, `reply` trees, `subscribe`), `RedisPool`, `app.useRedis`/`redisPool`, `redisRateLimitMiddleware` |
 | NATS (`cwist.nats`) | `Nats` (`connect`, `subscribe`, `publish`, `dispatch`) |
 | Jobs (`cwist.jobs`) | `Scheduler` (`submit`, `schedule`, `cancelPending`), `app.useScheduler`/`scheduler`, durable `JobQueue` over Redis or NATS with `Job` (`claim`, `ack`, `nack`, `deadCount`) |
+| HTML (`cwist.html`) | `Element` (`create`, `attr`, `id`, `addClass`, `text`, `add`, `render`), `Component` (`create` with a render delegate, `instantiate`), `Response.setHtml`/`setView`/`addOob` taking elements and a layout component, colours (`hexToRgb`, `rgbToHex`, `rgbToHsl`, `hslToRgb`), `cssConfig`, `cssVariables`, `cssUtilityClasses`, `cssStylesheet`, `cssMinify`, `cssBundle`, `CssScope`, `renderTemplate`, `renderTemplateFile` (`TemplateException` carries the diagnostic) |
+| Validation (`cwist.validate`) | `req.bindJson`/`bindForm`/`bindQuery`/`bindJsonOr400`/`bindQueryOr400` into a D struct with `@Required`, `@MinLen`, `@MaxLen`, `@Min`, `@Max`, `@Pattern`, `@Email`, `@Check!pred`, `@Key`; `Schema` with `zodValidate`/`zodParse`; `jsonHeal` with `HealOptions`, `schemaAlign` |
+| JWT (`cwist.jwt`) | `jwtSign`/`jwtVerify` (HS256, leeway), `jwtSignEs256`/`jwtVerifyEs256`, `jwtSignEd25519`/`jwtVerifyEd25519`, `JwtClaims`, `jwtClaims(req)` behind `jwtAuthMiddleware`, `jwtSplit`/`jwtJoin`/`jwtSignChunks`/`jwtVerifyChunks` |
+| Sequenced payloads (`cwist.seq`) | `seqSplit`, `seqParse`, `seqHeader`, `SeqAssembler` (`feed`, `missing`, `data`), `SeqAuth` (`wrap`, `unwrap`, `markComplete`), `seqAuthRandom` |
+| Utilities (`cwist.util`) | `sipHash24`, `hashSeed`, `coreLog`/`coreLogLevel`/`coreLogInit`, `availableRam`, `ramCritical`, `fullGc`/`fullGcEnabled`/`fullGcLocked`, `gcScopeFlush`, `gcPipelineTick` |
 | TLS and protocols | `useHttps`, `reloadTls`, `useHttp2`, `useHttps2`, `useHttp3`, `useHttps3`, `usePqc`, `tlsGroups`, `useEch` |
 | Static files and assets | `staticDir` (with optional Cache-Control), `maxMemSpace`, `assetPrefix`, `assetAdd`, `assetAddFile`, `assetUrl` |
 | Built-in endpoints | `enableHealthz`, `enableMetrics`, `enableOpenApi`, `openApiAnnotate`, `enableSwagger`, `configureBdr` |
@@ -89,9 +98,50 @@ void main()
 | JSON (`cwist.json`) | `JsonBuilder` |
 | Memory and strings (`cwist.base`) | `Arena`, `SString`, `cwistAlloc`/`cwistDup`/`cwistFree`, `cz` (NUL-checked C strings) |
 
-Areas without an idiomatic wrapper yet are listed, function by function, in
-`api-unwrapped.txt`; they stay callable through the raw `cwist.c`
-declarations. Each wrapper type exposes `ptr()` for calling the raw API.
+Each wrapper type exposes `ptr()` (or `handle`) for calling the raw API.
+
+### What stays raw only
+
+`api-unwrapped.txt` lists, function by function and with the reason, what
+the idiomatic layer does not call. Everything in it is still callable
+through `cwist.c`. The groups:
+
+- allocator and GC internals (`alloc.h`, `gc.h`, `intercept.h`);
+- reactor, handler pool, io queue and io_uring primitives, `writer_fast`;
+- HTTP/2 and QUIC flow-control internals and the per-connection entry points
+  of the server loops;
+- socket-level helpers (raw fd request and response I/O, accept loops);
+- WebTransport, which is not bound;
+- NUL-terminated or unchecked twins of a function the wrapper calls in its
+  length-carrying or checked form.
+
+`api-unbound.txt` lists the bare-metal (lwIP) port functions, which are not
+declared at all.
+
+### Limits that need a C API change
+
+These are wrapped as far as the C API allows:
+
+- `Router`/`MuxGroup` routes take plain C handlers only: a mux route has no
+  context pointer for a delegate.
+- `registerHealthProbe` keeps its delegate, name and returned messages for
+  the life of the process: the probe registry has a context pointer but no
+  release hook, and reads the name and message after the call.
+- A `StreamRequest` that is never dispatched cannot be released: there is no
+  destroy function for a streaming request.
+- `wsAsync`, GraphQL resolvers and subscriptions, WebRTC handlers, HTTP/3
+  datagram callbacks and gRPC methods have a context pointer but no destroy
+  hook. Their delegates are kept until the owning `App` (or wrapper value)
+  is destroyed, also when a registration is replaced.
+- `jwtAuthMiddleware` keeps one copy of each distinct secret for the life of
+  the process: the C middleware stores the pointer it is given.
+- `JwtClaims` reads string claims only; the C accessor returns nothing for
+  numbers such as "exp".
+- A handler cannot send an HTTP/3 datagram to the peer of its request: the
+  QUIC connection of a request is not exposed. `Http3Server.onDatagram`
+  replies on the connection it is called with.
+- `HttpsConnection.send` is refused after an `App` served TLS and stopped in
+  the same process: the HTTPS worker pool keeps its shutdown flag.
 
 ## Ownership and threads
 
@@ -116,15 +166,46 @@ declarations. Each wrapper type exposes `ptr()` for calling the raw API.
 - `listen` runs one worker on the C1M reactor and returns after `shutdown()`
   (or SIGTERM/SIGINT). CWIST keeps server state per process: run one server
   at a time.
+- Owning values (`Db`, `DbPool`, `Orm`, `Redis`, `RedisPool`, `Nats`,
+  `Scheduler`, `JobQueue`, `HttpClient`, `Http3Client`, `GrpcClient`,
+  `GrpcChannel`, `HttpsContext`, `Element`, `Component`, `CssScope`,
+  `JwtClaims`, `SeqAssembler`, `SeqAuth`, ...) are not copyable, free their C
+  object in the destructor and have an idempotent `close()`. A call after
+  `close()` throws `CwistException`. Memory CWIST allocated is released with
+  the function C documents for it (`cwist_free`, `free`, `sqlite3_free`,
+  `cJSON_Delete`); results are copied into GC memory first.
+- Hand-over is explicit: `Element.add`, `Response.setHtml`/`setView`/`addOob`
+  and `Component.instantiate` consume the elements they are given, and the
+  value is null afterwards.
+- Thread safety is stated on each type. In short: the pools (`DbPool`,
+  `RedisPool`), `Scheduler`, `Schema` and the free functions are safe to
+  share; a single connection or builder value (`Db`, `Orm`, `Redis`, `Nats`,
+  `HttpClient`, `Element`, `SeqAssembler`, ...) belongs to one thread at a
+  time.
+- A delegate that throws inside a C callback never unwinds into C: a handler
+  answers 500, a GraphQL resolver resolves to null, a gRPC handler reports
+  INTERNAL, a component fails to render, a validation predicate rejects, a
+  pub/sub or NATS message is dropped, a job is counted as failed.
+- A stand-alone `HttpsConnection` or `Http3Server` user must ignore SIGPIPE
+  itself; `App.listen` does that for its own sockets.
 
 ## Tests and API coverage
 
-- `dub test`: unit tests through the in-memory dispatcher.
-- `cd tests && dub run`: real-socket tests (HTTP/1.1 routes, middleware,
-  error handlers, static files with ETag/304, WebSocket, HTTPS through curl).
-  Building it also runs a compile-time check that every function in
-  `docs/api/v4.0-api-baseline.txt` is declared in `cwist.c`, except those in
-  `api-unbound.txt` (bare-metal port functions). The list may only shrink.
+- `dub test`: unit tests of every module (in-memory dispatcher, SQLite,
+  ORM over a socket pair, templates, validation, JWT, ...).
+- `cd tests && dub run`: real-socket tests on ephemeral loopback ports. The
+  binding's own clients talk to its own servers where both exist: HTTP/1.1,
+  HTTPS and HTTP/2 (through curl), HTTP/3 with datagrams, WebSocket in both
+  modes, SSE, GraphQL over WebSocket, LiveMsg, gRPC unary and streaming, the
+  reverse proxy, the database snapshot transfer, HTML responses, request
+  binding and JWT.
+- Redis, NATS, PostgreSQL and MySQL cases run only when a server is named:
+  `CWIST_REDIS_HOST` (and `CWIST_REDIS_PORT`), `CWIST_NATS_URL`,
+  `CWIST_PG_CONNINFO`, `CWIST_MYSQL_CONNINFO`. Without one, only their
+  failure paths run and the test prints `skip:`.
+- Building the socket tests also runs a compile-time check that every
+  function in `docs/api/v4.0-api-baseline.txt` is declared in `cwist.c`,
+  except those in `api-unbound.txt`. The list may only shrink.
 - `scripts/ci/check_binding_coverage.py d` runs the same check without a D
   compiler on every PR. It also checks the idiomatic layer: every declared
   function must be called by `source/cwist/*.d` or be listed in

@@ -10,6 +10,7 @@ module cwist.db;
 import cwist.app : App;
 import cwist.base;
 import cwist.c;
+import cwist.validate : DeepRecovery, fillHealConfig, HealOptions, Schema, SchemaField, FieldType;
 
 import std.json : JSONValue;
 
@@ -138,24 +139,30 @@ struct Db
     }
 
     /// `query` that keeps only the rows `schema` accepts (null: all rows).
-    JSONValue queryStrict(scope const(char)[] sql, const(cwist_schema_t)* schema) @system
+    JSONValue queryStrict(scope const(char)[] sql, const Schema schema = null) @trusted
     {
         cJSON* rows;
-        check(cwist_db_query_strict(live(), cz(sql), &rows, cast(cwist_schema_t*) schema), "SQL query failed");
+        check(cwist_db_query_strict(live(), cz(sql), &rows, schema is null ? null : cast(cwist_schema_t*) schema.ptr),
+                "SQL query failed");
         return takeJson(rows);
     }
 
     /**
-     * Repairs a possibly malformed JSON object, validates it against
-     * `schema` (optional) and inserts it into `table`. Throws when the
-     * text cannot be healed, validation rejects it, or the insert fails.
-     * `table` is used verbatim in the SQL.
+     * Repairs a possibly malformed JSON object (`heal` as for `jsonHeal`),
+     * validates it against `schema` (optional) and inserts it into `table`.
+     * Throws when the text cannot be healed, validation rejects it, or the
+     * insert fails. `table` is used verbatim in the SQL.
      */
-    void insertHealed(scope const(char)[] table, scope const(char)[] json, const(cwist_schema_t)* schema = null,
-            const(cwist_heal_config_t)* healConfig = null) @system
+    void insertHealed(scope const(char)[] table, scope const(char)[] json, const Schema schema = null,
+            HealOptions heal = HealOptions.init) @trusted
     {
-        check(cwist_db_insert_healed(live(), cz(table), cz(json), cast(cwist_schema_t*) schema,
-                cast(cwist_heal_config_t*) healConfig), "healed insert failed");
+        auto t = cz(table);
+        auto j = cz(json);
+        auto cfg = zeroed!cwist_heal_config_t();
+        DeepRecovery fn;
+        fillHealConfig(cfg, heal, &fn);
+        check(cwist_db_insert_healed(live(), t, j, schema is null ? null : cast(cwist_schema_t*) schema.ptr, &cfg),
+                "healed insert failed");
     }
 
     /// The database as a serialized image (see `openMemory`).
@@ -1105,8 +1112,23 @@ unittest
     assert(throws({ d.exec("NOT SQL"); }));
     assert(throws({ d.query("SELECT * FROM missing"); }));
     assert(throws({ d.exec("SELECT 1;\0DROP TABLE t"); }));
-    assert(d.queryStrict("SELECT name FROM t", null).array.length == 2);
+    assert(d.queryStrict("SELECT name FROM t").array.length == 2);
     d.insertHealed("t", `{"name": "healed", "note": "x",}`); // trailing comma repaired
+    {
+        auto rowSchema = new Schema(SchemaField("name", FieldType.text, true, ["title"]),
+                SchemaField("note", FieldType.text, true));
+        assert(d.queryStrict("SELECT name, note FROM t", rowSchema).array.length == 1); // rows with NULL note are dropped
+        d.insertHealed("t", `{"title": "aliased", "note": "y"}`, rowSchema);
+        assert(d.query("SELECT name FROM t WHERE note = 'y'")[0]["name"].str == "aliased");
+        assert(throws({ d.insertHealed("t", `{"note": "no name"}`, rowSchema); }));
+        int asked;
+        d.insertHealed("t", "garbage", rowSchema, HealOptions(0.5, null, (const(char)[] broken) {
+                asked++;
+                return `{"name":"deep","note":"z"}`;
+            }));
+        assert(asked == 1 && d.query("SELECT name FROM t WHERE note = 'z'")[0]["name"].str == "deep");
+        d.exec("DELETE FROM t WHERE note IN ('y', 'z')");
+    }
     assert(d.query("SELECT name FROM t WHERE note = 'x'")[0]["name"].str == "healed");
     assert(throws({ d.insertHealed("missing_table", `{"a":1}`); }));
     assert(d.handle !is null);
