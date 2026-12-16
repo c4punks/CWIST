@@ -44,6 +44,16 @@ pub const realtime = @import("realtime.zig");
 pub const client = @import("client.zig");
 pub const grpc = @import("grpc.zig");
 pub const data = @import("data.zig");
+pub const css = @import("css.zig");
+pub const validation = @import("validation.zig");
+pub const security = @import("security.zig");
+pub const sys = @import("sys.zig");
+pub const template = validation.template;
+pub const jwt = security.jwt;
+pub const seq = security.seq;
+pub const seq_auth = security.seq_auth;
+pub const siphash = security.siphash;
+pub const CwistBytes = support.CwistBytes;
 
 pub const SString = http.SString;
 pub const CwistString = http.CwistString;
@@ -516,6 +526,12 @@ pub const Request = struct {
     /// in in-memory dispatch.
     pub fn clientIp(self: Request) ?SString {
         return SString.take(c.cwist_http_request_client_ip(self.raw));
+    }
+
+    /// The claims `middleware.jwtAuth` verified for this request; null
+    /// when it was not authenticated. Valid inside the handler.
+    pub fn jwtClaims(self: Request) ?security.jwt.RequestClaims {
+        return security.jwt.requestClaims(self);
     }
 
     /// The CSRF token of this request, once `middleware.csrf` has run;
@@ -1951,6 +1967,7 @@ test {
     _ = @import("realtime_test.zig");
     _ = @import("client_test.zig");
     _ = @import("data_test.zig");
+    _ = @import("tools_test.zig");
 }
 
 fn echoUser(_: void, req: Request, res: Response) void {

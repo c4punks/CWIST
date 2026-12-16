@@ -133,11 +133,11 @@ pub const Db = struct {
 
     /// The database image, for `openMemory` or storage. Owned by the
     /// caller.
-    pub fn serialize(self: Db) Error!CwistString {
+    pub fn serialize(self: Db) Error!support.CwistBytes {
         var out: ?*anyopaque = null;
         var len: usize = 0;
         const ok = consume(c.cwist_db_serialize(self.raw, &out, &len));
-        const owned = CwistString.takeLen(@ptrCast(out), len);
+        const owned = support.CwistBytes.take(@ptrCast(out), len);
         if (!ok) {
             if (owned) |o| o.deinit();
             return error.Rejected;

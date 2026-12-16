@@ -11,7 +11,8 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   other 10 (lwIP port functions) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
   (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`,
-  `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`, `src/data.zig`) add a Zig layer on top:
+  `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`, `src/data.zig`,
+  `src/css.zig`, `src/validation.zig`, `src/security.zig`, `src/sys.zig`) add a Zig layer on top:
   * `App` with `get`/`post`/`put`/`delete`/`patch` routes, and `routeWith`
     (any method, endpoint options, route name, owned context)
   * Error handlers (`onError`, `onStatus`)
@@ -159,6 +160,15 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `Scheduler` | In-process background and delayed jobs |
 | `data.crypt`, `data.sync` | Sealed SQLite images and the one-shot database transfer |
 | `App.db`, `App.dbPool`, `App.redisPool`, `App.scheduler` | The handles an app owns after `useDb`, `useDbPool`, `useRedis`, `useScheduler` |
+| `css` | Colors (`Rgb`, `Hsl`), generated design system (`Config`), `minify`, `bundle`, component-scoped classes (`Scope`) |
+| `template` | Template engine: strings and files, diagnostics, include root |
+| `validation.schema`, `validation.zod`, `validation.heal` | JSON schemas, strict validation, JSON repair |
+| `validation.Bind` | Binds JSON, form and query data into an `extern struct` with rules; 400 answers |
+| `jwt`, `Request.jwtClaims` | HS256, ES256 and EdDSA tokens, chunked tokens, the claims of the JWT middleware |
+| `seq`, `seq_auth` | Sequenced fragments and their authenticated envelope |
+| `siphash` | SipHash-2-4 |
+| `sys.log`, `sys.availableRam`, `sys.isRamCritical`, `sys.IoQueue` | Internal log level, memory headroom, platform job queue |
+| `CwistBytes` | Binary data owned by the caller (`deinit` frees with `cwist_free`) |
 | `web.Mux` | Standalone router with groups and per-route middleware |
 | `web.Session` | Signed cookie session of a request |
 | `web.Config` | Configuration from the environment and `.env` files |
@@ -171,16 +181,22 @@ Everything else is accessible through the raw C translation at `cwist.c`
 | `WebSocket`, `Message` | Blocking WebSocket connection and received messages |
 | `shutdown` | Graceful shutdown from any thread |
 
-## Raw-only (not yet wrapped)
+## Raw-only functions
 
-`api-unwrapped.txt` lists every baseline function without a Zig wrapper,
-with the reason. They stay reachable through `cwist.c`: the CSS composer,
-templates, validation (`bind`, `zod`, `json_heal`), JWT, sequences, SipHash
-and logging helpers, and the functions that are raw only by design
-(allocator and GC internals, reactor and io_uring primitives, HTTP/2 and
-QUIC internals, socket-level helpers). Include paths are those of
-`include/cwist/` in the repository; `src/cwist.h` lists them. WebTransport is
-declared but has no wrapper and none is planned.
+736 of the 907 bound functions are used by the Zig layer. `api-unwrapped.txt`
+lists the other 171 with the reason; they stay reachable through `cwist.c`:
+
+* 157 are raw only by design: allocator, garbage collector and malloc
+  interception internals, reactor and io_uring primitives, HTTP/2 and QUIC
+  internals and flow control, the fast-path writer, TLS and QUIC listeners on
+  a caller-made socket, socket-level helpers, and WebTransport (declared, not
+  wrapped, and no wrapper is planned).
+* 14 are marked `needs C API`: they cannot be wrapped safely until the C API
+  gains what the reason names (the HTTP/3 context of an app, and a way to
+  detach a session from its request).
+
+Include paths are those of `include/cwist/` in the repository; `src/cwist.h`
+lists them.
 
 ## Raw access
 
@@ -193,10 +209,9 @@ fn handler(ctx: void, req: cwist.Request, res: cwist.Response) void {
     _ = ctx;
     _ = req;
 
-    // Raw C call for a feature without a Zig wrapper.
-    const log = cwist.c.cwist_logger_create("myapp");
-    cwist.c.cwist_logger_info(log, "request received");
-    cwist.c.cwist_logger_destroy(log);
+    // Raw C call for a function without a Zig wrapper.
+    const pending = cwist.c.cwist_gc_scope_pending_count();
+    _ = pending;
 
     res.setStatus(200);
     res.setBody("ok") catch {};

@@ -69,7 +69,7 @@ test "a SQLite connection: exec, query, image round trip" {
     const image = try db.serialize();
     defer image.deinit();
     try testing.expect(image.len > 0);
-    const copy = try data.Db.openMemory(image.ptr[0..image.len], true);
+    const copy = try data.Db.openMemory(image.bytes(), true);
     defer copy.close();
     const rows = try copy.query("SELECT name FROM t ORDER BY id");
     defer rows.deinit();
@@ -147,6 +147,13 @@ test "NukeDB: one handle, image out and in" {
     var buf: [128]u8 = undefined;
     const path = try scratchPath(&buf, "nuke");
     defer removeDb(path);
+    // NukeDB reports mode changes on C stdout, which is the test runner's
+    // channel to the build system: keep it away from there.
+    const quiet = try util.Capture.begin(1);
+    defer {
+        var sink: [1024]u8 = undefined;
+        _ = quiet.end(&sink);
+    }
     try testing.expect(data.nuke.sqlite() == null);
     try testing.expect(data.nuke.serialize() == null);
     try data.nuke.init(path, 0);
@@ -173,7 +180,7 @@ test "NukeDB: one handle, image out and in" {
     const plain_image = try plain.serialize();
     defer plain_image.deinit();
     try db.exec("DELETE FROM kv");
-    try data.nuke.deserialize(plain_image.ptr[0..plain_image.len]);
+    try data.nuke.deserialize(plain_image.bytes());
     {
         const rows = try db.query("SELECT v FROM kv WHERE k = 'a'");
         defer rows.deinit();
@@ -384,7 +391,7 @@ test "database encryption: seal, open, wrong key, damage" {
     const image = try db.serialize();
     defer image.deinit();
 
-    const sealed = try data.crypt.seal(&key, image.ptr[0..image.len]);
+    const sealed = try data.crypt.seal(&key, image.bytes());
     defer sealed.deinit();
     try testing.expect(sealed.len > image.len);
     try testing.expect(std.mem.startsWith(u8, sealed.bytes(), "CWDB"));
@@ -392,7 +399,7 @@ test "database encryption: seal, open, wrong key, damage" {
 
     const opened = try data.crypt.open(&key, sealed.bytes());
     defer opened.deinit();
-    try testing.expectEqualSlices(u8, image.ptr[0..image.len], opened.bytes());
+    try testing.expectEqualSlices(u8, image.bytes(), opened.bytes());
     const restored = try data.Db.openMemory(opened.bytes(), true);
     defer restored.close();
     const rows = try restored.query("SELECT v FROM secret");

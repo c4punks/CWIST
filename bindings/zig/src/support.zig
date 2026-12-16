@@ -120,6 +120,28 @@ pub const CwistString = struct {
     }
 };
 
+/// Binary data allocated by CWIST and owned by the caller. `deinit`
+/// releases it with `cwist_free`.
+pub const CwistBytes = struct {
+    ptr: [*]u8,
+    len: usize,
+
+    /// Takes ownership of `len` bytes at `p`; null for NULL.
+    pub fn take(p: [*c]u8, len: usize) ?CwistBytes {
+        if (p == null) return null;
+        return .{ .ptr = @ptrCast(p), .len = len };
+    }
+
+    /// The bytes, valid until `deinit`.
+    pub fn bytes(self: CwistBytes) []const u8 {
+        return self.ptr[0..self.len];
+    }
+
+    pub fn deinit(self: CwistBytes) void {
+        c.cwist_free(self.ptr);
+    }
+};
+
 /// Copies a `cwist_alloc`ed C string into `allocator` memory and frees the
 /// original. Null for NULL.
 pub fn dupeAndFree(allocator: std.mem.Allocator, p: [*c]u8) std.mem.Allocator.Error!?[]u8 {
