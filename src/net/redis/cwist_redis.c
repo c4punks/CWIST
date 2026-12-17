@@ -28,6 +28,13 @@
 #include <arpa/inet.h>
 #include <pthread.h>
 
+/* A server that closed the connection is an error to report, not a signal. */
+#ifdef MSG_NOSIGNAL
+#define CWIST_REDIS_NOSIGNAL MSG_NOSIGNAL
+#else
+#define CWIST_REDIS_NOSIGNAL 0
+#endif
+
 #define CWIST_REDIS_BUF_SIZE 65536
 #define CWIST_REDIS_LINE_MAX 8192
 #define CWIST_REDIS_CONNECT_TIMEOUT_MS 5000
@@ -150,7 +157,7 @@ static int redis_send_all(int fd, const char *buf, size_t len) {
          * --tls). Credentials must be protected at the deployment layer:
          * loopback/Unix sockets, private network, or a TLS-terminating proxy
          * such as stunnel/spiped in front of Redis. */
-        ssize_t n = send(fd, buf + sent, len - sent, 0); // codeql[cpp/cleartext-transmission]
+        ssize_t n = send(fd, buf + sent, len - sent, CWIST_REDIS_NOSIGNAL); // codeql[cpp/cleartext-transmission]
         if (n < 0) {
             if (errno == EINTR) continue;
             return -1;
