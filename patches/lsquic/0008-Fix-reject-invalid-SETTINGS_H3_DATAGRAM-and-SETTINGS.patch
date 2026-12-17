@@ -1,0 +1,59 @@
+From ab894c9f346f53ac3c03b8446a6beec7a0741def Mon Sep 17 00:00:00 2001
+From: gg582 <gzblues61@daum.net>
+Date: Thu, 17 Dec 2026 10:47:49 +0900
+Subject: [PATCH 8/9] Fix: reject invalid SETTINGS_H3_DATAGRAM and
+ SETTINGS_ENABLE_CONNECT_PROTOCOL
+
+Both settings are limited to the values 0 and 1 (RFC 9297, Section 2.1.1;
+RFC 8441, Section 3 by way of RFC 9220, Section 3).  Close the connection
+with H3_SETTINGS_ERROR when the peer sends another value.
+---
+CWIST patch header
+Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
+Upstream status: not submitted yet
+Why CWIST needs it: invalid values of these settings were ignored (cases h3-28 and
+  h3-29).
+Remove when: an lsquic release that CWIST pins validates both settings.
+
+ src/liblsquic/lsquic_full_conn_ietf.c | 11 +++++++++++
+ src/liblsquic/lsquic_hq.h             |  2 ++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
+index 2b96ea4..f8428ed 100644
+--- a/src/liblsquic/lsquic_full_conn_ietf.c
++++ b/src/liblsquic/lsquic_full_conn_ietf.c
+@@ -9560,6 +9560,17 @@ on_setting (void *ctx, uint64_t setting_id, uint64_t value)
+         conn->ifc_pub.u.ietf.max_field_section_size = value;
+         conn->ifc_pub.u.ietf.have_max_field_section_size = 1;
+         break;
++    case HQSID_ENABLE_CONNECT_PROTOCOL:
++    case HQSID_H3_DATAGRAM:
++        /* [RFC 8441], Section 3 (by way of [RFC 9220], Section 3) and
++         * [RFC 9297], Section 2.1.1: the value MUST be 0 or 1.
++         */
++        LSQ_DEBUG("Peer's setting 0x%"PRIX64"=%"PRIu64, setting_id, value);
++        if (value > 1)
++            ABORT_QUIETLY(1, HEC_SETTINGS_ERROR,
++                "invalid value %"PRIu64" of setting 0x%"PRIX64, value,
++                setting_id);
++        break;
+     default:
+         LSQ_DEBUG("received unknown SETTING 0x%"PRIX64"=0x%"PRIX64
+                                         "; ignore it", setting_id, value);
+diff --git a/src/liblsquic/lsquic_hq.h b/src/liblsquic/lsquic_hq.h
+index f97c831..18b0246 100644
+--- a/src/liblsquic/lsquic_hq.h
++++ b/src/liblsquic/lsquic_hq.h
+@@ -39,6 +39,8 @@ enum hq_setting_id
+     HQSID_QPACK_MAX_TABLE_CAPACITY  = 1,
+     HQSID_MAX_HEADER_LIST_SIZE      = 6,
+     HQSID_QPACK_BLOCKED_STREAMS     = 7,
++    HQSID_ENABLE_CONNECT_PROTOCOL   = 8,        /* [RFC 9220] */
++    HQSID_H3_DATAGRAM               = 0x33,     /* [RFC 9297] */
+ };
+ 
+ /* As of 12/18/2018: */
+-- 
+2.47.3
+
