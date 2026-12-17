@@ -1853,6 +1853,7 @@ static int h3_seq_append_and_feed(h3_stream_ctx_t *st, const unsigned char *data
 }
 
 /* RFC 9114 Section 8.1 */
+#define H3_INTERNAL_ERROR 0x102
 #define H3_REQUEST_INCOMPLETE 0x10d
 #define H3_MESSAGE_ERROR 0x10e
 /* RFC 9297 Section 5.2 */
@@ -3001,6 +3002,13 @@ static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     if (sent != 0) {
         if (send_errno == EAGAIN || send_errno == EWOULDBLOCK) {
             lsquic_stream_wantwrite(stream, 1);
+            return;
+        }
+        if (send_errno == EMSGSIZE) {
+            /* Over the client's SETTINGS_MAX_FIELD_SECTION_SIZE: it SHOULD
+             * NOT be sent (RFC 9114 section 4.2.2). */
+            CWIST_LOG_WARN("[HTTP/3] response headers exceed the client's limit; stream reset");
+            lsquic_stream_reset(stream, H3_INTERNAL_ERROR);
             return;
         }
         lsquic_stream_close(stream);
