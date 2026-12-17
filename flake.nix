@@ -25,7 +25,7 @@
     };
     lsquic = {
       # Fetched with git for its own submodules (ls-qpack, ls-hpack).
-      url = "git+https://github.com/c4punks/lsquic.git?rev=fa23cd7e6da210df24bebdd717e8128ccd797828&shallow=1&submodules=1";
+      url = "git+https://github.com/litespeedtech/lsquic.git?rev=76b653025b6789f51cea724cd373480ecb5cea94&shallow=1&submodules=1";
       flake = false;
     };
     uriparser = {
