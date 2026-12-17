@@ -285,14 +285,12 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-28", Source: aioquic + " test_validate_settings_h3_datagram_invalid_value", RFC: "RFC 9297 section 2.1.1",
-			Name:  "SETTINGS_H3_DATAGRAM=2 is H3_SETTINGS_ERROR",
-			XFail: "needs upstream lsquic change: lsquic 4.13.0 (main's pin, with patches/lsquic) reads peer SETTINGS itself and does not validate the SETTINGS_H3_DATAGRAM value; CWIST never sees it; dev's lsquic pin (HTTP Datagram support) does",
+			Name: "SETTINGS_H3_DATAGRAM=2 is H3_SETTINGS_ERROR",
 			Run: func(t string) error {
 				return h3SettingsError(t, h3SettingsH3Datagram, 2)
 			}},
 		Case{ID: "h3-29", Source: aioquic + " test_validate_settings_enable_connect_protocol_invalid_value", RFC: "RFC 8441 section 3, RFC 9220 section 3",
-			Name:  "SETTINGS_ENABLE_CONNECT_PROTOCOL=2 is H3_SETTINGS_ERROR",
-			XFail: "needs upstream lsquic change: lsquic 4.13.0 (main's pin, with patches/lsquic) reads peer SETTINGS itself and does not validate the SETTINGS_ENABLE_CONNECT_PROTOCOL value; CWIST never sees it; dev's lsquic pin does",
+			Name: "SETTINGS_ENABLE_CONNECT_PROTOCOL=2 is H3_SETTINGS_ERROR",
 			Run: func(t string) error {
 				return h3SettingsError(t, h3SettingsExtConn, 2)
 			}},
