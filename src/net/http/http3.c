@@ -1004,6 +1004,16 @@ static SSL_CTX *cwist_h3_get_ssl_ctx(void *peer_ctx, const struct sockaddr *loca
 /* Packet-out callback                                                */
 /* ------------------------------------------------------------------ */
 
+#if defined(__linux__)
+/* For C libraries whose headers lack them; h3_setup_cmsg() needs both. */
+#ifndef UDP_SEGMENT
+#define UDP_SEGMENT 103
+#endif
+#ifndef SOL_UDP
+#define SOL_UDP 17
+#endif
+#endif
+
 /**
  * @brief Build the ancillary-data block for one outgoing UDP datagram.
  * @param msg Message header to populate (msg_control/msg_controllen).
@@ -1024,7 +1034,7 @@ static void h3_setup_cmsg(struct msghdr *msg, char *cbuf, size_t cbuf_sz,
     memset(cbuf, 0, cbuf_sz);
     size_t ctl_len = 0;
 
-#if defined(__linux__) && defined(UDP_SEGMENT)
+#if defined(__linux__)
     if (gso_seg > 0) {
         struct cmsghdr *cmsg = (struct cmsghdr *)(cbuf + ctl_len);
         cmsg->cmsg_level = SOL_UDP;
@@ -1163,13 +1173,6 @@ static int h3_send_one_mapped(int udp_fd, const struct lsquic_out_spec *spec) {
 #endif
 
 #if defined(__linux__)
-#ifndef UDP_SEGMENT
-#define UDP_SEGMENT 103
-#endif
-#ifndef SOL_UDP
-#define SOL_UDP 17
-#endif
-
 /**
  * @brief Total payload length across all iovecs of a spec.
  */
@@ -1314,10 +1317,10 @@ static int cwist_h3_packets_out(void *ctx, const struct lsquic_out_spec *specs, 
             unsigned run = 1;
             unsigned niov = specs[i].iovlen;
             if (seg > 0 && seg <= 65535) {
-                /* Total payload must fit in one UDP datagram (65535 bytes);
-                 * 65536/seg could allow an exactly-64KiB super-packet whose
-                 * sendmsg fails with EMSGSIZE and would disable GSO. */
-                unsigned max_segs = (unsigned)(65535 / seg);
+                /* The joined payload must fit in one IPv4 UDP datagram: 65535
+                 * minus 28 bytes of headers. A larger sendmsg fails with
+                 * EMSGSIZE and would disable GSO. */
+                unsigned max_segs = (unsigned)(65507 / seg);
                 if (max_segs > 48) max_segs = 48;
                 while (i + run < n_specs && run < max_segs && specs[i + run].ecn == specs[i].ecn &&
                        h3_same_dest(&specs[i], &specs[i + run]) &&
