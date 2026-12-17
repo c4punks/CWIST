@@ -378,8 +378,7 @@ const (
 // More cases from the same sources, including the SHOULD-level ones.
 var h3Should = []Case{
 	{ID: "h3-31", Source: aioquic + " _validate_settings (GREASE), " + h3conf + " PLAN.md", RFC: "RFC 9114 section 7.2.4.1",
-		Name:  "server SETTINGS include a reserved (GREASE) setting (SHOULD)",
-		XFail: "lsquic's SETTINGS writer sends no reserved setting identifier (0x1f * N + 0x21)",
+		Name: "server SETTINGS include a reserved (GREASE) setting (SHOULD)",
 		Run: func(t string) error {
 			c, err := h3Dial(t)
 			if err != nil {
