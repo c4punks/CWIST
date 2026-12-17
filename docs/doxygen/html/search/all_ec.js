@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['컨텍스트_20스위치_20열_20해석하기_0',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md857',1,'']]]
+  ['커버하기_0',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md829',1,'']]],
+  ['커스텀_20미들웨어_20만들기_1',['커스텀 미들웨어 만들기',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md547',1,'']]]
 ];

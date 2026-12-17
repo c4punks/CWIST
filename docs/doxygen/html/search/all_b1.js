@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['영향_0',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md587',1,'']]]
+  ['열_20해석하기_0',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md887',1,'']]]
 ];

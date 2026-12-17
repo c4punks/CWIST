@@ -1,8 +1,13 @@
 var searchData=
 [
-  ['인메모리_20테스트_20클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md422',1,'']]],
-  ['인증서_20핫_20리로드는_20세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_1',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
-  ['인증_20미들웨어_2',['JWT 인증 미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md520',1,'']]],
-  ['인증_20jwt와_20db_20암호화_3',['6. 인증 (JWT와 DB 암호화)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md992',1,'']]],
-  ['인코딩_4',['인코딩',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md436',1,'']]]
+  ['이렇게_20지은_20이유_0',['이름을 이렇게 지은 이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md836',1,'']]],
+  ['이름을_20이렇게_20지은_20이유_1',['이름을 이렇게 지은 이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md836',1,'']]],
+  ['이미_20구현됨_2',['1.4 시간 캐싱: 이미 구현됨',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md784',1,'']]],
+  ['이미_20구현됨_20나머지는_20보류_3',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md782',1,'']]],
+  ['이슈_2025_4',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
+  ['이슈_20297_20시스템_20호출_20절감_20감사_20로컬_2012코어_20ryzen_205600x_5',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
+  ['이슈_20407의_20결과_6',['이슈 #407의 결과',['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md743',1,'']]],
+  ['이유_7',['이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md836',1,'이름을 이렇게 지은 이유'],['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md722',1,'학습 블록을 단순히 옮기지 않는 이유']]],
+  ['이전_20결과_8',['출처 정보, 표시 방식, 이전 결과',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md889',1,'']]],
+  ['이_20수정으로_20해결되지_20않는_20것_9',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md667',1,'']]]
 ];

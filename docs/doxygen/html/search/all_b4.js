@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['옵션_0',['컴파일 타임 빌드 옵션',['../dc/d17/md_docs_2ko_2build-options.html',1,'']]],
-  ['옵트인_20방식의_20wrk_20원시_20및_20보정_20지연_20시간_20히스토그램_1',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]]
+  ['옮기지_20않는_20이유_0',['학습 블록을 단순히 옮기지 않는 이유',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md722',1,'']]]
 ];

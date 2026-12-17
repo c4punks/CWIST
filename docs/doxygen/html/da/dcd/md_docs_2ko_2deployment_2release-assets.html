@@ -108,7 +108,7 @@ $(document).ready(function(){initNavTree('da/dcd/md_docs_2ko_2deployment_2releas
   <div class="headertitle"><div class="title">사전 빌드 릴리스 에셋</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md655"></a> 게시된 모든 GitHub 릴리스에는 소스 tarball <code>cwist-&lt;version&gt;.tar.gz</code>와 함께, CI가 빌드하고 검증한 사전 빌드 타깃이 올라갑니다. <code>.github/workflows/release-assets.yml</code>은 릴리스가 게시될 때 릴리스 태그에서 이 타깃을 빌드하고, 하나씩 스모크 테스트를 한 뒤 체크섬 파일과 함께 첨부합니다. <code>&lt;version&gt;</code>은 태그에서 맨 앞의 <code>v</code>를 뗀 값입니다(<code>v4</code>는 <code>4</code>, <code>v4.1</code>은 <code>4.1</code>).</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md685"></a> 게시된 모든 GitHub 릴리스에는 소스 tarball <code>cwist-&lt;version&gt;.tar.gz</code>와 함께, CI가 빌드하고 검증한 사전 빌드 타깃이 올라갑니다. <code>.github/workflows/release-assets.yml</code>은 릴리스가 게시될 때 릴리스 태그에서 이 타깃을 빌드하고, 하나씩 스모크 테스트를 한 뒤 체크섬 파일과 함께 첨부합니다. <code>&lt;version&gt;</code>은 태그에서 맨 앞의 <code>v</code>를 뗀 값입니다(<code>v4</code>는 <code>4</code>, <code>v4.1</code>은 <code>4.1</code>).</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">에셋   </th><th class="markdownTableHeadNone">내용   </th><th class="markdownTableHeadNone">빌드 환경    </th></tr>
@@ -130,13 +130,13 @@ $(document).ready(function(){initNavTree('da/dcd/md_docs_2ko_2deployment_2releas
 <td class="markdownTableBodyNone"><code>cwist-&lt;version&gt;-assets-SHA256SUMS</code>   </td><td class="markdownTableBodyNone">위 모든 에셋의 sha256   </td><td class="markdownTableBodyNone"></td></tr>
 </table>
 <p>소스 tarball은 이 워크플로가 빌드하지 않습니다. 메인테이너가 직접 올리며, Homebrew formula가 그 체크섬을 고정합니다.</p>
-<h1><a class="anchor" id="autotoc_md656"></a>
+<h1><a class="anchor" id="autotoc_md686"></a>
 릴리스 브랜치 정책</h1>
 <p>안정 버전 태그와 GitHub 릴리스는 <code>main</code>에서만 만듭니다. <code>dev</code>는 통합 브랜치이므로 안정 릴리스 태그를 <code>dev</code>에 달면 절대 안 됩니다. 넣으려는 수정을 <code>main</code>으로 체리픽하고, 필수 검사가 모두 통과할 때까지 기다린 다음, 같은 <code>main</code> 커밋에서 태그와 릴리스, 소스 tarball을 만드세요. <code>dev</code>나 아직 머지되지 않은 수정 브랜치에서 안정 릴리스를 게시하지 마세요.</p>
-<h1><a class="anchor" id="autotoc_md657"></a>
+<h1><a class="anchor" id="autotoc_md687"></a>
 릴리스 노트의 플랫폼 지원 범위</h1>
 <p>릴리스 노트에는 관련된 호스트 플랫폼과 임베디드 플랫폼 지원 현황을 적어야 합니다. 베어메탈 지원 범위를 다룰 때는 <code><a class="el" href="../../d9/d2c/embedded_2stm32_8md.html">docs/embedded/stm32.md</a></code>로 링크하고, 검증한 STM32F769I-DISCO 타깃, raw lwIP HTTP, mbedTLS HTTPS, 정적 연결 풀, 스트리밍 응답을 밝히세요. 실제 보드에서 검증한 것과 QEMU 검사, 크로스 빌드 검사를 구분해서 적으세요.</p>
-<h1><a class="anchor" id="autotoc_md658"></a>
+<h1><a class="anchor" id="autotoc_md688"></a>
 fat 번들 사용하기</h1>
 <p>번들을 풀면 <code>cwist-&lt;version&gt;-fat-&lt;target&gt;/</code> 아래에 <code>lib/libcwist.a</code>와 <code>include/</code>가 생깁니다. <code>lib/libcwist.a</code>에는 CWIST와 함께 벤더링한 아카이브가 모두 들어 있습니다. 외부에서 가져와야 하는 것은 시스템 라이브러리뿐입니다.</p>
 <div class="fragment"><div class="line">cc -O2 -std=gnu17 -Icwist-4-fat-linux-x86_64/include -o app main.c \</div>
@@ -149,12 +149,12 @@ fat 번들 사용하기</h1>
 <li><b>glibc.</b> Linux 번들은 Ubuntu 22.04(glibc 2.35)에서 빌드하며 그보다 새로운 glibc 심볼을 참조하지 않으므로, 해당 릴리스와 그 이후 버전에서 링크됩니다.</li>
 <li><b>armhf 번들 없음.</b> libttak은 아직 32비트 ARM에서 빌드되지 않습니다. <code>src/accel/accel_cpu.c</code>가 <code>__int128</code>을 요구하기 때문입니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md659"></a>
+<h1><a class="anchor" id="autotoc_md689"></a>
 amalgamation 사용하기</h1>
 <p>amalgamation에는 CWIST 코드만 들어 있습니다. 벤더링한 라이브러리는 여전히 같은 구성의 fat 번들에서 링크해야 합니다. 예를 들어 기본 amalgamation은 <code>fat-linux-x86_64</code>와 함께 씁니다. 컴파일 명령에는 <code>-I</code> 하나와 파일 하나만 있으면 됩니다.</p>
 <div class="fragment"><div class="line">gcc -O2 -std=gnu17 -Ibundle/include -pthread -c bundle/cwist.c -o cwist.o</div>
 </div><!-- fragment --><p>빌드에 쓴 Linux 플랫폼 정의가 들어 있어서 이름에 <code>linux</code>가 붙습니다.</p>
-<h1><a class="anchor" id="autotoc_md660"></a>
+<h1><a class="anchor" id="autotoc_md690"></a>
 다시 실행하기</h1>
 <p>이 워크플로는 기존 태그를 지정해서 수동으로 시작할 수 있습니다(Actions, "Release assets", Run workflow). 예를 들어 워크플로가 생기기 전에 게시한 릴리스에 에셋을 첨부할 때 씁니다. 에셋은 모든 빌드와 스모크 테스트가 통과한 뒤에만 업로드하며, 다시 실행하면 이 워크플로가 관리하는 에셋을 교체합니다. </p>
 </div></div><!-- contents -->

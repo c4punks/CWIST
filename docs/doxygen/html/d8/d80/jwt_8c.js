@@ -8,6 +8,7 @@ var jwt_8c =
     [ "cwist_jwt_chunks_free", "d8/d80/jwt_8c.html#aea871d4338c9ae6eae0aa726f45e0e68", null ],
     [ "cwist_jwt_claims_destroy", "d8/d80/jwt_8c.html#a22f0ad8ebf932941f73e52625fbf78da", null ],
     [ "cwist_jwt_claims_get", "d8/d80/jwt_8c.html#a05776c1f6f45fbb9499e8b8788fbc64e", null ],
+    [ "cwist_jwt_claims_json", "d8/d80/jwt_8c.html#aaa3b0fc3339267c185974a4f19391777", null ],
     [ "cwist_jwt_join_chunks", "d8/d80/jwt_8c.html#a3e0f7b9add2bcba43c82ce9f6c5ea2d6", null ],
     [ "cwist_jwt_sign", "d8/d80/jwt_8c.html#a7a722b14dc0d9fc508c800bbe3671417", null ],
     [ "cwist_jwt_sign_chunks", "d8/d80/jwt_8c.html#a81a63ce0e1e1b6651b2cebc377ad21a1", null ],

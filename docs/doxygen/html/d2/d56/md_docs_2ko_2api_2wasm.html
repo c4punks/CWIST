@@ -108,18 +108,18 @@ $(document).ready(function(){initNavTree('d2/d56/md_docs_2ko_2api_2wasm.html','.
   <div class="headertitle"><div class="title">WASM에서 동작하는 CWIST (레거시 Emscripten)</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md581"></a> </p><blockquote class="doxtable">
+<div class="textblock"><p><a class="anchor" id="autotoc_md606"></a> </p><blockquote class="doxtable">
 <p>&zwj;<b>Note:</b> Emscripten 브라우저 번들은 WASI 컴포넌트 파이프라인으로 대체되었습니다(이슈 #203). 지원하는 WASM 타깃은 <a class="el" href="../../dd/d41/md_docs_2ko_2api_2wasm-component.html">wasm-component.md</a>를 보세요. </p>
 </blockquote>
 <p>CWIST는 원래 Emscripten으로 WebAssembly에 컴파일해 JS에서 구동했습니다. HTTP 요청이 바이트로 들어가면 라우터, 미들웨어, 핸들러가 WASM 안에서 실행되고, 직렬화한 HTTP 응답은 WASM 힙을 가리키는 제로 카피 <code>Uint8Array</code> 뷰로 돌아옵니다.</p>
 <p>이 페이지는 지원 범위, 빌드 방법, 그리고 두 가지 연동 지점(<code>cwist_app_dispatch_memory</code>와 TypedArray 헬퍼)을 설명합니다. 그대로 실행할 수 있는 저수준 예제 전체는 <code>tests/wasm_smoke.c</code>에 있고, Service Worker 호스트 뒤에서 동작하는 완전한 앱은 <code>example/wasm-service-worker/</code>에 있습니다.</p>
-<h1><a class="anchor" id="autotoc_md582"></a>
+<h1><a class="anchor" id="autotoc_md607"></a>
 빌드</h1>
 <p>Emscripten 툴체인(<code>emcc</code>, <code>emar</code>)이 필요하고, 스모크 테스트에는 <code>node</code>도 필요합니다.</p>
 <div class="fragment"><div class="line">make wasm               # libcwist_wasm.a 생성</div>
 <div class="line">make wasm-smoke         # tests/wasm_smoke.c를 빌드해 node에서 실행</div>
 </div><!-- fragment --><p>WASM 아카이브는 네이티브 라이브러리와 별개인, 더 작은 빌드입니다. <code>make test</code>와 <code>make all</code>에는 포함되지 <b>않습니다</b>.</p>
-<h1><a class="anchor" id="autotoc_md583"></a>
+<h1><a class="anchor" id="autotoc_md608"></a>
 WASM 빌드에 들어가는 것</h1>
 <p>소켓에 의존하지 않는 서브시스템만 들어갑니다.</p>
 <ul>
@@ -132,15 +132,15 @@ WASM 빌드에 들어가는 것</h1>
 <li><code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>(SQLite). blob 형태의 데이터베이스에 쓰는 <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#ab408de543a0faa5192f1b58b48f4218a" title="Open a CWIST database from an in-memory SQLite image.">cwist_db_open_memory()</a></code>와 <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a36ca05771b0fb34059674d24d08a65b8" title="Serialize a CWIST database into a freshly allocated image buffer.">cwist_db_serialize()</a></code>도 포함합니다.</li>
 </ul>
 <p>의도적으로 뺀 것은 소켓과 accept 루프, TLS와 BoringSSL, QUIC와 HTTP/3, gRPC(HTTP/2 필요), WebSocket 전송, 스레드와 스케줄러, 압축, DB 풀과 동기화 클라이언트입니다.</p>
-<h1><a class="anchor" id="autotoc_md584"></a>
+<h1><a class="anchor" id="autotoc_md609"></a>
 JS에서 요청 디스패치하기</h1>
 <p><code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code>는 요청 하나를 통째로 앱에 통과시키고 직렬화한 HTTP 응답을 반환합니다. 요청 전체를 넣고 응답 전체를 받는 방식입니다. 스트리밍 전달은 아래의 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a60ffdd2b16922c6cb25d22bc9e164208" title="Like cwist_app_dispatch_memory(), but streams the serialized response through write_fn instead of ret...">cwist_app_dispatch_stream()</a></code>과 <code>cwist_stream_req_begin/feed/end</code>를 참고하세요.</p>
 <div class="fragment"><div class="line"><span class="keywordtype">char</span> *res_buf = NULL;</div>
 <div class="line"><span class="keywordtype">size_t</span> res_len = 0;</div>
 <div class="line"><a class="code hl_function" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a>(app, req_buf, req_len, &amp;res_buf, &amp;res_len);</div>
 <div class="line"><span class="comment">/* res_buf는 힙에 할당됩니다. 다 쓰면 cwist_free()로 해제하세요 */</span></div>
-<div class="ttc" id="asys_2app_2app_8h_html_aeb91a66106e8a027272fb5b711ac0ba7"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a></div><div class="ttdeci">int cwist_app_dispatch_memory(cwist_app *app, const char *req_buf, size_t req_len, char **res_buf, size_t *res_len)</div><div class="ttdoc">Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03538">app.c:3538</a></div></div>
-</div><!-- fragment --><h1><a class="anchor" id="autotoc_md585"></a>
+<div class="ttc" id="asys_2app_2app_8h_html_aeb91a66106e8a027272fb5b711ac0ba7"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a></div><div class="ttdeci">int cwist_app_dispatch_memory(cwist_app *app, const char *req_buf, size_t req_len, char **res_buf, size_t *res_len)</div><div class="ttdoc">Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03617">app.c:3617</a></div></div>
+</div><!-- fragment --><h1><a class="anchor" id="autotoc_md610"></a>
 제로 카피 뷰: cwist/wasm/typedarray.h</h1>
 <p>이 헤더는 Emscripten 빌드 전용입니다. 포함하면 C 배열을 JS에 typed array 뷰로 노출하고 <code>Module.cwistView</code> 헬퍼 번들을 설치할 수 있습니다.</p>
 <div class="fragment"><div class="line"><span class="keyword">static</span> <span class="keyword">const</span> int32_t g_samples[] = {10, -20, 30, 40};</div>
@@ -153,7 +153,7 @@ JS에서 요청 디스패치하기</h1>
 <li><code>Module.cwistView.f64(ptr, n)</code> -&gt; <code>Float64Array</code></li>
 </ul>
 <p>뷰는 모두 복사 없이 WASM 힙을 직접 가리킵니다. <code>CWIST_WASM_EXPOSE_*</code>는 JS에서 호출할 수 있는 <code>_&lt;name&gt;_ptr()</code>와 <code>_&lt;name&gt;_len()</code> 접근자를 생성합니다.</p>
-<h1><a class="anchor" id="autotoc_md586"></a>
+<h1><a class="anchor" id="autotoc_md611"></a>
 WASM에서의 데이터베이스</h1>
 <p>SQLite가 <code>libcwist_wasm.a</code>에 함께 컴파일되므로 <code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>는 WASM에서도 동작합니다. blob을 다루는 진입점이 두 개 있으며, WASM 인스턴스 밖에 상태를 저장하는 엣지 호스트에 알맞습니다.</p>
 <ul>
@@ -161,7 +161,7 @@ WASM에서의 데이터베이스</h1>
 <li><code>cwist_db_open_memory(&amp;db, buf, len, readonly)</code>는 직렬화한 이미지에서 데이터베이스를 엽니다. 이미지를 복사하므로 버퍼는 호출자가 계속 소유합니다. 이미지는 NULL이 아니어야 합니다. "빈 것"을 여는 호출은 의도적으로 에러로 처리합니다.</li>
 </ul>
 <p>일반적인 왕복 흐름은 이렇습니다. <code>:memory:</code>를 열고 마이그레이션을 적용한 뒤 읽기 요청을 처리하고, 그다음 호스트로 다시 직렬화하거나 호스트 이미지의 읽기 전용 사본을 엽니다. <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a099cfcd65664bde1bdd00c161cf0032e" title="Execute a SQL query and collect every row into a cJSON array.">cwist_db_query()</a></code>는 행을 객체로 이루어진 cJSON 배열로 반환하며 값은 모두 문자열입니다. SQLite <code>exec</code> 콜백의 동작 그대로입니다.</p>
-<h1><a class="anchor" id="autotoc_md587"></a>
+<h1><a class="anchor" id="autotoc_md612"></a>
 cwist_db가 번들 크기에 미치는 영향</h1>
 <p><code><a class="el" href="../../d2/db5/db_8c.html" title="SQLite convenience wrappers for query execution and JSON healing.">src/core/db/db.c</a></code>와 <code>lib/sqlite3/sqlite3.c</code>를 추가하면 SQLite 전체가 아카이브에 들어옵니다. Emscripten 5.0.0에서 이 브랜치와 db 추가 이전 트리를 비교해 측정한 결과입니다.</p>
 <table class="markdownTable">
@@ -174,7 +174,7 @@ cwist_db가 번들 크기에 미치는 영향</h1>
 </table>
 <p>아카이브는 5배 커지는데 링크한 스모크 바이너리는 16배 커집니다. 스모크 테스트가 직접 db 왕복을 수행하고, 그 과정에서 cJSON 쿼리 결과 생성 코드까지 링크에 끌려오기 때문입니다. 사용자 입장에서 측정한 결과(2026-09-21)는 다음과 같습니다. 아카이브는 오브젝트 단위로 링크되고 핵심 WASM 오브젝트 가운데 <code>cwist_db_*</code>를 참조하는 것이 없으므로, db를 쓰지 않는 앱은 약 64.8 KB로 링크됩니다. db 추가 이전과 같은 크기입니다. <code>cwist_db_*</code>를 호출하는 앱만 약 1 MB짜리 amalgamation을 끌어오며, 이는 SQLite에서 실제로 도달 가능한 핵심 코드입니다. emcc -O2가 이미 모듈 간 DCE를 수행하므로 <code>-ffunction-sections</code>와 <code>--gc-sections</code>를 써도 약 300 B밖에 줄지 않습니다.</p>
 <p><b>결정(이슈 #93): 옵트아웃 빌드나 분리 빌드는 두지 않습니다.</b> 링크 크기 비용은 db 사용자만 부담하고, 그 비용은 SQLite 자체에서 나옵니다. 아카이브를 분리해도 이 비용은 줄지 않고 db 사용자가 아카이브 두 개를 링크해야 할 뿐입니다. 약 1 MB가 문제가 된다면 패키징이 아니라 <code>SQLITE_OMIT_*</code>로 기능을 빼는 쪽으로 해결해야 합니다.</p>
-<h1><a class="anchor" id="autotoc_md588"></a>
+<h1><a class="anchor" id="autotoc_md613"></a>
 세션과 쿠키</h1>
 <p>세션은 <b>클라이언트 측 서명 쿠키</b>(base64 JSON 페이로드에 HMAC-SHA256 적용)입니다. 세션 상태가 요청과 함께 이동하므로 인스턴스 수명은 상관이 없습니다. WASM 인스턴스가 바뀌어도 유지되어야 하는 것은 서명 시크릿뿐입니다. Phase 3 영속성 모델(이슈 #93)은 다음과 같습니다.</p>
 <ul>
@@ -184,15 +184,16 @@ cwist_db가 번들 크기에 미치는 영향</h1>
 <li><b>쿠키는 호스트가 실어 나릅니다.</b> Service Worker나 fetch를 가로채는 호스트는 디스패치 응답의 <code>Set-Cookie</code> 헤더를 자기 쿠키 저장소에 복사해 두고, 이후 요청에는 저장해 둔 <code>Cookie</code> 헤더를 실어 보내야 합니다. 브라우저의 문서 쿠키 저장소는 SW가 처리하는 fetch 이벤트에 자동으로 전달되지 않기 때문입니다.</li>
 </ul>
 <p><code>tests/wasm_stream.c</code>(네이티브), Emscripten 스모크 테스트, <code>make wasm-wrapper-test</code>로 엔드투엔드 검증했습니다. <code>make wasm-wrapper-test</code>는 JS 쪽 <code>useSession</code> 왕복과 교체한 시크릿의 거부를 확인합니다. 한 앱 인스턴스에서 설정한 세션은 같은 고정 시크릿을 쓰는 두 번째 인스턴스에서 그대로 읽히고, 다른 시크릿에서는 거부됩니다.</p>
-<h1><a class="anchor" id="autotoc_md589"></a>
+<h1><a class="anchor" id="autotoc_md614"></a>
 경계를 넘나드는 스트리밍</h1>
 <p><code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code>는 요청 전체를 넣고 응답 전체를 받는 방식입니다. Phase 3는 **경계**에 스트리밍을 추가합니다. 핸들러는 여전히 응답 본문을 메모리에 만듭니다. 청크 단위로 본문을 만드는 핸들러 API는 이제 <code>cwist_http_response_stream_begin/write/end</code>로 제공하며, 아래 "스트리밍 프로듀서" 절에서 설명합니다.</p>
 <ul>
 <li><code>cwist_app_dispatch_stream(app, req, req_len, write_fn, ctx)</code>는 직렬화한 응답을 싱크 콜백으로 전달합니다. 헤드(상태 줄과 헤더)를 먼저 보내고, 이어서 본문을 최대 <code>CWIST_STREAM_CHUNK</code>(64 KiB) 크기로 잘라 보냅니다. 싱크가 0이 아닌 값을 반환하면 디스패치를 중단합니다(-2).</li>
 <li><code>cwist_stream_req_begin/feed/end</code>는 요청 본문을 조금씩 조립합니다. 큰 업로드를 연속된 호스트 버퍼 하나 없이 처리할 수 있습니다. <code>Content-Length</code>는 필수이며 값을 강제합니다. 그다음 <code>cwist_stream_req_dispatch</code>가 스트리밍 응답으로 디스패치합니다.</li>
+<li><code>cwist_stream_req_destroy(req)</code>는 시작만 했거나 일부만 채웠지만 디스패치하지 않을 요청을 해제합니다. 업로드가 취소되었거나 feed가 실패한 경우가 그렇습니다. <code>cwist_stream_req_dispatch</code>는 실패하더라도 항상 핸들을 소비하므로, 둘 중 하나만 호출해야 하고 디스패치한 뒤에는 <code>cwist_stream_req_destroy</code>를 호출하면 안 됩니다. NULL을 넘기면 아무 일도 하지 않습니다.</li>
 </ul>
 <p>표준 진입 매크로인 <code>CWIST_WASM_DEFINE_ENTRY</code>는 <code>_cwist_wasm_dispatch_stream</code>도 export합니다. 호스트가 <code>Module.cwistStreamChunk(ptr, len)</code>을 정의해 두면 이 함수가 청크를 하나씩 그쪽으로 넘깁니다. 받은 청크는 <code>ReadableStream</code>으로 조립하거나 JS에서 모으면 됩니다.</p>
-<h1><a class="anchor" id="autotoc_md590"></a>
+<h1><a class="anchor" id="autotoc_md615"></a>
 실행 가능한 예제: Service Worker 앱</h1>
 <p><code>example/wasm-service-worker/</code>(이슈 #93 Phase 4)는 라우팅, zod 검증, 템플릿 렌더링, <code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>, 세션을 한데 쓰는 엔드투엔드 앱이며, fetch를 가로채는 Service Worker 호스트 뒤에서 동작합니다.</p>
 <ul>
@@ -201,14 +202,14 @@ cwist_db가 번들 크기에 미치는 영향</h1>
 <li><code>smoke.js</code>: cwist-wasm 래퍼로 같은 모듈을 실행하는 node 스모크입니다. 200, 400, 201, 404 경로와 db 이미지 엔드포인트, 그리고 모듈 인스턴스가 바뀌어도 세션이 유지되는지를 확인합니다. Service Worker 자체는 브라우저에서 수동으로 검증하며, 절차는 예제의 README에 있습니다.</li>
 </ul>
 <p>CI(<code>.github/workflows/wasm.yml</code>)에서 빌드하고 실행합니다. 빌드 방법과 로컬 서빙 방법은 예제의 README.md를 보세요.</p>
-<h1><a class="anchor" id="autotoc_md591"></a>
+<h1><a class="anchor" id="autotoc_md616"></a>
 아직 다루지 않는 것</h1>
 <ul>
 <li>WASI 0.2(<code>wasm32-wasip2</code>)는 이제 지원하며 CI 게이트도 있습니다. <code><a class="el" href="../../d5/d1d/ko_2api_2wasi_8md.html">docs/ko/api/wasi.md</a></code>를 보세요. Cloudflare Workers와 Fastly Compute는 아직 평가하지 않았으며, 이 페이지의 내용은 모두 Emscripten <code>Module</code> 호스트를 전제로 합니다.</li>
 <li>배포된 npm 패키지나 릴리스 산출물이 없습니다. 지금은 모든 사용자가 <code>make wasm</code>으로 소스에서 빌드합니다.</li>
 <li>WASM CI가 없습니다. <code>wasm-smoke</code>는 수동 확인이므로 <code>WASM_SRCS</code>나 <code><a class="el" href="../../d1/d4f/typedarray_8h.html" title="(Deprecated) Legacy Emscripten zero-copy helpers.">typedarray.h</a></code>, <code>EM_JS</code> 관련 코드를 건드리기 전에 실행하세요.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md592"></a>
+<h1><a class="anchor" id="autotoc_md617"></a>
 스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)</h1>
 <p><code>cwist_http_response_stream_begin/write/end()</code>(이슈 #201 Phase 1)는 본문을 버퍼링해서만 만들 수 있던 한계를 없앱니다. 핸들러가 응답을 청크 모드로 전환하고, 본문을 조금씩 쓴 다음, 스트림을 끝냅니다.</p>
 <ul>

@@ -296,7 +296,7 @@ $(document).ready(function(){initNavTree('db/dba/ice_8c_source.html','../../'); 
 <div class="line"><a id="l00275" name="l00275"></a><span class="lineno">  275</span>    blen += 4;</div>
 <div class="line"><a id="l00276" name="l00276"></a><span class="lineno">  276</span>    body[blen++] = 0x00;</div>
 <div class="line"><a id="l00277" name="l00277"></a><span class="lineno">  277</span>    body[blen++] = 0x01; <span class="comment">/* family IPv4 */</span></div>
-<div class="line"><a id="l00278" name="l00278"></a><span class="lineno">  278</span>    wr16(body + blen, (uint16_t)(ntohs(mapped-&gt;sin_port) ^ 0xFFFF));</div>
+<div class="line"><a id="l00278" name="l00278"></a><span class="lineno">  278</span>    wr16(body + blen, (uint16_t)(ntohs(mapped-&gt;sin_port) ^ (<a class="code hl_define" href="../../db/dba/ice_8c.html#a8d5101d40ab628ee2b0ebd511a98dd51">STUN_MAGIC</a> &gt;&gt; 16)));</div>
 <div class="line"><a id="l00279" name="l00279"></a><span class="lineno">  279</span>    blen += 2;</div>
 <div class="line"><a id="l00280" name="l00280"></a><span class="lineno">  280</span>    uint32_t addr = ntohl(mapped-&gt;sin_addr.s_addr) ^ <a class="code hl_define" href="../../db/dba/ice_8c.html#a8d5101d40ab628ee2b0ebd511a98dd51">STUN_MAGIC</a>;</div>
 <div class="line"><a id="l00281" name="l00281"></a><span class="lineno">  281</span>    wr32(body + blen, addr);</div>
@@ -454,7 +454,7 @@ $(document).ready(function(){initNavTree('db/dba/ice_8c_source.html','../../'); 
 <div class="line"><a id="l00467" name="l00467"></a><span class="lineno">  467</span>    } <span class="keywordflow">else</span> <span class="keywordflow">if</span> (type == <a class="code hl_define" href="../../db/dba/ice_8c.html#ab336863cd3024c9c93a04040a701d5d6">ATTR_XOR_MAPPED_ADDRESS</a>) {</div>
 <div class="line"><a id="l00468" name="l00468"></a><span class="lineno">  468</span>        <span class="keywordflow">if</span> (a-&gt;has_mapped || val_len != 8 || val[1] != 0x01) <span class="keywordflow">return</span> <span class="keyword">false</span>;</div>
 <div class="line"><a id="l00469" name="l00469"></a><span class="lineno">  469</span>        a-&gt;mapped.sin_family = AF_INET;</div>
-<div class="line"><a id="l00470" name="l00470"></a><span class="lineno">  470</span>        a-&gt;mapped.sin_port = htons((uint16_t)(rd16(val + 2) ^ 0xFFFF));</div>
+<div class="line"><a id="l00470" name="l00470"></a><span class="lineno">  470</span>        a-&gt;mapped.sin_port = htons((uint16_t)(rd16(val + 2) ^ (<a class="code hl_define" href="../../db/dba/ice_8c.html#a8d5101d40ab628ee2b0ebd511a98dd51">STUN_MAGIC</a> &gt;&gt; 16)));</div>
 <div class="line"><a id="l00471" name="l00471"></a><span class="lineno">  471</span>        a-&gt;mapped.sin_addr.s_addr = htonl(rd32(val + 4) ^ <a class="code hl_define" href="../../db/dba/ice_8c.html#a8d5101d40ab628ee2b0ebd511a98dd51">STUN_MAGIC</a>);</div>
 <div class="line"><a id="l00472" name="l00472"></a><span class="lineno">  472</span>        a-&gt;has_mapped = <span class="keyword">true</span>;</div>
 <div class="line"><a id="l00473" name="l00473"></a><span class="lineno">  473</span>    }</div>

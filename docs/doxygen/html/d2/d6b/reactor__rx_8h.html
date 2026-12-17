@@ -137,13 +137,15 @@ This graph shows which files directly or indirectly include this file:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d6/db2/reactor__rx_8h__dep__incl.png" border="0" usemap="#asrc_2sys_2io_2reactor__rx_8hdep" alt=""/></div>
 <map name="asrc_2sys_2io_2reactor__rx_8hdep" id="asrc_2sys_2io_2reactor__rx_8hdep">
-<area shape="rect" title=" " alt="" coords="155,5,320,31"/>
+<area shape="rect" title=" " alt="" coords="253,5,419,31"/>
 <area shape="rect" href="../../d0/d3d/async__server_8c.html" title=" " alt="" coords="5,79,144,119"/>
-<area shape="poly" title=" " alt="" coords="203,39,115,81,113,76,200,34"/>
+<area shape="poly" title=" " alt="" coords="286,37,138,81,137,76,284,32"/>
 <area shape="rect" href="../../dd/d43/http_8c.html" title="Core HTTP request/response allocation, serialization, socket, and server&#45;loop helpers." alt="" coords="169,86,306,111"/>
-<area shape="poly" title=" " alt="" coords="240,44,240,86,235,86,235,44"/>
-<area shape="rect" href="../../d3/d99/reactor_8c.html" title="Readiness multiplexer (io_uring / epoll / kqueue) driving CWIST&#39;s synchronous callback model." alt="" coords="330,86,473,111"/>
-<area shape="poly" title=" " alt="" coords="275,34,379,84,376,88,272,39"/>
+<area shape="poly" title=" " alt="" coords="312,41,254,88,250,84,309,37"/>
+<area shape="rect" href="../../d4/d57/websocket__async_8c.html" title="Reactor&#45;driven, callback&#45;shaped non&#45;blocking WebSocket path (C1M mode)." alt="" coords="330,79,542,119"/>
+<area shape="poly" title=" " alt="" coords="363,37,414,76,410,81,360,41"/>
+<area shape="rect" href="../../d3/d99/reactor_8c.html" title="Readiness multiplexer (io_uring / epoll / kqueue) driving CWIST&#39;s synchronous callback model." alt="" coords="566,86,709,111"/>
+<area shape="poly" title=" " alt="" coords="394,31,594,83,593,89,392,37"/>
 </map>
 </div>
 </div>
@@ -151,6 +153,8 @@ This graph shows which files directly or indirectly include this file:</div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
+<tr class="memitem:a0c26071378cf20ecee6f869f349efd68" id="r_a0c26071378cf20ecee6f869f349efd68"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a0c26071378cf20ecee6f869f349efd68">cwist_reactor_destroy_hook_fn</a>) (<a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor)</td></tr>
+<tr class="separator:a0c26071378cf20ecee6f869f349efd68"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af3ed9c839bed9b08ab1e23ea53ebf340" id="r_af3ed9c839bed9b08ab1e23ea53ebf340"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#af3ed9c839bed9b08ab1e23ea53ebf340">cwist_rx_cb_t</a>) (void *conn, int res)</td></tr>
 <tr class="separator:af3ed9c839bed9b08ab1e23ea53ebf340"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa0ff369796ed2d081cf5a74ec126549d" id="r_aa0ff369796ed2d081cf5a74ec126549d"><td class="memItemLeft" align="right" valign="top">typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#aa0ff369796ed2d081cf5a74ec126549d">cwist_accept_cb_t</a>) (void *ctx, int fd)</td></tr>
@@ -158,8 +162,8 @@ Typedefs</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
-<tr class="memitem:a1d7681154b5c39167359d5f02addd279" id="r_a1d7681154b5c39167359d5f02addd279"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a1d7681154b5c39167359d5f02addd279">cwist_reactor_ignore_global_shutdown</a> (<a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor)</td></tr>
-<tr class="separator:a1d7681154b5c39167359d5f02addd279"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a747d21361d76d8509dab293c8f79db5c" id="r_a747d21361d76d8509dab293c8f79db5c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a747d21361d76d8509dab293c8f79db5c">cwist_reactor_internal_set_destroy_hook</a> (<a class="el" href="../../d2/d6b/reactor__rx_8h.html#a0c26071378cf20ecee6f869f349efd68">cwist_reactor_destroy_hook_fn</a> hook)</td></tr>
+<tr class="separator:a747d21361d76d8509dab293c8f79db5c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Typedef Documentation</h2>
 <a id="aa0ff369796ed2d081cf5a74ec126549d" name="aa0ff369796ed2d081cf5a74ec126549d"></a>
@@ -174,7 +178,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00162">162</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00169">169</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+
+</div>
+</div>
+<a id="a0c26071378cf20ecee6f869f349efd68" name="a0c26071378cf20ecee6f869f349efd68"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0c26071378cf20ecee6f869f349efd68">&#9670;&#160;</a></span>cwist_reactor_destroy_hook_fn</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef void(* cwist_reactor_destroy_hook_fn) (<a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00051">51</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>
@@ -190,28 +210,26 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00141">141</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html#l00148">148</a> of file <a class="el" href="../../d2/d6b/reactor__rx_8h_source.html">reactor_rx.h</a>.</p>
 
 </div>
 </div>
 <h2 class="groupheader">Function Documentation</h2>
-<a id="a1d7681154b5c39167359d5f02addd279" name="a1d7681154b5c39167359d5f02addd279"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a1d7681154b5c39167359d5f02addd279">&#9670;&#160;</a></span>cwist_reactor_ignore_global_shutdown()</h2>
+<a id="a747d21361d76d8509dab293c8f79db5c" name="a747d21361d76d8509dab293c8f79db5c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a747d21361d76d8509dab293c8f79db5c">&#9670;&#160;</a></span>cwist_reactor_internal_set_destroy_hook()</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">void cwist_reactor_ignore_global_shutdown </td>
+          <td class="memname">void cwist_reactor_internal_set_destroy_hook </td>
           <td>(</td>
-          <td class="paramtype"><a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *&#160;</td>
-          <td class="paramname"><em>reactor</em></td><td>)</td>
+          <td class="paramtype"><a class="el" href="../../d2/d6b/reactor__rx_8h.html#a0c26071378cf20ecee6f869f349efd68">cwist_reactor_destroy_hook_fn</a>&#160;</td>
+          <td class="paramname"><em>hook</em></td><td>)</td>
           <td></td>
         </tr>
       </table>
 </div><div class="memdoc">
-
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00970">970</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>

@@ -1,4 +1,6 @@
 var searchData=
 [
-  ['본문을_20청크_20단위로_20생성_0',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md592',1,'']]]
+  ['복사_0',['덧붙이기와 복사',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md397',1,'']]],
+  ['복원하기_1',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['복원_2',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md696',1,'']]]
 ];

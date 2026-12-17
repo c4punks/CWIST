@@ -12,6 +12,7 @@ var healthz_8h =
     [ "cwist_app_enable_healthz", "d2/dec/healthz_8h.html#ad8a78d424b0224e8f9a777a11adfb9ef", null ],
     [ "cwist_app_healthz", "d2/dec/healthz_8h.html#ac9edb87eb42c6538748f673c8c754554", null ],
     [ "cwist_healthz_register", "d2/dec/healthz_8h.html#ab94e68aae022f02b6bdb730115fd852e", null ],
+    [ "cwist_healthz_register_ex", "d2/dec/healthz_8h.html#a8ffd3ca372cfa2eb37ab2128e7c69719", null ],
     [ "cwist_healthz_run", "d2/dec/healthz_8h.html#ac5f08332c7f0fe187edabd1622b65dea", null ],
     [ "cwist_healthz_unregister", "d2/dec/healthz_8h.html#a1f82e8b3c7262c9acdff83f6d4ac5647", null ]
 ];

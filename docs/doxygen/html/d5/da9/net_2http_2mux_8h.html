@@ -324,6 +324,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a6290a5d6bf876fcbca27e7fc79603427" id="r_a6290a5d6bf876fcbca27e7fc79603427"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a6290a5d6bf876fcbca27e7fc79603427">cwist_mux_handle</a> (<a class="el" href="../../d0/d0c/structcwist__mux__router.html">cwist_mux_router</a> *router, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, const char *path, <a class="el" href="../../d5/d57/mux_8h.html#a53a0bd703fe17831f5b0ad878328c4cb">cwist_http_handler_func</a> handler)</td></tr>
 <tr class="memdesc:a6290a5d6bf876fcbca27e7fc79603427"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a route handler.  <br /></td></tr>
 <tr class="separator:a6290a5d6bf876fcbca27e7fc79603427"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac803a6dd65c1ff625cf9d502c8ac12cc" id="r_ac803a6dd65c1ff625cf9d502c8ac12cc"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#ac803a6dd65c1ff625cf9d502c8ac12cc">cwist_mux_handle_ex</a> (<a class="el" href="../../d0/d0c/structcwist__mux__router.html">cwist_mux_router</a> *router, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, const char *path, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a6bc7e2e39f2f25e2f78830f052ae5290">cwist_handler_ex_func</a> handler, void *user_ctx, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a64123de7bc802e706ee14fbd88d16b07">cwist_handler_ctx_destroy_func</a> destroy)</td></tr>
+<tr class="memdesc:ac803a6dd65c1ff625cf9d502c8ac12cc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a route whose handler receives a context pointer.  <br /></td></tr>
+<tr class="separator:ac803a6dd65c1ff625cf9d502c8ac12cc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a62f23de01b578fb14e91339afdfd097c" id="r_a62f23de01b578fb14e91339afdfd097c"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../dc/d91/structcwist__mux__route.html">cwist_mux_route</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a62f23de01b578fb14e91339afdfd097c">cwist_mux_find_route</a> (<a class="el" href="../../d0/d0c/structcwist__mux__router.html">cwist_mux_router</a> *router, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, const char *path)</td></tr>
 <tr class="memdesc:a62f23de01b578fb14e91339afdfd097c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Find a matching route.  <br /></td></tr>
 <tr class="separator:a62f23de01b578fb14e91339afdfd097c"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -337,6 +340,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a9a3b083c9590bc84252c3804fe7d979a" id="r_a9a3b083c9590bc84252c3804fe7d979a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a9a3b083c9590bc84252c3804fe7d979a">cwist_mux_group_handle</a> (<a class="el" href="../../d0/d9a/structcwist__mux__group.html">cwist_mux_group</a> *group, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, const char *path, <a class="el" href="../../d5/d57/mux_8h.html#a53a0bd703fe17831f5b0ad878328c4cb">cwist_http_handler_func</a> handler)</td></tr>
 <tr class="memdesc:a9a3b083c9590bc84252c3804fe7d979a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a handler inside a group.  <br /></td></tr>
 <tr class="separator:a9a3b083c9590bc84252c3804fe7d979a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:adf9b93c9ae3729b41102a2476290fd4b" id="r_adf9b93c9ae3729b41102a2476290fd4b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#adf9b93c9ae3729b41102a2476290fd4b">cwist_mux_group_handle_ex</a> (<a class="el" href="../../d0/d9a/structcwist__mux__group.html">cwist_mux_group</a> *group, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, const char *path, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a6bc7e2e39f2f25e2f78830f052ae5290">cwist_handler_ex_func</a> handler, void *user_ctx, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a64123de7bc802e706ee14fbd88d16b07">cwist_handler_ctx_destroy_func</a> destroy)</td></tr>
+<tr class="memdesc:adf9b93c9ae3729b41102a2476290fd4b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a context-carrying handler inside a group.  <br /></td></tr>
+<tr class="separator:adf9b93c9ae3729b41102a2476290fd4b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr><td colspan="2"><div class="groupHeader">Per-Route Middleware</div></td></tr>
 <tr class="memitem:a1bc6580dc0c1f67fce7120233397baa2" id="r_a1bc6580dc0c1f67fce7120233397baa2"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a1bc6580dc0c1f67fce7120233397baa2">cwist_mux_route_use</a> (<a class="el" href="../../dc/d91/structcwist__mux__route.html">cwist_mux_route</a> *route, <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a> mw)</td></tr>
 <tr class="memdesc:a1bc6580dc0c1f67fce7120233397baa2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Attach middleware to a specific route.  <br /></td></tr>
@@ -470,7 +476,7 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Matching route record, or NULL when no exact or parametric route matches. </dd></dl>
 <dl class="section note"><dt>Note</dt><dd>Wildcard routes are not considered by this lookup. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00368">368</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00421">421</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00032">cwist_mux_route::bucket_next</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00039">cwist_mux_router::buckets</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d5/d57/mux_8h_source.html#l00015">cwist_mux_route::method</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00033">cwist_mux_route::param_next</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00041">cwist_mux_router::param_routes</a>, <a class="el" href="../../d5/d57/mux_8h_source.html#l00016">cwist_mux_route::path</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00027">cwist_mux_route::signature_hi</a>, and <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00028">cwist_mux_route::signature_lo</a>.</p>
 
@@ -513,7 +519,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated group, or NULL when an argument is NULL or allocation fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00414">414</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00467">467</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00047">cwist_mux_group::prefix</a>, and <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00046">cwist_mux_group::router</a>.</p>
 
@@ -545,7 +551,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Only the group record is freed; routes registered through the group remain owned by the router and are released by <a class="el" href="../../d5/d57/mux_8h.html#ac4a61ffa64bd13a921b1beedbe6e1481" title="Destroy a router.">cwist_mux_router_destroy()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00434">434</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00487">487</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00047">cwist_mux_group::prefix</a>.</p>
 
@@ -603,9 +609,69 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Invalid arguments (NULL group, router, path, or handler) are silently ignored, as is an allocation failure while building the full path. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00449">449</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00529">529</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00164">cwist_mux_handle()</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00047">cwist_mux_group::prefix</a>, and <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00046">cwist_mux_group::router</a>.</p>
+<p class="reference">References <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00265">cwist_mux_handle()</a>, and <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00046">cwist_mux_group::router</a>.</p>
+
+</div>
+</div>
+<a id="adf9b93c9ae3729b41102a2476290fd4b" name="adf9b93c9ae3729b41102a2476290fd4b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adf9b93c9ae3729b41102a2476290fd4b">&#9670;&#160;</a></span>cwist_mux_group_handle_ex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_mux_group_handle_ex </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d0/d9a/structcwist__mux__group.html">cwist_mux_group</a> *&#160;</td>
+          <td class="paramname"><em>group</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a>&#160;</td>
+          <td class="paramname"><em>method</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>path</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a6bc7e2e39f2f25e2f78830f052ae5290">cwist_handler_ex_func</a>&#160;</td>
+          <td class="paramname"><em>handler</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>user_ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a64123de7bc802e706ee14fbd88d16b07">cwist_handler_ctx_destroy_func</a>&#160;</td>
+          <td class="paramname"><em>destroy</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Register a context-carrying handler inside a group. </p>
+<p><a class="el" href="../../d5/da9/net_2http_2mux_8h.html#ac803a6dd65c1ff625cf9d502c8ac12cc" title="Register a route whose handler receives a context pointer.">cwist_mux_handle_ex()</a> on the group's router, with the group prefix and <code>path</code> joined as <a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a9a3b083c9590bc84252c3804fe7d979a" title="Register a handler inside a group.">cwist_mux_group_handle()</a> joins them. Ownership, lifetime and thread safety of <code>user_ctx</code> are those of <a class="el" href="../../d5/da9/net_2http_2mux_8h.html#ac803a6dd65c1ff625cf9d502c8ac12cc" title="Register a route whose handler receives a context pointer.">cwist_mux_handle_ex()</a>: the router (not the group) owns the context, so <a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a3d03d07d32561a65f8da5fb3e5b6b7ea" title="Destroy a route group.">cwist_mux_group_destroy()</a> does not release it.</p>
+<dl class="section return"><dt>Returns</dt><dd>true when the route was registered; false (after releasing the context) when <code>group</code>, <code>path</code> or <code>handler</code> is NULL or an allocation fails. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00537">537</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00270">cwist_mux_handle_ex()</a>, and <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00046">cwist_mux_group::router</a>.</p>
 
 </div>
 </div>
@@ -659,9 +725,83 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00164">164</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00265">265</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d49/mux_8c_source.html#l00449">cwist_mux_group_handle()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d49/mux_8c_source.html#l00529">cwist_mux_group_handle()</a>.</p>
+
+</div>
+</div>
+<a id="ac803a6dd65c1ff625cf9d502c8ac12cc" name="ac803a6dd65c1ff625cf9d502c8ac12cc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac803a6dd65c1ff625cf9d502c8ac12cc">&#9670;&#160;</a></span>cwist_mux_handle_ex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_mux_handle_ex </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d0/d0c/structcwist__mux__router.html">cwist_mux_router</a> *&#160;</td>
+          <td class="paramname"><em>router</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a>&#160;</td>
+          <td class="paramname"><em>method</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>path</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a6bc7e2e39f2f25e2f78830f052ae5290">cwist_handler_ex_func</a>&#160;</td>
+          <td class="paramname"><em>handler</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>user_ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a64123de7bc802e706ee14fbd88d16b07">cwist_handler_ctx_destroy_func</a>&#160;</td>
+          <td class="paramname"><em>destroy</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Register a route whose handler receives a context pointer. </p>
+<p>Like <a class="el" href="../../d5/d57/mux_8h.html#a6290a5d6bf876fcbca27e7fc79603427" title="Register a route handler.">cwist_mux_handle()</a>, but the handler is called as <code>handler(user_ctx, req, res)</code>. Per-route middleware attached with <a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a1bc6580dc0c1f67fce7120233397baa2" title="Attach middleware to a specific route.">cwist_mux_route_use()</a> runs before it, as for a plain route.</p>
+<p>Ownership: when <code>destroy</code> is not NULL the router owns <code>user_ctx</code> and calls <code>destroy(user_ctx)</code> exactly once: from <a class="el" href="../../d5/d57/mux_8h.html#ac4a61ffa64bd13a921b1beedbe6e1481" title="Destroy a router.">cwist_mux_router_destroy()</a>, or before this function returns when the registration fails. A router has no call that removes or replaces a single route, so there is no earlier release; registering the same method and path again adds a second route and both contexts live until the router is destroyed. With <code>destroy</code> NULL the caller keeps ownership and <code>user_ctx</code> must outlive the router.</p>
+<p>The public <code>handler</code> field of the <a class="el" href="../../dc/d91/structcwist__mux__route.html">cwist_mux_route</a> created here is NULL: dispatch such a route through <a class="el" href="../../d5/d57/mux_8h.html#a48a6012e8d8b1a226160d5374eca116b" title="Dispatch a request.">cwist_mux_serve()</a>, not by calling <code>route-&gt;handler</code> on the result of <a class="el" href="../../d5/da9/net_2http_2mux_8h.html#a62f23de01b578fb14e91339afdfd097c" title="Find a matching route.">cwist_mux_find_route()</a>.</p>
+<p>Thread safety: like <a class="el" href="../../d5/d57/mux_8h.html#a6290a5d6bf876fcbca27e7fc79603427" title="Register a route handler.">cwist_mux_handle()</a>, not synchronized. Register routes before any thread serves requests through the router. The handler runs on whichever thread calls <a class="el" href="../../d5/d57/mux_8h.html#a48a6012e8d8b1a226160d5374eca116b" title="Dispatch a request.">cwist_mux_serve()</a>, possibly several at once, so <code>user_ctx</code> must tolerate that. <code>destroy</code> runs on the thread that calls <a class="el" href="../../d5/d57/mux_8h.html#ac4a61ffa64bd13a921b1beedbe6e1481" title="Destroy a router.">cwist_mux_router_destroy()</a> (or this function, on failure).</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">router</td><td>Router that will own the route. </td></tr>
+    <tr><td class="paramname">method</td><td>HTTP method to match. </td></tr>
+    <tr><td class="paramname">path</td><td>Route path; copied. </td></tr>
+    <tr><td class="paramname">handler</td><td>Context-carrying handler; must not be NULL. </td></tr>
+    <tr><td class="paramname">user_ctx</td><td>Pointer passed to <code>handler</code>; may be NULL. </td></tr>
+    <tr><td class="paramname">destroy</td><td>Releases <code>user_ctx</code>; may be NULL. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>true when the route was registered; false (after releasing the context) when <code>router</code>, <code>path</code> or <code>handler</code> is NULL or an allocation fails. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00270">270</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../dd/d49/mux_8c_source.html#l00537">cwist_mux_group_handle_ex()</a>.</p>
 
 </div>
 </div>
@@ -703,9 +843,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Middleware runs in most-recently-added-first order because each node is prepended to the head of the list. An allocation failure is silently ignored. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00482">482</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00559">559</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00019">cwist_mux_middleware_node::func</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00031">cwist_mux_route::middleware</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00020">cwist_mux_middleware_node::next</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00734">tail</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00019">cwist_mux_middleware_node::func</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00031">cwist_mux_route::middleware</a>, <a class="el" href="../../d5/da9/net_2http_2mux_8h_source.html#l00020">cwist_mux_middleware_node::next</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">tail</a>.</p>
 
 </div>
 </div>
@@ -729,7 +869,7 @@ Functions</h2></td></tr>
 <p>Create a new router.</p>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated router, or NULL when allocation fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00116">116</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00137">137</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
 </div>
 </div>
@@ -759,7 +899,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00138">138</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00159">159</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
 </div>
 </div>
@@ -800,7 +940,7 @@ Functions</h2></td></tr>
 <p>Dispatches an HTTP request through the router.</p>
 <dl class="section return"><dt>Returns</dt><dd>True if a route was found and executed, false otherwise (404). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00607">607</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d49/mux_8c_source.html#l00684">684</a> of file <a class="el" href="../../dd/d49/mux_8c_source.html">mux.c</a>.</p>
 
 </div>
 </div>

@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['성격의_20지역_20변수에_20쓰는_20의사_20raii_0',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md700',1,'']]],
-  ['성능_20주의_20사항_1',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md706',1,'']]],
-  ['성능_20주장의_20범위_2',['성능 주장의 범위',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md710',1,'']]]
+  ['설계하기_0',['2. 세션 프로토콜 설계하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md873',1,'']]],
+  ['설계_1',['설계',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md726',1,'']]],
+  ['설정값_20쌍_20커버하기_2',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md829',1,'']]],
+  ['설정하기_3',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md872',1,'']]],
+  ['설정_4',['설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'런타임 설정'],['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md529',1,'설정']]]
 ];

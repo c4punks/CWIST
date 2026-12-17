@@ -1,4 +1,7 @@
 var searchData=
 [
-  ['분리하기_0',['2. 아티팩트와 상태 분리하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md664',1,'']]]
+  ['부정적_20되돌림_0',['부정적 되돌림',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md781',1,'1.1 io_uring multishot accept: 부정적 (되돌림)'],['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md783',1,'1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)']]],
+  ['부하와_20churn_20부하_203라운드_20교차_20실행_1',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md774',1,'']]],
+  ['부하_20구성_2',['벤치 서버와 부하 구성',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md852',1,'']]],
+  ['부하_203라운드_20교차_20실행_3',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md774',1,'']]]
 ];

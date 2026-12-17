@@ -1,7 +1,6 @@
 var searchData=
 [
-  ['원시_20및_20보정_20지연_20시간_20히스토그램_0',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]],
-  ['원인과_20변경_1',['원인과 변경',['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md623',1,'']]],
-  ['원인_2',['원인',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html#autotoc_md767',1,'범위와 원인'],['../db/dc4/md_docs_2ko_2c1m-file-limits.html#autotoc_md618',1,'원인']]],
-  ['원칙_3',['1. 원칙',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md847',1,'']]]
+  ['워커의_20책임_20나누기_0',['1. 요청과 워커의 책임 나누기',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html#autotoc_md862',1,'']]],
+  ['워커_201개_20풀_20스레드_202개_20동시_20연결_206000개_1',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md775',1,'']]],
+  ['워커_204개_20정상_20부하와_20churn_20부하_203라운드_20교차_20실행_2',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md774',1,'']]]
 ];

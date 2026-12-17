@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['솔버_0',['3. 계수 행렬과 연립일차방정식 솔버',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md803',1,'']]]
+  ['속도_20제한_0',['Redis 기반 공유 속도 제한',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md542',1,'']]],
+  ['속도_20제한_20미들웨어_1',['속도 제한 미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md541',1,'']]]
 ];

@@ -248,6 +248,9 @@ Functions</h2></td></tr>
 <tr class="memitem:ab94e68aae022f02b6bdb730115fd852e" id="r_ab94e68aae022f02b6bdb730115fd852e"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#ab94e68aae022f02b6bdb730115fd852e">cwist_healthz_register</a> (const char *name, <a class="el" href="../../d2/dec/healthz_8h.html#a0d768c8c768d509fdc0e301225ccaa65">cwist_health_probe_fn</a> fn, void *ctx)</td></tr>
 <tr class="memdesc:ab94e68aae022f02b6bdb730115fd852e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a custom probe function.  <br /></td></tr>
 <tr class="separator:ab94e68aae022f02b6bdb730115fd852e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a8ffd3ca372cfa2eb37ab2128e7c69719" id="r_a8ffd3ca372cfa2eb37ab2128e7c69719"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a8ffd3ca372cfa2eb37ab2128e7c69719">cwist_healthz_register_ex</a> (const char *name, <a class="el" href="../../d2/dec/healthz_8h.html#a0d768c8c768d509fdc0e301225ccaa65">cwist_health_probe_fn</a> fn, void *ctx, void(*destroy)(void *ctx))</td></tr>
+<tr class="memdesc:a8ffd3ca372cfa2eb37ab2128e7c69719"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a probe whose name is copied and whose context has a release hook.  <br /></td></tr>
+<tr class="separator:a8ffd3ca372cfa2eb37ab2128e7c69719"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1f82e8b3c7262c9acdff83f6d4ac5647" id="r_a1f82e8b3c7262c9acdff83f6d4ac5647"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a1f82e8b3c7262c9acdff83f6d4ac5647">cwist_healthz_unregister</a> (const char *name)</td></tr>
 <tr class="memdesc:a1f82e8b3c7262c9acdff83f6d4ac5647"><td class="mdescLeft">&#160;</td><td class="mdescRight">Unregister a previously registered probe.  <br /></td></tr>
 <tr class="separator:a1f82e8b3c7262c9acdff83f6d4ac5647"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -370,7 +373,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l02950">2950</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l02965">2965</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 </div>
 </div>
@@ -411,9 +414,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00180">180</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00260">260</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00026">CWIST_HEALTH_DEGRADED</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_FAIL</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00025">CWIST_HEALTH_OK</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00018">CWIST_HEALTHZ_MAX_PROBES</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00141">cwist_healthz_run()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00112">CWIST_HTTP_SERVICE_UNAVAILABLE</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00228">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00200">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00164">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00022">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00038">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00216">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00189">cwist_json_end_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00289">cwist_json_get_raw()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00583">cwist_sstring_assign()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00026">CWIST_HEALTH_DEGRADED</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_FAIL</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00025">CWIST_HEALTH_OK</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00018">CWIST_HEALTHZ_MAX_PROBES</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00205">cwist_healthz_run()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00112">CWIST_HTTP_SERVICE_UNAVAILABLE</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00228">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00200">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00164">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00022">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00038">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00216">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00189">cwist_json_end_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00289">cwist_json_get_raw()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00583">cwist_sstring_assign()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
 
 </div>
 </div>
@@ -472,9 +475,73 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true on success, false if <code>name</code> or <code>fn</code> is NULL or the registry is full. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00047">47</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00114">114</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../da/d6c/healthz_8c_source.html#l00018">CWIST_HEALTHZ_MAX_PROBES</a>.</p>
+</div>
+</div>
+<a id="a8ffd3ca372cfa2eb37ab2128e7c69719" name="a8ffd3ca372cfa2eb37ab2128e7c69719"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8ffd3ca372cfa2eb37ab2128e7c69719">&#9670;&#160;</a></span>cwist_healthz_register_ex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_healthz_register_ex </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>name</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d2/dec/healthz_8h.html#a0d768c8c768d509fdc0e301225ccaa65">cwist_health_probe_fn</a>&#160;</td>
+          <td class="paramname"><em>fn</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>ctx</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void(*)(void *ctx)&#160;</td>
+          <td class="paramname"><em>destroy</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Register a probe whose name is copied and whose context has a release hook. </p>
+<p>Like <a class="el" href="../../d2/dec/healthz_8h.html#ab94e68aae022f02b6bdb730115fd852e" title="Register a custom probe function.">cwist_healthz_register()</a>, with two differences: <code>name</code> is copied, so it need not outlive the call, and <code>destroy</code>, when not NULL, is called as <code>destroy(ctx)</code> exactly once when the registration ends:</p>
+<ul>
+<li><a class="el" href="../../d2/dec/healthz_8h.html#a1f82e8b3c7262c9acdff83f6d4ac5647" title="Unregister a previously registered probe.">cwist_healthz_unregister()</a> removes the probe,</li>
+<li>a later <a class="el" href="../../d2/dec/healthz_8h.html#ab94e68aae022f02b6bdb730115fd852e" title="Register a custom probe function.">cwist_healthz_register()</a> or <a class="el" href="../../d2/dec/healthz_8h.html#a8ffd3ca372cfa2eb37ab2128e7c69719" title="Register a probe whose name is copied and whose context has a release hook.">cwist_healthz_register_ex()</a> call replaces the probe of the same name (also when it passes the same <code>ctx</code> again), or</li>
+<li>this call fails (false): <code>name</code> or <code>fn</code> is NULL, the registry already holds 16 probes, or memory runs out. The hook then runs before the call returns.</li>
+</ul>
+<p>The registry is process-wide and is never torn down, so a probe that is still registered at exit is not released.</p>
+<p>Lifetime: the hook does not run while a <a class="el" href="../../d2/dec/healthz_8h.html#ac5f08332c7f0fe187edabd1622b65dea" title="Evaluate all probes and return the aggregate status.">cwist_healthz_run()</a> (or <a class="el" href="../../d2/dec/healthz_8h.html#ac9edb87eb42c6538748f673c8c754554" title="Populate an HTTP response with the healthz JSON payload.">cwist_app_healthz()</a>) that started before the removal is still evaluating probes. In that case it runs on the evaluating thread once its probe calls are done, which can be after <a class="el" href="../../d2/dec/healthz_8h.html#a1f82e8b3c7262c9acdff83f6d4ac5647" title="Unregister a previously registered probe.">cwist_healthz_unregister()</a> returned. Otherwise it runs on the thread that removes or replaces the probe.</p>
+<p>Strings in the probe result: the <code>name</code> and <code>message</code> of the returned cwist_health_probe_t are not copied. <a class="el" href="../../d2/dec/healthz_8h.html#ac5f08332c7f0fe187edabd1622b65dea" title="Evaluate all probes and return the aggregate status.">cwist_healthz_run()</a> hands them to its caller, and <a class="el" href="../../d2/dec/healthz_8h.html#ac9edb87eb42c6538748f673c8c754554" title="Populate an HTTP response with the healthz JSON payload.">cwist_app_healthz()</a> reads them while it renders the JSON body, after every probe has run and after the context may have been released. Return string literals, or storage that stays valid until the same thread evaluates the probe again (a thread-local buffer, for example). Do not return pointers into <code>ctx</code> storage that <code>destroy</code> frees.</p>
+<p>Thread safety: may be called from any thread, concurrently with evaluations. <code>fn</code> can run on several threads at once and <code>destroy</code> can run on any of them, so <code>ctx</code> needs its own synchronization.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">name</td><td>Probe name; copied. </td></tr>
+    <tr><td class="paramname">fn</td><td>Probe callback. </td></tr>
+    <tr><td class="paramname">ctx</td><td>Opaque context forwarded to <code>fn</code>; may be NULL. </td></tr>
+    <tr><td class="paramname">destroy</td><td>Releases <code>ctx</code>; may be NULL (the caller keeps ownership). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>true on success. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00119">119</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -538,11 +605,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00141">141</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00205">205</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00026">CWIST_HEALTH_DEGRADED</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_FAIL</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00025">CWIST_HEALTH_OK</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00018">CWIST_HEALTHZ_MAX_PROBES</a>, and <a class="el" href="../../d2/dec/healthz_8h_source.html#l00033">cwist_health_probe::status</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00180">cwist_app_healthz()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00260">cwist_app_healthz()</a>.</p>
 
 </div>
 </div>
@@ -563,8 +630,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Unregister a previously registered probe. </p>
+<p>A probe registered with <a class="el" href="../../d2/dec/healthz_8h.html#a8ffd3ca372cfa2eb37ab2128e7c69719" title="Register a probe whose name is copied and whose context has a release hook.">cwist_healthz_register_ex()</a> has its release hook run, see there for when.</p>
 <p>Unregister a previously registered probe.</p>
-<p>Marks every active entry with the given name as inactive; inactive entries are skipped by <a class="el" href="../../d2/dec/healthz_8h.html#ac5f08332c7f0fe187edabd1622b65dea">cwist_healthz_run</a> and their slots may be reused by <a class="el" href="../../d2/dec/healthz_8h.html#ab94e68aae022f02b6bdb730115fd852e">cwist_healthz_register</a>. The name and function pointers are not cleared.</p>
+<p>Marks every active entry with the given name as inactive; inactive entries are skipped by <a class="el" href="../../d2/dec/healthz_8h.html#ac5f08332c7f0fe187edabd1622b65dea">cwist_healthz_run</a> and their slots may be reused by <a class="el" href="../../d2/dec/healthz_8h.html#ab94e68aae022f02b6bdb730115fd852e">cwist_healthz_register</a>. A <a class="el" href="../../d2/dec/healthz_8h.html#a8ffd3ca372cfa2eb37ab2128e7c69719" title="Register a probe whose name is copied and whose context has a release hook.">cwist_healthz_register_ex()</a> entry drops its registry reference, which runs its release hook unless an evaluation is still using the probe.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">name</td><td>Probe name to remove; NULL is a no-op. </td></tr>
@@ -572,7 +640,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00097">97</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00151">151</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../da/d6c/healthz_8c_source.html#l00018">CWIST_HEALTHZ_MAX_PROBES</a>.</p>
 
 </div>
 </div>

@@ -108,8 +108,8 @@ $(document).ready(function(){initNavTree('d3/dcc/md_docs_2ko_2async-gc-ownership
   <div class="headertitle"><div class="title">full GC에서 deferred HTTP의 소유권</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md609"></a> deferred exchange에는 파괴를 책임지는 소유자가 명시적으로 정해져 있습니다. 참조 카운트로는 CWIST의 스레드 로컬 pending-sweep 목록에서 할당이 빠지지 않습니다. publish하기 전에 할당한 스레드에서 <code>cwist_gc_scope_disown</code>을 실행해야 합니다. 이 변경은 GC를 끄지 않고, 할당자를 바꾸지 않으며, 넘겨받는 작업의 스코프에 할당을 등록하지도 않습니다.</p>
-<h1><a class="anchor" id="autotoc_md610"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md639"></a> deferred exchange에는 파괴를 책임지는 소유자가 명시적으로 정해져 있습니다. 참조 카운트로는 CWIST의 스레드 로컬 pending-sweep 목록에서 할당이 빠지지 않습니다. publish하기 전에 할당한 스레드에서 <code>cwist_gc_scope_disown</code>을 실행해야 합니다. 이 변경은 GC를 끄지 않고, 할당자를 바꾸지 않으며, 넘겨받는 작업의 스코프에 할당을 등록하지도 않습니다.</p>
+<h1><a class="anchor" id="autotoc_md640"></a>
 핸드오프 순서</h1>
 <ol type="1">
 <li><code>cwist_async_defer</code>는 핸들과 기존에 소유하던 요청, 응답 그래프를 먼저 disown한 다음, 응답의 async 필드와 deferred 필드를 설정하고 핸들을 반환합니다.</li>
@@ -119,7 +119,7 @@ $(document).ready(function(){initNavTree('d3/dcc/md_docs_2ko_2async-gc-ownership
 <li>최종 해제는 기존의 완료 경로와 파괴 경로가 계속 책임집니다. 최종 응답이 원래 응답과 다르면 최종 응답을 먼저, 그다음 원래 응답, 마지막으로 요청을 해제합니다. 이 순서 덕분에 요청 아레나에서 빌린 응답 저장소가 유지됩니다. 원래 응답을 <code>respond_with</code>에 넘겨도 중복 파괴는 일어나지 않습니다.</li>
 </ol>
 <p>디스패치 스레드에서 완료하면 대기 중인 응답을 차지해 기록만 하고, 전송하거나 파괴하지는 않습니다. 디스패치 acknowledgement보다 먼저 완료가 만들어지면 둘 중 하나로 처리합니다. 완료를 기록해 두고 디스패치 acknowledgement가 실행을 마무리하거나, 완료 쪽이 파괴하기 전에 디스패치 acknowledgement를 기다립니다. 프로듀서와 타이머가 유지하는 참조 규칙은 바뀌지 않습니다.</p>
-<h1><a class="anchor" id="autotoc_md611"></a>
+<h1><a class="anchor" id="autotoc_md641"></a>
 소유권 목록</h1>
 <p>비공개 헤더 <code><a class="el" href="../../df/dcd/async__gc_8h.html">src/net/http/async_gc.h</a></code>의 walker는 기존 소멸자와 똑같은 구조를 따릅니다.</p>
 <table class="markdownTable">
@@ -141,18 +141,18 @@ $(document).ready(function(){initNavTree('d3/dcc/md_docs_2ko_2async-gc-ownership
 <td class="markdownTableBodyNone">관리형 포인터 본문   </td><td class="markdownTableBodyNone">정리 콜백을 설치한 경우에만 페이로드 포인터를 disown. 콜백, 컨텍스트, 호출 방식은 그대로 유지   </td></tr>
 </table>
 <p>아레나는 명시적인 수명 주기를 따로 따르며 TLS pending 할당이 아닙니다. 아레나가 NULL이 아니라고 해서 그 아래 항목이 모두 아레나 소유라는 뜻은 <b>아닙니다</b>. <code>scope_disown</code>은 임의의 페이로드 포인터를 역참조하지 않으며, 추적하지 않는 포인터에는 아무 일도 하지 않습니다. NULL이나 이미 disown한 할당을 넘겨도 문제가 없습니다.</p>
-<h2><a class="anchor" id="autotoc_md612"></a>
+<h2><a class="anchor" id="autotoc_md642"></a>
 빌린 상태와 외부 상태</h2>
 <p>walker는 앱 포인터와 데이터베이스 포인터, 프로토콜 셸, 라우트 미들웨어 상태, 관리하지 않는 포인터 본문, 빌린 sstring 버퍼, 불투명 정리 컨텍스트를 따라가지 않습니다. 호출자는 최종 정리 때까지 이 의존 대상들을 살려 두어야 합니다. 정리 컨텍스트가 GC 추적 대상인 의존 대상을 소유한다면, 응답을 넘기기 전에 그것을 할당한 스레드가 명시적으로 이전해야 합니다. 프레임워크는 불투명한 그래프를 추론할 수 없고, 사용자 콜백의 소유권을 바꿀 수도 없습니다.</p>
 <p>호출자가 넘기는 응답은 <code>respond_with</code>를 호출하는 스레드에서 만드세요. 그렇지 않다면 그 응답이 소유한 할당을 실제로 할당한 스레드에서 먼저 이전하세요. 나중에 다른 스레드에서 순회해도 원래 스레드의 pending 목록에 있는 항목은 뺄 수 없습니다.</p>
-<h1><a class="anchor" id="autotoc_md613"></a>
+<h1><a class="anchor" id="autotoc_md643"></a>
 HTTP/2 큐 소유권</h1>
 <p>명시적으로 참조 카운트하는 큐와 완료 노드는 HTTP 그래프 walker가 아니라 큐 모듈이 분리합니다. 큐는 생성할 때, 완료 노드는 공유 큐에 연결하기 직전에 분리합니다. 프로듀서는 연결이 드레인되기 전에 종료할 수 있고, 참조가 남아 있는 큐는 연결 정리 이후까지 살아 있을 수 있습니다. 닫힌 큐는 기존 소멸자 순서에 따라 exchange를 버립니다. 노드 할당에 실패했을 때도 이전받은 exchange를 소비해 파괴하므로, 프로듀서가 소유권을 내놓은 뒤에 누수가 생기지 않습니다.</p>
-<h1><a class="anchor" id="autotoc_md614"></a>
+<h1><a class="anchor" id="autotoc_md644"></a>
 검증과 한계</h1>
 <p>초기 구현은 런타임 테스트에 앞서 소스 리뷰를 거쳤습니다. 커밋 <code>5b128f1178df374ee5bc3db1aba8f921a6af7d68</code>에서 Linux ASan, UBSan CI가 실제 TCP로 classic과 C1M을 GC를 켠 경우와 끈 경우로 조합한 매트릭스를 통과했고, NDEBUG에서도 반복해 통과했습니다. 이것만으로 크로스 플랫폼 검증을 통과했다고 볼 수는 없습니다. 그 뒤 macOS 수신 타임아웃 회귀를 전체 네이티브 라이브러리에서 재현했습니다. 종료 처리가 이미 리액터를 멈춘 상태였는데, 병합된 배치가 남은 바이트를 park해 두었던 것입니다. 이제 플러시가 종료를 감지하면 기존 전송 헬퍼로 그 배치를 마무리합니다. 이 변경 뒤 네이티브 TCP 매트릭스는 여덟 가지 모드 모두에서 통과했습니다. 그렇다고 종료 데드라인을 절대적으로 보장하거나 이미 park된 콜백까지 보장하는 것은 아니며, 헬퍼는 poll마다 적용하는 타임아웃을 그대로 유지합니다. 최종 통합 CI는 여전히 거쳐야 합니다.</p>
 <p>검증 범위는 다음과 같습니다. 완료 전에 생성자가 종료하거나 스코프를 플러시하는 경우, 힙 헤더와 맵, 세션, adopt한 버퍼, 아레나가 고갈됐을 때의 폴백, 리액터나 HTTP2가 드레인되기 전에 프로듀서가 종료하는 경우, 미들웨어 posthandler, 경쟁에서 진 완료, 타임아웃과 abort의 경합, 관리형 정리가 정확히 한 번만 실행되는지가 포함됩니다. 소유권 목록에 있다는 이유만으로, 실행해 보지 않은 경로까지 검증됐다고 짐작해서는 안 됩니다.</p>
-<h1><a class="anchor" id="autotoc_md615"></a>
+<h1><a class="anchor" id="autotoc_md645"></a>
 스케줄러와 IO 큐 소유권</h1>
 <p>스케줄러 셸, IO 큐 셸, sentinel 노드와 제출된 노드는 이제 publish하기 전에 할당한 스레드의 GC 스코프에서 빠집니다. 소유자는 여전히 기존의 명시적 파괴 경로와 에포크 retire 경로입니다. 큐는 불투명 콜백 인자를 순회하지도 이전하지도 않습니다. 추적 중인 페이로드는, 받는 쪽 콜백이 그것을 쓰거나 해제할 수 있으려면 호출자가 먼저 직접 이전해야 합니다.</p>
 <p><code>cwist_alloc</code>과 달리 <code>cwist_alloc_array</code>는 추적하지 않는 <code>cwist_malloc</code>을 씁니다. 스케줄러 워커 배열은 이미 수명이 명시적으로 정해져 있습니다. 지연 힙은 최초 할당을 포함해 추적하지 않는 <code>cwist_realloc</code>을 씁니다. 둘 다 disown 연산을 새로 추가할 필요가 없습니다.</p>

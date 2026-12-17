@@ -4,6 +4,7 @@ var net_2graphql_2graphql__ws_8h =
     [ "cwist_graphql_event_source_t", "da/dc7/net_2graphql_2graphql__ws_8h.html#a55ef23928941bd834de72d3592e69b25", null ],
     [ "cwist_graphql_subscribe_fn", "da/dc7/net_2graphql_2graphql__ws_8h.html#a30dcfcc30e864dcd038d6d237995f91b", null ],
     [ "cwist_graphql_ws_t", "da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7", null ],
+    [ "cwist_app_graphql_ws", "da/dc7/net_2graphql_2graphql__ws_8h.html#a33542a969466a8bdcdbfd37bb8afab0b", null ],
     [ "cwist_graphql_event_source_add_topic", "da/dc7/net_2graphql_2graphql__ws_8h.html#a22fd1b885d1ca8f1c6689d71dc6610e0", null ],
     [ "cwist_graphql_event_source_create", "da/dc7/net_2graphql_2graphql__ws_8h.html#add137bbd8e154c3c007cfb8d2cbca0d5", null ],
     [ "cwist_graphql_event_source_destroy", "da/dc7/net_2graphql_2graphql__ws_8h.html#a1d170e2b98b9bb2a22d7789eb0cfce5b", null ],
