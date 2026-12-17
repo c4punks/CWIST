@@ -69,12 +69,12 @@
 |------|------|----|--------|------|
 | `CWIST_HTTP2_IDLE_TIMEOUT_MS` | supported | 밀리초, 0보다 큼 | `300000` | HTTP/2 연결을 닫기 전 유휴 시간. 진행이 있는 프레임만 이 시간을 다시 잽니다. PING, SETTINGS, PRIORITY, 빈 DATA, 알 수 없는 프레임과 열린 스트림이 없을 때의 WINDOW_UPDATE는 해당하지 않습니다. |
 | `CWIST_HTTP2_STREAM_TIMEOUT_MS` | tuning | 밀리초, 0보다 큼 | `60000` | 요청 스트림이 본문의 다음 부분(또는 다음 CONTINUATION 프레임의 헤더 블록)을 기다릴 수 있는 시간. 넘기면 CANCEL로 스트림을 리셋합니다(헤더 블록이 멈추면 연결을 닫습니다). HTTP/1 본문 유휴 타임아웃에 해당합니다. |
-| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. 이를 넘기게 하는 DATA를 받은 스트림은 REFUSED_STREAM으로 리셋합니다(클라이언트는 다시 시도할 수 있습니다). 스트림이 끝나면 그 바이트는 풀립니다. |
+| `CWIST_HTTP2_CONN_BODY_BUDGET` | tuning | 바이트, 0보다 큼 | `33554432` (32 MiB) | HTTP/2 연결 하나가 자기 스트림들의 요청 본문으로 한꺼번에 버퍼에 담아 둘 수 있는 바이트 수. 한도에 들어가지 않는 업로드는 같은 연결의 다른 요청이 끝날 때까지 스트림 윈도가 닫힌 채 기다립니다. 그래도 한도를 넘는 DATA가 오면 그 스트림을 REFUSED_STREAM으로 리셋하며, 클라이언트는 재시도할 수 있습니다. 윈도를 지키는 클라이언트라면 이 값이 약 17 MiB보다 작을 때만 겪습니다. `content-length`가 이 한도나 본문 한도 10 MiB를 넘으면 본문을 받기 전에 거부합니다. 스트림이 끝나면 해당 바이트를 반환합니다. |
 | `CWIST_HTTP2_GOAWAY_GRACE_MS` | supported | 밀리초, 0 이상 | `2000` | GOAWAY를 보낸 뒤 연결을 닫기까지의 시간. 클라이언트가 이미 시작한 스트림을 끝내고, GOAWAY와 엇갈린 요청은 깔끔하게 거절되게 합니다. 이 시간이 끝날 때 GOAWAY가 알린 스트림이 아직 진행 중이면, 클라이언트가 `CWIST_HTTP2_STREAM_TIMEOUT_MS` 안에 진행을 보이는 동안 그 스트림이 끝날 때까지 연결을 유지합니다(종료 중에는 이 시간이 끝난 뒤 최대 `CWIST_DRAIN_TIMEOUT`까지). |
 | `CWIST_HTTP2_YIELD_US` | tuning | 마이크로초, 0 이상 | `250` | 바쁜 HTTP/2 연결이 스트림 사이에서 자리를 내주기 전까지 스레드를 잡고 있는 시간. TLS 연결은 HTTPS 풀 스레드를 기다리는 연결 뒤로 대기열에 다시 들어가고, 평문 h2c 연결은 CPU를 양보합니다. `0`이면 끕니다. |
 | `CWIST_HTTP2_MAX_RST_BURST` | supported | 0보다 큰 정수 | `100` | 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 스트림 리셋 수(rapid reset 방어, CVE-2023-44487). |
 | `CWIST_HTTP2_MAX_RST_RATE` | supported | 초당 리셋 수, 0보다 큼 | `100` | 그 리셋 예산이 다시 차는 속도. |
-| `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | ENHANCE_YOUR_CALM으로 연결을 닫기 전에 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수(제어 프레임 폭주 방어, CVE-2019-9515 / CVE-2019-9518). 서버가 DATA 프레임을 하나 보낼 때마다 한 개씩 늘어납니다. |
+| `CWIST_HTTP2_MAX_CTRL_BURST` | tuning | 0보다 큰 정수 | `1000` | 클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수. 넘으면 ENHANCE_YOUR_CALM으로 연결을 닫습니다(제어 프레임 플러드 방어, CVE-2019-9515, CVE-2019-9518). 서버가 보낸 DATA는 WINDOW_UPDATE에만 쓰는 별도 크레딧을 쌓습니다. DATA 프레임마다 두 개, 1 KiB마다 한 개입니다. |
 | `CWIST_HTTP2_MAX_CTRL_RATE` | tuning | 초당 프레임 수, 0보다 큼 | `1000` | 그 제어 프레임 예산이 다시 차는 속도. |
 | `CWIST_H2_BATCH_BYTES` | tuning | 바이트, 4096 이상 | `65536` | 보낼 프레임을 모았다가 이만큼 쌓이면(또는 블로킹 대기 전에) 한 번에 씁니다. |
 | `CWIST_GRPC_STREAM_QUEUE_BYTES` | tuning | 바이트, 0보다 큼 | `16777216` | 스트리밍 gRPC 호출이 읽지 않은 채로 보관할 수 있는 디코딩된(gzip 해제 후) 요청 바이트 수. 대기열이 비어 있으면 메시지 하나는 항상 받습니다. 이 상한이나 대기 메시지 4096개를 넘으면 호출이 RESOURCE_EXHAUSTED로 실패합니다. 프로세스당 한 번 읽습니다. |

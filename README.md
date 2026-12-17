@@ -237,7 +237,7 @@ memory management to the user. CWIST ships the whole stack:
 | Layer | What you get |
 |-------|-------------|
 | **Protocols** | HTTP/1.1, HTTP/2 (h2/h2c), HTTP/3 (QUIC), WebSocket, WebTransport |
-| **TLS / Security** | BoringSSL, PQC hybrid groups, ECH, JWT, DB Crypt |
+| **TLS / Security** | BoringSSL, PQC hybrid groups, JWT, DB Crypt |
 | **Database** | SQLite3 + ORM, Nuke DB (in-memory + WAL sync), RDBMS auto-detection |
 | **Routing** | Express-style `:param` routes, Mux router, chainable middleware |
 | **Performance** | Zero-copy I/O, generational arenas, EBR GC, lock-free queues, Big Dumb Reply cache |
