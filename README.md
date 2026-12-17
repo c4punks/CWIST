@@ -317,7 +317,8 @@ metadata under the Homebrew prefix.
 
 ### Nix
 
-Nix users on NixOS, Linux, or macOS can run or build CWIST using the in-tree derivation or flake:
+The flake builds CWIST from source, with the vendored libraries at the same
+pins as the git submodules:
 
 ```sh
 # Run the cwist CLI directly
@@ -327,10 +328,11 @@ nix run github:c4punks/CWIST
 nix develop github:c4punks/CWIST
 ```
 
-Or add the derivation from `packaging/nix/package.nix` to your NixOS configuration or `flake.nix` `buildInputs`:
+To use the library in your own flake, add `github:c4punks/CWIST` as the input
+`cwist` and put this in `buildInputs`:
 
 ```nix
-cwist = pkgs.callPackage ./packaging/nix/package.nix { };
+cwist.packages.${system}.default
 ```
 
 ## Platform support

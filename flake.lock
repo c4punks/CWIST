@@ -1,0 +1,156 @@
+{
+  "nodes": {
+    "boringssl": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1792325103,
+        "narHash": "sha256-ybkjylF4nh/4gJaOPgof/+/9SunCDc0yUgRIhrTAIYQ=",
+        "owner": "google",
+        "repo": "boringssl",
+        "rev": "594a44291086dcc7cef06cabec4c0b47afd674c0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "google",
+        "repo": "boringssl",
+        "rev": "594a44291086dcc7cef06cabec4c0b47afd674c0",
+        "type": "github"
+      }
+    },
+    "cjson": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1775699951,
+        "narHash": "sha256-ODOwUVlRzDtUrqb2za9fkytp//hYwf48Uc5TMWwLiBo=",
+        "owner": "DaveGamble",
+        "repo": "cJSON",
+        "rev": "fb16e5cf358798aabb049655975cde8427101056",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DaveGamble",
+        "repo": "cJSON",
+        "rev": "fb16e5cf358798aabb049655975cde8427101056",
+        "type": "github"
+      }
+    },
+    "cnats": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1778872024,
+        "narHash": "sha256-xmYROuwb9/VGB9j5UF3ZsD6K+qvXak60fQkFA7huIiM=",
+        "owner": "nats-io",
+        "repo": "nats.c",
+        "rev": "5604332f03f8dc5650dd63de973ad8d17045cf33",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nats-io",
+        "repo": "nats.c",
+        "rev": "5604332f03f8dc5650dd63de973ad8d17045cf33",
+        "type": "github"
+      }
+    },
+    "libttak": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794837317,
+        "narHash": "sha256-Te8bc3YZj4l9pGTknEXuR1E+GXdOcnsHb+xxgxFfJA4=",
+        "owner": "c4punks",
+        "repo": "libttak",
+        "rev": "ad5f49ed05231e4ee0fbfd58986372dd9f3c4031",
+        "type": "github"
+      },
+      "original": {
+        "owner": "c4punks",
+        "repo": "libttak",
+        "rev": "ad5f49ed05231e4ee0fbfd58986372dd9f3c4031",
+        "type": "github"
+      }
+    },
+    "lsquic": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796051050,
+        "narHash": "sha256-Tt3QRAFqpxr8cw4kTvosSzAg5VVG1LrVoC6lsPZeJwk=",
+        "ref": "HEAD",
+        "rev": "fa23cd7e6da210df24bebdd717e8128ccd797828",
+        "shallow": true,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/c4punks/lsquic.git"
+      },
+      "original": {
+        "rev": "fa23cd7e6da210df24bebdd717e8128ccd797828",
+        "shallow": true,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/c4punks/lsquic.git"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797314405,
+        "narHash": "sha256-2VVwU8LVi3pCaTKz7EF8w75z/H5ATOS0bn8xeiRgv70=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "082643466abda56ec087bdb1279e1e1777d9c5ca",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "boringssl": "boringssl",
+        "cjson": "cjson",
+        "cnats": "cnats",
+        "libttak": "libttak",
+        "lsquic": "lsquic",
+        "nixpkgs": "nixpkgs",
+        "uriparser": "uriparser",
+        "usrsctp": "usrsctp"
+      }
+    },
+    "uriparser": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1778773094,
+        "narHash": "sha256-HsUJSLM7278+ZfnookGXvA4j/Hqzh4mpKq+0ih+xfp0=",
+        "owner": "uriparser",
+        "repo": "uriparser",
+        "rev": "a5763fa2d6d8e606e3ab5313871c2837fadad23f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "uriparser",
+        "repo": "uriparser",
+        "rev": "a5763fa2d6d8e606e3ab5313871c2837fadad23f",
+        "type": "github"
+      }
+    },
+    "usrsctp": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791383560,
+        "narHash": "sha256-DvnQecl9QH1Je0kPofplf5t2Uuc2MapLTEcsSjzN28k=",
+        "owner": "sctplab",
+        "repo": "usrsctp",
+        "rev": "c625e21950600460cb5c6075616eb1622df2b06a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "sctplab",
+        "repo": "usrsctp",
+        "rev": "c625e21950600460cb5c6075616eb1622df2b06a",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
