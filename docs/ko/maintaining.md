@@ -72,6 +72,9 @@ git diff --submodule=short <previous-tag> HEAD -- lib/
 포크를 통해 받은 수정은 고정 버전을 복사하는 방식으로 `main`에 가져오지 않습니다. CWIST 자체
 코드로 포팅하거나 `patches/lsquic/` 아래의 패치로 관리합니다.
 
+`dev`도 자신의 고정 버전 위에 같은 패치 방식을 사용합니다. `dev`에 필요한 새 lsquic 수정은 포크에
+커밋하지 않고 `dev`의 `patches/lsquic/`에 패치로 추가합니다. 두 브랜치의 패치 목록은 서로 다릅니다.
+
 ## WebTransport
 
 `main`에서는 WebTransport 전체 지원(이슈 #17)을 추진하지 않습니다.

@@ -81,6 +81,10 @@ intentional and is not aligned with `main`. A fix that `dev` receives through
 its lsquic fork does not reach `main` by copying the pin. It is ported to
 CWIST's own code or carried as a patch under `patches/lsquic/`.
 
+`dev` uses the same patch mechanism on top of its pin. A new lsquic fix for
+`dev` is a patch in its `patches/lsquic/`, not a commit on the fork. The two
+branches keep separate sets of patches.
+
 ## WebTransport
 
 Full WebTransport support (issue #17) is not pursued on `main`.
