@@ -120,7 +120,7 @@ rebuild against the matching CWIST headers and library.
 The following checks were run successfully:
 
 ```text
-cmake --build lib/lsquic/build --target lsquic
+cmake --build build/lsquic/build --target lsquic
 make test_webtransport
 ```
 

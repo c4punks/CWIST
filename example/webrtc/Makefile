@@ -7,7 +7,7 @@ LIBS = $(ROOT)/libcwist.a \
        $(ROOT)/lib/libttak/lib/libttak.a \
        $(ROOT)/lib/cjson/libcjson.a \
        $(ROOT)/lib/uriparser/build/liburiparser.a \
-       $(ROOT)/lib/lsquic/build/src/liblsquic/liblsquic.a \
+       $(ROOT)/build/lsquic/build/src/liblsquic/liblsquic.a \
        $(ROOT)/lib/usrsctp/build/usrsctplib/libusrsctp.a \
        $(ROOT)/lib/boringssl/build/libssl.a \
        $(ROOT)/lib/boringssl/build/libcrypto.a \

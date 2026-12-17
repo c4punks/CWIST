@@ -36,6 +36,10 @@ jobs:
         run: python3 scripts/ci/check_api_test_coverage.py
       - name: Check every public static inline helper is exported or excluded
         run: python3 scripts/ci/check_inline_exports.py
+      - name: Check patches/lsquic applies cleanly to the pinned lsquic fork
+        run: |
+          git submodule update --init --depth 1 lib/lsquic
+          python3 scripts/ci/check_lsquic_patches.py
       - name: Check the language bindings reach every public API function (ratchet)
         run: python3 scripts/ci/check_binding_coverage.py d
       - name: Check every docs page has a structurally identical Korean edition
@@ -297,7 +301,7 @@ jobs:
           # Build servers
           cd $GITHUB_WORKSPACE
           make
-          gcc -Ofast -flto=auto -fno-plt -falign-functions=32 -falign-loops=32 -falign-jumps=32 -falign-labels=32 -fno-semantic-interposition -fomit-frame-pointer -finline-functions -fipa-pta -I./include -I./lib -I./lib/libttak/include -o /tmp/cwist_server /tmp/cwist_server.c libcwist.a lib/cnats/build/lib/libnats_static.a lib/libttak/lib/libttak.a lib/cjson/libcjson.a lib/uriparser/build/liburiparser.a lib/lsquic/build/src/liblsquic/liblsquic.a lib/boringssl/build/libssl.a lib/boringssl/build/libcrypto.a -lcurl -lnghttp2 -lbrotlienc -lbrotlicommon -lbrotlidec -pthread -ldl -lm -lstdc++ -lz -lzstd
+          gcc -Ofast -flto=auto -fno-plt -falign-functions=32 -falign-loops=32 -falign-jumps=32 -falign-labels=32 -fno-semantic-interposition -fomit-frame-pointer -finline-functions -fipa-pta -I./include -I./lib -I./lib/libttak/include -o /tmp/cwist_server /tmp/cwist_server.c libcwist.a lib/cnats/build/lib/libnats_static.a lib/libttak/lib/libttak.a lib/cjson/libcjson.a lib/uriparser/build/liburiparser.a build/lsquic/build/src/liblsquic/liblsquic.a lib/boringssl/build/libssl.a lib/boringssl/build/libcrypto.a -lcurl -lnghttp2 -lbrotlienc -lbrotlicommon -lbrotlidec -pthread -ldl -lm -lstdc++ -lz -lzstd
 
           cd /tmp/axum_bench && cargo build --release
           cd /tmp/actix_bench && cargo build --release

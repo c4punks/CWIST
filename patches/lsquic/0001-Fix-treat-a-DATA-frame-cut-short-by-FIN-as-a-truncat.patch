@@ -1,0 +1,85 @@
+From 4022669b3ad5a0c66ddfb126a23f2932ea00a5a7 Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 10:43:46 +0900
+Subject: [PATCH 1/4] Fix: treat a DATA frame cut short by FIN as a truncated
+ frame
+
+RFC 9114, Section 7.1: when a stream terminates cleanly and its last
+frame was truncated, this MUST be treated as a connection error of type
+H3_FRAME_ERROR.  hq_read() does this for every frame whose payload it
+parses, but DATA payload bypasses it, so a DATA frame that announced more
+bytes than the stream carried was read as a complete body.
+---
+CWIST patch header
+Applies to: c4punks/lsquic fa23cd7e6da2 (the dev pin: upstream with draft
+  WebTransport, litespeedtech/lsquic PR #629)
+Upstream status: not submitted yet
+Why CWIST needs it: a request whose last DATA frame is cut short by FIN reached the
+  handler as a complete body (conformance case h3-38).
+Remove when: the lsquic revision that dev pins
+  has the truncation check for DATA frames.
+
+ src/liblsquic/lsquic_stream.c | 40 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/src/liblsquic/lsquic_stream.c b/src/liblsquic/lsquic_stream.c
+index 3697b23..288f372 100644
+--- a/src/liblsquic/lsquic_stream.c
++++ b/src/liblsquic/lsquic_stream.c
+@@ -1744,6 +1744,39 @@ verify_cl_on_fin (struct lsquic_stream *stream)
+ }
+ 
+ 
++/* The payload of a DATA frame bypasses hq_read(), so a DATA frame cut short
++ * by the end of the stream has to be detected where the FIN is consumed.
++ */
++static int
++hq_data_frame_truncated (const struct lsquic_stream *stream)
++{
++    const struct hq_filter *const filter = &stream->sm_hq_filter;
++
++    return stream->sm_sfi
++        && (stream->sm_bflags & SMBF_USE_HEADERS)
++        && !(filter->hqfi_flags & HQFI_FLAG_ERROR)
++        && filter->hqfi_type == HQFT_DATA
++        && filter->hqfi_state == HQFI_STATE_READING_PAYLOAD
++        && filter->hqfi_left > 0;
++}
++
++
++/* [RFC 9114], Section 7.1:
++ " When a stream terminates cleanly, if the last frame on the stream was
++ " truncated, this MUST be treated as a connection error of type
++ " H3_FRAME_ERROR.
++ */
++static void
++abort_truncated_hq_frame (struct lsquic_stream *stream)
++{
++    struct lsquic_conn *const lconn = stream->conn_pub->lconn;
++
++    stream->sm_hq_filter.hqfi_flags |= HQFI_FLAG_ERROR;
++    lconn->cn_if->ci_abort_error(lconn, 1, HEC_FRAME_ERROR,
++        "last HTTP/3 frame on stream %"PRIu64" was truncated", stream->id);
++}
++
++
+ static void
+ stream_consumed_bytes (struct lsquic_stream *stream)
+ {
+@@ -1840,6 +1873,13 @@ read_data_frames (struct lsquic_stream *stream, int do_filtering,
+                 if (fin)
+                 {
+                     stream->stream_flags |= STREAM_FIN_REACHED;
++                    if (do_filtering && hq_data_frame_truncated(stream))
++                    {
++                        abort_truncated_hq_frame(stream);
++                        errno = EBADMSG;
++                        rv = -1;
++                        goto end;
++                    }
+                     if (stream->sm_bflags & SMBF_VERIFY_CL)
+                         verify_cl_on_fin(stream);
+                     goto end_while;
+-- 
+2.47.3
+

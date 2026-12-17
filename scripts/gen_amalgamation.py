@@ -53,7 +53,7 @@ REWRITE_PREFIXES = [
     ("lib/libttak/include/", ""),
     ("lib/cjson/", "cjson/"),
     ("lib/sqlite3/", ""),
-    ("lib/lsquic/include/", "cwist-vendor/lsquic/"),
+    ("build/lsquic/src/include/", "cwist-vendor/lsquic/"),
     ("lib/cnats/src/", "cwist-vendor/cnats/"),
     ("lib/usrsctp/usrsctplib/", "cwist-vendor/usrsctp/"),
     ("src/", "cwist-priv/"),
@@ -72,7 +72,7 @@ FALLBACK_INCLUDE_DIRS = [
     "lib/uriparser/include",
     "lib/cnats/src",
     "lib/boringssl/include",
-    "lib/lsquic/include",
+    "build/lsquic/src/include",
     "lib/multipart-parser-c",
 ]
 
@@ -204,9 +204,9 @@ def main():
 
     # --- feature-gated vendored headers ------------------------------------
     if any(s.startswith("src/net/http/http3") for s in srcs):
-        for name in sorted(os.listdir(os.path.join(root, "lib/lsquic/include"))):
+        for name in sorted(os.listdir(os.path.join(root, "build/lsquic/src/include"))):
             if name.endswith(".h"):
-                rel = "lib/lsquic/include/" + name
+                rel = "build/lsquic/src/include/" + name
                 dst = os.path.join(inc, "cwist-vendor/lsquic", name)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with open(dst, "w", encoding="utf-8") as f:

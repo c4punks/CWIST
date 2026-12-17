@@ -378,8 +378,7 @@ const (
 // More cases from the same sources, including the SHOULD-level ones.
 var h3Should = []Case{
 	{ID: "h3-31", Source: aioquic + " _validate_settings (GREASE), " + h3conf + " PLAN.md", RFC: "RFC 9114 section 7.2.4.1",
-		Name:  "server SETTINGS include a reserved (GREASE) setting (SHOULD)",
-		XFail: "lsquic's SETTINGS writer sends no reserved setting identifier (0x1f * N + 0x21)",
+		Name: "server SETTINGS include a reserved (GREASE) setting (SHOULD)",
 		Run: func(t string) error {
 			c, err := h3Dial(t)
 			if err != nil {
@@ -430,8 +429,7 @@ var h3Should = []Case{
 			return h3ConnError(t, ctrl, nil, h3IDError)
 		}},
 	{ID: "h3-38", Source: aioquic + " test_handle_request_frame_truncated", RFC: "RFC 9114 section 7.1",
-		Name:  "DATA frame cut short by the end of the stream is H3_FRAME_ERROR",
-		XFail: "a DATA frame header announcing 5 bytes followed by 3 bytes and FIN is answered 200 and the connection stays open; RFC 9114 section 7.1 makes a truncated last frame a connection error of type H3_FRAME_ERROR; lsquic's request stream filter does not check a DATA frame cut short by FIN",
+		Name: "DATA frame cut short by the end of the stream is H3_FRAME_ERROR",
 		Run: func(t string) error {
 			req := append(h3HeadersFrame(h3Req("POST", "/")), quicvarint.Append(quicvarint.Append(nil, h3FrameData), 5)...)
 			req = append(req, "abc"...)
@@ -469,8 +467,7 @@ var h3Should = []Case{
 			return nil
 		}},
 	{ID: "h3-41", Source: h3conf + " PLAN.md (MAX_FIELD_SECTION_SIZE)", RFC: "RFC 9114 section 4.2.2",
-		Name:  "response header section stays within the client's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)",
-		XFail: "with SETTINGS_MAX_FIELD_SECTION_SIZE=60 from the client, GET / is answered with a 90-byte header section (:status, content-length, date); lsquic ignores the client's value and does not pass it to the application",
+		Name: "response header section stays within the client's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)",
 		Run: func(t string) error {
 			c, err := h3DialSettings(t, quicvarint.Append(quicvarint.Append(nil, 0x06), 60))
 			if err != nil {

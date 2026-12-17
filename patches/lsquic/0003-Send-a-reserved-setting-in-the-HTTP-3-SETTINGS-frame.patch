@@ -1,0 +1,61 @@
+From 27dab3d7f0af159e9a217a5c4aefd66b52ee93b8 Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 10:43:46 +0900
+Subject: [PATCH 3/4] Send a reserved setting in the HTTP/3 SETTINGS frame
+
+RFC 9114, Section 7.2.4.1: endpoints SHOULD include at least one setting
+whose identifier has the form 0x1f * N + 0x21.
+---
+CWIST patch header
+Applies to: c4punks/lsquic fa23cd7e6da2 (the dev pin: upstream with draft
+  WebTransport, litespeedtech/lsquic PR #629)
+Upstream status: not submitted yet
+Why CWIST needs it: the server's SETTINGS carried no reserved identifier (case
+  h3-31).
+Remove when: the lsquic revision that dev pins
+  sends a reserved setting.
+
+ src/liblsquic/lsquic_hcso_writer.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/src/liblsquic/lsquic_hcso_writer.c b/src/liblsquic/lsquic_hcso_writer.c
+index b6e260d..2e7a378 100644
+--- a/src/liblsquic/lsquic_hcso_writer.c
++++ b/src/liblsquic/lsquic_hcso_writer.c
+@@ -25,6 +25,7 @@
+ #include "lsquic_mm.h"
+ #include "lsquic_hcso_writer.h"
+ #include "lsquic_conn.h"
++#include "lsquic_crand.h"
+ #include "lsquic_conn_public.h"
+ #include "lsquic_engine_public.h"
+ 
+@@ -133,6 +134,9 @@ lsquic_hcso_write_settings (struct hcso_writer *writer,
+     const struct lsquic_engine_public *enpub;
+     unsigned char *p;
+     unsigned bits;
++    struct crand *const crand
++                    = writer->how_stream->conn_pub->enpub->enp_crand;
++    unsigned grease_id;
+     int was_empty;
+     enum {
+         HCSO_SETTINGS_FRAME_SIZE_LEN = 2,
+@@ -223,6 +227,15 @@ lsquic_hcso_write_settings (struct hcso_writer *writer,
+         p += 1 << bits;
+     }
+ 
++    /* [RFC 9114], Section 7.2.4.1: include at least one setting with an
++     * identifier of the form 0x1f * N + 0x21.  The peer ignores it.
++     */
++    grease_id = 0x21 + 0x1f * (unsigned) lsquic_crand_get_byte(crand);
++    bits = hcso_setting_type2bits(writer, grease_id);
++    vint_write(p, grease_id, bits, 1 << bits);
++    p += 1 << bits;
++    *p++ = lsquic_crand_get_byte(crand) & 0x3F;
++
+     vint_write(buf + 1, p - buf - 1 - HCSO_SETTINGS_FRAME_SIZE_LEN, 1,
+                                                 HCSO_SETTINGS_FRAME_SIZE_LEN);
+ 
+-- 
+2.47.3
+

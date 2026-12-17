@@ -10,12 +10,12 @@ CFLAGS = -Wall -Wextra -g \
          -I$(ROOT)/lib/uriparser/include \
          -I$(ROOT)/lib/cnats/src \
          -I$(ROOT)/lib/boringssl/include \
-         -I$(ROOT)/lib/lsquic/include \
+         -I$(ROOT)/build/lsquic/src/include \
          -I$(ROOT)/lib/multipart-parser-c \
          -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -D_REENTRANT -DSQLITE_ENABLE_DESERIALIZE
 
 LIBS = $(ROOT)/libcwist.a \
-       $(ROOT)/lib/lsquic/build/src/liblsquic/liblsquic.a \
+       $(ROOT)/build/lsquic/build/src/liblsquic/liblsquic.a \
        $(ROOT)/lib/boringssl/build/libssl.a \
        $(ROOT)/lib/boringssl/build/libcrypto.a \
        -pthread -ldl -lm -lstdc++ -lz -lcurl -lnghttp2
