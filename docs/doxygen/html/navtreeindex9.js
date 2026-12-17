@@ -1,5 +1,6 @@
 var NAVTREEINDEX9 =
 {
+"d5/d7a/grpc__channel_8c.html#aa71b8fbaf45b3c74f7a0b634a5da007d":[110,0,2,2,2,1,10],
 "d5/d7a/grpc__channel_8c.html#aaa22f45bd865840ddbb15a6746719dd7":[110,0,2,2,2,1,1],
 "d5/d7a/grpc__channel_8c.html#ab69a03bc8fc493b2c68fa3724cd0d46d":[110,0,2,2,2,1,17],
 "d5/d7a/grpc__channel_8c.html#ad1440f59ea6997060c314e79ddf9956d":[110,0,2,2,2,1,4],
@@ -248,6 +249,5 @@ var NAVTREEINDEX9 =
 "d6/d48/structcwist__http2__stream__hooks.html#a4cb1c164289077cef35e4e77c4a7fe62":[109,0,42,4],
 "d6/d48/structcwist__http2__stream__hooks.html#a689f26d676b664064d462544bdb1eded":[109,0,42,6],
 "d6/d48/structcwist__http2__stream__hooks.html#a9c603592b065e5c3ff213ae36cca0690":[109,0,42,2],
-"d6/d48/structcwist__http2__stream__hooks.html#add07e70d2ceb39d13ccd204622ba86ef":[109,0,42,1],
-"d6/d48/structcwist__http2__stream__hooks.html#ae81474e6ec65cdba4226f9edb51f2720":[109,0,42,0]
+"d6/d48/structcwist__http2__stream__hooks.html#add07e70d2ceb39d13ccd204622ba86ef":[109,0,42,1]
 };

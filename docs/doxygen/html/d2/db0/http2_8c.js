@@ -2,6 +2,7 @@ var http2_8c =
 [
     [ "_POSIX_C_SOURCE", "d2/db0/http2_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
     [ "CWIST_H2_BATCH_DEFAULT_BYTES", "d2/db0/http2_8c.html#a33c8e55140909a185acefe57b51a198b", null ],
+    [ "CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE", "d2/db0/http2_8c.html#afdfd0cea2f1c7c2a31a7faa0c05a0b16", null ],
     [ "CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT", "d2/db0/http2_8c.html#aac1370bbc8ca21dff5248c9760504f58", null ],
     [ "CWIST_HTTP2_CONN_HANDLERS_DEFAULT", "d2/db0/http2_8c.html#a656ff78ff4faaf4df4dec7c693fabe41", null ],
     [ "CWIST_HTTP2_CONNECTION_PREFACE", "d2/db0/http2_8c.html#a357d4d566b447aea7bb65d59ac944113", null ],

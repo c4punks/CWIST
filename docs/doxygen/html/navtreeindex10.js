@@ -1,5 +1,6 @@
 var NAVTREEINDEX10 =
 {
+"d6/d48/structcwist__http2__stream__hooks.html#ae81474e6ec65cdba4226f9edb51f2720":[109,0,42,0],
 "d6/d48/structcwist__http2__stream__hooks.html#aec3bf56a54cf3b4dd1d1ad5ff0c942da":[109,0,42,3],
 "d6/d4f/redis_8h.html":[110,0,1,0,18],
 "d6/d4f/redis_8h_source.html":[110,0,1,0,18],
@@ -248,6 +249,5 @@ var NAVTREEINDEX10 =
 "d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md674":[59,1,2],
 "d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md675":[59,1,3],
 "d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md676":[59,2],
-"d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md677":[59,3],
-"d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md678":[59,4]
+"d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md677":[59,3]
 };

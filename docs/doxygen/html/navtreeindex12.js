@@ -1,5 +1,6 @@
 var NAVTREEINDEX12 =
 {
+"d7/db7/structcwist__config__bucket.html#a3a693d2501409ac50f610a00405a912d":[109,0,16,1],
 "d7/db7/structcwist__config__bucket.html#ac09c20aa17c05eb4fe54e9f9eb86befe":[109,0,16,2],
 "d7/dba/structcwist__fix__server__mem.html":[109,0,25],
 "d7/dba/structcwist__fix__server__mem.html#a113ff4343f4d9e628b0d2871cc13f7c5":[109,0,25,6],
@@ -248,6 +249,5 @@ var NAVTREEINDEX12 =
 "d8/d80/jwt_8c.html#a7a722b14dc0d9fc508c800bbe3671417":[110,0,2,3,1,0,6],
 "d8/d80/jwt_8c.html#a7ebdc506413955dc760508df1943b0ca":[110,0,2,3,1,0,11],
 "d8/d80/jwt_8c.html#a81a63ce0e1e1b6651b2cebc377ad21a1":[110,0,2,3,1,0,7],
-"d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33":[110,0,2,3,1,0,0],
-"d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33a7dc1f237400db583167d328cd7735674":[110,0,2,3,1,0,0,2]
+"d8/d80/jwt_8c.html#a889db178d8714ab67bc994f1d8faad33":[110,0,2,3,1,0,0]
 };

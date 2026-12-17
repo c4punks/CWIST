@@ -222,7 +222,7 @@ HTTP/2</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_RST_RATE</code>   </td><td class="markdownTableBodyNone">supported   </td><td class="markdownTableBodyNone">초당 리셋 수, 0보다 큼   </td><td class="markdownTableBodyNone"><code>100</code>   </td><td class="markdownTableBodyNone">위 리셋 예산이 다시 채워지는 속도.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_CTRL_BURST</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">0보다 큰 정수   </td><td class="markdownTableBodyNone"><code>1000</code>   </td><td class="markdownTableBodyNone">클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수. 넘으면 ENHANCE_YOUR_CALM으로 연결을 닫습니다(제어 프레임 플러드 방어, CVE-2019-9515, CVE-2019-9518). 서버가 DATA 프레임을 하나 보낼 때마다 크레딧이 하나 늘어납니다.    </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_CTRL_BURST</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">0보다 큰 정수   </td><td class="markdownTableBodyNone"><code>1000</code>   </td><td class="markdownTableBodyNone">클라이언트가 한꺼번에 보낼 수 있는 SETTINGS, WINDOW_UPDATE, PRIORITY, 빈 DATA 프레임 수. 넘으면 ENHANCE_YOUR_CALM으로 연결을 닫습니다(제어 프레임 플러드 방어, CVE-2019-9515, CVE-2019-9518). 서버가 보낸 DATA는 WINDOW_UPDATE에만 쓰는 별도 크레딧을 쌓습니다. DATA 프레임마다 두 개, 1 KiB마다 한 개입니다.    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_HTTP2_MAX_CTRL_RATE</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone">초당 프레임 수, 0보다 큼   </td><td class="markdownTableBodyNone"><code>1000</code>   </td><td class="markdownTableBodyNone">위 제어 프레임 예산이 다시 채워지는 속도.    </td></tr>
 <tr class="markdownTableRowEven">
