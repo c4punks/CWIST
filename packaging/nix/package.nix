@@ -14,7 +14,8 @@
   zstd,
   version,
   src,
-  # Sources for lib/<name>, for a src without its submodules.
+  # Sources for lib/<name>, for a src without its submodules. Copied in name
+  # order, so lsquic comes before lsquic/src/lshpack.
   vendored ? { },
 }:
 
