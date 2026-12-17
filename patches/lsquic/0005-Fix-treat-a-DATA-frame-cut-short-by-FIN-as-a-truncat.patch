@@ -1,5 +1,5 @@
 From 9375c0e6513bbd74d9658c70cecf69ef73096617 Mon Sep 17 00:00:00 2001
-From: gg582 <gzblues61@daum.net>
+From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 10:47:48 +0900
 Subject: [PATCH 5/9] Fix: treat a DATA frame cut short by FIN as a truncated
  frame
