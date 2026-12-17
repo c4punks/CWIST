@@ -184,6 +184,7 @@ func init() {
 		Case{ID: "h3-21", Source: aioquic + " test_content_length_does_not_match_when_headers_end_stream", RFC: "RFC 9114 section 4.1.2",
 			Name:  "content-length 5 with no content is malformed",
 			XFail: "v4 LTS: the pinned lsquic treats the content-length mismatch at the end of the stream as a connection error (H3_MESSAGE_ERROR on the connection) instead of a stream error",
+			Name: "content-length 5 with no content is malformed",
 			Run: func(t string) error {
 				return h3ExpectMalformed(t, h3HeadersFrame(h3Req("POST", "/", field{"content-length", "5"})))
 			}},

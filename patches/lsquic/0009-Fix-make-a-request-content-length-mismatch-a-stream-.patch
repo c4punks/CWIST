@@ -1,0 +1,81 @@
+From aa2730a35d17460fcd322b58bba6522b5cc62487 Mon Sep 17 00:00:00 2001
+From: gg582 <gzblues61@daum.net>
+Date: Thu, 17 Dec 2026 10:47:49 +0900
+Subject: [PATCH 9/9] Fix: make a request content-length mismatch a stream
+ error
+
+RFC 9114, Section 4.1.2: a request whose content-length does not equal
+the sum of its DATA frame lengths is malformed, and a malformed request is
+a stream error of type H3_MESSAGE_ERROR.  When the mismatch is found at
+the end of the stream, a server now resets the stream instead of closing
+the connection.  Clients keep the connection error.
+
+lsquic_stream_reset() closes the stream also when the library has
+scheduled the reset already.
+---
+CWIST patch header
+Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
+Upstream status: not submitted yet
+Why CWIST needs it: a content-length mismatch closed the whole connection instead of
+  resetting the request stream (case h3-21).
+Remove when: an lsquic release that CWIST pins treats the mismatch as a stream error.
+
+ src/liblsquic/lsquic_stream.c | 16 ++++++++++++++++
+ tests/test_h3_framing.c       |  7 ++++---
+ 2 files changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/src/liblsquic/lsquic_stream.c b/src/liblsquic/lsquic_stream.c
+index 8005d63..cc5dbf7 100644
+--- a/src/liblsquic/lsquic_stream.c
++++ b/src/liblsquic/lsquic_stream.c
+@@ -1521,6 +1521,17 @@ verify_cl_on_fin (struct lsquic_stream *stream)
+     if ((stream->sm_data_in != 0 || (stream->sm_bflags & SMBF_SERVER))
+                                     && stream->sm_cont_len != stream->sm_data_in)
+     {
++        if (stream->sm_bflags & SMBF_SERVER)
++        {
++            /* [RFC 9114], Section 4.1.2: a malformed request is a stream
++             * error of type H3_MESSAGE_ERROR.
++             */
++            LSQ_INFO("number of bytes in DATA frames is %llu, while "
++                "content-length specified of %llu: reset stream",
++                stream->sm_data_in, stream->sm_cont_len);
++            lsquic_stream_maybe_reset(stream, HEC_MESSAGE_ERROR, 0);
++            return;
++        }
+         lconn = stream->conn_pub->lconn;
+         lconn->cn_if->ci_abort_error(lconn, 1, HEC_MESSAGE_ERROR,
+             "number of bytes in DATA frames of stream %"PRIu64" is %llu, "
+@@ -4474,6 +4485,11 @@ lsquic_stream_reset (struct lsquic_stream *stream, uint64_t error_code)
+         return -1;
+     stream->sm_ss_code = error_code;
+     lsquic_stream_maybe_reset(stream, error_code, 1);
++    /* The library may have scheduled a reset already: close the write side,
++     * too, so that on_close() is called.
++     */
++    if (!lsquic_stream_is_closed(stream))
++        lsquic_stream_close(stream);
+     return 0;
+ }
+ 
+diff --git a/tests/test_h3_framing.c b/tests/test_h3_framing.c
+index 1600c2d..0f8a4e1 100644
+--- a/tests/test_h3_framing.c
++++ b/tests/test_h3_framing.c
+@@ -3199,9 +3199,10 @@ test_request_content_length_without_data (void)
+ 
+     nr = lsquic_stream_read(stream, buf, sizeof(buf));
+     assert(nr == 0);
+-    assert(s_abort_error.count == 1);
+-    assert(s_abort_error.is_app == 1);
+-    assert(s_abort_error.error_code == HEC_MESSAGE_ERROR);
++    /* [RFC 9114], Section 4.1.2: stream error, not connection error */
++    assert(s_abort_error.count == 0);
++    assert(stream->sm_qflags & SMQF_SEND_RST);
++    assert(stream->error_code == HEC_MESSAGE_ERROR);
+ 
+     lsquic_stream_destroy(stream);
+     deinit_test_objs(&tobjs);
+-- 
+2.47.3
+
