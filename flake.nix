@@ -24,8 +24,16 @@
       flake = false;
     };
     lsquic = {
-      # Fetched with git for its own submodules (ls-qpack, ls-hpack).
-      url = "git+https://github.com/c4punks/lsquic.git?rev=fa23cd7e6da210df24bebdd717e8128ccd797828&shallow=1&submodules=1";
+      url = "github:c4punks/lsquic/fa23cd7e6da210df24bebdd717e8128ccd797828";
+      flake = false;
+    };
+    # Submodules of lsquic, at the pins of that lsquic commit.
+    ls-qpack = {
+      url = "github:litespeedtech/ls-qpack/91567706c41c0d97ab8dc576873ecd472d7869fa";
+      flake = false;
+    };
+    ls-hpack = {
+      url = "github:litespeedtech/ls-hpack/cf0f70dd10b352194c97448eb5d00b4aa484f531";
       flake = false;
     };
     uriparser = {
@@ -75,6 +83,8 @@
               uriparser
               usrsctp
               ;
+            "lsquic/src/liblsquic/ls-qpack" = inputs.ls-qpack;
+            "lsquic/src/lshpack" = inputs.ls-hpack;
           };
         };
         default = cwist;

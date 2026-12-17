@@ -68,24 +68,55 @@
         "type": "github"
       }
     },
+    "ls-hpack": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1779598810,
+        "narHash": "sha256-ffNVUXDK76tBx+4j5otg3zji1s1VF5t0YsGpgK7xzis=",
+        "owner": "litespeedtech",
+        "repo": "ls-hpack",
+        "rev": "cf0f70dd10b352194c97448eb5d00b4aa484f531",
+        "type": "github"
+      },
+      "original": {
+        "owner": "litespeedtech",
+        "repo": "ls-hpack",
+        "rev": "cf0f70dd10b352194c97448eb5d00b4aa484f531",
+        "type": "github"
+      }
+    },
+    "ls-qpack": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1785413100,
+        "narHash": "sha256-kbwtvlEmWBA+qUUwYhpZuh5rvNxBum30d6RQDbAF5AM=",
+        "owner": "litespeedtech",
+        "repo": "ls-qpack",
+        "rev": "91567706c41c0d97ab8dc576873ecd472d7869fa",
+        "type": "github"
+      },
+      "original": {
+        "owner": "litespeedtech",
+        "repo": "ls-qpack",
+        "rev": "91567706c41c0d97ab8dc576873ecd472d7869fa",
+        "type": "github"
+      }
+    },
     "lsquic": {
       "flake": false,
       "locked": {
         "lastModified": 1796051050,
-        "narHash": "sha256-Tt3QRAFqpxr8cw4kTvosSzAg5VVG1LrVoC6lsPZeJwk=",
-        "ref": "HEAD",
+        "narHash": "sha256-Tkr3OJxbtaQnyvEqhQ6gqUKhcVWw7XXrZ/kCt0MnGQk=",
+        "owner": "c4punks",
+        "repo": "lsquic",
         "rev": "fa23cd7e6da210df24bebdd717e8128ccd797828",
-        "shallow": true,
-        "submodules": true,
-        "type": "git",
-        "url": "https://github.com/c4punks/lsquic.git"
+        "type": "github"
       },
       "original": {
+        "owner": "c4punks",
+        "repo": "lsquic",
         "rev": "fa23cd7e6da210df24bebdd717e8128ccd797828",
-        "shallow": true,
-        "submodules": true,
-        "type": "git",
-        "url": "https://github.com/c4punks/lsquic.git"
+        "type": "github"
       }
     },
     "nixpkgs": {
@@ -110,6 +141,8 @@
         "cjson": "cjson",
         "cnats": "cnats",
         "libttak": "libttak",
+        "ls-hpack": "ls-hpack",
+        "ls-qpack": "ls-qpack",
         "lsquic": "lsquic",
         "nixpkgs": "nixpkgs",
         "uriparser": "uriparser",
