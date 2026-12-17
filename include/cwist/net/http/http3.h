@@ -200,13 +200,19 @@ void cwist_http3_set_push_enabled(cwist_http3_context *ctx, int enabled);
 /**
  * @brief Push a resource to the client.
  *
- * This should be called from inside the request handler callback.
- * The push is associated with the current request stream.
+ * Call it from inside the request handler, on the thread that runs it,
+ * with the request that handler received. The push is associated with that
+ * request's stream. Any other request is refused: one that did not arrive
+ * over HTTP/3 (an app route is also served over HTTP/1.1 and HTTP/2), and
+ * an HTTP/3 request outside its handler, for example in the completion of
+ * a deferred response.
  *
- * @param req           The current request (used to find the underlying stream).
+ * @param req           The request being handled.
  * @param path          Resource path to push (e.g. "/style.css").
  * @param content_type  Optional Content-Type header value (may be NULL).
- * @return 0 on success, -1 on failure.
+ * @return 0 on success, -1 on failure: a NULL argument, a request that is
+ *         not the HTTP/3 request being handled on this thread, or push not
+ *         enabled or refused on the connection.
  */
 int cwist_http3_push_resource(cwist_http_request *req, const char *path, const char *content_type);
 
@@ -305,6 +311,36 @@ void cwist_http3_set_datagram_conn_callback(cwist_http3_context *ctx,
  * @return 0 on success, -1 on failure.
  */
 int cwist_http3_send_datagram(void *conn, const void *data, size_t len);
+
+/**
+ * @brief The QUIC connection of the HTTP/3 request being handled.
+ *
+ * Returns the connection handle that cwist_http3_send_datagram() takes, so
+ * a request handler can send a datagram to the client that made the
+ * request. Nothing else in a cwist_http_request leads to it: the handle is
+ * the lsquic connection of the request's stream, which the HTTP/3 layer
+ * knows only while it is calling the handler.
+ *
+ * Call it from inside the request handler, on the thread that runs it, with
+ * the request that handler received (a cwist_app route handler or the
+ * handler given to cwist_http3_server_loop()).
+ *
+ * Lifetime: the handle is borrowed and identifies the connection, not the
+ * request. It may be kept after the handler returns and used from any
+ * thread, but only with cwist_http3_send_datagram(), which refuses a
+ * connection that has closed. Do not dereference or free it.
+ *
+ * The datagram is sent on the connection as cwist_http3_send_datagram()
+ * describes (a raw DATAGRAM frame, or the peer's datagram channel). It is
+ * not an HTTP Datagram bound to the request's own stream.
+ *
+ * @param req The request being handled.
+ * @return The connection handle, or NULL when @p req is NULL, did not
+ *         arrive over HTTP/3, or is not the request whose handler is
+ *         running on the calling thread (for example in the completion of
+ *         a deferred response).
+ */
+void *cwist_http3_request_conn(const cwist_http_request *req);
 
 /**
  * @brief Register a WebTransport session handler on the given HTTP/3 context.

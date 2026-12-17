@@ -17,7 +17,9 @@ pub(crate) struct InMemoryDispatch {
 
 impl InMemoryDispatch {
     pub(crate) fn enter() -> InMemoryDispatch {
-        InMemoryDispatch { outer: IN_MEMORY_DISPATCH.with(|f| f.replace(true)) }
+        InMemoryDispatch {
+            outer: IN_MEMORY_DISPATCH.with(|f| f.replace(true)),
+        }
     }
 }
 
@@ -84,6 +86,16 @@ impl AsyncResponse {
     pub fn set_timeout(&self, ms: u64) {
         // SAFETY: self.raw is a live handle; the timer takes its own reference.
         unsafe { sys::cwist_async_set_timeout(self.raw.as_ptr(), ms) };
+    }
+
+    /// Blocks until CWIST's dispatch has acknowledged the handoff of this
+    /// exchange, that is, until the handler and its middleware have
+    /// returned. `respond`, `respond_with` and `abort` wait on their own;
+    /// this is for a producer that wants to know the handler is done before
+    /// doing its work. Returns at once on the dispatch thread itself.
+    pub fn wait_dispatched(&self) {
+        // SAFETY: self.raw is a live handle.
+        unsafe { sys::cwist_async_wait_dispatched(self.raw.as_ptr()) };
     }
 
     /// Complete the exchange with a simple body response.

@@ -357,7 +357,8 @@ static bool json_number_is_int(double value) {
            value >= -9007199254740991.0 && value <= 9007199254740991.0;
 }
 
-int cwist_json_schema_align(cJSON *obj, const cwist_schema_t *schema, char *log, size_t log_sz) {
+/* Appends to @p log, which must already hold a NUL-terminated string. */
+static int schema_align_append(cJSON *obj, const cwist_schema_t *schema, char *log, size_t log_sz) {
     if (!obj || !schema || !cJSON_IsObject(obj) || schema->field_count < 0 ||
         (schema->field_count > 0 && !schema->fields))
         return -1;
@@ -510,6 +511,13 @@ int cwist_json_schema_align(cJSON *obj, const cwist_schema_t *schema, char *log,
     return changes;
 }
 
+int cwist_json_schema_align(cJSON *obj, const cwist_schema_t *schema, char *log, size_t log_sz) {
+    /* The log is an output buffer: start it empty, so a caller's
+     * uninitialized buffer is never scanned for its terminator. */
+    if (log && log_sz) log[0] = '\0';
+    return schema_align_append(obj, schema, log, log_sz);
+}
+
 /* ==========================================================================
  * Public API
  * ======================================================================== */
@@ -539,7 +547,7 @@ cwist_heal_result_t cwist_json_heal(const char *input, const cwist_heal_config_t
     if (parsed) {
         if (cfg && cfg->schema) {
             int changes =
-                cwist_json_schema_align(parsed, cfg->schema, result.log, CWIST_HEAL_LOG_MAX);
+                schema_align_append(parsed, cfg->schema, result.log, CWIST_HEAL_LOG_MAX);
             if (changes > 0) {
                 result.healed = true;
                 result.level = 2;
@@ -564,7 +572,7 @@ cwist_heal_result_t cwist_json_heal(const char *input, const cwist_heal_config_t
 
             if (cfg && cfg->schema) {
                 int ch =
-                    cwist_json_schema_align(parsed, cfg->schema, result.log, CWIST_HEAL_LOG_MAX);
+                    schema_align_append(parsed, cfg->schema, result.log, CWIST_HEAL_LOG_MAX);
                 if (ch > 0) result.level = 2;
             }
 

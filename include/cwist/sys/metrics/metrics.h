@@ -136,6 +136,40 @@ void cwist_metric_set(cwist_metrics_registry_t *reg, cwist_metric_id_t id, long 
 void cwist_metric_observe(cwist_metrics_registry_t *reg, cwist_metric_id_t id, long double value);
 
 /**
+ * @brief cwist_metric_set() taking a double.
+ *
+ * `long double` has no portable representation outside C: its size and
+ * format depend on the target (x87 80-bit, IEEE binary128, or plain
+ * double), and several languages cannot pass one across the C ABI at all.
+ * This variant takes a `double` and is otherwise identical: the value is
+ * stored as round(value * 1000), and a NaN, an infinity or a value outside
+ * the storable range is ignored.
+ *
+ * Nothing is owned or retained. Lock-free; safe from any thread.
+ *
+ * @param reg   Registry; NULL is a no-op.
+ * @param id    Metric identifier; an out-of-range id is ignored.
+ * @param value New absolute value.
+ */
+void cwist_metric_set_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+
+/**
+ * @brief cwist_metric_observe() taking a double.
+ *
+ * See cwist_metric_set_f64() for why it exists. Otherwise identical to
+ * cwist_metric_observe(): the sample is added to the metric's value and
+ * sum and its count goes up by one; a NaN, an infinity or a value outside
+ * the storable range is ignored.
+ *
+ * Nothing is owned or retained. Lock-free; safe from any thread.
+ *
+ * @param reg   Registry; NULL is a no-op.
+ * @param id    Metric identifier; an out-of-range id is ignored.
+ * @param value Observed value.
+ */
+void cwist_metric_observe_f64(cwist_metrics_registry_t *reg, cwist_metric_id_t id, double value);
+
+/**
  * @brief Atomically load the current raw value of a metric.
  * @param reg Registry.
  * @param id  Metric identifier.

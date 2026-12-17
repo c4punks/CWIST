@@ -1,0 +1,78 @@
+From 61cdb3d626bcd76d5ca7b1362f8a81ee2d887898 Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 10:47:48 +0900
+Subject: [PATCH 7/9] Send a reserved setting in the HTTP/3 SETTINGS frame
+
+RFC 9114, Section 7.2.4.1: endpoints SHOULD include at least one setting
+whose identifier has the form 0x1f * N + 0x21.
+---
+CWIST patch header
+Applies to: litespeedtech/lsquic v4.13.0 (76b653025b67)
+Upstream status: not submitted yet
+Why CWIST needs it: the server's SETTINGS carried no reserved identifier (case
+  h3-31).
+Remove when: an lsquic release that CWIST pins sends a reserved setting.
+
+ src/liblsquic/lsquic_hcso_writer.c | 23 +++++++++++++++++++++--
+ 1 file changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/src/liblsquic/lsquic_hcso_writer.c b/src/liblsquic/lsquic_hcso_writer.c
+index 099b252..7e5bacd 100644
+--- a/src/liblsquic/lsquic_hcso_writer.c
++++ b/src/liblsquic/lsquic_hcso_writer.c
+@@ -21,6 +21,13 @@
+ #include "lsquic_byteswap.h"
+ #include "lsquic_hcso_writer.h"
+ #include "lsquic_conn.h"
++#include "lsquic_malo.h"
++#include "lsquic_conn_flow.h"
++#include "lsquic_rtt.h"
++#include "lsquic_mm.h"
++#include "lsquic_crand.h"
++#include "lsquic_conn_public.h"
++#include "lsquic_engine_public.h"
+ 
+ #define LSQUIC_LOGGER_MODULE LSQLM_HCSO_WRITER
+ #define LSQUIC_LOG_CONN_ID \
+@@ -130,6 +137,9 @@ lsquic_hcso_write_settings (struct hcso_writer *writer,
+ {
+     unsigned char *p;
+     unsigned bits;
++    struct crand *const crand
++                    = writer->how_stream->conn_pub->enpub->enp_crand;
++    unsigned grease_id;
+     int was_empty;
+ #ifdef NDEBUG
+ #   define frame_size_len 1
+@@ -140,10 +150,10 @@ lsquic_hcso_write_settings (struct hcso_writer *writer,
+ #   define frame_size_len 2
+ #endif
+     unsigned char buf[1 /* Frame type */ + /* Frame size */ frame_size_len
+-        /* There are maximum seven settings that need to be written out and
++        /* There are maximum eight settings that need to be written out and
+          * each value can be encoded in maximum 8 bytes:
+          */
+-        + 7 * (
++        + 8 * (
+ #ifdef NDEBUG
+             1   /* Each setting needs 1-byte varint number, */
+ #else
+@@ -232,6 +242,15 @@ lsquic_hcso_write_settings (struct hcso_writer *writer,
+     }
+ #endif
+ 
++    /* [RFC 9114], Section 7.2.4.1: include at least one setting with an
++     * identifier of the form 0x1f * N + 0x21.  The peer ignores it.
++     */
++    grease_id = 0x21 + 0x1f * (unsigned) lsquic_crand_get_byte(crand);
++    bits = hcso_setting_type2bits(writer, grease_id);
++    vint_write(p, grease_id, bits, 1 << bits);
++    p += 1 << bits;
++    *p++ = lsquic_crand_get_byte(crand) & 0x3F;
++
+ #ifdef NDEBUG
+     buf[1] = p - buf - 2;
+ #else
+-- 
+2.47.3
+

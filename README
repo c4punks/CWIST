@@ -118,7 +118,7 @@ Reverse proxy   Registered HTTP/1.1, h2/h2c, HTTP/3, WebSocket and
                 CONNECT routes, plus raw TCP and UDP forwarding for
                 Redis, NATS, Memcached, DNS, NTP, Syslog and TLS tunnels
 
-TLS / Security  BoringSSL, PQC hybrid groups, ECH, JWT,
+TLS / Security  BoringSSL, PQC hybrid groups, JWT,
                 DB Crypt, Monocypher
 
 Database        SQLite3 + ORM, Nuke DB (in-memory + WAL sync),

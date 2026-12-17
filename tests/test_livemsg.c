@@ -464,6 +464,13 @@ static void test_raw_server(void) {
     ws_write(a, CWIST_WS_FRAME_BINARY, "too-big", 7);
     ws_write(a, CWIST_WS_FRAME_BINARY, "after", 5);
     expect_frame(a, "after", 5);
+    /* A PING payload is echoed in the PONG only; it is not processed. */
+    ws_write(a, CWIST_WS_FRAME_PING, "echo", 4);
+    client_frame pong = ws_read(a);
+    assert(pong.opcode == CWIST_WS_FRAME_PONG && pong.len == 4);
+    frame_free(&pong);
+    ws_write(a, CWIST_WS_FRAME_BINARY, "after", 5);
+    expect_frame(a, "after", 5);
     ws_write(a, CWIST_WS_FRAME_BINARY, "max", 3);
     client_frame max = ws_read(a);
     assert(max.len == CWIST_LIVEMSG_MAX_MESSAGE_BYTES);
@@ -539,6 +546,21 @@ static void test_json_server(void) {
     root = cJSON_ParseWithLength((char *)response.payload, response.len);
     cJSON *string_value = root ? cJSON_GetObjectItem(root, "value") : NULL;
     assert(cJSON_IsString(string_value) && strcmp(string_value->valuestring, "a\\b") == 0);
+    cJSON_Delete(root);
+    frame_free(&response);
+
+    /* A keepalive PING gets a PONG and nothing else: control frames are not
+     * application messages, so the codec never sees the empty payload. */
+    ws_write(fd, CWIST_WS_FRAME_PING, "", 0);
+    client_frame pong = ws_read(fd);
+    assert(pong.opcode == CWIST_WS_FRAME_PONG && pong.len == 0);
+    frame_free(&pong);
+    ws_write(fd, CWIST_WS_FRAME_TEXT, request, sizeof(request) - 1);
+    response = ws_read(fd);
+    assert(response.opcode == CWIST_WS_FRAME_TEXT);
+    root = cJSON_ParseWithLength((char *)response.payload, response.len);
+    value = root ? cJSON_GetObjectItem(root, "value") : NULL;
+    assert(cJSON_IsNumber(value) && value->valueint == 42);
     cJSON_Delete(root);
     frame_free(&response);
     close(fd);

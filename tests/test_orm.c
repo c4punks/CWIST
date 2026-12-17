@@ -172,6 +172,17 @@ static void test_insert_returning(void) {
     assert(rc(cwist_orm_insert_r(orm, "u", row, "id", &via_macro)) == 0);
     assert(via_macro == 5);
 
+    /* On SQLite the value is the last insert id whatever column is named:
+     * "name" and "*" give the id, never the name or a row object. */
+    cJSON *via_json = NULL;
+    assert(rc(cwist_orm_insert_r(orm, "u", row, "name", &via_json)) == 0);
+    assert(cJSON_IsNumber(via_json) && via_json->valuedouble == 6);
+    cJSON_Delete(via_json);
+    via_json = NULL;
+    assert(rc(cwist_orm_insert_r(orm, "u", row, "*", &via_json)) == 0);
+    assert(cJSON_IsNumber(via_json) && via_json->valuedouble == 7);
+    cJSON_Delete(via_json);
+
     /* Large rowids round-trip exactly up to 2^53. */
     assert(rc(cwist_orm_exec(orm, "INSERT INTO u(id, name) VALUES (9007199254740990, 'big');")) ==
            0);
@@ -308,6 +319,17 @@ static void test_exact_i64(void) {
     assert(rc(cwist_orm_select_one_i64(orm, "x", "t", "id = 3", &v)) == CWIST_ERROR_PROTOCOL);
     assert(rc(cwist_orm_select_one_i64(orm, "x", "t", "id = 4", &v)) == CWIST_ERROR_PROTOCOL);
     assert(rc(cwist_orm_select_one_i64(orm, "x", "t", "id = 5", &v)) == CWIST_ERROR_PROTOCOL);
+    /* The predicate and the column get the same validation as in
+     * cwist_orm_select_one_llong(): no stacked statement reaches the worker. */
+    assert(rc(cwist_orm_select_one_llong(orm, "x", "v", "id = 1; DELETE FROM x; --", &legacy)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    assert(rc(cwist_orm_select_one_i64(orm, "x", "v", "id = 1; DELETE FROM x; --", &v)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    assert(rc(cwist_orm_select_one_i64(orm, "x", "v FROM x; DELETE FROM x; --", NULL, &v)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    int64_t kept = 0;
+    assert(rc(cwist_orm_select_one_i64(orm, "x", "v", "id = 2", &kept)) == 0 &&
+           kept == INT64_MIN);
     assert(rc(cwist_orm_select_one_i64(orm, "x", "t", "id = 6", &v)) == CWIST_ERROR_PROTOCOL);
     assert(rc(cwist_orm_select_one_i64(orm, "x", "t", "id = 7", &v)) == CWIST_ERROR_PROTOCOL);
     assert(rc(cwist_orm_select_one_i64(orm, "x", "t", "id = 8", &v)) == CWIST_ERROR_PROTOCOL);

@@ -138,8 +138,12 @@ static void test_autoescape_filters(cJSON *context) {
 }
 
 static void test_include_root(const cJSON *context) {
-    char base[] = "/tmp/cwist-template-root-XXXXXX";
-    assert(mkdtemp(base) != NULL);
+    /* Confined includes report resolved paths, and /tmp is a symlink on
+     * macOS, so compare against the resolved directory. */
+    char made[] = "/tmp/cwist-template-root-XXXXXX";
+    assert(mkdtemp(made) != NULL);
+    char base[PATH_MAX];
+    assert(realpath(made, base) != NULL);
 
     char root[PATH_MAX], partials[PATH_MAX], outside[PATH_MAX], evil[PATH_MAX];
     join_path(root, sizeof(root), base, "root");
@@ -306,7 +310,51 @@ static void test_unclosed_comment_is_an_error(void) {
     assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
 }
 
+static void expect_render(const char *text, const char *json, const char *expected) {
+    cJSON *context = cJSON_Parse(json);
+    assert(context != NULL);
+    cwist_template_error_t error;
+    cwist_sstring *rendered = cwist_template_render_ex(text, context, &error);
+    assert(rendered != NULL);
+    if (strcmp(rendered->data, expected) != 0) {
+        fprintf(stderr, "template %s\n  expected: %s\n  actual:   %s\n", text, expected,
+                rendered->data);
+        assert(0);
+    }
+    cwist_sstring_destroy(rendered);
+    cJSON_Delete(context);
+}
+
+/* The loop variable shadows any context key with its name, an outer loop
+ * variable included.  Names compare without case, like every lookup. */
+static void test_loop_variable_shadows_context(void) {
+    expect_render("{% for user in users %}{{ user.name }},{% endfor %}",
+                  "{\"user\":{\"name\":\"ADMIN\"},\"users\":[{\"name\":\"a\"},{\"name\":\"b\"}]}",
+                  "a,b,");
+    expect_render("{% for x in rows %}{% for x in x.cells %}{{ x }}{% endfor %};{% endfor %}",
+                  "{\"rows\":[{\"cells\":[1,2]},{\"cells\":[3,4]}]}", "12;34;");
+    expect_render("{% for item in items %}{{ item }}{% endfor %}",
+                  "{\"Item\":\"OUTER\",\"items\":[\"a\",\"b\"]}", "ab");
+    /* The outer value is back after the loop. */
+    expect_render("{% for user in users %}{{ user }}{% endfor %}{{ user }}",
+                  "{\"user\":\"outer\",\"users\":[\"a\"]}", "aouter");
+}
+
+/* Any whitespace separates the words of a tag, a CR or a line break
+ * included; the block scanner and the renderer agree on where a tag name
+ * ends. */
+static void test_tag_whitespace(void) {
+    expect_render("{% if a %}X{% endif\r\n%}Y", "{\"a\":true}", "XY");
+    expect_render("{% for x in xs %}[{{ x }}]{% endfor\r\n%}T", "{\"xs\":[1,2]}", "[1][2]T");
+    expect_render("{% if a %}X{% else\r\n%}Z{% endif %}Y", "{\"a\":true}", "XY");
+    expect_render("{% if name\r%}Y{% else %}N{% endif %}", "{\"name\":\"n\"}", "Y");
+    expect_render("{{\n  name | upper\n}}", "{\"name\":\"n\"}", "N");
+    expect_render("{{\tname\t}}", "{\"name\":\"n\"}", "n");
+}
+
 int main(void) {
+    test_loop_variable_shadows_context();
+    test_tag_whitespace();
     cJSON *context = cJSON_CreateObject();
     assert(context != NULL);
     assert(cJSON_AddStringToObject(context, "name", "world") != NULL);

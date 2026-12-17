@@ -2995,6 +2995,14 @@ const char *cwist_http_request_path_param(const cwist_http_request *req, const c
     return cwist_query_map_get(req->path_params, name);
 }
 
+struct cwist_app *cwist_http_request_app(const cwist_http_request *req) {
+    return req ? req->app : NULL;
+}
+
+cwist_db *cwist_http_request_db(const cwist_http_request *req) {
+    return req ? req->db : NULL;
+}
+
 cwist_http_status_t cwist_http_response_status(const cwist_http_response *res) {
     return res ? res->status_code : (cwist_http_status_t)0;
 }
@@ -7532,10 +7540,12 @@ static int http_accept_blocking(int server_fd) {
 cwist_error_t cwist_accept_socket(int server_fd, struct sockaddr *sockv4,
                                   void (*handler_func)(int client_fd, void *), void *ctx) {
     int client_fd = -1;
-    struct sockaddr_in peer_addr;
-    socklen_t addrlen = sizeof(peer_addr);
+    /* A dual-stack listener reports sockaddr_in6 peers.  accept(2) writes the
+     * real address length back, so the length is reset for every call. */
+    struct sockaddr_storage peer_addr;
 
     while (true) {
+        socklen_t addrlen = sizeof(peer_addr);
         if ((client_fd = accept(server_fd, (struct sockaddr *)&peer_addr, &addrlen)) < 0) {
             if (errno == EINTR) continue;
             // ... (error handling)
@@ -7547,7 +7557,7 @@ cwist_error_t cwist_accept_socket(int server_fd, struct sockaddr *sockv4,
         }
 
         if (sockv4) {
-            memcpy(sockv4, &peer_addr, sizeof(peer_addr));
+            memcpy(sockv4, &peer_addr, sizeof(struct sockaddr_in));
         }
 
         int nodelay = 1;

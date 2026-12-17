@@ -44,8 +44,13 @@ static void flash_session_load(cwist_http_request *req) {
         cJSON_Delete(root);
         return;
     }
+    /* Entries the request map already holds are current (every change is
+     * written back to the session).  Setting them again would free the value
+     * strings that earlier cwist_flash_peek() calls returned. */
     for (cJSON *item = root->child; item; item = item->next) {
-        if (item->string && cJSON_IsString(item)) cwist_query_map_set(req->flash, item->string, item->valuestring);
+        if (item->string && cJSON_IsString(item) &&
+            !cwist_query_map_get(req->flash, item->string))
+            cwist_query_map_set(req->flash, item->string, item->valuestring);
     }
     cJSON_Delete(root);
 }
@@ -61,6 +66,9 @@ static void flash_session_load(cwist_http_request *req) {
  */
 void cwist_flash_set(cwist_http_request *req, const char *key, const char *value) {
     if (!req || !key) return;
+    /* Bring in what the session already holds, or the store below would
+     * replace it with this one entry. */
+    flash_session_load(req);
     if (!req->flash) {
         req->flash = cwist_query_map_create();
     }

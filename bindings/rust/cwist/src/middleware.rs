@@ -155,19 +155,13 @@ pub fn cors_allow_origin(origin: &str) -> Result<BuiltinMiddleware, Error> {
 /// authentication it asked for. A secret containing a NUL byte returns
 /// [`Error::InteriorNul`].
 ///
-/// # Safety / Lifetime
-///
-/// The C factory borrows `secret` for the lifetime of the application. The
-/// safe API therefore requires `&'static str`. If you need a dynamic secret,
-/// leak a [`CString`] with `into_raw` and accept that it will live until the
-/// process exits.
-pub fn jwt_auth(secret: &'static str) -> Result<BuiltinMiddleware, Error> {
+/// The secret is copied: it does not have to outlive the call.
+pub fn jwt_auth(secret: &str) -> Result<BuiltinMiddleware, Error> {
     let secret = CString::new(secret).map_err(|_| Error::InteriorNul("JWT secret"))?;
-    // SAFETY: cwist_mw_jwt_auth returns a static function pointer (or NULL
-    // when its secret slots are full) and borrows the secret for the
-    // application lifetime. We leak the CString to satisfy that contract.
-    let ptr = secret.into_raw();
-    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_jwt_auth(ptr) }).ok_or(Error::Middleware)
+    // SAFETY: cwist_mw_jwt_auth copies the secret and returns a static
+    // function pointer, or NULL when its secret slots are full.
+    BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_jwt_auth(secret.as_ptr()) })
+        .ok_or(Error::Middleware)
 }
 
 /// Response compression middleware.
@@ -227,4 +221,127 @@ pub fn otel_trace(
     // SAFETY: all strings are live for the call and CWIST copies them.
     BuiltinMiddleware::from_factory(unsafe { sys::cwist_mw_otel_trace(&cfg) })
         .ok_or(Error::Middleware)
+}
+
+/// CSRF protection with the double-submit cookie pattern.
+///
+/// Safe requests (`GET`, `HEAD`, `OPTIONS`) get a `csrf_token` cookie when
+/// they have none; unsafe requests must send the same value back as the
+/// `X-CSRF-Token` header or a `_csrf` form field, or they are answered 403.
+/// Handlers read the token with
+/// [`Request::csrf_token`](crate::Request::csrf_token).
+///
+/// Tokens are signed with the app's session secret
+/// ([`App::use_session`](crate::App::use_session)); without one a random
+/// key is created now, which invalidates tokens at every restart.
+pub fn csrf(app: &crate::App) -> BuiltinMiddleware {
+    // SAFETY: the app is live; the factory returns a static function.
+    BuiltinMiddleware::from_static(unsafe { sys::cwist_mw_csrf(app.raw.as_ptr()) })
+}
+
+/// Session middleware: loads the signed session cookie before the handler
+/// and commits it afterwards. Handlers use
+/// [`Request::session`](crate::Request::session). Creates a random session
+/// secret when the app has none.
+pub fn session(app: &crate::App) -> BuiltinMiddleware {
+    // SAFETY: the app is live; the factory returns a static function.
+    BuiltinMiddleware::from_static(unsafe { sys::cwist_mw_session(app.raw.as_ptr()) })
+}
+
+/// Signature-based request screening (WAF-lite): requests whose path,
+/// query, header names or text bodies match an attack signature get 400.
+/// A best-effort tripwire, not a security boundary.
+pub fn waf_lite() -> BuiltinMiddleware {
+    // SAFETY: the factory returns a static function.
+    BuiltinMiddleware::from_static(unsafe { sys::cwist_mw_waf_lite() })
+}
+
+/// Whether `input` passes the WAF-lite signature screen.
+pub fn waf_is_safe(input: &[u8]) -> bool {
+    // SAFETY: input is read for its length only.
+    unsafe { sys::cwist_waf_is_safe(input.as_ptr().cast(), input.len()) }
+}
+
+/// Escapes `input` for safe inclusion in HTML text and attribute values.
+pub fn sanitize_html(input: &str) -> Result<String, Error> {
+    let input = CString::new(input).map_err(|_| Error::InteriorNul("HTML input"))?;
+    // SAFETY: input is a valid C string; the result is a cwist_alloc
+    // string that take_cwist_str copies and frees.
+    let out = unsafe { crate::support::take_cwist_str(sys::cwist_sanitize_html(input.as_ptr())) }
+        .ok_or(Error::Call("cwist_sanitize_html"))?;
+    String::from_utf8(out).map_err(|_| Error::Utf8)
+}
+
+/// Clears the process-local table of the per-IP rate limiter
+/// ([`rate_limit_ip`]), so every client starts a new window.
+pub fn rate_limit_reset() {
+    // SAFETY: the table is internally locked.
+    unsafe { sys::cwist_mw_rate_limit_reset() };
+}
+
+impl crate::App {
+    /// Appends the compression middleware with its own size threshold
+    /// (`cwist_mw_compress_ex`), unlike [`compress`], whose threshold is
+    /// process-wide. The app owns the middleware state and releases it.
+    pub fn use_compression(&mut self, min_body_size: usize) -> Result<(), Error> {
+        // Registers the built-in backends once, as `compress` does.
+        let _ = compress(min_body_size);
+        let mut ctx: *mut std::ffi::c_void = std::ptr::null_mut();
+        let mut destroy: sys::cwist_middleware_ctx_destroy_func = None;
+        // SAFETY: the out pointers are valid; the factory returns the
+        // middleware together with its context and destructor.
+        let mw = unsafe { sys::cwist_mw_compress_ex(min_body_size, &mut ctx, &mut destroy) };
+        if mw.is_none() {
+            return Err(Error::Middleware);
+        }
+        // SAFETY: the app is live; ownership of ctx passes to it with the
+        // destructor the factory supplied, on every outcome.
+        let err = unsafe { sys::cwist_app_use_ex(self.raw.as_ptr(), None, mw, ctx, destroy) };
+        if crate::http::consume(err) {
+            Ok(())
+        } else {
+            Err(Error::Middleware)
+        }
+    }
+}
+
+/// Per-IP rate limiter with a 60-second window shared through Redis (one
+/// atomic Lua command per request), for several server processes behind
+/// one limit.
+///
+/// The client is the socket peer; forwarded headers are ignored. A
+/// rejected request gets 429 with `Retry-After`. When Redis cannot be
+/// reached within `timeout` (at most 60 s), requests are rejected if
+/// `fail_closed` is set and let through otherwise. `key_prefix` defaults
+/// to `"cwist:rl:"`.
+///
+/// CWIST keeps the configuration, including the pool, for the rest of the
+/// process, which is why the pool is `'static` (for example
+/// `Box::leak(Box::new(pool))`). It supports eight distinct
+/// configurations per process; an equal configuration reuses its slot.
+/// Use a dedicated pool on database 0 without `AUTH`, and serve with one
+/// worker so the pool is not shared across a fork.
+pub fn rate_limit_ip_redis(
+    pool: &'static crate::redis::RedisPool,
+    requests_per_minute: u32,
+    key_prefix: Option<&str>,
+    timeout: std::time::Duration,
+    fail_closed: bool,
+) -> Result<BuiltinMiddleware, Error> {
+    let prefix = crate::support::opt_cstr(key_prefix, "key prefix")?;
+    let cfg = sys::cwist_rate_limit_redis_cfg_t {
+        pool: pool.as_ptr(),
+        requests_per_minute: i32::try_from(requests_per_minute).unwrap_or(i32::MAX),
+        key_prefix: crate::support::opt_ptr(&prefix),
+        timeout_ms: u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX),
+        fail_closed,
+    };
+    // SAFETY: the configuration is read for the call (CWIST copies the
+    // prefix); the pool it keeps is 'static. The result is NULL or a
+    // static function pointer.
+    let mw = unsafe { sys::cwist_mw_rate_limit_ip_redis(&cfg) };
+    if mw.is_none() {
+        return Err(Error::Middleware);
+    }
+    Ok(BuiltinMiddleware::from_static(mw))
 }

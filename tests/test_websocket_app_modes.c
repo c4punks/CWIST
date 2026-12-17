@@ -22,12 +22,18 @@
  * Handlers read the upgrade request (path, query, headers) through
  * cwist_websocket_request() and cwist_websocket_async_request() after the
  * HTTP layer released it.
+ *
+ * cwist_app_ws_async_ex() (#36): on_open runs before the first message and
+ * can send, every callback gets the route's context, and on_close runs once
+ * per opened connection, for a close handshake and for a dropped peer, also
+ * on a route registered without on_open.
  */
 
 #include <cwist/app.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/net/websocket/websocket.h>
 #include <cwist/net/websocket/websocket_async.h>
+#include <cwist/net/graphql/graphql_ws.h>
 
 #include <arpa/inet.h>
 #include <assert.h>
@@ -39,6 +45,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdatomic.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -100,6 +108,51 @@ static void async_echo(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     cwist_websocket_frame_destroy(frame);
 }
 
+/* Context of the cwist_app_ws_async_ex() routes. It lives in memory shared
+ * with the forked server and its workers, so the test process can read the
+ * counters. */
+typedef struct {
+    char prefix[8];
+    atomic_int opens;
+    atomic_int messages;
+    atomic_int closes;
+    atomic_int bad_ctx;
+} async_ex_ctx;
+
+static async_ex_ctx *g_ex;      /* route with on_open and on_close */
+static async_ex_ctx *g_ex_only; /* route with on_close only */
+
+static void async_ex_open(cwist_websocket_async *ws, void *user_data) {
+    async_ex_ctx *c = (async_ex_ctx *)user_data;
+    if (c != g_ex) atomic_fetch_add(&g_ex->bad_ctx, 1);
+    atomic_fetch_add(&c->opens, 1);
+    /* The upgrade request is readable and the connection can send already. */
+    const cwist_http_request *req = cwist_websocket_async_request(ws);
+    char hello[64];
+    int n = snprintf(hello, sizeof(hello), "open:%s%s", c->prefix,
+                     req && req->path && req->path->data ? req->path->data : "?");
+    cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)hello, (size_t)n);
+}
+
+static void async_ex_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    async_ex_ctx *c = (async_ex_ctx *)user_data;
+    atomic_fetch_add(&c->messages, 1);
+    if ((frame->opcode == CWIST_WS_FRAME_TEXT || frame->opcode == CWIST_WS_FRAME_BINARY) &&
+        frame->payload_len < 64) {
+        uint8_t out[128];
+        size_t plen = strlen(c->prefix);
+        memcpy(out, c->prefix, plen);
+        memcpy(out + plen, frame->payload, frame->payload_len);
+        cwist_websocket_async_send(ws, frame->opcode, out, plen + frame->payload_len);
+    }
+    cwist_websocket_frame_destroy(frame);
+}
+
+static void async_ex_close(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    atomic_fetch_add(&((async_ex_ctx *)user_data)->closes, 1);
+}
+
 /* "path|query|X-Token|room" from the upgrade request a handler sees. */
 static size_t request_info(const cwist_http_request *req, char *out, size_t cap) {
     if (!req) return (size_t)snprintf(out, cap, "no request");
@@ -130,6 +183,30 @@ static void async_request(cwist_websocket_async *ws, cwist_ws_frame *frame, void
         return;
     }
     async_echo(ws, frame, user_data);
+}
+
+/* cwist_app_graphql_ws() (#36): one subscription field on the "counter"
+ * topic, and an HTTP route that publishes to it from the worker that
+ * serves the request. */
+static cwist_graphql_event_source_t *gql_counter_subscribe(const cJSON *args,
+                                                           const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    cwist_graphql_event_source_t *src = cwist_graphql_event_source_create();
+    if (src && !cwist_graphql_event_source_add_topic(src, "counter")) {
+        cwist_graphql_event_source_destroy(src);
+        src = NULL;
+    }
+    return src;
+}
+
+static void gql_publish_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    cJSON *payload = cJSON_CreateNumber(7);
+    size_t queued = cwist_graphql_publish("counter", payload);
+    cJSON_Delete(payload);
+    cwist_sstring_assign(res->body, queued ? "queued" : "none");
 }
 
 /* Stands in for an auth middleware: "X-Deny" gets 401 and no upgrade. */
@@ -177,6 +254,13 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
                             opt_ex_prefix, NULL)
                 .error.err_i16 != 0)
         _exit(7);
+    if (cwist_app_ws_async_ex(app, "/async-ex", async_ex_open, async_ex_message, async_ex_close,
+                              g_ex, NULL)
+                .error.err_i16 != 0 ||
+        cwist_app_ws_async_ex(app, "/async-ex-close", NULL, async_ex_message, async_ex_close,
+                              g_ex_only, NULL)
+                .error.err_i16 != 0)
+        _exit(8);
     cwist_app_ws_async(app, "/async-plain", async_echo, NULL);
     if (!cwist_app_ws_set_deflate(app, "/ws-plain", false) ||
         !cwist_app_ws_set_deflate(app, "/async-plain", false))
@@ -185,6 +269,14 @@ static void run_server(int port, int c1m, int tls, const char *env_origins) {
     if (cwist_app_ws_allow_origins(app, "/nope", origins, 2) ||
         cwist_app_ws_set_deflate(app, "/nope", false))
         _exit(6);
+    /* The route keeps the endpoint: the caller's reference can go now. */
+    cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+    cwist_graphql_ws_t *gws = schema ? cwist_graphql_ws_create(schema) : NULL;
+    if (!gws || !cwist_graphql_ws_add_subscription(gws, "counter", gql_counter_subscribe, NULL) ||
+        cwist_app_graphql_ws(app, "/graphql", gws).error.err_i16 != 0)
+        _exit(9);
+    cwist_graphql_ws_destroy(gws);
+    cwist_app_get(app, "/gql-publish", gql_publish_handler);
     cwist_app_listen_ex(app, port, 2, c1m);
     _exit(0);
 }
@@ -399,6 +491,173 @@ static void check_ctx_session(int port, int tls, const char *path, const char *e
     client_close(&c);
 }
 
+/* Wait until @p counter reaches @p want (the server runs in another process). */
+static void await_count(atomic_int *counter, int want) {
+    for (int i = 0; i < 400 && atomic_load(counter) != want; i++) usleep(10 * 1000);
+    if (atomic_load(counter) != want)
+        fprintf(stderr, "counter is %d, want %d\n", atomic_load(counter), want);
+    assert(atomic_load(counter) == want);
+}
+
+/* cwist_app_ws_async_ex(): open greeting, context echo, one on_close per
+ * connection whether the peer completes the close handshake or just drops. */
+static void check_async_ex(int port, int tls) {
+    int opens = atomic_load(&g_ex->opens), closes = atomic_load(&g_ex->closes);
+    int messages = atomic_load(&g_ex->messages);
+    uint8_t head0, payload[128];
+    size_t len;
+    client_t c;
+
+    assert(upgrade_with(&c, port, tls, "/async-ex", NULL, NULL, 0) == 101);
+    read_frame(&c, &head0, payload, &len); /* sent from on_open */
+    assert(head0 == 0x81 && len == 17 && memcmp(payload, "open:ex:/async-ex", 17) == 0);
+    send_frame(&c, 0x81, "hello", 5);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81 && len == 8 && memcmp(payload, "ex:hello", 8) == 0);
+    assert(atomic_load(&g_ex->opens) == opens + 1 && atomic_load(&g_ex->closes) == closes);
+    const uint8_t code[2] = {0x03, 0xE8}; /* 1000 */
+    send_frame(&c, 0x88, code, sizeof(code));
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x88);
+    client_close(&c);
+    await_count(&g_ex->closes, closes + 1);
+    assert(atomic_load(&g_ex->messages) == messages + 1);
+
+    /* A peer that drops the connection without a Close frame. */
+    assert(upgrade_with(&c, port, tls, "/async-ex", NULL, NULL, 0) == 101);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81);
+    client_close(&c);
+    await_count(&g_ex->closes, closes + 2);
+    assert(atomic_load(&g_ex->opens) == opens + 2);
+
+    /* A frame pipelined with the upgrade is parsed inside the attach, after
+     * on_open; its protocol error (unmasked) ends the connection there. */
+    assert(client_connect(&c, port, tls) == 0);
+    char req[512];
+    int req_len = snprintf(req, sizeof(req), upgrade_req_fmt, "/async-ex");
+    static const uint8_t unmasked[] = {0x81, 0x01, 'x'};
+    memcpy(req + req_len, unmasked, sizeof(unmasked));
+    client_send(&c, req, (size_t)req_len + sizeof(unmasked));
+    await_count(&g_ex->closes, closes + 3);
+    assert(atomic_load(&g_ex->opens) == opens + 3);
+    client_close(&c);
+
+    /* No on_open: on_close still runs once per connection. */
+    int only = atomic_load(&g_ex_only->closes);
+    assert(upgrade_with(&c, port, tls, "/async-ex-close", NULL, NULL, 0) == 101);
+    send_frame(&c, 0x81, "hi", 2);
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x81 && len == 7 && memcmp(payload, "only:hi", 7) == 0);
+    client_close(&c);
+    await_count(&g_ex_only->closes, only + 1);
+    assert(client_connect(&c, port, tls) == 0);
+    req_len = snprintf(req, sizeof(req), upgrade_req_fmt, "/async-ex-close");
+    memcpy(req + req_len, unmasked, sizeof(unmasked));
+    client_send(&c, req, (size_t)req_len + sizeof(unmasked));
+    await_count(&g_ex_only->closes, only + 2);
+    client_close(&c);
+    assert(atomic_load(&g_ex_only->opens) == 0);
+
+    /* A refused upgrade is not a connection: no hook runs. */
+    assert(upgrade_status(port, tls, "/async-ex", "Origin: https://evil.example\r\n") == 403);
+    assert(upgrade_status(port, tls, "/async-ex", "X-Deny: 1\r\n") == 401);
+    usleep(50 * 1000);
+    assert(atomic_load(&g_ex->opens) == opens + 3 && atomic_load(&g_ex->closes) == closes + 3);
+    assert(atomic_load(&g_ex->bad_ctx) == 0);
+}
+
+/* A text frame whose payload contains every string in @p needles. */
+static void expect_text_with(client_t *c, const char *const *needles, size_t count) {
+    uint8_t head0;
+    uint8_t payload[128];
+    size_t len = 0;
+    read_frame(c, &head0, payload, &len);
+    assert(head0 == 0x81);
+    payload[len] = '\0';
+    for (size_t i = 0; i < count; i++) {
+        if (!strstr((const char *)payload, needles[i])) {
+            fprintf(stderr, "frame \"%s\" lacks \"%s\"\n", (const char *)payload, needles[i]);
+            abort();
+        }
+    }
+}
+
+/* cwist_app_graphql_ws(): the route negotiates graphql-transport-ws and
+ * speaks the protocol, with no upgrade or reactor code in the application. */
+static void check_graphql_route(int port, int tls) {
+    static const char proto[] = "Sec-WebSocket-Protocol: graphql-transport-ws\r\n";
+    /* Without the subprotocol, or with another one only: 400. */
+    assert(upgrade_status(port, tls, "/graphql", NULL) == 400);
+    assert(upgrade_status(port, tls, "/graphql", "Sec-WebSocket-Protocol: chat\r\n") == 400);
+    /* Middleware still sees the upgrade request first. */
+    char denied[128];
+    snprintf(denied, sizeof(denied), "%sX-Deny: 1\r\n", proto);
+    assert(upgrade_status(port, tls, "/graphql", denied) == 401);
+
+    client_t c;
+    char head[1024];
+    assert(upgrade_with(&c, port, tls, "/graphql",
+                        "Sec-WebSocket-Protocol: chat, graphql-transport-ws\r\n", head,
+                        sizeof(head)) == 101);
+    assert(strstr(head, "Sec-WebSocket-Protocol: graphql-transport-ws\r\n") != NULL);
+
+    static const char init[] = "{\"type\":\"connection_init\"}";
+    send_frame(&c, 0x81, init, sizeof(init) - 1);
+    static const char *const ack[] = {"connection_ack"};
+    expect_text_with(&c, ack, 1);
+
+    static const char ping[] = "{\"type\":\"ping\"}";
+    send_frame(&c, 0x81, ping, sizeof(ping) - 1);
+    static const char *const pong[] = {"pong"};
+    expect_text_with(&c, pong, 1);
+
+    static const char subscribe[] = "{\"id\":\"1\",\"type\":\"subscribe\",\"payload\":"
+                                    "{\"query\":\"subscription { counter }\"}}";
+    send_frame(&c, 0x81, subscribe, sizeof(subscribe) - 1);
+    /* The subscription is registered once the server has read the frame;
+     * the ping after it is answered after that. */
+    send_frame(&c, 0x81, ping, sizeof(ping) - 1);
+    expect_text_with(&c, pong, 1);
+
+    /* The broker is per process and the server runs two workers: publish
+     * through requests until one has reached the worker that holds this
+     * connection. */
+    int queued = 0;
+    for (int i = 0; i < 200 && !queued; i++) {
+        client_t h;
+        assert(client_connect(&h, port, tls) == 0);
+        static const char get[] = "GET /gql-publish HTTP/1.1\r\nHost: x\r\n"
+                                  "Connection: close\r\n\r\n";
+        client_send(&h, get, sizeof(get) - 1);
+        assert(read_status(&h) == 200);
+        char body[16] = {0};
+        ssize_t n = client_recv(&h, body, sizeof(body) - 1);
+        queued = n >= 6 && memcmp(body, "queued", 6) == 0;
+        client_close(&h);
+    }
+    assert(queued);
+    static const char *const next[] = {"\"next\"", "\"1\"", "counter", "7"};
+    expect_text_with(&c, next, 4);
+
+    /* complete ends the operation; the connection stays usable. */
+    static const char complete[] = "{\"id\":\"1\",\"type\":\"complete\"}";
+    send_frame(&c, 0x81, complete, sizeof(complete) - 1);
+    send_frame(&c, 0x81, ping, sizeof(ping) - 1);
+    expect_text_with(&c, pong, 1);
+    client_close(&c);
+
+    /* A subscribe before connection_init is a protocol error: close 4401. */
+    assert(upgrade_with(&c, port, tls, "/graphql", proto, NULL, 0) == 101);
+    send_frame(&c, 0x81, subscribe, sizeof(subscribe) - 1);
+    uint8_t head0;
+    uint8_t payload[128];
+    size_t len = 0;
+    read_frame(&c, &head0, payload, &len);
+    assert(head0 == 0x88 && len >= 2 && ((payload[0] << 8) | payload[1]) == 4401);
+    client_close(&c);
+}
+
 static void check_mode(int c1m, int tls) {
     int port = free_tcp_port();
     assert(port > 0);
@@ -421,6 +680,15 @@ static void check_mode(int c1m, int tls) {
     check_ctx_session(port, tls, "/ws-opt-ex", "optex:hello");
     /* The async route needs the C1M reactor; classic mode answers 501. */
     if (c1m) check_echo_session(port, tls, "/async");
+    if (c1m)
+        check_async_ex(port, tls);
+    else
+        assert(upgrade_status(port, tls, "/async-ex", NULL) == 501);
+    if (c1m)
+        check_graphql_route(port, tls);
+    else
+        assert(upgrade_status(port, tls, "/graphql",
+                              "Sec-WebSocket-Protocol: graphql-transport-ws\r\n") == 501);
 
     if (c1m) {
         /* A frame sent before the 101 is a protocol error. */
@@ -582,6 +850,13 @@ static void check_policy(int c1m, int tls) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    async_ex_ctx *shared = mmap(NULL, 2 * sizeof(*shared), PROT_READ | PROT_WRITE,
+                                MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    assert(shared != MAP_FAILED);
+    g_ex = &shared[0];
+    g_ex_only = &shared[1];
+    snprintf(g_ex->prefix, sizeof(g_ex->prefix), "ex:");
+    snprintf(g_ex_only->prefix, sizeof(g_ex_only->prefix), "only:");
     for (int tls = 0; tls <= 1; tls++) {
         check_mode(1, tls);
         check_mode(0, tls);

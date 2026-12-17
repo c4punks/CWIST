@@ -21,6 +21,7 @@
 #include <cwist/core/mem/alloc.h>
 #include <cwist/net/http/writer_fast.h>
 #include <cwist/sys/io/reactor.h>
+#include "../../sys/io/reactor_rx.h"
 bool cwist_reactor_is_single_slot(const cwist_reactor_t *reactor);
 #include "ws_frame_validation.h"
 #include "ws_tls.h"
@@ -70,6 +71,7 @@ struct cwist_websocket_async {
     cwist_ws_on_message_t on_message;
     cwist_ws_on_close_t on_close;
     void *user_data;
+    void *protocol_data; /* cwist_ws_internal_async_set_protocol_data() */
 
     /* Read stash: raw bytes not yet consumed by the incremental parser. */
     uint8_t *stash;
@@ -569,6 +571,35 @@ static void ws_async_sweep_post_cb(void *ctx) {
     pthread_mutex_unlock(&sweep->lock);
 }
 
+/**
+ * @brief Reactor destroy hook: stop sweeping a reactor that is going away.
+ *
+ * A connection still attached when its reactor is destroyed (a server that
+ * stops with clients connected) kept the sweep alive, and the watchdog
+ * posted the next sweep to the freed reactor. Every sweep of @p reactor is
+ * emptied and marked dead here; a sweep already posted is drained by
+ * cwist_reactor_destroy() right after this returns. The connections
+ * themselves are not torn down: no reactor is left to run their callbacks.
+ */
+static void ws_async_reactor_gone(cwist_reactor_t *reactor) {
+    pthread_mutex_lock(&g_ws_sweeps_lock);
+    for (ws_async_sweep_t *s = g_ws_sweeps; s; s = s->next) {
+        if (s->reactor != reactor) continue;
+        pthread_mutex_lock(&s->lock);
+        cwist_websocket_async *ws = s->head;
+        while (ws) {
+            cwist_websocket_async *next = ws->sweep_next;
+            ws->sweep = NULL;
+            ws->sweep_next = NULL;
+            ws = next;
+        }
+        s->head = NULL;
+        s->dead = true;
+        pthread_mutex_unlock(&s->lock);
+    }
+    pthread_mutex_unlock(&g_ws_sweeps_lock);
+}
+
 /* Sleep the interval in 100 ms slices so dead-flag shutdown latency stays
  * low without a condvar; nanosleep is EINTR-tolerant. */
 #define WS_ASYNC_SWEEP_SLICE_MS 100u
@@ -601,18 +632,17 @@ static void *ws_async_sweep_watchdog(void *arg) {
          * pushing it again while the previous sweep is still queued would
          * make it point at itself and drop every post queued behind it.
          * A slow reactor (sanitizers, a long batch) simply skips a tick. */
+        /* The post happens under the lock: ws_async_reactor_gone() sets
+         * dead under the same lock, so once it returns this thread never
+         * touches the reactor again and the reactor can be freed. */
         pthread_mutex_lock(&sweep->lock);
         bool dead = sweep->dead;
-        bool queued = sweep->posts > 0;
-        if (!dead && !queued) sweep->posts++;
+        if (!dead && sweep->posts == 0) {
+            sweep->posts++;
+            if (!cwist_reactor_post(sweep->reactor, &sweep->node)) sweep->posts--;
+        }
         pthread_mutex_unlock(&sweep->lock);
         if (dead) goto out;
-        if (queued) continue;
-        if (!cwist_reactor_post(sweep->reactor, &sweep->node)) {
-            pthread_mutex_lock(&sweep->lock);
-            sweep->posts--;
-            pthread_mutex_unlock(&sweep->lock);
-        }
     }
 
 out:
@@ -681,6 +711,7 @@ static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reac
         return;
     }
     pthread_detach(thread);
+    cwist_reactor_internal_set_destroy_hook(ws_async_reactor_gone);
 
     sweep->next = g_ws_sweeps;
     g_ws_sweeps = sweep;
@@ -976,6 +1007,18 @@ void cwist_websocket_async_close(cwist_websocket_async *ws) {
  * @param ws Async connection to close. Safe to call with NULL.
  * @param code RFC 6455 close status code (big-endian on the wire).
  */
+cwist_reactor_t *cwist_ws_internal_async_reactor(const cwist_websocket_async *ws) {
+    return ws ? ws->reactor : NULL;
+}
+
+void cwist_ws_internal_async_set_protocol_data(cwist_websocket_async *ws, void *data) {
+    if (ws) ws->protocol_data = data;
+}
+
+void *cwist_ws_internal_async_protocol_data(const cwist_websocket_async *ws) {
+    return ws ? ws->protocol_data : NULL;
+}
+
 void cwist_websocket_async_close_code(cwist_websocket_async *ws, uint16_t code) {
     if (!ws || ws->closed || !cwist_ws_internal_close_code_valid(code)) return;
     ws->closed = true;
@@ -1480,6 +1523,7 @@ static cwist_websocket_async *ws_async_attach_common(
     ws->on_message = on_message;
     ws->on_close = on_close;
     ws->user_data = user_data;
+    ws->protocol_data = NULL;
     ws->stash = NULL;
     ws->stash_len = ws->stash_cap = 0;
     ws->max_message_bytes = max_message_bytes ? max_message_bytes : WS_ASYNC_MAX_MESSAGE_BYTES;

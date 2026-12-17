@@ -1219,8 +1219,16 @@ cwist_reactor_t *cwist_reactor_create(void) {
     return r;
 }
 
+static _Atomic(cwist_reactor_destroy_hook_fn) g_reactor_destroy_hook;
+
+void cwist_reactor_internal_set_destroy_hook(cwist_reactor_destroy_hook_fn hook) {
+    atomic_store(&g_reactor_destroy_hook, hook);
+}
+
 void cwist_reactor_destroy(cwist_reactor_t *reactor) {
     if (!reactor) return;
+    cwist_reactor_destroy_hook_fn destroy_hook = atomic_load(&g_reactor_destroy_hook);
+    if (destroy_hook) destroy_hook(reactor);
 #ifdef __linux__
     latency_probe_dump(reactor);
 #endif
@@ -1789,9 +1797,24 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
              * unbounded enter would be restarted after SIGTERM and hang an
              * idle reactor forever.  It passes to_submit=0, so it consumes
              * nothing and needs no lock. */
+            uint32_t to_submit = reactor->sq_unsubmitted;
+            reactor->sq_unsubmitted = 0;
+            if (to_submit > 0) {
+                pthread_mutex_lock(&reactor->impl.sq_lock);
+                int sret = sys_io_uring_enter(reactor->impl.ring_fd, to_submit, 0, 0, NULL);
+                pthread_mutex_unlock(&reactor->impl.sq_lock);
+                if (sret < 0) {
+                    /* Submission state is unknown on EINTR; anything else
+                     * failed before consuming.  Either way the SQEs are
+                     * still in the SQ (the kernel caps resubmission at what
+                     * is actually there), so restore the count and let the
+                     * next round retry. */
+                    reactor->sq_unsubmitted += to_submit;
+                }
+            }
             /* CQ grace: completions that land while the previous batch is
              * dispatching would otherwise force a fresh wake. After the
-             * locked submit enter below, peek the CQ ring from userspace for
+             * locked submit enter above, peek the CQ ring from userspace for
              * a bounded window; completions caught in time are dispatched in
              * the current round and the wait enter is skipped. Re-arms are
              * safe either way: the submit enter above already flushed them.
@@ -1827,21 +1850,6 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
             const struct __kernel_timespec idle_ts = {
                 .tv_sec = (long long)(wait_ns / 1000000000ull),
                 .tv_nsec = (long long)(wait_ns % 1000000000ull)};
-            uint32_t to_submit = reactor->sq_unsubmitted;
-            reactor->sq_unsubmitted = 0;
-            if (to_submit > 0) {
-                pthread_mutex_lock(&reactor->impl.sq_lock);
-                int sret = sys_io_uring_enter(reactor->impl.ring_fd, to_submit, 0, 0, NULL);
-                pthread_mutex_unlock(&reactor->impl.sq_lock);
-                if (sret < 0) {
-                    /* Submission state is unknown on EINTR; anything else
-                     * failed before consuming.  Either way the SQEs are
-                     * still in the SQ (the kernel caps resubmission at what
-                     * is actually there), so restore the count and let the
-                     * next round retry. */
-                    reactor->sq_unsubmitted += to_submit;
-                }
-            }
             if (!cq_pending) {
                 int ret = sys_io_uring_enter_timeout(reactor->impl.ring_fd, 0, 1,
                                                      IORING_ENTER_GETEVENTS, &idle_ts);

@@ -243,6 +243,25 @@ static void test_request_validation_and_operation_selection(void) {
     out = run_operation(schema, document, "Third");
     assert(strstr(out->data, "Unknown or duplicate operationName"));
     cwist_sstring_destroy(out);
+    /* The selected operation need not be the last thing in the document:
+     * another operation, whitespace or a comment may follow it. */
+    out = run_operation(schema, document, "First");
+    assert(strstr(out->data, "hello first"));
+    assert(!strstr(out->data, "hello second"));
+    assert(!strstr(out->data, "errors"));
+    cwist_sstring_destroy(out);
+    static const char *const trailing_ignored[] = {
+        "{ greet }\n",
+        "query { greet } ",
+        "{ greet } # done",
+        "{ greet },",
+    };
+    for (size_t i = 0; i < sizeof(trailing_ignored) / sizeof(trailing_ignored[0]); i++) {
+        out = run_operation(schema, trailing_ignored[i], NULL);
+        assert(strstr(out->data, "\"greet\":\"hello world\""));
+        assert(!strstr(out->data, "errors"));
+        cwist_sstring_destroy(out);
+    }
 
     out = NULL;
     assert(cwist_graphql_execute(schema,

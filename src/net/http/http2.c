@@ -106,10 +106,26 @@
 #define CWIST_HTTP2_DEFAULT_PING_RATE 50  /* pings per second refill */
 /* Control and no-progress frames (CVE-2019-9515, CVE-2019-9518): SETTINGS,
  * WINDOW_UPDATE, PRIORITY and empty DATA without END_STREAM share one
- * bucket. Every DATA frame the server sends also earns a credit, since a
- * client legitimately answers DATA with WINDOW_UPDATE. */
+ * bucket. */
 #define CWIST_HTTP2_DEFAULT_CTRL_BURST 1000
 #define CWIST_HTTP2_DEFAULT_CTRL_RATE 1000 /* frames per second refill */
+/* A client legitimately answers DATA with WINDOW_UPDATE, so DATA we send
+ * earns credit that only WINDOW_UPDATE spends: two per frame (stream and
+ * connection) plus one per this many bytes, as clients also return credit
+ * piecewise while the application reads (#1627). */
+#define CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE 1024u
+/* Stream receive window we advertise: the protocol default, so it also holds
+ * for DATA sent before our SETTINGS arrives. A request body gets more credit
+ * only once the body budget has room for it (#1629). */
+#define CWIST_HTTP2_INITIAL_STREAM_CREDIT 65535u
+/* Credit kept open for a body of unknown length; it grows with the bytes
+ * received, so an idle upload does not hold a whole body's share. */
+#define CWIST_HTTP2_UPLOAD_STEP ((int64_t)1024 * 1024)
+/* Smallest partial grant worth a WINDOW_UPDATE while the budget is short. */
+#define CWIST_HTTP2_UPLOAD_MIN_GRANT ((int64_t)64 * 1024)
+/* Body bytes one response may write before the connection loop looks at
+ * incoming frames and at the other responses again (#1628). */
+#define CWIST_HTTP2_SEND_QUANTUM ((size_t)256 * 1024)
 #define CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE 65536
 #define CWIST_HTTP2_MAX_CONTINUATIONS 32
 #define CWIST_HTTP2_MAX_HEADERS_PER_REQUEST 256
@@ -298,12 +314,12 @@ static uint32_t h2_max_ctrl_rate(void) {
 
 /**
  * @brief Request-body bytes one connection may hold buffered at once.
- * DATA is credited back to the peer as it arrives, so flow control does not
- * bound what the connection buffers for streams whose handler has not run
- * yet: without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE
- * each (#1575). A stream whose DATA would push its connection past the
- * budget is reset with REFUSED_STREAM. Defaults to the HTTP/3 per-connection
- * budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once).
+ * Without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE each
+ * (#1575). h2_upload_credit() returns stream credit only for bytes that fit,
+ * so a body waits for its turn (#1629). DATA that still pushes the
+ * connection past the budget resets its stream with REFUSED_STREAM. Defaults
+ * to the HTTP/3 per-connection budget; CWIST_HTTP2_CONN_BODY_BUDGET
+ * overrides it (bytes, read once).
  */
 #define CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT ((long)32 * 1024 * 1024)
 static size_t h2_conn_body_budget(void) {
@@ -405,6 +421,8 @@ typedef struct cwist_h2_stream {
     uint64_t input_deadline_ms;
     /* Request-body bytes this stream charged to hc->body_buffered. */
     size_t body_charged;
+    /* Hook-taken or sequenced stream: the full receive window was granted. */
+    bool window_raised;
     struct cwist_h2_stream *next;
 } h2_stream;
 
@@ -919,6 +937,11 @@ typedef struct h2_conn {
      * known. */
     cwist_http2_flow_control fc;
     bool pacing_waiting;
+    /* A response stopped at CWIST_HTTP2_SEND_QUANTUM with credit left. */
+    bool send_more;
+    /* Largest connection send window seen: what the peer lets us have in
+     * flight, whatever part of it is in use now. */
+    uint32_t peak_send_window;
     uint64_t ping_sent_us;
     unsigned char ping_payload[8];
     bool ping_outstanding;
@@ -958,6 +981,8 @@ typedef struct h2_conn {
     h2_hpack_entry *hpack_ring[H2_HPACK_MAX_ENTRIES];
     uint32_t hpack_newest;
     uint32_t hpack_count;
+    h2_stream *stream_pool;
+    size_t stream_pool_count;
     uint32_t hpack_size;
     uint32_t hpack_capacity;
     /* Number of currently open streams; enforced against
@@ -966,6 +991,9 @@ typedef struct h2_conn {
     /* Request-body bytes buffered by this connection's streams, bounded by
      * h2_conn_body_budget() (#1575). Released when a stream is removed. */
     size_t body_buffered;
+    /* An upload may need more stream credit / waits for budget (#1629). */
+    bool upload_check;
+    bool upload_waiting;
     /* Recently reset-by-us stream IDs. RFC 9113 section 5.1: frames that
      * arrive on a stream after we sent RST_STREAM are ignored, while frames
      * on a stream the peer closed are a STREAM_CLOSED error. */
@@ -980,13 +1008,13 @@ typedef struct h2_conn {
     uint64_t rst_last_refill_ms;
     uint32_t ping_budget;
     uint64_t ping_last_refill_ms;
-    /* Control / no-progress frame bucket (#1536). data_frames_sent is bumped
-     * by every sender (handler threads too); the dispatcher turns the new
-     * frames into credit. */
+    /* Control / no-progress frame bucket (#1536). */
     uint32_t ctrl_budget;
     uint64_t ctrl_last_refill_ms;
-    _Atomic uint64_t data_frames_sent;
-    uint64_t data_frames_credited;
+    /* WINDOW_UPDATE credit earned by the DATA we sent (#1627): bumped by
+     * every sender (handler threads too), spent by the dispatcher. */
+    _Atomic uint64_t wu_credit_earned;
+    uint64_t wu_credit_spent;
     /* Token bucket for *outbound* server-initiated RST_STREAM ("Made You Reset"
      * mitigation, issue #97).  Mirrors the inbound rst_budget so an attacker
      * who holds 100 concurrent streams open and floods HEADERS can't drive
@@ -1041,6 +1069,7 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
      * fc.receive_window. */
     cwist_http2_flow_control_init(&hc->fc, 0, CWIST_HTTP2_MAX_RECEIVE_WINDOW);
     hc->fc.send_window = 65535;
+    hc->peak_send_window = 65535;
     hc->cont_end_stream = false;
     atomic_store_explicit(&hc->last_activity, h2_now_ms(), memory_order_relaxed);
     hc->rst_budget = h2_max_rst_burst();
@@ -1132,6 +1161,12 @@ static void h2_conn_destroy(h2_conn *hc) {
     if (hc->hooks && hc->hooks->on_conn_close) hc->hooks->on_conn_close(hc->hook_ctx);
     cwist_free(hc->cont_buf);
     cwist_free(hc->out_buf);
+    while (hc->stream_pool) {
+        h2_stream *s = hc->stream_pool;
+        hc->stream_pool = s->next;
+        cwist_free(s);
+    }
+    hc->stream_pool_count = 0;
     for (uint32_t i = 0; i < hc->hpack_count; i++)
         cwist_free(hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) %
                                   H2_HPACK_MAX_ENTRIES]);
@@ -1244,8 +1279,7 @@ static bool h2_conn_consume_ping_budget(h2_conn *hc) {
 
 /**
  * @brief Consume one control / no-progress frame credit (#1536).
- * Refills at h2_max_ctrl_rate() per second and by one per DATA frame sent
- * since the last call, capped at h2_max_ctrl_burst().
+ * Refills at h2_max_ctrl_rate() per second, capped at h2_max_ctrl_burst().
  * @param hc Connection whose budget is spent.
  * @retval true Credit available and consumed.
  * @retval false Budget depleted; the caller answers GOAWAY(ENHANCE_YOUR_CALM).
@@ -1262,16 +1296,29 @@ static bool h2_conn_consume_ctrl_budget(h2_conn *hc) {
         add = (elapsed * h2_max_ctrl_rate()) / 1000;
         if (add > 0) hc->ctrl_last_refill_ms = now;
     }
-    uint64_t sent = atomic_load_explicit(&hc->data_frames_sent, memory_order_relaxed);
-    if (sent > hc->data_frames_credited) {
-        add += sent - hc->data_frames_credited;
-        hc->data_frames_credited = sent;
-    }
     uint64_t budget = (uint64_t)hc->ctrl_budget + add;
     hc->ctrl_budget = budget > burst ? burst : (uint32_t)budget;
     if (hc->ctrl_budget == 0) return false;
     hc->ctrl_budget--;
     return true;
+}
+
+/**
+ * @brief Consume one credit for a received WINDOW_UPDATE (#1627).
+ * Credit earned by the DATA we sent is spent first. It has no cap: a client
+ * may return a whole window at once, and the total stays proportional to the
+ * bytes it was sent. Past that, WINDOW_UPDATE draws on the control-frame
+ * budget like any other control frame.
+ * @param hc Connection whose budget is spent.
+ * @retval true Credit available and consumed.
+ * @retval false Budget depleted; the caller answers GOAWAY(ENHANCE_YOUR_CALM).
+ */
+static bool h2_conn_consume_window_update_budget(h2_conn *hc) {
+    if (atomic_load_explicit(&hc->wu_credit_earned, memory_order_relaxed) > hc->wu_credit_spent) {
+        hc->wu_credit_spent++;
+        return true;
+    }
+    return h2_conn_consume_ctrl_budget(hc);
 }
 
 /**
@@ -1291,7 +1338,7 @@ static h2_stream *h2_stream_find(h2_conn *hc, uint32_t stream_id) {
 
 /**
  * @brief Allocate and register a new stream on the connection.
- * Receive credit is seeded to the 16 MiB INITIAL_WINDOW_SIZE we advertise;
+ * Receive credit is seeded to the INITIAL_WINDOW_SIZE we advertise;
  * send credit starts at the peer's initial window.  Pushes the stream onto
  * the connection's list and bumps active_streams.
  * @param hc Connection to attach the stream to.
@@ -1300,15 +1347,22 @@ static h2_stream *h2_stream_find(h2_conn *hc, uint32_t stream_id) {
  *         unchanged).
  */
 static h2_stream *h2_stream_create(h2_conn *hc, uint32_t stream_id) {
-    h2_stream *s = (h2_stream *)cwist_alloc(sizeof(*s));
+    h2_stream *s = hc->stream_pool;
+    if (s) {
+        hc->stream_pool = s->next;
+        hc->stream_pool_count--;
+    } else {
+        s = (h2_stream *)cwist_alloc(sizeof(*s));
+    }
     if (!s) return NULL;
     memset(s, 0, sizeof(*s));
     s->stream_id = stream_id;
     s->hc = hc;
-    /* Receive credit matches the INITIAL_WINDOW_SIZE=16 MiB we advertise in
+    /* Receive credit matches the INITIAL_WINDOW_SIZE we advertise in
      * SETTINGS; send credit starts at the peer's initial window. */
     cwist_http2_stream_flow_control_init(&s->fc, stream_id, CWIST_HTTP2_MAX_RECEIVE_WINDOW,
                                          CWIST_HTTP2_MAX_RECEIVE_WINDOW);
+    s->fc.receive_window = CWIST_HTTP2_INITIAL_STREAM_CREDIT;
     s->fc.send_window = hc->peer_initial_window_size;
     s->next = hc->streams;
     hc->streams = s;
@@ -1370,7 +1424,13 @@ static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
             h2_stream_response_discard(s);
             if (s->req) cwist_http_request_destroy(s->req);
             cwist_seq_assembler_destroy(s->body_assembler);
-            cwist_free(s);
+            if (hc->stream_pool_count < 16) {
+                s->next = hc->stream_pool;
+                hc->stream_pool = s;
+                hc->stream_pool_count++;
+            } else {
+                cwist_free(s);
+            }
             return;
         }
         pp = &s->next;
@@ -1546,7 +1606,9 @@ static int h2_wait_socket(cwist_https_connection *conn, int ssl_error, int timeo
  * when decrypted bytes are already buffered.
  * @p deadline_ms optionally bounds the wait to an absolute monotonic
  * timestamp (used for the post-GOAWAY grace window); 0 disables it.
- * Returns 0 when readable, 1 when the async queue woke the wait, -1 on idle
+ * With hc->send_more set it only checks for input and never blocks.
+ * Returns 0 when readable, 1 when the async queue woke the wait or a
+ * response has more to send, -1 on idle
  * timeout, deadline expiry, or socket error. */
 static int h2_out_flush(h2_conn *hc);
 
@@ -1573,6 +1635,7 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
         }
         int wait_ms = CWIST_HTTP_TIMEOUT_MS;
         if (idle_left < (uint64_t)wait_ms) wait_ms = (int)idle_left;
+        if (hc->send_more) wait_ms = 0;
         struct pollfd pfd[3];
         nfds_t nfd = 1;
         pfd[0].fd = hc->conn->fd;
@@ -1617,6 +1680,7 @@ static int h2_wait_readable(h2_conn *hc, uint64_t deadline_ms) {
             }
             return 0; /* error/hup on the socket: let the read path report it */
         }
+        if (hc->send_more) return 1;
     }
     return 0;
 }
@@ -1888,9 +1952,127 @@ static int h2_send_window_update(h2_conn *hc, uint32_t stream_id, int32_t increm
     return h2_write_frame(hc, CWIST_HTTP2_FRAME_WINDOW_UPDATE, 0, stream_id, payload, 4);
 }
 
+/* A request stream still waiting on client input (header block complete,
+ * no END_STREAM yet). Hook-taken streams are excluded: the hook owns their
+ * lifetime and deadline (gRPC streaming calls may legitimately idle). */
+static bool h2_stream_awaits_input(const h2_stream *s) {
+    return s->input_deadline_ms && !s->remote_closed && !s->hook_ctx && s->req && !s->response &&
+           !s->async_response;
+}
+
+/* Most body bytes a stream may send. A body of unknown length gets one byte
+ * past the limit, so an oversized one is refused instead of left waiting. */
+static int64_t h2_upload_max(const h2_stream *s) {
+    return s->has_content_length ? (int64_t)s->content_length
+                                 : (int64_t)CWIST_HTTP_MAX_BODY_SIZE + 1;
+}
+
+/* Receive window an upload should have open now. */
+static int64_t h2_upload_want(const h2_stream *s) {
+    int64_t got = (int64_t)s->body_charged;
+    int64_t want = h2_upload_max(s) - got;
+    if (!s->has_content_length) {
+        int64_t step = got > CWIST_HTTP2_UPLOAD_STEP ? got : CWIST_HTTP2_UPLOAD_STEP;
+        if (want > step) want = step;
+    }
+    return want;
+}
+
+/* Whether enough of that window is missing to be worth a WINDOW_UPDATE. */
+static bool h2_upload_wants_credit(const h2_stream *s) {
+    int64_t want = h2_upload_want(s);
+    int64_t missing = want - (int64_t)s->fc.receive_window;
+    return missing > 0 && missing * 4 >= want;
+}
+
+/**
+ * @brief Return stream credit to buffered uploads while the body budget has
+ * room for it (#1629).
+ * Handlers run only on complete bodies, so credit handed out evenly could
+ * leave several half-received bodies waiting for each other. Room for one
+ * full body is therefore kept for the oldest upload that still needs credit,
+ * so it always finishes and its share returns. The initial window of every
+ * stream the client may still open is set aside as well. A budget too small for that layout gives the oldest upload all
+ * the credit it asks for, and REFUSED_STREAM enforces the budget.
+ * Not used for hook-taken streams and sequenced connections.
+ * @param hc Connection to serve, called on its own thread.
+ * @return 0 on success, -1 on a write error.
+ */
+static int h2_upload_credit(h2_conn *hc) {
+    hc->upload_check = false;
+    hc->upload_waiting = false;
+    if (hc->sequenced_data) return 0;
+
+    const int64_t budget = (int64_t)h2_conn_body_budget();
+    const int64_t full_body = (int64_t)CWIST_HTTP_MAX_BODY_SIZE + 1;
+    const int64_t limit = budget < full_body - 1 ? budget : full_body - 1;
+    h2_stream *uploads[CWIST_HTTP2_MAX_CONCURRENT_STREAMS];
+    size_t count = 0;
+    int64_t held = 0;
+
+    for (h2_stream *s = hc->streams, *next; s; s = next) {
+        next = s->next;
+        if (!h2_stream_awaits_input(s)) {
+            held += (int64_t)s->body_charged;
+            continue;
+        }
+        if (s->has_content_length && (int64_t)s->content_length > limit) {
+            /* It can never fit: refuse it before the client sends it. */
+            uint32_t id = s->stream_id;
+            CWIST_LOG_WARN("[h2] content-length of stream %u is over the request body limit", id);
+            int rc = h2_write_rst_raw(hc, id, H2_ERR_REFUSED_STREAM);
+            h2_stream_remove(hc, id);
+            if (rc != 0) return -1;
+            continue;
+        }
+        int64_t share = (int64_t)s->body_charged + (int64_t)s->fc.receive_window;
+        held += share < h2_upload_max(s) ? share : h2_upload_max(s);
+        if (count < CWIST_HTTP2_MAX_CONCURRENT_STREAMS) uploads[count++] = s;
+    }
+
+    int64_t unopened = hc->active_streams < CWIST_HTTP2_MAX_CONCURRENT_STREAMS
+                           ? CWIST_HTTP2_MAX_CONCURRENT_STREAMS - (int64_t)hc->active_streams
+                           : 0;
+    const bool small_budget =
+        budget < full_body + (int64_t)CWIST_HTTP2_MAX_CONCURRENT_STREAMS *
+                                 CWIST_HTTP2_INITIAL_STREAM_CREDIT;
+    uint64_t deadline = h2_now_ms() + h2_stream_timeout_ms();
+    bool oldest = true;
+    /* The stream list is newest first. */
+    while (count > 0) {
+        h2_stream *s = uploads[--count];
+        if (h2_upload_max(s) - (int64_t)s->body_charged <= (int64_t)s->fc.receive_window)
+            continue; /* every byte it may send is already granted */
+        bool first = oldest;
+        oldest = false;
+        if (!h2_upload_wants_credit(s)) continue;
+
+        int64_t missing = h2_upload_want(s) - (int64_t)s->fc.receive_window;
+        int64_t room = budget - held - unopened * CWIST_HTTP2_INITIAL_STREAM_CREDIT;
+        if (!first)
+            room -= full_body;
+        else if (small_budget)
+            room = missing;
+        int64_t grant = missing < room ? missing : room;
+        if (grant > 0 && (grant == missing || first || grant >= CWIST_HTTP2_UPLOAD_MIN_GRANT)) {
+            if (h2_send_window_update(hc, s->stream_id, (int32_t)grant) != 0) return -1;
+            s->fc.receive_window += (uint32_t)grant;
+            held += grant;
+        }
+        if (grant < missing) {
+            /* Held back by us, not stalled by the client. */
+            hc->upload_waiting = true;
+            s->input_deadline_ms = deadline;
+        }
+    }
+    return 0;
+}
+
 /* Adaptive receive-window refill driven by the flow-control module: emits a
  * WINDOW_UPDATE only once at least half of the (RTT-scaled) target window
- * has been consumed, instead of the old fixed 32 KiB threshold. */
+ * has been consumed, instead of the old fixed 32 KiB threshold. Streams
+ * buffered for a handler get their credit from h2_upload_credit() instead;
+ * the others are raised to the full window once they use the initial one. */
 static int h2_auto_window_update(h2_conn *hc, h2_stream *s) {
     unsigned char frame_buf[13];
     size_t written = 0;
@@ -1901,7 +2083,17 @@ static int h2_auto_window_update(h2_conn *hc, h2_stream *s) {
     if (r < 0) return -1;
     if (r > 0 && h2_out_append(hc, frame_buf, written) != 0) return -1;
 
-    if (s) {
+    if (s && !s->hook_ctx && !hc->sequenced_data) {
+        if (!s->remote_closed && h2_upload_wants_credit(s)) hc->upload_check = true;
+    } else if (s && !s->window_raised) {
+        if (s->remote_closed || s->fc.receive_window > CWIST_HTTP2_INITIAL_STREAM_CREDIT / 2)
+            return 0;
+        uint32_t increment = CWIST_HTTP2_MAX_RECEIVE_WINDOW - s->fc.receive_window;
+        if (h2_send_window_update(hc, s->stream_id, (int32_t)increment) != 0) return -1;
+        s->fc.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW;
+        s->fc.pending_update = 0;
+        s->window_raised = true;
+    } else if (s) {
         written = 0;
         r = cwist_http2_stream_flow_control_maybe_window_update(
             &hc->fc, &s->fc, frame_buf, sizeof(frame_buf), &written, now, false);
@@ -1917,6 +2109,18 @@ static void h2_fc_lock(h2_conn *hc) {
 
 static void h2_fc_unlock(h2_conn *hc) {
     if (hc->fc_mu_init) pthread_mutex_unlock(&hc->fc_mu);
+}
+
+/* Pace at twice what the peer's connection window allows per round trip, so
+ * pacing smooths bursts and the windows limit the throughput (#1628). Call
+ * with fc_mu held after an RTT sample or when the window reached a new
+ * peak. */
+static void h2_pacing_retune(h2_conn *hc) {
+    if (!hc->fc.rtt_initialized) return;
+    uint64_t window = hc->peak_send_window > hc->fc.target_window ? hc->peak_send_window
+                                                                  : hc->fc.target_window;
+    uint64_t rate = 2 * window * 1000000U / (hc->fc.srtt_us ? hc->fc.srtt_us : 1U);
+    if (rate > hc->fc.pacing_rate_bytes_per_sec) hc->fc.pacing_rate_bytes_per_sec = rate;
 }
 
 /* How many bytes may be sent right now: peer window credit, throttled by
@@ -1942,7 +2146,9 @@ static uint32_t h2_send_allowance(h2_conn *hc, h2_stream *s, uint32_t requested)
 }
 
 static void h2_commit_send_raw(h2_conn *hc, h2_stream *s, uint32_t bytes) {
-    atomic_fetch_add_explicit(&hc->data_frames_sent, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&hc->wu_credit_earned,
+                              2 + bytes / CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE,
+                              memory_order_relaxed);
     if (s && hc->fc.rtt_initialized) {
         /* Allowance was already vetted by h2_send_allowance, so this always
          * succeeds and debits windows + pacing tokens together. */
@@ -1988,7 +2194,10 @@ static int h2_fc_wait_credit(h2_conn *hc, h2_stream *s) {
         if (h2_now_ms() - hc->last_activity >= (uint64_t)h2_idle_timeout_ms()) break;
         struct timespec ts;
         clock_gettime(cwist_cond_clockid(), &ts);
-        ts.tv_nsec += 100000000L; /* 100ms recheck: covers pacing-token refill */
+        /* With window left only pacing holds us back, and its tokens refill
+         * without a signal; otherwise a WINDOW_UPDATE wakes the wait. */
+        bool paced = hc->fc.send_window > 0 && s->fc.send_window > 0;
+        ts.tv_nsec += paced ? 2000000L : 100000000L;
         if (ts.tv_nsec >= 1000000000L) {
             ts.tv_sec++;
             ts.tv_nsec -= 1000000000L;
@@ -2626,15 +2835,10 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         s->content_length = content_length;
         req->content_length = content_length;
     }
-    /* Cookie may arrive as one field per cookie-pair; the application gets
-     * them joined (RFC 9113 section 8.2.3). */
-    if (st->is_request && strcmp(name, "cookie") == 0) {
-        cwist_error_t err = cwist_http_header_add_cookie_field(&req->headers, value);
-        bool ok = cwist_error_is_ok(&err);
-        cwist_error_dispose(&err);
-        return ok ? 0 : -1;
-    }
-    cwist_error_t herr = cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
+    cwist_error_t herr = st->is_request && strcmp(name, "cookie") == 0
+                             ? cwist_http_header_add_cookie_field(&req->headers, value)
+                             : cwist_http_header_add(st->is_request ? &req->headers : &req->trailers,
+                                                     name, value);
     if (!cwist_error_is_ok(&herr)) {
         cwist_error_dispose(&herr);
         return -1;
@@ -3028,7 +3232,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             snprintf(cl_str, sizeof(cl_str), "%s", app_length);
         else
             snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
-        int name_idx = h2_static_table_find_name("content-length");
+        int name_idx = 28; /* RFC 7541 static table: content-length */
         if (name_idx > 0) {
             if (pos + 1 > dst_cap) return 0;
             dst[pos] = 0x00;
@@ -3059,7 +3263,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
     }
     char date_str[36];
     if (!have_date && cwist_get_cached_date_header(date_str)) {
-        int name_idx = h2_static_table_find_name("date");
+        int name_idx = 33; /* RFC 7541 static table: date */
         if (pos + 1 > dst_cap) return 0;
         dst[pos] = 0x00;
         size_t n = h2_encode_integer(dst + pos, dst_cap - pos, (uint32_t)name_idx, 4);
@@ -3246,7 +3450,12 @@ static int h2_send_seq_file_body(h2_conn *hc, h2_stream *s, uint32_t stream_id, 
     }
 
     uint16_t chunk_payload = s->response_chunk_payload;
+    const size_t turn_start = s->response_sent;
     while (s->response_chunk_index < s->response_total_chunks && s->response_sent < body_len) {
+        if (s->response_sent - turn_start >= CWIST_HTTP2_SEND_QUANTUM) {
+            hc->send_more = true;
+            return 1;
+        }
         if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
             if (h2_out_flush(hc) != 0) return -1;
             return 1;
@@ -3320,7 +3529,16 @@ static int h2_send_seq_memory_body(h2_conn *hc, h2_stream *s, uint32_t stream_id
     cwist_seq_message_t msg;
     if (!cwist_seq_split(body_data, body_len, s->response_chunk_payload, &msg)) return -1;
 
+    /* Splitting copies the whole body, so a resumed turn is kept long. */
+    const size_t turn_start = s->response_sent;
+    const size_t turn_len =
+        CWIST_HTTP2_SEND_QUANTUM > body_len / 8 ? CWIST_HTTP2_SEND_QUANTUM : body_len / 8;
     for (size_t i = s->response_chunk_index; i < msg.count; i = s->response_chunk_index) {
+        if (s->response_sent - turn_start >= turn_len) {
+            hc->send_more = true;
+            cwist_seq_message_free(&msg);
+            return 1;
+        }
         if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
             if (h2_out_flush(hc) != 0) goto fail;
             cwist_seq_message_free(&msg);
@@ -3784,7 +4002,12 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
 
     if (grpc_mode) {
         size_t sent = s->response_sent;
+        const size_t turn_start = sent;
         while (sent < body_len) {
+            if (sent - turn_start >= CWIST_HTTP2_SEND_QUANTUM) {
+                hc->send_more = true;
+                return 1;
+            }
             if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
                 if (h2_out_flush(hc) != 0) return -1;
                 return 1;
@@ -3835,7 +4058,12 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
     }
 
     size_t sent = s->response_sent;
+    const size_t turn_start = sent;
     while (sent < body_len) {
+        if (sent - turn_start >= CWIST_HTTP2_SEND_QUANTUM) {
+            hc->send_more = true;
+            return 1;
+        }
         if (h2_connection_send_window(hc) == 0 || h2_stream_send_window(hc, s) <= 0) {
             if (h2_out_flush(hc) != 0) return -1;
             return 1;
@@ -3964,6 +4192,7 @@ static h2_stream *h2_request_stream_create(h2_conn *hc, uint32_t stream_id, bool
     s->req->client_fd = hc->conn ? hc->conn->fd : -1;
     s->req->h2_queue = hc->async_q; /* async defer completions route here */
     s->input_deadline_ms = h2_now_ms() + h2_stream_timeout_ms();
+    hc->upload_check = true;
     return s;
 }
 
@@ -4417,6 +4646,10 @@ static int h2_handle_window_update(h2_conn *hc, uint32_t stream_id, const unsign
             rc = -2;
         } else {
             hc->fc.send_window += (uint32_t)increment;
+            if (hc->fc.send_window > hc->peak_send_window) {
+                hc->peak_send_window = hc->fc.send_window;
+                h2_pacing_retune(hc);
+            }
             credit_changed = true;
         }
     } else {
@@ -4671,14 +4904,6 @@ static bool h2_frame_is_progress(const h2_conn *hc, uint8_t type, uint8_t flags,
     }
 }
 
-/* A request stream still waiting on client input (header block complete,
- * no END_STREAM yet). Hook-taken streams are excluded: the hook owns their
- * lifetime and deadline (gRPC streaming calls may legitimately idle). */
-static bool h2_stream_awaits_input(const h2_stream *s) {
-    return s->input_deadline_ms && !s->remote_closed && !s->hook_ctx && s->req && !s->response &&
-           !s->async_response;
-}
-
 /* Earliest per-stream progress deadline (0 when none). */
 static uint64_t h2_next_stream_deadline(const h2_conn *hc) {
     uint64_t next = hc->expecting_continuation ? hc->cont_deadline_ms : 0;
@@ -4852,6 +5077,9 @@ static void h2_session_disown(h2_session *st) {
         cwist_gc_scope_disown(
             hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) % H2_HPACK_MAX_ENTRIES]);
     cwist_gc_scope_disown(hc->hook_ctx);
+    /* Pooled streams stay with the session too: a flush that retired them
+     * would leave the pool with freed entries. */
+    for (h2_stream *s = hc->stream_pool; s; s = s->next) cwist_gc_scope_disown(s);
     /* Streams waiting for their handler (h2_can_yield) own only the struct. */
     for (h2_stream *s = hc->streams; s; s = s->next) cwist_gc_scope_disown(s);
     cwist_gc_scope_disown(st);
@@ -4959,7 +5187,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
     unsigned char settings[24] = {
         0x00, 0x01, 0x00, 0x00, 0x10, 0x00, // SETTINGS_HEADER_TABLE_SIZE = 4096 (CWIST_HTTP2_HEADER_TABLE_SIZE; HPACK dynamic table enabled)
         0x00, 0x03, 0x00, 0x00, 0x00, 0x64, // SETTINGS_MAX_CONCURRENT_STREAMS = 100 (CWIST_HTTP2_MAX_CONCURRENT_STREAMS)
-        0x00, 0x04, 0x00, 0xff, 0xff, 0xff, // SETTINGS_INITIAL_WINDOW_SIZE = 16777215 (16 MiB)
+        0x00, 0x04, 0x00, 0x00, 0xff, 0xff, // SETTINGS_INITIAL_WINDOW_SIZE = 65535 (CWIST_HTTP2_INITIAL_STREAM_CREDIT)
         0x00, 0x06, 0x00, 0x01, 0x00, 0x00  // SETTINGS_MAX_HEADER_LIST_SIZE = 65536
     };
         // clang-format on
@@ -5029,6 +5257,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
             break;
         }
         hc->pacing_waiting = false;
+        hc->send_more = false;
         /* Handler responses that landed while frames kept arriving: the
          * wait below is skipped while input is buffered. */
         if (atomic_load_explicit(&hc->async_q->has_items, memory_order_acquire) &&
@@ -5049,6 +5278,13 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     h2_stream_remove(hc, ps->stream_id);
                 ps = next;
             }
+        }
+        /* Stream credit for uploads; before the deadline sweep, which must
+         * not reset a stream that waits for budget. */
+        if ((hc->upload_check || hc->upload_waiting) && !hc->expecting_continuation &&
+            h2_upload_credit(hc) != 0) {
+            connected = false;
+            break;
         }
         /* Per-stream progress deadlines (#1527): stalled request bodies are
          * reset; a header block stuck mid-CONTINUATION blocks every other
@@ -5491,10 +5727,10 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     break;
                 }
                 if (data && data_len > 0) {
-                    /* Per-connection buffered-body budget (#1575): the
-                     * credit for these bytes is already returned, so the
-                     * budget, not flow control, bounds what the connection
-                     * holds. Refused before anything is buffered. */
+                    /* Per-connection buffered-body budget (#1575). Stream
+                     * credit keeps a peer below it unless the budget is
+                     * smaller than the initial windows (#1629). Refused
+                     * before anything is buffered. */
                     if (data_len > h2_conn_body_budget() - hc->body_buffered) {
                         CWIST_LOG_WARN("[h2] request body budget of %zu bytes exceeded on a "
                                        "connection; refusing stream %u",
@@ -5653,6 +5889,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     if (sample > 0) {
                         h2_fc_lock(hc);
                         cwist_http2_flow_control_update_rtt(&hc->fc, sample);
+                        h2_pacing_retune(hc);
                         h2_fc_unlock(hc);
                     }
                     if (hc->streams) h2_send_ping(hc);
@@ -5688,7 +5925,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
-                if (!h2_conn_consume_ctrl_budget(hc)) {
+                if (!h2_conn_consume_window_update_budget(hc)) {
                     CWIST_LOG_WARN("[h2] peer exceeded WINDOW_UPDATE rate limit");
                     h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
                     connected = false;

@@ -315,6 +315,29 @@ static void unit_checks(void) {
         assert(parsed.sin_port == htons(54321));
         assert(parsed.sin_addr.s_addr == htonl(0x7F000001));
 
+        /* RFC 8489 section 14.2: X-Port is the port XORed with the most
+         * significant 16 bits of the magic cookie (0x2112).  RFC 5769
+         * section 2.2 vector: 192.0.2.1:32853 encodes as port a1 47 and
+         * address e1 12 a6 43.  A round trip alone cannot catch a wrong
+         * mask, because the encoder and the decoder share it. */
+        struct sockaddr_in vector;
+        memset(&vector, 0, sizeof(vector));
+        vector.sin_family = AF_INET;
+        vector.sin_port = htons(32853);
+        vector.sin_addr.s_addr = htonl(0xC0000201);
+        uint8_t vector_resp[512];
+        int vlen = cwist_ice_stun_build_response(vector_resp, sizeof(vector_resp), req,
+                                                 (size_t)len, &vector, "testpassword0123456789");
+        assert(vlen >= 32);
+        static const uint8_t xor_mapped_vector[12] = {0x00, 0x20, 0x00, 0x08, 0x00, 0x01,
+                                                      0xa1, 0x47, 0xe1, 0x12, 0xa6, 0x43};
+        assert(memcmp(vector_resp + 20, xor_mapped_vector, sizeof(xor_mapped_vector)) == 0);
+        struct sockaddr_in vector_parsed;
+        assert(cwist_ice_stun_parse_response(vector_resp, (size_t)vlen, txid,
+                                             "testpassword0123456789", &vector_parsed) == 1);
+        assert(vector_parsed.sin_port == htons(32853));
+        assert(vector_parsed.sin_addr.s_addr == htonl(0xC0000201));
+
         uint8_t trailing_req[512];
         memcpy(trailing_req, req, (size_t)len);
         trailing_req[len] = 0x00;

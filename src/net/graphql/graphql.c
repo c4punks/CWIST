@@ -933,7 +933,9 @@ cwist_error_t cwist_graphql_execute(cwist_graphql_schema_t *schema, const char *
             } else {
                 const char *end = parse_selection_set(selected.selection, target_schema, variables,
                                                       validated, errors, NULL, 1, true);
-                end = skip_ws_comments(end);
+                /* selected.end is the byte after the closing brace; what may
+                 * follow it (ignored tokens, another operation) was already
+                 * checked by gql_select_operation(). */
                 if (end != selected.end)
                     gql_add_error(errors, "Unexpected trailing content after operation");
                 if (cJSON_GetArraySize(errors) == 0)

@@ -23,6 +23,27 @@ typedef struct {
     uint64_t lo;
 } cwist_mux_signature;
 
+/* Every route is allocated here as a mux_route_ex. cwist_mux_route is a
+ * public struct with a frozen layout, so the context of a
+ * cwist_mux_handle_ex() route lives behind it; base must stay first.
+ * handler_ex is NULL for a plain cwist_mux_handle() route. */
+typedef struct {
+    cwist_mux_route base;
+    cwist_handler_ex_func handler_ex;
+    void *user_ctx;
+    cwist_handler_ctx_destroy_func destroy;
+} mux_route_ex;
+
+/* Call the handler of a route found in the router's lists. */
+static void mux_route_call(cwist_mux_route *route, cwist_http_request *req,
+                           cwist_http_response *res) {
+    mux_route_ex *ex = (mux_route_ex *)route;
+    if (ex->handler_ex)
+        ex->handler_ex(ex->user_ctx, req, res);
+    else
+        route->handler(req, res);
+}
+
 /**
  * @brief Derive the lookup signature for an HTTP method and path pair.
  * @param method HTTP verb associated with the route.
@@ -147,6 +168,8 @@ void cwist_mux_router_destroy(cwist_mux_router *router) {
             cwist_free(mw);
             mw = mw_next;
         }
+        mux_route_ex *ex = (mux_route_ex *)curr;
+        if (ex->destroy) ex->destroy(ex->user_ctx);
         cwist_free(curr);
         curr = next;
     }
@@ -155,27 +178,39 @@ void cwist_mux_router_destroy(cwist_mux_router *router) {
 }
 
 /**
- * @brief Register a concrete method/path pair inside the mux buckets.
+ * @brief Register a method/path pair with a plain or a context-carrying handler.
  * @param router Router that will own the route metadata.
  * @param method HTTP method to match.
- * @param path Exact request path to dispatch.
- * @param handler Callback to invoke for a matching request.
+ * @param path Route path.
+ * @param handler Plain handler, or NULL when @p handler_ex is given.
+ * @param handler_ex Context-carrying handler, or NULL.
+ * @param user_ctx Context passed to @p handler_ex.
+ * @param destroy Releases @p user_ctx when the router is destroyed; may be NULL.
+ * @return true when the route was added. On false nothing was registered
+ *         and the caller still owns @p user_ctx.
  */
-void cwist_mux_handle(cwist_mux_router *router, cwist_http_method_t method, const char *path,
-                      cwist_http_handler_func handler) {
-    if (!router || !path || !handler) return;
+static bool mux_add_route(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                          cwist_http_handler_func handler, cwist_handler_ex_func handler_ex,
+                          void *user_ctx, cwist_handler_ctx_destroy_func destroy) {
+    if (!router || !path || (!handler && !handler_ex)) return false;
 
-    cwist_mux_route *route = (cwist_mux_route *)cwist_alloc(sizeof(cwist_mux_route));
-    if (!route) return;
+    mux_route_ex *ex = (mux_route_ex *)cwist_alloc(sizeof(*ex));
+    if (!ex) return false;
+    cwist_mux_route *route = &ex->base;
 
     route->method = method;
     route->path = cwist_sstring_create();
     if (!route->path) {
-        cwist_free(route);
-        return;
+        cwist_free(ex);
+        return false;
     }
     cwist_sstring_assign(route->path, (char *)path);
     route->handler = handler;
+    route->signature_hi = 0;
+    route->signature_lo = 0;
+    ex->handler_ex = handler_ex;
+    ex->user_ctx = user_ctx;
+    ex->destroy = destroy;
     route->bucket_next = NULL;
     route->param_next = NULL;
     route->middleware = NULL;
@@ -217,6 +252,28 @@ void cwist_mux_handle(cwist_mux_router *router, cwist_http_method_t method, cons
         route->bucket_next = router->buckets[idx];
         router->buckets[idx] = route;
     }
+    return true;
+}
+
+/**
+ * @brief Register a concrete method/path pair inside the mux buckets.
+ * @param router Router that will own the route metadata.
+ * @param method HTTP method to match.
+ * @param path Exact request path to dispatch.
+ * @param handler Callback to invoke for a matching request.
+ */
+void cwist_mux_handle(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                      cwist_http_handler_func handler) {
+    (void)mux_add_route(router, method, path, handler, NULL, NULL, NULL);
+}
+
+bool cwist_mux_handle_ex(cwist_mux_router *router, cwist_http_method_t method, const char *path,
+                         cwist_handler_ex_func handler, void *user_ctx,
+                         cwist_handler_ctx_destroy_func destroy) {
+    if (handler && mux_add_route(router, method, path, NULL, handler, user_ctx, destroy))
+        return true;
+    if (destroy) destroy(user_ctx);
+    return false;
 }
 
 /**
@@ -319,11 +376,12 @@ static bool match_wildcard_route(const char *route_tmpl, const char *req_path) {
  * @note The chain state is a stack-allocated struct owned by run_middleware_chain;
  *       this must only be called while that function is on the stack.
  */
+typedef struct {
+    cwist_mux_middleware_node *current;
+    cwist_mux_route *route;
+} mux_chain_state;
+
 static void mux_chain_next(cwist_http_request *req, cwist_http_response *res) {
-    typedef struct {
-        cwist_mux_middleware_node *current;
-        cwist_http_handler_func handler;
-    } mux_chain_state;
     mux_chain_state *state = (mux_chain_state *)req->route_middleware_state;
     if (!state) return;
     if (state->current) {
@@ -331,27 +389,22 @@ static void mux_chain_next(cwist_http_request *req, cwist_http_response *res) {
         state->current = mw->next;
         mw->func(req, res, mux_chain_next);
     } else {
-        state->handler(req, res);
+        mux_route_call(state->route, req, res);
     }
 }
 
 /**
  * @brief Run a route's middleware chain followed by its handler, in order.
- * @param mw Head of the middleware list for the matched route.
+ * @param route Matched route; its middleware list runs first.
  * @param req Request to process; req->route_middleware_state is set to point at the
  *            chain state for the duration of the call and cleared to NULL afterwards.
  * @param res Response object forwarded through the chain.
- * @param handler Terminal handler invoked once the middleware list is exhausted.
  * @note The chain state lives on the stack of this function; middleware callbacks
  *       must not retain req->route_middleware_state beyond the synchronous call.
  */
-static void run_middleware_chain(cwist_mux_middleware_node *mw, cwist_http_request *req,
-                                 cwist_http_response *res, cwist_http_handler_func handler) {
-    typedef struct {
-        cwist_mux_middleware_node *current;
-        cwist_http_handler_func handler;
-    } mux_chain_state;
-    mux_chain_state state = {.current = mw, .handler = handler};
+static void run_middleware_chain(cwist_mux_route *route, cwist_http_request *req,
+                                 cwist_http_response *res) {
+    mux_chain_state state = {.current = route->middleware, .route = route};
     req->route_middleware_state = &state;
     mux_chain_next(req, res);
     req->route_middleware_state = NULL;
@@ -438,6 +491,33 @@ void cwist_mux_group_destroy(cwist_mux_group *group) {
 }
 
 /**
+ * @brief Join a group's prefix and a route path with exactly one '/'.
+ * @return Newly allocated full path (free with cwist_free()), or NULL on
+ *         allocation failure.
+ */
+static char *mux_group_full_path(const cwist_mux_group *group, const char *path) {
+    /* Join with exactly one '/': "/api/" + "/users" and "/api" + "users"
+     * both give "/api/users". Joining verbatim produced "/api//users" or
+     * "/apiusers", which no request can reach (#983). */
+    size_t prefix_len = strlen(group->prefix);
+    while (prefix_len > 0 && group->prefix[prefix_len - 1] == '/') prefix_len--;
+    while (*path == '/') path++;
+    size_t path_len = strlen(path);
+    /* Optional leading '/', the prefix, one separator, the path, NUL. */
+    char *full_path = (char *)cwist_alloc(prefix_len + path_len + 3);
+    if (!full_path) return NULL;
+    size_t pos = 0;
+    if (prefix_len > 0 && group->prefix[0] != '/') full_path[pos++] = '/';
+    memcpy(full_path + pos, group->prefix, prefix_len);
+    pos += prefix_len;
+    full_path[pos++] = '/';
+    memcpy(full_path + pos, path, path_len);
+    pos += path_len;
+    full_path[pos] = '\0';
+    return full_path;
+}
+
+/**
  * @brief Register a method/path handler on the router, prefixed by the group's prefix.
  * @param group Group supplying the path prefix and target router.
  * @param method HTTP method to match.
@@ -449,25 +529,22 @@ void cwist_mux_group_destroy(cwist_mux_group *group) {
 void cwist_mux_group_handle(cwist_mux_group *group, cwist_http_method_t method, const char *path,
                             cwist_http_handler_func handler) {
     if (!group || !group->router || !path || !handler) return;
-    /* Join with exactly one '/': "/api/" + "/users" and "/api" + "users"
-     * both give "/api/users". Joining verbatim produced "/api//users" or
-     * "/apiusers", which no request can reach (#983). */
-    size_t prefix_len = strlen(group->prefix);
-    while (prefix_len > 0 && group->prefix[prefix_len - 1] == '/') prefix_len--;
-    while (*path == '/') path++;
-    size_t path_len = strlen(path);
-    /* Optional leading '/', the prefix, one separator, the path, NUL. */
-    char *full_path CWIST_DEFER_FREE = (char *)cwist_alloc(prefix_len + path_len + 3);
+    char *full_path CWIST_DEFER_FREE = mux_group_full_path(group, path);
     if (!full_path) return;
-    size_t pos = 0;
-    if (prefix_len > 0 && group->prefix[0] != '/') full_path[pos++] = '/';
-    memcpy(full_path + pos, group->prefix, prefix_len);
-    pos += prefix_len;
-    full_path[pos++] = '/';
-    memcpy(full_path + pos, path, path_len);
-    pos += path_len;
-    full_path[pos] = '\0';
     cwist_mux_handle(group->router, method, full_path, handler);
+}
+
+bool cwist_mux_group_handle_ex(cwist_mux_group *group, cwist_http_method_t method,
+                               const char *path, cwist_handler_ex_func handler, void *user_ctx,
+                               cwist_handler_ctx_destroy_func destroy) {
+    char *full_path CWIST_DEFER_FREE =
+        (group && group->router && path && handler) ? mux_group_full_path(group, path) : NULL;
+    if (!full_path) {
+        if (destroy) destroy(user_ctx);
+        return false;
+    }
+    /* Releases the context itself when it fails. */
+    return cwist_mux_handle_ex(group->router, method, full_path, handler, user_ctx, destroy);
 }
 
 /* --- Per-Route Middleware --- */
@@ -512,9 +589,9 @@ static bool mux_serve_method(cwist_mux_router *router, cwist_http_request *req,
             curr->signature_lo == signature.lo && curr->path && curr->path->data &&
             mux_static_path_eq(curr->path->data, path)) {
             if (curr->middleware) {
-                run_middleware_chain(curr->middleware, req, res, curr->handler);
+                run_middleware_chain(curr, req, res);
             } else {
-                curr->handler(req, res);
+                mux_route_call(curr, req, res);
             }
             return true;
         }
@@ -531,9 +608,9 @@ static bool mux_serve_method(cwist_mux_router *router, cwist_http_request *req,
                     req->path_params = extracted_params;
                 }
                 if (curr->middleware) {
-                    run_middleware_chain(curr->middleware, req, res, curr->handler);
+                    run_middleware_chain(curr, req, res);
                 } else {
-                    curr->handler(req, res);
+                    mux_route_call(curr, req, res);
                 }
                 return true;
             }
@@ -546,9 +623,9 @@ static bool mux_serve_method(cwist_mux_router *router, cwist_http_request *req,
         if (curr->method == method && curr->path && curr->path->data &&
             match_wildcard_route(curr->path->data, path)) {
             if (curr->middleware) {
-                run_middleware_chain(curr->middleware, req, res, curr->handler);
+                run_middleware_chain(curr, req, res);
             } else {
-                curr->handler(req, res);
+                mux_route_call(curr, req, res);
             }
             return true;
         }

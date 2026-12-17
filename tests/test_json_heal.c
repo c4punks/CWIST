@@ -347,6 +347,16 @@ static void test_threshold_rejects_low_confidence(void) {
     assert(r.level == 3);      /* we still reached L3 */
 
     cwist_heal_result_free(&r);
+
+    /* The default threshold (0.8) rejects an L3 result too; 0.7 accepts it. */
+    cfg.threshold = 0.0;
+    r = cwist_json_heal(input, &cfg);
+    assert(r.json == NULL && r.level == 3 && r.confidence == 0.7);
+    cwist_heal_result_free(&r);
+    cfg.threshold = 0.7;
+    r = cwist_json_heal(input, &cfg);
+    assert(r.json != NULL && r.level == 3);
+    cwist_heal_result_free(&r);
     printf("  Passed.\n");
 }
 

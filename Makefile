@@ -1062,7 +1062,7 @@ DEPSDIR ?= $(LIBDIR)/cwist
 # Release version: latest numeric release tag without the leading 'v'.
 VERSION ?= $(shell (git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || git tag --sort=-v:refname -l "v[0-9]*" 2>/dev/null | head -n 1) | sed 's/^v//')
 ifeq ($(strip $(VERSION)),)
-VERSION = 4.3.8
+VERSION = 4.5.1
 endif
 
 PC_FILE = cwist.pc
@@ -1455,6 +1455,7 @@ TEST_TARGETS = test_worker_affinity \
                test_multipart_overflow \
                test_classic_pool_scaling \
                test_reactor_wake \
+               test_reactor_cq_grace \
                test_reactor_timer \
                test_reactor_deferred_submit \
                test_rx_epoll \
@@ -1538,6 +1539,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http2_h2c_pool \
                test_http3 \
                test_http3_defer \
+               test_http3_app_request \
                test_http3_request_stream \
                test_http3_client_datagram \
                test_http3_datagram_channel \
@@ -1600,6 +1602,7 @@ TEST_TARGETS = test_worker_affinity \
                test_multiport \
                test_route_ctx \
                test_binding_api \
+               test_binding_api_ext \
                test_middleware_ctx \
                test_builtin_mw_chain \
                test_grpc \
@@ -1811,6 +1814,11 @@ test_classic_pool_scaling: $(LIB_NAME) tests/test_classic_pool_scaling.c
 # without pulling HTTP/TLS or libttak runtime state into the wake-up schedule.
 test_reactor_wake: tests/test_reactor_wake.c src/sys/io/reactor.c
 	$(CC) $(CFLAGS) -o $@ tests/test_reactor_wake.c -pthread
+	./$@
+
+# Parked re-arms reach the kernel before the CQ grace spin (#1643).
+test_reactor_cq_grace: tests/test_reactor_cq_grace.c src/sys/io/reactor.c
+	$(CC) $(CFLAGS) -o $@ tests/test_reactor_cq_grace.c -pthread
 	./$@
 
 # Reactor one-shot timers, on the default backend and on forced epoll.
@@ -2203,6 +2211,10 @@ test_http3_defer: $(LIB_NAME) tests/test_http3_defer.c
 	$(CC) $(CFLAGS) -o test_http3_defer tests/test_http3_defer.c $(LIB_NAME) $(LIBS)
 	./test_http3_defer
 	CWIST_C1M_MODE=0 ./test_http3_defer
+
+test_http3_app_request: $(LIB_NAME) tests/test_http3_app_request.c
+	$(CC) $(CFLAGS) -o test_http3_app_request tests/test_http3_app_request.c $(LIB_NAME) $(LIBS)
+	./test_http3_app_request
 
 test_http3_client_datagram: $(LIB_NAME) tests/test_http3_client_datagram.c
 	$(CC) $(CFLAGS) -o $@ tests/test_http3_client_datagram.c $(LIB_NAME) $(LIBS)
@@ -2902,6 +2914,10 @@ test_route_ctx: $(LIB_NAME) tests/test_route_ctx.c
 test_binding_api: $(LIB_NAME) tests/test_binding_api.c
 	$(CC) $(CFLAGS) -o test_binding_api tests/test_binding_api.c $(LIB_NAME) $(LIBS)
 	./test_binding_api
+
+test_binding_api_ext: $(LIB_NAME) tests/test_binding_api_ext.c
+	$(CC) $(CFLAGS) -o test_binding_api_ext tests/test_binding_api_ext.c $(LIB_NAME) $(LIBS)
+	./test_binding_api_ext
 
 test_middleware_ctx: $(LIB_NAME) tests/test_middleware_ctx.c
 	$(CC) $(CFLAGS) -o test_middleware_ctx tests/test_middleware_ctx.c $(LIB_NAME) $(LIBS)

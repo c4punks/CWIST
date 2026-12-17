@@ -182,6 +182,27 @@ static void test_delayed_submit_allocation_retry(void) {
 
 /* --- main ---------------------------------------------------------------- */
 
+/* A worker count of 0 is treated as 1: the scheduler is created and runs jobs. */
+static void test_zero_workers_runs_one(void) {
+    printf("test_zero_workers_runs_one...\n");
+    pthread_mutex_lock(&g_mutex);
+    int before = g_counter;
+    pthread_mutex_unlock(&g_mutex);
+    cwist_scheduler_t *s = cwist_scheduler_create(0, 8);
+    assert(s);
+    assert(cwist_scheduler_submit(s, increment_job, alloc_arg(7)));
+    int now = before;
+    for (int i = 0; i < 500 && now != before + 7; i++) {
+        usleep(10000);
+        pthread_mutex_lock(&g_mutex);
+        now = g_counter;
+        pthread_mutex_unlock(&g_mutex);
+    }
+    assert(now == before + 7);
+    cwist_scheduler_destroy(s);
+    printf("  OK\n");
+}
+
 int main(void) {
     cwist_scheduler_t *s = cwist_scheduler_create(2, 16);
     assert(s != NULL);
@@ -207,7 +228,14 @@ int main(void) {
     assert(cwist_scheduler_schedule(s, increment_job, alloc_arg(10), 150));
     assert(cwist_scheduler_pending_count(s) == 1);
 
-    usleep(300000);
+    /* A loaded host can run the job much later than its 150 ms delay. */
+    for (int i = 0; i < 500; i++) {
+        pthread_mutex_lock(&g_mutex);
+        int c = g_counter;
+        pthread_mutex_unlock(&g_mutex);
+        if (c == 16 && cwist_scheduler_pending_count(s) == 0) break;
+        usleep(10000);
+    }
 
     pthread_mutex_lock(&g_mutex);
     assert(g_counter == 16);
@@ -222,6 +250,7 @@ int main(void) {
     test_cancel_pending_calls_drop_cb();
     test_cancel_pending_null_drop_cb();
     test_cancel_pending_null_scheduler();
+    test_zero_workers_runs_one();
 #ifdef CWIST_TEST_WRAP
     test_delayed_submit_allocation_retry();
     test_schedule_destroy_race();
