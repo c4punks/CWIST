@@ -1,15 +1,15 @@
-CC = gcc
-CFLAGS = -Wall -Wextra -g -I../../include
-LDFLAGS = -L../../
-LIBS = -lcwist -lcjson -lsqlite3 -luriparser -lssl -lcrypto -lpthread -lstdc++ -lm -lz
-
+ROOT = ../..
 SRCS = main.c
 TARGET = simple_server
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS)
-	$(CC) $(CFLAGS) -o $(TARGET) $(SRCS) $(LDFLAGS) $(LIBS)
+include $(ROOT)/example/common.mk
+
+$(TARGET): $(SRCS) $(ROOT)/libcwist.a
+	$(CC) $(CWIST_CFLAGS) -o $@ $(SRCS) $(CWIST_LIBS)
 
 clean:
 	rm -f $(TARGET)
+
+.PHONY: all clean

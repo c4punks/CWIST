@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <cwist/sys/app/app.h>
 #include <cwist/net/http/http.h>
 #include <cwist/core/db/sql.h>
