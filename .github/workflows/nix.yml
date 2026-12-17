@@ -1,0 +1,48 @@
+name: "Nix"
+
+# The README documents `nix run` and `nix develop`. This evaluates the flake,
+# builds the package, links and runs a small program against it, and runs the
+# CLI. The checkout has no submodules, like a flake fetched from GitHub
+# (issue #1635).
+
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+    branches: [main, master, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    name: flake check, run and develop
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Flake inputs match the submodule pins
+      run: |
+        git submodule update --init --depth 1 lib/lsquic
+        python3 scripts/ci/check_nix_pins.py
+        git submodule deinit -f lib/lsquic
+
+    - name: Install Nix
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y nix-bin
+        echo "experimental-features = nix-command flakes" | sudo tee -a /etc/nix/nix.conf
+        sudo systemctl restart nix-daemon
+        sudo git config --global --add safe.directory "$PWD"
+
+    - name: Build the package and the smoke test
+      run: sudo nix flake check -L --no-update-lock-file
+
+    - name: Run the CLI and the development shell
+      run: |
+        sudo nix run --no-update-lock-file . -- --help
+        sudo nix develop --no-update-lock-file -c sh -c 'cmake --version && pkg-config --version'
