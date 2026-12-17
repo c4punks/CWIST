@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -30,6 +31,8 @@ static const unsigned char get_fast[] = {0x82, 0x87, 0x04, 0x05, '/', 'f', 'a', 
                                          't',  0x01, 0x01, 'h'};
 static const unsigned char get_push[] = {0x82, 0x87, 0x04, 0x05, '/', 'p', 'u', 's',
                                          'h',  0x01, 0x01, 'h'};
+
+#define BLOB_SIZE ((size_t)64 * 1024 * 1024)
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
@@ -72,6 +75,20 @@ static void handler(void *ctx, cwist_http_request *req, cwist_http_response *res
         atomic_store(&g_push_rc, cwist_http2_push_resource(req, "/pushed", "text/plain",
                                                            (const unsigned char *)"p", 1));
         cwist_sstring_assign(res->body, "main");
+        return;
+    }
+    if (strcmp(path, "/up") == 0) {
+        char size[32];
+        snprintf(size, sizeof(size), "%zu", req->body->size);
+        cwist_sstring_assign(res->body, size);
+        return;
+    }
+    if (strcmp(path, "/blob") == 0) {
+        char *blob = malloc(BLOB_SIZE);
+        assert(blob != NULL);
+        memset(blob, 'b', BLOB_SIZE);
+        cwist_sstring_assign_len(res->body, blob, BLOB_SIZE);
+        free(blob);
         return;
     }
     cwist_sstring_assign(res->body, "fast");
@@ -301,12 +318,167 @@ static void test_push_from_handler_thread(void) {
     printf("Passed server push from a handler thread.\n");
 }
 
+/* Open POST /up on @p sid; @p length < 0 leaves content-length out. */
+static void open_upload(int fd, uint32_t sid, long length) {
+    unsigned char block[64] = {0x83, 0x87, 0x04, 0x03, '/', 'u', 'p', 0x01, 0x01, 'h'};
+    size_t n = 10;
+    if (length >= 0) {
+        int digits = snprintf((char *)block + n + 3, sizeof(block) - n - 3, "%ld", length);
+        block[n] = 0x0f; /* literal without indexing, static name 28 */
+        block[n + 1] = 0x0d;
+        block[n + 2] = (unsigned char)digits;
+        n += 3 + (size_t)digits;
+    }
+    send_frame(fd, 0x1, 0x4, sid, block, n);
+}
+
+static uint32_t get_u32(const unsigned char *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* #1629: bodies that together exceed the 32 MiB connection budget wait for
+ * stream credit. A client that respects its windows gets every one of them
+ * through, whether or not it declares the length; the server never refuses a
+ * stream and the open windows never promise more than the budget. */
+static void test_uploads_wait_for_budget(bool declared) {
+    enum { UPLOADS = 12 };
+    const size_t size = (size_t)9 * 1024 * 1024;
+    const int64_t budget = 32 * 1024 * 1024;
+    static unsigned char data[16384];
+    int64_t window[UPLOADS], conn_window = 65535;
+    size_t sent[UPLOADS] = {0};
+    bool answered[UPLOADS] = {false};
+    server_t srv;
+    int fd = start(&srv);
+    uint64_t deadline = now_ms() + 60000;
+    frame_t f;
+
+    assert(read_frame(fd, &f, deadline) == 0 && f.type == 0x4);
+    int64_t initial = 65535;
+    for (uint32_t i = 0; i + 6 <= f.len; i += 6)
+        if (f.payload[i] == 0 && f.payload[i + 1] == 4) initial = get_u32(f.payload + i + 2);
+    for (int i = 0; i < UPLOADS; i++) {
+        window[i] = initial;
+        open_upload(fd, (uint32_t)(2 * i + 1), declared ? (long)size : -1);
+    }
+
+    int done = 0;
+    while (done < UPLOADS) {
+        bool progress = false;
+        for (int i = 0; i < UPLOADS; i++) {
+            while (sent[i] < size && window[i] > 0 && conn_window > 0) {
+                size_t n = size - sent[i] < sizeof(data) ? size - sent[i] : sizeof(data);
+                if ((int64_t)n > window[i]) n = (size_t)window[i];
+                if ((int64_t)n > conn_window) n = (size_t)conn_window;
+                sent[i] += n;
+                window[i] -= (int64_t)n;
+                conn_window -= (int64_t)n;
+                send_frame(fd, 0x0, sent[i] == size, (uint32_t)(2 * i + 1), data, n);
+                progress = true;
+                struct pollfd p = {.fd = fd, .events = POLLIN};
+                if (poll(&p, 1, 0) > 0) break;
+            }
+        }
+        struct pollfd p = {.fd = fd, .events = POLLIN};
+        if (progress && poll(&p, 1, 0) == 0) continue;
+        assert(read_frame(fd, &f, deadline) == 0);
+        assert(f.type != 0x3 && f.type != 0x7); /* nothing refused */
+        int i = (int)(f.sid / 2);
+        if (f.type == 0x8 && f.sid == 0) {
+            conn_window += get_u32(f.payload);
+        } else if (f.type == 0x8) {
+            assert(i < UPLOADS);
+            window[i] += get_u32(f.payload);
+            int64_t promised = 0;
+            for (int k = 0; k < UPLOADS; k++)
+                if (!answered[k]) {
+                    int64_t share = (int64_t)sent[k] + window[k];
+                    promised += declared && share > (int64_t)size ? (int64_t)size : share;
+                }
+            assert(promised <= budget);
+        } else if (f.type == 0x0 && f.len > 0) {
+            assert(i < UPLOADS && sent[i] == size);
+            assert(f.len == 7 && memcmp(f.payload, "9437184", 7) == 0);
+        }
+        if (f.type == 0x0 && (f.flags & 0x1)) {
+            assert(!answered[i]);
+            answered[i] = true;
+            done++;
+        }
+    }
+    stop(&srv, fd);
+    printf("Passed concurrent uploads wait for the body budget (%s length).\n",
+           declared ? "declared" : "unknown");
+}
+
+/* #1629: a declared length over the body limit is refused at once, before
+ * the client sends any of it. */
+static void test_oversized_upload_refused_early(void) {
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+    open_upload(fd, 1, 20L * 1024 * 1024);
+    uint64_t deadline = now_ms() + 5000;
+    do assert(read_frame(fd, &f, deadline) == 0);
+    while (f.type != 0x3);
+    assert(f.sid == 1 && get_u32(f.payload) == 0x7); /* REFUSED_STREAM */
+    stop(&srv, fd);
+    printf("Passed oversized upload refused before its body.\n");
+}
+
+/* #1628: after a 1 s RTT sample a client with large windows is not held to
+ * 1.5 MiB per round trip. At the old rate the 64 MiB took at least 2.7 s.
+ * Best of three, so a busy machine does not fail it. */
+static void test_pacing_follows_peer_window(void) {
+    static const unsigned char big_window[6] = {0, 4, 0x7f, 0xff, 0xff, 0xff};
+    static const unsigned char credit[4] = {0x7f, 0, 0, 0};
+    static const unsigned char get_blob[] = {0x82, 0x87, 0x04, 0x05, '/', 'b', 'l', 'o',
+                                             'b',  0x01, 0x01, 'h'};
+    uint64_t best = UINT64_MAX;
+    for (int attempt = 0; attempt < 3 && best >= 2500; attempt++) {
+        server_t srv;
+        int fd = start(&srv);
+        frame_t f;
+        uint64_t deadline = now_ms() + 30000;
+        do assert(read_frame(fd, &f, deadline) == 0);
+        while (f.type != 0x6);
+        struct timespec rtt = {.tv_sec = 1};
+        nanosleep(&rtt, NULL);
+        send_frame(fd, 0x6, 0x1, 0, f.payload, 8);
+        send_frame(fd, 0x4, 0, 0, big_window, sizeof(big_window));
+        send_frame(fd, 0x8, 0, 0, credit, sizeof(credit));
+        send_frame(fd, 0x1, 0x5, 1, get_blob, sizeof(get_blob));
+        size_t got = 0;
+        uint64_t t0 = 0;
+        bool end = false;
+        while (!end) {
+            assert(read_frame(fd, &f, deadline) == 0);
+            assert(f.type != 0x3 && f.type != 0x7);
+            if (f.type != 0x0) continue;
+            if (!t0) t0 = now_ms();
+            got += f.len;
+            end = (f.flags & 0x1) != 0;
+        }
+        assert(got == BLOB_SIZE);
+        uint64_t took = now_ms() - t0;
+        if (took < best) best = took;
+        stop(&srv, fd);
+    }
+    if (best >= 2500) fprintf(stderr, "64 MiB took %llu ms\n", (unsigned long long)best);
+    assert(best < 2500);
+    printf("Passed pacing follows the peer's window.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     test_slow_handler_does_not_block();
     test_reset_while_handler_runs();
     test_headers_while_handler_runs();
     test_push_from_handler_thread();
+    test_uploads_wait_for_budget(true);
+    test_uploads_wait_for_budget(false);
+    test_oversized_upload_refused_early();
+    test_pacing_follows_peer_window();
     printf("All HTTP/2 dispatch tests passed!\n");
     return 0;
 }
