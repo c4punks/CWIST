@@ -2563,6 +2563,8 @@ static int grpc_h2_on_poll(void *conn_ctx, void *stream_ctx) {
  *
  * Lets the HTTP/2 poll loop sleep until the next deadline instead of
  * polling continuously.
+ * A cancelled session no longer has a stream to expire. Reporting its past
+ * deadline would keep the loop spinning until the handler returns.
  *
  * @param conn_ctx cwist_grpc_h2_conn_ctx.
  * @return Nearest session deadline in monotonic milliseconds, or 0 when no
@@ -2573,7 +2575,8 @@ static uint64_t grpc_h2_next_deadline_ms(void *conn_ctx) {
     uint64_t nearest = 0;
     pthread_mutex_lock(&ctx->mu);
     for (cwist_grpc_session *s = ctx->sessions; s; s = s->next) {
-        if (__atomic_load_n(&s->trailers_sent, __ATOMIC_ACQUIRE) || !s->stream.deadline_ms)
+        if (__atomic_load_n(&s->trailers_sent, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&s->stream.cancelled, __ATOMIC_ACQUIRE) || !s->stream.deadline_ms)
             continue;
         if (!nearest || s->stream.deadline_ms < nearest) nearest = s->stream.deadline_ms;
     }

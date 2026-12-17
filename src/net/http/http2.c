@@ -5372,9 +5372,11 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
         uint64_t wait_deadline = sent_goaway ? goaway_close_at : 0;
         if (pacing_deadline && (!wait_deadline || pacing_deadline < wait_deadline))
             wait_deadline = pacing_deadline;
+        uint64_t hook_deadline = 0;
         if (hooks && hooks->next_deadline_ms) {
-            uint64_t gd = hooks->next_deadline_ms(hc->hook_ctx);
-            if (gd && (!wait_deadline || gd < wait_deadline)) wait_deadline = gd;
+            hook_deadline = hooks->next_deadline_ms(hc->hook_ctx);
+            if (hook_deadline && (!wait_deadline || hook_deadline < wait_deadline))
+                wait_deadline = hook_deadline;
         }
         uint64_t stream_deadline = h2_next_stream_deadline(hc);
         if (stream_deadline && (!wait_deadline || stream_deadline < wait_deadline))
@@ -5397,11 +5399,10 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
              * decides whether announced streams keep the connection. */
             if (sent_goaway && goaway_close_at && now >= goaway_close_at) continue;
             /* A hook deadline expiring is not a connection error: the
-             * poll sweep at the loop top expires the stream. */
-            if (hooks && hooks->next_deadline_ms) {
-                uint64_t gd = hooks->next_deadline_ms(hc->hook_ctx);
-                if (gd && now >= gd) continue;
-            }
+             * poll sweep at the loop top expires the stream.  Compare the
+             * deadline this wait used: the call may have ended meanwhile,
+             * and then the hook no longer reports it. */
+            if (hook_deadline && now >= hook_deadline) continue;
             if (!sent_goaway && now - hc->last_activity >= (uint64_t)h2_idle_timeout_ms()) {
                 /* Announce the shutdown, then keep serving briefly so a
                  * request that raced onto the connection just before the
