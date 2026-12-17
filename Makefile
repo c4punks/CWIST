@@ -1048,7 +1048,7 @@ DEPSDIR ?= $(LIBDIR)/cwist
 # Release version: latest git tag without the leading 'v'.
 VERSION ?= $(shell (git describe --tags --abbrev=0 2>/dev/null || git tag --sort=-v:refname -l "v[0-9]*" 2>/dev/null | head -n 1) | sed 's/^v//')
 ifeq ($(strip $(VERSION)),)
-VERSION = 4.3.8
+VERSION = 4.5.1
 endif
 
 PC_FILE = cwist.pc

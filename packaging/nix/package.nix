@@ -1,81 +1,98 @@
-# Nix derivation for CWIST. Maintained here and intended for packaging into
-# nixpkgs as pkgs/by-name/cw/cwist/package.nix.
-{ lib
-, stdenv
-, fetchFromGitHub
-, cmake
-, pkg-config
-, brotli
-, zstd
-, zlib
-, curl
-, nghttp2
+# Nix derivation for CWIST. flake.nix calls it with the source tree and the
+# vendored libraries at their submodule pins.
+{
+  lib,
+  stdenv,
+  cmake,
+  perl,
+  pkg-config,
+  python3,
+  brotli,
+  curl,
+  nghttp2,
+  zlib,
+  zstd,
+  version,
+  src,
+  # Sources for lib/<name>, for a src without its submodules.
+  vendored ? { },
 }:
 
-stdenv.mkDerivation rec {
+stdenv.mkDerivation (finalAttrs: {
   pname = "cwist";
-  version = "4.3.1";
+  inherit version src;
 
-  src = fetchFromGitHub {
-    owner = "c4punks";
-    repo = "CWIST";
-    rev = "v${version}";
-    hash = "sha256-0000000000000000000000000000000000000000000=";
-    fetchSubmodules = true;
-  };
+  postUnpack = lib.concatStrings (
+    lib.mapAttrsToList (name: tree: ''
+      mkdir -p "$sourceRoot/lib/${name}"
+      cp -r --no-preserve=mode,ownership ${tree}/. "$sourceRoot/lib/${name}/"
+    '') vendored
+  );
 
   nativeBuildInputs = [
     cmake
+    perl # lsquic generates sources with it
     pkg-config
   ];
 
+  # The Makefile drives cmake for the vendored libraries.
   dontUseCmakeConfigure = true;
 
-  buildInputs = [
+  # The cwist CLI is a Python script.
+  buildInputs = [ python3 ];
+
+  # cwist.pc names these libraries, so programs that link CWIST need them.
+  propagatedBuildInputs = [
     brotli
-    zstd
-    zlib
     curl
     nghttp2
+    zlib
+    zstd
   ];
 
+  enableParallelBuilding = true;
+
   makeFlags = [
-    "PREFIX=${placeholder \"out\"}"
-    "VERSION=${version}"
+    "PREFIX=${placeholder "out"}"
+    "VERSION=${finalAttrs.version}"
     "CWIST_SQLITE_FTS5=1"
   ];
 
-  passthru.tests = {
-    smoke = stdenv.mkDerivation {
-      name = "cwist-test-smoke";
-      nativeBuildInputs = [ pkg-config ];
-      buildInputs = [ (placeholder "out") ];
-      buildCommand = ''
-        cat << 'EOF' > test.c
-        #include <cwist/app.h>
-        static void hello(cwist_http_request *req, cwist_http_response *res) {
-            (void)req;
-            cwist_sstring_assign(res->body, "ok");
-        }
-        int main(void) {
-            cwist_app *app = cwist_app_create();
-            cwist_app_get(app, "/", hello);
-            cwist_app_destroy(app);
-            return 0;
-        }
-        EOF
-        $CC -o test test.c $(pkg-config --cflags --libs cwist)
-        ./test
-        touch $out
-      '';
-    };
+  passthru.tests.smoke = stdenv.mkDerivation {
+    name = "cwist-test-smoke";
+    nativeBuildInputs = [ pkg-config ];
+    buildInputs = [ finalAttrs.finalPackage ];
+    buildCommand = ''
+      cat > test.c << 'EOF'
+      #include <cwist/app.h>
+      static void hello(cwist_http_request *req, cwist_http_response *res) {
+          (void)req;
+          cwist_sstring_assign(res->body, "ok");
+      }
+      int main(void) {
+          cwist_app *app = cwist_app_create();
+          cwist_app_get(app, "/", hello);
+          cwist_app_destroy(app);
+          return 0;
+      }
+      EOF
+      $CC -o test test.c $(pkg-config --cflags --libs cwist)
+      ./test
+      ${lib.getExe finalAttrs.finalPackage} --help > /dev/null
+      touch $out
+    '';
   };
 
-  meta = with lib; {
+  meta = {
     description = "C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, PQC TLS)";
     homepage = "https://github.com/c4punks/CWIST";
-    license = with licenses; [ mit asl20 bsd3 unlicense ];
-    platforms = platforms.unix;
+    license = with lib.licenses; [
+      mit
+      asl20
+      bsd3
+      publicDomain
+    ];
+    platforms = lib.platforms.linux ++ lib.platforms.darwin;
     mainProgram = "cwist";
   };
-}
+})
