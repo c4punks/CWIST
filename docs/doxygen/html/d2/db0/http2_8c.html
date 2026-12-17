@@ -410,6 +410,16 @@ Macros</h2></td></tr>
 <tr class="separator:a440ac20a617a09853c3d6d6cb74be499"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abd4e6c9329a04ef09ce565d88dfdd7fe" id="r_abd4e6c9329a04ef09ce565d88dfdd7fe"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#abd4e6c9329a04ef09ce565d88dfdd7fe">CWIST_HTTP2_DEFAULT_CTRL_RATE</a>&#160;&#160;&#160;1000 /* frames per second refill */</td></tr>
 <tr class="separator:abd4e6c9329a04ef09ce565d88dfdd7fe"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afdfd0cea2f1c7c2a31a7faa0c05a0b16" id="r_afdfd0cea2f1c7c2a31a7faa0c05a0b16"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#afdfd0cea2f1c7c2a31a7faa0c05a0b16">CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE</a>&#160;&#160;&#160;1024u</td></tr>
+<tr class="separator:afdfd0cea2f1c7c2a31a7faa0c05a0b16"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac0d307b807e9bbab73c024b0bdfb4a7e" id="r_ac0d307b807e9bbab73c024b0bdfb4a7e"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#ac0d307b807e9bbab73c024b0bdfb4a7e">CWIST_HTTP2_INITIAL_STREAM_CREDIT</a>&#160;&#160;&#160;65535u</td></tr>
+<tr class="separator:ac0d307b807e9bbab73c024b0bdfb4a7e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa3dd8da9248ae8c7ea7cbe23eefa825b" id="r_aa3dd8da9248ae8c7ea7cbe23eefa825b"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#aa3dd8da9248ae8c7ea7cbe23eefa825b">CWIST_HTTP2_UPLOAD_STEP</a>&#160;&#160;&#160;((int64_t)1024 * 1024)</td></tr>
+<tr class="separator:aa3dd8da9248ae8c7ea7cbe23eefa825b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a38ce1b8e572aebd076bd58d32598a4b0" id="r_a38ce1b8e572aebd076bd58d32598a4b0"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#a38ce1b8e572aebd076bd58d32598a4b0">CWIST_HTTP2_UPLOAD_MIN_GRANT</a>&#160;&#160;&#160;((int64_t)64 * 1024)</td></tr>
+<tr class="separator:a38ce1b8e572aebd076bd58d32598a4b0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1a73aa727d1403f3b50119c40303fff1" id="r_a1a73aa727d1403f3b50119c40303fff1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#a1a73aa727d1403f3b50119c40303fff1">CWIST_HTTP2_SEND_QUANTUM</a>&#160;&#160;&#160;((size_t)256 * 1024)</td></tr>
+<tr class="separator:a1a73aa727d1403f3b50119c40303fff1"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab18eef984f5768efc181d3079e5e10d7" id="r_ab18eef984f5768efc181d3079e5e10d7"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#ab18eef984f5768efc181d3079e5e10d7">CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE</a>&#160;&#160;&#160;65536</td></tr>
 <tr class="separator:ab18eef984f5768efc181d3079e5e10d7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8d0b7f1bdac47e267c069c91861a8bb8" id="r_a8d0b7f1bdac47e267c069c91861a8bb8"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#a8d0b7f1bdac47e267c069c91861a8bb8">CWIST_HTTP2_MAX_CONTINUATIONS</a>&#160;&#160;&#160;32</td></tr>
@@ -425,7 +435,7 @@ Macros</h2></td></tr>
 <tr class="memdesc:afc8ea2c2d3998976eca9e256cdc214b7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Grace window between sending GOAWAY on idle timeout and closing the connection. A client that raced a request onto the connection just as it went idle needs time to see the GOAWAY and retry; closing the socket the instant GOAWAY leaves makes strict clients (Firefox) surface a protocol error where lenient ones silently retry. Overridable via CWIST_HTTP2_GOAWAY_GRACE_MS.  <br /></td></tr>
 <tr class="separator:afc8ea2c2d3998976eca9e256cdc214b7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aac1370bbc8ca21dff5248c9760504f58" id="r_aac1370bbc8ca21dff5248c9760504f58"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#aac1370bbc8ca21dff5248c9760504f58">CWIST_HTTP2_CONN_BODY_BUDGET_DEFAULT</a>&#160;&#160;&#160;((long)32 * 1024 * 1024)</td></tr>
-<tr class="memdesc:aac1370bbc8ca21dff5248c9760504f58"><td class="mdescLeft">&#160;</td><td class="mdescRight">Request-body bytes one connection may hold buffered at once. DATA is credited back to the peer as it arrives, so flow control does not bound what the connection buffers for streams whose handler has not run yet: without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE each (#1575). A stream whose DATA would push its connection past the budget is reset with REFUSED_STREAM. Defaults to the HTTP/3 per-connection budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once).  <br /></td></tr>
+<tr class="memdesc:aac1370bbc8ca21dff5248c9760504f58"><td class="mdescLeft">&#160;</td><td class="mdescRight">Request-body bytes one connection may hold buffered at once. Without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE each (#1575). h2_upload_credit() returns stream credit only for bytes that fit, so a body waits for its turn (#1629). DATA that still pushes the connection past the budget resets its stream with REFUSED_STREAM. Defaults to the HTTP/3 per-connection budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once).  <br /></td></tr>
 <tr class="separator:aac1370bbc8ca21dff5248c9760504f58"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a656ff78ff4faaf4df4dec7c693fabe41" id="r_a656ff78ff4faaf4df4dec7c693fabe41"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/db0/http2_8c.html#a656ff78ff4faaf4df4dec7c693fabe41">CWIST_HTTP2_CONN_HANDLERS_DEFAULT</a>&#160;&#160;&#160;16</td></tr>
 <tr class="memdesc:a656ff78ff4faaf4df4dec7c693fabe41"><td class="mdescLeft">&#160;</td><td class="mdescRight">Route handlers one connection may have running (or waiting for a handler thread) at once (#1583). Handlers run on the shared handler pool, never on the connection thread. Without a per-connection bound one client could occupy the whole pool with the up to CWIST_HTTP2_MAX_CONCURRENT_STREAMS streams it may open; further completed requests of the connection wait on it, in order, until one of its handlers returns. CWIST_HTTP2_CONN_HANDLERS overrides the default.  <br /></td></tr>
@@ -551,7 +561,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l01741">1741</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l01785">1785</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+
+</div>
+</div>
+<a id="afdfd0cea2f1c7c2a31a7faa0c05a0b16" name="afdfd0cea2f1c7c2a31a7faa0c05a0b16"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afdfd0cea2f1c7c2a31a7faa0c05a0b16">&#9670;&#160;</a></span>CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HTTP2_BYTES_PER_WINDOW_UPDATE&#160;&#160;&#160;1024u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00116">116</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -567,9 +593,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Request-body bytes one connection may hold buffered at once. DATA is credited back to the peer as it arrives, so flow control does not bound what the connection buffers for streams whose handler has not run yet: without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE each (#1575). A stream whose DATA would push its connection past the budget is reset with REFUSED_STREAM. Defaults to the HTTP/3 per-connection budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once). </p>
+<p>Request-body bytes one connection may hold buffered at once. Without a budget 100 streams could hold CWIST_HTTP_MAX_BODY_SIZE each (#1575). h2_upload_credit() returns stream credit only for bytes that fit, so a body waits for its turn (#1629). DATA that still pushes the connection past the budget resets its stream with REFUSED_STREAM. Defaults to the HTTP/3 per-connection budget; CWIST_HTTP2_CONN_BODY_BUDGET overrides it (bytes, read once). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00308">308</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00324">324</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -587,7 +613,7 @@ Functions</h2></td></tr>
 
 <p>Route handlers one connection may have running (or waiting for a handler thread) at once (#1583). Handlers run on the shared handler pool, never on the connection thread. Without a per-connection bound one client could occupy the whole pool with the up to CWIST_HTTP2_MAX_CONCURRENT_STREAMS streams it may open; further completed requests of the connection wait on it, in order, until one of its handlers returns. CWIST_HTTP2_CONN_HANDLERS overrides the default. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00329">329</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00345">345</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -635,7 +661,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00111">111</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00110">110</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -651,7 +677,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00112">112</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00111">111</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -989,7 +1015,7 @@ Functions</h2></td></tr>
 
 <p>Grace window between sending GOAWAY on idle timeout and closing the connection. A client that raced a request onto the connection just as it went idle needs time to see the GOAWAY and retry; closing the socket the instant GOAWAY leaves makes strict clients (Firefox) surface a protocol error where lenient ones silently retry. Overridable via CWIST_HTTP2_GOAWAY_GRACE_MS. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00223">223</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00239">239</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1005,7 +1031,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00349">349</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00365">365</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1023,7 +1049,7 @@ Functions</h2></td></tr>
 
 <p>Upper bound for the HTTP/2 handler pool of a process (#1583). The pool starts a thread when queued handler calls outnumber idle threads, up to this many; CWIST_HTTP2_HANDLER_THREADS overrides the default. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00348">348</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00364">364</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1040,6 +1066,22 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00062">62</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+
+</div>
+</div>
+<a id="ac0d307b807e9bbab73c024b0bdfb4a7e" name="ac0d307b807e9bbab73c024b0bdfb4a7e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac0d307b807e9bbab73c024b0bdfb4a7e">&#9670;&#160;</a></span>CWIST_HTTP2_INITIAL_STREAM_CREDIT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HTTP2_INITIAL_STREAM_CREDIT&#160;&#160;&#160;65535u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00120">120</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1071,7 +1113,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00114">114</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00130">130</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1087,7 +1129,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00121">121</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00137">137</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1119,7 +1161,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00113">113</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00129">129</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1135,7 +1177,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00115">115</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00131">131</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+
+</div>
+</div>
+<a id="a1a73aa727d1403f3b50119c40303fff1" name="a1a73aa727d1403f3b50119c40303fff1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1a73aa727d1403f3b50119c40303fff1">&#9670;&#160;</a></span>CWIST_HTTP2_SEND_QUANTUM</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HTTP2_SEND_QUANTUM&#160;&#160;&#160;((size_t)256 * 1024)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00128">128</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1156,6 +1214,38 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00086">86</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+
+</div>
+</div>
+<a id="a38ce1b8e572aebd076bd58d32598a4b0" name="a38ce1b8e572aebd076bd58d32598a4b0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a38ce1b8e572aebd076bd58d32598a4b0">&#9670;&#160;</a></span>CWIST_HTTP2_UPLOAD_MIN_GRANT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HTTP2_UPLOAD_MIN_GRANT&#160;&#160;&#160;((int64_t)64 * 1024)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00125">125</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+
+</div>
+</div>
+<a id="aa3dd8da9248ae8c7ea7cbe23eefa825b" name="aa3dd8da9248ae8c7ea7cbe23eefa825b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa3dd8da9248ae8c7ea7cbe23eefa825b">&#9670;&#160;</a></span>CWIST_HTTP2_UPLOAD_STEP</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HTTP2_UPLOAD_STEP&#160;&#160;&#160;((int64_t)1024 * 1024)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00123">123</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1191,7 +1281,7 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>Idle timeout in milliseconds.</dd></dl>
 <p>Longest stretch, in microseconds, a busy connection keeps its thread before stepping aside. Past it, at the next point where no stream needs the connection thread (none open, or every open one waiting for its route handler), a session served by the HTTPS pool (TLS or h2c) is re-queued behind connections waiting for a pool thread; a connection served on a thread of its own yields the CPU. CWIST_HTTP2_YIELD_US overrides the default; 0 disables both. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00173">173</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00189">189</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1207,7 +1297,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02664">2664</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02853">2853</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1223,7 +1313,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02662">2662</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02851">2851</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1239,7 +1329,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02663">2663</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02852">2852</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1255,7 +1345,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02667">2667</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02856">2856</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1463,7 +1553,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00425">425</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00443">443</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1479,7 +1569,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02671">2671</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02860">2860</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1496,7 +1586,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00365">365</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00381">381</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1512,7 +1602,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00364">364</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00380">380</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -1640,7 +1730,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd><code>q</code>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00568">568</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00586">586</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00181">cwist_async_defer()</a>.</p>
 
@@ -1696,7 +1786,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00642">642</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00660">660</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00512">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00763">cwist_gc_scope_disown()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02743">cwist_http_request_destroy()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l02879">cwist_http_response_destroy()</a>.</p>
 
@@ -1726,7 +1816,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00579">579</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00597">597</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -1796,7 +1886,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l05953">5953</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l06172">6172</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00196">cwist_http_request::h2_queue</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00077">cwist_http_request::stream_id</a>.</p>
 
@@ -1846,9 +1936,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on setup or preface failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l04756">4756</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l04966">4966</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d2/db0/http2_8c_source.html#l04922">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d2/db0/http2_8c_source.html#l05132">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -1902,11 +1992,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on argument, allocation, or preface failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l04922">4922</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l05132">5132</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00068">CWIST_HTTP2_FLAG_ACK</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00065">CWIST_HTTP2_FLAG_END_HEADERS</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00064">CWIST_HTTP2_FLAG_END_STREAM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00066">CWIST_HTTP2_FLAG_PADDED</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00067">CWIST_HTTP2_FLAG_PRIORITY</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00280">cwist_http2_flow_control_consume()</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00246">cwist_http2_flow_control_receive()</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00219">cwist_http2_flow_control_update_rtt()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00078">CWIST_HTTP2_FRAME_CONTINUATION</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00070">CWIST_HTTP2_FRAME_DATA</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00076">CWIST_HTTP2_FRAME_GOAWAY</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00071">CWIST_HTTP2_FRAME_HEADERS</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00075">CWIST_HTTP2_FRAME_PING</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00072">CWIST_HTTP2_FRAME_PRIORITY</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00079">CWIST_HTTP2_FRAME_PUSH_PROMISE</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00073">CWIST_HTTP2_FRAME_RST_STREAM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00074">CWIST_HTTP2_FRAME_SETTINGS</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00077">CWIST_HTTP2_FRAME_WINDOW_UPDATE</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00058">CWIST_HTTP2_MAX_FRAME_SIZE</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00011">CWIST_HTTP2_MAX_RECEIVE_WINDOW</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00297">cwist_http2_stream_flow_control_consume()</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00262">cwist_http2_stream_flow_control_receive()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00840">cwist_https_conn_idle()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00791">cwist_https_park()</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00060">CWIST_HTTPS_PARK_HTTP2</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00826">cwist_https_yield()</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00059">CWIST_LOG_WARN</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00211">cwist_seq_assembler_create_limited()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00268">cwist_seq_assembler_feed()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00393">cwist_seq_assembler_get_data()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00063">cwist_seq_chunk_parse()</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00029">CWIST_SEQ_HEADER_SIZE</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00236">cwist_sstring_append_len()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00024">g_cwist_running</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00098">H2_ERR_COMPRESSION_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00100">H2_ERR_ENHANCE_YOUR_CALM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00092">H2_ERR_FLOW_CONTROL_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00095">H2_ERR_FRAME_SIZE_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00091">H2_ERR_INTERNAL_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00089">H2_ERR_NO_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00090">H2_ERR_PROTOCOL_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00096">H2_ERR_REFUSED_STREAM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00094">H2_ERR_STREAM_CLOSED</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l02671">H2_RC_COMPRESSION_ERROR</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00056">cwist_http2_stream_hooks::next_deadline_ms</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00050">cwist_http2_stream_hooks::on_cancel</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00039">cwist_http2_stream_hooks::on_conn_open</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00047">cwist_http2_stream_hooks::on_data</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00053">cwist_http2_stream_hooks::on_poll</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00049">cwist_https_connection::park_expired</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00053">cwist_https_connection::pool_handler</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00050">cwist_https_connection::proto_state</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00051">cwist_https_connection::proto_state_free</a>, and <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00068">CWIST_HTTP2_FLAG_ACK</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00065">CWIST_HTTP2_FLAG_END_HEADERS</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00064">CWIST_HTTP2_FLAG_END_STREAM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00066">CWIST_HTTP2_FLAG_PADDED</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00067">CWIST_HTTP2_FLAG_PRIORITY</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00280">cwist_http2_flow_control_consume()</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00246">cwist_http2_flow_control_receive()</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00219">cwist_http2_flow_control_update_rtt()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00078">CWIST_HTTP2_FRAME_CONTINUATION</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00070">CWIST_HTTP2_FRAME_DATA</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00076">CWIST_HTTP2_FRAME_GOAWAY</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00071">CWIST_HTTP2_FRAME_HEADERS</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00075">CWIST_HTTP2_FRAME_PING</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00072">CWIST_HTTP2_FRAME_PRIORITY</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00079">CWIST_HTTP2_FRAME_PUSH_PROMISE</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00073">CWIST_HTTP2_FRAME_RST_STREAM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00074">CWIST_HTTP2_FRAME_SETTINGS</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00077">CWIST_HTTP2_FRAME_WINDOW_UPDATE</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00058">CWIST_HTTP2_MAX_FRAME_SIZE</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00011">CWIST_HTTP2_MAX_RECEIVE_WINDOW</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00297">cwist_http2_stream_flow_control_consume()</a>, <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00262">cwist_http2_stream_flow_control_receive()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00840">cwist_https_conn_idle()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00791">cwist_https_park()</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00060">CWIST_HTTPS_PARK_HTTP2</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00826">cwist_https_yield()</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00059">CWIST_LOG_WARN</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00211">cwist_seq_assembler_create_limited()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00268">cwist_seq_assembler_feed()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00393">cwist_seq_assembler_get_data()</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00063">cwist_seq_chunk_parse()</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00029">CWIST_SEQ_HEADER_SIZE</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00236">cwist_sstring_append_len()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00024">g_cwist_running</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00098">H2_ERR_COMPRESSION_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00100">H2_ERR_ENHANCE_YOUR_CALM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00092">H2_ERR_FLOW_CONTROL_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00095">H2_ERR_FRAME_SIZE_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00091">H2_ERR_INTERNAL_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00089">H2_ERR_NO_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00090">H2_ERR_PROTOCOL_ERROR</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00096">H2_ERR_REFUSED_STREAM</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00094">H2_ERR_STREAM_CLOSED</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l02860">H2_RC_COMPRESSION_ERROR</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00056">cwist_http2_stream_hooks::next_deadline_ms</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00050">cwist_http2_stream_hooks::on_cancel</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00039">cwist_http2_stream_hooks::on_conn_open</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00047">cwist_http2_stream_hooks::on_data</a>, <a class="el" href="../../de/d65/http2_8h_source.html#l00053">cwist_http2_stream_hooks::on_poll</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00049">cwist_https_connection::park_expired</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00053">cwist_https_connection::pool_handler</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00050">cwist_https_connection::proto_state</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00051">cwist_https_connection::proto_state_free</a>, and <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l04756">cwist_http2_serve_connection()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l04966">cwist_http2_serve_connection()</a>.</p>
 
 </div>
 </div>
@@ -1953,7 +2043,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 when the whole payload was queued/written, -1 on send failure or stream/connection teardown. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03497">3497</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03700">3700</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d2/db0/http2_8c_source.html#l00070">CWIST_HTTP2_FRAME_DATA</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00058">CWIST_HTTP2_MAX_FRAME_SIZE</a>.</p>
 
@@ -2005,7 +2095,7 @@ Functions</h2></td></tr>
 <p>Immediate outbound writes for hook-taken streams. Safe to call from the stream handler's own thread; frames bypass the batching delay and are flushed to the socket before returning.</p>
 <p>cwist_http2_stream_send_headers emits a response HEADERS frame (status is taken from <code>status</code>, the pairs carry the remaining fields). cwist_http2_stream_send_data emits DATA frames (chunked to the peer's frame/window limits). cwist_http2_stream_send_trailers emits a trailer HEADERS frame with END_STREAM. All return 0 on success, -1 on failure. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03463">3463</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03666">3666</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00064">CWIST_HTTP2_FLAG_END_STREAM</a>.</p>
 
@@ -2043,7 +2133,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03547">3547</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03750">3750</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00064">CWIST_HTTP2_FLAG_END_STREAM</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00027">cwist_realloc()</a>.</p>
 
@@ -2095,7 +2185,7 @@ Functions</h2></td></tr>
 
 <p>Decode an HPACK integer. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02040">2040</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02229">2229</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -2133,7 +2223,7 @@ Functions</h2></td></tr>
 
 <p>Decode an HPACK string (literal or huffman). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02346">2346</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02535">2535</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -2188,9 +2278,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Bytes written, or 0 when <code>dst_cap</code> is too small. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02837">2837</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03026">3026</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l02866">h2_encode_string()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l03055">h2_encode_string()</a>.</p>
 
 </div>
 </div>
@@ -2238,9 +2328,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Bytes written, or 0 when <code>dst_cap</code> is too small. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02866">2866</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03055">3055</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d2/db0/http2_8c_source.html#l02837">h2_encode_integer()</a>.</p>
+<p class="reference">References <a class="el" href="../../d2/db0/http2_8c_source.html#l03026">h2_encode_integer()</a>.</p>
 
 </div>
 </div>
@@ -2288,7 +2378,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated NUL-terminated decoded string (caller frees), or NULL on initialization, allocation, or coding errors. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02217">2217</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02406">2406</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00027">cwist_realloc()</a>.</p>
 
@@ -2320,7 +2410,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Pointer to the static entry, or NULL for index 0 or out of range. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02355">2355</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l02544">2544</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>.</p>
 
@@ -2339,7 +2429,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00732">732</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00750">750</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -2355,7 +2445,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00733">733</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00751">751</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d3/d05/assets_8c_source.html#l00578">cwist_assets_clone()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02313">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02353">cwist_http_header_add_cookie_field()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02504">cwist_http_header_free_all()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02377">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02404">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l00928">cwist_reactor_post()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01764">cwist_reactor_run()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03713">cwist_stream_req_begin()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01177">cwist_webrtc_conn_send()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00859">cwist_websocket_receive()</a>.</p>
 
@@ -2373,7 +2463,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00736">736</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00754">754</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l00843">cwist_http_pool_submit()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06375">cwist_http_receive_request()</a>.</p>
 
@@ -2391,7 +2481,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00731">731</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00749">749</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -2407,7 +2497,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00737">737</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00755">755</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00314">https_pool_init()</a>.</p>
 
@@ -2425,7 +2515,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00735">735</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00753">753</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>
@@ -2441,7 +2531,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00734">734</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">752</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d3/d05/assets_8c_source.html#l00578">cwist_assets_clone()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00105">cwist_async_add_completion_hook()</a>, <a class="el" href="../../dd/d49/mux_8c_source.html#l00559">cwist_mux_route_use()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01764">cwist_reactor_run()</a>, and <a class="el" href="../../d3/d65/tls__chain_8c_source.html#l00568">cwist_tls_autoload_intermediates()</a>.</p>
 
