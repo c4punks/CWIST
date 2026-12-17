@@ -474,8 +474,7 @@ var h3Should = []Case{
 			return nil
 		}},
 	{ID: "h3-41", Source: h3conf + " PLAN.md (MAX_FIELD_SECTION_SIZE)", RFC: "RFC 9114 section 4.2.2",
-		Name:  "response header section stays within the client's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)",
-		XFail: "with SETTINGS_MAX_FIELD_SECTION_SIZE=60 from the client, GET / is answered with a 90-byte header section (:status, content-length, date); lsquic ignores the client's value and does not pass it to the application",
+		Name: "response header section stays within the client's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)",
 		Run: func(t string) error {
 			c, err := h3DialSettings(t, quicvarint.Append(quicvarint.Append(nil, 0x06), 60))
 			if err != nil {
