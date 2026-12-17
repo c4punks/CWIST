@@ -1024,6 +1024,7 @@ TEST_TARGETS = test_worker_affinity \
                test_log \
                nuke_missing_user_test \
                test_bind \
+               test_template_tags \
                test_bind_write_error_response \
                test_metrics \
                test_access_log \
@@ -1353,6 +1354,10 @@ test_stream_socket: $(LIB_NAME) tests/test_stream_socket.c
 test_json_builder: $(LIB_NAME) tests/test_json_builder.c
 	$(CC) $(CFLAGS) -o test_json_builder tests/test_json_builder.c $(LIB_NAME) $(LIBS)
 	./test_json_builder
+
+test_template_tags: $(LIB_NAME) tests/test_template_tags.c
+	$(CC) $(CFLAGS) -o test_template_tags tests/test_template_tags.c $(LIB_NAME) $(LIBS)
+	./test_template_tags
 
 test_flash: $(LIB_NAME) tests/test_flash.c
 	$(CC) $(CFLAGS) -o test_flash tests/test_flash.c $(LIB_NAME) $(LIBS)

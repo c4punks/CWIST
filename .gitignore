@@ -80,6 +80,7 @@ test_access_log
 test_async_defer
 test_async_after_shutdown
 test_bdr
+test_template_tags
 test_bind
 test_cache
 test_compress

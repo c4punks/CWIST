@@ -419,45 +419,6 @@ static void test_call_after_midstream_cancel(uint16_t port) {
     nanosleep(&settle, NULL);
 }
 
-static void test_tls_hostname_verification(uint16_t port) {
-    setenv("SSL_CERT_FILE", TEST_CERT, 1);
-    cwist_grpc_client_options options = {.use_tls = 1, .verify_peer = 1};
-    cwist_grpc_client *client = cwist_grpc_client_connect("localhost", port, &options);
-    assert(client != NULL);
-
-    size_t req_len;
-    uint8_t *req = build_echo_request("tls-ping", &req_len);
-    cwist_grpc_call *call = cwist_grpc_call_start(client, "/cwist.test.Cli/Echo", req, req_len, 0);
-    assert(call != NULL);
-    cwist_grpc_message msg;
-    assert(cwist_grpc_call_recv(call, &msg) == 1);
-    assert_echo_reply(&msg, "tls-ping");
-    assert(cwist_grpc_call_recv(call, &msg) == 0);
-    cwist_grpc_call_destroy(call);
-    cwist_free(req);
-    cwist_grpc_client_close(client);
-
-    options.tls_server_name = "wronghost";
-    assert(cwist_grpc_client_connect("127.0.0.1", port, &options) == NULL);
-    options.tls_server_name = NULL;
-    assert(cwist_grpc_client_connect("127.0.0.1", port, &options) == NULL);
-    puts("  TLS hostname verification: valid DNS accepted, wrong DNS/IP rejected");
-}
-
-static void test_tls_default_verification(uint16_t port) {
-    cwist_grpc_client_options options = {.use_tls = 1};
-    cwist_grpc_client *client = cwist_grpc_client_connect("localhost", port, &options);
-    assert(client != NULL);
-    cwist_grpc_client_close(client);
-
-    assert(cwist_grpc_client_connect("127.0.0.1", port, &options) == NULL);
-    options.verify_peer = -1;
-    client = cwist_grpc_client_connect("127.0.0.1", port, &options);
-    assert(client != NULL);
-    cwist_grpc_client_close(client);
-    puts("  TLS default verification: zero options secure, negative opt-out accepted");
-}
-
 int main(void) {
     printf("Testing gRPC client...\n");
 

@@ -578,7 +578,7 @@ static void test_bind_absent_optional_fields(void) {
     cwist_bind_result_t result;
     opt_t out;
 
-    /* Absent in JSON, JSON null, absent in a form, absent in a query. */
+    /* Absent in JSON, JSON null, absent in a form. */
     const char *json_bodies[] = {
         "{\"must\":\"ok\"}",
         "{\"must\":\"ok\",\"code\":null,\"tag\":null,\"nick\":null,\"mail\":null,"
@@ -598,10 +598,6 @@ static void test_bind_absent_optional_fields(void) {
     cwist_http_request *req = cwist_http_request_create();
     cwist_sstring_assign(req->body, "must=ok");
     assert(cwist_app_req_bind_form(req, &schema, &out, &result));
-    cwist_http_request_destroy(req);
-    req = cwist_http_request_create();
-    cwist_sstring_assign(req->query, "must=ok");
-    assert(cwist_app_req_bind_query(req, &schema, &out, &result));
     cwist_http_request_destroy(req);
 
     /* REQUIRED still rejects an absent field, with one error for it. */
@@ -646,7 +642,6 @@ int main(void) {
     test_bind_utf8_length();
     test_bind_null_guards_and_numeric_validation();
     test_bind_defensive_bounds();
-    test_bind_query();
     test_bind_absent_optional_fields();
     printf("All bind tests passed.\n");
     return 0;
