@@ -286,11 +286,11 @@ HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">RFC 9297 2   </td><td class="markdownTableBodyNone">HTTP Datagram for an open request stream without datagram semantics aborts it with H3_DATAGRAM_ERROR   </td><td class="markdownTableBodyNone"><b>fixed</b>   </td><td class="markdownTableBodyNone">cwist-conformance h3wt-07; test_http3_request_stream    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">9114 7.1   </td><td class="markdownTableBodyNone">Truncated last frame on a stream is H3_FRAME_ERROR   </td><td class="markdownTableBodyNone">open: lsquic does not check a DATA frame cut short by FIN (expected failure h3-38)   </td><td class="markdownTableBodyNone">cwist-conformance    </td></tr>
+<td class="markdownTableBodyNone">9114 7.1   </td><td class="markdownTableBodyNone">Truncated last frame on a stream is H3_FRAME_ERROR   </td><td class="markdownTableBodyNone"><b>fixed</b> (lsquic)   </td><td class="markdownTableBodyNone">cwist-conformance h3-38    </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone">9114 7.2.4.1   </td><td class="markdownTableBodyNone">SETTINGS carries a reserved setting identifier (SHOULD)   </td><td class="markdownTableBodyNone">open: lsquic's SETTINGS writer (expected failure h3-31)   </td><td class="markdownTableBodyNone">cwist-conformance    </td></tr>
+<td class="markdownTableBodyNone">9114 7.2.4.1   </td><td class="markdownTableBodyNone">SETTINGS carries a reserved setting identifier (SHOULD)   </td><td class="markdownTableBodyNone"><b>fixed</b> (lsquic)   </td><td class="markdownTableBodyNone">cwist-conformance h3-31    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone">9114 4.2.2   </td><td class="markdownTableBodyNone">Response header section within the peer's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)   </td><td class="markdownTableBodyNone">open: lsquic ignores the peer's value and does not pass it on (expected failure h3-41)   </td><td class="markdownTableBodyNone">cwist-conformance    </td></tr>
+<td class="markdownTableBodyNone">9114 4.2.2   </td><td class="markdownTableBodyNone">Response header section within the peer's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed)   </td><td class="markdownTableBodyNone"><b>fixed</b> (lsquic)   </td><td class="markdownTableBodyNone">cwist-conformance h3-41    </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">RFC 9297 2.1   </td><td class="markdownTableBodyNone">Datagram for a stream not opened yet dropped or buffered; beyond the stream limit H3_ID_ERROR (SHOULD)   </td><td class="markdownTableBodyNone">open: lsquic closes the connection with H3_DATAGRAM_ERROR (expected failures h3wt-03, h3wt-04)   </td><td class="markdownTableBodyNone">cwist-conformance   </td></tr>
 </table>

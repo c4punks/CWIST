@@ -145,6 +145,7 @@ Pin changes are called out</h2>
 </div><!-- fragment --><h2><a class="anchor" id="autotoc_md901"></a>
 dev may carry an experimental fork</h2>
 <p><code>dev</code> pins a different <code>lib/lsquic</code> revision on purpose: a fork that carries the draft WebTransport work described in <code>DEV_LSQUIC.md</code>. This is intentional and is not aligned with <code>main</code>. A fix that <code>dev</code> receives through its lsquic fork does not reach <code>main</code> by copying the pin. It is ported to CWIST's own code or carried as a patch under <code>patches/lsquic/</code>.</p>
+<p><code>dev</code> uses the same patch mechanism on top of its pin. A new lsquic fix for <code>dev</code> is a patch in its <code>patches/lsquic/</code>, not a commit on the fork. The two branches keep separate sets of patches.</p>
 <h1><a class="anchor" id="autotoc_md902"></a>
 WebTransport</h1>
 <p>Full WebTransport support (issue #17) is not pursued on <code>main</code>.</p>

@@ -144,6 +144,7 @@ main과 LTS는 공식 업스트림 릴리스를 따릅니다</h2>
 </div><!-- fragment --><h2><a class="anchor" id="autotoc_md753"></a>
 dev에는 실험적인 포크를 둘 수 있습니다</h2>
 <p><code>dev</code>는 의도적으로 다른 <code>lib/lsquic</code> 리비전을 고정합니다. <code>DEV_LSQUIC.md</code>에서 설명하는 WebTransport 초안 작업이 들어 있는 포크입니다. 이는 의도한 것이며 <code>main</code>과 맞추지 않습니다. <code>dev</code>가 lsquic 포크를 통해 받은 수정은 고정 버전을 복사하는 방식으로 <code>main</code>에 가져오지 않습니다. CWIST 자체 코드로 포팅하거나 <code>patches/lsquic/</code> 아래의 패치로 관리합니다.</p>
+<p><code>dev</code>도 자신의 고정 버전 위에 같은 패치 방식을 사용합니다. <code>dev</code>에 필요한 새 lsquic 수정은 포크에 커밋하지 않고 <code>dev</code>의 <code>patches/lsquic/</code>에 패치로 추가합니다. 두 브랜치의 패치 목록은 서로 다릅니다.</p>
 <h1><a class="anchor" id="autotoc_md754"></a>
 WebTransport</h1>
 <p><code>main</code>에서는 WebTransport 전체 지원(이슈 #17)을 추진하지 않습니다.</p>
