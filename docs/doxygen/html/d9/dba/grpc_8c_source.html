@@ -2152,51 +2152,52 @@ $(document).ready(function(){initNavTree('d9/dba/grpc_8c_source.html','../../');
 <div class="line"><a id="l02559" name="l02559"></a><span class="lineno"> 2559</span>    <span class="keywordflow">return</span> __atomic_load_n(&amp;session-&gt;trailers_sent, __ATOMIC_ACQUIRE);</div>
 <div class="line"><a id="l02560" name="l02560"></a><span class="lineno"> 2560</span>}</div>
 <div class="line"><a id="l02561" name="l02561"></a><span class="lineno"> 2561</span> </div>
-<div class="line"><a id="l02570" name="l02570"></a><span class="lineno"> 2570</span><span class="keyword">static</span> uint64_t grpc_h2_next_deadline_ms(<span class="keywordtype">void</span> *conn_ctx) {</div>
-<div class="line"><a id="l02571" name="l02571"></a><span class="lineno"> 2571</span>    <a class="code hl_typedef" href="../../d9/dba/grpc_8c.html#a8f4ad33e1ecc8ed43795a10e818fa394">cwist_grpc_h2_conn_ctx</a> *ctx = conn_ctx;</div>
-<div class="line"><a id="l02572" name="l02572"></a><span class="lineno"> 2572</span>    <span class="keywordflow">if</span> (!ctx) <span class="keywordflow">return</span> 0;</div>
-<div class="line"><a id="l02573" name="l02573"></a><span class="lineno"> 2573</span>    uint64_t nearest = 0;</div>
-<div class="line"><a id="l02574" name="l02574"></a><span class="lineno"> 2574</span>    pthread_mutex_lock(&amp;ctx-&gt;mu);</div>
-<div class="line"><a id="l02575" name="l02575"></a><span class="lineno"> 2575</span>    <span class="keywordflow">for</span> (cwist_grpc_session *s = ctx-&gt;sessions; s; s = s-&gt;next) {</div>
-<div class="line"><a id="l02576" name="l02576"></a><span class="lineno"> 2576</span>        <span class="keywordflow">if</span> (__atomic_load_n(&amp;s-&gt;trailers_sent, __ATOMIC_ACQUIRE) || !s-&gt;stream.deadline_ms)</div>
-<div class="line"><a id="l02577" name="l02577"></a><span class="lineno"> 2577</span>            <span class="keywordflow">continue</span>;</div>
-<div class="line"><a id="l02578" name="l02578"></a><span class="lineno"> 2578</span>        <span class="keywordflow">if</span> (!nearest || s-&gt;stream.deadline_ms &lt; nearest) nearest = s-&gt;stream.deadline_ms;</div>
-<div class="line"><a id="l02579" name="l02579"></a><span class="lineno"> 2579</span>    }</div>
-<div class="line"><a id="l02580" name="l02580"></a><span class="lineno"> 2580</span>    pthread_mutex_unlock(&amp;ctx-&gt;mu);</div>
-<div class="line"><a id="l02581" name="l02581"></a><span class="lineno"> 2581</span>    <span class="keywordflow">return</span> nearest;</div>
-<div class="line"><a id="l02582" name="l02582"></a><span class="lineno"> 2582</span>}</div>
-<div class="line"><a id="l02583" name="l02583"></a><span class="lineno"> 2583</span> </div>
-<div class="line"><a id="l02592" name="l02592"></a><span class="lineno"> 2592</span><span class="keyword">static</span> <span class="keywordtype">void</span> grpc_h2_on_close(<span class="keywordtype">void</span> *conn_ctx, <span class="keywordtype">void</span> *stream_ctx) {</div>
-<div class="line"><a id="l02593" name="l02593"></a><span class="lineno"> 2593</span>    (void)conn_ctx;</div>
-<div class="line"><a id="l02594" name="l02594"></a><span class="lineno"> 2594</span>    <a class="code hl_typedef" href="../../d9/dba/grpc_8c.html#a079d16355f3697861c3e01e82857aae1">cwist_grpc_session</a> *session = stream_ctx;</div>
-<div class="line"><a id="l02595" name="l02595"></a><span class="lineno"> 2595</span>    <span class="keywordflow">if</span> (!session) <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l02596" name="l02596"></a><span class="lineno"> 2596</span>    <span class="comment">/* Transport is gone: detach so handler-thread sends fail fast. */</span></div>
-<div class="line"><a id="l02597" name="l02597"></a><span class="lineno"> 2597</span>    pthread_mutex_lock(&amp;session-&gt;wmu);</div>
-<div class="line"><a id="l02598" name="l02598"></a><span class="lineno"> 2598</span>    session-&gt;h2s = NULL;</div>
-<div class="line"><a id="l02599" name="l02599"></a><span class="lineno"> 2599</span>    pthread_mutex_unlock(&amp;session-&gt;wmu);</div>
-<div class="line"><a id="l02600" name="l02600"></a><span class="lineno"> 2600</span>    pthread_mutex_lock(&amp;session-&gt;mu);</div>
-<div class="line"><a id="l02601" name="l02601"></a><span class="lineno"> 2601</span>    session-&gt;cancelled = 1;</div>
-<div class="line"><a id="l02602" name="l02602"></a><span class="lineno"> 2602</span>    __atomic_store_n(&amp;session-&gt;stream.cancelled, 1, __ATOMIC_RELEASE);</div>
-<div class="line"><a id="l02603" name="l02603"></a><span class="lineno"> 2603</span>    pthread_cond_broadcast(&amp;session-&gt;cond);</div>
-<div class="line"><a id="l02604" name="l02604"></a><span class="lineno"> 2604</span>    pthread_mutex_unlock(&amp;session-&gt;mu);</div>
-<div class="line"><a id="l02605" name="l02605"></a><span class="lineno"> 2605</span>    grpc_session_release(session);</div>
-<div class="line"><a id="l02606" name="l02606"></a><span class="lineno"> 2606</span>}</div>
-<div class="line"><a id="l02607" name="l02607"></a><span class="lineno"> 2607</span> </div>
-<div class="line"><a id="l02608" name="l02608"></a><span class="lineno"> 2608</span><span class="keyword">static</span> <span class="keyword">const</span> <a class="code hl_struct" href="../../d6/d48/structcwist__http2__stream__hooks.html">cwist_http2_stream_hooks</a> grpc_h2_hooks = {</div>
-<div class="line"><a id="l02609" name="l02609"></a><span class="lineno"> 2609</span>    .<a class="code hl_variable" href="../../d6/d48/structcwist__http2__stream__hooks.html#a4cb1c164289077cef35e4e77c4a7fe62">on_conn_open</a> = grpc_h2_on_conn_open,</div>
-<div class="line"><a id="l02610" name="l02610"></a><span class="lineno"> 2610</span>    .on_conn_close = grpc_h2_on_conn_close,</div>
-<div class="line"><a id="l02611" name="l02611"></a><span class="lineno"> 2611</span>    .on_headers = grpc_h2_on_headers,</div>
-<div class="line"><a id="l02612" name="l02612"></a><span class="lineno"> 2612</span>    .on_data = grpc_h2_on_data,</div>
-<div class="line"><a id="l02613" name="l02613"></a><span class="lineno"> 2613</span>    .on_cancel = grpc_h2_on_cancel,</div>
-<div class="line"><a id="l02614" name="l02614"></a><span class="lineno"> 2614</span>    .on_poll = grpc_h2_on_poll,</div>
-<div class="line"><a id="l02615" name="l02615"></a><span class="lineno"> 2615</span>    .next_deadline_ms = grpc_h2_next_deadline_ms,</div>
-<div class="line"><a id="l02616" name="l02616"></a><span class="lineno"> 2616</span>    .on_close = grpc_h2_on_close,</div>
-<div class="line"><a id="l02617" name="l02617"></a><span class="lineno"> 2617</span>};</div>
-<div class="line"><a id="l02618" name="l02618"></a><span class="lineno"> 2618</span> </div>
-<div class="foldopen" id="foldopen02623" data-start="{" data-end="}">
-<div class="line"><a id="l02623" name="l02623"></a><span class="lineno"><a class="line" href="../../d6/dbb/grpc_8h.html#afb73c094b3d9d2cb364dff34986a8e3b"> 2623</a></span><span class="keyword">const</span> <a class="code hl_struct" href="../../d6/d48/structcwist__http2__stream__hooks.html">cwist_http2_stream_hooks</a> *<a class="code hl_function" href="../../d9/dba/grpc_8c.html#afb73c094b3d9d2cb364dff34986a8e3b">cwist_grpc_http2_hooks</a>(<span class="keywordtype">void</span>) {</div>
-<div class="line"><a id="l02624" name="l02624"></a><span class="lineno"> 2624</span>    <span class="keywordflow">return</span> &amp;grpc_h2_hooks;</div>
-<div class="line"><a id="l02625" name="l02625"></a><span class="lineno"> 2625</span>}</div>
+<div class="line"><a id="l02572" name="l02572"></a><span class="lineno"> 2572</span><span class="keyword">static</span> uint64_t grpc_h2_next_deadline_ms(<span class="keywordtype">void</span> *conn_ctx) {</div>
+<div class="line"><a id="l02573" name="l02573"></a><span class="lineno"> 2573</span>    <a class="code hl_typedef" href="../../d9/dba/grpc_8c.html#a8f4ad33e1ecc8ed43795a10e818fa394">cwist_grpc_h2_conn_ctx</a> *ctx = conn_ctx;</div>
+<div class="line"><a id="l02574" name="l02574"></a><span class="lineno"> 2574</span>    <span class="keywordflow">if</span> (!ctx) <span class="keywordflow">return</span> 0;</div>
+<div class="line"><a id="l02575" name="l02575"></a><span class="lineno"> 2575</span>    uint64_t nearest = 0;</div>
+<div class="line"><a id="l02576" name="l02576"></a><span class="lineno"> 2576</span>    pthread_mutex_lock(&amp;ctx-&gt;mu);</div>
+<div class="line"><a id="l02577" name="l02577"></a><span class="lineno"> 2577</span>    <span class="keywordflow">for</span> (cwist_grpc_session *s = ctx-&gt;sessions; s; s = s-&gt;next) {</div>
+<div class="line"><a id="l02578" name="l02578"></a><span class="lineno"> 2578</span>        <span class="keywordflow">if</span> (__atomic_load_n(&amp;s-&gt;trailers_sent, __ATOMIC_ACQUIRE) ||</div>
+<div class="line"><a id="l02579" name="l02579"></a><span class="lineno"> 2579</span>            __atomic_load_n(&amp;s-&gt;stream.cancelled, __ATOMIC_ACQUIRE) || !s-&gt;stream.deadline_ms)</div>
+<div class="line"><a id="l02580" name="l02580"></a><span class="lineno"> 2580</span>            <span class="keywordflow">continue</span>;</div>
+<div class="line"><a id="l02581" name="l02581"></a><span class="lineno"> 2581</span>        <span class="keywordflow">if</span> (!nearest || s-&gt;stream.deadline_ms &lt; nearest) nearest = s-&gt;stream.deadline_ms;</div>
+<div class="line"><a id="l02582" name="l02582"></a><span class="lineno"> 2582</span>    }</div>
+<div class="line"><a id="l02583" name="l02583"></a><span class="lineno"> 2583</span>    pthread_mutex_unlock(&amp;ctx-&gt;mu);</div>
+<div class="line"><a id="l02584" name="l02584"></a><span class="lineno"> 2584</span>    <span class="keywordflow">return</span> nearest;</div>
+<div class="line"><a id="l02585" name="l02585"></a><span class="lineno"> 2585</span>}</div>
+<div class="line"><a id="l02586" name="l02586"></a><span class="lineno"> 2586</span> </div>
+<div class="line"><a id="l02595" name="l02595"></a><span class="lineno"> 2595</span><span class="keyword">static</span> <span class="keywordtype">void</span> grpc_h2_on_close(<span class="keywordtype">void</span> *conn_ctx, <span class="keywordtype">void</span> *stream_ctx) {</div>
+<div class="line"><a id="l02596" name="l02596"></a><span class="lineno"> 2596</span>    (void)conn_ctx;</div>
+<div class="line"><a id="l02597" name="l02597"></a><span class="lineno"> 2597</span>    <a class="code hl_typedef" href="../../d9/dba/grpc_8c.html#a079d16355f3697861c3e01e82857aae1">cwist_grpc_session</a> *session = stream_ctx;</div>
+<div class="line"><a id="l02598" name="l02598"></a><span class="lineno"> 2598</span>    <span class="keywordflow">if</span> (!session) <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l02599" name="l02599"></a><span class="lineno"> 2599</span>    <span class="comment">/* Transport is gone: detach so handler-thread sends fail fast. */</span></div>
+<div class="line"><a id="l02600" name="l02600"></a><span class="lineno"> 2600</span>    pthread_mutex_lock(&amp;session-&gt;wmu);</div>
+<div class="line"><a id="l02601" name="l02601"></a><span class="lineno"> 2601</span>    session-&gt;h2s = NULL;</div>
+<div class="line"><a id="l02602" name="l02602"></a><span class="lineno"> 2602</span>    pthread_mutex_unlock(&amp;session-&gt;wmu);</div>
+<div class="line"><a id="l02603" name="l02603"></a><span class="lineno"> 2603</span>    pthread_mutex_lock(&amp;session-&gt;mu);</div>
+<div class="line"><a id="l02604" name="l02604"></a><span class="lineno"> 2604</span>    session-&gt;cancelled = 1;</div>
+<div class="line"><a id="l02605" name="l02605"></a><span class="lineno"> 2605</span>    __atomic_store_n(&amp;session-&gt;stream.cancelled, 1, __ATOMIC_RELEASE);</div>
+<div class="line"><a id="l02606" name="l02606"></a><span class="lineno"> 2606</span>    pthread_cond_broadcast(&amp;session-&gt;cond);</div>
+<div class="line"><a id="l02607" name="l02607"></a><span class="lineno"> 2607</span>    pthread_mutex_unlock(&amp;session-&gt;mu);</div>
+<div class="line"><a id="l02608" name="l02608"></a><span class="lineno"> 2608</span>    grpc_session_release(session);</div>
+<div class="line"><a id="l02609" name="l02609"></a><span class="lineno"> 2609</span>}</div>
+<div class="line"><a id="l02610" name="l02610"></a><span class="lineno"> 2610</span> </div>
+<div class="line"><a id="l02611" name="l02611"></a><span class="lineno"> 2611</span><span class="keyword">static</span> <span class="keyword">const</span> <a class="code hl_struct" href="../../d6/d48/structcwist__http2__stream__hooks.html">cwist_http2_stream_hooks</a> grpc_h2_hooks = {</div>
+<div class="line"><a id="l02612" name="l02612"></a><span class="lineno"> 2612</span>    .<a class="code hl_variable" href="../../d6/d48/structcwist__http2__stream__hooks.html#a4cb1c164289077cef35e4e77c4a7fe62">on_conn_open</a> = grpc_h2_on_conn_open,</div>
+<div class="line"><a id="l02613" name="l02613"></a><span class="lineno"> 2613</span>    .on_conn_close = grpc_h2_on_conn_close,</div>
+<div class="line"><a id="l02614" name="l02614"></a><span class="lineno"> 2614</span>    .on_headers = grpc_h2_on_headers,</div>
+<div class="line"><a id="l02615" name="l02615"></a><span class="lineno"> 2615</span>    .on_data = grpc_h2_on_data,</div>
+<div class="line"><a id="l02616" name="l02616"></a><span class="lineno"> 2616</span>    .on_cancel = grpc_h2_on_cancel,</div>
+<div class="line"><a id="l02617" name="l02617"></a><span class="lineno"> 2617</span>    .on_poll = grpc_h2_on_poll,</div>
+<div class="line"><a id="l02618" name="l02618"></a><span class="lineno"> 2618</span>    .next_deadline_ms = grpc_h2_next_deadline_ms,</div>
+<div class="line"><a id="l02619" name="l02619"></a><span class="lineno"> 2619</span>    .on_close = grpc_h2_on_close,</div>
+<div class="line"><a id="l02620" name="l02620"></a><span class="lineno"> 2620</span>};</div>
+<div class="line"><a id="l02621" name="l02621"></a><span class="lineno"> 2621</span> </div>
+<div class="foldopen" id="foldopen02626" data-start="{" data-end="}">
+<div class="line"><a id="l02626" name="l02626"></a><span class="lineno"><a class="line" href="../../d6/dbb/grpc_8h.html#afb73c094b3d9d2cb364dff34986a8e3b"> 2626</a></span><span class="keyword">const</span> <a class="code hl_struct" href="../../d6/d48/structcwist__http2__stream__hooks.html">cwist_http2_stream_hooks</a> *<a class="code hl_function" href="../../d9/dba/grpc_8c.html#afb73c094b3d9d2cb364dff34986a8e3b">cwist_grpc_http2_hooks</a>(<span class="keywordtype">void</span>) {</div>
+<div class="line"><a id="l02627" name="l02627"></a><span class="lineno"> 2627</span>    <span class="keywordflow">return</span> &amp;grpc_h2_hooks;</div>
+<div class="line"><a id="l02628" name="l02628"></a><span class="lineno"> 2628</span>}</div>
 </div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
 <div class="ttc" id="aalloc_8h_html_a220abeebe2823e72511d1690fc561306"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a></div><div class="ttdeci">void cwist_free(void *ptr)</div><div class="ttdoc">Free memory obtained via cwist_alloc/cwist_strdup/etc.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00052">alloc.c:52</a></div></div>
@@ -2246,7 +2247,7 @@ $(document).ready(function(){initNavTree('d9/dba/grpc_8c_source.html','../../');
 <div class="ttc" id="agrpc_8c_html_ae6d54ac7b7f38f562c3b13a4b82c59d6"><div class="ttname"><a href="../../d9/dba/grpc_8c.html#ae6d54ac7b7f38f562c3b13a4b82c59d6">cwist_grpc_decode_message</a></div><div class="ttdeci">int cwist_grpc_decode_message(const void *frame, size_t frame_len, cwist_grpc_message *out)</div><div class="ttdoc">Decode a single gRPC length-prefixed message frame.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dba/grpc_8c_source.html#l00862">grpc.c:862</a></div></div>
 <div class="ttc" id="agrpc_8c_html_aeddec863a921a2f2ee9a10aa7fca87ca"><div class="ttname"><a href="../../d9/dba/grpc_8c.html#aeddec863a921a2f2ee9a10aa7fca87ca">cwist_grpc_decode_next_message</a></div><div class="ttdeci">int cwist_grpc_decode_next_message(const void *frames, size_t frames_len, size_t *offset, cwist_grpc_message *out)</div><div class="ttdoc">Decode the next message in a concatenated gRPC frame buffer.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dba/grpc_8c_source.html#l00890">grpc.c:890</a></div></div>
 <div class="ttc" id="agrpc_8c_html_af157abdbdb92e21efa3a0f3412b82766"><div class="ttname"><a href="../../d9/dba/grpc_8c.html#af157abdbdb92e21efa3a0f3412b82766">cwist_app_grpc_health</a></div><div class="ttdeci">int cwist_app_grpc_health(cwist_app *app)</div><div class="ttdoc">Register the built-in grpc.health.v1.Health service on an app.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dba/grpc_8c_source.html#l01448">grpc.c:1448</a></div></div>
-<div class="ttc" id="agrpc_8c_html_afb73c094b3d9d2cb364dff34986a8e3b"><div class="ttname"><a href="../../d9/dba/grpc_8c.html#afb73c094b3d9d2cb364dff34986a8e3b">cwist_grpc_http2_hooks</a></div><div class="ttdeci">const cwist_http2_stream_hooks * cwist_grpc_http2_hooks(void)</div><div class="ttdoc">Access the gRPC HTTP/2 stream hooks table.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dba/grpc_8c_source.html#l02623">grpc.c:2623</a></div></div>
+<div class="ttc" id="agrpc_8c_html_afb73c094b3d9d2cb364dff34986a8e3b"><div class="ttname"><a href="../../d9/dba/grpc_8c.html#afb73c094b3d9d2cb364dff34986a8e3b">cwist_grpc_http2_hooks</a></div><div class="ttdeci">const cwist_http2_stream_hooks * cwist_grpc_http2_hooks(void)</div><div class="ttdoc">Access the gRPC HTTP/2 stream hooks table.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/dba/grpc_8c_source.html#l02626">grpc.c:2626</a></div></div>
 <div class="ttc" id="agrpc_8h_html"><div class="ttname"><a href="../../d6/dbb/grpc_8h.html">grpc.h</a></div><div class="ttdoc">gRPC over HTTP/2 helpers for CWIST.</div></div>
 <div class="ttc" id="agrpc_8h_html_a14bf6c265ac3db8fe61a4e714c4633c9"><div class="ttname"><a href="../../d6/dbb/grpc_8h.html#a14bf6c265ac3db8fe61a4e714c4633c9">cwist_grpc_release_func</a></div><div class="ttdeci">void(* cwist_grpc_release_func)(void *user_ctx)</div><div class="ttdef"><b>Definition</b> <a href="../../d6/dbb/grpc_8h_source.html#l00190">grpc.h:190</a></div></div>
 <div class="ttc" id="agrpc_8h_html_a15850515e26e871db8c849e393d4fc36a2eea144e80cec02747cbb9d06d038e70"><div class="ttname"><a href="../../d6/dbb/grpc_8h.html#a15850515e26e871db8c849e393d4fc36a2eea144e80cec02747cbb9d06d038e70">CWIST_GRPC_OK</a></div><div class="ttdeci">@ CWIST_GRPC_OK</div><div class="ttdef"><b>Definition</b> <a href="../../d6/dbb/grpc_8h_source.html#l00022">grpc.h:22</a></div></div>
