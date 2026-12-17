@@ -1,0 +1,456 @@
+From 1ef618e42bbc10b663ecb617d1db31d8f92e0089 Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 18:44:24 +0900
+Subject: [PATCH] Fix: check frame lengths and allow many settings in
+ hcsi_reader
+
+- An integer is read only within its frame.  A GOAWAY, CANCEL_PUSH,
+  MAX_PUSH_ID or PRIORITY_UPDATE frame that is empty or too short for its
+  integer is H3_FRAME_ERROR.  The reader used to continue into the next
+  frame, or skip the rest of the control stream.
+- More than 64 settings no longer close the connection: RFC 9114 sets no
+  limit.  Repeated identifiers are found among the first 64.
+---
+CWIST patch header
+Applies to: c4punks/lsquic fa23cd7e6da2 (the dev pin: upstream with draft
+  WebTransport, litespeedtech/lsquic PR #629), after 0001-0006
+Upstream status: the frame length checks are in lsquic 4.13.0 (#747).  The
+  settings part is in https://github.com/litespeedtech/lsquic/pull/764, not
+  merged yet.  With this patch lsquic_hcsi_reader.c and .h are the same as on
+  main (4.13.0 plus main's patch 0003).
+Why CWIST needs it: the CWIST HTTP/3 server misread the control stream after
+  an empty GOAWAY or a short PRIORITY_UPDATE frame, and closed a connection
+  whose client sends more than 64 settings.
+Remove when: the lsquic revision that dev pins contains #747 and does not
+  limit the number of settings.
+
+ src/liblsquic/lsquic_hcsi_reader.c | 118 +++++++++++-------------
+ src/liblsquic/lsquic_hcsi_reader.h |   3 +-
+ tests/test_hcsi_reader.c           | 140 +++++++++++++++++++++++++++++
+ 3 files changed, 193 insertions(+), 68 deletions(-)
+
+diff --git a/src/liblsquic/lsquic_hcsi_reader.c b/src/liblsquic/lsquic_hcsi_reader.c
+index ae32f85..762a5e9 100644
+--- a/src/liblsquic/lsquic_hcsi_reader.c
++++ b/src/liblsquic/lsquic_hcsi_reader.c
+@@ -42,7 +42,7 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+     const unsigned char *p = buf;
+     const unsigned char *const end = p + bufsz;
+ 
+-    const unsigned char *orig_p;
++    const unsigned char *orig_p, *payload_end;
+     uint64_t len;
+     int s;
+ 
+@@ -70,26 +70,6 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                 return -1;
+             }
+ 
+-            switch (reader->hr_frame_type)
+-            {
+-            case HQFT_GOAWAY:
+-            case HQFT_CANCEL_PUSH:
+-            case HQFT_MAX_PUSH_ID:
+-                /* The payload is one variable-length integer, at most eight
+-                 * bytes.  Do not wait for (or buffer) a longer one.
+-                 */
+-                if (reader->hr_frame_length > 8)
+-                {
+-                    reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1,
+-                        HEC_EXCESSIVE_LOAD, "%"PRIu64"-byte frame of type "
+-                        "0x%"PRIX64" on control stream is too long",
+-                        reader->hr_frame_length, reader->hr_frame_type);
+-                    reader->hr_state = HR_ERROR;
+-                    return -1;
+-                }
+-                break;
+-            }
+-
+             switch (reader->hr_frame_type)
+             {
+             case HQFT_SETTINGS:
+@@ -102,10 +82,7 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                 }
+                 reader->hr_flag |= HR_FLAG_RCVD_SETTING;
+                 if (reader->hr_frame_length)
+-                {
+                     reader->hr_state = HR_READ_SETTING_BEGIN;
+-                    reader->hr_nread = 0;
+-                }
+                 else
+                 {
+                     reader->hr_cb->on_settings_frame(reader->hr_ctx);
+@@ -113,16 +90,28 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                 }
+                 break;
+             case HQFT_GOAWAY:
+-                reader->hr_state = HR_READ_VARINT;
+-                break;
+             case HQFT_CANCEL_PUSH:
+-                reader->hr_state = HR_READ_VARINT;
+-                break;
+             case HQFT_MAX_PUSH_ID:
+-                reader->hr_state = HR_READ_VARINT;
+-                break;
++                /* The payload is one variable-length integer, at most eight
++                 * bytes.  Reject a longer frame now instead of waiting for
++                 * (and holding the stream on) payload that cannot be valid:
++                 * RFC 9114 Section 7.1 lets an endpoint treat a frame over
++                 * its size limit as H3_EXCESSIVE_LOAD.
++                 */
++                if (reader->hr_frame_length > 8)
++                {
++                    reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1,
++                        HEC_EXCESSIVE_LOAD, "%"PRIu64"-byte frame of type "
++                        "0x%"PRIX64" on control stream is too long",
++                        reader->hr_frame_length, reader->hr_frame_type);
++                    reader->hr_state = HR_ERROR;
++                    return -1;
++                }
++                /* fall-through */
+             case HQFT_PRIORITY_UPDATE_PUSH:
+             case HQFT_PRIORITY_UPDATE_STREAM:
++                if (reader->hr_frame_length == 0)
++                    goto bad_frame_length;
+                 reader->hr_state = HR_READ_VARINT;
+                 break;
+             case HQFT_DATA:
+@@ -156,12 +145,13 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+         case HR_READ_VARINT:
+             reader->hr_u.vint_state.pos = 0;
+             reader->hr_state = HR_READ_VARINT_CONTINUE;
+-            reader->hr_nread = 0;
+             /* fall-through */
+         case HR_READ_VARINT_CONTINUE:
+             orig_p = p;
+-            s = lsquic_varint_read_nb(&p, end, &reader->hr_u.vint_state);
+-            reader->hr_nread += p - orig_p;
++            payload_end = p + MIN((size_t) (end - p), reader->hr_frame_length);
++            s = lsquic_varint_read_nb(&p, payload_end,
++                                                     &reader->hr_u.vint_state);
++            reader->hr_frame_length -= p - orig_p;
+             if (0 == s)
+             {
+                 switch (reader->hr_frame_type)
+@@ -169,14 +159,8 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                 case HQFT_GOAWAY:
+                 case HQFT_CANCEL_PUSH:
+                 case HQFT_MAX_PUSH_ID:
+-                    if (reader->hr_nread != reader->hr_frame_length)
+-                    {
+-                        reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1,
+-                            HEC_FRAME_ERROR,
+-                            "Frame length does not match actual payload length");
+-                        reader->hr_state = HR_ERROR;
+-                        return -1;
+-                    }
++                    if (reader->hr_frame_length != 0)
++                        goto bad_frame_length;
+                     break;
+                 }
+                 switch (reader->hr_frame_type)
+@@ -208,7 +192,7 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                     break;
+                 case HQFT_PRIORITY_UPDATE_PUSH:
+                 case HQFT_PRIORITY_UPDATE_STREAM:
+-                    len = reader->hr_frame_length - reader->hr_nread;
++                    len = reader->hr_frame_length;
+                     if (len > sizeof(reader->hr_u.prio_state.buf))
+                     {
+                         /* 16 bytes is more than enough for a PRIORITY_UPDATE
+@@ -216,7 +200,6 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                          */
+                         LSQ_INFO("skip PRIORITY_UPDATE frame that's too "
+                                 "long (%"PRIu64" bytes)", len);
+-                        reader->hr_frame_length = len;
+                         reader->hr_state = HR_SKIPPING;
+                         goto continue_reading;
+                     }
+@@ -229,7 +212,6 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                     }
+                     else if (len <= sizeof(reader->hr_u.prio_state.buf))
+                     {
+-                        reader->hr_frame_length = len;
+                         reader->hr_nread = 0;
+                         reader->hr_state = HR_READ_PRIORITY_UPDATE;
+                         goto continue_reading;
+@@ -243,6 +225,8 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+             }
+             else
+             {
++                if (reader->hr_frame_length == 0)
++                    goto bad_frame_length;
+                 assert(p == end);
+                 return 0;
+             }
+@@ -259,22 +243,23 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+             /* fall-through */
+         case HR_READ_SETTING_CONTINUE:
+             orig_p = p;
+-            s = lsquic_varint_read_two(&p, end, &reader->hr_u.vint2_state);
+-            reader->hr_nread += p - orig_p;
+-            if (reader->hr_nread > reader->hr_frame_length
+-                || (s < 0 && reader->hr_nread == reader->hr_frame_length))
+-            {
+-                /* A parameter runs past the end of the frame, or the frame
+-                 * ends in the middle of one (RFC 9114 Section 7.1).
+-                 */
+-                reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1,
+-                    HEC_FRAME_ERROR, "SETTINGS frame ends mid-parameter");
+-                reader->hr_state = HR_ERROR;
+-                return -1;
+-            }
++            payload_end = p + MIN((size_t) (end - p), reader->hr_frame_length);
++            s = lsquic_varint_read_two(&p, payload_end,
++                                                    &reader->hr_u.vint2_state);
++            reader->hr_frame_length -= p - orig_p;
+             if (s < 0)
++            {
++                if (reader->hr_frame_length == 0)
++                    goto bad_frame_length;
+                 break;
++            }
+             {
++                /* RFC 9114 Section 7.2.4: the same identifier MUST NOT occur
++                 * twice; a receiver MAY treat it as H3_SETTINGS_ERROR.  Only
++                 * the first HR_MAX_SETTINGS identifiers are remembered: past
++                 * that, duplicates are not detected, but the frame is not
++                 * rejected, as a peer may send any number of settings.
++                 */
+                 unsigned i;
+                 for (i = 0; i < reader->hr_n_settings; ++i)
+                     if (reader->hr_setting_ids[i]
+@@ -287,21 +272,14 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+                         reader->hr_state = HR_ERROR;
+                         return -1;
+                     }
+-                if (reader->hr_n_settings >= HR_MAX_SETTINGS)
+-                {
+-                    reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1,
+-                        HEC_EXCESSIVE_LOAD, "more than %u settings",
+-                        HR_MAX_SETTINGS);
+-                    reader->hr_state = HR_ERROR;
+-                    return -1;
+-                }
+-                reader->hr_setting_ids[reader->hr_n_settings++]
++                if (reader->hr_n_settings < HR_MAX_SETTINGS)
++                    reader->hr_setting_ids[reader->hr_n_settings++]
+                                         = reader->hr_u.vint2_state.vr2s_one;
+             }
+             reader->hr_cb->on_setting(reader->hr_ctx,
+                     reader->hr_u.vint2_state.vr2s_one,
+                     reader->hr_u.vint2_state.vr2s_two);
+-            if (reader->hr_nread >= reader->hr_frame_length)
++            if (reader->hr_frame_length == 0)
+             {
+                 reader->hr_state = HR_READ_FRAME_BEGIN;
+                 reader->hr_cb->on_settings_frame(reader->hr_ctx);
+@@ -332,4 +310,10 @@ lsquic_hcsi_reader_feed (struct hcsi_reader *reader, const void *buf,
+     }
+ 
+     return 0;
++
++  bad_frame_length:
++    reader->hr_conn->cn_if->ci_abort_error(reader->hr_conn, 1, HEC_FRAME_ERROR,
++            "Invalid length for frame type 0x%"PRIX64, reader->hr_frame_type);
++    reader->hr_state = HR_ERROR;
++    return -1;
+ }
+diff --git a/src/liblsquic/lsquic_hcsi_reader.h b/src/liblsquic/lsquic_hcsi_reader.h
+index 979f84e..b845ccb 100644
+--- a/src/liblsquic/lsquic_hcsi_reader.h
++++ b/src/liblsquic/lsquic_hcsi_reader.h
+@@ -48,9 +48,10 @@ struct hcsi_reader
+     uint64_t                        hr_setting_ids[HR_MAX_SETTINGS];
+     /* The last GOAWAY value: a peer MUST NOT increase it (Section 5.2). */
+     uint64_t                        hr_last_goaway;
+-    unsigned                        hr_nread;  /* Used for PRIORITY_UPDATE and SETTINGS frames */
++    unsigned                        hr_nread;  /* Buffered priority bytes */
+     struct lsquic_conn             *hr_conn;
+     uint64_t                        hr_frame_type;
++    /* Remaining payload length, or total length of the buffered priority. */
+     uint64_t                        hr_frame_length;
+     union
+     {
+diff --git a/tests/test_hcsi_reader.c b/tests/test_hcsi_reader.c
+index ff29343..73e2fc8 100644
+--- a/tests/test_hcsi_reader.c
++++ b/tests/test_hcsi_reader.c
+@@ -92,6 +92,47 @@ static const struct test tests[] =
+         HEC_FRAME_ERROR,
+     },
+ 
++    {   /* A required varint is missing */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_GOAWAY,
++            0x00,
++        },
++        2,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
++    {   /* Incomplete push ID at the end of the frame and input */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_CANCEL_PUSH,
++            0x01,
++            0x40,
++        },
++        3,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
++    {   /* A SETTINGS identifier needs a value in the same frame */
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            HQFT_SETTINGS,
++            0x01,
++            0x06,
++        },
++        3,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
+     {
+         __LINE__,
+         TEST_NO_FLAGS,
+@@ -290,6 +331,58 @@ static const struct test tests[] =
+         HEC_EXCESSIVE_LOAD,
+     },
+ 
++    /* PRIORITY_UPDATE frame length is smaller than its element ID */
++    {
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            0x80, 0x0F, 0x07, 0x00, /* HQFT_PRIORITY_UPDATE_STREAM */
++            0x01,
++            0x40, 0x00,
++            HQFT_MAX_PUSH_ID,
++            0x02,
++            0x41, 0x23,
++        },
++        11,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
++    /* Zero-length PRIORITY_UPDATE frame at the end of input */
++    {
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            0x80, 0x0F, 0x07, 0x01, /* HQFT_PRIORITY_UPDATE_PUSH */
++            0x00,
++        },
++        5,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
++    /* 8-byte element ID in a 1-byte PRIORITY_UPDATE: GOAWAY must not be
++     * read as part of the element ID
++     */
++    {
++        __LINE__,
++        TEST_NO_FLAGS,
++        {
++            0x80, 0x0F, 0x07, 0x00, /* HQFT_PRIORITY_UPDATE_STREAM */
++            0x01,
++            0xC0,
++            HQFT_GOAWAY,
++            0x01,
++            0x00,
++        },
++        9,
++        -1,
++        "",
++        HEC_FRAME_ERROR,
++    },
++
+ };
+ 
+ 
+@@ -365,6 +458,7 @@ static void
+ abort_error (struct lsquic_conn *conn, int is_app, unsigned error_code,
+                                                     const char *format, ...)
+ {
++    assert(is_app);
+     s_abort_code = error_code;
+ }
+ 
+@@ -453,6 +547,51 @@ run_test_as_is (const struct test *test)
+     }
+ }
+ 
++/* RFC 9114 sets no limit on the number of settings.  The reader remembers
++ * the first HR_MAX_SETTINGS identifiers to find repeated ones.
++ */
++static void
++test_many_settings (void)
++{
++    struct hcsi_reader reader;
++    struct lsquic_conn lconn = LSCONN_INITIALIZER_CIDLEN(lconn, 0);
++    unsigned char frame[4 + 3 * (HR_MAX_SETTINGS + 10)], *p;
++    const unsigned n = HR_MAX_SETTINGS + 10, len = 3 * n;
++    unsigned i, repeat;
++    FILE *out_f;
++    char *output;
++    size_t out_sz;
++    int s;
++
++    lconn.cn_if = &conn_iface;
++    for (repeat = 0; repeat < 2; ++repeat)
++    {
++        p = frame;
++        *p++ = HQFT_SETTINGS;
++        *p++ = 0x40 | (len >> 8);
++        *p++ = len & 0xFF;
++        for (i = 0; i < n; ++i)
++        {
++            /* Two-byte identifiers 0x100, 0x101, ... with value 1 */
++            *p++ = 0x41;
++            *p++ = repeat && i == n - 1 ? 0 : i;
++            *p++ = 1;
++        }
++        out_f = open_memstream(&output, &out_sz);
++        lsquic_hcsi_reader_init(&reader, &lconn, &callbacks, out_f);
++        s_abort_code = 0;
++        s = lsquic_hcsi_reader_feed(&reader, frame, p - frame);
++        fclose(out_f);
++        if (repeat)
++            assert(s != 0 && s_abort_code == HEC_SETTINGS_ERROR);
++        else
++            assert(s == 0 && s_abort_code == 0
++                                    && strstr(output, "have SETTINGS frame"));
++        free(output);
++    }
++}
++
++
+ int
+ main (void)
+ {
+@@ -461,6 +600,7 @@ main (void)
+ 
+     for (test = tests; test < tests + sizeof(tests) / sizeof(tests[0]); ++test)
+         run_test(test);
++    test_many_settings();
+ 
+     memset(&coalesced_test, 0, sizeof(coalesced_test));
+     coalesced_test.input[0] = HQFT_SETTINGS;
+-- 
+2.47.3
+

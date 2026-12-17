@@ -125,6 +125,7 @@ test_http2
 test_http2_lifecycle
 test_http2_h2c_evict
 test_http3
+test_http3_version_rollback
 /http3_migration_server
 test_http_chunked
 test_http_fairness

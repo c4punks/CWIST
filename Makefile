@@ -1544,6 +1544,7 @@ TEST_TARGETS = test_worker_affinity \
                test_http3_client_datagram \
                test_http3_datagram_channel \
                test_http3_client_latency \
+               test_http3_version_rollback \
                test_shutdown \
                test_listen_signal_restore \
                test_listen_ex \
@@ -2223,9 +2224,14 @@ test_http3_client_datagram: $(LIB_NAME) tests/test_http3_client_datagram.c
 test_http3_client_latency: $(LIB_NAME) tests/test_http3_client_latency.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,malloc) $(call wrap_flag,cwist_http_header_add) $(call wrap_flag,cwist_sstring_assign) $(call wrap_flag,cwist_sstring_assign_len) -o $@ tests/test_http3_client_latency.c $(LIB_NAME) $(LIBS)
 	./$@
+
+# A forged packet in another QUIC version does not break the client (#1652).
+test_http3_version_rollback: $(LIB_NAME) tests/test_http3_version_rollback.c
+	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,lsquic_engine_new) -o $@ tests/test_http3_version_rollback.c $(LIB_NAME) $(LIBS)
+	./$@
 else
 # CWIST_HTTP3=0: the module and its tests are compiled out.
-test_http3 test_http3_request_stream test_http3_client_datagram test_http3_client_latency:
+test_http3 test_http3_request_stream test_http3_client_datagram test_http3_client_latency test_http3_version_rollback:
 	@echo "CWIST_HTTP3=0: skipping $@"
 endif
 

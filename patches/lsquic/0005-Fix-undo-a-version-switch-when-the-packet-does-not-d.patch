@@ -1,0 +1,76 @@
+From 8cd3763a716d689321d218103211bbbe9d3660c5 Mon Sep 17 00:00:00 2001
+From: gg582 <168180007+gg582@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 18:44:24 +0900
+Subject: [PATCH] Fix: undo a version switch when the packet does not
+ decrypt
+
+A client follows one server switch to another offered version before the
+handshake completes.  The switch was kept even when the packet that
+triggered it failed decryption.  One forged packet in another offered
+version then made the client ignore the server's real packets.
+
+Go back to the previous version in that case.
+---
+CWIST patch header
+Applies to: c4punks/lsquic fa23cd7e6da2 (the dev pin: upstream with draft
+  WebTransport, litespeedtech/lsquic PR #629), after 0001-0004
+Upstream status: part of https://github.com/litespeedtech/lsquic/pull/762,
+  not merged yet.  The fork has an earlier version of that change; this is
+  the part it lacks.
+Why CWIST needs it: without it, one forged packet can make the CWIST HTTP/3
+  client drop the server's real packets and time out.  main carries the same
+  code in its patch 0001.
+Remove when: the lsquic revision that dev pins goes back to the previous
+  version after a packet that does not decrypt.
+
+ src/liblsquic/lsquic_full_conn_ietf.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
+index 2d612f3..f914680 100644
+--- a/src/liblsquic/lsquic_full_conn_ietf.c
++++ b/src/liblsquic/lsquic_full_conn_ietf.c
+@@ -7973,6 +7973,10 @@ process_regular_packet (struct ietf_full_conn *conn,
+     int is_rechist_empty;
+     unsigned char saved_path_id;
+     int is_dcid_changed;
++    /* Version in use before this packet made the client follow the server's
++     * version switch, or N_LSQVER if it did not.
++     */
++    enum lsquic_version prev_version = N_LSQVER;
+ 
+     if (HETY_RETRY == packet_in->pi_header_type)
+         return process_retry_packet(conn, packet_in);
+@@ -8012,6 +8016,7 @@ process_regular_packet (struct ietf_full_conn *conn,
+                 "to %s after the first packet",
+                 lsquic_ver2str[conn->ifc_conn.cn_version],
+                 lsquic_ver2str[packet_in->pi_version]);
++            prev_version = conn->ifc_conn.cn_version;
+             if (0 != switch_version(conn, packet_in->pi_version))
+                 return -1;
+             conn->ifc_u.cli.ifcli_flags |= IFCLI_VER_SWITCHED;
+@@ -8070,6 +8075,21 @@ process_regular_packet (struct ietf_full_conn *conn,
+         dec_packin = conn->ifc_conn.cn_esf_c->esf_decrypt_packet(
+                             conn->ifc_conn.cn_enc_session, conn->ifc_enpub,
+                             &conn->ifc_conn, packet_in);
++        if (prev_version < N_LSQVER
++            && (dec_packin == DECPI_BADCRYPT || dec_packin == DECPI_TOO_SHORT))
++        {
++            /* The packet that made the client switch versions did not
++             * decrypt: it does not prove that the server switched.  Go back
++             * to the previous version, or one forged packet in another
++             * offered version would make the client drop the real ones.
++             */
++            LSQ_DEBUG("packet in version %s did not decrypt: go back to "
++                "version %s", lsquic_ver2str[packet_in->pi_version],
++                lsquic_ver2str[prev_version]);
++            if (0 != switch_version(conn, prev_version))
++                return -1;
++            conn->ifc_u.cli.ifcli_flags &= ~IFCLI_VER_SWITCHED;
++        }
+         switch (dec_packin)
+         {
+         case DECPI_BADCRYPT:
+-- 
+2.47.3
+
