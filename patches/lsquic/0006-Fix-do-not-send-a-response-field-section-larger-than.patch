@@ -1,5 +1,5 @@
 From b7055564f2cdc6bfac1ad73e60da50bebf878003 Mon Sep 17 00:00:00 2001
-From: gg582 <gzblues61@daum.net>
+From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 10:47:48 +0900
 Subject: [PATCH 6/9] Fix: do not send a response field section larger than the
  peer accepts

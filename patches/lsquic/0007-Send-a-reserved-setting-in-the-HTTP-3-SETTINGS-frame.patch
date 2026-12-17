@@ -1,5 +1,5 @@
 From 61cdb3d626bcd76d5ca7b1362f8a81ee2d887898 Mon Sep 17 00:00:00 2001
-From: gg582 <gzblues61@daum.net>
+From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 10:47:48 +0900
 Subject: [PATCH 7/9] Send a reserved setting in the HTTP/3 SETTINGS frame
 

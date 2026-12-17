@@ -1,5 +1,5 @@
 From aa2730a35d17460fcd322b58bba6522b5cc62487 Mon Sep 17 00:00:00 2001
-From: gg582 <gzblues61@daum.net>
+From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 10:47:49 +0900
 Subject: [PATCH 9/9] Fix: make a request content-length mismatch a stream
  error

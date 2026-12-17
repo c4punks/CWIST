@@ -1,5 +1,5 @@
 From ab894c9f346f53ac3c03b8446a6beec7a0741def Mon Sep 17 00:00:00 2001
-From: gg582 <gzblues61@daum.net>
+From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 10:47:49 +0900
 Subject: [PATCH 8/9] Fix: reject invalid SETTINGS_H3_DATAGRAM and
  SETTINGS_ENABLE_CONNECT_PROTOCOL
