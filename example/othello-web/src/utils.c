@@ -10,8 +10,8 @@ char *read_file_content(const char *path) {
     long len = ftell(f);
     fseek(f, 0, SEEK_SET);
     char *buf = cwist_alloc(len + 1);
-    fread(buf, 1, len, f);
-    buf[len] = '\0';
+    size_t got = fread(buf, 1, len, f);
+    buf[got] = '\0';
     fclose(f);
     return buf;
 }

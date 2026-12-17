@@ -2617,6 +2617,25 @@ ifeq ($(CWIST_JWT),1)
 STANDALONE_EXAMPLE_DIRS += example/jwt/step-1-sign-verify
 endif
 
+# These link the whole library and take their flags from the two targets
+# below (see example/common.mk).
+STANDALONE_EXAMPLE_DIRS += example/cde-json-viewer \
+                           example/rps-showcase \
+                           example/simple-server
+ifeq ($(CWIST_DB)$(CWIST_WS),11)
+STANDALONE_EXAMPLE_DIRS += example/othello-web
+endif
+ifeq ($(CWIST_WEBRTC),1)
+STANDALONE_EXAMPLE_DIRS += example/webrtc
+endif
+
+# Print the flags with paths that work from any directory.
+.PHONY: example-cflags example-libs
+example-cflags:
+	@printf '%s\n' '$(patsubst -Ilib/%,-I$(CURDIR)/lib/%,$(patsubst -I./%,-I$(CURDIR)/%,$(CFLAGS)))'
+example-libs:
+	@printf '%s\n' '$(patsubst lib/%,$(CURDIR)/lib/%,$(patsubst build/%,$(CURDIR)/build/%,$(patsubst ./%,$(CURDIR)/%,$(CURDIR)/$(LIB_NAME) $(APP_LIBS))))'
+
 # Build-only (nothing is run): every example must keep building against the
 # current library. Under SANITIZE the standalone Makefiles get the same
 # sanitizer flags so they can link the instrumented archive.
