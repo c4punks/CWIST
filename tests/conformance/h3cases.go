@@ -430,8 +430,7 @@ var h3Should = []Case{
 			return h3ConnError(t, ctrl, nil, h3IDError)
 		}},
 	{ID: "h3-38", Source: aioquic + " test_handle_request_frame_truncated", RFC: "RFC 9114 section 7.1",
-		Name:  "DATA frame cut short by the end of the stream is H3_FRAME_ERROR",
-		XFail: "a DATA frame header announcing 5 bytes followed by 3 bytes and FIN is answered 200 and the connection stays open; RFC 9114 section 7.1 makes a truncated last frame a connection error of type H3_FRAME_ERROR; lsquic's request stream filter does not check a DATA frame cut short by FIN",
+		Name: "DATA frame cut short by the end of the stream is H3_FRAME_ERROR",
 		Run: func(t string) error {
 			req := append(h3HeadersFrame(h3Req("POST", "/")), quicvarint.Append(quicvarint.Append(nil, h3FrameData), 5)...)
 			req = append(req, "abc"...)
