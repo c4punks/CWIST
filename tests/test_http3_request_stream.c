@@ -16,6 +16,7 @@
  *  - an HTTP Datagram for an open POST stream aborts it with
  *    H3_DATAGRAM_ERROR (RFC 9297 section 2); one for a request already
  *    received is dropped (RFC 9297 section 2.1).
+ *  - packets joined into one UDP GSO send keep their boundaries (#1660).
  */
 #if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__NetBSD__) && \
     !defined(__OpenBSD__) && !defined(__DragonFly__)
@@ -369,7 +370,61 @@ static void test_datagram_on_request_stream(cwist_http3_context *ctx) {
 #endif
 }
 
+#if defined(__linux__)
+/* Equal-size packets to one peer go out as one UDP GSO send. The receiver
+ * must still get every QUIC packet as a datagram of its own (#1660). */
+static void test_gso_keeps_packet_boundaries(size_t size, unsigned count) {
+    int f0 = g_failures;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(addr);
+    int rx = socket(AF_INET, SOCK_DGRAM, 0);
+    int tx = socket(AF_INET, SOCK_DGRAM, 0);
+    CHECK(rx >= 0 && tx >= 0, "open UDP sockets");
+    int rcvbuf = 1 << 20;
+    (void)setsockopt(rx, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    CHECK(bind(rx, (struct sockaddr *)&addr, sizeof(addr)) == 0 &&
+              getsockname(rx, (struct sockaddr *)&addr, &len) == 0,
+          "bind the receiver");
+
+    static char data[64][1500];
+    struct iovec iov[64];
+    struct lsquic_out_spec specs[64];
+    memset(specs, 0, sizeof(specs));
+    for (unsigned i = 0; i < count; i++) {
+        memset(data[i], (int)i + 1, size);
+        iov[i].iov_base = data[i];
+        iov[i].iov_len = i + 1 < count ? size : size / 2; /* a shorter last packet */
+        specs[i].iov = &iov[i];
+        specs[i].iovlen = 1;
+        specs[i].dest_sa = (const struct sockaddr *)&addr;
+    }
+    h3_gso_state = 0;
+    CHECK(cwist_h3_packets_out(&tx, specs, count) == (int)count, "every packet is sent");
+    CHECK(h3_gso_state == 0, "the kernel accepts the GSO send");
+    for (unsigned i = 0; i < count; i++) {
+        char got[65536];
+        ssize_t n = recv(rx, got, sizeof(got), MSG_DONTWAIT);
+        CHECK(n == (ssize_t)iov[i].iov_len, "packet arrives with the size it was sent");
+        if (n != (ssize_t)iov[i].iov_len) break;
+        CHECK(memcmp(got, data[i], (size_t)n) == 0, "packet content");
+    }
+    h3_gso_state = -1;
+    close(rx);
+    close(tx);
+    report(f0, "GSO keeps packet boundaries");
+}
+#endif
+
 int main(void) {
+#if defined(__linux__)
+    test_gso_keeps_packet_boundaries(1200, 8);
+    test_gso_keeps_packet_boundaries(1252, 60);
+    /* 48 x 1365 is over the largest IPv4 UDP payload (65507 bytes). */
+    test_gso_keeps_packet_boundaries(1365, 50);
+#endif
     cwist_http3_context ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.handler = test_handler;
