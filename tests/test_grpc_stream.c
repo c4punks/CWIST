@@ -432,6 +432,68 @@ static void test_deadline(cwist_app *app, live_state *st) {
     assert(atomic_load(&st->cancelled_seen) == 1);
 }
 
+/* Ends the call a little after the client is done with it, so the transport
+ * is already waiting for the call's deadline by then. */
+static void wire_late(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    cwist_grpc_message msg;
+    while (cwist_grpc_stream_recv(stream, &msg) == 1);
+    struct timespec ts = {0, 40000000};
+    nanosleep(&ts, NULL);
+    cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
+}
+
+/* --- 3c. a call that ended before its deadline must not take the connection
+ * down when that deadline passes: neither other live calls nor later calls on
+ * the connection are affected. --- */
+static void test_deadline_after_call_end(cwist_app *app, int cancel) {
+    printf("  connection outlives the deadline of a %s call...\n",
+           cancel ? "cancelled" : "finished");
+    static live_state other_st;
+    atomic_store(&other_st.cancelled_seen, 0);
+    assert(cwist_app_grpc_stream(app, "cwist.test.Wire", "Other", wire_block, &other_st) == 0);
+    assert(cwist_app_grpc_stream(app, "cwist.test.Wire", "Late", wire_late, NULL) == 0);
+    server_ctx ctx;
+    pthread_t tid;
+    int cfd = start_server(app, &ctx, &tid);
+
+    /* Stream 1 stays open and has no deadline. */
+    uint8_t block[4096];
+    size_t blen = build_request_block(block, "/cwist.test.Wire/Other", NULL, 0);
+    fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+    const char *extra[][2] = {{"grpc-timeout", "200m"}};
+    blen = build_request_block(block, "/cwist.test.Wire/Late", extra, 1);
+    fd_send_frame(cfd, 0x01, cancel ? 0x04 : 0x05, 3, block, (uint32_t)blen);
+    test_frame f;
+    if (cancel) {
+        uint8_t rst[4] = {0, 0, 0, 0x08}; /* CANCEL */
+        fd_send_frame(cfd, 0x03, 0, 3, rst, 4);
+    } else {
+        do assert(fd_read_stream_frame(cfd, &f, 0x01, 3, 5000) == 0);
+        while (!(f.flags & 0x01)); /* trailers */
+    }
+    struct timespec ts = {0, 400000000};
+    nanosleep(&ts, NULL); /* the deadline of stream 3 passes */
+
+    assert(atomic_load(&other_st.cancelled_seen) == 0);
+    blen = build_request_block(block, "/cwist.test.Wire/Say", NULL, 0);
+    fd_send_frame(cfd, 0x01, 0x04, 5, block, (uint32_t)blen);
+    uint8_t frame[64];
+    size_t frame_len;
+    const char *payload = "\x0a\x04ping";
+    make_pb_frame(frame, &frame_len, NULL, 0, (const uint8_t *)payload, strlen(payload));
+    fd_send_frame(cfd, 0x00, 0x01, 5, frame, (uint32_t)frame_len);
+    assert(fd_read_stream_frame(cfd, &f, 0x01, 5, 5000) == 0);
+
+    stop_server(cfd, &ctx, tid);
+    for (int i = 0; i < 200 && !atomic_load(&other_st.cancelled_seen); i++) {
+        struct timespec step = {0, 10000000};
+        nanosleep(&step, NULL);
+    }
+    assert(atomic_load(&other_st.cancelled_seen) == 1);
+}
+
 #ifdef CWIST_TEST_WRAP
 /* Closes with OK once it sees the cancellation, ignoring stream->status. */
 static void wire_close_ok(cwist_grpc_stream *stream, void *user_ctx) {
@@ -867,6 +929,8 @@ int main(void) {
     test_unary_trailers(app);
     test_streaming_incremental(app, &live_st);
     test_deadline(app, &deadline_st);
+    test_deadline_after_call_end(app, 0);
+    test_deadline_after_call_end(app, 1);
 #ifdef CWIST_TEST_WRAP
     assert(cwist_app_grpc_stream(app, "cwist.test.Wire", "CloseOk", wire_close_ok, NULL) == 0);
     test_deadline_outcome(app);
