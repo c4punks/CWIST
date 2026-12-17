@@ -330,14 +330,14 @@ Homebrew</h3>
 </div><!-- fragment --><p>The formula builds from the release source tarball (<code>dist/cwist-&lt;version&gt;.tar.gz</code>, vendored dependencies included) and installs <code>libcwist.a</code>, public headers, the <code>cwist</code> CLI, and <code>cwist.pc</code> pkg-config metadata under the Homebrew prefix.</p>
 <h3><a class="anchor" id="autotoc_md16"></a>
 Nix</h3>
-<p>Nix users on NixOS, Linux, or macOS can run or build CWIST using the in-tree derivation or flake:</p>
+<p>The flake builds CWIST from source, with the vendored libraries at the same pins as the git submodules:</p>
 <div class="fragment"><div class="line"># Run the cwist CLI directly</div>
 <div class="line">nix run github:c4punks/CWIST</div>
 <div class="line"> </div>
 <div class="line"># Drop into a development shell with all build dependencies</div>
 <div class="line">nix develop github:c4punks/CWIST</div>
-</div><!-- fragment --><p>Or add the derivation from <code>packaging/nix/package.nix</code> to your NixOS configuration or <code>flake.nix</code> <code>buildInputs</code>:</p>
-<div class="fragment"><div class="line">cwist = pkgs.callPackage ./packaging/nix/package.nix { };</div>
+</div><!-- fragment --><p>To use the library in your own flake, add <code>github:c4punks/CWIST</code> as the input <code>cwist</code> and put this in <code>buildInputs</code>:</p>
+<div class="fragment"><div class="line">cwist.packages.${system}.default</div>
 </div><!-- fragment --><h2><a class="anchor" id="autotoc_md17"></a>
 Platform support</h2>
 <p>CWIST builds on Linux, macOS, and BSD. On Linux the reactor uses <code>io_uring</code> (raw syscalls, no liburing) and falls back to epoll if ring setup fails; macOS and BSD use kqueue. The HTTP/3 server and native client use non-blocking UDP sockets on every platform, and ECN metadata is enabled only when the host exposes the required socket options. Reactor internals (one-shot polls vs completion-staged receives, <code>CWIST_RX_URING</code>, latency probes) are described in <a class="el" href="d2/dc2/md_docs_2http-reactor-fairness.html">docs/http-reactor-fairness.md</a> and <a class="el" href="d9/dfa/md_docs_2runtime-config.html">docs/runtime-config.md</a>.</p>
