@@ -107,7 +107,7 @@ QUIC 전송 계층과 QPACK은 lsquic(c4punks 포크)의 구현입니다. 아래
 | RFC 9297 2 | 데이터그램 시맨틱이 없는 열린 요청 스트림에 HTTP Datagram이 오면 그 스트림을 H3_DATAGRAM_ERROR로 중단 | **수정됨** | cwist-conformance h3wt-07. test_http3_request_stream |
 | 9114 7.1 | 스트림의 마지막 프레임이 잘렸으면 H3_FRAME_ERROR | **수정됨** (lsquic) | cwist-conformance h3-38 |
 | 9114 7.2.4.1 | SETTINGS에 예약된 설정 식별자를 포함 (SHOULD) | 미해결: lsquic의 SETTINGS 작성 코드 (예상된 실패 h3-31) | cwist-conformance |
-| 9114 4.2.2 | 응답 헤더 섹션은 상대의 SETTINGS_MAX_FIELD_SECTION_SIZE 이내 (SHOULD NOT exceed) | 미해결: lsquic이 상대의 값을 무시하고 전달하지도 않음 (예상된 실패 h3-41) | cwist-conformance |
+| 9114 4.2.2 | 응답 헤더 섹션은 상대의 SETTINGS_MAX_FIELD_SECTION_SIZE 이내 (SHOULD NOT exceed) | **수정됨** (lsquic) | cwist-conformance h3-41 |
 | RFC 9297 2.1 | 아직 열리지 않은 스트림의 데이터그램은 버리거나 버퍼링. 스트림 한도를 넘으면 H3_ID_ERROR (SHOULD) | 미해결: lsquic이 H3_DATAGRAM_ERROR로 연결을 닫음 (예상된 실패 h3wt-03, h3wt-04) | cwist-conformance |
 
 ## WebSocket (RFC 6455)

@@ -109,7 +109,7 @@ CWIST layer in `src/net/http/http3.c`.
 | RFC 9297 2 | HTTP Datagram for an open request stream without datagram semantics aborts it with H3_DATAGRAM_ERROR | **fixed** | cwist-conformance h3wt-07; test_http3_request_stream |
 | 9114 7.1 | Truncated last frame on a stream is H3_FRAME_ERROR | **fixed** (lsquic) | cwist-conformance h3-38 |
 | 9114 7.2.4.1 | SETTINGS carries a reserved setting identifier (SHOULD) | open: lsquic's SETTINGS writer (expected failure h3-31) | cwist-conformance |
-| 9114 4.2.2 | Response header section within the peer's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed) | open: lsquic ignores the peer's value and does not pass it on (expected failure h3-41) | cwist-conformance |
+| 9114 4.2.2 | Response header section within the peer's SETTINGS_MAX_FIELD_SECTION_SIZE (SHOULD NOT exceed) | **fixed** (lsquic) | cwist-conformance h3-41 |
 | RFC 9297 2.1 | Datagram for a stream not opened yet dropped or buffered; beyond the stream limit H3_ID_ERROR (SHOULD) | open: lsquic closes the connection with H3_DATAGRAM_ERROR (expected failures h3wt-03, h3wt-04) | cwist-conformance |
 
 ## WebSocket (RFC 6455)
