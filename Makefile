@@ -2628,6 +2628,14 @@ endif
 ifeq ($(CWIST_WEBRTC),1)
 STANDALONE_EXAMPLE_DIRS += example/webrtc
 endif
+ifeq ($(CWIST_HTTP3),1)
+ifneq ($(filter server,$(CWIST_WT_ROLES)),)
+STANDALONE_EXAMPLE_DIRS += example/webtransport/server
+endif
+ifneq ($(filter client,$(CWIST_WT_ROLES)),)
+STANDALONE_EXAMPLE_DIRS += example/webtransport/native-client
+endif
+endif
 
 # Print the flags with paths that work from any directory.
 .PHONY: example-cflags example-libs

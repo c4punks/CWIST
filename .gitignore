@@ -79,6 +79,8 @@ example/cde-json-viewer/cde_json_viewer
 example/rps-showcase/rps_showcase
 example/othello-web/server
 example/webrtc/webrtc-server
+example/webtransport/server/webtransport-server
+example/webtransport/native-client/webtransport-native-client
 example/sstring/step-1-getting-started/getting-started
 example/siphash/simple-hashing/simple-hashing
 example/micro/*/*
