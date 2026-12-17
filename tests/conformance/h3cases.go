@@ -182,8 +182,6 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-21", Source: aioquic + " test_content_length_does_not_match_when_headers_end_stream", RFC: "RFC 9114 section 4.1.2",
-			Name:  "content-length 5 with no content is malformed",
-			XFail: "v4 LTS: the pinned lsquic treats the content-length mismatch at the end of the stream as a connection error (H3_MESSAGE_ERROR on the connection) instead of a stream error",
 			Name: "content-length 5 with no content is malformed",
 			Run: func(t string) error {
 				return h3ExpectMalformed(t, h3HeadersFrame(h3Req("POST", "/", field{"content-length", "5"})))
@@ -286,15 +284,11 @@ func init() {
 				return nil
 			}},
 		Case{ID: "h3-28", Source: aioquic + " test_validate_settings_h3_datagram_invalid_value", RFC: "RFC 9297 section 2.1.1",
-			Name:  "SETTINGS_H3_DATAGRAM=2 is H3_SETTINGS_ERROR",
-			XFail: "v4 LTS: the pinned lsquic does not validate the SETTINGS_H3_DATAGRAM value; the connection stays open",
 			Name: "SETTINGS_H3_DATAGRAM=2 is H3_SETTINGS_ERROR",
 			Run: func(t string) error {
 				return h3SettingsError(t, h3SettingsH3Datagram, 2)
 			}},
 		Case{ID: "h3-29", Source: aioquic + " test_validate_settings_enable_connect_protocol_invalid_value", RFC: "RFC 8441 section 3, RFC 9220 section 3",
-			Name:  "SETTINGS_ENABLE_CONNECT_PROTOCOL=2 is H3_SETTINGS_ERROR",
-			XFail: "v4 LTS: the pinned lsquic does not validate the SETTINGS_ENABLE_CONNECT_PROTOCOL value; the connection stays open",
 			Name: "SETTINGS_ENABLE_CONNECT_PROTOCOL=2 is H3_SETTINGS_ERROR",
 			Run: func(t string) error {
 				return h3SettingsError(t, h3SettingsExtConn, 2)
