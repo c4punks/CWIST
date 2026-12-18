@@ -863,7 +863,9 @@ char *cwist_url_for(cwist_app *app, const char *name, cwist_query_map *params);
  * @param app Pointer to the app.
  * @param url_prefix URL prefix (e.g., "/static").
  * @param directory Local filesystem path.
- * @note Additional method helpers can be added as needed.
+ * @note Names that start with "." (".env", ".git", ...) are answered with 404
+ *       and are not cached, except ".well-known"; set
+ *       CWIST_STATIC_ALLOW_DOTFILES=1 to serve them.
  */
 cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *directory);
 

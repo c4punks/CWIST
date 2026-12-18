@@ -1096,6 +1096,39 @@ static size_t cwist_static_cache_file_max(void) {
     return v;
 }
 
+/* Dotfiles (#1668): a path segment that starts with "." (".env", ".git",
+ * ".htpasswd") is not served from a static directory and not cached, except
+ * ".well-known" (RFC 8615). CWIST_STATIC_ALLOW_DOTFILES=1 serves them all. */
+static bool cwist_static_allow_dotfiles(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        const char *env = getenv("CWIST_STATIC_ALLOW_DOTFILES");
+        v = env && strcmp(env, "1") == 0;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v == 1;
+}
+
+static bool cwist_static_name_hidden(const char *name, size_t len) {
+    if (len == 0 || name[0] != '.') return false;
+    if (len == 11 && memcmp(name, ".well-known", 11) == 0) return false;
+    return !cwist_static_allow_dotfiles();
+}
+
+/* True when any segment of the decoded relative path is a hidden name. */
+static bool cwist_static_path_hidden(const char *path) {
+    if (!path) return false;
+    while (*path) {
+        while (*path == '/') path++;
+        const char *end = strchr(path, '/');
+        size_t len = end ? (size_t)(end - path) : strlen(path);
+        if (cwist_static_name_hidden(path, len)) return true;
+        path += len;
+    }
+    return false;
+}
+
 /* Directory depth the startup scan descends to below a static root. */
 #define CWIST_STATIC_SCAN_MAX_DEPTH 32
 
@@ -1128,6 +1161,7 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
 
     while ((dir = readdir(d)) != NULL) {
         if (strcmp(dir->d_name, ".") == 0 || strcmp(dir->d_name, "..") == 0) continue;
+        if (cwist_static_name_hidden(dir->d_name, strlen(dir->d_name))) continue;
 
         int pn = snprintf(full_path, sizeof(full_path), "%s/%s", fs_root, dir->d_name);
         if (pn < 0 || (size_t)pn >= sizeof(full_path)) continue;
@@ -1540,6 +1574,11 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
     if (cwist_path_has_parent_ref(decoded_relative)) {
         res->status_code = CWIST_HTTP_FORBIDDEN;
         cwist_sstring_assign(res->body, "Directory traversal blocked");
+        return;
+    }
+    if (cwist_static_path_hidden(decoded_relative)) {
+        res->status_code = CWIST_HTTP_NOT_FOUND;
+        cwist_sstring_assign(res->body, "Not Found");
         return;
     }
 
