@@ -10,7 +10,7 @@ module cwist.base;
 import cwist.c;
 
 import core.memory : GC;
-import core.thread : Thread, thread_attachThis, thread_detachThis;
+import core.thread : Thread, thread_attachThis, thread_detachInstance, thread_detachThis;
 import std.json : JSONValue, parseJSON;
 
 /// Thrown when a CWIST call reports an error.
@@ -249,10 +249,12 @@ version (Posix)
     private __gshared pthread_key_t detachKey;
     private __gshared bool detachKeyReady;
 
-    private extern (C) void detachAtExit(void*) nothrow
+    // The key holds the thread's Thread object: D thread-local storage may
+    // already be gone when key destructors run, so getThis() cannot be used.
+    private extern (C) void detachAtExit(void* t) nothrow
     {
         try
-            thread_detachThis();
+            thread_detachInstance(cast(Thread) t);
         catch (Throwable)
         {
         }
@@ -275,11 +277,11 @@ package struct ThreadScope
         {
             try
             {
-                thread_attachThis();
+                auto t = thread_attachThis();
                 version (Posix)
                 {
                     // Keep the thread registered; detach when it exits.
-                    if (detachKeyReady && pthread_setspecific(detachKey, cast(void*) 1) == 0)
+                    if (detachKeyReady && pthread_setspecific(detachKey, cast(void*) t) == 0)
                         return s;
                 }
                 s.attached = true;
