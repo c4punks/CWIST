@@ -5,6 +5,7 @@
  *        (#1580). The cache evicts least recently used files to admit new
  *        ones, and a hot reload that no longer fits drops the stale copy
  *        (#1576). Dotfiles are not served, except .well-known (#1668).
+ *        Subdirectories serve their index.html (#1680).
  */
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/shutdown.h>
@@ -220,6 +221,7 @@ int main(void) {
     write_file(".git/config", 10, 's');
     write_file(".well-known/security.txt", 10, 'w');
     write_file("sub/.htpasswd", 10, 's');
+    write_file("sub/index.html", 12, 'i');
     char link_path[256];
     snprintf(link_path, sizeof(link_path), "%s/a", g_root);
     assert(symlink(".", link_path) == 0);
@@ -293,6 +295,19 @@ int main(void) {
     }
     fetch("GET", "/s/.well-known/security.txt", NULL, buf, sizeof(buf));
     assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+
+    /* #1680: a subdirectory serves its index.html, and redirects to the
+     * slash form first. */
+    fetch("GET", "/s/sub/", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 200 ", 13) == 0);
+    check_body(body_of(buf), 12, 0, 'i');
+    fetch("GET", "/s/sub", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 301 ", 13) == 0);
+    assert(strstr(buf, "Location: /s/sub/\r\n") != NULL);
+    fetch("GET", "/s/sub?x=1", NULL, buf, sizeof(buf));
+    assert(strstr(buf, "Location: /s/sub/?x=1\r\n") != NULL);
+    fetch("GET", "/s/a/", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 404 ", 13) == 0); /* no index.html in the root */
 
     kill(pid, SIGTERM);
     int status = 0;

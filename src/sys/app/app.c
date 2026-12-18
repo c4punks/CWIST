@@ -1591,6 +1591,37 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         return;
     }
 
+    /* #1680: a subdirectory serves its index.html; without the trailing
+     * slash it redirects first, so relative links in the page resolve. */
+    struct stat dir_st;
+    if (!info->use_index && stat(fs_path, &dir_st) == 0 && S_ISDIR(dir_st.st_mode)) {
+        const char *req_path = req->path && req->path->data ? req->path->data : "";
+        size_t req_len = strlen(req_path);
+        if (req_len == 0 || req_path[req_len - 1] != '/') {
+            const char *query = req->query && req->query->data ? req->query->data : "";
+            size_t loc_len = req_len + 2 + strlen(query) + 1;
+            char *location = (char *)cwist_alloc(loc_len);
+            if (!location) {
+                res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+                return;
+            }
+            snprintf(location, loc_len, "%s/%s%s", req_path, *query ? "?" : "", query);
+            res->status_code = CWIST_HTTP_MOVED_PERMANENTLY;
+            cwist_http_header_add(&res->headers, "Location", location);
+            cwist_sstring_assign(res->body, "");
+            cwist_free(location);
+            return;
+        }
+        size_t fs_len = (size_t)written;
+        written = snprintf(fs_path + fs_len, sizeof(fs_path) - fs_len, "%sindex.html",
+                           fs_path[fs_len - 1] == '/' ? "" : "/");
+        if (written < 0 || (size_t)written >= sizeof(fs_path) - fs_len) {
+            res->status_code = CWIST_HTTP_BAD_REQUEST;
+            cwist_sstring_assign(res->body, "Static path too long");
+            return;
+        }
+    }
+
     cwist_app *app = req->app;
     if (!app) {
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
