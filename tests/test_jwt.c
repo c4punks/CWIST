@@ -108,9 +108,10 @@ static void test_expired_token(void) {
 static void test_no_exp(void) {
     printf("Testing JWT without exp claim...\n");
 
-    /* Tokens with no exp claim should verify successfully */
+    /* Tokens with no exp claim verify; signing one takes the opt-in (#1685). */
     const char *payload = "{\"sub\":\"neverexpires\"}";
-    char *token = cwist_jwt_sign(payload, "secret", 0);
+    assert(cwist_jwt_sign(payload, "secret", 0) == NULL);
+    char *token = cwist_jwt_sign(payload, "secret", CWIST_JWT_NO_EXPIRY);
     assert(token != NULL);
 
     cwist_jwt_claims *claims = cwist_jwt_verify(token, "secret");
@@ -132,7 +133,7 @@ static void test_nbf_token(void) {
     char payload_future[128];
     snprintf(payload_future, sizeof(payload_future), "{\"sub\":\"future\",\"nbf\":%ld}",
              (long)(now + 3600));
-    char *tok_future = cwist_jwt_sign(payload_future, "secret", 0);
+    char *tok_future = cwist_jwt_sign(payload_future, "secret", CWIST_JWT_NO_EXPIRY);
     assert(tok_future != NULL);
     cwist_jwt_claims *claims_future = cwist_jwt_verify(tok_future, "secret");
     assert(claims_future == NULL);
@@ -140,7 +141,7 @@ static void test_nbf_token(void) {
 
     /* Past nbf (e.g. 100 seconds past epoch) must NOT underflow and must be accepted */
     const char *payload_past = "{\"sub\":\"valid_nbf\",\"nbf\":100}";
-    char *tok_past = cwist_jwt_sign(payload_past, "secret", 0);
+    char *tok_past = cwist_jwt_sign(payload_past, "secret", CWIST_JWT_NO_EXPIRY);
     assert(tok_past != NULL);
     cwist_jwt_claims *claims_past = cwist_jwt_verify(tok_past, "secret");
     assert(claims_past != NULL);
@@ -285,7 +286,7 @@ static void test_malformed_time_claim_types(void) {
     printf("Testing JWT malformed exp and nbf types...\n");
     const char *payloads[] = {"{\"sub\":\"bad\",\"exp\":\"0\"}", "{\"sub\":\"bad\",\"nbf\":null}"};
     for (size_t i = 0; i < 2; i++) {
-        char *token = cwist_jwt_sign(payloads[i], "secret", 0);
+        char *token = cwist_jwt_sign(payloads[i], "secret", CWIST_JWT_NO_EXPIRY);
         assert(token != NULL);
         cwist_jwt_claims *claims = cwist_jwt_verify(token, "secret");
         assert(claims == NULL);
@@ -294,13 +295,37 @@ static void test_malformed_time_claim_types(void) {
     printf("  Passed malformed time claim rejection.\n");
 }
 
+/* Decode the payload segment of @p token (LTS has no cwist_jwt_claims_json). */
+static cJSON *jwt_test_payload(const char *token) {
+    const char *a = strchr(token, '.');
+    const char *b = a ? strchr(a + 1, '.') : NULL;
+    if (!b) return NULL;
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    char out[512];
+    size_t n = 0;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (const char *p = a + 1; p < b && n + 1 < sizeof out; p++) {
+        const char *hit = strchr(alphabet, *p);
+        if (!hit) return NULL;
+        acc = (acc << 6) | (uint32_t)(hit - alphabet);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out[n++] = (char)((acc >> bits) & 0xff);
+        }
+    }
+    out[n] = '\0';
+    return cJSON_Parse(out);
+}
+
 static void test_input_shape_and_time_bounds(void) {
     printf("Testing JWT input shapes and time bounds...\n");
     assert(cwist_jwt_sign("[1,2,3]", "secret", 0) == NULL);
     assert(cwist_jwt_sign("{\"sub\":\"1\"} trailing", "secret", 0) == NULL);
     assert(cwist_jwt_sign("{\"sub\":\"1\"}", "secret", LONG_MAX) == NULL);
 
-    char *token = cwist_jwt_sign("{\"sub\":\"future\",\"nbf\":1e300}", "secret", 0);
+    char *token = cwist_jwt_sign("{\"sub\":\"future\",\"nbf\":1e300}", "secret", CWIST_JWT_NO_EXPIRY);
     assert(token != NULL);
     assert(cwist_jwt_verify(token, "secret") == NULL);
     cwist_free(token);
@@ -308,6 +333,30 @@ static void test_input_shape_and_time_bounds(void) {
     token = cwist_jwt_sign("{\"sub\":\"bad\",\"exp\":1e300}", "secret", 0);
     assert(token != NULL);
     assert(cwist_jwt_verify(token, "secret") == NULL);
+    cwist_free(token);
+
+    /* #1685: no lifetime and no "exp" is refused unless asked for. */
+    assert(cwist_jwt_sign("{\"sub\":\"1\"}", "secret", 0) == NULL);
+    assert(cwist_jwt_sign("{\"sub\":\"1\"}", "secret", -5) == NULL);
+    token = cwist_jwt_sign("{\"sub\":\"1\"}", "secret", CWIST_JWT_NO_EXPIRY);
+    assert(token != NULL);
+    cwist_jwt_claims *claims = cwist_jwt_verify(token, "secret");
+    assert(claims);
+    cwist_jwt_claims_destroy(claims);
+    cJSON *body = jwt_test_payload(token);
+    assert(body && !cJSON_GetObjectItemCaseSensitive(body, "exp"));
+    cJSON_Delete(body);
+    cwist_free(token);
+    /* A payload "exp" wins over exp_seconds. */
+    token = cwist_jwt_sign("{\"sub\":\"1\",\"exp\":9999999999}", "secret", 60);
+    assert(token != NULL);
+    claims = cwist_jwt_verify(token, "secret");
+    assert(claims);
+    cwist_jwt_claims_destroy(claims);
+    body = jwt_test_payload(token);
+    const cJSON *exp = body ? cJSON_GetObjectItemCaseSensitive(body, "exp") : NULL;
+    assert(exp && cJSON_IsNumber(exp) && exp->valuedouble == 9999999999.0);
+    cJSON_Delete(body);
     cwist_free(token);
     printf("  Passed input shape and time bounds.\n");
 }
@@ -393,7 +442,8 @@ static void test_embedded_nul_claims(void) {
     assert(cwist_jwt_verify(token, "secret") == NULL);
     free(token);
 
-    token = cwist_jwt_sign("{\"sub\":\"alice\\\\u0000suffix\",\"jti\":\"id\\\\u0000suffix\"}", "secret", 0);
+    token = cwist_jwt_sign("{\"sub\":\"alice\\\\u0000suffix\",\"jti\":\"id\\\\u0000suffix\"}", "secret",
+                           CWIST_JWT_NO_EXPIRY);
     assert(token != NULL);
     cwist_jwt_claims *claims = cwist_jwt_verify(token, "secret");
     assert(claims != NULL);
