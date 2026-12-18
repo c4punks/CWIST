@@ -301,6 +301,13 @@ void cwist_app_set_max_memspace(cwist_app *app, size_t size);
  * answered with 500, and cwist_app_listen()/cwist_app_listen_ex()/
  * cwist_app_multiport() refuse to start. Without this a failed
  * cwist_mw_jwt_auth() would silently leave routes unauthenticated.
+ *
+ * The chain runs for routes, assets and static files, and also for the
+ * 400, 404 and 405 answers CWIST gives when nothing serves the request, so
+ * access logs, request IDs, metrics, rate limits and CORS preflights see
+ * those too. Requests the HTTP parser rejects before a request exists (a
+ * malformed request line or header, a query with an invalid escape) are
+ * answered without running it.
  */
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw);
 

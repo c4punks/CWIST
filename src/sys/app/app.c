@@ -3677,6 +3677,47 @@ static void app_ws_route_final(cwist_http_request *req, cwist_http_response *res
     if (route && res) app_ws_dispatch(req, res, route);
 }
 
+/* Final handler for requests no route, asset or static file serves (#1673):
+ * the 400/404/405 answers run inside the middleware chain, so access logs,
+ * request IDs, metrics, rate limits and CORS preflights (#1667) see them. */
+typedef struct {
+    cwist_app *app;
+    cwist_http_status_t status;
+    const char *allow; /* Allow header for 405, or NULL */
+} app_unrouted_t;
+
+static void app_unrouted_final(cwist_http_request *req, cwist_http_response *res) {
+    mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
+    const app_unrouted_t *u = ctx ? (const app_unrouted_t *)ctx->handler_data : NULL;
+    if (!u || !res) return;
+    res->status_code = u->status;
+    if (u->status == CWIST_HTTP_BAD_REQUEST) res->keep_alive = false;
+    if (u->allow) cwist_http_header_add(&res->headers, "Allow", u->allow);
+    cwist_error_handler_func eh = cwist_app_find_error_handler(u->app, u->status);
+    if (eh) {
+        eh(req, res, u->status);
+        return;
+    }
+    switch (u->status) {
+        case CWIST_HTTP_BAD_REQUEST:
+            cwist_http_response_set_body_ptr(res, "400 Bad Request", sizeof("400 Bad Request") - 1);
+            break;
+        case CWIST_HTTP_METHOD_NOT_ALLOWED:
+            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
+            cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
+                                             sizeof("405 Method Not Allowed") - 1);
+            break;
+        case CWIST_HTTP_NOT_FOUND:
+            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
+            cwist_http_response_set_body_ptr(res, "404 Not Found", 13);
+            break;
+        default:
+            cwist_http_response_set_body_ptr(res, "500 Internal Server Error",
+                                             sizeof("500 Internal Server Error") - 1);
+            break;
+    }
+}
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
     if (!req || !app || !app->router) return;
@@ -3704,14 +3745,17 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         cwist_http_status_t status =
             norm == -1 ? CWIST_HTTP_BAD_REQUEST : CWIST_HTTP_INTERNAL_ERROR;
         if (!res) return;
-        res->status_code = status;
         res->keep_alive = false;
+        if (status == CWIST_HTTP_BAD_REQUEST) {
+            app_unrouted_t unrouted = {app, status, NULL};
+            execute_chain(app, req, res, app_unrouted_final, &unrouted);
+            res->keep_alive = false;
+            return;
+        }
+        res->status_code = status;
         cwist_error_handler_func eh = cwist_app_find_error_handler(app, status);
         if (eh) {
             eh(req, res, status);
-        } else if (status == CWIST_HTTP_BAD_REQUEST) {
-            cwist_http_response_set_body_ptr(res, "400 Bad Request",
-                                             sizeof("400 Bad Request") - 1);
         } else {
             cwist_http_response_set_body_ptr(res, "500 Internal Server Error",
                                              sizeof("500 Internal Server Error") - 1);
@@ -3803,29 +3847,9 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         allow_len += name_len;
         allow[allow_len] = '\0';
     }
-    if (allow_len) {
-        res->status_code = CWIST_HTTP_METHOD_NOT_ALLOWED;
-        cwist_http_header_add(&res->headers, "Allow", allow);
-        cwist_error_handler_func eh =
-            cwist_app_find_error_handler(app, CWIST_HTTP_METHOD_NOT_ALLOWED);
-        if (eh) {
-            eh(req, res, CWIST_HTTP_METHOD_NOT_ALLOWED);
-        } else {
-            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
-            cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
-                                             sizeof("405 Method Not Allowed") - 1);
-        }
-        return;
-    }
-
-    cwist_error_handler_func eh = cwist_app_find_error_handler(app, CWIST_HTTP_NOT_FOUND);
-    if (eh) {
-        eh(req, res, CWIST_HTTP_NOT_FOUND);
-    } else {
-        res->status_code = CWIST_HTTP_NOT_FOUND;
-        cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
-        cwist_sstring_assign(res->body, "404 Not Found");
-    }
+    app_unrouted_t unrouted = {app, allow_len ? CWIST_HTTP_METHOD_NOT_ALLOWED : CWIST_HTTP_NOT_FOUND,
+                               allow_len ? allow : NULL};
+    execute_chain(app, req, res, app_unrouted_final, &unrouted);
 }
 
 #if !defined(__EMSCRIPTEN__) && !defined(CWIST_WASI_NO_SOCKETS)
