@@ -10,7 +10,7 @@ versioning: while the version is 0.x, a breaking change bumps the minor
 version.
 
 ```sh
-# Install CWIST 4.5.1 or newer; cwist-sys links it through pkg-config.
+# Install CWIST 4.6.3 or newer; cwist-sys links it through pkg-config.
 make && make install PREFIX=$HOME/.local
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 
