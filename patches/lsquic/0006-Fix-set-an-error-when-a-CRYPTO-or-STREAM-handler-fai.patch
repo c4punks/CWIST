@@ -1,4 +1,4 @@
-From 29bcbc9e4914d98dcdbe877a95ce7474fa23adda Mon Sep 17 00:00:00 2001
+From 1c1e76b40519e28145eeb3c938211266628183fc Mon Sep 17 00:00:00 2001
 From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 18:44:24 +0900
 Subject: [PATCH] Fix: set an error when a CRYPTO or STREAM handler fails
@@ -24,7 +24,7 @@ Remove when: the lsquic revision that dev pins sets INTERNAL_ERROR in these
  1 file changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
-index f914680..b29854a 100644
+index ab40379..a890c18 100644
 --- a/src/liblsquic/lsquic_full_conn_ietf.c
 +++ b/src/liblsquic/lsquic_full_conn_ietf.c
 @@ -6080,7 +6080,10 @@ process_crypto_frame_server (struct ietf_full_conn *conn,
