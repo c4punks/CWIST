@@ -969,6 +969,22 @@ static void test_header_field_count_limit(void) {
     printf("Passed header field count limit.\n");
 }
 
+/* #1674: a request line longer than the read buffer gets 414, a header
+ * block that is too long gets 431. */
+static void test_uri_too_long(void) {
+    static char raw[6000];
+    int pre = snprintf(raw, sizeof(raw), "GET /ok?");
+    memset(raw + pre, 'a', 5000);
+    snprintf(raw + pre + 5000, sizeof(raw) - (size_t)pre - 5000, " HTTP/1.1\r\nHost: h\r\n\r\n");
+    expect_parse_rejection(raw, CWIST_HTTP_PARSE_URI_TOO_LONG, 414);
+
+    pre = snprintf(raw, sizeof(raw), "GET / HTTP/1.1\r\nHost: h\r\nX-Fill: ");
+    memset(raw + pre, 'a', 5000);
+    snprintf(raw + pre + 5000, sizeof(raw) - (size_t)pre - 5000, "\r\n\r\n");
+    expect_parse_rejection(raw, CWIST_HTTP_PARSE_HEADER_OVERFLOW, 431);
+    printf("Passed 414 for an over-long request line.\n");
+}
+
 static void test_request_target_and_header_hardening(void) {
     expect_parse_rejection("GET / HTTP/1.1\r\nHost: h\r\nX-A: b\r\n c\r\n\r\n",
                            CWIST_HTTP_PARSE_MALFORMED, 400);
@@ -1429,6 +1445,7 @@ int main() {
     test_expect_100_continue_flow();
     test_request_target_and_header_hardening();
     test_header_field_count_limit();
+    test_uri_too_long();
     test_http10_streaming_and_date();
     test_head_response_headers_only();
     test_no_content_statuses();

@@ -1,4 +1,4 @@
-From 8cd3763a716d689321d218103211bbbe9d3660c5 Mon Sep 17 00:00:00 2001
+From 9907312fb656c4e1cf387f8ce38a959f530f06e4 Mon Sep 17 00:00:00 2001
 From: gg582 <168180007+gg582@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 18:44:24 +0900
 Subject: [PATCH] Fix: undo a version switch when the packet does not
@@ -23,11 +23,11 @@ Why CWIST needs it: without it, one forged packet can make the CWIST HTTP/3
 Remove when: the lsquic revision that dev pins goes back to the previous
   version after a packet that does not decrypt.
 
- src/liblsquic/lsquic_full_conn_ietf.c | 20 ++++++++++++++++++++
- 1 file changed, 20 insertions(+)
+ src/liblsquic/lsquic_full_conn_ietf.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
 
 diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
-index 2d612f3..f914680 100644
+index 2d612f3..ab40379 100644
 --- a/src/liblsquic/lsquic_full_conn_ietf.c
 +++ b/src/liblsquic/lsquic_full_conn_ietf.c
 @@ -7973,6 +7973,10 @@ process_regular_packet (struct ietf_full_conn *conn,
@@ -49,12 +49,13 @@ index 2d612f3..f914680 100644
              if (0 != switch_version(conn, packet_in->pi_version))
                  return -1;
              conn->ifc_u.cli.ifcli_flags |= IFCLI_VER_SWITCHED;
-@@ -8070,6 +8075,21 @@ process_regular_packet (struct ietf_full_conn *conn,
+@@ -8070,6 +8075,22 @@ process_regular_packet (struct ietf_full_conn *conn,
          dec_packin = conn->ifc_conn.cn_esf_c->esf_decrypt_packet(
                              conn->ifc_conn.cn_enc_session, conn->ifc_enpub,
                              &conn->ifc_conn, packet_in);
 +        if (prev_version < N_LSQVER
-+            && (dec_packin == DECPI_BADCRYPT || dec_packin == DECPI_TOO_SHORT))
++            && (dec_packin == DECPI_BADCRYPT || dec_packin == DECPI_TOO_SHORT
++                || dec_packin == DECPI_NOMEM))
 +        {
 +            /* The packet that made the client switch versions did not
 +             * decrypt: it does not prove that the server switched.  Go back

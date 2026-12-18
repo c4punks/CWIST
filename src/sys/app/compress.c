@@ -1027,7 +1027,20 @@ static void cwist_mw_compress_handler_ex(cwist_http_request *req, cwist_http_res
  * @param min_body_size Minimum body size, in bytes, for compression to apply.
  * @return Middleware handler that compresses eligible responses.
  */
+/* #1679: a middleware created while no backend is registered used to
+ * compress nothing (while still adding Vary). It now registers the built-in
+ * backends, preferred in this order on equal quality. Called at setup time,
+ * like cwist_compress_register_backend(). */
+static void register_default_backends(void) {
+    if (g_backend_count != 0) return;
+    cwist_compress_register_backend(cwist_compress_backend_brotli());
+    cwist_compress_register_backend(cwist_compress_backend_zstd());
+    cwist_compress_register_backend(cwist_compress_backend_gzip());
+    cwist_compress_register_backend(cwist_compress_backend_deflate());
+}
+
 cwist_middleware_func cwist_mw_compress(size_t min_body_size) {
+    register_default_backends();
     g_compress_min_size = min_body_size;
     return cwist_mw_compress_handler;
 }
@@ -1036,6 +1049,7 @@ cwist_middleware_func cwist_mw_compress(size_t min_body_size) {
 cwist_middleware_func_ex cwist_mw_compress_ex(size_t min_body_size, void **user_ctx,
                                               cwist_middleware_ctx_destroy_func *destroy) {
     if (!user_ctx || !destroy) return NULL;
+    register_default_backends();
     cwist_compress_config_t *cfg = cwist_alloc(sizeof(*cfg));
     if (!cfg) return NULL;
     cfg->min_body_size = min_body_size;

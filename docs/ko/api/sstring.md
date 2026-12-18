@@ -48,6 +48,12 @@ int cwist_sstring_compare(cwist_sstring *str, const char *compare_to);
 ```
 문자열 내용을 NUL로 끝나는 C 문자열과 비교합니다. 같으면 0, `str`이 `compare_to`보다 앞서면 음수, 뒤에 오면 양수를 반환합니다. `strcmp`와 같은 의미입니다.
 
+### `cwist_sstring_substr`
+```c
+cwist_sstring *cwist_sstring_substr(cwist_sstring *str, int start, int length);
+```
+`start` 바이트부터 최대 `length` 바이트를 담은 새 문자열을 반환하며, 호출자가 파괴해야 합니다. `length`는 문자열 끝까지로 잘립니다. 예를 들어 `"hello"`에서 `(1, 3)`은 `"ell"`, `(3, 100)`은 `"lo"`를 돌려줍니다. `start`가 길이와 같으면 빈 문자열을 반환합니다. `str`이 NULL이거나, `start`나 `length`가 음수이거나, `start`가 끝을 넘었거나, 할당에 실패하면 NULL을 반환합니다.
+
 ### `cwist_sstring_destroy`
 ```c
 void cwist_sstring_destroy(cwist_sstring *str);

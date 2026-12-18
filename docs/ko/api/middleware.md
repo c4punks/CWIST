@@ -10,6 +10,8 @@
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw);
 ```
 
+체인은 라우트, 에셋, 정적 파일에 대해 실행되고, 요청을 처리할 대상이 없을 때 CWIST가 보내는 400, 404, 405 응답에도 실행됩니다. 그래서 액세스 로그, 요청 ID, 메트릭, 속도 제한, CORS가 이런 응답도 처리합니다. 요청이 만들어지기 전에 HTTP 파서가 거부한 요청(잘못된 요청 줄이나 헤더, 잘못된 이스케이프가 든 쿼리 등)에는 체인을 실행하지 않고 응답합니다.
+
 ## 내장 미들웨어
 
 ### Request ID 미들웨어
@@ -48,14 +50,15 @@ cwist_log_async_stop();     /* 아직 큐에 남은 줄을 씁니다 */
 - **WASM:** 지원하지 않습니다. `cwist_log_async_start()`가 `false`를 반환하고 로깅은 동기 방식으로 남습니다.
 
 ### 속도 제한 미들웨어
-IP 하나가 분당 보낼 수 있는 요청 수를 제한합니다.
+IP 하나가 분당 보낼 수 있는 요청 수를 제한합니다. IP마다(IPv6는 /64 단위로 묶음) `requests_per_minute`개의 토큰을 담는 토큰 버킷이 있고, 이 버킷은 같은 속도로 계속 채워집니다. 그래서 클라이언트는 한도까지 한꺼번에 보낼 수 있고, 그 뒤로는 채워지는 속도만큼 보낼 수 있습니다. 한도를 넘으면 `Retry-After`와 함께 429로 응답합니다.
 ```c
 cwist_app_use(app, cwist_mw_rate_limit_ip(60));
 ```
+버킷은 서버 하나의 워커 프로세스(`CWIST_WORKERS`)가 함께 쓰는 공유 메모리에 있으므로, 한도는 워커마다가 아니라 서버 전체에 적용됩니다. 서로 다른 서버 프로세스나 호스트는 각자 버킷을 따로 둡니다. 추적하는 클라이언트는 최대 1024개이며, 이를 넘으면 가장 오래전에 본 클라이언트를 뺍니다.
 
 ### Redis 기반 공유 속도 제한
 
-위의 로컬 리미터는 버킷을 프로세스 하나 안에 보관합니다. 서로 독립된 서버 프로세스가 한도 하나를
+위의 로컬 리미터는 버킷을 서버 하나 안에 보관합니다. 서로 독립된 서버 프로세스가 한도 하나를
 공유하려면 프로세스마다 **DB 0, 기본 사용자, AUTH 없음 조건의 전용 풀**을 따로 만들고, 같은
 prefix와 한도를 쓰세요. 교체된 연결은 처음 상태에서 시작합니다. AUTH, SELECT, HELLO를 비롯한 연결
 상태를 다시 적용하지 않습니다. 시간 제한 호출이 연결 하나를 폐기한 뒤에는, 이 풀을 함께 쓰는 기존
@@ -120,15 +123,31 @@ redis-server를 설치한 상태에서 `make redis-rate-limit-e2e`를 실행하�
 네임스페이스, 실패 정책도 검사합니다. 일반 유닛 테스트 타깃은 테스트 포트를 주지 않으면 실제
 Redis를 쓰는 부분만 건너뜁니다.
 
+### 세션 미들웨어
+클라이언트별 데이터를 서명된 쿠키(HMAC-SHA256)에 보관합니다. `cwist_app_use_session()`은 서명 시크릿을 설정합니다. 미들웨어는 핸들러 실행 전에 세션을 `req->session`에 불러오고, 핸들러 실행 후 세션이 바뀌었으면 쿠키를 씁니다. 두 호출이 모두 필요합니다. 미들웨어가 없으면 `req->session`은 NULL로 남고 쿠키도 보내지 않습니다.
+```c
+#include <cwist/net/http/session.h>
+
+cwist_app_use_session(app, getenv("SESSION_SECRET")); /* NULL: 시작할 때마다 무작위 */
+cwist_app_use(app, cwist_mw_session(app));
+
+/* 핸들러 안에서: */
+const char *n = cwist_session_get(req->session, "visits");
+char buf[16];
+snprintf(buf, sizeof(buf), "%d", n ? atoi(n) + 1 : 1);
+cwist_session_set(req->session, "visits", buf);
+```
+세션을 읽는 미들웨어보다 먼저 등록하세요. 데이터는 서명만 하고 암호화하지 않으므로 클라이언트가 읽을 수 있습니다. 비밀 정보는 서버 쪽에 두세요. 쿠키 이름의 기본값은 `cwist_session`(`cwist_app_set_session_name()`)이고 수명의 기본값은 하루(`cwist_app_set_session_max_age()`)입니다. `cwist_session_invalidate()`를 호출하면 쿠키를 지웁니다.
+
 ### CORS 미들웨어
-교차 출처 접근은 기본적으로 꺼져 있습니다. 정확한 출처 하나를 명시적으로 허용하거나, 의도적으로 공개하는 리소스에만 `"*"`를 쓰세요. 조건에 맞는 `OPTIONS` 프리플라이트 요청은 204 No Content를 반환하며, 허용하지 않은 출처는 CORS 헤더를 받지 못합니다.
+교차 출처 접근은 기본적으로 꺼져 있습니다. 정확한 출처 하나를 명시적으로 허용하거나, 의도적으로 공개하는 리소스에만 `"*"`를 쓰세요. 조건에 맞는 `OPTIONS` 프리플라이트 요청은 `OPTIONS` 라우트가 없는 경로에서도 204 No Content를 반환하며, 허용하지 않은 출처는 CORS 헤더를 받지 못합니다.
 ```c
 cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
 `cwist_mw_cors()`는 교차 출처를 허용하지 않는 호환용 진입점으로 남아 있습니다. 와일드카드 접근을 허용하려면 `cwist_mw_cors_allow_origin("*")`로 명시적으로 옵트인해야 합니다.
 
 ### Prometheus 메트릭 미들웨어
-Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요청 수, 지연 시간 히스토그램, 활성 연결 수를 추적합니다.
+Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요청 수, 지연 시간 히스토그램, 활성 연결 수를 추적합니다. 레지스트리와 TLS, 파이프라이닝 카운터는 워커 프로세스(`CWIST_WORKERS`)가 함께 쓰는 공유 메모리에 있으므로, 어느 워커가 응답하든 모든 워커의 합계를 보여 줍니다.
 ```c
 #include <cwist/sys/app/middleware.h>
 cwist_app_use(app, cwist_mw_metrics());
@@ -161,7 +180,7 @@ const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims
 이 객체는 `cwist_jwt_claims_destroy()`가 호출될 때까지 빌려 쓰는 것이며, 미들웨어가 만든 클레임이라면 체인이 JWT 미들웨어로 돌아올 때 파괴됩니다. 수정하거나 삭제하면 안 되고, 더 오래 보관하려면 `cJSON_Duplicate()`로 복사하세요. `claims`가 NULL이면 NULL을 반환합니다.
 
 ### 압축 미들웨어
-`Accept-Encoding`을 확인하고, 등록된 백엔드(gzip 또는 zstd)로 응답 본문을 압축한 뒤 `Content-Encoding`을 추가합니다. 본문이 `min_body_size` 바이트 이상일 때만 압축합니다. `cwist_async_defer()`로 지연시킨 응답은 압축하지 않고 보냅니다. 핸들러가 응답을 지연시키는 순간부터 그 응답은 완료 처리 쪽 소유이기 때문입니다.
+`Accept-Encoding`을 확인하고, 등록된 백엔드로 응답 본문을 압축한 뒤 `Content-Encoding`을 추가합니다. 미들웨어를 만들 때 등록된 백엔드가 없으면 내장 백엔드인 brotli, zstd, gzip, deflate를 등록합니다. 클라이언트가 같은 우선순위를 매긴 경우에는 이 순서대로 고릅니다. 원하는 백엔드만 쓰려면 `cwist_mw_compress()`보다 먼저 `cwist_compress_register_backend()`를 호출하세요. 본문이 `min_body_size` 바이트 이상일 때만 압축합니다. `cwist_async_defer()`로 지연시킨 응답은 압축하지 않고 보냅니다. 핸들러가 응답을 지연시키는 순간부터 그 응답은 완료 처리 쪽 소유이기 때문입니다.
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* 1 KiB 이상인 응답을 압축 */
 ```

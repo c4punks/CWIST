@@ -15,8 +15,8 @@ void cwist_cookie_parse(cwist_query_map *map, const char *header);
 Parses a `Cookie` header value of the form `name1=value1; name2=value2` and
 stores each pair in `map`, which must come from `cwist_query_map_create()`.
 
-* Leading whitespace before a name and trailing whitespace after a name are
-  removed. Whitespace at the end of a value is kept.
+* Spaces and tabs around the name and around the value are removed
+  (RFC 6265 section 5.2), before surrounding quotes are.
 * Percent escapes are decoded with `cwist_cookie_decode`; literal `+` bytes
   are preserved. Surrounding double quotes are removed.
 * The first occurrence of a name wins, matching browser cookie ordering.

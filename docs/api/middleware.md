@@ -10,6 +10,8 @@ Registers a global middleware. Middlewares are executed in the order they are re
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw);
 ```
 
+The chain runs for routes, assets and static files, and also for the 400, 404 and 405 answers CWIST gives when nothing serves the request, so access logs, request IDs, metrics, rate limits and CORS see those too. Requests the HTTP parser rejects before a request exists, such as a malformed request line or header or a query with an invalid escape, are answered without running the chain.
+
 ## Built-in Middlewares
 
 ### Request ID Middleware
@@ -48,14 +50,15 @@ cwist_log_async_stop();     /* writes what is still queued */
 - **WASM:** not available. `cwist_log_async_start()` returns `false` and logging stays synchronous.
 
 ### Rate Limiter Middleware
-Limits the number of requests per minute from a single IP.
+Limits the number of requests per minute from a single IP. Each IP (IPv6 grouped by /64) has a token bucket that holds `requests_per_minute` tokens and refills continuously at that rate: a client can burst up to the limit, then sends at the refill rate. Over the limit the reply is 429 with `Retry-After`.
 ```c
 cwist_app_use(app, cwist_mw_rate_limit_ip(60));
 ```
+The buckets are in memory shared by the worker processes of one server (`CWIST_WORKERS`), so the limit holds for the whole server, not once per worker. Separate server processes or hosts each keep their own buckets. At most 1024 clients are tracked; past that the least recently seen one is dropped.
 
 ### Redis-backed shared rate limiter
 
-The local limiter above keeps its buckets in one process. To share one
+The local limiter above keeps its buckets in one server. To share one
 limit across independent server processes, give each process its own
 **dedicated pool on DB 0, with the default user and no AUTH**, and use the
 same prefix and limit. Replacement connections start fresh: AUTH, SELECT,
@@ -133,15 +136,31 @@ Their 40 attempts share seven admissions. The test also checks TTL,
 expiry, namespaces, and failure policies. The normal unit target skips
 only the live-Redis part when no test port is supplied.
 
+### Session Middleware
+Keeps per-client data in a signed cookie (HMAC-SHA256). `cwist_app_use_session()` sets the signing secret; the middleware loads the session into `req->session` before the handler and writes the cookie after it when the session changed. Both calls are needed: without the middleware `req->session` stays NULL and no cookie is sent.
+```c
+#include <cwist/net/http/session.h>
+
+cwist_app_use_session(app, getenv("SESSION_SECRET")); /* NULL: random per start */
+cwist_app_use(app, cwist_mw_session(app));
+
+/* In a handler: */
+const char *n = cwist_session_get(req->session, "visits");
+char buf[16];
+snprintf(buf, sizeof(buf), "%d", n ? atoi(n) + 1 : 1);
+cwist_session_set(req->session, "visits", buf);
+```
+Register it before middleware that reads the session. The data is signed, not encrypted: the client can read it, so keep secrets server-side. The cookie name defaults to `cwist_session` (`cwist_app_set_session_name()`) and the lifetime to one day (`cwist_app_set_session_max_age()`). `cwist_session_invalidate()` removes the cookie.
+
 ### CORS Middleware
-Cross-origin access is disabled by default. Allow one exact origin explicitly, or use `"*"` only for intentionally public resources. Matching `OPTIONS` preflight requests return 204 No Content; disallowed origins receive no CORS headers.
+Cross-origin access is disabled by default. Allow one exact origin explicitly, or use `"*"` only for intentionally public resources. Matching `OPTIONS` preflight requests return 204 No Content, also on paths that have no `OPTIONS` route; disallowed origins receive no CORS headers.
 ```c
 cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
 `cwist_mw_cors()` remains as the no-cross-origin compatibility entry point. Wildcard access requires the explicit `cwist_mw_cors_allow_origin("*")` opt-in.
 
 ### Prometheus Metrics Middleware
-Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request counts, latency histograms, and active connections.
+Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request counts, latency histograms, and active connections. The registry and the TLS and pipelining counters are in memory shared by the worker processes (`CWIST_WORKERS`), so every scrape shows the totals of all workers, whichever worker answers it.
 ```c
 #include <cwist/sys/app/middleware.h>
 cwist_app_use(app, cwist_mw_metrics());
@@ -174,7 +193,7 @@ const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims
 The object is borrowed until `cwist_jwt_claims_destroy()`, which for middleware claims happens when the chain returns to the JWT middleware. Do not modify or delete it; use `cJSON_Duplicate()` to keep a copy. It returns NULL when `claims` is NULL.
 
 ### Compression Middleware
-Inspects `Accept-Encoding`, compresses the response body with a registered backend (gzip/zstd), and adds `Content-Encoding`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
+Inspects `Accept-Encoding`, compresses the response body with a registered backend, and adds `Content-Encoding`. If no backend is registered when the middleware is created, it registers the built-in ones: brotli, zstd, gzip and deflate, preferred in that order when the client rates them equally. To use your own set, call `cwist_compress_register_backend()` before `cwist_mw_compress()`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* compress responses >= 1 KiB */
 ```

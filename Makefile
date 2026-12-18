@@ -1561,6 +1561,8 @@ TEST_TARGETS = test_worker_affinity \
                test_bind \
                test_bind_write_error_response \
                test_metrics \
+               test_metrics_workers \
+               test_rate_limit_workers \
                test_access_log \
                test_rate_limit \
                test_rate_limit_redis \
@@ -2344,6 +2346,14 @@ test_bind_write_error_response: $(LIB_NAME) tests/test_bind_write_error_response
 test_metrics: $(LIB_NAME) tests/test_metrics.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cwist_sstring_assign) -o test_metrics tests/test_metrics.c $(LIB_NAME) $(LIBS)
 	./test_metrics
+
+test_metrics_workers: $(LIB_NAME) tests/test_metrics_workers.c
+	$(CC) $(CFLAGS) -o test_metrics_workers tests/test_metrics_workers.c $(LIB_NAME) $(LIBS)
+	./test_metrics_workers
+
+test_rate_limit_workers: $(LIB_NAME) tests/test_rate_limit_workers.c
+	$(CC) $(CFLAGS) -o test_rate_limit_workers tests/test_rate_limit_workers.c $(LIB_NAME) $(LIBS)
+	./test_rate_limit_workers
 
 test_access_log: $(LIB_NAME) tests/test_access_log.c
 	$(CC) $(CFLAGS) -o test_access_log tests/test_access_log.c $(LIB_NAME) $(LIBS)

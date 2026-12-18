@@ -44,6 +44,9 @@
 #include <strings.h>
 #include <errno.h>
 #include <cwist/sys/platform.h>
+#if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
+#include <sys/mman.h>
+#endif
 #include "http_date_internal.h"
 #ifndef CWIST_BAREMETAL /* newlib ships no poll/socket/inet headers */
 #include <poll.h>
@@ -268,7 +271,16 @@ static _Atomic uint32_t *g_worker_loads = NULL;
 
 static _Atomic long g_http_inflight = 0;
 static _Atomic bool g_http_pool_stopping = false;
-static _Atomic long g_http_continuation_shed = 0;
+/* Shared across forked workers, like the TLS counters (#1672). */
+static _Atomic long g_http_continuation_shed_local = 0;
+static _Atomic long *g_http_continuation_shed_ptr = &g_http_continuation_shed_local;
+#if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
+__attribute__((constructor)) static void http_shed_counter_share(void) {
+    void *shared = mmap(NULL, sizeof(_Atomic long), PROT_READ | PROT_WRITE,
+                        MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared != MAP_FAILED) g_http_continuation_shed_ptr = (_Atomic long *)shared;
+}
+#endif
 
 /* Generation of the C1M worker reactors. cwist_http_pool_destroy() bumps it
  * before it stops and frees them, so a deferred completion that still holds
@@ -313,7 +325,7 @@ bool cwist_http_reactor_post_live(cwist_reactor_t *reactor, uint64_t gen,
 /** Continuations dropped because the reactor post queue was full; each one
  * closed its connection. Exported for metrics/observability. */
 long cwist_http_continuation_shed_count(void) {
-    return atomic_load_explicit(&g_http_continuation_shed, memory_order_relaxed);
+    return atomic_load_explicit(g_http_continuation_shed_ptr, memory_order_relaxed);
 }
 
 /** Live C1M connections (accepted, not yet closed). The shutdown drain in
@@ -1803,7 +1815,7 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
         };
         if (!cwist_reactor_post(reactor, &continuation->post)) {
             long n =
-                atomic_fetch_add_explicit(&g_http_continuation_shed, 1, memory_order_relaxed) + 1;
+                atomic_fetch_add_explicit(g_http_continuation_shed_ptr, 1, memory_order_relaxed) + 1;
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_CONTINUATION_SHED);
             if (cwist_async_debug_enabled() && (n <= 5 || n % 10000 == 0))
                 fprintf(stderr, "[async] continuation shed fd=%d total=%ld\n", client_fd, n);
@@ -5221,6 +5233,15 @@ bool cwist_http_method_overlong(const char *buf, size_t len) {
     return true;
 }
 
+cwist_http_parse_error_t cwist_http_overflow_error(const char *buf, size_t len, size_t limit) {
+    if (!buf) return CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+    size_t i = 0;
+    while (i + 1 < len && buf[i] == '\r' && buf[i + 1] == '\n') i += 2;
+    size_t end = len < i + limit ? len : i + limit;
+    if (memchr(buf + i, '\n', end - i)) return CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+    return CWIST_HTTP_PARSE_URI_TOO_LONG;
+}
+
 static bool http_ipv4_is_valid(const char *s, size_t len) {
     size_t pos = 0;
     for (unsigned part = 0; part < 4; part++) {
@@ -6402,7 +6423,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
             CWIST_LOG_WARN("[http] dropping connection: headers exceed %zu-byte read buffer",
                            buf_size);
-            if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            if (err_out) *err_out = cwist_http_overflow_error(read_buf, total_received, buf_size - 1);
             return NULL;
         }
 
@@ -6765,7 +6786,9 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
                                CWIST_HTTP_READ_BUFFER_SIZE);
                 if (st) http_nb_state_free(st);
-                if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+                if (err_out)
+                    *err_out = cwist_http_overflow_error(conn->rbuf, conn->len,
+                                                         CWIST_HTTP_READ_BUFFER_SIZE - 1);
                 return CWIST_RECV_FATAL;
             }
             /* Remember when this request's header budget started. */
@@ -6791,7 +6814,9 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
                            CWIST_HTTP_READ_BUFFER_SIZE);
             if (st) http_nb_state_free(st);
-            if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            if (err_out)
+                *err_out = cwist_http_overflow_error(conn->rbuf, header_len,
+                                                     CWIST_HTTP_READ_BUFFER_SIZE - 1);
             return CWIST_RECV_FATAL;
         }
         req = cwist_http_parse_request_with_header_end(conn->rbuf, header_len, header_end, err_out);

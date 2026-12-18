@@ -39,9 +39,11 @@ fn verify_with(verify_fn: VerifyFn, token: &str, key: &str) -> Result<Claims, Er
 /// `header.payload.signature` form.
 ///
 /// `claims_json` is the JSON object for the payload, e.g. `{"sub":"1"}`.
-/// Standard claims `exp` and `iat` are added automatically with an expiry
-/// `exp_seconds` from now; pass `exp_seconds = 0` to keep full control and
-/// supply `exp` yourself. Both strings must not contain an interior NUL.
+/// With `exp_seconds > 0`, `exp` (now + `exp_seconds`) and `iat` are added
+/// unless the claims already have them; claims given in `claims_json` win.
+/// With `exp_seconds <= 0` nothing is added and `claims_json` must contain
+/// `exp`, or signing fails; `-1` (`CWIST_JWT_NO_EXPIRY`) signs a token that
+/// never expires. Both strings must not contain an interior NUL.
 pub fn sign(claims_json: &str, secret: &str, exp_seconds: i64) -> Result<String, Error> {
     let claims_json = nul_free(claims_json, "claims JSON")?;
     let secret = nul_free(secret, "JWT secret")?;
