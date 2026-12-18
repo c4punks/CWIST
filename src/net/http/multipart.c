@@ -316,6 +316,94 @@ static int mp_on_body_end(multipart_parser *p) {
     return 0;
 }
 
+/* Find @p needle in @p hay; NULL when absent. */
+static const char *mp_find(const char *hay, size_t hay_len, const char *needle, size_t needle_len) {
+    if (needle_len == 0 || hay_len < needle_len) return NULL;
+    const char *end = hay + hay_len - needle_len;
+    for (const char *p = hay; p <= end; p++) {
+        p = (const char *)memchr(p, needle[0], (size_t)(end - p) + 1);
+        if (!p) return NULL;
+        if (memcmp(p, needle, needle_len) == 0) return p;
+    }
+    return NULL;
+}
+
+/* Length of the transport padding (spaces and tabs, RFC 2046 section 5.1.1)
+ * after a dash-boundary at @p p, or -1 when no CRLF or "--" follows it, so
+ * the bytes are not a delimiter line. */
+static long mp_padding_len(const char *p, const char *end) {
+    if (end - p >= 2 && p[0] == '-' && p[1] == '-') return 0;
+    const char *q = p;
+    while (q < end && (*q == ' ' || *q == '\t')) q++;
+    if (end - q >= 2 && q[0] == '\r' && q[1] == '\n') return (long)(q - p);
+    return -1;
+}
+
+/* RFC 2046 section 5.1.1 (#1669): text before the first delimiter (the
+ * preamble) is ignored, and a delimiter line may end in whitespace.
+ * multipart-parser-c accepts neither, so the body is trimmed to its first
+ * delimiter and, only when some delimiter carries padding, copied without
+ * it. Returns the body to parse; *owned is set when it is a copy. */
+static const char *mp_normalize(const char *body, size_t body_len, const char *dash_boundary,
+                                size_t dlen, size_t *out_len, char **owned) {
+    *owned = NULL;
+    const char *end = body + body_len;
+    const char *first = NULL;
+    if (body_len >= dlen && memcmp(body, dash_boundary, dlen) == 0 &&
+        mp_padding_len(body + dlen, end) >= 0) {
+        first = body;
+    } else {
+        const char *p = body;
+        while ((p = mp_find(p, (size_t)(end - p), dash_boundary, dlen)) != NULL) {
+            if (p - body >= 2 && p[-2] == '\r' && p[-1] == '\n' &&
+                mp_padding_len(p + dlen, end) >= 0) {
+                first = p;
+                break;
+            }
+            p++;
+        }
+    }
+    if (!first) {
+        *out_len = body_len;
+        return body; /* not a valid body; the parser reports it */
+    }
+
+    /* Find padded delimiters: the first one, then each "\r\n" + boundary. */
+    bool padded = mp_padding_len(first + dlen, end) > 0;
+    for (const char *p = first + dlen; !padded;) {
+        p = mp_find(p, (size_t)(end - p), dash_boundary, dlen);
+        if (!p) break;
+        if (p[-2] == '\r' && p[-1] == '\n' && mp_padding_len(p + dlen, end) > 0) padded = true;
+        p += dlen;
+    }
+    if (!padded) {
+        *out_len = (size_t)(end - first);
+        return first;
+    }
+
+    char *copy = (char *)cwist_alloc((size_t)(end - first) + 1);
+    if (!copy) return NULL;
+    size_t used = 0;
+    const char *src = first;
+    while (src < end) {
+        const char *d = mp_find(src, (size_t)(end - src), dash_boundary, dlen);
+        bool at_line = d && (d == first || (d - first >= 2 && d[-2] == '\r' && d[-1] == '\n'));
+        if (!d) d = end;
+        size_t chunk = (size_t)(d - src) + (d < end ? dlen : 0);
+        memcpy(copy + used, src, chunk);
+        used += chunk;
+        src += chunk;
+        if (d < end && at_line) {
+            long pad = mp_padding_len(src, end);
+            if (pad > 0) src += pad;
+        }
+    }
+    copy[used] = '\0';
+    *owned = copy;
+    *out_len = used;
+    return copy;
+}
+
 /**
  * @brief Parse a multipart/form-data body into a field list.
  *
@@ -373,14 +461,26 @@ cwist_multipart_result *cwist_multipart_parse(const char *body, size_t body_len,
         return NULL;
     }
     multipart_parser_set_data(parser, &ctx);
-    size_t consumed = multipart_parser_execute(parser, body, body_len);
+    char *normalized = NULL;
+    size_t parse_len = 0;
+    const char *parse_body =
+        mp_normalize(body, body_len, parser_boundary, blen + 2, &parse_len, &normalized);
+    if (!parse_body) {
+        multipart_parser_free(parser);
+        cwist_free(result);
+        return NULL;
+    }
+    ctx.body = parse_body;
+    ctx.body_len = parse_len;
+    size_t consumed = multipart_parser_execute(parser, parse_body, parse_len);
     multipart_parser_free(parser);
 
     cwist_free(ctx.name);
     cwist_free(ctx.filename);
 
     /* The parser can consume a truncated body without seeing its close delimiter. */
-    if (consumed != body_len || !ctx.body_end) {
+    cwist_free(normalized);
+    if (consumed != parse_len || !ctx.body_end) {
         cwist_multipart_result_destroy(result);
         return NULL;
     }

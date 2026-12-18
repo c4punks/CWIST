@@ -26,6 +26,9 @@ typedef struct cwist_multipart_result {
  *
  * @param body       Raw body buffer (may contain binary data).
  * @param body_len   Length of @p body in bytes.
+ * Text before the first delimiter (the preamble) and spaces or tabs at the
+ * end of a delimiter line are ignored (RFC 2046 section 5.1.1).
+ *
  * @param boundary   Boundary string (without leading hyphens).
  * @return Parsed result, or NULL on allocation failure or malformed input.
  */
