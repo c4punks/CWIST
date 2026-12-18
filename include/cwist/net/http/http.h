@@ -138,7 +138,8 @@ typedef enum cwist_http_parse_error_t {
     CWIST_HTTP_PARSE_TE_UNSUPPORTED,  /* 501: unsupported transfer coding. */
     CWIST_HTTP_PARSE_EXPECT_FAILED,   /* 417: unsupported Expect value. */
     CWIST_HTTP_PARSE_VERSION_UNSUPPORTED, /* 505: HTTP major version other than 1. */
-    CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED /* 501: method longer than any implemented. */
+    CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED, /* 501: method longer than any implemented. */
+    CWIST_HTTP_PARSE_URI_TOO_LONG           /* 414: request line exceeds the read buffer. */
 } cwist_http_parse_error_t;
 
 /** --- Constants and Limits --- */

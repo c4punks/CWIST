@@ -3214,6 +3214,7 @@ pub const CWIST_HTTP_PARSE_TE_UNSUPPORTED: cwist_http_parse_error_t = 5;
 pub const CWIST_HTTP_PARSE_EXPECT_FAILED: cwist_http_parse_error_t = 6;
 pub const CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: cwist_http_parse_error_t = 7;
 pub const CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: cwist_http_parse_error_t = 8;
+pub const CWIST_HTTP_PARSE_URI_TOO_LONG: cwist_http_parse_error_t = 9;
 #[doc = " @brief Failure reason reported by the request receive APIs.\n Distinguishes protocol errors (which deserve an error response before\n close) from an orderly client disconnect (close quietly)."]
 pub type cwist_http_parse_error_t = ::std::os::raw::c_uint;
 #[doc = " @brief Linked list node for request/response headers."]
