@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+#include <sys/mman.h>
+#define CWIST_METRICS_SHARED 1
+#endif
 
 /* -------------------------------------------------------------------------
  * Internal registry layout
@@ -105,26 +109,41 @@ static const cwist_metric_t metric_defaults[CWIST_METRIC_COUNT] = {
 /**
  * @brief Return the process-wide singleton metrics registry.
  *
- * Initializes the static registry on first call; later calls return the same
- * address. All metric atomics are zero-initialized from the metric_defaults table.
+ * Initializes the registry on first call; later calls return the same
+ * address. Processes forked after the first call share it. All metric atomics are zero-initialized from the metric_defaults table.
  *
  * @return Pointer to the singleton registry.
  */
-static cwist_metrics_registry_t g_reg;
+static cwist_metrics_registry_t g_reg_local;
+static cwist_metrics_registry_t *g_reg = &g_reg_local;
 static pthread_once_t g_reg_once = PTHREAD_ONCE_INIT;
 
+/* #1672: the registry lives in a shared anonymous mapping, so worker
+ * processes forked after it exists (cwist_app_listen() creates it before
+ * forking CWIST_WORKERS) update and report one set of values instead of one
+ * per worker. The atomics are lock-free, so they work across processes. */
 static void cwist_metrics_registry_init(void) {
-    memcpy(g_reg.metrics, metric_defaults, sizeof(metric_defaults));
+#ifdef CWIST_METRICS_SHARED
+    void *shared = mmap(NULL, sizeof(cwist_metrics_registry_t), PROT_READ | PROT_WRITE,
+                        MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    /* Only when the atomics need no lock, which would be per process. */
+    if (shared != MAP_FAILED && !atomic_is_lock_free(&g_reg_local.metrics[0].value.raw)) {
+        munmap(shared, sizeof(cwist_metrics_registry_t));
+        shared = MAP_FAILED;
+    }
+    if (shared != MAP_FAILED) g_reg = (cwist_metrics_registry_t *)shared;
+#endif
+    memcpy(g_reg->metrics, metric_defaults, sizeof(metric_defaults));
     for (int i = 0; i < CWIST_METRIC_COUNT; ++i) {
-        atomic_init(&g_reg.metrics[i].value.raw, 0);
-        atomic_init(&g_reg.metrics[i].count, 0);
-        atomic_init(&g_reg.metrics[i].sum, 0);
+        atomic_init(&g_reg->metrics[i].value.raw, 0);
+        atomic_init(&g_reg->metrics[i].count, 0);
+        atomic_init(&g_reg->metrics[i].sum, 0);
     }
 }
 
 cwist_metrics_registry_t *cwist_metrics_registry(void) {
     pthread_once(&g_reg_once, cwist_metrics_registry_init);
-    return &g_reg;
+    return g_reg;
 }
 
 /**

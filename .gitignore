@@ -113,6 +113,7 @@ test_http_pipeline
 test_io_queue_full_gc
 test_log
 test_metrics
+test_metrics_workers
 test_migrate
 test_multiport
 test_route_ctx

@@ -141,7 +141,7 @@ cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 `cwist_mw_cors()` remains as the no-cross-origin compatibility entry point. Wildcard access requires the explicit `cwist_mw_cors_allow_origin("*")` opt-in.
 
 ### Prometheus Metrics Middleware
-Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request counts, latency histograms, and active connections.
+Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request counts, latency histograms, and active connections. The registry and the TLS and pipelining counters are in memory shared by the worker processes (`CWIST_WORKERS`), so every scrape shows the totals of all workers, whichever worker answers it.
 ```c
 #include <cwist/sys/app/middleware.h>
 cwist_app_use(app, cwist_mw_metrics());

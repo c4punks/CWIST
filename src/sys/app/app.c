@@ -6260,6 +6260,9 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 #ifndef __wasi__
     (void)ttak_get_tick_count_ns();
 #endif
+    /* Create the shared metrics registry before forking, so all workers
+     * count into one set of values (#1672). */
+    (void)cwist_metrics_registry();
 
     bool is_worker_child = false;
     pid_t worker_pids[workers > 1 ? workers - 1 : 1];
