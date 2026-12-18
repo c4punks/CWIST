@@ -123,6 +123,22 @@ redis-server를 설치한 상태에서 `make redis-rate-limit-e2e`를 실행하�
 네임스페이스, 실패 정책도 검사합니다. 일반 유닛 테스트 타깃은 테스트 포트를 주지 않으면 실제
 Redis를 쓰는 부분만 건너뜁니다.
 
+### 세션 미들웨어
+클라이언트별 데이터를 서명된 쿠키(HMAC-SHA256)에 보관합니다. `cwist_app_use_session()`은 서명 시크릿을 설정합니다. 미들웨어는 핸들러 실행 전에 세션을 `req->session`에 불러오고, 핸들러 실행 후 세션이 바뀌었으면 쿠키를 씁니다. 두 호출이 모두 필요합니다. 미들웨어가 없으면 `req->session`은 NULL로 남고 쿠키도 보내지 않습니다.
+```c
+#include <cwist/net/http/session.h>
+
+cwist_app_use_session(app, getenv("SESSION_SECRET")); /* NULL: 시작할 때마다 무작위 */
+cwist_app_use(app, cwist_mw_session(app));
+
+/* 핸들러 안에서: */
+const char *n = cwist_session_get(req->session, "visits");
+char buf[16];
+snprintf(buf, sizeof(buf), "%d", n ? atoi(n) + 1 : 1);
+cwist_session_set(req->session, "visits", buf);
+```
+세션을 읽는 미들웨어보다 먼저 등록하세요. 데이터는 서명만 하고 암호화하지 않으므로 클라이언트가 읽을 수 있습니다. 비밀 정보는 서버 쪽에 두세요. 쿠키 이름의 기본값은 `cwist_session`(`cwist_app_set_session_name()`)이고 수명의 기본값은 하루(`cwist_app_set_session_max_age()`)입니다. `cwist_session_invalidate()`를 호출하면 쿠키를 지웁니다.
+
 ### CORS 미들웨어
 교차 출처 접근은 기본적으로 꺼져 있습니다. 정확한 출처 하나를 명시적으로 허용하거나, 의도적으로 공개하는 리소스에만 `"*"`를 쓰세요. 조건에 맞는 `OPTIONS` 프리플라이트 요청은 `OPTIONS` 라우트가 없는 경로에서도 204 No Content를 반환하며, 허용하지 않은 출처는 CORS 헤더를 받지 못합니다.
 ```c
