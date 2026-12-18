@@ -633,14 +633,20 @@ static inline bool rx_slot_owned(const epoll_fd_slot_t *slot, const cwist_reacto
     return atomic_load_explicit(&((epoll_fd_slot_t *)slot)->owner, memory_order_acquire) == r;
 }
 
-/** @brief Point @p fd's registration on @p epfd at @p ev, trying MOD or ADD first per the hint. */
-static bool epoll_register(int epfd, int fd, struct epoll_event *ev) {
-    if (epfd_get_state(fd) != EPFD_UNKNOWN) {
+/** @brief Point @p fd's registration on @p epfd at @p ev, trying MOD or ADD
+ * first per @p hint (the state before this registration). */
+static bool epoll_register_hinted(int epfd, int fd, struct epoll_event *ev, uint8_t hint) {
+    if (hint != EPFD_UNKNOWN) {
         if (epoll_ctl(epfd, EPOLL_CTL_MOD, fd, ev) == 0) return true;
         return errno == ENOENT && epoll_ctl(epfd, EPOLL_CTL_ADD, fd, ev) == 0;
     }
     if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, ev) == 0) return true;
     return errno == EEXIST && epoll_ctl(epfd, EPOLL_CTL_MOD, fd, ev) == 0;
+}
+
+/** @brief Point @p fd's registration on @p epfd at @p ev, trying MOD or ADD first per the hint. */
+static bool epoll_register(int epfd, int fd, struct epoll_event *ev) {
+    return epoll_register_hinted(epfd, fd, ev, epfd_get_state(fd));
 }
 
 /** @brief Queue @p fd for a receive before the next wait. Run thread only. */
@@ -1445,10 +1451,15 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
         struct epoll_event ev;
         ev.events = (for_write ? EPOLLOUT : EPOLLIN) | EPOLLET | EPOLLONESHOT;
         ev.data.ptr = ev_ctx;
-        if (epoll_register(reactor->impl.epoll_fd, fd, &ev)) {
-            /* Also takes the fd out of RX mode: the one-shot registration
-             * replaced the edge-triggered one. */
-            epfd_set_state(fd, EPFD_ONESHOT);
+        /* Also takes the fd out of RX mode: the one-shot registration
+         * replaces the edge-triggered one. Stored before epoll_ctl (#1684):
+         * once the registration is live, the run thread can fire it and arm
+         * RX mode, and an ONESHOT stored after that, from this (possibly
+         * acceptor) thread, would make the run thread drop every RX event of
+         * the connection. */
+        uint8_t hint = epfd_get_state(fd);
+        epfd_set_state(fd, EPFD_ONESHOT);
+        if (epoll_register_hinted(reactor->impl.epoll_fd, fd, &ev, hint)) {
             return true;
         }
         free_reactor_ctx(reactor, ev_ctx);
@@ -1516,8 +1527,9 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
         struct epoll_event ev;
         ev.events = EPOLLIN | EPOLLET | EPOLLONESHOT;
         ev.data.ptr = ev_ctx;
+        /* Before epoll_ctl, for the reason given in the add path (#1684). */
+        epfd_set_state(fd, EPFD_ONESHOT);
         if (epoll_ctl(reactor->impl.epoll_fd, EPOLL_CTL_MOD, fd, &ev) == 0) {
-            epfd_set_state(fd, EPFD_ONESHOT);
             return true;
         }
         free_reactor_ctx(reactor, ev_ctx);

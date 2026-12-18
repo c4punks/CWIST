@@ -30,6 +30,7 @@
 #endif
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/mman.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
 #include <stdint.h>
@@ -1801,50 +1802,63 @@ void cwist_https_destroy_context(cwist_https_context *ctx) {
  * on the sys/metrics layer; metrics.c mirrors them into the Prometheus
  * exposition on load/render, same pattern as
  * cwist_http_continuation_shed_count() in http.c. */
-static _Atomic long g_tls_handshakes_total;
-static _Atomic long g_tls_handshakes_resumed;
-static _Atomic long g_tls_handshakes_tls12;
-static _Atomic long g_tls_handshakes_tls13;
-static _Atomic long g_tls_ciphers_aes128_gcm;
-static _Atomic long g_tls_ciphers_aes256_gcm;
-static _Atomic long g_tls_ciphers_chacha20;
-static _Atomic long g_tls_ciphers_other;
-static _Atomic long g_tls_connections_active;
+/* The counters sit in a shared anonymous mapping made when the library
+ * loads, so forked workers add to one set and /metrics shows the same
+ * totals whichever worker answers (#1672). */
+struct https_tls_counters {
+    _Atomic long handshakes_total;
+    _Atomic long handshakes_resumed;
+    _Atomic long handshakes_tls12;
+    _Atomic long handshakes_tls13;
+    _Atomic long ciphers_aes128_gcm;
+    _Atomic long ciphers_aes256_gcm;
+    _Atomic long ciphers_chacha20;
+    _Atomic long ciphers_other;
+    _Atomic long connections_active;
+};
+static struct https_tls_counters g_tls_ctr_local;
+static struct https_tls_counters *g_tls_ctr = &g_tls_ctr_local;
+
+__attribute__((constructor)) static void https_tls_counters_share(void) {
+    void *shared = mmap(NULL, sizeof(struct https_tls_counters), PROT_READ | PROT_WRITE,
+                        MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared != MAP_FAILED) g_tls_ctr = (struct https_tls_counters *)shared;
+}
 
 long cwist_https_tls_handshakes_total(void) {
-    return atomic_load_explicit(&g_tls_handshakes_total, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->handshakes_total, memory_order_relaxed);
 }
 
 long cwist_https_tls_handshakes_resumed_total(void) {
-    return atomic_load_explicit(&g_tls_handshakes_resumed, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->handshakes_resumed, memory_order_relaxed);
 }
 
 long cwist_https_tls_handshakes_tls12_total(void) {
-    return atomic_load_explicit(&g_tls_handshakes_tls12, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->handshakes_tls12, memory_order_relaxed);
 }
 
 long cwist_https_tls_handshakes_tls13_total(void) {
-    return atomic_load_explicit(&g_tls_handshakes_tls13, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->handshakes_tls13, memory_order_relaxed);
 }
 
 long cwist_https_tls_ciphers_aes128_gcm_total(void) {
-    return atomic_load_explicit(&g_tls_ciphers_aes128_gcm, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->ciphers_aes128_gcm, memory_order_relaxed);
 }
 
 long cwist_https_tls_ciphers_aes256_gcm_total(void) {
-    return atomic_load_explicit(&g_tls_ciphers_aes256_gcm, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->ciphers_aes256_gcm, memory_order_relaxed);
 }
 
 long cwist_https_tls_ciphers_chacha20_total(void) {
-    return atomic_load_explicit(&g_tls_ciphers_chacha20, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->ciphers_chacha20, memory_order_relaxed);
 }
 
 long cwist_https_tls_ciphers_other_total(void) {
-    return atomic_load_explicit(&g_tls_ciphers_other, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->ciphers_other, memory_order_relaxed);
 }
 
 long cwist_https_tls_connections_active(void) {
-    return atomic_load_explicit(&g_tls_connections_active, memory_order_relaxed);
+    return atomic_load_explicit(&g_tls_ctr->connections_active, memory_order_relaxed);
 }
 
 /* Record a freshly established TLS session: version/cipher buckets and
@@ -1852,16 +1866,16 @@ long cwist_https_tls_connections_active(void) {
  * in-worker handshake path (cwist_https_accept) and the shepherd's
  * pre-handshaked dispatch path funnel through. */
 static void https_tls_record_handshake(SSL *ssl) {
-    atomic_fetch_add_explicit(&g_tls_handshakes_total, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_tls_ctr->handshakes_total, 1, memory_order_relaxed);
     if (SSL_session_reused(ssl))
-        atomic_fetch_add_explicit(&g_tls_handshakes_resumed, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&g_tls_ctr->handshakes_resumed, 1, memory_order_relaxed);
 
     switch (SSL_version(ssl)) {
         case TLS1_2_VERSION:
-            atomic_fetch_add_explicit(&g_tls_handshakes_tls12, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_tls_ctr->handshakes_tls12, 1, memory_order_relaxed);
             break;
         case TLS1_3_VERSION:
-            atomic_fetch_add_explicit(&g_tls_handshakes_tls13, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_tls_ctr->handshakes_tls13, 1, memory_order_relaxed);
             break;
         default: break;
     }
@@ -1869,13 +1883,13 @@ static void https_tls_record_handshake(SSL *ssl) {
     const char *cipher = SSL_get_cipher_name(ssl);
     if (cipher) {
         if (strcmp(cipher, "TLS_AES_128_GCM_SHA256") == 0)
-            atomic_fetch_add_explicit(&g_tls_ciphers_aes128_gcm, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_tls_ctr->ciphers_aes128_gcm, 1, memory_order_relaxed);
         else if (strcmp(cipher, "TLS_AES_256_GCM_SHA384") == 0)
-            atomic_fetch_add_explicit(&g_tls_ciphers_aes256_gcm, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_tls_ctr->ciphers_aes256_gcm, 1, memory_order_relaxed);
         else if (strcmp(cipher, "TLS_CHACHA20_POLY1305_SHA256") == 0)
-            atomic_fetch_add_explicit(&g_tls_ciphers_chacha20, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_tls_ctr->ciphers_chacha20, 1, memory_order_relaxed);
         else
-            atomic_fetch_add_explicit(&g_tls_ciphers_other, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_tls_ctr->ciphers_other, 1, memory_order_relaxed);
     }
 }
 
@@ -1955,7 +1969,7 @@ static cwist_error_t https_wrap_established(cwist_https_context *ctx, int client
     /* Both handshake paths funnel through here, so this is the single
      * choke point for TLS observability (issue #306). */
     https_tls_record_handshake(ssl);
-    atomic_fetch_add_explicit(&g_tls_connections_active, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_tls_ctr->connections_active, 1, memory_order_relaxed);
 
     err.error.err_i16 = 0;
     return err;
@@ -2069,7 +2083,7 @@ static void https_connection_teardown(cwist_https_connection *conn) {
          * full-GC registry sweep alike). Cleartext h2c connections were
          * never counted. */
         if (conn->pool_ctx != &g_https_cleartext_ctx)
-            atomic_fetch_sub_explicit(&g_tls_connections_active, 1, memory_order_relaxed);
+            atomic_fetch_sub_explicit(&g_tls_ctr->connections_active, 1, memory_order_relaxed);
         if (conn->proto_state && conn->proto_state_free) {
             conn->proto_state_free(conn->proto_state);
             conn->proto_state = NULL;
@@ -2200,7 +2214,8 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
         }
 
         if (total_received >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
-            *perr = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            *perr = cwist_http_overflow_error(conn->read_buf, total_received,
+                                              CWIST_HTTP_READ_BUFFER_SIZE - 1);
             return NULL;
         }
 
@@ -2483,6 +2498,7 @@ static void https_send_parse_error(cwist_https_connection *conn, cwist_http_pars
         case CWIST_HTTP_PARSE_BODY_TOO_LARGE: status = 413; break;
         case CWIST_HTTP_PARSE_EXPECT_FAILED: status = 417; break;
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: status = 431; break;
+        case CWIST_HTTP_PARSE_URI_TOO_LONG: status = 414; break;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: status = 501; break;
         case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: status = 505; break;
         case CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: status = 501; break;

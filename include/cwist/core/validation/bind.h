@@ -202,7 +202,8 @@ void cwist_bind_write_error_response(cwist_http_response *res, const cwist_bind_
  * @param res    HTTP response (may be mutated on failure).
  * @param schema Bind schema.
  * @param out    Pointer to the user struct to populate.
- * @return true on success; false when res has been prepped with 400 errors.
+ * @return true on success; false when res has been prepped with 400 errors,
+ *         or with a 500 error when @p schema or @p out is NULL.
  */
 bool cwist_app_req_bind_json_or_400(cwist_http_request *req, cwist_http_response *res,
                                     const cwist_bind_schema_t *schema, void *out);
@@ -214,7 +215,8 @@ bool cwist_app_req_bind_json_or_400(cwist_http_request *req, cwist_http_response
  * @param res    Response receiving the error payload when binding fails.
  * @param schema Bind schema.
  * @param out    Pointer to the user struct to populate.
- * @return true on success; false when res has been prepped with 400 errors.
+ * @return true on success; false when res has been prepped with 400 errors,
+ *         or with a 500 error when @p schema or @p out is NULL.
  */
 bool cwist_app_req_bind_query_or_400(cwist_http_request *req, cwist_http_response *res,
                                      const cwist_bind_schema_t *schema, void *out);

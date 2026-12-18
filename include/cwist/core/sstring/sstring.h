@@ -176,7 +176,12 @@ int cwist_sstring_compare_sstring(cwist_sstring *left, const cwist_sstring *righ
 size_t cwist_sstring_get_size(cwist_sstring *str);
 
 /**
- * @brief Extract a substring.
+ * @brief Copy up to @p length bytes starting at byte @p start into a new string.
+ *
+ * @p length is clamped to the end of the string, so ("hello", 3, 100) gives
+ * "lo". @p start equal to the length gives an empty string. Returns NULL when
+ * @p str is NULL, @p start or @p length is negative, @p start is past the
+ * end, or allocation fails. The caller owns the result.
  */
 cwist_sstring *cwist_sstring_substr(cwist_sstring *str, int start, int length);
 

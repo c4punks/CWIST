@@ -22,7 +22,15 @@ int main(void) {
         "key=\n"
         "   \n"
         "valid = \"quoted\" \n"
-        "empty =   \n";
+        "empty =   \n"
+        /* #1676: inline comments, as in dotenv */
+        "PORT=8080 # dev\n"
+        "TAB=x\t#c\n"
+        "URL=http://h/a#frag\n"
+        "HASH=#only comment\n"
+        "Q=\"a # b\" # c\n"
+        "S='x#y'\n"
+        "OPEN=\"no close # c\n";
     assert(fwrite(contents, 1, sizeof(contents) - 1, file) == sizeof(contents) - 1);
     assert(fclose(file) == 0);
 
@@ -35,6 +43,13 @@ int main(void) {
     assert(strcmp(cwist_config_get(cfg, "key"), "") == 0);
     assert(strcmp(cwist_config_get(cfg, "valid"), "quoted") == 0);
     assert(strcmp(cwist_config_get(cfg, "empty"), "") == 0);
+    assert(cwist_config_get_int(cfg, "PORT", 0) == 8080);
+    assert(strcmp(cwist_config_get(cfg, "TAB"), "x") == 0);
+    assert(strcmp(cwist_config_get(cfg, "URL"), "http://h/a#frag") == 0);
+    assert(strcmp(cwist_config_get(cfg, "HASH"), "") == 0);
+    assert(strcmp(cwist_config_get(cfg, "Q"), "a # b") == 0);
+    assert(strcmp(cwist_config_get(cfg, "S"), "x#y") == 0);
+    assert(strcmp(cwist_config_get(cfg, "OPEN"), "\"no close") == 0);
 
     char int_max[32];
     char int_min[32];

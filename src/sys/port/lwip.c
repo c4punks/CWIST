@@ -190,14 +190,21 @@ static frame_result frame_request(const cwist_lwip_conn *c, size_t *req_len, int
             return FRAME_ERROR;
         }
         if (c->rx_len > max_head) {
-            *status = CWIST_HTTP_REQUEST_HEADER_FIELDS_TOO_LARGE;
+            /* 414 when the request line itself is what does not fit (#1674). */
+            *status = cwist_http_overflow_error(c->rx, c->rx_len, max_head) ==
+                              CWIST_HTTP_PARSE_URI_TOO_LONG
+                          ? CWIST_HTTP_URI_TOO_LONG
+                          : CWIST_HTTP_REQUEST_HEADER_FIELDS_TOO_LARGE;
             return FRAME_ERROR;
         }
         return FRAME_NEED_MORE;
     }
     size_t head_len = (size_t)(end - c->rx) + 4;
     if (head_len > max_head) {
-        *status = CWIST_HTTP_REQUEST_HEADER_FIELDS_TOO_LARGE;
+        *status = cwist_http_overflow_error(c->rx, head_len, max_head) ==
+                          CWIST_HTTP_PARSE_URI_TOO_LONG
+                      ? CWIST_HTTP_URI_TOO_LONG
+                      : CWIST_HTTP_REQUEST_HEADER_FIELDS_TOO_LARGE;
         return FRAME_ERROR;
     }
 

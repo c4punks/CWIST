@@ -688,7 +688,31 @@ static void test_bind_rule_count_includes_sentinel(void) {
     }
 }
 
+/* #1666: missing schema or out must not build a response from an
+ * uninitialized result. */
+static void test_bind_or_400_missing_arguments(void) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->query, "age=30");
+    cwist_sstring_assign(req->body, "{\"age\":30}");
+    user_t out = {0};
+    cwist_http_response *res = cwist_http_response_create();
+    assert(!cwist_app_req_bind_query_or_400(req, res, NULL, &out));
+    assert(res->status_code == CWIST_HTTP_INTERNAL_ERROR);
+    cwist_http_response_destroy(res);
+    res = cwist_http_response_create();
+    assert(!cwist_app_req_bind_json_or_400(req, res, &user_schema, NULL));
+    assert(res->status_code == CWIST_HTTP_INTERNAL_ERROR);
+    cwist_http_response_destroy(res);
+
+    cwist_bind_result_t result;
+    memset(&result, 0x5a, sizeof(result));
+    assert(!cwist_app_req_bind_query(req, NULL, &out, &result));
+    assert(!result.ok && result.error_count == 1);
+    cwist_http_request_destroy(req);
+}
+
 int main(void) {
+    test_bind_or_400_missing_arguments();
     test_bind_small_integers();
     test_bind_nul_and_precision();
     test_bind_rejects_invalid_numbers_and_shapes();

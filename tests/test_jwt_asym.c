@@ -78,7 +78,7 @@ static void test_es256_round_trip(void) {
 static void test_es256_kid_header(void) {
     printf("Testing ES256 kid header...\n");
 
-    char *token = cwist_jwt_sign_es256("{\"sub\":\"1\"}", EC256_PRIV, "key-1", 0);
+    char *token = cwist_jwt_sign_es256("{\"sub\":\"1\"}", EC256_PRIV, "key-1", CWIST_JWT_NO_EXPIRY);
     assert(token != NULL);
     assert(strncmp(token, ES256_KID_HDR, strlen(ES256_KID_HDR)) == 0);
 

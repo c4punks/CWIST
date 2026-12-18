@@ -9,6 +9,7 @@
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/test_client.h>
 #include <cwist/core/mem/alloc.h>
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -248,8 +249,63 @@ static void test_heap_context(void) {
     printf("Passed heap context released with the app\n");
 }
 
+static int g_unrouted_seen;
+static int g_unrouted_last_status;
+
+static void count_mw(cwist_http_request *req, cwist_http_response *res, cwist_handler_func next) {
+    g_unrouted_seen++;
+    next(req, res);
+    g_unrouted_last_status = (int)res->status_code;
+    cwist_http_header_add(&res->headers, "X-Seen", "1");
+}
+
+static void get_only(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_OK;
+    cwist_sstring_assign(res->body, "ok");
+}
+
+/* #1673: 404, 405 and the 400 for an unnormalizable path run inside the
+ * middleware chain, so logging and request-ID middleware see them. */
+static void test_unrouted_answers_run_middleware(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app);
+    cwist_app_use(app, count_mw);
+    cwist_app_get(app, "/only", get_only);
+    cwist_test_client *client = cwist_test_client_create(app);
+    assert(client);
+
+    g_unrouted_seen = 0;
+    cwist_http_response *res = cwist_test_client_get(client, "/missing");
+    assert(res && res->status_code == CWIST_HTTP_NOT_FOUND);
+    assert(g_unrouted_seen == 1 && g_unrouted_last_status == CWIST_HTTP_NOT_FOUND);
+    assert(cwist_http_header_get(res->headers, "X-Seen"));
+    cwist_http_response_destroy(res);
+
+    res = cwist_test_client_delete(client, "/only");
+    assert(res && res->status_code == CWIST_HTTP_METHOD_NOT_ALLOWED);
+    assert(g_unrouted_seen == 2 && g_unrouted_last_status == CWIST_HTTP_METHOD_NOT_ALLOWED);
+    const char *allow = cwist_http_header_get(res->headers, "Allow");
+    assert(allow && strstr(allow, "GET"));
+    cwist_http_response_destroy(res);
+
+    res = cwist_test_client_get(client, "/a/../../x");
+    assert(res && res->status_code == CWIST_HTTP_BAD_REQUEST);
+    assert(g_unrouted_seen == 3 && g_unrouted_last_status == CWIST_HTTP_BAD_REQUEST);
+    cwist_http_response_destroy(res);
+
+    res = cwist_test_client_get(client, "/only");
+    assert(res && res->status_code == CWIST_HTTP_OK && g_unrouted_seen == 4);
+    cwist_http_response_destroy(res);
+
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+    printf("Passed unrouted answers run middleware\n");
+}
+
 int main(void) {
     printf("Testing extended middleware user context...\n");
+    test_unrouted_answers_run_middleware();
     test_order();
     test_short_circuit_and_post_next();
     test_failures_release_context();

@@ -2,7 +2,7 @@
  * vendored lwIP (lib/lwip) in NO_SYS mode carries client and server pcbs
  * over its loopback netif, so every byte goes through real lwIP TCP. Covers
  * keep-alive, pipelining, Content-Length bodies split across segments,
- * Expect: 100-continue, the 400/413/431/501 framing errors, Connection:
+ * Expect: 100-continue, the 400/413/414/431/501 framing errors, Connection:
  * close, responses larger than the send window, HEAD, the connection cap,
  * the idle timeout, and teardown. */
 #include <cwist/app.h>
@@ -134,6 +134,15 @@ static void test_framing_errors(void) {
     /* no CRLFCRLF at all, already past the cap */
     big_head[n + 300] = '\0';
     expect_error(big_head, "HTTP/1.1 431");
+    /* #1674: a request line past the cap gets 414, with or without its end */
+    char long_target[400];
+    n = snprintf(long_target, sizeof long_target, "GET /?");
+    memset(long_target + n, 'a', 300);
+    static const char tail[] = " HTTP/1.1\r\nHost: x\r\n\r\n";
+    memcpy(long_target + n + 300, tail, sizeof tail);
+    expect_error(long_target, "HTTP/1.1 414");
+    long_target[n + 300] = '\0';
+    expect_error(long_target, "HTTP/1.1 414");
     /* RFC 9112 section 3: a method longer than any implemented gets 501
      * before the head is complete, not 431 at the cap */
     expect_error("PROPFINDX", "HTTP/1.1 501");

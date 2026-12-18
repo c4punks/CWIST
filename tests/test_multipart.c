@@ -288,7 +288,40 @@ static void test_extract_boundary(void) {
     printf("  Passed.\n");
 }
 
+/* #1669: RFC 2046 section 5.1.1 preamble and transport padding. */
+static void expect_one_field(const char *body, const char *value) {
+    cwist_multipart_result *r = cwist_multipart_parse(body, strlen(body), "xyz");
+    if (!r || !r->fields) {
+        fprintf(stderr, "rejected: %s\n", body);
+        assert(0);
+    }
+    assert(strcmp(r->fields->name, "a") == 0);
+    assert(r->fields->data_len == strlen(value) && memcmp(r->fields->data, value, strlen(value)) == 0);
+    cwist_multipart_result_destroy(r);
+}
+
+static void test_preamble_and_padding(void) {
+    expect_one_field("preamble\r\n--xyz\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+                     "v\r\n--xyz--\r\n", "v");
+    expect_one_field("\r\n--xyz\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+                     "v\r\n--xyz--\r\n", "v");
+    /* A preamble line that only starts like the boundary is skipped too. */
+    expect_one_field("--xyzz\r\n--xyz\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+                     "v\r\n--xyz--\r\n", "v");
+    expect_one_field("--xyz  \r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+                     "v w\r\n--xyz\t\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n"
+                     "2\r\n--xyz-- \r\n", "v w");
+    /* Data that contains the boundary text inside a line is kept as it is. */
+    expect_one_field("--xyz\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+                     "x--xyz  y\r\n--xyz--\r\n", "x--xyz  y");
+    /* Still rejected: no delimiter at all, or no close delimiter. */
+    const char *bad[] = {"no delimiter here",
+                         "pre\r\n--xyz\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv"};
+    for (size_t i = 0; i < 2; i++) assert(cwist_multipart_parse(bad[i], strlen(bad[i]), "xyz") == NULL);
+}
+
 int main(void) {
+    test_preamble_and_padding();
     test_basic_two_fields();
     test_empty_header_value_does_not_swallow_next_header();
     test_truncated_body_rejected();

@@ -334,6 +334,13 @@ void cwist_app_set_max_memspace(cwist_app *app, size_t size);
  * answered with 500, and cwist_app_listen()/cwist_app_listen_ex()/
  * cwist_app_multiport() refuse to start. Without this a failed
  * cwist_mw_jwt_auth() would silently leave routes unauthenticated.
+ *
+ * The chain runs for routes, assets and static files, and also for the
+ * 400, 404 and 405 answers CWIST gives when nothing serves the request, so
+ * access logs, request IDs, metrics, rate limits and CORS preflights see
+ * those too. Requests the HTTP parser rejects before a request exists (a
+ * malformed request line or header, a query with an invalid escape) are
+ * answered without running it.
  */
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw);
 
@@ -856,7 +863,11 @@ char *cwist_url_for(cwist_app *app, const char *name, cwist_query_map *params);
  * @param app Pointer to the app.
  * @param url_prefix URL prefix (e.g., "/static").
  * @param directory Local filesystem path.
- * @note Additional method helpers can be added as needed.
+ * @note A directory serves its index.html; a directory path without the
+ *       trailing slash is redirected (301) to the slash form first.
+ * @note Names that start with "." (".env", ".git", ...) are answered with 404
+ *       and are not cached, except ".well-known"; set
+ *       CWIST_STATIC_ALLOW_DOTFILES=1 to serve them.
  */
 cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *directory);
 

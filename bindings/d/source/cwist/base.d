@@ -10,7 +10,7 @@ module cwist.base;
 import cwist.c;
 
 import core.memory : GC;
-import core.thread : Thread, thread_attachThis, thread_detachThis;
+import core.thread : Thread, thread_attachThis, thread_detachInstance, thread_detachThis;
 import std.json : JSONValue, parseJSON;
 
 /// Thrown when a CWIST call reports an error.
@@ -235,7 +235,37 @@ package struct BoxList
     }
 }
 
-/// Registers the calling C thread with the D runtime for one call.
+/*
+ * Registers the calling C thread with the D runtime.
+ *
+ * A thread stays registered until it exits: a pthread key destructor
+ * detaches it then. Detaching after every call let a collection on another
+ * thread scan a stale thread record and crash under load.
+ */
+version (Posix)
+{
+    import core.sys.posix.pthread : pthread_key_t, pthread_key_create, pthread_setspecific;
+
+    private __gshared pthread_key_t detachKey;
+    private __gshared bool detachKeyReady;
+
+    // The key holds the thread's Thread object: D thread-local storage may
+    // already be gone when key destructors run, so getThis() cannot be used.
+    private extern (C) void detachAtExit(void* t) nothrow
+    {
+        try
+            thread_detachInstance(cast(Thread) t);
+        catch (Throwable)
+        {
+        }
+    }
+
+    shared static this()
+    {
+        detachKeyReady = pthread_key_create(&detachKey, &detachAtExit) == 0;
+    }
+}
+
 package struct ThreadScope
 {
     bool attached;
@@ -247,7 +277,13 @@ package struct ThreadScope
         {
             try
             {
-                thread_attachThis();
+                auto t = thread_attachThis();
+                version (Posix)
+                {
+                    // Keep the thread registered; detach when it exits.
+                    if (detachKeyReady && pthread_setspecific(detachKey, cast(void*) t) == 0)
+                        return s;
+                }
                 s.attached = true;
             }
             catch (Throwable)

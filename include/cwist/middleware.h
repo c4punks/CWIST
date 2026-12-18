@@ -23,7 +23,8 @@ typedef enum { CWIST_LOG_COMMON, CWIST_LOG_COMBINED, CWIST_LOG_JSON } cwist_log_
 cwist_middleware_func cwist_mw_access_log(cwist_log_format_t format);
 
 /**
- * @brief Fixed-window rate limiter middleware (per-IP).
+ * @brief Per-IP token-bucket rate limiter middleware, shared by the workers
+ *        of one server (see cwist/sys/app/middleware.h).
  */
 cwist_middleware_func cwist_mw_rate_limit_ip(int requests_per_minute);
 

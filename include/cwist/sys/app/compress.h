@@ -89,13 +89,19 @@ const cwist_compress_backend *cwist_compress_backend_zstd(void);
  * Chooses a registered backend based on the request's Accept-Encoding header,
  * runs the handler chain, then compresses the response body.
  *
+ * When no backend is registered yet, this registers the built-in ones
+ * (brotli, zstd, gzip, deflate, preferred in that order when the client
+ * rates them equally). Register backends before calling it to choose your
+ * own set; cwist_compress_unregister_all() after it leaves none.
+ *
  * @param min_body_size Minimum uncompressed body size (in bytes) to trigger compression.
  *                      Use 0 to compress all bodies.
  * @return Middleware function pointer.
  */
 cwist_middleware_func cwist_mw_compress(size_t min_body_size);
 
-/** Create compression middleware with an independent threshold per registration. */
+/** Create compression middleware with an independent threshold per registration.
+ *  Registers the built-in backends like cwist_mw_compress() does. */
 cwist_middleware_func_ex cwist_mw_compress_ex(size_t min_body_size, void **user_ctx,
                                               cwist_middleware_ctx_destroy_func *destroy);
 

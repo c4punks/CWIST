@@ -566,7 +566,8 @@ static bool jwt_json_names_unique(const cJSON *object) {
  * @param payload_json Raw payload JSON string to sign.
  * @param key HMAC secret (HS256) or PEM private key (ES256/Ed25519).
  * @param kid Optional key id for the header, or NULL.
- * @param exp_seconds Lifetime in seconds to add when the payload lacks exp/iat.
+ * @param exp_seconds Lifetime in seconds to add when the payload lacks exp/iat;
+ *        0 or less requires an "exp" in the payload, except CWIST_JWT_NO_EXPIRY.
  * @return Heap-allocated JWT string, or NULL on parse/signature allocation failure.
  */
 static char *jwt_sign_common(jwt_alg_t alg, const char *payload_json, const char *key,
@@ -594,6 +595,16 @@ static char *jwt_sign_common(jwt_alg_t alg, const char *payload_json, const char
     /* --- Optionally inject exp/iat into payload --------------------------- */
     cJSON *payload = cJSON_ParseWithOpts(payload_json, NULL, true);
     if (!payload || !cJSON_IsObject(payload) || !jwt_json_names_unique(payload)) {
+        cJSON_Delete(payload);
+        cJSON_free(header_json);
+        return NULL;
+    }
+
+    /* #1685: a token without "exp" never expires. Without a lifetime the
+     * payload must carry its own "exp", unless the caller asks for a token
+     * that does not expire with CWIST_JWT_NO_EXPIRY. */
+    if (exp_seconds <= 0 && exp_seconds != CWIST_JWT_NO_EXPIRY &&
+        !cJSON_GetObjectItemCaseSensitive(payload, "exp")) {
         cJSON_Delete(payload);
         cJSON_free(header_json);
         return NULL;

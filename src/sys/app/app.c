@@ -1096,6 +1096,39 @@ static size_t cwist_static_cache_file_max(void) {
     return v;
 }
 
+/* Dotfiles (#1668): a path segment that starts with "." (".env", ".git",
+ * ".htpasswd") is not served from a static directory and not cached, except
+ * ".well-known" (RFC 8615). CWIST_STATIC_ALLOW_DOTFILES=1 serves them all. */
+static bool cwist_static_allow_dotfiles(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v < 0) {
+        const char *env = getenv("CWIST_STATIC_ALLOW_DOTFILES");
+        v = env && strcmp(env, "1") == 0;
+        atomic_store_explicit(&cached, v, memory_order_relaxed);
+    }
+    return v == 1;
+}
+
+static bool cwist_static_name_hidden(const char *name, size_t len) {
+    if (len == 0 || name[0] != '.') return false;
+    if (len == 11 && memcmp(name, ".well-known", 11) == 0) return false;
+    return !cwist_static_allow_dotfiles();
+}
+
+/* True when any segment of the decoded relative path is a hidden name. */
+static bool cwist_static_path_hidden(const char *path) {
+    if (!path) return false;
+    while (*path) {
+        while (*path == '/') path++;
+        const char *end = strchr(path, '/');
+        size_t len = end ? (size_t)(end - path) : strlen(path);
+        if (cwist_static_name_hidden(path, len)) return true;
+        path += len;
+    }
+    return false;
+}
+
 /* Directory depth the startup scan descends to below a static root. */
 #define CWIST_STATIC_SCAN_MAX_DEPTH 32
 
@@ -1128,6 +1161,7 @@ static void cwist_scan_recursive(const char *fs_root, size_t *total_size, cwist_
 
     while ((dir = readdir(d)) != NULL) {
         if (strcmp(dir->d_name, ".") == 0 || strcmp(dir->d_name, "..") == 0) continue;
+        if (cwist_static_name_hidden(dir->d_name, strlen(dir->d_name))) continue;
 
         int pn = snprintf(full_path, sizeof(full_path), "%s/%s", fs_root, dir->d_name);
         if (pn < 0 || (size_t)pn >= sizeof(full_path)) continue;
@@ -1542,6 +1576,11 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         cwist_sstring_assign(res->body, "Directory traversal blocked");
         return;
     }
+    if (cwist_static_path_hidden(decoded_relative)) {
+        res->status_code = CWIST_HTTP_NOT_FOUND;
+        cwist_sstring_assign(res->body, "Not Found");
+        return;
+    }
 
     char fs_path[PATH_MAX];
     int written =
@@ -1550,6 +1589,37 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         cwist_sstring_assign(res->body, "Static path too long");
         return;
+    }
+
+    /* #1680: a subdirectory serves its index.html; without the trailing
+     * slash it redirects first, so relative links in the page resolve. */
+    struct stat dir_st;
+    if (!info->use_index && stat(fs_path, &dir_st) == 0 && S_ISDIR(dir_st.st_mode)) {
+        const char *req_path = req->path && req->path->data ? req->path->data : "";
+        size_t req_len = strlen(req_path);
+        if (req_len == 0 || req_path[req_len - 1] != '/') {
+            const char *query = req->query && req->query->data ? req->query->data : "";
+            size_t loc_len = req_len + 2 + strlen(query) + 1;
+            char *location = (char *)cwist_alloc(loc_len);
+            if (!location) {
+                res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+                return;
+            }
+            snprintf(location, loc_len, "%s/%s%s", req_path, *query ? "?" : "", query);
+            res->status_code = CWIST_HTTP_MOVED_PERMANENTLY;
+            cwist_http_header_add(&res->headers, "Location", location);
+            cwist_sstring_assign(res->body, "");
+            cwist_free(location);
+            return;
+        }
+        size_t fs_len = (size_t)written;
+        written = snprintf(fs_path + fs_len, sizeof(fs_path) - fs_len, "%sindex.html",
+                           fs_path[fs_len - 1] == '/' ? "" : "/");
+        if (written < 0 || (size_t)written >= sizeof(fs_path) - fs_len) {
+            res->status_code = CWIST_HTTP_BAD_REQUEST;
+            cwist_sstring_assign(res->body, "Static path too long");
+            return;
+        }
     }
 
     cwist_app *app = req->app;
@@ -4157,6 +4227,43 @@ static void app_ws_route_final(cwist_http_request *req, cwist_http_response *res
 }
 #endif
 
+/* Final handler for requests no route, asset or static file serves (#1673):
+ * the 400/404/405 answers run inside the middleware chain, so access logs,
+ * request IDs, metrics, rate limits and CORS preflights (#1667) see them. */
+typedef struct {
+    cwist_app *app;
+    cwist_http_status_t status;
+    const char *allow; /* Allow header for 405, or NULL */
+} app_unrouted_t;
+
+static void app_unrouted_final(cwist_http_request *req, cwist_http_response *res) {
+    mw_executor_ctx *ctx = (mw_executor_ctx *)req->private_data;
+    const app_unrouted_t *u = ctx ? (const app_unrouted_t *)ctx->handler_data : NULL;
+    if (!u || !res) return;
+    res->status_code = u->status;
+    if (u->status == CWIST_HTTP_BAD_REQUEST) res->keep_alive = false;
+    if (u->allow) cwist_http_header_add(&res->headers, "Allow", u->allow);
+    if (cwist_app_run_error_handler(u->app, req, res, u->status)) return;
+    switch (u->status) {
+        case CWIST_HTTP_BAD_REQUEST:
+            cwist_http_response_set_body_ptr(res, "400 Bad Request", sizeof("400 Bad Request") - 1);
+            break;
+        case CWIST_HTTP_METHOD_NOT_ALLOWED:
+            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
+            cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
+                                             sizeof("405 Method Not Allowed") - 1);
+            break;
+        case CWIST_HTTP_NOT_FOUND:
+            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
+            cwist_http_response_set_body_ptr(res, "404 Not Found", 13);
+            break;
+        default:
+            cwist_http_response_set_body_ptr(res, "500 Internal Server Error",
+                                             sizeof("500 Internal Server Error") - 1);
+            break;
+    }
+}
+
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
     if (!req || !app || !app->router) return;
@@ -4184,17 +4291,17 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         cwist_http_status_t status =
             norm == -1 ? CWIST_HTTP_BAD_REQUEST : CWIST_HTTP_INTERNAL_ERROR;
         if (!res) return;
-        res->status_code = status;
         res->keep_alive = false;
-        if (cwist_app_run_error_handler(app, req, res, status)) {
-            /* The application answered. */
-        } else if (status == CWIST_HTTP_BAD_REQUEST) {
-            cwist_http_response_set_body_ptr(res, "400 Bad Request",
-                                             sizeof("400 Bad Request") - 1);
-        } else {
+        if (status == CWIST_HTTP_BAD_REQUEST) {
+            app_unrouted_t unrouted = {app, status, NULL};
+            execute_chain(app, req, res, app_unrouted_final, &unrouted);
+            res->keep_alive = false;
+            return;
+        }
+        res->status_code = status;
+        if (!cwist_app_run_error_handler(app, req, res, status))
             cwist_http_response_set_body_ptr(res, "500 Internal Server Error",
                                              sizeof("500 Internal Server Error") - 1);
-        }
         return;
     }
 
@@ -4298,22 +4405,9 @@ static void internal_route_handler(cwist_app *app, cwist_http_request *req,
         allow_len += name_len;
         allow[allow_len] = '\0';
     }
-    if (allow_len) {
-        res->status_code = CWIST_HTTP_METHOD_NOT_ALLOWED;
-        cwist_http_header_add(&res->headers, "Allow", allow);
-        if (!cwist_app_run_error_handler(app, req, res, CWIST_HTTP_METHOD_NOT_ALLOWED)) {
-            cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
-            cwist_http_response_set_body_ptr(res, "405 Method Not Allowed",
-                                             sizeof("405 Method Not Allowed") - 1);
-        }
-        return;
-    }
-
-    if (!cwist_app_run_error_handler(app, req, res, CWIST_HTTP_NOT_FOUND)) {
-        res->status_code = CWIST_HTTP_NOT_FOUND;
-        cwist_http_response_header_add_borrowed(res, "Content-Type", "text/plain");
-        cwist_http_response_set_body_ptr(res, "404 Not Found", 13);
-    }
+    app_unrouted_t unrouted = {app, allow_len ? CWIST_HTTP_METHOD_NOT_ALLOWED : CWIST_HTTP_NOT_FOUND,
+                               allow_len ? allow : NULL};
+    execute_chain(app, req, res, app_unrouted_final, &unrouted);
 }
 
 /* Live socket sink for producer streams on HTTP/1 (#1590): each
@@ -4533,6 +4627,7 @@ static int app_parse_error_status(cwist_http_parse_error_t perr) {
         case CWIST_HTTP_PARSE_BODY_TOO_LARGE: return 413;
         case CWIST_HTTP_PARSE_EXPECT_FAILED: return 417;
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: return 431;
+        case CWIST_HTTP_PARSE_URI_TOO_LONG: return 414;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: return 501;
         case CWIST_HTTP_PARSE_VERSION_UNSUPPORTED: return 505;
         case CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED: return 501;
@@ -6731,6 +6826,9 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 #ifndef CWIST_PLATFORM_NO_PROC
     (void)ttak_get_tick_count_ns();
 #endif
+    /* Create the shared metrics registry before forking, so all workers
+     * count into one set of values (#1672). */
+    (void)cwist_metrics_registry();
 
     bool is_worker_child = false;
     pid_t worker_pids[workers > 1 ? workers - 1 : 1];
