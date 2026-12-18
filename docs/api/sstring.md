@@ -48,6 +48,12 @@ int cwist_sstring_compare(cwist_sstring *str, const char *compare_to);
 ```
 Compares the string contents to a NUL-terminated C string. Returns 0 if equal, a negative value if `str` sorts before `compare_to`, or a positive value if after (same semantics as `strcmp`).
 
+### `cwist_sstring_substr`
+```c
+cwist_sstring *cwist_sstring_substr(cwist_sstring *str, int start, int length);
+```
+Returns a new string with up to `length` bytes starting at byte `start`; the caller destroys it. `length` is clamped to the end of the string: for `"hello"`, `(1, 3)` gives `"ell"` and `(3, 100)` gives `"lo"`. `start` equal to the length gives an empty string. Returns NULL when `str` is NULL, `start` or `length` is negative, `start` is past the end, or allocation fails.
+
 ### `cwist_sstring_destroy`
 ```c
 void cwist_sstring_destroy(cwist_sstring *str);

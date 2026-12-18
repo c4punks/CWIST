@@ -181,9 +181,14 @@ void test_substr() {
     assert(sub != NULL);
     assert(strcmp(sub->data, "23456789") == 0);
     cwist_sstring_destroy(sub);
-    
-    sub = cwist_sstring_substr(s, 10, 1); // Out of bounds
-    assert(sub == NULL);
+
+    sub = cwist_sstring_substr(s, 10, 1); // start == length: empty (#1678)
+    assert(sub != NULL && sub->data[0] == '\0');
+    cwist_sstring_destroy(sub);
+
+    assert(cwist_sstring_substr(s, 11, 1) == NULL); // past the end
+    assert(cwist_sstring_substr(s, 2, -1) == NULL);
+    assert(cwist_sstring_substr(s, -1, 2) == NULL);
 
     cwist_sstring_destroy(s);
     printf("Passed substr.\n");

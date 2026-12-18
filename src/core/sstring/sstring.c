@@ -968,14 +968,18 @@ int cwist_sstring_compare(cwist_sstring *str, const char *compare_to) {
  * @brief Create a heap-owned substring spanning the requested range.
  * @param str Source string object.
  * @param start Zero-based starting index.
- * @param length Requested substring length.
- * @return Newly allocated substring, or NULL when the range is invalid or OOM occurs.
+ * @param length Requested substring length; clamped to the end of the string.
+ * @return Newly allocated substring (empty when @p start equals the length),
+ *         or NULL when an argument is negative, @p start is past the end, or
+ *         OOM occurs.
  */
 cwist_sstring *cwist_sstring_substr(cwist_sstring *str, int start, int length) {
     if (!str || !str->data || start < 0 || length < 0) return NULL;
 
     size_t current_len = sstring_content_len(str);
-    if ((size_t)start >= current_len) return NULL;
+    /* start == length gives an empty string, so an empty tail is not
+     * mistaken for an error (#1678). */
+    if ((size_t)start > current_len) return NULL;
 
     size_t out_len = (size_t)length;
     if (out_len > current_len - (size_t)start) out_len = current_len - (size_t)start;
