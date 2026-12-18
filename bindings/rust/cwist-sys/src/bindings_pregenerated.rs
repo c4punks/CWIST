@@ -163,6 +163,7 @@ pub const CWIST_HTTP2_INITIAL_STREAM_WINDOW: u32 = 1048576;
 pub const CWIST_HTTP2_MAX_WINDOW: u32 = 2147483647;
 pub const CWIST_HTTP2_MAX_RECEIVE_WINDOW: u32 = 16777216;
 pub const CWIST_HTTP3_DATAGRAM_PROTOCOL: &[u8; 15] = b"cwist-datagram\0";
+pub const CWIST_JWT_NO_EXPIRY: i32 = -1;
 pub const CWIST_ASSET_DEFAULT_PREFIX: &[u8; 8] = b"/assets\0";
 pub const CWIST_ASSET_IMMUTABLE_CACHE: &[u8; 36] = b"public, max-age=31536000, immutable\0";
 pub const CWIST_LIVEMSG_MAX_MESSAGE_BYTES: u32 = 262144;
@@ -1386,7 +1387,7 @@ extern "C" {
     pub fn cwist_sstring_get_size(str_: *mut cwist_sstring) -> usize;
 }
 extern "C" {
-    #[doc = " @brief Extract a substring."]
+    #[doc = " @brief Copy up to @p length bytes starting at byte @p start into a new string.\n\n @p length is clamped to the end of the string, so (\"hello\", 3, 100) gives\n \"lo\". @p start equal to the length gives an empty string. Returns NULL when\n @p str is NULL, @p start or @p length is negative, @p start is past the\n end, or allocation fails. The caller owns the result."]
     pub fn cwist_sstring_substr(
         str_: *mut cwist_sstring,
         start: ::std::os::raw::c_int,
@@ -2625,7 +2626,7 @@ extern "C" {
         error: *mut cwist_template_error_t,
     ) -> *mut cwist_sstring;
 }
-#[doc = " @brief Simple JSON string builder utility.\n\n Usage:\n @code\n cwist_json_builder *jb = cwist_json_builder_create();\n cwist_json_begin_object(jb);\n cwist_json_add_string(jb, \"message\", \"Hello\");\n cwist_json_add_int(jb, \"code\", 200);\n cwist_json_begin_object_key(jb, \"user\");\n cwist_json_add_string(jb, \"name\", \"alice\");\n cwist_json_end_object(jb);\n cwist_json_end_object(jb);\n const char *json = cwist_json_get_raw(jb); // NULL if an append failed\n // {\"message\":\"Hello\",\"code\":200,\"user\":{\"name\":\"alice\"}}\n cwist_json_builder_destroy(jb);\n @endcode"]
+#[doc = " @brief Simple JSON string builder utility.\n\n Usage:\n @code\n cwist_json_builder *jb = cwist_json_builder_create();\n cwist_json_begin_object(jb);\n cwist_json_add_string(jb, \"message\", \"Hello\");\n cwist_json_add_int(jb, \"code\", 200);\n cwist_json_begin_object_key(jb, \"user\");\n cwist_json_add_string(jb, \"name\", \"alice\");\n cwist_json_end_object(jb);\n cwist_json_end_object(jb);\n const char *json = cwist_json_get_raw(jb); // NULL if an append failed\n // {\"message\":\"Hello\",\"code\":200,\"user\":{\"name\":\"alice\"}}\n cwist_json_builder_destroy(jb);\n @endcode\n\n Keys: inside an object every value needs a key; a NULL key there makes the\n builder fail. Inside an array, and for the outermost value, the key is\n ignored. An end call that does not match the open container, or nesting\n deeper than 256, also makes it fail. A failed builder ignores later calls\n and cwist_json_get_raw() returns NULL."]
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct cwist_json_builder {
@@ -2692,7 +2693,7 @@ extern "C" {
     pub fn cwist_json_add_null(b: *mut cwist_json_builder, key: *const ::std::os::raw::c_char);
 }
 extern "C" {
-    #[doc = " @brief Returns the raw string buffer. Invalidated on destroy.\n Returns NULL if any append failed (for example on allocation failure), so\n truncated JSON is never returned."]
+    #[doc = " @brief Returns the raw string buffer. Invalidated on destroy.\n Returns NULL if any call failed (an allocation failure, a missing key inside\n an object, an end that does not match) and while a container is still\n open, so text that is not JSON is never returned."]
     pub fn cwist_json_get_raw(b: *mut cwist_json_builder) -> *const ::std::os::raw::c_char;
 }
 #[repr(C)]
@@ -4083,7 +4084,7 @@ extern "C" {
     );
 }
 extern "C" {
-    #[doc = " @brief Convenience wrapper: bind JSON and auto-respond 400 on failure.\n\n If binding succeeds, the function returns true and @p out is filled.\n If binding fails, the function automatically sets res to 400 Bad Request\n with a JSON error body and returns false.\n\n @param req    HTTP request.\n @param res    HTTP response (may be mutated on failure).\n @param schema Bind schema.\n @param out    Pointer to the user struct to populate.\n @return true on success; false when res has been prepped with 400 errors."]
+    #[doc = " @brief Convenience wrapper: bind JSON and auto-respond 400 on failure.\n\n If binding succeeds, the function returns true and @p out is filled.\n If binding fails, the function automatically sets res to 400 Bad Request\n with a JSON error body and returns false.\n\n @param req    HTTP request.\n @param res    HTTP response (may be mutated on failure).\n @param schema Bind schema.\n @param out    Pointer to the user struct to populate.\n @return true on success; false when res has been prepped with 400 errors,\n         or with a 500 error when @p schema or @p out is NULL."]
     pub fn cwist_app_req_bind_json_or_400(
         req: *mut cwist_http_request,
         res: *mut cwist_http_response,
@@ -4092,7 +4093,7 @@ extern "C" {
     ) -> bool;
 }
 extern "C" {
-    #[doc = " @brief Bind URL query parameters, writing a 400 error response on failure.\n\n @param req    HTTP request whose raw query string contains the parameters.\n @param res    Response receiving the error payload when binding fails.\n @param schema Bind schema.\n @param out    Pointer to the user struct to populate.\n @return true on success; false when res has been prepped with 400 errors."]
+    #[doc = " @brief Bind URL query parameters, writing a 400 error response on failure.\n\n @param req    HTTP request whose raw query string contains the parameters.\n @param res    Response receiving the error payload when binding fails.\n @param schema Bind schema.\n @param out    Pointer to the user struct to populate.\n @return true on success; false when res has been prepped with 400 errors,\n         or with a 500 error when @p schema or @p out is NULL."]
     pub fn cwist_app_req_bind_query_or_400(
         req: *mut cwist_http_request,
         res: *mut cwist_http_response,
@@ -6087,7 +6088,7 @@ extern "C" {
     pub fn cwist_app_set_max_memspace(app: *mut cwist_app, size: usize);
 }
 extern "C" {
-    #[doc = " @name Middleware */\n/** @{ */\n/**\n @brief Append @p mw to the middleware chain.\n\n A NULL @p mw (for example a middleware factory that failed) is treated as a\n fatal configuration error: it is logged, every request through @p app is\n answered with 500, and cwist_app_listen()/cwist_app_listen_ex()/\n cwist_app_multiport() refuse to start. Without this a failed\n cwist_mw_jwt_auth() would silently leave routes unauthenticated."]
+    #[doc = " @name Middleware */\n/** @{ */\n/**\n @brief Append @p mw to the middleware chain.\n\n A NULL @p mw (for example a middleware factory that failed) is treated as a\n fatal configuration error: it is logged, every request through @p app is\n answered with 500, and cwist_app_listen()/cwist_app_listen_ex()/\n cwist_app_multiport() refuse to start. Without this a failed\n cwist_mw_jwt_auth() would silently leave routes unauthenticated.\n\n The chain runs for routes, assets and static files, and also for the\n 400, 404 and 405 answers CWIST gives when nothing serves the request, so\n access logs, request IDs, metrics, rate limits and CORS preflights see\n those too. Requests the HTTP parser rejects before a request exists (a\n malformed request line or header, a query with an invalid escape) are\n answered without running it."]
     pub fn cwist_app_use(app: *mut cwist_app, mw: cwist_middleware_func);
 }
 extern "C" {
@@ -6512,7 +6513,7 @@ extern "C" {
     ) -> *mut ::std::os::raw::c_char;
 }
 extern "C" {
-    #[doc = " @brief Serves a directory of static files at a URL prefix.\n Files are loaded into the fixed memory pool for Zero-Copy serving.\n @param app Pointer to the app.\n @param url_prefix URL prefix (e.g., \"/static\").\n @param directory Local filesystem path.\n @note Additional method helpers can be added as needed."]
+    #[doc = " @brief Serves a directory of static files at a URL prefix.\n Files are loaded into the fixed memory pool for Zero-Copy serving.\n @param app Pointer to the app.\n @param url_prefix URL prefix (e.g., \"/static\").\n @param directory Local filesystem path.\n @note A directory serves its index.html; a directory path without the\n       trailing slash is redirected (301) to the slash form first.\n @note Names that start with \".\" (\".env\", \".git\", ...) are answered with 404\n       and are not cached, except \".well-known\"; set\n       CWIST_STATIC_ALLOW_DOTFILES=1 to serve them."]
     pub fn cwist_app_static(
         app: *mut cwist_app,
         url_prefix: *const ::std::os::raw::c_char,
@@ -7556,7 +7557,7 @@ pub struct cwist_multipart_result {
     pub fields: *mut cwist_multipart_field,
 }
 extern "C" {
-    #[doc = " @brief Parse a multipart/form-data body.\n\n @param body       Raw body buffer (may contain binary data).\n @param body_len   Length of @p body in bytes.\n @param boundary   Boundary string (without leading hyphens).\n @return Parsed result, or NULL on allocation failure or malformed input."]
+    #[doc = " @brief Parse a multipart/form-data body.\n\n @param body       Raw body buffer (may contain binary data).\n @param body_len   Length of @p body in bytes.\n Text before the first delimiter (the preamble) and spaces or tabs at the\n end of a delimiter line are ignored (RFC 2046 section 5.1.1).\n\n @param boundary   Boundary string (without leading hyphens).\n @return Parsed result, or NULL on allocation failure or malformed input."]
     pub fn cwist_multipart_parse(
         body: *const ::std::os::raw::c_char,
         body_len: usize,
@@ -7708,7 +7709,7 @@ pub struct cwist_session {
 #[doc = " @brief Opaque session handle attached to a request."]
 pub type cwist_session_t = cwist_session;
 extern "C" {
-    #[doc = " @brief Initialize session handling for an app with a signing secret.\n\n If secret is NULL, a random secret is generated. The secret is copied.\n\n @param app    Application context.\n @param secret HMAC-SHA256 secret (at least 32 bytes recommended).\n @return 0 on success, -1 on failure."]
+    #[doc = " @brief Set the signing secret for the app's sessions.\n\n If secret is NULL, a random secret is generated. The secret is copied.\n\n This only configures sessions. Requests get req->session, and the cookie\n is written, once the session middleware is in the chain:\n @code\n cwist_app_use_session(app, secret);\n cwist_app_use(app, cwist_mw_session(app));\n @endcode\n Register the middleware before middleware that reads the session.\n\n @param app    Application context.\n @param secret HMAC-SHA256 secret (at least 32 bytes recommended).\n @return 0 on success, -1 on failure."]
     pub fn cwist_app_use_session(
         app: *mut cwist_app,
         secret: *const ::std::os::raw::c_char,
@@ -7769,7 +7770,7 @@ extern "C" {
     pub fn cwist_session_destroy(session: *mut cwist_session_t);
 }
 extern "C" {
-    #[doc = " @brief Session middleware factory."]
+    #[doc = " @brief Session middleware factory.\n\n For each request it loads the session from the cookie, or starts an empty\n one, into req->session, runs the rest of the chain, then writes the cookie\n when the session changed. Without a secret set by cwist_app_use_session()\n it generates a random one, so sessions do not survive a restart and are\n not shared between hosts."]
     pub fn cwist_mw_session(app: *mut cwist_app) -> cwist_middleware_func;
 }
 #[repr(C)]
@@ -8137,7 +8138,7 @@ pub struct cwist_jwt_claims {
     _unused: [u8; 0],
 }
 extern "C" {
-    #[doc = " @brief Sign a JWT token with HMAC-SHA256.\n\n @param payload_json  JSON string for the payload (e.g. \"{\\\"sub\\\":\\\"1\\\"}\").\n                      Standard claims like \"exp\" and \"iat\" are added automatically\n                      when @p exp_seconds is > 0.  Supply them yourself if you need\n                      fine-grained control (pass exp_seconds = 0 in that case).\n @param secret        HMAC secret key (null-terminated, non-empty; an empty secret is rejected).\n @param exp_seconds   Seconds until expiry from now.  Pass 0 to skip automatic\n                      \"exp\" injection (you must include it in payload_json).\n @return Heap-allocated null-terminated JWT string, or NULL on error.\n         Caller must free with cwist_free()."]
+    #[doc = " @brief Sign a JWT token with HMAC-SHA256.\n\n @param payload_json  JSON object for the payload (e.g. \"{\\\"sub\\\":\\\"1\\\"}\").\n @param secret        HMAC secret key (null-terminated, non-empty; an empty secret is rejected).\n @param exp_seconds   Lifetime from now, in seconds:\n                      - > 0: \"exp\" = now + exp_seconds and \"iat\" = now are\n                        added, except that an \"exp\" or \"iat\" already in\n                        @p payload_json is kept as it is (the payload wins).\n                      - 0 or another value <= 0: nothing is added, and\n                        @p payload_json must contain \"exp\"; without it the\n                        call fails, so a token cannot lose its expiry by\n                        accident.\n                      - CWIST_JWT_NO_EXPIRY: nothing is added and no \"exp\"\n                        is required; the token does not expire.\n @return Heap-allocated null-terminated JWT string, or NULL on error.\n         Caller must free with cwist_free()."]
     pub fn cwist_jwt_sign(
         payload_json: *const ::std::os::raw::c_char,
         secret: *const ::std::os::raw::c_char,
@@ -8145,7 +8146,7 @@ extern "C" {
     ) -> *mut ::std::os::raw::c_char;
 }
 extern "C" {
-    #[doc = " @brief Verify a JWT token and return the decoded claims.\n\n Validates:\n  - Structural integrity (three Base64URL-encoded parts).\n  - HMAC-SHA256 signature.\n  - \"exp\" claim (token must not be expired) if present.\n\n @param token   Null-terminated JWT string (\"header.payload.sig\").\n @param secret  HMAC secret key (null-terminated, non-empty; an empty secret is rejected).\n @return Pointer to a cwist_jwt_claims object on success, NULL on failure.\n         Caller must free with cwist_jwt_claims_destroy()."]
+    #[doc = " @brief Verify a JWT token and return the decoded claims.\n\n Validates:\n  - Structural integrity (three Base64URL-encoded parts).\n  - HMAC-SHA256 signature.\n  - \"exp\" claim (token must not be expired) if present. A token without\n    \"exp\" is accepted and does not expire; cwist_jwt_sign() makes one only\n    for CWIST_JWT_NO_EXPIRY.\n\n @param token   Null-terminated JWT string (\"header.payload.sig\").\n @param secret  HMAC secret key (null-terminated, non-empty; an empty secret is rejected).\n @return Pointer to a cwist_jwt_claims object on success, NULL on failure.\n         Caller must free with cwist_jwt_claims_destroy()."]
     pub fn cwist_jwt_verify(
         token: *const ::std::os::raw::c_char,
         secret: *const ::std::os::raw::c_char,
@@ -8327,11 +8328,11 @@ extern "C" {
     pub fn cwist_compress_backend_zstd() -> *const cwist_compress_backend;
 }
 extern "C" {
-    #[doc = " @brief Compression middleware factory.\n\n Chooses a registered backend based on the request's Accept-Encoding header,\n runs the handler chain, then compresses the response body.\n\n @param min_body_size Minimum uncompressed body size (in bytes) to trigger compression.\n                      Use 0 to compress all bodies.\n @return Middleware function pointer."]
+    #[doc = " @brief Compression middleware factory.\n\n Chooses a registered backend based on the request's Accept-Encoding header,\n runs the handler chain, then compresses the response body.\n\n When no backend is registered yet, this registers the built-in ones\n (brotli, zstd, gzip, deflate, preferred in that order when the client\n rates them equally). Register backends before calling it to choose your\n own set; cwist_compress_unregister_all() after it leaves none.\n\n @param min_body_size Minimum uncompressed body size (in bytes) to trigger compression.\n                      Use 0 to compress all bodies.\n @return Middleware function pointer."]
     pub fn cwist_mw_compress(min_body_size: usize) -> cwist_middleware_func;
 }
 extern "C" {
-    #[doc = " Create compression middleware with an independent threshold per registration."]
+    #[doc = " Create compression middleware with an independent threshold per registration.\n  Registers the built-in backends like cwist_mw_compress() does."]
     pub fn cwist_mw_compress_ex(
         min_body_size: usize,
         user_ctx: *mut *mut ::std::os::raw::c_void,
@@ -8364,7 +8365,7 @@ extern "C" {
     pub fn cwist_config_load_env(cfg: *mut cwist_config, prefix: *const ::std::os::raw::c_char);
 }
 extern "C" {
-    #[doc = " @brief Load a configuration file."]
+    #[doc = " @brief Load a configuration file in .env format.\n\n One `KEY=value` per line; an optional leading `export ` is ignored, and\n blank lines, lines starting with '#' and lines without '=' are skipped.\n Whitespace around the key and the value is trimmed. A value that starts\n with a single or double quote ends at the matching quote and is taken as\n is, without escape processing. In an unquoted value, '#' at its start or\n after a space or tab starts a comment (`PORT=8080 # dev` is \"8080\"), while\n '#' inside a word is kept (`URL=a#b`). A file that cannot be opened loads\n nothing."]
     pub fn cwist_config_load_file(cfg: *mut cwist_config, path: *const ::std::os::raw::c_char);
 }
 extern "C" {
@@ -8501,7 +8502,7 @@ extern "C" {
     pub fn cwist_mw_access_log(format: cwist_log_format_t) -> cwist_middleware_func;
 }
 extern "C" {
-    #[doc = " @brief Fixed-window rate limiter middleware (per-IP)."]
+    #[doc = " @brief Per-IP token-bucket rate limiter middleware.\n\n Each client IP (IPv6 grouped by /64) gets a bucket of @p requests_per_minute\n tokens that refills continuously at that rate, so a client may burst up to\n the limit and then sends at the refill rate. Over the limit the reply is\n 429 with Retry-After. The buckets are shared by the worker processes of\n one cwist_app_listen() (CWIST_WORKERS), so the limit applies to the whole\n server process group; separate server processes or hosts each have their\n own limit, see cwist_mw_rate_limit_ip_redis() for one shared limit.\n At most 1024 clients are tracked; past that the least recently seen one is\n dropped."]
     pub fn cwist_mw_rate_limit_ip(
         requests_per_minute: ::std::os::raw::c_int,
     ) -> cwist_middleware_func;
