@@ -32,8 +32,8 @@ Remove when: an lsquic release that CWIST pins follows a server's
   version switch after the first packet (a client handshake against a
   server that switches versions then completes without this patch).
 
- src/liblsquic/lsquic_full_conn_ietf.c | 61 +++++++++++++++++++++++++++
- 1 file changed, 61 insertions(+)
+ src/liblsquic/lsquic_full_conn_ietf.c | 62 +++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
 
 diff --git a/src/liblsquic/lsquic_full_conn_ietf.c b/src/liblsquic/lsquic_full_conn_ietf.c
 index 8605be7..ad70964 100644
@@ -112,12 +112,13 @@ index 8605be7..ad70964 100644
      /* If a client receives packets from an unknown server address, the client
       * MUST discard these packets.
       *      [draft-ietf-quic-transport-20], Section 9
-@@ -7566,6 +7611,21 @@ process_regular_packet (struct ietf_full_conn *conn,
+@@ -7566,6 +7611,22 @@ process_regular_packet (struct ietf_full_conn *conn,
          dec_packin = conn->ifc_conn.cn_esf_c->esf_decrypt_packet(
                              conn->ifc_conn.cn_enc_session, conn->ifc_enpub,
                              &conn->ifc_conn, packet_in);
 +        if (prev_version < N_LSQVER
-+            && (dec_packin == DECPI_BADCRYPT || dec_packin == DECPI_TOO_SHORT))
++            && (dec_packin == DECPI_BADCRYPT || dec_packin == DECPI_TOO_SHORT
++                || dec_packin == DECPI_NOMEM))
 +        {
 +            /* The packet that made the client switch versions did not
 +             * decrypt: it does not prove that the server switched.  Go back
@@ -134,7 +135,7 @@ index 8605be7..ad70964 100644
          switch (dec_packin)
          {
          case DECPI_BADCRYPT:
-@@ -7899,6 +7959,7 @@ process_incoming_packet_verneg (struct ietf_full_conn *conn,
+@@ -7899,6 +7960,7 @@ process_incoming_packet_verneg (struct ietf_full_conn *conn,
          lsquic_ver2str[conn->ifc_u.cli.ifcli_ver_neg.vn_ver],
          lsquic_ver2str[packet_in->pi_version]);
          switch_version(conn, packet_in->pi_version);
