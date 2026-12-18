@@ -234,7 +234,11 @@ fn main() {
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
         .generate()
         .expect("cwist-sys: bindgen could not generate bindings from wrapper.h");
-    if !bindings.to_string().contains(&format!("fn {NEEDS_4_5_1}(")) {
+    // Without rustfmt the generated text keeps a space before the '('.
+    let text = bindings.to_string();
+    if !text.contains(&format!("fn {NEEDS_4_5_1}("))
+        && !text.contains(&format!("fn {NEEDS_4_5_1} ("))
+    {
         panic!(
             "cwist-sys: needs CWIST 4.5.1 or newer: the installed headers ({}) do not declare \
              {NEEDS_4_5_1}().\n\
