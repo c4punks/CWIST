@@ -129,7 +129,9 @@ typedef enum cwist_http_parse_error_t {
     CWIST_HTTP_PARSE_HEADER_OVERFLOW, /* 431: header block exceeds the read buffer. */
     CWIST_HTTP_PARSE_BODY_TOO_LARGE,  /* 413: Content-Length exceeds the body cap. */
     CWIST_HTTP_PARSE_TE_UNSUPPORTED,  /* 501: unsupported transfer coding. */
-    CWIST_HTTP_PARSE_EXPECT_FAILED    /* 417: unsupported Expect value. */
+    CWIST_HTTP_PARSE_EXPECT_FAILED,   /* 417: unsupported Expect value. */
+    /* 7 and 8 are taken in later v4 releases; the value matches them. */
+    CWIST_HTTP_PARSE_URI_TOO_LONG = 9 /* 414: request line exceeds the read buffer. */
 } cwist_http_parse_error_t;
 
 /** --- Constants and Limits --- */

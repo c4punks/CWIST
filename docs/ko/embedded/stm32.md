@@ -97,7 +97,7 @@ cwist_lwip_server *server = cwist_lwip_listen(app, &cfg);
 ```
 
 Content-Length 프레이밍, keep-alive, 순서가 보장된 파이프라이닝,
-`Expect: 100-continue`, HEAD, idle timeout, 연결 수 제한, 400/413/431 응답을
+`Expect: 100-continue`, HEAD, idle timeout, 연결 수 제한, 400/413/414/431 응답을
 지원합니다. Transfer-Encoding 요청 본문은 501을 반환합니다. 연결마다 한 번에
 하나의 요청-응답을 처리하며 `tcp_write`, `tcp_sent`, `tcp_poll`로 back-pressure를
 적용합니다. CubeMX 설정과 메인 루프는 `example/stm32/README.md`를 참고하십시오.

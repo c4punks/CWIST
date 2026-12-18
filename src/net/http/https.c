@@ -2091,7 +2091,8 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
         }
 
         if (total_received >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
-            *perr = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            *perr = cwist_http_overflow_error(conn->read_buf, total_received,
+                                              CWIST_HTTP_READ_BUFFER_SIZE - 1);
             return NULL;
         }
 
@@ -2374,6 +2375,7 @@ static void https_send_parse_error(cwist_https_connection *conn, cwist_http_pars
         case CWIST_HTTP_PARSE_BODY_TOO_LARGE: status = 413; break;
         case CWIST_HTTP_PARSE_EXPECT_FAILED: status = 417; break;
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: status = 431; break;
+        case CWIST_HTTP_PARSE_URI_TOO_LONG: status = 414; break;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: status = 501; break;
         default: return;
     }

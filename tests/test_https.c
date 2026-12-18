@@ -927,6 +927,17 @@ static void test_https_receive_parse_errors(void) {
     free(big);
     assert(server.count == 0);
     assert(strncmp(out, "HTTP/1.1 431 ", 13) == 0);
+
+    /* A request line larger than the read buffer gets 414 (#1674). */
+    big = malloc(big_len + 1);
+    assert(big != NULL);
+    pre = snprintf(big, big_len + 1, "GET /?");
+    memset(big + pre, 'a', big_len - (size_t)pre);
+    big[big_len] = '\0';
+    run_https_recv_case(big, big_len, &server, out, sizeof(out));
+    free(big);
+    assert(server.count == 0);
+    assert(strncmp(out, "HTTP/1.1 414 ", 13) == 0);
     printf("Passed HTTPS receiver answers request parse errors.\n");
 }
 

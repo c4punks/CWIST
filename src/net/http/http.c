@@ -4774,6 +4774,15 @@ static bool http_is_token_char(unsigned char c) {
     return c != 0 && (isalnum(c) || strchr("!#$%&'*+-.^_`|~", c) != NULL);
 }
 
+cwist_http_parse_error_t cwist_http_overflow_error(const char *buf, size_t len, size_t limit) {
+    if (!buf) return CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+    size_t i = 0;
+    while (i + 1 < len && buf[i] == '\r' && buf[i + 1] == '\n') i += 2;
+    size_t end = len < i + limit ? len : i + limit;
+    if (memchr(buf + i, '\n', end - i)) return CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+    return CWIST_HTTP_PARSE_URI_TOO_LONG;
+}
+
 static bool http_ipv4_is_valid(const char *s, size_t len) {
     size_t pos = 0;
     for (unsigned part = 0; part < 4; part++) {
@@ -5912,7 +5921,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
             CWIST_LOG_WARN("[http] dropping connection: headers exceed %zu-byte read buffer",
                            buf_size);
-            if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            if (err_out) *err_out = cwist_http_overflow_error(read_buf, total_received, buf_size - 1);
             return NULL;
         }
 
@@ -6225,7 +6234,9 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
                                CWIST_HTTP_READ_BUFFER_SIZE);
                 if (st) http_nb_state_free(st);
-                if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+                if (err_out)
+                    *err_out = cwist_http_overflow_error(conn->rbuf, conn->len,
+                                                         CWIST_HTTP_READ_BUFFER_SIZE - 1);
                 return CWIST_RECV_FATAL;
             }
             /* Remember when this request's header budget started. */
@@ -6249,7 +6260,9 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
                            CWIST_HTTP_READ_BUFFER_SIZE);
             if (st) http_nb_state_free(st);
-            if (err_out) *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+            if (err_out)
+                *err_out = cwist_http_overflow_error(conn->rbuf, header_len,
+                                                     CWIST_HTTP_READ_BUFFER_SIZE - 1);
             return CWIST_RECV_FATAL;
         }
         req = cwist_http_parse_request_with_header_end(conn->rbuf, header_len, header_end, err_out);

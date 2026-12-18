@@ -99,7 +99,7 @@ cwist_lwip_server *server = cwist_lwip_listen(app, &cfg);
 ```
 
 The adapter supports Content-Length framing, keep-alive, ordered pipelining,
-`Expect: 100-continue`, HEAD, idle timeouts, connection limits, and 400/413/431
+`Expect: 100-continue`, HEAD, idle timeouts, connection limits, and 400/413/414/431
 responses. Request bodies using Transfer-Encoding receive 501. Each connection
 has one exchange in flight; back-pressure uses `tcp_write`, `tcp_sent`, and
 `tcp_poll`.

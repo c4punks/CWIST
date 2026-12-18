@@ -4134,6 +4134,7 @@ static int app_parse_error_status(cwist_http_parse_error_t perr) {
         case CWIST_HTTP_PARSE_BODY_TOO_LARGE: return 413;
         case CWIST_HTTP_PARSE_EXPECT_FAILED: return 417;
         case CWIST_HTTP_PARSE_HEADER_OVERFLOW: return 431;
+        case CWIST_HTTP_PARSE_URI_TOO_LONG: return 414;
         case CWIST_HTTP_PARSE_TE_UNSUPPORTED: return 501;
         default: return 0;
     }

@@ -107,6 +107,16 @@ cwist_http_request *cwist_http_parse_request_block(const char *buf, size_t heade
                                                    cwist_http_parse_error_t *err_out);
 
 /**
+ * @brief Which error a request head over the read-buffer limit gets.
+ *
+ * RFC 9112 section 3: when the request line itself has no end within the
+ * first @p limit octets (after leading empty lines), the request-target is
+ * too long and the answer is 414; otherwise the header fields are, and the
+ * answer is 431 (#1674).
+ */
+cwist_http_parse_error_t cwist_http_overflow_error(const char *buf, size_t len, size_t limit);
+
+/**
  * @brief Whether an HTTP/1.1 request with Expect: 100-continue is owed an
  *        interim 100 now.
  *
