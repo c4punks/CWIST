@@ -519,23 +519,16 @@ Functions</h2></td></tr>
 
 <p>Compression middleware factory. </p>
 <p>Chooses a registered backend based on the request's Accept-Encoding header, runs the handler chain, then compresses the response body.</p>
+<p>When no backend is registered yet, this registers the built-in ones (brotli, zstd, gzip, deflate, preferred in that order when the client rates them equally). Register backends before calling it to choose your own set; <a class="el" href="../../df/d4c/compress_8h.html#ac4d46953471ce216fe2ab53d6ad2fb3a" title="Unregister all compression backends.">cwist_compress_unregister_all()</a> after it leaves none.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">min_body_size</td><td>Minimum uncompressed body size (in bytes) to trigger compression. Use 0 to compress all bodies. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Middleware function pointer.</dd></dl>
-<p>Compression middleware factory.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">min_body_size</td><td>Minimum body size, in bytes, for compression to apply. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>Middleware handler that compresses eligible responses. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Middleware function pointer. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01030">1030</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01042">1042</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
 
 </div>
 </div>
@@ -570,9 +563,10 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+<p>Create compression middleware with an independent threshold per registration. Registers the built-in backends like <a class="el" href="../../d0/d6b/compress_8c.html#abf34e6f515162b89d169d928fd34327c" title="Compression middleware factory.">cwist_mw_compress()</a> does.</p>
 <p>Create compression middleware with an independent threshold per registration. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01036">1036</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01049">1049</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 

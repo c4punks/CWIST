@@ -108,8 +108,8 @@ $(document).ready(function(){initNavTree('d4/df1/md_docs_2ko_2maintaining.html',
   <div class="headertitle"><div class="title">메인테이너 정책</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md747"></a> 이 문서는 CWIST 릴리스를 만들고, 벤더링한 의존성을 다루고, 문서를 작성할 때 따르는 작업 정책을 정리합니다. <code>CONTRIBUTING.md</code>는 기여자가 PR을 여는 데 필요한 내용을 다루고, 이 문서는 메인테이너가 릴리스를 내는 데 필요한 내용을 다룹니다. 두 문서가 겹치는 부분에서는 <code>CONTRIBUTING.md</code>의 "Releases and patch releases"가 릴리스가 통과해야 하는 게이트를 나열하고, 이 문서는 릴리스를 만드는 절차를 설명합니다.</p>
-<h1><a class="anchor" id="autotoc_md748"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md753"></a> 이 문서는 CWIST 릴리스를 만들고, 벤더링한 의존성을 다루고, 문서를 작성할 때 따르는 작업 정책을 정리합니다. <code>CONTRIBUTING.md</code>는 기여자가 PR을 여는 데 필요한 내용을 다루고, 이 문서는 메인테이너가 릴리스를 내는 데 필요한 내용을 다룹니다. 두 문서가 겹치는 부분에서는 <code>CONTRIBUTING.md</code>의 "Releases and patch releases"가 릴리스가 통과해야 하는 게이트를 나열하고, 이 문서는 릴리스를 만드는 절차를 설명합니다.</p>
+<h1><a class="anchor" id="autotoc_md754"></a>
 릴리스 범위</h1>
 <p>알려진 미해결 수정은 모두 릴리스에 포함합니다. 메인테이너가 명시적으로 결정하지 않는 한 어떤 항목도 빼지 않습니다.</p>
 <p>태그를 만들기 전에 해당 릴리스 라인의 미해결 항목을 모두 나열합니다.</p>
@@ -121,13 +121,13 @@ $(document).ready(function(){initNavTree('d4/df1/md_docs_2ko_2maintaining.html',
 <p>목록의 각 항목은 이번 릴리스에서 수정하거나, 메인테이너의 명시적인 결정에 따라 미룹니다. 미루기로 한 항목은 사유와 함께 이슈와 릴리스 노트에 적습니다. 끝나지 않은 수정을 릴리스 노트에 알려진 제한 사항으로 적는 것만으로는 이 결정을 대신할 수 없습니다.</p>
 <p>일정이 촉박하다는 이유로 범위를 줄이지 않습니다. 릴리스 시점에 아직 진행 중인 수정이 있으면 그 수정을 먼저 끝내거나, 해당 수정 없이 릴리스할지를 메인테이너가 결정합니다. 보안 수정은 이런 식으로 미루지 않습니다.</p>
 <p>아래 "WebTransport" 절에서 설명하는 WebTransport 미지원 항목은 이미 미루기로 결정되어 있으므로 릴리스마다 다시 논의하지 않아도 됩니다.</p>
-<h1><a class="anchor" id="autotoc_md749"></a>
+<h1><a class="anchor" id="autotoc_md755"></a>
 의존성</h1>
 <p>벤더링한 의존성은 <code>lib/</code> 아래의 Git 서브모듈입니다. 서브모듈이 가리키는 커밋이 그 의존성의 고정 버전입니다.</p>
-<h2><a class="anchor" id="autotoc_md750"></a>
+<h2><a class="anchor" id="autotoc_md756"></a>
 main과 LTS는 공식 업스트림 릴리스를 따릅니다</h2>
 <p><code>main</code>과 LTS 라인에서는 각 서브모듈을 해당 의존성의 공식 업스트림 릴리스에 수정 없이 고정합니다. <code>lib/lsquic</code>은 업스트림 <code>litespeedtech/lsquic</code>을 따릅니다. 업스트림이 아직 릴리스하지 않은 긴급 수정만 예외이며, 이런 수정은 포크가 아니라 패치로 관리합니다.</p>
-<h2><a class="anchor" id="autotoc_md751"></a>
+<h2><a class="anchor" id="autotoc_md757"></a>
 긴급 수정은 patches/에 둡니다</h2>
 <p>업스트림에 없는 수정은 CWIST 트리의 <code>patches/&lt;dependency&gt;/</code> 아래에 둡니다. <code>patches/lsquic/</code>이 그 예입니다. 파일 배치와 각 패치에 넣는 헤더는 <code>patches/README.md</code>에 설명되어 있습니다.</p>
 <ul>
@@ -136,15 +136,15 @@ main과 LTS는 공식 업스트림 릴리스를 따릅니다</h2>
 <li>모든 패치는 업스트림 반영을 우선합니다. 패치는 작게, 업스트림이 받아들일 수 있는 형태로 작성하고, 이 저장소에 추가하는 시점에 업스트림에도 제출합니다.</li>
 <li>고정한 업스트림 릴리스에 해당 수정이 포함되면 패치를 바로 삭제합니다.</li>
 </ul>
-<h2><a class="anchor" id="autotoc_md752"></a>
+<h2><a class="anchor" id="autotoc_md758"></a>
 고정 버전 변경은 반드시 알립니다</h2>
 <p><code>main</code>이나 LTS 라인에서 서브모듈의 고정 버전을 바꾸면 PR 설명과 릴리스 노트에 의존성 이름, 이전 리비전과 새 리비전, 변경 사유를 밝힙니다. <code>patches/</code> 아래의 파일을 추가하거나 변경하거나 삭제할 때도 마찬가지입니다. 다른 변경에 딸려서 고정 버전이 바뀌는 일은 없어야 합니다.</p>
 <p>태그를 만들기 전에 고정 버전을 이전 릴리스와 비교하고, 차이가 모두 릴리스 노트에 있는지 확인합니다.</p>
 <div class="fragment"><div class="line">git diff --submodule=short &lt;previous-tag&gt; HEAD -- lib/</div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md753"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md759"></a>
 dev에는 실험적인 포크를 둘 수 있습니다</h2>
 <p><code>dev</code>는 의도적으로 다른 <code>lib/lsquic</code> 리비전을 고정합니다. <code>DEV_LSQUIC.md</code>에서 설명하는 WebTransport 초안 작업이 들어 있는 포크입니다. 이는 의도한 것이며 <code>main</code>과 맞추지 않습니다. <code>dev</code>가 lsquic 포크를 통해 받은 수정은 고정 버전을 복사하는 방식으로 <code>main</code>에 가져오지 않습니다. CWIST 자체 코드로 포팅하거나 <code>patches/lsquic/</code> 아래의 패치로 관리합니다.</p>
-<h1><a class="anchor" id="autotoc_md754"></a>
+<h1><a class="anchor" id="autotoc_md760"></a>
 WebTransport</h1>
 <p><code>main</code>에서는 WebTransport 전체 지원(이슈 #17)을 추진하지 않습니다.</p>
 <ul>
@@ -153,12 +153,12 @@ WebTransport</h1>
 <li>lsquic의 초안 코드를 바꿔야 해결되는 WebTransport 및 데이터그램 적합성 미충족 항목은 예상된 실패로 기록해 둡니다.</li>
 </ul>
 <p>실험적인 WebTransport 서버와 클라이언트는 <code>dev</code>에 남겨 둡니다.</p>
-<h1><a class="anchor" id="autotoc_md755"></a>
+<h1><a class="anchor" id="autotoc_md761"></a>
 릴리스 절차</h1>
-<h2><a class="anchor" id="autotoc_md756"></a>
+<h2><a class="anchor" id="autotoc_md762"></a>
 dev에서 main으로</h2>
 <p>수정은 PR을 통해 <code>dev</code>에 들어갑니다. 그다음 메인테이너가 리뷰를 마친 커밋을 체리픽하는 PR을 <code>main</code>에 엽니다. <code>main</code>과 <code>dev</code>는 서로 갈라져 있어서 체리픽한 커밋을 <code>main</code>의 코드에 맞게 포팅해야 할 수 있습니다. 포팅한 경우에는 PR에 그 사실을 적습니다.</p>
-<h2><a class="anchor" id="autotoc_md757"></a>
+<h2><a class="anchor" id="autotoc_md763"></a>
 main 릴리스 태그 만들기</h2>
 <ol type="1">
 <li><code>main</code>에 메시지가 <code>CWIST vX.Y.Z</code>인 annotated 태그 <code>vX.Y.Z</code>를 만듭니다.</li>
@@ -168,7 +168,7 @@ main 릴리스 태그 만들기</h2>
 </div><!-- fragment --><p class="startli"><code>dist/cwist-X.Y.Z.tar.gz</code>를 릴리스에 업로드합니다.</p>
 </li>
 </ol>
-<h2><a class="anchor" id="autotoc_md758"></a>
+<h2><a class="anchor" id="autotoc_md764"></a>
 LTS 패치 릴리스</h2>
 <p>v4 LTS 라인에는 해당 라인에 적용되는 수정을 날짜가 붙은 패치 릴리스로 반영합니다.</p>
 <ul>
@@ -182,7 +182,7 @@ LTS 패치 릴리스</h2>
 <div class="fragment"><div class="line">make WERROR=1 test</div>
 <div class="line">make SANITIZE=address,undefined test</div>
 <div class="line">make tsan-test</div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md759"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md765"></a>
 Homebrew 탭</h2>
 <p>탭은 <code>c4punks/homebrew-cwist</code> 저장소입니다.</p>
 <ul>
@@ -192,7 +192,7 @@ Homebrew 탭</h2>
 <li>이 저장소의 <code>packaging/homebrew/cwist.rb</code>는 <code>Formula/cwist.rb</code>와 같은 내용을 유지하며, 같은 단계에서 함께 갱신합니다.</li>
 </ul>
 <p>탭을 푸시하기 전에, 업로드한 tarball이 <code>CWIST_SQLITE_FTS5=1</code>로 빌드되고 설치되는지, 포뮬러의 테스트 프로그램이 <code>pkg-config</code>를 통해 링크되는지 확인합니다.</p>
-<h1><a class="anchor" id="autotoc_md760"></a>
+<h1><a class="anchor" id="autotoc_md766"></a>
 문서 언어</h1>
 <p>기준 언어는 영어입니다. 영어 문서를 먼저 작성하거나 수정합니다. 한국어 문서를 제외한 저장소의 모든 내용은 영어와 일반 ASCII로 작성합니다. 소스 주석, 커밋 메시지, PR 본문, 릴리스 노트, README, 패치 헤더가 모두 해당합니다.</p>
 <p><code>docs/</code> 아래의 모든 문서에는 <code>docs/ko/</code> 아래 같은 상대 경로에 한국어판이 있습니다. 한 페이지 튜토리얼 <code><a class="el" href="../../d5/d46/cwist__tutorial_8md.html">docs/tutorial/cwist_tutorial.md</a></code>의 한국어판은 <code><a class="el" href="../../d5/da8/korean_2cwist__tutorial_8md.html">docs/tutorial/korean/cwist_tutorial.md</a></code>에 있습니다.</p>

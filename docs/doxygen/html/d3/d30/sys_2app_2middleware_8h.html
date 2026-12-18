@@ -331,7 +331,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:af4504a9f9f2a2395ec721cc6cf0bf46e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Access log middleware factory.  <br /></td></tr>
 <tr class="separator:af4504a9f9f2a2395ec721cc6cf0bf46e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aea3a871e2f49f765a5ab7ae87f3354df" id="r_aea3a871e2f49f765a5ab7ae87f3354df"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aea3a871e2f49f765a5ab7ae87f3354df">cwist_mw_rate_limit_ip</a> (int requests_per_minute)</td></tr>
-<tr class="memdesc:aea3a871e2f49f765a5ab7ae87f3354df"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fixed-window rate limiter middleware (per-IP).  <br /></td></tr>
+<tr class="memdesc:aea3a871e2f49f765a5ab7ae87f3354df"><td class="mdescLeft">&#160;</td><td class="mdescRight">Per-IP token-bucket rate limiter middleware.  <br /></td></tr>
 <tr class="separator:aea3a871e2f49f765a5ab7ae87f3354df"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a60f79d5cf2b4889c3d09b4c26b50d218" id="r_a60f79d5cf2b4889c3d09b4c26b50d218"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#a60f79d5cf2b4889c3d09b4c26b50d218">cwist_mw_rate_limit_ip_redis</a> (const <a class="el" href="../../d8/d24/structcwist__rate__limit__redis__cfg__t.html">cwist_rate_limit_redis_cfg_t</a> *cfg)</td></tr>
 <tr class="memdesc:a60f79d5cf2b4889c3d09b4c26b50d218"><td class="mdescLeft">&#160;</td><td class="mdescRight">Shared per-IP 60-second window using one atomic Redis Lua command.  <br /></td></tr>
@@ -421,7 +421,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for access logging. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00399">399</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00403">403</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -451,16 +451,17 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer.</dd></dl>
 <p>Response compression middleware factory.</p>
-<p>Compression middleware factory.</p>
+<p>Chooses a registered backend based on the request's Accept-Encoding header, runs the handler chain, then compresses the response body.</p>
+<p>When no backend is registered yet, this registers the built-in ones (brotli, zstd, gzip, deflate, preferred in that order when the client rates them equally). Register backends before calling it to choose your own set; <a class="el" href="../../df/d4c/compress_8h.html#ac4d46953471ce216fe2ab53d6ad2fb3a" title="Unregister all compression backends.">cwist_compress_unregister_all()</a> after it leaves none.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">min_body_size</td><td>Minimum body size, in bytes, for compression to apply. </td></tr>
+    <tr><td class="paramname">min_body_size</td><td>Minimum uncompressed body size (in bytes) to trigger compression. Use 0 to compress all bodies. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Middleware handler that compresses eligible responses. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Middleware function pointer. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01030">1030</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01042">1042</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
 
 </div>
 </div>
@@ -497,7 +498,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Create compression middleware with an independent threshold per registration. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01036">1036</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01049">1049</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
 
 </div>
 </div>
@@ -520,9 +521,9 @@ Functions</h2></td></tr>
 <p>Same-origin-only middleware with no cross-origin access by default. </p>
 <p>This compatibility entry point emits no Access-Control-Allow-Origin header. Use <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aa29700344d0115bb9b1f817bd41ec763" title="Allow one exact Origin, or every origin when allowed_origin is &quot;*&quot;.">cwist_mw_cors_allow_origin()</a> to opt in to a specific origin or "*". </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00728">728</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00784">784</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00671">cwist_mw_cors_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00727">cwist_mw_cors_handler()</a>.</p>
 
 </div>
 </div>
@@ -545,9 +546,9 @@ Functions</h2></td></tr>
 <p>Allow one exact Origin, or every origin when <code>allowed_origin</code> is "*". </p>
 <p>Matching requests receive CORS headers and valid preflights return 204. Disallowed origins receive no CORS headers and continue through the chain. The origin string is copied. Eight distinct configurations are supported. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00700">700</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00756">756</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00676">CWIST_CORS_MAX_CFGS</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00732">CWIST_CORS_MAX_CFGS</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -586,7 +587,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware wrapper bound to the supplied secret, or NULL on overflow, allocation failure, or when the JWT module is compiled out (CWIST_JWT=0). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00864">864</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00920">920</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
@@ -626,7 +627,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Active decoded claims, or NULL when the request is not inside JWT auth on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00922">922</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00978">978</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -650,9 +651,9 @@ Functions</h2></td></tr>
 <p>Prometheus metrics collection middleware.</p>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for request metrics. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00436">436</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00440">440</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00418">cwist_mw_metrics_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00422">cwist_mw_metrics_handler()</a>.</p>
 
 </div>
 </div>
@@ -715,7 +716,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00377">377</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00146">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00512">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00763">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00142">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00056">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00145">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00144">cwist_otel_cfg_t::service_name</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00158">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00512">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00763">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00154">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00056">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00157">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00156">cwist_otel_cfg_t::service_name</a>.</p>
 
 </div>
 </div>
@@ -735,8 +736,10 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Fixed-window rate limiter middleware (per-IP). </p>
-<p>Fixed-window rate limiter middleware (per-IP).</p>
+<p>Per-IP token-bucket rate limiter middleware. </p>
+<p>Each client IP (IPv6 grouped by /64) gets a bucket of <code>requests_per_minute</code> tokens that refills continuously at that rate, so a client may burst up to the limit and then sends at the refill rate. Over the limit the reply is 429 with Retry-After. The buckets are shared by the worker processes of one <a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a> (CWIST_WORKERS), so the limit applies to the whole server process group; separate server processes or hosts each have their own limit, see <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#a60f79d5cf2b4889c3d09b4c26b50d218" title="Shared per-IP 60-second window using one atomic Redis Lua command.">cwist_mw_rate_limit_ip_redis()</a> for one shared limit. At most 1024 clients are tracked; past that the least recently seen one is dropped.</p>
+<p>Per-IP token-bucket rate limiter middleware.</p>
+<p>Per-IP token-bucket rate limiter middleware, shared by the workers of one server (see <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html" title="Built-in middleware factories.">cwist/sys/app/middleware.h</a>).</p>
 <p>Every call allocates a distinct limiter configuration, including repeated calls with the same rate. Returns NULL when all configuration slots are used.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -746,7 +749,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for per-IP rate limiting, or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00616">616</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00672">672</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -772,7 +775,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../dc/d97/rate__limit__redis_8c_source.html#l00139">139</a> of file <a class="el" href="../../dc/d97/rate__limit__redis_8c_source.html">rate_limit_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00037">cwist_rate_limit_redis_cfg_t::fail_closed</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00035">cwist_rate_limit_redis_cfg_t::key_prefix</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00033">cwist_rate_limit_redis_cfg_t::pool</a>, <a class="el" href="../../dc/d97/rate__limit__redis_8c_source.html#l00018">REDIS_RATE_PREFIX_MAX</a>, <a class="el" href="../../dc/d97/rate__limit__redis_8c_source.html#l00017">REDIS_RATE_SLOTS</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00034">cwist_rate_limit_redis_cfg_t::requests_per_minute</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00036">cwist_rate_limit_redis_cfg_t::timeout_ms</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00049">cwist_rate_limit_redis_cfg_t::fail_closed</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00047">cwist_rate_limit_redis_cfg_t::key_prefix</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00045">cwist_rate_limit_redis_cfg_t::pool</a>, <a class="el" href="../../dc/d97/rate__limit__redis_8c_source.html#l00018">REDIS_RATE_PREFIX_MAX</a>, <a class="el" href="../../dc/d97/rate__limit__redis_8c_source.html#l00017">REDIS_RATE_SLOTS</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00046">cwist_rate_limit_redis_cfg_t::requests_per_minute</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00048">cwist_rate_limit_redis_cfg_t::timeout_ms</a>.</p>
 
 </div>
 </div>
@@ -795,7 +798,9 @@ Functions</h2></td></tr>
 <p>Reset the process-local IP table; Redis configs and keys are unchanged. </p>
 <p>Reset the process-local IP table; Redis configs and keys are unchanged. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00600">600</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00656">656</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00479">ip_bucket_count</a>.</p>
 
 </div>
 </div>
@@ -833,7 +838,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer, or NULL for an unsupported header name. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00124">124</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00128">128</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>

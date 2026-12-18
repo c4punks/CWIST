@@ -61,6 +61,7 @@ var http_8c =
     [ "cwist_http_live_idle_leave", "dd/d43/http_8c.html#a2c1a65f0ecee7a4a18bfe23ac8e80fe8", null ],
     [ "cwist_http_method_overlong", "dd/d43/http_8c.html#a00985ae036d9c8340e1539f452732dfa", null ],
     [ "cwist_http_method_to_string", "dd/d43/http_8c.html#adde639ceb53c7811c918fc8ceb0a655b", null ],
+    [ "cwist_http_overflow_error", "dd/d43/http_8c.html#a1b912106e1b730f601db51f8f67906c9", null ],
     [ "cwist_http_parse_date", "dd/d43/http_8c.html#a394c9751e319841e0f4f41c3c5c267db", null ],
     [ "cwist_http_parse_request", "dd/d43/http_8c.html#aa46e254982091a9abaae4a4030a84831", null ],
     [ "cwist_http_parse_request_block", "dd/d43/http_8c.html#ae92344790b65554f126e53941a0dab56", null ],

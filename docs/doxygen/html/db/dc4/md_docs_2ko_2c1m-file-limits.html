@@ -108,21 +108,21 @@ $(document).ready(function(){initNavTree('db/dc4/md_docs_2ko_2c1m-file-limits.ht
   <div class="headertitle"><div class="title">C1M 파일 한도</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md647"></a> 이슈 #25를 부분적으로 수정한 내용입니다.</p>
-<h1><a class="anchor" id="autotoc_md648"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md653"></a> 이슈 #25를 부분적으로 수정한 내용입니다.</p>
+<h1><a class="anchor" id="autotoc_md654"></a>
 원인</h1>
 <p>기존 코드는 <code>setrlimit</code>을 호출하기 전에 두 파일 한도를 모두 1050000으로 설정합니다. 호출이 실패하면 두 번째 호출은 코드가 이미 바꿔 놓은 값을 사용합니다. 그래서 원래의 하드 한도 값을 잃어버립니다.</p>
 <p>테스트 컨테이너에서 소프트 한도는 1024에 머물렀고, 하드 한도는 524288이었습니다. 소프트 한도가 낮아서 C1M 연결 한도도 낮아졌습니다. 프로세스 하나와 HTTP 워커 하나로 실행했을 때, 열린 연결 40개 중 8개가 HTTP 503을 받았습니다.</p>
-<h1><a class="anchor" id="autotoc_md649"></a>
+<h1><a class="anchor" id="autotoc_md655"></a>
 변경</h1>
 <p>이제 코드는 기존 하드 한도 안에서만 소프트 한도를 올립니다. 하드 한도를 바꾸지 않고, 이미 더 높게 설정된 소프트 한도를 낮추지도 않습니다. 시스템 호출이 실패하면 성공 메시지가 아니라 오류 메시지를 출력합니다.</p>
 <p>이 변경을 적용하자 테스트 컨테이너는 소프트 한도 524288을 사용했습니다. 연결 40개가 모두 HTTP 200을 받았고, 하드 한도는 바뀌지 않았습니다.</p>
-<h1><a class="anchor" id="autotoc_md650"></a>
+<h1><a class="anchor" id="autotoc_md656"></a>
 튜닝</h1>
 <p>목표값 1050000은 컴파일 타임 기본값(<code><a class="el" href="../../df/d7f/app_8c.html">src/sys/app/app.c</a></code>의 <code>CWIST_DEFAULT_FD_LIMIT_TARGET</code>)이며, <code>CWIST_FD_LIMIT_TARGET</code>으로 덮어쓸 수 있습니다. 이런 종류의 설정값에 프로젝트가 적용하는 관례(<code>CWIST_MALLOC_ARENA_MAX</code>, <code>CWIST_POOL_SHARDS</code>, <code>CWIST_HTTP_YIELD_BATCH</code>, ...)를 그대로 따랐습니다. 기본값이 배포 환경에 맞지 않을 때 설정하세요. 컨테이너 할당량이 더 작은 경우나, 연결 하나당 fd를 둘 이상 여는 워크로드(프록시, 연결별 임시 파일이나 로그 파일)가 그런 경우입니다.</p>
 <p>유효한 양의 정수가 아닌 값(미설정, 빈 값, 숫자가 아닌 값, 뒤에 불필요한 문자가 붙은 값, 0, 음수)은 모두 기본값으로 폴백합니다. <code>cwist_app_tune_system()</code>이 <code>target == 0</code>이나 일부만 파싱된 숫자로 실행되는 일은 없습니다. 위에서 설명한 하드 한도 클램프와, 한도가 이미 충분하면 아무것도 하지 않는 동작은 목표값이 환경 변수에서 왔든 기본값에서 왔든 똑같이 적용됩니다.</p>
 <div class="fragment"><div class="line">CWIST_FD_LIMIT_TARGET=200000 ./your_cwist_app</div>
-</div><!-- fragment --><h1><a class="anchor" id="autotoc_md651"></a>
+</div><!-- fragment --><h1><a class="anchor" id="autotoc_md657"></a>
 검사</h1>
 <ul>
 <li>자식 프로세스 검사 세 개는 실제 파일 한도를 사용합니다.</li>

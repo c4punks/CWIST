@@ -1,6 +1,7 @@
 var jwt_8h =
 [
     [ "cwist_jwt_chunk", "d0/d64/structcwist__jwt__chunk.html", "d0/d64/structcwist__jwt__chunk" ],
+    [ "CWIST_JWT_NO_EXPIRY", "d5/d6c/jwt_8h.html#adb43ba6ca8235ccd5f5eaecaedeef0aa", null ],
     [ "cwist_jwt_chunk_t", "d5/d6c/jwt_8h.html#aa133f81e0aae31118e13a6eaeda8dfd9", null ],
     [ "cwist_jwt_claims", "d5/d6c/jwt_8h.html#a3d2807564663ad54f5921a3ce6d95aa0", null ],
     [ "cwist_jwt_chunks_free", "d5/d6c/jwt_8h.html#aea871d4338c9ae6eae0aa726f45e0e68", null ],

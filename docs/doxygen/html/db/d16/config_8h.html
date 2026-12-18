@@ -171,7 +171,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:a65cb03dd1203b4c1a33bf4aed3a6eb1b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Load environment variables with a prefix.  <br /></td></tr>
 <tr class="separator:a65cb03dd1203b4c1a33bf4aed3a6eb1b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a438170d182ee20247735b3869c7905bf" id="r_a438170d182ee20247735b3869c7905bf"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d16/config_8h.html#a438170d182ee20247735b3869c7905bf">cwist_config_load_file</a> (<a class="el" href="../../db/dcb/structcwist__config.html">cwist_config</a> *cfg, const char *path)</td></tr>
-<tr class="memdesc:a438170d182ee20247735b3869c7905bf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Load a configuration file.  <br /></td></tr>
+<tr class="memdesc:a438170d182ee20247735b3869c7905bf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Load a configuration file in .env format.  <br /></td></tr>
 <tr class="separator:a438170d182ee20247735b3869c7905bf"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr><td colspan="2"><div class="groupHeader">Access</div></td></tr>
 <tr class="memitem:af8e3d0f53c8bd0c22544691e4aff2b5b" id="r_af8e3d0f53c8bd0c22544691e4aff2b5b"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../db/d16/config_8h.html#af8e3d0f53c8bd0c22544691e4aff2b5b">cwist_config_get</a> (<a class="el" href="../../db/dcb/structcwist__config.html">cwist_config</a> *cfg, const char *key)</td></tr>
@@ -245,7 +245,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../db/d16/config_8h_source.html#l00020">cwist_config::bucket_count</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00019">cwist_config::buckets</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d3/d95/config_8c_source.html#l00019">CWIST_CONFIG_BUCKETS</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00512">cwist_full_gc_enabled()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00763">cwist_gc_scope_disown()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l01876">cwist_app_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l01946">cwist_app_create()</a>.</p>
 
 </div>
 </div>
@@ -278,7 +278,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../db/d16/config_8h_source.html#l00020">cwist_config::bucket_count</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00019">cwist_config::buckets</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00013">cwist_config_bucket::key</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00015">cwist_config_bucket::next</a>, and <a class="el" href="../../db/d16/config_8h_source.html#l00014">cwist_config_bucket::value</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02141">cwist_app_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02211">cwist_app_destroy()</a>.</p>
 
 </div>
 </div>
@@ -495,8 +495,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Load a configuration file. </p>
-<p>Load a configuration file.</p>
+<p>Load a configuration file in .env format. </p>
+<p>One <code>KEY=value</code> per line; an optional leading <code>export</code> is ignored, and blank lines, lines starting with '#' and lines without '=' are skipped. Whitespace around the key and the value is trimmed. A value that starts with a single or double quote ends at the matching quote and is taken as is, without escape processing. In an unquoted value, '#' at its start or after a space or tab starts a comment (<code>PORT=8080 # dev</code> is "8080"), while '#' inside a word is kept (<code>URL=a#b</code>). A file that cannot be opened loads nothing.</p>
+<p>Load a configuration file in .env format.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">cfg</td><td>Config store; NULL is accepted and ignored. </td></tr>
@@ -505,7 +506,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d95/config_8c_source.html#l00194">194</a> of file <a class="el" href="../../d3/d95/config_8c_source.html">config.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d95/config_8c_source.html#l00196">196</a> of file <a class="el" href="../../d3/d95/config_8c_source.html">config.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d95/config_8c_source.html#l00073">cwist_config_set()</a>, and <a class="el" href="../../d7/d69/baremetal__compat_8h.html#aaf07c1bbc2aa081a54bdd66f0e152312">getline()</a>.</p>
 
@@ -558,7 +559,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../db/d16/config_8h_source.html#l00020">cwist_config::bucket_count</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00019">cwist_config::buckets</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00013">cwist_config_bucket::key</a>, <a class="el" href="../../db/d16/config_8h_source.html#l00015">cwist_config_bucket::next</a>, and <a class="el" href="../../db/d16/config_8h_source.html#l00014">cwist_config_bucket::value</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/d95/config_8c_source.html#l00166">cwist_config_load_env()</a>, and <a class="el" href="../../d3/d95/config_8c_source.html#l00194">cwist_config_load_file()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/d95/config_8c_source.html#l00166">cwist_config_load_env()</a>, and <a class="el" href="../../d3/d95/config_8c_source.html#l00196">cwist_config_load_file()</a>.</p>
 
 </div>
 </div>

@@ -108,10 +108,10 @@ $(document).ready(function(){initNavTree('d4/de8/md_docs_2ko_2conformance_2rfc-a
   <div class="headertitle"><div class="title">RFC 적합성 감사</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md657"></a> v4.4 릴리스 게이트(#1363, #1373)의 근거가 된 조항별 검토입니다. 각 행은 요구사항, CWIST가 그 요구사항을 충족하는 방식, 확인 방법을 적습니다. SHOULD나 MAY라고 표시하지 않은 요구사항은 MUST입니다. 자동화된 테스트 스위트는 push할 때마다 <code>scripts/ci/conformance.sh</code>에서 실행됩니다. "코드"는 구현을 읽어서 확인한 요구사항을 뜻합니다.</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md663"></a> v4.4 릴리스 게이트(#1363, #1373)의 근거가 된 조항별 검토입니다. 각 행은 요구사항, CWIST가 그 요구사항을 충족하는 방식, 확인 방법을 적습니다. SHOULD나 MAY라고 표시하지 않은 요구사항은 MUST입니다. 자동화된 테스트 스위트는 push할 때마다 <code>scripts/ci/conformance.sh</code>에서 실행됩니다. "코드"는 구현을 읽어서 확인한 요구사항을 뜻합니다.</p>
 <p>상태 표기는 다음과 같습니다. **준수**는 요구사항을 따른다는 뜻입니다. **수정됨**은 함께 적은 변경을 적용한 뒤에야 따르게 되었다는 뜻입니다. **해당 없음**은 그 기능을 제공하지 않는다는 뜻입니다.</p>
 <p>2026-12-01에 dev에서 감사했습니다. 행에 해당하는 코드가 바뀌면 그 행을 다시 감사하세요.</p>
-<h1><a class="anchor" id="autotoc_md658"></a>
+<h1><a class="anchor" id="autotoc_md664"></a>
 HTTP 시맨틱과 HTTP/1.1 (RFC 9110, 9111, 9112)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -189,7 +189,7 @@ HTTP 시맨틱과 HTTP/1.1 (RFC 9110, 9111, 9112)</h1>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone">9111   </td><td class="markdownTableBodyNone">정적 파일과 에셋의 검증자, 신선도   </td><td class="markdownTableBodyNone">준수   </td><td class="markdownTableBodyNone">REDbot   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md659"></a>
+<h1><a class="anchor" id="autotoc_md665"></a>
 HTTP/2 (RFC 9113)와 HPACK (RFC 7541)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -241,7 +241,7 @@ HTTP/2 (RFC 9113)와 HPACK (RFC 7541)</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">7541 4.2, 6.3   </td><td class="markdownTableBodyNone">상대가 SETTINGS_HEADER_TABLE_SIZE를 낮추면 인코더가 테이블 크기 갱신을 보냄   </td><td class="markdownTableBodyNone"><b>수정됨</b> (이번 감사)   </td><td class="markdownTableBodyNone">h2probe   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md660"></a>
+<h1><a class="anchor" id="autotoc_md666"></a>
 HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)</h1>
 <p>QUIC 전송 계층과 QPACK은 lsquic(c4punks 포크)의 구현입니다. 아래 조항은 h3spec 0.1.15(86개 케이스, 보류 없음)로 확인하고, <code><a class="el" href="../../de/daf/http3_8c.html" title="lsquic/BoringSSL-based HTTP/3 server for CWIST.">src/net/http/http3.c</a></code>의 CWIST 계층을 읽어서 확인했습니다.</p>
 <table class="markdownTable">
@@ -294,7 +294,7 @@ HTTP/3 (RFC 9114), QPACK (RFC 9204), QUIC (RFC 9000, 9001, 9368)</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">RFC 9297 2.1   </td><td class="markdownTableBodyNone">아직 열리지 않은 스트림의 데이터그램은 버리거나 버퍼링. 스트림 한도를 넘으면 H3_ID_ERROR (SHOULD)   </td><td class="markdownTableBodyNone">열리지 않은 스트림의 경우는 통과함 (h3wt-03). 미해결: 스트림 한도를 넘으면 H3_DATAGRAM_ERROR로 연결이 닫힘 (예상된 실패 h3wt-04)   </td><td class="markdownTableBodyNone">cwist-conformance   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md661"></a>
+<h1><a class="anchor" id="autotoc_md667"></a>
 WebSocket (RFC 6455)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
