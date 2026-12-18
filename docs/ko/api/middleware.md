@@ -161,7 +161,7 @@ const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims
 이 객체는 `cwist_jwt_claims_destroy()`가 호출될 때까지 빌려 쓰는 것이며, 미들웨어가 만든 클레임이라면 체인이 JWT 미들웨어로 돌아올 때 파괴됩니다. 수정하거나 삭제하면 안 되고, 더 오래 보관하려면 `cJSON_Duplicate()`로 복사하세요. `claims`가 NULL이면 NULL을 반환합니다.
 
 ### 압축 미들웨어
-`Accept-Encoding`을 확인하고, 등록된 백엔드(gzip 또는 zstd)로 응답 본문을 압축한 뒤 `Content-Encoding`을 추가합니다. 본문이 `min_body_size` 바이트 이상일 때만 압축합니다. `cwist_async_defer()`로 지연시킨 응답은 압축하지 않고 보냅니다. 핸들러가 응답을 지연시키는 순간부터 그 응답은 완료 처리 쪽 소유이기 때문입니다.
+`Accept-Encoding`을 확인하고, 등록된 백엔드로 응답 본문을 압축한 뒤 `Content-Encoding`을 추가합니다. 미들웨어를 만들 때 등록된 백엔드가 없으면 내장 백엔드인 brotli, zstd, gzip, deflate를 등록합니다. 클라이언트가 같은 우선순위를 매긴 경우에는 이 순서대로 고릅니다. 원하는 백엔드만 쓰려면 `cwist_mw_compress()`보다 먼저 `cwist_compress_register_backend()`를 호출하세요. 본문이 `min_body_size` 바이트 이상일 때만 압축합니다. `cwist_async_defer()`로 지연시킨 응답은 압축하지 않고 보냅니다. 핸들러가 응답을 지연시키는 순간부터 그 응답은 완료 처리 쪽 소유이기 때문입니다.
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* 1 KiB 이상인 응답을 압축 */
 ```

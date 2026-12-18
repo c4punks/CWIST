@@ -174,7 +174,7 @@ const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims
 The object is borrowed until `cwist_jwt_claims_destroy()`, which for middleware claims happens when the chain returns to the JWT middleware. Do not modify or delete it; use `cJSON_Duplicate()` to keep a copy. It returns NULL when `claims` is NULL.
 
 ### Compression Middleware
-Inspects `Accept-Encoding`, compresses the response body with a registered backend (gzip/zstd), and adds `Content-Encoding`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
+Inspects `Accept-Encoding`, compresses the response body with a registered backend, and adds `Content-Encoding`. If no backend is registered when the middleware is created, it registers the built-in ones: brotli, zstd, gzip and deflate, preferred in that order when the client rates them equally. To use your own set, call `cwist_compress_register_backend()` before `cwist_mw_compress()`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* compress responses >= 1 KiB */
 ```

@@ -436,7 +436,20 @@ static void test_large_body_footprint(void) {
 }
 #endif
 
+/* #1679: with nothing registered, the middleware registers the built-in
+ * backends instead of silently compressing nothing. */
+static void test_default_backends(void) {
+    cwist_compress_unregister_all();
+    check_encoding("gzip", "gzip");
+    check_encoding("gzip, deflate, br, zstd", "br");
+    check_encoding("zstd", "zstd");
+    check_encoding("identity", NULL);
+    cwist_compress_unregister_all();
+    printf("Passed default backend registration test.\n");
+}
+
 int main(void) {
+    test_default_backends();
     test_gzip();
     test_brotli();
     test_accept_encoding_negotiation();
