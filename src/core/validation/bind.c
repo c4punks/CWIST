@@ -548,9 +548,13 @@ static cwist_query_map *bind_parse_form(const char *payload) {
  */
 static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *payload, bool is_json,
                                void *out, cwist_bind_result_t *result) {
-    if (!schema || !out || !result) return false;
+    if (!result) return false;
     memset(result, 0, sizeof(*result));
     result->ok = true;
+    if (!schema || !out) {
+        bind_add_error(result, "(schema)", "invalid arguments: schema and out are required");
+        return false;
+    }
 
     if (!payload) {
         bind_add_error(result, "(root)", "missing request body");
@@ -791,10 +795,16 @@ void cwist_bind_write_error_response(cwist_http_response *res, const cwist_bind_
  * @param out Destination struct; must not be NULL.
  * @return true when binding succeeded; false when an error response was written.
  * @retval true @p out is fully written, @p res untouched.
- * @retval false A 400 error response was written to @p res.
+ * @retval false A 400 error response was written to @p res, or a 500 one
+ *         when @p schema or @p out is NULL.
  */
 bool cwist_app_req_bind_json_or_400(cwist_http_request *req, cwist_http_response *res,
                                     const cwist_bind_schema_t *schema, void *out) {
+    if (!schema || !out) {
+        /* A programming error, not a bad request (#1666). */
+        if (res) bind_write_internal_error(res);
+        return false;
+    }
     cwist_bind_result_t result;
     if (!cwist_app_req_bind_json(req, schema, out, &result)) {
         cwist_bind_write_error_response(res, &result);
