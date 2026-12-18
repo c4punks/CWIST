@@ -79,7 +79,7 @@ static void test_cookie_parse_and_get(void) {
     assert(theme != NULL && strcmp(theme, "dark") == 0);
 
     const char *spaced = cwist_cookie_get(map, "spaced");
-    assert(spaced != NULL && strcmp(spaced, "value  ") == 0);
+    assert(spaced != NULL && strcmp(spaced, "value") == 0); /* RFC 6265 5.2 (#1675) */
 
     /* Empty name or missing cookies should return NULL */
     assert(cwist_cookie_get(map, "") == NULL);
@@ -223,7 +223,20 @@ static void test_cookie_security_prefixes(void) {
     cwist_http_response_destroy(res);
 }
 
+/* #1675: whitespace around the value is trimmed like around the name. */
+static void test_cookie_value_trimmed(void) {
+    cwist_query_map *map = cwist_query_map_create();
+    assert(map);
+    cwist_cookie_parse(map, " a = 1 ;b=\t\"q\" ; c=x y");
+    assert(strcmp(cwist_cookie_get(map, "a"), "1") == 0);
+    assert(strcmp(cwist_cookie_get(map, "b"), "q") == 0);
+    assert(strcmp(cwist_cookie_get(map, "c"), "x y") == 0);
+    cwist_query_map_destroy(map);
+    printf("Passed cookie value trimming.\n");
+}
+
 int main(void) {
+    test_cookie_value_trimmed();
     test_cookie_encode();
     test_cookie_decode();
     test_cookie_parse_and_get();

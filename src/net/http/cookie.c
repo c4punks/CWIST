@@ -101,7 +101,12 @@ void cwist_cookie_parse(cwist_query_map *map, const char *header) {
                 name[--nlen] = '\0';
             }
 
+            /* RFC 6265 section 5.2: trim the value as well (#1675). */
+            while (*value == ' ' || *value == '\t') value++;
             size_t vlen = strlen(value);
+            while (vlen > 0 && (value[vlen - 1] == ' ' || value[vlen - 1] == '\t')) {
+                value[--vlen] = '\0';
+            }
             if (vlen >= 2 && value[0] == '"' && value[vlen - 1] == '"') {
                 value++;
                 value[vlen - 2] = '\0';
