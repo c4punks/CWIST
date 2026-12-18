@@ -181,8 +181,10 @@ void cwist_config_load_env(cwist_config *cfg, const char *prefix) {
 
 /** @brief Load key/value pairs from a simple properties-style file.
  * Each non-blank, non-comment line must be `key=value`. Leading/trailing
- * whitespace around keys and values is trimmed, and a value wrapped in single
- * or double quotes is unquoted (no escape processing). A leading `export `
+ * whitespace around keys and values is trimmed. A value that starts with a
+ * single or double quote ends at the matching quote and is taken as is (no
+ * escape processing). In an unquoted value, '#' at its start or after a space
+ * or tab starts a comment that runs to the end of the line. A leading `export `
  * before the key is ignored, as in shell-style .env files. Lines starting
  * with '#' and lines without '=' are skipped. If the file cannot be opened, nothing is loaded.
  * @param cfg Config store; NULL is accepted and ignored.
@@ -213,14 +215,25 @@ void cwist_config_load_file(cwist_config *cfg, const char *path) {
         if (key[0] == '\0') continue;
         // trim value
         while (isspace((unsigned char)*value)) value++;
-        char *ve = value + strlen(value);
-        while (ve > value && isspace((unsigned char)ve[-1])) *--ve = '\0';
-        // unquote value
-        size_t value_len = strlen(value);
-        if (value_len >= 2 && (value[0] == '"' || value[0] == '\'') &&
-            value[value_len - 1] == value[0]) {
+        char *close = NULL;
+        if (*value == '"' || *value == '\'') close = strchr(value + 1, *value);
+        if (close) {
+            /* A quoted value ends at its closing quote; anything after it
+             * (such as a comment) is dropped. */
+            *close = '\0';
             value++;
-            value[value_len - 2] = '\0';
+        } else {
+            /* #1676: in an unquoted value, '#' at the start or after a space
+             * or tab begins a comment, as in python-dotenv and Compose.
+             * '#' inside a word ("a#b") is kept. */
+            for (char *h = value; *h; h++) {
+                if (*h == '#' && (h == value || h[-1] == ' ' || h[-1] == '\t')) {
+                    *h = '\0';
+                    break;
+                }
+            }
+            char *ve = value + strlen(value);
+            while (ve > value && isspace((unsigned char)ve[-1])) *--ve = '\0';
         }
         cwist_config_set(cfg, key, value);
     }

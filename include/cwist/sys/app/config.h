@@ -44,7 +44,16 @@ void cwist_config_destroy(cwist_config *cfg);
 void cwist_config_load_env(cwist_config *cfg, const char *prefix);
 
 /**
- * @brief Load a configuration file.
+ * @brief Load a configuration file in .env format.
+ *
+ * One `KEY=value` per line; an optional leading `export ` is ignored, and
+ * blank lines, lines starting with '#' and lines without '=' are skipped.
+ * Whitespace around the key and the value is trimmed. A value that starts
+ * with a single or double quote ends at the matching quote and is taken as
+ * is, without escape processing. In an unquoted value, '#' at its start or
+ * after a space or tab starts a comment (`PORT=8080 # dev` is "8080"), while
+ * '#' inside a word is kept (`URL=a#b`). A file that cannot be opened loads
+ * nothing.
  */
 void cwist_config_load_file(cwist_config *cfg, const char *path);
 
