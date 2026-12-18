@@ -96,8 +96,9 @@ private long seconds(long value, string what) @safe
 
 /**
  * Signs `payloadJson` with HMAC-SHA256. With `expSeconds` > 0, "iat" and
- * "exp" are added. Throws for an empty secret or a payload that is not a
- * JSON object.
+ * "exp" are added unless the payload has them (the payload wins). With 0
+ * the payload must contain "exp". Throws for an empty secret, a payload that
+ * is not a JSON object, or a missing "exp".
  */
 string jwtSign(scope const(char)[] payloadJson, scope const(char)[] secret, long expSeconds = 0) @trusted
 {
@@ -252,7 +253,7 @@ unittest
         assert(c["exp"] is null && c["n"] is null); // get reads string claims only
         auto all = c.json;
         assert(all["sub"].str == "42" && all["n"].integer == 7 && all["exp"].integer > all["iat"].integer);
-        assert(jwtVerify(jwtSign(`{"roles":["a","b"],"ok":true}`, secret), secret).json["roles"].array.length == 2);
+        assert(jwtVerify(jwtSign(`{"roles":["a","b"],"ok":true}`, secret, 60), secret).json["roles"].array.length == 2);
         assert(throws({ c.get("a\0b"); }));
         c.close();
         c.close();
@@ -264,6 +265,7 @@ unittest
     assert(jwtVerify(token, secret, 30).valid);
     assert(throws({ jwtSign(`{"a":1}`, ""); }));
     assert(throws({ jwtSign(`{"a":1}`, secret, -1); }));
+    assert(throws({ jwtSign(`{"a":1}`, secret); })); // no "exp" and no lifetime
     assert(throws({ jwtVerify(token, secret, -5); }));
     assert(throws({ jwtVerify("a\0b", secret); }));
 
