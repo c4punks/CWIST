@@ -39,6 +39,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/wait.h>
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -134,8 +135,13 @@ static void count_handler(cwist_http_request *req, cwist_http_response *res) {
     cwist_sstring_assign(res->body, body);
 }
 
+/* Why the last fetch() returned NULL, for the failure message (#1684). */
+static char g_fetch_error[160];
+
 /* One request per connection; returns the body (or NULL) in @p buf. */
 static const char *fetch(const char *path, const char *extra_headers, char *buf, size_t cap) {
+    double t0 = now_ms();
+    g_fetch_error[0] = '\0';
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return NULL;
     struct timeval timeout = {5, 0};
@@ -143,6 +149,7 @@ static const char *fetch(const char *path, const char *extra_headers, char *buf,
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)g_port)};
     inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        snprintf(g_fetch_error, sizeof(g_fetch_error), "connect: %s", strerror(errno));
         close(fd);
         return NULL;
     }
@@ -151,6 +158,7 @@ static const char *fetch(const char *path, const char *extra_headers, char *buf,
                        "GET %s HTTP/1.1\r\nHost: localhost\r\n%sConnection: close\r\n\r\n", path,
                        extra_headers ? extra_headers : "");
     if (send(fd, req, (size_t)len, 0) != len) {
+        snprintf(g_fetch_error, sizeof(g_fetch_error), "send: %s", strerror(errno));
         close(fd);
         return NULL;
     }
@@ -159,7 +167,7 @@ static const char *fetch(const char *path, const char *extra_headers, char *buf,
      * from, so the server may keep the socket open despite
      * "Connection: close" (see docs/fixed-cache-status.md). */
     size_t used = 0;
-    ssize_t n;
+    ssize_t n = 0;
     const char *body = NULL;
     long want = -1;
     while (used + 1 < cap && (n = recv(fd, buf + used, cap - 1 - used, 0)) > 0) {
@@ -172,11 +180,17 @@ static const char *fetch(const char *path, const char *extra_headers, char *buf,
         }
         if (body && want >= 0 && (long)(buf + used - body) >= want) break;
     }
+    int recv_errno = errno;
     buf[used] = '\0';
     close(fd);
     /* A body cut short of its Content-Length is a failed fetch, not a
      * reply. */
-    if (body && want >= 0 && (long)(buf + used - body) < want) return NULL;
+    if (!body || (want >= 0 && (long)(buf + used - body) < want)) {
+        snprintf(g_fetch_error, sizeof(g_fetch_error),
+                 "%zu bytes after %.0f ms, last recv %zd (%s)", used, now_ms() - t0, n,
+                 n < 0 ? strerror(recv_errno) : "closed");
+        return NULL;
+    }
     return body;
 }
 
@@ -184,6 +198,7 @@ static int hits(const char *path) {
     char q[128], buf[4096];
     snprintf(q, sizeof(q), "/count?p=%s", path);
     const char *b = fetch(q, NULL, buf, sizeof(buf));
+    if (!b) fprintf(stderr, "count query for %s: %s\n", path, g_fetch_error);
     return b ? atoi(b) : -1;
 }
 
@@ -322,7 +337,8 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
             if (b && strcmp(b, bodies[s]) == 0)
                 answered++;
             else
-                CHECK(false, "%s request %d failed or got '%s'", path, i + 1, b ? b : "(null)");
+                CHECK(false, "%s request %d failed or got '%s' %s", path, i + 1, b ? b : "(null)",
+                      g_fetch_error);
         }
         int n = hits(path);
         CHECK(n >= 0, "%s count query failed", path);
@@ -349,7 +365,8 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
      *    are not vacuous. */
     for (int i = 0; i < 5; i++) {
         b = fetch("/public", NULL, buf, sizeof(buf));
-        CHECK(b && strcmp(b, "public") == 0, "/public got '%s'", b ? b : "(null)");
+        CHECK(b && strcmp(b, "public") == 0, "/public got '%s' %s", b ? b : "(null)",
+              g_fetch_error);
     }
     if (expect_learning) {
         int n = hits("/public");
