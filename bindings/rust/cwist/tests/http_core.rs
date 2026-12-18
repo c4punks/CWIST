@@ -475,7 +475,8 @@ fn sstring_full_surface() {
     assert!(s.compare("a\0").is_err());
     assert_eq!(s.substr(2, 3).unwrap().as_str(), Some("cde"));
     assert_eq!(s.substr(4, 100).unwrap().as_str(), Some("ef"));
-    assert!(s.substr(6, 1).is_none());
+    assert_eq!(s.substr(6, 1).unwrap().as_str(), Some(""));
+    assert!(s.substr(7, 1).is_none());
     assert_eq!(s.suffix_from(3).unwrap(), b"def");
     assert!(s.suffix_from(6).is_none());
     assert_eq!(s.to_c_bytes().unwrap(), b"abcdef");
