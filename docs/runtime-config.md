@@ -118,6 +118,7 @@ Each variable has one status. The status says what v4 promises about it.
 |----------|--------|--------|---------|--------|
 | `CWIST_COMPRESS_BROTLI_QUALITY` | tuning | `0`-`11` | `5` | Brotli quality the compression middleware uses for response bodies. Higher values cost much more CPU per response on the request thread (11 is the library maximum). Read once per process. |
 | `CWIST_STATIC_CACHE_MAX_FILE` | tuning | bytes >= 0 | `8388608` | Largest static file copied into the in-memory static cache. Larger files are streamed from disk on each request instead of being read at startup. Read once per process. |
+| `CWIST_STATIC_ALLOW_DOTFILES` | tuning | `1` | unset | Serve files and directories whose name starts with "." (such as `.env` or `.git`) from static directories. Without it they get 404 and are not cached; `.well-known` is always served. Read once per process. |
 
 ## Redis
 
