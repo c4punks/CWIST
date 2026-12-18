@@ -128,7 +128,7 @@ cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 `cwist_mw_cors()`는 교차 출처를 허용하지 않는 호환용 진입점으로 남아 있습니다. 와일드카드 접근을 허용하려면 `cwist_mw_cors_allow_origin("*")`로 명시적으로 옵트인해야 합니다.
 
 ### Prometheus 메트릭 미들웨어
-Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요청 수, 지연 시간 히스토그램, 활성 연결 수를 추적합니다.
+Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요청 수, 지연 시간 히스토그램, 활성 연결 수를 추적합니다. 레지스트리와 TLS, 파이프라이닝 카운터는 워커 프로세스(`CWIST_WORKERS`)가 함께 쓰는 공유 메모리에 있으므로, 어느 워커가 응답하든 모든 워커의 합계를 보여 줍니다.
 ```c
 #include <cwist/sys/app/middleware.h>
 cwist_app_use(app, cwist_mw_metrics());
