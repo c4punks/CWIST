@@ -32,6 +32,8 @@ pub enum ReceiveError {
     VersionUnsupported,
     /// A method longer than any CWIST implements: answer 501.
     MethodNotImplemented,
+    /// The request line exceeds the read buffer: answer 414.
+    UriTooLong,
 }
 
 impl ReceiveError {
@@ -44,6 +46,7 @@ impl ReceiveError {
             sys::CWIST_HTTP_PARSE_EXPECT_FAILED => ReceiveError::ExpectFailed,
             sys::CWIST_HTTP_PARSE_VERSION_UNSUPPORTED => ReceiveError::VersionUnsupported,
             sys::CWIST_HTTP_PARSE_METHOD_NOT_IMPLEMENTED => ReceiveError::MethodNotImplemented,
+            sys::CWIST_HTTP_PARSE_URI_TOO_LONG => ReceiveError::UriTooLong,
             _ => ReceiveError::Eof,
         }
     }
@@ -58,6 +61,7 @@ impl ReceiveError {
             ReceiveError::TransferEncodingUnsupported | ReceiveError::MethodNotImplemented => 501,
             ReceiveError::ExpectFailed => 417,
             ReceiveError::VersionUnsupported => 505,
+            ReceiveError::UriTooLong => 414,
         })
     }
 }

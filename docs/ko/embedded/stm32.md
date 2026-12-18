@@ -109,7 +109,7 @@ cwist_lwip_server *server = cwist_lwip_listen(app, &cfg);
 ```
 
 어댑터는 Content-Length 프레이밍, keep-alive, 순서가 보장되는 파이프라이닝, `Expect: 100-continue`,
-HEAD, 유휴 타임아웃, 연결 수 제한, 400, 413, 431 응답을 지원합니다. Transfer-Encoding을 쓰는 요청
+HEAD, 유휴 타임아웃, 연결 수 제한, 400, 413, 414, 431 응답을 지원합니다. Transfer-Encoding을 쓰는 요청
 본문에는 501로 응답합니다. 연결 하나는 한 번에 요청과 응답 한 쌍만 처리하며, 백프레셔에는
 `tcp_write`, `tcp_sent`, `tcp_poll`을 씁니다.
 
