@@ -60,22 +60,20 @@ The builder inserts the commas between members itself. A string value is
 JSON-escaped (a `"` or a newline in the value is written as `\"` or `\n`), and a
 `NULL` string value is written as `null`.
 
-**Nested object.** `cwist_json_begin_object` takes no key, so the header has no
-helper for an object inside another object. The example writes the nested part
-by appending raw text to the builder's buffer:
-
-```c
-cwist_sstring_append(jb->buffer, ",\"data\":{\"id\":1,\"value\":42}");
-```
-
-Text added this way is not escaped or checked, so it has to be valid JSON
-including its own leading comma.
+**Nested object.** `cwist_json_begin_object_key(jb, "data")` starts an object
+as the value of the member `data`; `cwist_json_end_object` closes it.
 
 **Array of objects.** `cwist_json_begin_array(jb, NULL)` starts a top-level
-array. For each element the example appends `{` and `}` itself and sets
-`jb->needs_comma = false` before adding the members, because the builder has no
-begin/end helper for an object that is an array element. `cwist_json_end_array`
-closes the array.
+array. Each element is an object begun with `cwist_json_begin_object`, which
+takes no key, and closed with `cwist_json_end_object`.
+`cwist_json_end_array` closes the array.
+
+**Keys.** Inside an object every value needs a key: a `NULL` key there makes
+the builder fail, and `cwist_json_get_raw` then returns `NULL`. Inside an array,
+and for the outermost value, the key is ignored. An end call that does not
+match the open container also makes the builder fail, and
+`cwist_json_get_raw` returns `NULL` while a container is still open, so the
+builder never hands out text that is not JSON.
 
 `cwist_json_begin_array` also accepts a key, which writes `"key":[` inside an
 object, and elements that are plain values are added with a `NULL` key:
