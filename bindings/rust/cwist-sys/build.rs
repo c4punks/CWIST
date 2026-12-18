@@ -57,13 +57,14 @@ const OPAQUE: &[&str] = &[
 ];
 
 /// Lowest supported libcwist, and the first major version that is not.
-const MIN_VERSION: &str = "4.5";
+const MIN_VERSION: &str = "4.6.3";
 const MAX_VERSION_EXCLUSIVE: &str = "5";
 
-/// A function CWIST 4.5.1 added. No 4.5.1 release exists yet, so the
-/// pkg-config version cannot tell a 4.5.0 install from a current one; the
-/// generated bindings can. The check is skipped for the pre-generated copy.
-const NEEDS_4_5_1: &str = "cwist_app_ws_async_ex";
+/// A constant CWIST 4.6.3 added. A build from a checkout without tags can
+/// report an older or a newer version through pkg-config than its headers
+/// have; the generated bindings tell. The check is skipped for the
+/// pre-generated copy.
+const NEEDS_4_6_3: &str = "CWIST_HTTP_PARSE_URI_TOO_LONG";
 
 /// Committed copy of the generated bindings, used where no libcwist is
 /// installed: docs.rs builds (`DOCS_RS`) and `CWIST_SYS_PREGENERATED=1`.
@@ -234,14 +235,13 @@ fn main() {
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
         .generate()
         .expect("cwist-sys: bindgen could not generate bindings from wrapper.h");
-    // Without rustfmt the generated text keeps a space before the '('.
-    let text = bindings.to_string();
-    if !text.contains(&format!("fn {NEEDS_4_5_1}("))
-        && !text.contains(&format!("fn {NEEDS_4_5_1} ("))
+    if !bindings
+        .to_string()
+        .contains(&format!("const {NEEDS_4_6_3}"))
     {
         panic!(
-            "cwist-sys: needs CWIST 4.5.1 or newer: the installed headers ({}) do not declare \
-             {NEEDS_4_5_1}().\n\
+            "cwist-sys: needs CWIST 4.6.3 or newer: the installed headers ({}) do not declare \
+             {NEEDS_4_6_3}.\n\
              Build and install a current CWIST, then point PKG_CONFIG_PATH at it.",
             cwist.version
         );

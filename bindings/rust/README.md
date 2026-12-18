@@ -13,16 +13,15 @@ version (0.3 to 0.4) and everything else is a patch release.
 ## Building
 
 `cwist-sys` links an installed libcwist through `cwist.pc`, so build and
-install CWIST, then point pkg-config at it. Version 0.4.0 needs CWIST 4.5.1
-or newer and below 5: the safe wrapper uses the request/response accessors
-and the context-carrying `_ex` registrations that v4.5 added
-(`cwist_app_route_ex`, `cwist_app_ws_ex`, `cwist_app_set_error_handler_ex`,
-...) and the release hooks and accessors that 4.5.1 added
-(`cwist_app_ws_async_ex`, `cwist_app_grpc_unary_ex`,
-`cwist_healthz_register_ex`, `cwist_app_http3_context`, ...). `cwist.pc`
-of 4.5.0 and of 4.5.1 both say 4.5, so the build script also checks the
-installed headers and stops with `needs CWIST 4.5.1 or newer` when
-`cwist_app_ws_async_ex` is not declared. From a source tree:
+install CWIST, then point pkg-config at it. Version 0.5.0 needs CWIST 4.6.3
+or newer and below 5: on top of the request/response accessors and the
+context-carrying `_ex` registrations of v4.5 and the release hooks of 4.5.1
+(`cwist_app_route_ex`, `cwist_app_ws_async_ex`, `cwist_app_http3_context`,
+...), it maps `CWIST_HTTP_PARSE_URI_TOO_LONG` (414) and exposes
+`CWIST_JWT_NO_EXPIRY`, both added in 4.6.3. The build script also checks the
+installed headers and stops with `needs CWIST 4.6.3 or newer` when
+`CWIST_HTTP_PARSE_URI_TOO_LONG` is not declared. Use 0.4 with CWIST 4.5.1
+to 4.6.2. From a source tree:
 
 ```sh
 make -j"$(nproc)"
