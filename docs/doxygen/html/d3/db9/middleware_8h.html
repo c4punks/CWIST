@@ -297,7 +297,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:af4504a9f9f2a2395ec721cc6cf0bf46e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Access log middleware factory.  <br /></td></tr>
 <tr class="separator:af4504a9f9f2a2395ec721cc6cf0bf46e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aea3a871e2f49f765a5ab7ae87f3354df" id="r_aea3a871e2f49f765a5ab7ae87f3354df"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/db9/middleware_8h.html#aea3a871e2f49f765a5ab7ae87f3354df">cwist_mw_rate_limit_ip</a> (int requests_per_minute)</td></tr>
-<tr class="memdesc:aea3a871e2f49f765a5ab7ae87f3354df"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fixed-window rate limiter middleware (per-IP).  <br /></td></tr>
+<tr class="memdesc:aea3a871e2f49f765a5ab7ae87f3354df"><td class="mdescLeft">&#160;</td><td class="mdescRight">Per-IP token-bucket rate limiter middleware, shared by the workers of one server (see <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html" title="Built-in middleware factories.">cwist/sys/app/middleware.h</a>).  <br /></td></tr>
 <tr class="separator:aea3a871e2f49f765a5ab7ae87f3354df"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
@@ -355,7 +355,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for access logging. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00399">399</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00403">403</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db9/middleware_8h_source.html#l00018">CWIST_LOG_COMBINED</a>, <a class="el" href="../../d3/db9/middleware_8h_source.html#l00018">CWIST_LOG_COMMON</a>, and <a class="el" href="../../d3/db9/middleware_8h_source.html#l00018">CWIST_LOG_JSON</a>.</p>
 
@@ -377,8 +377,8 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Fixed-window rate limiter middleware (per-IP). </p>
-<p>Fixed-window rate limiter middleware (per-IP).</p>
+<p>Per-IP token-bucket rate limiter middleware, shared by the workers of one server (see <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html" title="Built-in middleware factories.">cwist/sys/app/middleware.h</a>). </p>
+<p>Per-IP token-bucket rate limiter middleware, shared by the workers of one server (see <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html" title="Built-in middleware factories.">cwist/sys/app/middleware.h</a>).</p>
 <p>Every call allocates a distinct limiter configuration, including repeated calls with the same rate. Returns NULL when all configuration slots are used.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -388,9 +388,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for per-IP rate limiting, or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00616">616</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00672">672</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00566">CWIST_RATE_LIMIT_MAX_CFGS</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00622">CWIST_RATE_LIMIT_MAX_CFGS</a>.</p>
 
 </div>
 </div>
@@ -427,9 +427,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer, or NULL for an unsupported header name. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00124">124</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00128">128</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00100">cwist_mw_request_id_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00104">cwist_mw_request_id_handler()</a>.</p>
 
 </div>
 </div>

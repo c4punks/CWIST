@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['둡니다_0',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md751',1,'']]]
+  ['둡니다_0',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md757',1,'']]]
 ];

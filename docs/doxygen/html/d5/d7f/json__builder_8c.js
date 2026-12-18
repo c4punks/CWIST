@@ -1,5 +1,6 @@
 var json__builder_8c =
 [
+    [ "JB_MAX_DEPTH", "d5/d7f/json__builder_8c.html#aa562016c6ca1c5eb94ed9e149856abc3", null ],
     [ "cwist_json_add_bool", "d5/d7f/json__builder_8c.html#ab3302e0dcb0d2385c380cd9b41fc3e40", null ],
     [ "cwist_json_add_int", "d5/d7f/json__builder_8c.html#a88a116a0cf5bb638deb16291e02717ce", null ],
     [ "cwist_json_add_null", "d5/d7f/json__builder_8c.html#aded50302f028667d839072607b89a3bd", null ],

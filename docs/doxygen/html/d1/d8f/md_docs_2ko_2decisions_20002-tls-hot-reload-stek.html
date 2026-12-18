@@ -108,17 +108,17 @@ $(document).ready(function(){initNavTree('d1/d8f/md_docs_2ko_2decisions_20002-tl
   <div class="headertitle"><div class="title">ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md680"></a></p><ul>
+<div class="textblock"><p><a class="anchor" id="autotoc_md686"></a></p><ul>
 <li><b>상태:</b> 구현됨.</li>
 <li><b>날짜:</b> 2026-10-18</li>
 <li><b>범위:</b> <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a4fb1e1d94a22473d74464ca4152840e6" title="Hot-reload the TLS certificate chain and key without restarting the listener.">cwist_app_reload_tls()</a></code>, <code><a class="el" href="../../d7/d67/net_2http_2https_8h.html#a730210fa8bf88c03bf8e3a3820f82890" title="Hot-reload the certificate chain and key of a live HTTPS context.">cwist_https_reload_context()</a></code>, <code><a class="el" href="../../dd/dff/http3_8h.html#a7bb102c8e1d282026b8103570713420e" title="Hot-reload the certificate chain and key of a live HTTP/3 context.">cwist_http3_reload_context()</a></code>로 리로드하는 HTTPS(TCP 위의 TLS) 리스너와 HTTPS/3(QUIC) 리스너.</li>
 <li><b>관련:</b> <a href="https://github.com/c4punks/CWIST/issues/404">이슈 #404</a>, <code><a class="el" href="../../d2/db2/https_8c.html" title="OpenSSL-backed HTTPS accept, receive, send, and server-loop helpers.">src/net/http/https.c</a></code>에 있는 프로세스 수명 STEK 논의. 해당 주석의 제목은 "Shared session ticket key"이고 이슈 #98에서 추적합니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md681"></a>
+<h1><a class="anchor" id="autotoc_md687"></a>
 배경</h1>
 <p>인증서를 실행 중에 리로드하면 리스너는 <code>SSL_CTX</code>를 교체하고, 기존 연결은 이전 <code>SSL_CTX</code> 위에서 마무리됩니다. CWIST의 두 TLS 스택은 모두 세션 티켓 키 콜백을 명시적으로 설치합니다. 한 prefork 워커가 발급한 티켓으로 다른 워커에서도 세션을 재개할 수 있게 하기 위해서입니다. 키 재료는 컨텍스트를 만들 때 생성하는 난수이며 <code>SSL_CTX</code>의 ex-data 슬롯에 담아 둡니다.</p>
 <p>리로드는 완전히 새로운 <code>SSL_CTX</code>를 만듭니다. 문제는 새 컨텍스트가 기존 STEK를 다시 쓸지, 새 STEK를 만들지입니다.</p>
-<h1><a class="anchor" id="autotoc_md682"></a>
+<h1><a class="anchor" id="autotoc_md688"></a>
 결정</h1>
 <p><b>인증서 리로드는 STEK를 교체하지 않습니다.</b> 새 <code>SSL_CTX</code>에는 리스너가 이미 쓰던 티켓 키를 그대로 설치합니다. 키의 소유권은 래퍼 컨텍스트(<code><a class="el" href="../../dd/dcc/structcwist__https__context.html#a3944c4b316e51cfcbd3869dc729fd2f6" title="Shared session-ticket key material (forked workers inherit it)">cwist_https_context.ticket_key</a></code>와 <code><a class="el" href="../../d9/dae/structcwist__http3__context.html#aa4a24aa02618d1d5ffe11a22f9d7b4e2">cwist_http3_context.ticket_key</a></code>)에 있습니다. 래퍼 컨텍스트는 그 키를 설치했던 모든 <code>SSL_CTX</code>보다 오래 살아 있으며, 래퍼를 파괴할 때 키를 한 번만 해제합니다.</p>
 <p>근거는 다음과 같습니다.</p>
@@ -128,7 +128,7 @@ $(document).ready(function(){initNavTree('d1/d8f/md_docs_2ko_2decisions_20002-tl
 <li>STEK는 세션 티켓만 보호하고 대량 트래픽은 보호하지 않습니다. 트래픽 키는 리로드 경계의 앞과 뒤 어느 쪽에서도 (EC)DHE 순방향 비밀성으로 계속 보호됩니다.</li>
 </ul>
 <p>타이머 기반 STEK 교체는 명시적으로 **범위 밖**입니다. 프로세스 수명 STEK의 기존 절충(이슈 #98)은 그대로입니다. 위협 모델상 STEK 교체가 필요한 운영자는 지금처럼 프로세스를 재시작해야 합니다. prefork 워커 전체에서 키를 교체하는 방법도 이것뿐입니다.</p>
-<h1><a class="anchor" id="autotoc_md683"></a>
+<h1><a class="anchor" id="autotoc_md689"></a>
 결과</h1>
 <ul>
 <li>STEK가 유출되면 리로드를 몇 번 했든 프로세스가 살아 있는 동안 리로드 전후에 발급된 티켓을 모두 복호화할 수 있습니다. 이는 리로드가 없던 때의 노출 범위와 같습니다. 핫 리로드가 노출 기간을 넓히지는 않습니다.</li>

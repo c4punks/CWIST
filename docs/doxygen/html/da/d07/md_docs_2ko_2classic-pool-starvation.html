@@ -108,13 +108,13 @@ $(document).ready(function(){initNavTree('da/d07/md_docs_2ko_2classic-pool-starv
   <div class="headertitle"><div class="title">Classic 풀의 버스트 기아 상태 (#25 후속)</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md652"></a> 이 문서는 liveness 문제를 고친 내용을 다룹니다. 원래의 HTTP P99.999 보고가 해결됐다는 주장은 아닙니다. #37의 io_uring 웨이크업 수정과도 무관합니다.</p>
-<h1><a class="anchor" id="autotoc_md653"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md658"></a> 이 문서는 liveness 문제를 고친 내용을 다룹니다. 원래의 HTTP P99.999 보고가 해결됐다는 주장은 아닙니다. #37의 io_uring 웨이크업 수정과도 무관합니다.</p>
+<h1><a class="anchor" id="autotoc_md659"></a>
 원인과 변경</h1>
 <p>조건 변수에서 대기하는 워커는 깨어나 큐 뮤텍스를 다시 잡을 때까지 유휴 워커로 집계됩니다. 이전에는 제출 시점에 <code>idle_workers == 0</code>일 때만 classic 풀을 늘렸습니다. 그래서 시그널을 받은 워커 하나가 아직 유휴로 집계되는 동안 버스트가 연결 여러 개를 큐에 넣을 수 있었습니다. 그 워커가 오래 유지되는 keep-alive 핸들러를 시작하고 나면, 남은 연결에는 워커가 없었고 풀을 늘려 줄 추가 제출도 없었습니다.</p>
 <p>이제 제출 시점에 큐 뮤텍스를 잡은 상태에서 **큐에 쌓인 수요와 유휴 용량을 비교**합니다. 최대 워커 수 검사와 스레드 예약도 같은 임계 구역 안에서 하므로, 동시에 제출하는 스레드들이 남은 자리 하나를 중복으로 예약할 수 없습니다. 제출 한 번에 풀 확장은 여전히 한 번까지만 시도하며, 스레드 생성을 두 번 시도하고 실패하면 롤백하는 기존 동작도 그대로입니다.</p>
 <p>풀 기본값, 공개 인터페이스, 리액터 백엔드, 할당자, 파이프라인 예산은 바뀌지 않습니다. 스레드 생성에 실패하면 여전히 기존 워커가 작업을 떠안을 수 있습니다. 리소스가 고갈되고 기존 핸들러가 모두 블로킹된 상황에서도 처리가 진행된다고 보장하지는 않습니다. detached 워커의 기존 종료 동작은 이 수정의 범위 밖입니다.</p>
-<h1><a class="anchor" id="autotoc_md654"></a>
+<h1><a class="anchor" id="autotoc_md660"></a>
 결정적 회귀 테스트</h1>
 <p><code>make WERROR=1 test_classic_pool_scaling</code>은 별도 프로세스 네 개를 실행합니다.</p>
 <ul>
@@ -124,11 +124,11 @@ $(document).ready(function(){initNavTree('da/d07/md_docs_2ko_2classic-pool-starv
 <li><code>pthread_create</code> 실패를 두 번 주입: 예약 하나가 롤백되고, 핸들러 일곱 개가 시작할 수 있으며, 풀어 준 뒤에는 여덟 개가 모두 끝납니다.</li>
 </ul>
 <p>이 하네스는 프로덕션 큐 코드를 실행합니다. 조건 대기 후 뮤텍스를 다시 잡는 시점을 지연시키고, 테스트를 안전하게 정리하려는 목적으로만 캡처한 워커 스레드를 join할 수 있게 만듭니다. 프로덕션의 detached 워커 종료를 테스트한다고 주장하지는 않습니다. 이 테스트는 일반 <code>make test</code> 스위트에 포함됩니다.</p>
-<h1><a class="anchor" id="autotoc_md655"></a>
+<h1><a class="anchor" id="autotoc_md661"></a>
 검증 상태</h1>
 <p>로컬 ARM64 Linux 환경에서 <code>-Werror</code> 빌드에 성공했습니다. <code>make -k WERROR=1 test</code>로 Makefile 테스트 타깃 57개를 모두 실행한 결과 56개가 통과하고 하나가 실패했습니다. 실패한 곳은 <code>test_grpc.c:243</code>, 즉 <code>append_grpc_string_frame</code>의 append 단언입니다. 원래의 <code>dev</code> HTTP 소스로 다시 빌드해도 같은 실패가 재현됐습니다. 이 환경에서 이전부터 있던 실패를 관찰한 것이며, 근본 원인을 파악했다거나 전체 스위트가 통과한다는 주장은 아닙니다.</p>
 <p>클린 ASan, UBSan 빌드에서는 누수 감지를 켜고 저장소의 기존 LSan suppression 파일을 적용한 상태로 다음 여섯 타깃이 통과했습니다. <code>test_classic_pool_scaling</code>, <code>test_http</code>, <code>test_http_pipeline</code>, <code>test_http_fairness</code>, <code>test_async_defer</code>, <code>test_conn_registry</code>입니다. 풀 모드 네 가지도 모두 통과했습니다. 별도로 진행한 정적 리뷰에서도 머지를 막을 만한 결함 후보는 나오지 않았습니다. 호스팅 CI 결과는 아직 검토해야 합니다. 남은 검증 우려가 해소될 때까지 이 변경은 초안 상태로 둡니다.</p>
-<h1><a class="anchor" id="autotoc_md656"></a>
+<h1><a class="anchor" id="autotoc_md662"></a>
 HTTP 측정과 한계</h1>
 <p>로컬 측정에는 전용 ARM64 Linux VM(vCPU 4개, 4 GiB, 커널 6.8.0-117), 저장소의 고정된 빈 GET 벤치마크, classic 워커 프로세스 네 개, 부하 생성 스레드 두 개, FD 한도 65536을 사용했습니다. 측정 실행은 매번 20초였고, 그 앞에 결과를 버리는 5초 워밍업을 두었습니다. 측정 시계를 바로잡은 뒤 연결 64개, 256개, 512개에서 쌍으로 세 라운드를 돌려 오류 없는 실행 18개를 얻었습니다. 비교한 두 쪽 모두 #37을 적용한 상태였습니다. 이 패치는 classic 풀만 바꾸며, classic 풀은 그 리액터 웨이크업 경로를 쓰지 않습니다.</p>
 <p>wrk 4.2.0(<code>a211dd5a7050b1f9e8a9870b95513060e72ac4a0</code>)은 <code>time_us()</code>가 <code>gettimeofday</code> 대신 <code>clock_gettime(CLOCK_MONOTONIC)</code>을 쓰도록 바꿔 로컬에서 빌드했습니다. 처음에 시스템 wrk로 얻은 결과는 버렸습니다. Lima 시계 동기화 로그에 벽시계 시간이 뒤로 가는 구간이 있었고, wrk는 지연 시간을 부호 없는 뺄셈으로 계산하므로 이런 구간을 히스토그램 오버플로 타임아웃으로 분류할 수 있기 때문입니다. 이는 측정 도구를 조정한 것이지 서버를 최적화한 것이 아닙니다. wrk가 보고하는 백분위수에는 실제 관측값뿐 아니라 wrk에 내장된 합성 지연 시간 보정도 들어 있습니다.</p>

@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['브라우저_20런타임_20게이트_20wasi_200_202_0',['브라우저 런타임 게이트 (WASI 0.2)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md603',1,'']]],
-  ['브랜치_20정책_1',['릴리스 브랜치 정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md686',1,'']]]
+  ['브라우저_20런타임_20게이트_20wasi_200_202_0',['브라우저 런타임 게이트 (WASI 0.2)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md609',1,'']]],
+  ['브랜치_20정책_1',['릴리스 브랜치 정책',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md692',1,'']]]
 ];

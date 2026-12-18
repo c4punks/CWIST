@@ -108,8 +108,8 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
   <div class="headertitle"><div class="title">HTTPS C100k 게이트</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md761"></a> <code>scripts/ci/c100k_https.sh</code>는 CWIST HTTPS 서버 하나가 동시 TLS 연결 100,000개를 유지하면서 요청을 처리하는지 확인합니다. CI는 <code>.github/workflows/c100k.yml</code>에서 이 스크립트를 실행합니다.</p>
-<h1><a class="anchor" id="autotoc_md762"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md767"></a> <code>scripts/ci/c100k_https.sh</code>는 CWIST HTTPS 서버 하나가 동시 TLS 연결 100,000개를 유지하면서 요청을 처리하는지 확인합니다. CI는 <code>.github/workflows/c100k.yml</code>에서 이 스크립트를 실행합니다.</p>
+<h1><a class="anchor" id="autotoc_md768"></a>
 실행 내용</h1>
 <ul>
 <li>서버: <code>tests/rss_gate_server</code>를 일반 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3" title="Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.">cwist_app_listen()</a></code> 경로로 실행합니다. prefork 워커는 4개이고 일회용 ECDSA P-256 인증서를 씁니다. <code>CWIST_HTTPS_IDLE_TIMEOUT_MS</code>는 600000으로 설정해 유휴 허용 시간이 램프업과 유지 단계보다 길게 합니다.</li>
@@ -130,11 +130,11 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
 <li>모든 연결이 열린 상태의 서버 메모리가 유휴 기준선 대비 연결당 8 KiB 이하입니다. park된 연결이 읽기 버퍼를 해제하기 전에는 이 한도가 16 KiB였습니다. 자세한 내용은 아래에 있습니다.</li>
 </ul>
 <p>각 한도는 환경 변수로 덮어쓸 수 있습니다. 변수 목록은 스크립트 헤더에 있습니다.</p>
-<h1><a class="anchor" id="autotoc_md763"></a>
+<h1><a class="anchor" id="autotoc_md769"></a>
 루프백 포트 공간</h1>
 <p>클라이언트는 연결을 127.0.0.1부터 127.0.0.4까지 나누어 엽니다. 서버는 <code>0.0.0.0</code>에 바인드합니다. 목적지 주소마다 임시 포트 공간이 따로 있으므로, Linux 기본 범위(32768부터 60999까지, 약 28k개)로 주소 네 개에서 약 112k개의 포트를 쓸 수 있습니다.</p>
 <p>주소를 두 개만 쓰고 포트가 거의 소진된 상태에서는 램프업이 18.5초가 아니라 55초 걸렸습니다. 남은 포트가 줄어들수록 <code>connect()</code>가 빈 포트를 찾는 데 더 오래 걸립니다. 느려진 원인은 서버가 아니라 클라이언트 쪽에 있었습니다.</p>
-<h1><a class="anchor" id="autotoc_md764"></a>
+<h1><a class="anchor" id="autotoc_md770"></a>
 결과 (2026-10-17, dev)</h1>
 <p>로컬 머신, 12코어, C1M 리액터 모드(기본값)에서 측정했습니다. HTTPS 게이트 서버 <code>tests/rss_gate_server</code>(prefork 워커 4개)에 <code>scripts/ci/c100k_https.sh</code>를 통해 <code>tests/c100k_https_client</code>로 부하를 걸었습니다.</p>
 <table class="markdownTable">
@@ -146,7 +146,7 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
 <td class="markdownTableBodyNone">C100K (기본값)   </td><td class="markdownTableBodyNone">100000   </td><td class="markdownTableBodyNone">0   </td><td class="markdownTableBodyNone">100000 ok, 73.0k rps   </td><td class="markdownTableBodyNone">100000 ok, 106.4k rps   </td><td class="markdownTableBodyNone">18.14 s   </td><td class="markdownTableBodyNone">4975 B   </td></tr>
 </table>
 <p>두 실행 모두 게이트의 모든 기준을 PASS했습니다. 기준은 램프업 180초 미만, 끊긴 연결 없음, 모든 요청에 응답, 열린 연결당 메모리 8192 B 이하입니다. 연결당 수치는 park된 연결이 16 KiB 읽기 버퍼를 해제하기 시작한 뒤인 2026-10-11에 측정한 park 연결 비용 약 5 KB와 일치합니다.</p>
-<h1><a class="anchor" id="autotoc_md765"></a>
+<h1><a class="anchor" id="autotoc_md771"></a>
 결과 (2026-10-18, dev): TLS 위의 C1M</h1>
 <p>같은 서버에 <code>c100k_https_client</code> 프로세스 8개 x 연결 125,000개로 부하를 걸었습니다. <code>scripts/ci/c1m_local.sh</code>를 비특권 사용자 및 네트워크 네임스페이스 (<code>unshare -Urn</code>) 안에서 실행했고, 클라이언트는 저장소의 BoringSSL에 링크했습니다.</p>
 <table class="markdownTable">
@@ -156,7 +156,7 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
 <td class="markdownTableBodyNone">C1M (8x125K, TLS 1.3)   </td><td class="markdownTableBodyNone">1,000,000   </td><td class="markdownTableBodyNone">0   </td><td class="markdownTableBodyNone">클라이언트당 328-341 s   </td><td class="markdownTableBodyNone">2,000,000개 모두 응답, 실패 0   </td><td class="markdownTableBodyNone">4.56 GiB (연결당 4866 B)   </td></tr>
 </table>
 <p>램프업을 제한하는 것은 서버가 아니라 TLS 핸드셰이크입니다. 12코어를 서버와 나눠 쓰는 동안 클라이언트 8개가 합쳐서 초당 약 2,900개의 전체 P-256 핸드셰이크를 수행하므로, 연결 1M개를 여는 데 약 340초가 걸립니다(C100K는 18초). 모든 클라이언트가 keep-alive 라운드 두 번에서 모두 125000 ok를 보고했습니다. 서버는 열린 TLS 연결 하나에 약 4.9 KB를 씁니다. C100K 때의 park 연결 비용과 같습니다. 클라이언트 전체의 상주 메모리는 약 7 GiB입니다. BoringSSL이 <code>SSL_MODE_RELEASE_BUFFERS</code>를 지키기 때문입니다. OpenSSL 빌드는 125K 연결 클라이언트 하나가 유휴 상태에서 약 4.2 GiB를 씁니다. 자세한 내용은 아래에 있습니다.</p>
-<h1><a class="anchor" id="autotoc_md766"></a>
+<h1><a class="anchor" id="autotoc_md772"></a>
 결과 (2026-10-11, dev)</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -171,7 +171,7 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
 <td class="markdownTableBodyNone">C1M, 클래식, full GC   </td><td class="markdownTableBodyNone">GitHub 러너, 4코어   </td><td class="markdownTableBodyNone">100000   </td><td class="markdownTableBodyNone">0   </td><td class="markdownTableBodyNone">100000 ok, ~33k rps   </td><td class="markdownTableBodyNone">100000 ok, ~52-56k rps   </td><td class="markdownTableBodyNone">~33.8 s   </td><td class="markdownTableBodyNone">~13.2 KB   </td></tr>
 </table>
 <p>서버 전체 메모리는 유휴 상태에서 32 MB이고, 연결 100k개가 열려 있을 때 마스터와 fork된 워커 3개를 합쳐 약 1.3 GB입니다. <code>CWIST_WORKERS=4</code>에서는 마스터도 연결을 처리합니다.</p>
-<h2><a class="anchor" id="autotoc_md767"></a>
+<h2><a class="anchor" id="autotoc_md773"></a>
 메모리가 쓰이는 곳</h2>
 <p>위 표는 park된 연결이 읽기 버퍼를 해제하기 전에 측정한 것입니다. 그 뒤로 게이트는 로컬에서 열린 연결당 약 5.0 KB를 측정합니다(C1M 4982 B, full GC 5064 B, 2026-10-11). 연결 100k개가 열려 있을 때의 서버 전체 메모리는 약 1.3 GB에서 약 0.52 GB로 줄었습니다.</p>
 <ul>
@@ -179,7 +179,7 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
 <li>남은 약 5 KB는 TLS 세션 상태(BoringSSL <code>SSL</code> 객체)에 conn, park 엔트리, 할당자 오버헤드를 더한 것입니다.</li>
 </ul>
 <p>이전의 로컬 실행 하나는 연결당 약 3.4 KB를 보고했습니다. 그 실행은 잘못된 것이었습니다. 이전 실행에서 남은 서버가 <code>SO_REUSEPORT</code>로 같은 포트를 여전히 리슨하고 있어서 연결 일부를 가져갔습니다. 이제 스크립트는 포트가 이미 응답하면 시작할 때 실패합니다. 또한 스왑 아웃된 페이지도 RSS와 함께 셉니다.</p>
-<h1><a class="anchor" id="autotoc_md768"></a>
+<h1><a class="anchor" id="autotoc_md774"></a>
 단일 호스트에서 게이트 너머로 확장하기</h1>
 <p>연결 1M개 규모의 HTTPS 실행을 가로막는 한계는 다섯 가지이며, 모두 CWIST 바깥에 있습니다. 처음 두 가지 때문에 <code>c1m_local.sh</code>가 네임스페이스를 스스로 설정합니다. 나머지 세 가지는 하나씩 차례로 실패해 보면서 찾았습니다.</p>
 <ul>
@@ -199,7 +199,7 @@ $(document).ready(function(){initNavTree('dc/d25/md_docs_2ko_2performance_2https
 <div class="line">  C1M_CLIENT_BIN=./c100k_bssl_client scripts/ci/c1m_local.sh</div>
 <div class="line">&#39;</div>
 </div><!-- fragment --><p>여유 RAM이 적은 호스트에서는 클라이언트 시작 시점을 엇갈리게 해서 한 번에 램프업이 하나만 진행되게 하고(<code>C1M_STAGGER_S=60</code>), 마지막 클라이언트가 끝날 때까지 <code>C1M_LINGER_S</code>로 앞선 클라이언트의 소켓을 열어 두세요. 두 방법 모두 실행 시간이 길어지는 대신 최대 메모리가 줄어듭니다.</p>
-<h1><a class="anchor" id="autotoc_md769"></a>
+<h1><a class="anchor" id="autotoc_md775"></a>
 실행 방법</h1>
 <div class="fragment"><div class="line">make rss_gate_server c100k_https_client</div>
 <div class="line">scripts/ci/c100k_https.sh                      # C1M</div>
