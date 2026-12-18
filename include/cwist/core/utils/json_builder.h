@@ -26,6 +26,12 @@
  * // {"message":"Hello","code":200,"user":{"name":"alice"}}
  * cwist_json_builder_destroy(jb);
  * @endcode
+ *
+ * Keys: inside an object every value needs a key; a NULL key there makes the
+ * builder fail. Inside an array, and for the outermost value, the key is
+ * ignored. An end call that does not match the open container, or nesting
+ * deeper than 256, also makes it fail. A failed builder ignores later calls
+ * and cwist_json_get_raw() returns NULL.
  */
 
 typedef struct cwist_json_builder {
@@ -91,8 +97,9 @@ void cwist_json_add_null(cwist_json_builder *b, const char *key);
 
 /**
  * @brief Returns the raw string buffer. Invalidated on destroy.
- * Returns NULL if any append failed (for example on allocation failure), so
- * truncated JSON is never returned.
+ * Returns NULL if any call failed (an allocation failure, a missing key inside
+ * an object, an end that does not match) and while a container is still
+ * open, so text that is not JSON is never returned.
  */
 const char *cwist_json_get_raw(cwist_json_builder *b);
 
