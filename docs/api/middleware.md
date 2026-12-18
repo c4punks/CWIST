@@ -136,6 +136,22 @@ Their 40 attempts share seven admissions. The test also checks TTL,
 expiry, namespaces, and failure policies. The normal unit target skips
 only the live-Redis part when no test port is supplied.
 
+### Session Middleware
+Keeps per-client data in a signed cookie (HMAC-SHA256). `cwist_app_use_session()` sets the signing secret; the middleware loads the session into `req->session` before the handler and writes the cookie after it when the session changed. Both calls are needed: without the middleware `req->session` stays NULL and no cookie is sent.
+```c
+#include <cwist/net/http/session.h>
+
+cwist_app_use_session(app, getenv("SESSION_SECRET")); /* NULL: random per start */
+cwist_app_use(app, cwist_mw_session(app));
+
+/* In a handler: */
+const char *n = cwist_session_get(req->session, "visits");
+char buf[16];
+snprintf(buf, sizeof(buf), "%d", n ? atoi(n) + 1 : 1);
+cwist_session_set(req->session, "visits", buf);
+```
+Register it before middleware that reads the session. The data is signed, not encrypted: the client can read it, so keep secrets server-side. The cookie name defaults to `cwist_session` (`cwist_app_set_session_name()`) and the lifetime to one day (`cwist_app_set_session_max_age()`). `cwist_session_invalidate()` removes the cookie.
+
 ### CORS Middleware
 Cross-origin access is disabled by default. Allow one exact origin explicitly, or use `"*"` only for intentionally public resources. Matching `OPTIONS` preflight requests return 204 No Content, also on paths that have no `OPTIONS` route; disallowed origins receive no CORS headers.
 ```c

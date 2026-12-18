@@ -21,9 +21,17 @@ extern "C" {
 typedef struct cwist_session cwist_session_t;
 
 /**
- * @brief Initialize session handling for an app with a signing secret.
+ * @brief Set the signing secret for the app's sessions.
  *
  * If secret is NULL, a random secret is generated. The secret is copied.
+ *
+ * This only configures sessions. Requests get req->session, and the cookie
+ * is written, once the session middleware is in the chain:
+ * @code
+ * cwist_app_use_session(app, secret);
+ * cwist_app_use(app, cwist_mw_session(app));
+ * @endcode
+ * Register the middleware before middleware that reads the session.
  *
  * @param app    Application context.
  * @param secret HMAC-SHA256 secret (at least 32 bytes recommended).
@@ -96,6 +104,12 @@ void cwist_session_destroy(cwist_session_t *session);
 
 /**
  * @brief Session middleware factory.
+ *
+ * For each request it loads the session from the cookie, or starts an empty
+ * one, into req->session, runs the rest of the chain, then writes the cookie
+ * when the session changed. Without a secret set by cwist_app_use_session()
+ * it generates a random one, so sessions do not survive a restart and are
+ * not shared between hosts.
  */
 cwist_middleware_func cwist_mw_session(cwist_app *app);
 
