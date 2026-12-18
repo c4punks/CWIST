@@ -18,6 +18,10 @@
 #include <time.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <errno.h>
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+#include <sys/mman.h>
+#endif
 #include <pthread.h>
 #include "../../net/http/async_internal.h"
 #include "log_async.h"
@@ -453,9 +457,61 @@ typedef struct {
 } ip_bucket_t;
 
 #define MAX_IP_BUCKETS 1024
-static ip_bucket_t ip_buckets[MAX_IP_BUCKETS];
-static int ip_bucket_count = 0;
-static pthread_mutex_t rate_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* #1671: the buckets live in a shared anonymous mapping made when the
+ * library loads, so the limit holds across forked workers (CWIST_WORKERS)
+ * instead of once per worker. The mutex is process-shared and, where the
+ * platform has it, robust: a worker that dies holding it does not stop the
+ * others. Without the mapping (WASM, or mmap failure) the table is per
+ * process, as before. */
+typedef struct {
+    pthread_mutex_t lock;
+    int count;
+    ip_bucket_t buckets[MAX_IP_BUCKETS];
+} ip_bucket_table_t;
+
+static ip_bucket_table_t ip_table_local = {.lock = PTHREAD_MUTEX_INITIALIZER};
+static ip_bucket_table_t *ip_table = &ip_table_local;
+#define ip_buckets (ip_table->buckets)
+#define ip_bucket_count (ip_table->count)
+
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+__attribute__((constructor)) static void rate_limit_table_share(void) {
+    ip_bucket_table_t *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
+                                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared == MAP_FAILED) return;
+    pthread_mutexattr_t attr;
+    bool ok = pthread_mutexattr_init(&attr) == 0;
+    ok = ok && pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED) == 0;
+#if defined(__linux__) || defined(__FreeBSD__)
+    ok = ok && pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0;
+#endif
+    ok = ok && pthread_mutex_init(&shared->lock, &attr) == 0;
+    pthread_mutexattr_destroy(&attr);
+    if (!ok) {
+        munmap(shared, sizeof(*shared));
+        return;
+    }
+    ip_table = shared;
+}
+#endif
+
+static void rate_lock(void) {
+    int rc = pthread_mutex_lock(&ip_table->lock);
+#if defined(__linux__) || defined(__FreeBSD__)
+    if (rc == EOWNERDEAD) {
+        /* The owner died mid-update: start the table over. */
+        ip_table->count = 0;
+        pthread_mutex_consistent(&ip_table->lock);
+    }
+#else
+    (void)rc;
+#endif
+}
+
+static void rate_unlock(void) {
+    pthread_mutex_unlock(&ip_table->lock);
+}
 
 static void rate_limit_ip_key(const char *input, char output[46]) {
     struct in6_addr addr;
@@ -493,7 +549,7 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
     rate_limit_ip_key(ip->data, key);
 
     uint64_t now = ttak_get_tick_count();
-    pthread_mutex_lock(&rate_mutex);
+    rate_lock();
     ip_bucket_t *found = NULL, *free_slot = NULL, *oldest = NULL;
     for (int i = 0; i < ip_bucket_count; i++) {
         ip_bucket_t *entry = &ip_buckets[i];
@@ -544,7 +600,7 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
         if (retry_after < 1) retry_after = 1;
     }
     cwist_sstring_destroy(ip);
-    pthread_mutex_unlock(&rate_mutex);
+    rate_unlock();
 
     if (!allowed) {
         res->status_code = 429;
@@ -593,9 +649,9 @@ static cwist_middleware_func s_rate_wrappers[CWIST_RATE_LIMIT_MAX_CFGS] = {
  * @brief Reset all per-IP rate-limiter buckets, clearing tracked clients.
  */
 void cwist_mw_rate_limit_reset(void) {
-    pthread_mutex_lock(&rate_mutex);
+    rate_lock();
     ip_bucket_count = 0;
-    pthread_mutex_unlock(&rate_mutex);
+    rate_unlock();
 }
 
 /**
