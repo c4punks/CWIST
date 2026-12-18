@@ -235,7 +235,35 @@ package struct BoxList
     }
 }
 
-/// Registers the calling C thread with the D runtime for one call.
+/*
+ * Registers the calling C thread with the D runtime.
+ *
+ * A thread stays registered until it exits: a pthread key destructor
+ * detaches it then. Detaching after every call let a collection on another
+ * thread scan a stale thread record and crash under load.
+ */
+version (Posix)
+{
+    import core.sys.posix.pthread : pthread_key_t, pthread_key_create, pthread_setspecific;
+
+    private __gshared pthread_key_t detachKey;
+    private __gshared bool detachKeyReady;
+
+    private extern (C) void detachAtExit(void*) nothrow
+    {
+        try
+            thread_detachThis();
+        catch (Throwable)
+        {
+        }
+    }
+
+    shared static this()
+    {
+        detachKeyReady = pthread_key_create(&detachKey, &detachAtExit) == 0;
+    }
+}
+
 package struct ThreadScope
 {
     bool attached;
@@ -248,6 +276,12 @@ package struct ThreadScope
             try
             {
                 thread_attachThis();
+                version (Posix)
+                {
+                    // Keep the thread registered; detach when it exits.
+                    if (detachKeyReady && pthread_setspecific(detachKey, cast(void*) 1) == 0)
+                        return s;
+                }
                 s.attached = true;
             }
             catch (Throwable)
