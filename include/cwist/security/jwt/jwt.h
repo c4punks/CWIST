@@ -26,15 +26,28 @@ extern "C" {
 typedef struct cwist_jwt_claims cwist_jwt_claims;
 
 /**
+ * @brief exp_seconds value for a token that never expires (no "exp" claim).
+ *
+ * cwist_jwt_verify() accepts such a token for as long as the secret is
+ * valid, so use it only where that is intended.
+ */
+#define CWIST_JWT_NO_EXPIRY (-1L)
+
+/**
  * @brief Sign a JWT token with HMAC-SHA256.
  *
- * @param payload_json  JSON string for the payload (e.g. "{\"sub\":\"1\"}").
- *                      Standard claims like "exp" and "iat" are added automatically
- *                      when @p exp_seconds is > 0.  Supply them yourself if you need
- *                      fine-grained control (pass exp_seconds = 0 in that case).
+ * @param payload_json  JSON object for the payload (e.g. "{\"sub\":\"1\"}").
  * @param secret        HMAC secret key (null-terminated, non-empty; an empty secret is rejected).
- * @param exp_seconds   Seconds until expiry from now.  Pass 0 to skip automatic
- *                      "exp" injection (you must include it in payload_json).
+ * @param exp_seconds   Lifetime from now, in seconds:
+ *                      - > 0: "exp" = now + exp_seconds and "iat" = now are
+ *                        added, except that an "exp" or "iat" already in
+ *                        @p payload_json is kept as it is (the payload wins).
+ *                      - 0 or another value <= 0: nothing is added, and
+ *                        @p payload_json must contain "exp"; without it the
+ *                        call fails, so a token cannot lose its expiry by
+ *                        accident.
+ *                      - CWIST_JWT_NO_EXPIRY: nothing is added and no "exp"
+ *                        is required; the token does not expire.
  * @return Heap-allocated null-terminated JWT string, or NULL on error.
  *         Caller must free with cwist_free().
  */
@@ -46,7 +59,9 @@ char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seco
  * Validates:
  *  - Structural integrity (three Base64URL-encoded parts).
  *  - HMAC-SHA256 signature.
- *  - "exp" claim (token must not be expired) if present.
+ *  - "exp" claim (token must not be expired) if present. A token without
+ *    "exp" is accepted and does not expire; cwist_jwt_sign() makes one only
+ *    for CWIST_JWT_NO_EXPIRY.
  *
  * @param token   Null-terminated JWT string ("header.payload.sig").
  * @param secret  HMAC secret key (null-terminated, non-empty; an empty secret is rejected).

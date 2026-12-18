@@ -71,8 +71,9 @@ pub const jwt = struct {
     }
 
     /// Signs `payload_json` with HMAC-SHA256. `exp_seconds` above 0 adds
-    /// "iat" and "exp"; 0 adds nothing. The token is owned by the caller.
-    /// An empty secret is refused.
+    /// "iat" and "exp" unless the payload has them (the payload wins); with
+    /// 0 the payload must contain "exp". The token is owned by the caller.
+    /// An empty secret or a missing "exp" is refused.
     pub fn sign(payload_json: [:0]const u8, secret: [:0]const u8, exp_seconds: u31) Error!CwistString {
         return takeToken(c.cwist_jwt_sign(try z(payload_json), try z(secret), exp_seconds));
     }
