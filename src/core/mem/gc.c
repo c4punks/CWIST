@@ -1037,6 +1037,18 @@ bool cwist_conn_registry_adopt(void *handle) {
     return i != SIZE_MAX;
 }
 
+bool cwist_conn_registry_disown(void *handle) {
+    if (!handle || !cwist_full_gc_enabled()) return false;
+    cwist_conn_owner_t *owner = cwist_conn_owner_get(false);
+    if (!owner) return false;
+    pthread_mutex_lock(&g_conn_registry_lock);
+    size_t i = cwist_conn_find_locked(handle);
+    bool disowned = i != SIZE_MAX && g_conn_slots[i].owner == owner;
+    if (disowned) g_conn_slots[i].owner = NULL;
+    pthread_mutex_unlock(&g_conn_registry_lock);
+    return disowned;
+}
+
 /**
  * @brief Close every handle the calling thread owns, right now.
  *

@@ -7,6 +7,7 @@
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
 #include <cwist/sys/app/shutdown.h>
+#include "../../core/mem/gc_internal.h"
 #include "../../core/utils/buffer.h"
 #include "tls_chain.h"
 #include "async_internal.h"
@@ -400,6 +401,9 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
         cwist_https_close_connection(conn);
         return;
     }
+    /* The queue owns the connection until a worker adopts it; a submitter
+     * that exits first must not sweep it, https_pool_destroy() closes it. */
+    cwist_conn_registry_disown(conn);
     g_https_pool.queue[g_https_pool.tail].client_fd = conn->fd;
     g_https_pool.queue[g_https_pool.tail].ctx = ctx;
     g_https_pool.queue[g_https_pool.tail].handler = handler;
@@ -694,6 +698,9 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
     g_park.tail[p->cls] = p;
     p->linked = true;
     conn->park_expired = false;
+    /* This thread stops serving the connection: if it exits while the
+     * connection is parked or queued again, its sweep must not close it. */
+    cwist_conn_registry_disown(conn);
     /* Register while holding the lock: once the fd is armed the park thread
      * may resubmit the connection, and it takes this lock first. */
     struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};

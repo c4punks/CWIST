@@ -24,5 +24,6 @@
  * @return true when @p ptr was registered and has been detached.
  */
 bool cwist_gc_reg_untrack(void *ptr);
+bool cwist_conn_registry_disown(void *handle);
 
 #endif
