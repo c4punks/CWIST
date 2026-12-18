@@ -44,6 +44,9 @@
 #include <strings.h>
 #include <errno.h>
 #include <cwist/sys/platform.h>
+#if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
+#include <sys/mman.h>
+#endif
 #include "http_date_internal.h"
 #ifndef CWIST_BAREMETAL /* newlib ships no poll/socket/inet headers */
 #include <poll.h>
@@ -268,7 +271,16 @@ static _Atomic uint32_t *g_worker_loads = NULL;
 
 static _Atomic long g_http_inflight = 0;
 static _Atomic bool g_http_pool_stopping = false;
-static _Atomic long g_http_continuation_shed = 0;
+/* Shared across forked workers, like the TLS counters (#1672). */
+static _Atomic long g_http_continuation_shed_local = 0;
+static _Atomic long *g_http_continuation_shed_ptr = &g_http_continuation_shed_local;
+#if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
+__attribute__((constructor)) static void http_shed_counter_share(void) {
+    void *shared = mmap(NULL, sizeof(_Atomic long), PROT_READ | PROT_WRITE,
+                        MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared != MAP_FAILED) g_http_continuation_shed_ptr = (_Atomic long *)shared;
+}
+#endif
 
 /* Generation of the C1M worker reactors. cwist_http_pool_destroy() bumps it
  * before it stops and frees them, so a deferred completion that still holds
@@ -313,7 +325,7 @@ bool cwist_http_reactor_post_live(cwist_reactor_t *reactor, uint64_t gen,
 /** Continuations dropped because the reactor post queue was full; each one
  * closed its connection. Exported for metrics/observability. */
 long cwist_http_continuation_shed_count(void) {
-    return atomic_load_explicit(&g_http_continuation_shed, memory_order_relaxed);
+    return atomic_load_explicit(g_http_continuation_shed_ptr, memory_order_relaxed);
 }
 
 /** Live C1M connections (accepted, not yet closed). The shutdown drain in
@@ -1803,7 +1815,7 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
         };
         if (!cwist_reactor_post(reactor, &continuation->post)) {
             long n =
-                atomic_fetch_add_explicit(&g_http_continuation_shed, 1, memory_order_relaxed) + 1;
+                atomic_fetch_add_explicit(g_http_continuation_shed_ptr, 1, memory_order_relaxed) + 1;
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_CONTINUATION_SHED);
             if (cwist_async_debug_enabled() && (n <= 5 || n % 10000 == 0))
                 fprintf(stderr, "[async] continuation shed fd=%d total=%ld\n", client_fd, n);
