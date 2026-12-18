@@ -2,8 +2,11 @@
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/test_client.h>
 #include <cwist/sys/app/shutdown.h>
+#include <arpa/inet.h>
 #include <assert.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,33 +36,69 @@ typedef struct {
     unsigned short port;
     unsigned short extra;
     int rc;
+    int done;
 } multiport_run_t;
 
 static void *multiport_thread(void *arg) {
     multiport_run_t *run = arg;
     unsigned short extra[] = {run->extra};
     run->rc = cwist_app_multiport(&run->app, run->port, cwist_create_multiport(extra));
+    __atomic_store_n(&run->done, 1, __ATOMIC_SEQ_CST);
     return NULL;
+}
+
+/* Two distinct ports the kernel just handed out (#1683): a fixed range can
+ * collide with ephemeral ports other sockets on the machine hold. */
+static void free_port_pair(unsigned short *a, unsigned short *b) {
+    int fds[2];
+    unsigned short ports[2];
+    for (int i = 0; i < 2; i++) {
+        struct sockaddr_in addr = {.sin_family = AF_INET};
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        socklen_t len = sizeof(addr);
+        fds[i] = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fds[i] >= 0);
+        assert(bind(fds[i], (struct sockaddr *)&addr, sizeof(addr)) == 0);
+        assert(getsockname(fds[i], (struct sockaddr *)&addr, &len) == 0);
+        ports[i] = ntohs(addr.sin_port);
+    }
+    close(fds[0]);
+    close(fds[1]);
+    *a = ports[0];
+    *b = ports[1];
 }
 
 /* Issue #1525: cwist_shutdown_request() closes the first listener through
  * g_cwist_listen_fd; the facade must not close that number again on its way
  * out, because by then it can belong to another descriptor. */
 static void test_shutdown_does_not_double_close_listener(void) {
-    unsigned short base = (unsigned short)(30000 + (getpid() % 10000) * 2);
-    multiport_run_t run = {.app = cwist_app_create(), .port = base, .extra = (unsigned short)(base + 1)};
-    assert(run.app != NULL);
-    cwist_app_get(run.app, "/who", root_handler);
-    cwist_shutdown_reset();
-
+    multiport_run_t run;
     pthread_t tid;
-    assert(pthread_create(&tid, NULL, multiport_thread, &run) == 0);
     int listen_fd = -1;
-    for (int i = 0; i < 500 && listen_fd < 0; i++) {
-        listen_fd = __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST);
-        if (listen_fd < 0) {
+    /* Another process can still take a port between the check and the
+     * bind: start over with new ports when the listen fails. */
+    for (int attempt = 0; attempt < 8 && listen_fd < 0; attempt++) {
+        memset(&run, 0, sizeof(run));
+        run.app = cwist_app_create();
+        assert(run.app != NULL);
+        free_port_pair(&run.port, &run.extra);
+        cwist_app_get(run.app, "/who", root_handler);
+        cwist_shutdown_reset();
+
+        assert(pthread_create(&tid, NULL, multiport_thread, &run) == 0);
+        for (int i = 0; i < 500 && listen_fd < 0; i++) {
+            listen_fd = __atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST);
+            if (listen_fd >= 0 || __atomic_load_n(&run.done, __ATOMIC_SEQ_CST)) break;
             struct timespec ts = {0, 10 * 1000 * 1000};
             nanosleep(&ts, NULL);
+        }
+        if (listen_fd < 0) {
+            fprintf(stderr, "multiport listen on %u/%u failed, retrying\n", run.port, run.extra);
+            cwist_shutdown_request();
+            assert(pthread_join(tid, NULL) == 0);
+            cwist_shutdown_restore_handlers();
+            cwist_shutdown_reset();
+            cwist_app_destroy(run.app);
         }
     }
     assert(listen_fd >= 0);
