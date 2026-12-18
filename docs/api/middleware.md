@@ -10,6 +10,8 @@ Registers a global middleware. Middlewares are executed in the order they are re
 void cwist_app_use(cwist_app *app, cwist_middleware_func mw);
 ```
 
+The chain runs for routes, assets and static files, and also for the 400, 404 and 405 answers CWIST gives when nothing serves the request, so access logs, request IDs, metrics, rate limits and CORS see those too. Requests the HTTP parser rejects before a request exists, such as a malformed request line or header or a query with an invalid escape, are answered without running the chain.
+
 ## Built-in Middlewares
 
 ### Request ID Middleware
@@ -135,7 +137,7 @@ expiry, namespaces, and failure policies. The normal unit target skips
 only the live-Redis part when no test port is supplied.
 
 ### CORS Middleware
-Cross-origin access is disabled by default. Allow one exact origin explicitly, or use `"*"` only for intentionally public resources. Matching `OPTIONS` preflight requests return 204 No Content; disallowed origins receive no CORS headers.
+Cross-origin access is disabled by default. Allow one exact origin explicitly, or use `"*"` only for intentionally public resources. Matching `OPTIONS` preflight requests return 204 No Content, also on paths that have no `OPTIONS` route; disallowed origins receive no CORS headers.
 ```c
 cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
