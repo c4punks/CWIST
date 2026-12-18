@@ -70,7 +70,7 @@ static void *relay_thread(void *arg) {
              * the server's first and second. */
             ssize_t n = recv(r->back, buf, sizeof(buf), 0);
             if (n <= 0) continue;
-            sendto(r->front, buf, (size_t)n, 0, (struct sockaddr *)&client, len);
+            (void)!sendto(r->front, buf, (size_t)n, 0, (struct sockaddr *)&client, len);
             if (r->forge && !atomic_load(&r->forged) && n > 64 && (buf[0] & 0x80) &&
                 version_of(buf) == QUIC_V1) {
                 /* A v2 Handshake packet (type 3) with the same connection IDs
@@ -88,8 +88,11 @@ static void *relay_thread(void *arg) {
                 size_t rest = sizeof(fake) - hdr - 2;
                 fake[hdr] = 0x40 | (unsigned char)(rest >> 8);
                 fake[hdr + 1] = (unsigned char)rest;
-                sendto(r->front, fake, sizeof(fake), 0, (struct sockaddr *)&client, len);
-                atomic_store(&r->forged, 1);
+                /* Count it only when it left: otherwise the run below
+                 * would pass without the client seeing it (#1682). */
+                if (sendto(r->front, fake, sizeof(fake), 0, (struct sockaddr *)&client, len) ==
+                    (ssize_t)sizeof(fake))
+                    atomic_store(&r->forged, 1);
             }
         }
     }
@@ -135,7 +138,12 @@ static int run(const struct sockaddr_in *server, bool forge) {
         connect(r.back, (const struct sockaddr *)server, sizeof(*server)) != 0)
         return 1;
     pthread_t tid;
-    pthread_create(&tid, NULL, relay_thread, &r);
+    if (pthread_create(&tid, NULL, relay_thread, &r) != 0) {
+        fprintf(stderr, "FAIL: relay thread\n");
+        close(r.front);
+        close(r.back);
+        return 1;
+    }
 
     cwist_http3_client *c = cwist_http3_client_create();
     cwist_http3_client_set_insecure(c, 1);
@@ -166,8 +174,18 @@ int main(void) {
     srv.fd = udp_socket(&addr);
     if (srv.fd < 0) return 1;
     pthread_t tid;
-    pthread_create(&tid, NULL, server_thread, &srv);
-    usleep(100000);
+    if (pthread_create(&tid, NULL, server_thread, &srv) != 0) {
+        fprintf(stderr, "FAIL: server thread\n");
+        return 1;
+    }
+    /* Wait until the loop runs, so that the stop below cannot come before
+     * it sets running and leave pthread_join() waiting (#1682). */
+    for (int i = 0; i < 500 && !__atomic_load_n(&srv.ctx->running, __ATOMIC_ACQUIRE); i++)
+        usleep(10000);
+    if (!__atomic_load_n(&srv.ctx->running, __ATOMIC_ACQUIRE)) {
+        fprintf(stderr, "FAIL: the HTTP/3 server did not start\n");
+        return 1;
+    }
 
     int failures = run(&addr, false) + run(&addr, true);
 
