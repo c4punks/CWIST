@@ -109,7 +109,72 @@ static void test_json_builder_array_and_null_value(void) {
     cwist_json_builder_destroy(b);
 }
 
+/* #1677: key rules and container matching. */
+static void test_json_builder_key_rules(void) {
+    /* A key inside an array is ignored; nested containers in arrays work. */
+    cwist_json_builder *b = cwist_json_builder_create();
+    cwist_json_begin_object(b);
+    cwist_json_begin_array(b, "a");
+    cwist_json_add_int(b, "ignored", 1);
+    cwist_json_begin_object(b);
+    cwist_json_add_string(b, "k", "v");
+    cwist_json_end_object(b);
+    cwist_json_begin_array(b, "x");
+    cwist_json_end_array(b);
+    cwist_json_end_array(b);
+    cwist_json_end_object(b);
+    const char *raw = cwist_json_get_raw(b);
+    assert(raw && strcmp(raw, "{\"a\":[1,{\"k\":\"v\"},[]]}") == 0);
+    cJSON *parsed = cJSON_Parse(raw);
+    assert(parsed);
+    cJSON_Delete(parsed);
+    cwist_json_builder_destroy(b);
+
+    /* A value without a key inside an object fails the builder. */
+    b = cwist_json_builder_create();
+    cwist_json_begin_object(b);
+    cwist_json_add_string(b, NULL, "x");
+    cwist_json_add_string(b, "later", "ignored");
+    cwist_json_end_object(b);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+
+    b = cwist_json_builder_create();
+    cwist_json_begin_object(b);
+    cwist_json_begin_array(b, NULL);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+
+    /* Mismatched or extra ends fail; open containers give no text. */
+    b = cwist_json_builder_create();
+    cwist_json_begin_array(b, NULL);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_end_object(b);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+
+    b = cwist_json_builder_create();
+    cwist_json_end_array(b);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+
+    /* The outermost value ignores its key. */
+    b = cwist_json_builder_create();
+    cwist_json_add_int(b, "k", 7);
+    assert(strcmp(cwist_json_get_raw(b), "7") == 0);
+    cwist_json_builder_destroy(b);
+
+    /* Nesting past the limit fails instead of losing track. */
+    b = cwist_json_builder_create();
+    for (int i = 0; i < 300; i++) cwist_json_begin_array(b, NULL);
+    for (int i = 0; i < 300; i++) cwist_json_end_array(b);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+    printf("Passed JSON builder key rules.\n");
+}
+
 int main(void) {
+    test_json_builder_key_rules();
     test_json_builder_null_guards();
     test_json_builder_basic();
     test_json_builder_escaping();

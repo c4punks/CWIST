@@ -2,6 +2,13 @@
 
 The JSON Builder provides a lightweight way to construct JSON strings without the overhead of a full DOM parser.
 
+## Keys
+
+Every `add_*` and `begin_*` call takes a `key`. Inside an object the key is
+required: a `NULL` key there makes the builder fail. Inside an array, and for
+the outermost value, the key is ignored. The builder also fails when an end
+call does not match the open container, or past 256 nested containers.
+
 ## Functions
 
 ### `cwist_json_builder_create`
@@ -11,6 +18,14 @@ cwist_json_builder *cwist_json_builder_create(void);
 
 ### `cwist_json_begin_object` / `cwist_json_end_object`
 Starts and ends a JSON object `{ ... }`.
+
+### `cwist_json_begin_object_key`
+```c
+void cwist_json_begin_object_key(cwist_json_builder *b, const char *key);
+```
+Starts a JSON object as the value of member `key` inside an object, written as
+`"key": {`. Close it with `cwist_json_end_object()`. A NULL `key` behaves like
+`cwist_json_begin_object()`.
 
 ### `cwist_json_add_string`
 Adds a key-value pair where the value is a string.
@@ -49,7 +64,7 @@ Returns the constructed JSON string as a `const char *`.
 const char *cwist_json_get_raw(cwist_json_builder *b);
 ```
 - **Ownership:** The string is owned by the builder and remains valid until the builder is destroyed. Do NOT free this pointer.
-- **Failure:** Returns NULL if any earlier append failed (for example on allocation failure). The builder then ignores later calls, so truncated JSON is never returned.
+- **Failure:** Returns NULL if any earlier call failed (an allocation failure, a missing key inside an object, or an end that does not match), and while a container is still open. A failed builder ignores later calls, so text that is not JSON is never returned.
 
 ### `cwist_json_builder_destroy`
 ```c

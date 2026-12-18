@@ -16,11 +16,11 @@
  * cwist_json_add_string(jb, "message", "Hello");
  * cwist_json_add_int(jb, "code", 200);
  * cwist_json_end_object(jb);
- * char *json = cwist_json_build(jb); ///< Returns owned char* (dup) or reference?
- * // To enforce ownership, let's say build returns a copy, or we access internal sstring.
- * // Let's return the internal sstring* but user must not free it directly if they destroy builder.
- * cwist_sstring *res = cwist_json_get_string(jb);
- * cwist_json_builder_destroy(jb);
+ * const char *json = cwist_json_get_raw(jb); // owned by jb; NULL on failure
+ * cwist_json_builder_destroy(jb);             // json is invalid after this
+ *
+ * Inside an object every value needs a key; inside an array the key is
+ * ignored. See cwist/core/utils/json_builder.h for the full rules.
  */
 
 typedef struct cwist_json_builder {
@@ -32,6 +32,12 @@ cwist_json_builder *cwist_json_builder_create(void);
 void cwist_json_builder_destroy(cwist_json_builder *b);
 
 void cwist_json_begin_object(cwist_json_builder *b);
+
+/**
+ * @brief Begin a JSON object as the value of member @p key (inside an
+ * object). A NULL key begins a bare object, like cwist_json_begin_object().
+ */
+void cwist_json_begin_object_key(cwist_json_builder *b, const char *key);
 void cwist_json_end_object(cwist_json_builder *b);
 void cwist_json_begin_array(cwist_json_builder *b, const char *key);
 void cwist_json_end_array(cwist_json_builder *b);

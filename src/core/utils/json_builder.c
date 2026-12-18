@@ -19,9 +19,78 @@
  *
  * @return Newly allocated builder, or NULL when allocation fails.
  */
+/* #1677: the builder tracks which container it is in, so a value without
+ * a key inside an object, or an end that does not match, fails
+ * (cwist_json_get_raw() then returns NULL) instead of producing invalid
+ * JSON. The public struct keeps its layout; the state follows it in the
+ * same allocation. */
+#define JB_MAX_DEPTH 256
+
+typedef struct {
+    cwist_json_builder pub; /* must stay first */
+    unsigned depth;
+    unsigned char in_object[JB_MAX_DEPTH / 8]; /* bit per level: 1 object, 0 array */
+} jb_impl;
+
+static jb_impl *jb_state(cwist_json_builder *b) {
+    return (jb_impl *)b;
+}
+
+static void jb_fail(cwist_json_builder *b) {
+    if (b->buffer) {
+        cwist_sstring_destroy(b->buffer);
+        b->buffer = NULL;
+    }
+}
+
+static bool jb_top_is_object(const jb_impl *s) {
+    if (s->depth == 0) return false;
+    unsigned i = s->depth - 1;
+    return (s->in_object[i / 8] >> (i % 8)) & 1;
+}
+
+/* Key rule for the value about to be written: inside an object a key is
+ * required, so a missing one fails the builder; inside an array or at the
+ * top level the key is ignored. Returns the key to write. */
+static const char *jb_value_key(cwist_json_builder *b, const char *key, bool *ok) {
+    *ok = true;
+    if (!jb_top_is_object(jb_state(b))) return NULL;
+    if (!key) {
+        *ok = false;
+        jb_fail(b);
+    }
+    return key;
+}
+
+static bool jb_push(cwist_json_builder *b, bool object) {
+    jb_impl *s = jb_state(b);
+    if (s->depth >= JB_MAX_DEPTH) {
+        jb_fail(b);
+        return false;
+    }
+    unsigned i = s->depth++;
+    if (object)
+        s->in_object[i / 8] |= (unsigned char)(1u << (i % 8));
+    else
+        s->in_object[i / 8] &= (unsigned char)~(1u << (i % 8));
+    return true;
+}
+
+static bool jb_pop(cwist_json_builder *b, bool object) {
+    jb_impl *s = jb_state(b);
+    if (s->depth == 0 || jb_top_is_object(s) != object) {
+        jb_fail(b);
+        return false;
+    }
+    s->depth--;
+    return true;
+}
+
 cwist_json_builder *cwist_json_builder_create(void) {
-    cwist_json_builder *b = (cwist_json_builder *)cwist_alloc(sizeof(cwist_json_builder));
-    if (!b) return NULL;
+    jb_impl *impl = (jb_impl *)cwist_alloc(sizeof(jb_impl));
+    if (!impl) return NULL;
+    memset(impl, 0, sizeof(*impl));
+    cwist_json_builder *b = &impl->pub;
     b->buffer = cwist_sstring_create();
     if (!b->buffer) {
         cwist_free(b);
@@ -162,8 +231,22 @@ static void append_key_if_present(cwist_json_builder *b, const char *key) {
  * @param b Builder to update. NULL is ignored.
  */
 void cwist_json_begin_object(cwist_json_builder *b) {
+    cwist_json_begin_object_key(b, NULL);
+}
+
+/**
+ * @brief Begin a JSON object as the value of an object member.
+ * @param b Builder to update. NULL is ignored.
+ * @param key Member name, or NULL to begin a bare object (same as
+ *            cwist_json_begin_object()).
+ */
+void cwist_json_begin_object_key(cwist_json_builder *b, const char *key) {
     if (!b || !b->buffer) return;
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok || !jb_push(b, true)) return;
     append_comma_if_needed(b);
+    append_key_if_present(b, key);
     jb_append(b, "{");
     b->needs_comma = false;
 }
@@ -173,7 +256,7 @@ void cwist_json_begin_object(cwist_json_builder *b) {
  * @param b Builder to update. NULL is ignored.
  */
 void cwist_json_end_object(cwist_json_builder *b) {
-    if (!b || !b->buffer) return;
+    if (!b || !b->buffer || !jb_pop(b, true)) return;
     jb_append(b, "}");
     b->needs_comma = true;
 }
@@ -185,13 +268,12 @@ void cwist_json_end_object(cwist_json_builder *b) {
  */
 void cwist_json_begin_array(cwist_json_builder *b, const char *key) {
     if (!b || !b->buffer) return;
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok || !jb_push(b, false)) return;
     append_comma_if_needed(b);
-    if (key) {
-        append_json_escaped_str(b, key);
-        jb_append(b, ":[");
-    } else {
-        jb_append(b, "[");
-    }
+    append_key_if_present(b, key);
+    jb_append(b, "[");
     b->needs_comma = false;
 }
 
@@ -200,7 +282,7 @@ void cwist_json_begin_array(cwist_json_builder *b, const char *key) {
  * @param b Builder to update. NULL is ignored.
  */
 void cwist_json_end_array(cwist_json_builder *b) {
-    if (!b || !b->buffer) return;
+    if (!b || !b->buffer || !jb_pop(b, false)) return;
     jb_append(b, "]");
     b->needs_comma = true;
 }
@@ -208,11 +290,14 @@ void cwist_json_end_array(cwist_json_builder *b) {
 /**
  * @brief Append a JSON string value.
  * @param b Builder to update. NULL is ignored.
- * @param key Object member name, or NULL when appending an array element.
+ * @param key Member name; required inside an object, ignored elsewhere.
  * @param value String payload to emit verbatim between quotes.
  */
 void cwist_json_add_string(cwist_json_builder *b, const char *key, const char *value) {
     if (!b || !b->buffer) return;
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return;
     append_comma_if_needed(b);
     append_key_if_present(b, key);
     if (value) {
@@ -226,11 +311,14 @@ void cwist_json_add_string(cwist_json_builder *b, const char *key, const char *v
 /**
  * @brief Append a JSON integer value.
  * @param b Builder to update. NULL is ignored.
- * @param key Object member name, or NULL when appending an array element.
+ * @param key Member name; required inside an object, ignored elsewhere.
  * @param value Integer payload to format in base 10.
  */
 void cwist_json_add_int(cwist_json_builder *b, const char *key, int value) {
     if (!b || !b->buffer) return;
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return;
     append_comma_if_needed(b);
     append_key_if_present(b, key);
     char buf[32];
@@ -242,11 +330,14 @@ void cwist_json_add_int(cwist_json_builder *b, const char *key, int value) {
 /**
  * @brief Append a JSON boolean literal.
  * @param b Builder to update. NULL is ignored.
- * @param key Object member name, or NULL when appending an array element.
+ * @param key Member name; required inside an object, ignored elsewhere.
  * @param value Boolean payload to serialise as true or false.
  */
 void cwist_json_add_bool(cwist_json_builder *b, const char *key, bool value) {
     if (!b || !b->buffer) return;
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return;
     append_comma_if_needed(b);
     append_key_if_present(b, key);
     jb_append(b, value ? "true" : "false");
@@ -256,10 +347,13 @@ void cwist_json_add_bool(cwist_json_builder *b, const char *key, bool value) {
 /**
  * @brief Append a JSON null literal.
  * @param b Builder to update. NULL is ignored.
- * @param key Object member name, or NULL when appending an array element.
+ * @param key Member name; required inside an object, ignored elsewhere.
  */
 void cwist_json_add_null(cwist_json_builder *b, const char *key) {
     if (!b || !b->buffer) return;
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return;
     append_comma_if_needed(b);
     append_key_if_present(b, key);
     jb_append(b, "null");
@@ -274,5 +368,7 @@ void cwist_json_add_null(cwist_json_builder *b, const char *key) {
  */
 const char *cwist_json_get_raw(cwist_json_builder *b) {
     if (!b || !b->buffer) return NULL;
+    /* Containers still open: the text is not JSON yet. */
+    if (jb_state(b)->depth != 0) return NULL;
     return b->buffer->data;
 }
