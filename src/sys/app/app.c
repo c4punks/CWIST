@@ -4225,6 +4225,7 @@ static void app_ws_route_final(cwist_http_request *req, cwist_http_response *res
     cwist_route_entry *route = ctx ? (cwist_route_entry *)ctx->handler_data : NULL;
     if (route && res) app_ws_dispatch(req, res, route);
 }
+#endif
 
 /* Final handler for requests no route, asset or static file serves (#1673):
  * the 400/404/405 answers run inside the middleware chain, so access logs,
@@ -4262,7 +4263,6 @@ static void app_unrouted_final(cwist_http_request *req, cwist_http_response *res
             break;
     }
 }
-#endif
 
 static void internal_route_handler(cwist_app *app, cwist_http_request *req,
                                    cwist_http_response *res) {
