@@ -48,14 +48,15 @@ cwist_log_async_stop();     /* writes what is still queued */
 - **WASM:** not available. `cwist_log_async_start()` returns `false` and logging stays synchronous.
 
 ### Rate Limiter Middleware
-Limits the number of requests per minute from a single IP.
+Limits the number of requests per minute from a single IP. Each IP (IPv6 grouped by /64) has a token bucket that holds `requests_per_minute` tokens and refills continuously at that rate: a client can burst up to the limit, then sends at the refill rate. Over the limit the reply is 429 with `Retry-After`.
 ```c
 cwist_app_use(app, cwist_mw_rate_limit_ip(60));
 ```
+The buckets are in memory shared by the worker processes of one server (`CWIST_WORKERS`), so the limit holds for the whole server, not once per worker. Separate server processes or hosts each keep their own buckets. At most 1024 clients are tracked; past that the least recently seen one is dropped.
 
 ### Redis-backed shared rate limiter
 
-The local limiter above keeps its buckets in one process. To share one
+The local limiter above keeps its buckets in one server. To share one
 limit across independent server processes, give each process its own
 **dedicated pool on DB 0, with the default user and no AUTH**, and use the
 same prefix and limit. Replacement connections start fresh: AUTH, SELECT,

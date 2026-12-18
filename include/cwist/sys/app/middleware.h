@@ -25,7 +25,19 @@ typedef enum { CWIST_LOG_COMMON, CWIST_LOG_COMBINED, CWIST_LOG_JSON } cwist_log_
 /** @brief Access log middleware factory. */
 cwist_middleware_func cwist_mw_access_log(cwist_log_format_t format);
 
-/** @brief Fixed-window rate limiter middleware (per-IP). */
+/**
+ * @brief Per-IP token-bucket rate limiter middleware.
+ *
+ * Each client IP (IPv6 grouped by /64) gets a bucket of @p requests_per_minute
+ * tokens that refills continuously at that rate, so a client may burst up to
+ * the limit and then sends at the refill rate. Over the limit the reply is
+ * 429 with Retry-After. The buckets are shared by the worker processes of
+ * one cwist_app_listen() (CWIST_WORKERS), so the limit applies to the whole
+ * server process group; separate server processes or hosts each have their
+ * own limit, see cwist_mw_rate_limit_ip_redis() for one shared limit.
+ * At most 1024 clients are tracked; past that the least recently seen one is
+ * dropped.
+ */
 cwist_middleware_func cwist_mw_rate_limit_ip(int requests_per_minute);
 
 /** @brief Redis-backed rate limiter configuration. Strings are copied. */
