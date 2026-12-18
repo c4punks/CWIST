@@ -1,5 +1,7 @@
 #include <cwist/net/http/http.h>
 #include <cwist/sys/app/middleware.h>
+#include <cwist/sys/app/app.h>
+#include <cwist/sys/app/test_client.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
@@ -147,7 +149,48 @@ static void test_cors_header_failure(void) {
 }
 #endif
 
+static void post_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_OK;
+    cwist_sstring_assign(res->body, "posted");
+}
+
+/* #1667: a preflight to a path with no OPTIONS route reaches the
+ * middleware and gets 204, as middleware.h documents. */
+static void test_app_preflight_without_options_route(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app);
+    cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example"));
+    cwist_app_post(app, "/api", post_handler);
+    cwist_test_client *client = cwist_test_client_create(app);
+    assert(client);
+
+    cwist_test_client_kv ok_headers[] = {{"Origin", "https://app.example"},
+                                         {"Access-Control-Request-Method", "POST"}};
+    cwist_test_client_request_options opts = {.headers = ok_headers, .header_count = 2};
+    cwist_http_response *res = cwist_test_client_request_ex(client, CWIST_HTTP_OPTIONS, "/api", &opts);
+    assert(res && res->status_code == CWIST_HTTP_NO_CONTENT);
+    const char *acao = cwist_http_header_get(res->headers, "Access-Control-Allow-Origin");
+    assert(acao && strcmp(acao, "https://app.example") == 0);
+    assert(cwist_http_header_get(res->headers, "Access-Control-Allow-Methods"));
+    cwist_http_response_destroy(res);
+
+    /* Another origin gets the router's 405 and no CORS headers. */
+    cwist_test_client_kv bad_headers[] = {{"Origin", "https://evil.example"},
+                                          {"Access-Control-Request-Method", "POST"}};
+    opts.headers = bad_headers;
+    res = cwist_test_client_request_ex(client, CWIST_HTTP_OPTIONS, "/api", &opts);
+    assert(res && res->status_code == CWIST_HTTP_METHOD_NOT_ALLOWED);
+    assert(!cwist_http_header_get(res->headers, "Access-Control-Allow-Origin"));
+    assert(cwist_http_header_get(res->headers, "Allow"));
+    cwist_http_response_destroy(res);
+
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+}
+
 int main(void) {
+    test_app_preflight_without_options_route();
     test_cors_options();
     test_cors_simple();
     test_default_and_wrong_origin_are_not_allowed();
