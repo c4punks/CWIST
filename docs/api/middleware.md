@@ -158,7 +158,7 @@ const cwist_jwt_claims *claims = cwist_mw_jwt_get_claims(req);
 `secret` is a null-terminated string. It is copied, so the caller's buffer need not outlive the call. One copy is kept per distinct secret for the life of the process, and registering the same secret again returns the same middleware without allocating. At most eight distinct secrets can be registered in one process.
 
 ### Compression Middleware
-Inspects `Accept-Encoding`, compresses the response body with a registered backend (gzip/zstd), and adds `Content-Encoding`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
+Inspects `Accept-Encoding`, compresses the response body with a registered backend, and adds `Content-Encoding`. If no backend is registered when the middleware is created, it registers the built-in ones: brotli, zstd, gzip and deflate, preferred in that order when the client rates them equally. To use your own set, call `cwist_compress_register_backend()` before `cwist_mw_compress()`. Only compresses bodies at or above `min_body_size` bytes. A response deferred with `cwist_async_defer()` is sent uncompressed: it belongs to its completion once the handler defers it.
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* compress responses >= 1 KiB */
 ```

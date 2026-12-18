@@ -342,7 +342,41 @@ static void test_large_body_footprint(void) {
 }
 #endif
 
+static void check_encoding(const char *accept, const char *expected) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    cwist_app_use(app, cwist_mw_compress(64));
+    cwist_app_get(app, "/", large_handler);
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    req->method = CWIST_HTTP_GET;
+    cwist_sstring_assign(req->path, "/");
+    cwist_http_header_add(&req->headers, "Accept-Encoding", accept);
+    cwist_app_dispatch(app, req, res);
+    const char *encoding = cwist_http_header_get(res->headers, "Content-Encoding");
+    if (expected)
+        assert(encoding && strcmp(encoding, expected) == 0);
+    else
+        assert(encoding == NULL);
+    cwist_http_request_destroy(req);
+    cwist_http_response_destroy(res);
+    cwist_app_destroy(app);
+}
+
+/* #1679: with nothing registered, the middleware registers the built-in
+ * backends instead of silently compressing nothing. */
+static void test_default_backends(void) {
+    cwist_compress_unregister_all();
+    check_encoding("gzip", "gzip");
+    check_encoding("gzip, deflate, br, zstd", "br");
+    check_encoding("zstd", "zstd");
+    check_encoding("identity", NULL);
+    cwist_compress_unregister_all();
+    printf("Passed default backend registration test.\n");
+}
+
 int main(void) {
+    test_default_backends();
     test_gzip();
     test_brotli();
     test_compression_eligibility();
