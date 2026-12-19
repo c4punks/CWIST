@@ -83,7 +83,7 @@ TCC_STACK_FLAGS = -O3 -g \
 PERF_WARNINGS = -Wextra
 
 # Clang-specific aggressive optimizations (Apple Clang and LLVM Clang compatible)
-CLANG_STACK_FLAGS = -O3 -ffast-math -g \
+CLANG_STACK_FLAGS = -O3 -g \
                     -falign-functions=32 \
                     -fomit-frame-pointer \
                     -finline-functions \
@@ -100,7 +100,7 @@ endif
 # -ffat-lto-objects keeps plain code in the objects so a link without -flto
 # (or a consumer that just unpacks libcwist.a) still works unchanged.
 # Only probed-in (see SUPPORTS_FAT_LTO): Apple Clang lacks the fat flag.
-GCC_STACK_FLAGS = -Ofast -g \
+GCC_STACK_FLAGS = -O3 -g \
                   $(if $(SUPPORTS_FAT_LTO),-flto=auto -ffat-lto-objects) \
                   -fno-plt \
                   -falign-functions=32 \
@@ -156,7 +156,7 @@ LSQUIC_SRC_DIR = $(LSQUIC_WORK_DIR)/src
 LSQUIC_BUILD_DIR = $(LSQUIC_WORK_DIR)/build
 LSQUIC_LIB = $(LSQUIC_BUILD_DIR)/src/liblsquic/liblsquic.a
 LSQUIC_REV := $(if $(wildcard $(LSQUIC_DIR)/.git),$(shell git -C $(LSQUIC_DIR) rev-parse HEAD 2>/dev/null))
-LSQUIC_PATCHES_SUM := $(if $(LSQUIC_PATCHES),$(firstword $(shell cat $(LSQUIC_PATCHES) | cksum)),none)
+LSQUIC_PATCHES_SUM := $(if $(LSQUIC_PATCHES),$(firstword $(shell cat $(LSQUIC_PATCHES) | (sha256sum 2>/dev/null || shasum -a 256))),none)
 LSQUIC_KEY := $(or $(LSQUIC_REV),unversioned)-$(LSQUIC_PATCHES_SUM)
 LSQUIC_SRC_STAMP := $(LSQUIC_SRC_DIR)/.cwist_patched_$(LSQUIC_KEY)
 LSQUIC_STAMP := $(LSQUIC_BUILD_DIR)/.lsquic_built_$(LSQUIC_KEY)
@@ -195,11 +195,12 @@ LIBS = $(if $(filter 1,$(CWIST_NATS)),$(CNATS_LIB)) \
        $(if $(filter 1,$(CWIST_MYSQL)),$(if $(MYSQL_LIBS),$(MYSQL_LIBS))) \
        -pthread -ldl -lm -lstdc++ -lz $(ZSTD_LIBS)
 
-# SQLite Automation
+# SQLite Automation (3.53.4 official SHA3-256: 628a44cfe82c66aed1ccbbe85a562d2e33ebe64b3288981ed76285612227934e)
 SQLITE_YEAR = 2026
 SQLITE_VER = 3530400
 SQLITE_ZIP = sqlite-amalgamation-$(SQLITE_VER).zip
 SQLITE_URL = https://www.sqlite.org/$(SQLITE_YEAR)/$(SQLITE_ZIP)
+SQLITE_SHA256 = 1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d
 SQLITE_DIR = lib/sqlite3
 
 # --- Compile-time feature trimming -------------------------------------------
@@ -762,8 +763,13 @@ wit-check:
 # Spike for the component browser bundle (issue #203, stage 2): transpile the
 # wasip2 guest component into JS with jco. Fetches @bytecodealliance/jco via
 # npm exec on first use. The output is generated, never committed.
+JCO_PKG ?= @bytecodealliance/jco@1.44.0
+JCO_SHIM_P2 ?= @bytecodealliance/preview2-shim@0.32.3
+JCO_SHIM_P3 ?= @bytecodealliance/preview3-shim@0.15.1
+ESBUILD_PKG ?= esbuild@0.28.2
+
 jco-transpile: wasip2-smoke
-	npm exec -y --package=@bytecodealliance/jco -- \
+	npm exec -y --package=$(JCO_PKG) -- \
 	    jco transpile wasip2_smoke.wasm --out-dir .jco-out
 
 # --- Component dispatch guest (issue #203, stage 2) -----------------------------
@@ -778,7 +784,7 @@ COMPONENT_BUILD_DIR = .component-build/$(WASIP2_TARGET)
 JCO_GUEST_DIR = .jco-guest/$(WASIP2_TARGET)
 # Host shim satisfying the guest's WASI imports: preview2-shim for wasip2
 # guests, preview3-shim for wasip3 (0.3) guests.
-JCO_SHIM ?= @bytecodealliance/preview2-shim
+JCO_SHIM ?= $(JCO_SHIM_P2)
 # Node needs --experimental-wasm-jspi for 0.3 components (JSPI drives the
 # canonical-ABI async lowering); 0.2 guests link statically and pass nothing.
 NODE_FLAGS ?=
@@ -850,15 +856,15 @@ $(SW_BUILD_DIR)/app.component.wasm: $(SW_BUILD_DIR)/app.o $(COMPONENT_BUILD_DIR)
 	wasm-tools component embed wit/ --world cwist-guest $(SW_BUILD_DIR)/app.core.wasm -o $@
 
 wasm-sw-example: $(SW_BUILD_DIR)/app.component.wasm
-	npm exec -y --package=@bytecodealliance/jco -- \
+	npm exec -y --package=$(JCO_PKG) -- \
 	    jco transpile $(SW_BUILD_DIR)/app.component.wasm --out-dir $(SW_BUILD_DIR)/node
 	npm install --prefix $(SW_BUILD_DIR)/node --no-save --no-fund --no-audit \
-	    --silent @bytecodealliance/preview2-shim
-	npm exec -y --package=@bytecodealliance/jco -- \
+	    --silent $(JCO_SHIM_P2)
+	npm exec -y --package=$(JCO_PKG) -- \
 	    jco transpile $(SW_BUILD_DIR)/app.component.wasm --out-dir $(SW_BUILD_DIR)/browser \
 	    --instantiation async --no-nodejs-compat
 	mkdir -p $(SW_BUILD_DIR)/site
-	npm exec -y --package=esbuild -- esbuild $(SW_EXAMPLE_DIR)/sw.js \
+	npm exec -y --package=$(ESBUILD_PKG) -- esbuild $(SW_EXAMPLE_DIR)/sw.js \
 	    --bundle --platform=browser --format=iife --conditions=browser \
 	    --alias:@bytecodealliance/preview2-shim=./$(SW_BUILD_DIR)/node/node_modules/@bytecodealliance/preview2-shim/dist/browser/index.js \
 	    --alias:node:fs/promises=$(abspath tests/wasm_component_browser_fs.js) \
@@ -887,14 +893,16 @@ wasm-abi-layout:
 # dist/cwist-wasm-<version>.tgz once the component smoke has driven the same
 # adapter; CI installs the tarball into a clean directory.
 wasm-dist: component-smoke
-	mkdir -p dist
-	npm --prefix wasm/npm pkg set version=$(VERSION) >/dev/null
-	npm pack ./wasm/npm --pack-destination dist >/dev/null
-	git checkout -- wasm/npm/package.json 2>/dev/null || true
-	@echo "dist/$$(ls dist | grep cwist-wasm | tail -1)"
+	@mkdir -p dist; \
+	tmpdir="$$(mktemp -d)" || exit 1; \
+	trap 'rm -rf "$$tmpdir"' EXIT; \
+	cp -R wasm/npm/. "$$tmpdir/"; \
+	npm --prefix "$$tmpdir" pkg set version=$(VERSION) >/dev/null || exit 1; \
+	npm pack "$$tmpdir" --pack-destination dist >/dev/null || exit 1; \
+	echo "dist/$$(ls dist | grep cwist-wasm | tail -1)"
 
 component-smoke: component-guest
-	npm exec -y --package=@bytecodealliance/jco -- \
+	npm exec -y --package=$(JCO_PKG) -- \
 	    jco transpile $(COMPONENT_BUILD_DIR)/guest.component.wasm --out-dir $(JCO_GUEST_DIR)
 	npm install --prefix $(JCO_GUEST_DIR) --no-save --no-fund --no-audit \
 	    --silent $(JCO_SHIM)
@@ -904,15 +912,16 @@ component-smoke: component-guest
 # guest and assertions, built for wasm32-wasip3, hosted by preview3-shim under
 # node's JSPI. Requires wasi-sdk >= 34; the probe fails loudly on older SDKs.
 component-smoke-p3:
-	@if ! printf 'int main(void){return 0;}\n' | \
-	    $(WASI_SDK)/bin/clang --target=wasm32-wasip3 -x c - -o /tmp/.cwist_p3_probe.wasm \
+	@probe="$$(mktemp --suffix=.wasm 2>/dev/null || mktemp -t cwist_p3_probe.XXXXXX)" || exit 1; \
+	trap 'rm -f "$$probe"' EXIT; \
+	if ! printf 'int main(void){return 0;}\n' | \
+	    $(WASI_SDK)/bin/clang --target=wasm32-wasip3 -x c - -o "$$probe" \
 	    > /dev/null 2>&1; then \
 	    echo "component-smoke-p3: $(WASI_SDK) has no wasip3 sysroot (needs wasi-sdk >= 34)"; \
 	    exit 1; \
-	fi; \
-	rm -f /tmp/.cwist_p3_probe.wasm
+	fi
 	$(MAKE) component-smoke WASIP2_TARGET=wasm32-wasip3 \
-	    JCO_SHIM=@bytecodealliance/preview3-shim NODE_FLAGS=--experimental-wasm-jspi
+	    JCO_SHIM=$(JCO_SHIM_P3) NODE_FLAGS=--experimental-wasm-jspi
 
 # --- Streaming dispatch guest (issue #203, stage 3) ---------------------------
 # The cwist-guest-stream world adds the async host import send-chunk, which
@@ -945,11 +954,11 @@ $(COMPONENT_BUILD_DIR)/stream_guest.component.wasm: $(COMPONENT_BUILD_DIR)/strea
 	    $(COMPONENT_BUILD_DIR)/stream_guest.core.wasm -o $@
 
 component-stream-smoke: $(COMPONENT_BUILD_DIR)/stream_guest.component.wasm
-	npm exec -y --package=@bytecodealliance/jco -- \
+	npm exec -y --package=$(JCO_PKG) -- \
 	    jco transpile $(COMPONENT_BUILD_DIR)/stream_guest.component.wasm --out-dir $(STREAM_JCO_DIR)
 	npm install --prefix $(STREAM_JCO_DIR) --no-save --no-fund --no-audit \
-	    --silent @bytecodealliance/preview3-shim
-	npm exec -y --package=esbuild -- \
+	    --silent $(JCO_SHIM_P3)
+	npm exec -y --package=$(ESBUILD_PKG) -- \
 	    esbuild $(STREAM_JCO_DIR)/stream_guest.component.js \
 	    --bundle --platform=node --format=esm \
 	    --alias:c4punks:cwist/host=$(abspath tests/wasm_component_stream_host.js) \
@@ -964,13 +973,14 @@ component-stream-smoke: $(COMPONENT_BUILD_DIR)/stream_guest.component.wasm
 	    $(NODE) --experimental-wasm-jspi tests/wasm_component_stream_test.js
 
 component-stream-smoke-p3:
-	@if ! printf 'int main(void){return 0;}\n' | \
-	    $(WASI_SDK)/bin/clang --target=wasm32-wasip3 -x c - -o /tmp/.cwist_p3_probe.wasm \
+	@probe="$$(mktemp --suffix=.wasm 2>/dev/null || mktemp -t cwist_p3_probe.XXXXXX)" || exit 1; \
+	trap 'rm -f "$$probe"' EXIT; \
+	if ! printf 'int main(void){return 0;}\n' | \
+	    $(WASI_SDK)/bin/clang --target=wasm32-wasip3 -x c - -o "$$probe" \
 	    > /dev/null 2>&1; then \
 	    echo "component-stream-smoke-p3: $(WASI_SDK) has no wasip3 sysroot (needs wasi-sdk >= 34)"; \
 	    exit 1; \
-	fi; \
-	rm -f /tmp/.cwist_p3_probe.wasm
+	fi
 	$(MAKE) component-stream-smoke WASIP2_TARGET=wasm32-wasip3
 
 clean-component:
@@ -984,11 +994,11 @@ clean-component:
 # The esbuild exit code is the assertion: the browser bundle cannot execute
 # under node (its loader fetches the wasm shards), so no runtime step here.
 component-browser-smoke: component-smoke
-	npm exec -y --package=@bytecodealliance/jco -- \
+	npm exec -y --package=$(JCO_PKG) -- \
 	    jco transpile $(COMPONENT_BUILD_DIR)/guest.component.wasm \
 	    --out-dir $(JCO_GUEST_DIR)/browser --no-nodejs-compat
 	cp tests/wasm_component_browser_entry.js $(JCO_GUEST_DIR)/
-	npm exec -y --package=esbuild -- esbuild $(JCO_GUEST_DIR)/wasm_component_browser_entry.js \
+	npm exec -y --package=$(ESBUILD_PKG) -- esbuild $(JCO_GUEST_DIR)/wasm_component_browser_entry.js \
 	    --bundle --platform=browser --format=esm --conditions=browser \
 	    --alias:cwist-guest-component=$(abspath $(JCO_GUEST_DIR)/browser/guest.component.js) \
 	    --alias:node:fs/promises=$(abspath tests/wasm_component_browser_fs.js) \
@@ -1011,7 +1021,7 @@ LIB_NAME = libcwist.a
 # was a stack smash at runtime, not a compile error.  .build-flags records the
 # flags and every object depends on it, so a changed flag forces a rebuild.
 .build-flags: FORCE
-	@printf '%s' '$(CFLAGS)' | cmp -s - $@ || printf '%s' '$(CFLAGS)' > $@
+	@printf '%s' '$(subst ','\'',$(CFLAGS))' | cmp -s - $@ || printf '%s' '$(subst ','\'',$(CFLAGS))' > $@
 .build-sqlite-flags: FORCE
 	@printf '%s' 'fts5=$(CWIST_SQLITE_FTS5)' | cmp -s - $@ || printf '%s' 'fts5=$(CWIST_SQLITE_FTS5)' > $@
 lib/sqlite3/sqlite3.o: .build-sqlite-flags
@@ -1160,11 +1170,27 @@ all: $(LIBTTAK_LIB) $(CJSON_LIB) $(URIPARSER_LIB) $(if $(filter 1,$(CWIST_DB)),$
 $(SQLITE_DIR)/sqlite3.c:
 	@echo "Downloading SQLite..."
 	@mkdir -p $(SQLITE_DIR)
-	@wget -q $(SQLITE_URL) -O $(SQLITE_DIR)/$(SQLITE_ZIP)
-	@echo "Extracting SQLite..."
-	@unzip -q -o -j $(SQLITE_DIR)/$(SQLITE_ZIP) -d $(SQLITE_DIR)
-	@rm $(SQLITE_DIR)/$(SQLITE_ZIP)
-	@echo "SQLite Ready."
+	@tmpdir="$$(mktemp -d)" || exit 1; \
+	trap 'rm -rf "$$tmpdir"' EXIT; \
+	if command -v curl >/dev/null 2>&1; then \
+		curl -fsSL "$(SQLITE_URL)" -o "$$tmpdir/$(SQLITE_ZIP)" || exit 1; \
+	elif command -v wget >/dev/null 2>&1; then \
+		wget -q "$(SQLITE_URL)" -O "$$tmpdir/$(SQLITE_ZIP)" || exit 1; \
+	else \
+		echo "error: curl or wget is required to download $(SQLITE_ZIP)" >&2; \
+		exit 1; \
+	fi; \
+	if command -v sha256sum >/dev/null 2>&1; then \
+		printf '%s  %s\n' "$(SQLITE_SHA256)" "$$tmpdir/$(SQLITE_ZIP)" | sha256sum -c - || exit 1; \
+	elif command -v shasum >/dev/null 2>&1; then \
+		printf '%s  %s\n' "$(SQLITE_SHA256)" "$$tmpdir/$(SQLITE_ZIP)" | shasum -a 256 -c - || exit 1; \
+	else \
+		echo "error: sha256sum or shasum is required to verify $(SQLITE_ZIP)" >&2; \
+		exit 1; \
+	fi; \
+	echo "Extracting SQLite..."; \
+	unzip -q -o -j "$$tmpdir/$(SQLITE_ZIP)" -d $(SQLITE_DIR) || exit 1; \
+	echo "SQLite Ready."
 
 # Ensure the patched lsquic source (and so its headers) exists before
 # compiling objects that include lsquic.h
@@ -1268,17 +1294,25 @@ fat-dist: $(SQLITE_DIR)/sqlite3.c $(DISTRIBUTION_ARCHIVE)
 # static archives (see fat-dist).
 AMALGAMATION_DIR ?= dist/amalgamation
 AMALGAMATION_DEFINES = $(filter-out -D_FORTIFY_SOURCE=%,$(filter -D%,$(DISTRIBUTION_CFLAGS)))
-AMALGAMATION_KNOBS = CWIST_PLATFORM=$(CWIST_PLATFORM) CWIST_TINY=$(CWIST_TINY) \
+AMALGAMATION_KNOBS = CWIST_PLATFORM=$(CWIST_PLATFORM) CWIST_TINY=$(CWIST_TINY) CWIST_TLS=$(CWIST_TLS) \
     CWIST_HTTP3=$(CWIST_HTTP3) CWIST_WS=$(CWIST_WS) CWIST_DB=$(CWIST_DB) \
     CWIST_PG=$(CWIST_PG) CWIST_MYSQL=$(CWIST_MYSQL) CWIST_NATS=$(CWIST_NATS) CWIST_JWT=$(CWIST_JWT) \
     CWIST_WEBRTC=$(CWIST_WEBRTC) CWIST_WEBTRANSPORT=$(CWIST_WEBTRANSPORT)
 
 # Submodule header anchors the bundle stages.  Initializing submodules is a
 # no-op once they are checked out, so a clean checkout works out of the box.
+ifeq ($(CWIST_TLS),mbedtls)
+AMALGAMATION_TLS_ANCHOR = $(MBEDTLS_DIR)/include/mbedtls/ssl.h
+AMALGAMATION_HEADER_ANCHORS = $(CJSON_DIR)/cJSON.h \
+                              $(LIBTTAK_DIR)/include/ttak/mem/mem.h \
+                              lib/multipart-parser-c/multipart_parser.h
+else
+AMALGAMATION_TLS_ANCHOR =
 AMALGAMATION_HEADER_ANCHORS = $(BORINGSSL_DIR)/include/openssl/ssl.h \
                               $(CJSON_DIR)/cJSON.h \
                               $(LIBTTAK_DIR)/include/ttak/mem/mem.h \
                               lib/multipart-parser-c/multipart_parser.h
+endif
 ifeq ($(CWIST_NATS),1)
 AMALGAMATION_HEADER_ANCHORS += $(CNATS_DIR)/src/nats.h
 endif
@@ -1296,11 +1330,12 @@ ifeq ($(CWIST_WEBRTC),1)
 AMALGAMATION_ORDER_ONLY += $(USRSCTP_DIR)/usrsctplib/usrsctp.h
 endif
 
-amalgamation: $(SQLITE_DIR)/sqlite3.c $(AMALGAMATION_HEADER_ANCHORS) | $(AMALGAMATION_ORDER_ONLY)
+amalgamation: $(SQLITE_DIR)/sqlite3.c $(AMALGAMATION_TLS_ANCHOR) $(AMALGAMATION_HEADER_ANCHORS) | $(AMALGAMATION_ORDER_ONLY)
 	python3 scripts/gen_amalgamation.py --root . --out $(AMALGAMATION_DIR) \
 	    --srcs "$(DISTRIBUTION_SRCS)" \
 	    --defines "$(AMALGAMATION_DEFINES)" \
-	    --knobs "$(AMALGAMATION_KNOBS)"
+	    --knobs "$(AMALGAMATION_KNOBS)" \
+	    --tls "$(CWIST_TLS)"
 
 baremetal-dist-check:
 	$(MAKE) CROSS_COMPILE=$(BAREMETAL_CROSS) CWIST_PLATFORM=baremetal CWIST_TINY=1 \
@@ -1316,10 +1351,12 @@ $(LIBTTAK_LIB):
 	@echo "Building libttak..."
 	$(MAKE) -C $(LIBTTAK_DIR) $(LIBTTAK_MAKE_FLAGS) EXTRA_CFLAGS="$(LIBTTAK_EXTRA_CFLAGS)"
 
+CJSON_HARDEN_CFLAGS = $(if $(filter Linux,$(UNAME_S)),-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2,)
+
 $(CJSON_LIB):
 	@echo "Building cJSON..."
-	$(CC) -O3 -fPIC -I$(CJSON_DIR) -c $(CJSON_DIR)/cJSON.c -o $(CJSON_DIR)/cJSON.o
-	ar rcs $@ $(CJSON_DIR)/cJSON.o
+	$(CC) -O3 -fPIC $(CJSON_HARDEN_CFLAGS) -I$(CJSON_DIR) -c $(CJSON_DIR)/cJSON.c -o $(CJSON_DIR)/cJSON.o
+	$(AR) rcs $@ $(CJSON_DIR)/cJSON.o
 	@echo "cJSON Ready."
 
 $(URIPARSER_LIB):
@@ -1328,7 +1365,8 @@ $(URIPARSER_LIB):
 	@echo "Building uriparser..."
 	cmake --build $(URIPARSER_BUILD_DIR) --target uriparser
 
-BORINGSSL_STAMP = $(BORINGSSL_BUILD_DIR)/.boringssl_built
+BORINGSSL_REV := $(if $(wildcard $(BORINGSSL_DIR)/.git),$(shell git -C $(BORINGSSL_DIR) rev-parse HEAD 2>/dev/null))
+BORINGSSL_STAMP = $(BORINGSSL_BUILD_DIR)/.boringssl_built_$(or $(BORINGSSL_REV),unversioned)
 
 $(BORINGSSL_STAMP):
 	@echo "Building BoringSSL..."
@@ -1338,6 +1376,7 @@ $(BORINGSSL_STAMP):
 		-DCMAKE_CXX_COMPILER=$(CXX) \
 		-DCMAKE_BUILD_TYPE=Release $(CROSS_CMAKE_FLAGS)
 	cmake --build $(BORINGSSL_BUILD_DIR) --target ssl crypto
+	@rm -f $(BORINGSSL_BUILD_DIR)/.boringssl_built*
 	@touch $@
 
 $(BORINGSSL_SSL_LIB) $(BORINGSSL_CRYPTO_LIB): $(BORINGSSL_STAMP)
@@ -2432,11 +2471,22 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 	find $(INSTALL_INCLUDEDIR)/cwist -type d -exec chmod 755 {} \;
 	find $(INSTALL_INCLUDEDIR)/cwist -type f -exec chmod 644 {} \;
 	@echo "Installing bundled dependency headers to $(VENDOR_INCLUDEDIR)..."
-	install -d $(INSTALL_VENDOR_INCLUDEDIR)/cjson $(INSTALL_VENDOR_INCLUDEDIR)/ttak $(INSTALL_VENDOR_INCLUDEDIR)/openssl $(INSTALL_VENDOR_INCLUDEDIR)/lsquic $(INSTALL_VENDOR_INCLUDEDIR)/uriparser
+	install -d $(INSTALL_VENDOR_INCLUDEDIR)/cjson $(INSTALL_VENDOR_INCLUDEDIR)/ttak $(INSTALL_VENDOR_INCLUDEDIR)/uriparser
 	install -m 644 $(CJSON_DIR)/cJSON.h $(INSTALL_VENDOR_INCLUDEDIR)/cjson/
 	cp -R $(LIBTTAK_DIR)/include/ttak/. $(INSTALL_VENDOR_INCLUDEDIR)/ttak/
-	cp -R $(BORINGSSL_DIR)/include/openssl/. $(INSTALL_VENDOR_INCLUDEDIR)/openssl/
-	install -m 644 $(LSQUIC_SRC_DIR)/include/lsquic.h $(INSTALL_VENDOR_INCLUDEDIR)/lsquic/
+	@if [ "$(CWIST_TLS)" = "mbedtls" ]; then \
+		install -d $(INSTALL_VENDOR_INCLUDEDIR)/openssl $(INSTALL_VENDOR_INCLUDEDIR)/mbedtls $(INSTALL_VENDOR_INCLUDEDIR)/psa; \
+		cp -R src/security/tls/shim/openssl/. $(INSTALL_VENDOR_INCLUDEDIR)/openssl/; \
+		cp -R $(MBEDTLS_DIR)/include/mbedtls/. $(INSTALL_VENDOR_INCLUDEDIR)/mbedtls/; \
+		cp -R $(MBEDTLS_DIR)/include/psa/. $(INSTALL_VENDOR_INCLUDEDIR)/psa/; \
+	else \
+		install -d $(INSTALL_VENDOR_INCLUDEDIR)/openssl; \
+		cp -R $(BORINGSSL_DIR)/include/openssl/. $(INSTALL_VENDOR_INCLUDEDIR)/openssl/; \
+	fi
+	@if [ "$(CWIST_HTTP3)" = "1" ]; then \
+		install -d $(INSTALL_VENDOR_INCLUDEDIR)/lsquic; \
+		install -m 644 $(LSQUIC_SRC_DIR)/include/lsquic.h $(INSTALL_VENDOR_INCLUDEDIR)/lsquic/; \
+	fi
 	cp -R $(URIPARSER_DIR)/include/uriparser/. $(INSTALL_VENDOR_INCLUDEDIR)/uriparser/
 	install -m 644 $(SQLITE_DIR)/sqlite3.h $(SQLITE_DIR)/sqlite3ext.h $(INSTALL_VENDOR_INCLUDEDIR)/
 	find $(INSTALL_VENDOR_INCLUDEDIR) -type d -exec chmod 755 {} \;
@@ -2449,6 +2499,7 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 	install -m 644 LICENSE NOTICE.md $(DESTDIR)$(PREFIX)/share/doc/cwist/
 	@set -e; for spec in \
 		"$(BORINGSSL_DIR)/LICENSE:boringssl:LICENSE" \
+		"$(MBEDTLS_DIR)/LICENSE:mbedtls:LICENSE" \
 		"$(LSQUIC_DIR)/LICENSE:lsquic:LICENSE" \
 		"$(LSQUIC_DIR)/LICENSE.chrome:lsquic:LICENSE.chrome" \
 		"$(LIBTTAK_DIR)/LICENSE:libttak:LICENSE" \
@@ -2466,24 +2517,52 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 	install -m 755 tools/cli/cwist $(DESTDIR)$(BINDIR)/cwist
 	@echo "Installation complete.  Compile with: pkg-config --cflags --libs cwist"
 
-# libusrsctp.a is installed with the other external archives when
-# CWIST_WEBRTC=1; list it in Libs so programs using the WebRTC API link.
+# Feature-gated vendored archives and TLS backend flags for cwist.pc.
 PC_WEBRTC_LIBS = $(if $(filter 1,$(CWIST_WEBRTC)),-lusrsctp,)
+PC_NATS_LIBS = $(if $(filter 1,$(CWIST_NATS)),-lnats_static,)
+PC_HTTP3_LIBS = $(if $(filter 1,$(CWIST_HTTP3)),-llsquic,)
+PC_TLS_LIBS = $(if $(filter mbedtls,$(CWIST_TLS)),-lmbedtls -lmbedx509 -lmbedcrypto,-lssl -lcrypto)
 # libpq and the MySQL/MariaDB client are linked into libcwist.a when they were
 # found at build time (CWIST_HAS_LIBPQ / CWIST_HAS_MYSQL); list them in Libs
 # so programs that reach the PostgreSQL or MySQL code link.
 PC_DB_LIBS = $(strip $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_PG))),$(LIBPQ_LIBS)) \
              $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_MYSQL))),$(MYSQL_LIBS)))
 
-$(PC_FILE): cwist.pc.in
-	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' \
-	    -e 's|@WEBRTC_LIBS@ |$(if $(PC_WEBRTC_LIBS),$(PC_WEBRTC_LIBS) ,)|g' \
-	    -e 's|@DB_LIBS@ |$(if $(PC_DB_LIBS),$(PC_DB_LIBS) ,)|g' cwist.pc.in > $@
+PC_FLAGS_KEY = PREFIX=$(PREFIX)|VERSION=$(VERSION)|WEBRTC=$(PC_WEBRTC_LIBS)|NATS=$(PC_NATS_LIBS)|HTTP3=$(PC_HTTP3_LIBS)|TLS=$(PC_TLS_LIBS)|DB=$(PC_DB_LIBS)
+.build-pc-flags: FORCE
+	@printf '%s' '$(subst ','\'',$(PC_FLAGS_KEY))' | cmp -s - $@ || printf '%s' '$(subst ','\'',$(PC_FLAGS_KEY))' > $@
+
+$(PC_FILE): cwist.pc.in .build-pc-flags
+	@PC_PREFIX='$(subst ','\'',$(PREFIX))' \
+	 PC_VERSION='$(subst ','\'',$(VERSION))' \
+	 PC_WEBRTC_LIBS='$(subst ','\'',$(PC_WEBRTC_LIBS))' \
+	 PC_NATS_LIBS='$(subst ','\'',$(PC_NATS_LIBS))' \
+	 PC_HTTP3_LIBS='$(subst ','\'',$(PC_HTTP3_LIBS))' \
+	 PC_TLS_LIBS='$(subst ','\'',$(PC_TLS_LIBS))' \
+	 PC_DB_LIBS='$(subst ','\'',$(PC_DB_LIBS))' \
+	 awk 'function repl(s, pat, val,    pos, plen) { \
+	     plen = length(pat); \
+	     while ((pos = index(s, pat)) > 0) { \
+	         s = substr(s, 1, pos - 1) val substr(s, pos + plen); \
+	     } \
+	     return s; \
+	 } \
+	 { \
+	     line = $$0; \
+	     line = repl(line, "@PREFIX@", ENVIRON["PC_PREFIX"]); \
+	     line = repl(line, "@VERSION@", ENVIRON["PC_VERSION"]); \
+	     line = repl(line, "@WEBRTC_LIBS@ ", ENVIRON["PC_WEBRTC_LIBS"] == "" ? "" : ENVIRON["PC_WEBRTC_LIBS"] " "); \
+	     line = repl(line, "@NATS_LIBS@ ", ENVIRON["PC_NATS_LIBS"] == "" ? "" : ENVIRON["PC_NATS_LIBS"] " "); \
+	     line = repl(line, "@HTTP3_LIBS@ ", ENVIRON["PC_HTTP3_LIBS"] == "" ? "" : ENVIRON["PC_HTTP3_LIBS"] " "); \
+	     line = repl(line, "@TLS_LIBS@ ", ENVIRON["PC_TLS_LIBS"] == "" ? "" : ENVIRON["PC_TLS_LIBS"] " "); \
+	     line = repl(line, " @DB_LIBS@", ENVIRON["PC_DB_LIBS"] == "" ? "" : " " ENVIRON["PC_DB_LIBS"]); \
+	     print line; \
+	 }' cwist.pc.in > $@
 
 uninstall:
 	@echo "Uninstalling cwist..."
 	rm -f $(DESTDIR)$(LIBDIR)/$(LIB_NAME)
-	rm -f $(DESTDIR)$(DEPSDIR)/liburiparser.a $(DESTDIR)$(DEPSDIR)/libcjson.a $(DESTDIR)$(DEPSDIR)/libttak.a $(DESTDIR)$(DEPSDIR)/libnats_static.a $(DESTDIR)$(DEPSDIR)/liblsquic.a $(DESTDIR)$(DEPSDIR)/libssl.a $(DESTDIR)$(DEPSDIR)/libcrypto.a $(DESTDIR)$(DEPSDIR)/libusrsctp.a
+	rm -f $(DESTDIR)$(DEPSDIR)/liburiparser.a $(DESTDIR)$(DEPSDIR)/libcjson.a $(DESTDIR)$(DEPSDIR)/libttak.a $(DESTDIR)$(DEPSDIR)/libnats_static.a $(DESTDIR)$(DEPSDIR)/liblsquic.a $(DESTDIR)$(DEPSDIR)/libssl.a $(DESTDIR)$(DEPSDIR)/libcrypto.a $(DESTDIR)$(DEPSDIR)/libmbedtls.a $(DESTDIR)$(DEPSDIR)/libmbedx509.a $(DESTDIR)$(DEPSDIR)/libmbedcrypto.a $(DESTDIR)$(DEPSDIR)/libusrsctp.a
 	rmdir $(DESTDIR)$(DEPSDIR) 2>/dev/null || true
 	rm -rf $(DESTDIR)$(INCLUDEDIR)/cwist
 	rm -f $(INSTALL_PCDIR)/$(PC_FILE)

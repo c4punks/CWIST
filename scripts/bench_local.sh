@@ -12,14 +12,20 @@ make -C "$ROOT_DIR/benchmarks/web-frameworks" -j$(nproc) > /dev/null
 PORT=3000
 # Kill any previous instance
 fuser -k $PORT/tcp 2>/dev/null || true
-pkill -9 -f cwist_bench 2>/dev/null || true
+pkill -TERM -x cwist_bench 2>/dev/null || true
 sleep 1
 
 echo "Starting CWIST on port $PORT..."
 "$BENCH_BIN" &
 SERVER_PID=$!
 
-trap "kill -9 $SERVER_PID 2>/dev/null || true; pkill -9 -f cwist_bench 2>/dev/null || true" EXIT
+cleanup() {
+    if [ -n "${SERVER_PID:-}" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+        kill -TERM "$SERVER_PID" 2>/dev/null || true
+        wait "$SERVER_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
 
 # Wait for server ready
 for i in {1..50}; do
