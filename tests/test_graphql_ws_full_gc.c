@@ -205,9 +205,13 @@ static void test_attach_disowns_conn_and_publish(cwist_graphql_ws_t *gws) {
     write_text(sv[1],
                "{\"id\":\"s1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { "
                "counter }\"}}");
-    /* Wait until the reactor processes subscribe before publishing. */
-    struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
-    CHECK(poll(&pfd, 1, 100) == 0);
+    /* Sync with the reactor by round-tripping a ping/pong after subscribe so
+     * publication happens only after subscribe has been handled. */
+    write_text(sv[1], "{\"type\":\"ping\"}");
+    cJSON *pong = read_json_message(sv[1]);
+    cJSON *pong_type = cJSON_GetObjectItemCaseSensitive(pong, "type");
+    CHECK(cJSON_IsString(pong_type) && strcmp(pong_type->valuestring, "pong") == 0);
+    cJSON_Delete(pong);
 
     int val = 7;
     pthread_t pub;
