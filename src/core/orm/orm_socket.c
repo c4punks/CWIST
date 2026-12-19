@@ -193,7 +193,7 @@ static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ct
     /* A REAL value is a number whatever its text looks like ("100.0"). */
     if (ctype == SQLITE_FLOAT) {
         double d = sqlite3_column_double(stmt, i);
-        if (isfinite(d)) {
+        if (cwist_number_double_is_finite(d)) {
             char num[40];
             cwist_number_format_double(num, sizeof(num), d);
             return cJSON_AddRawToObject(row, colname, num) != NULL;
