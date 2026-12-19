@@ -183,7 +183,8 @@ static void dispatch(cwist_livemsg_peer *peer, const uint8_t *data, size_t len) 
     cJSON *json = NULL;
     const void *msg = input;
     if (ctx->config.codec == CWIST_LIVEMSG_CODEC_JSON) {
-        if (cwist_json_has_nul_escape((const char *)input)) {
+        if ((len && memchr(input, '\0', len) != NULL) ||
+            cwist_json_has_nul_escape((const char *)input)) {
 #ifdef CWIST_WS
             if (peer->ws) cwist_websocket_async_close_code(peer->ws, 1007);
 #endif
@@ -397,7 +398,8 @@ cwist_livemsg_ctx *cwist_livemsg_create(const cwist_livemsg_config *config) {
             if (ctx->config.signaling_path) {
                 cwist_error_t err = cwist_app_post_ex(ctx->app, ctx->config.signaling_path,
                                                       signaling_route_handler, ctx, NULL);
-                ok = err.error.err_i16 == 0;
+                ok = cwist_error_is_ok(&err);
+                cwist_error_dispose(&err);
             }
         }
 #else
