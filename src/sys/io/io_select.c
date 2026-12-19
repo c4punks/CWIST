@@ -33,6 +33,7 @@ struct cwist_io_queue {
     atomic_bool running;
     pthread_mutex_t sleep_lock;
     pthread_cond_t sleep_cond;
+    size_t waiters; /* guarded by sleep_lock */
 };
 
 /**
@@ -70,16 +71,16 @@ static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     pthread_mutex_lock(&q->tail_lock);
     /* next is atomic because a consumer may read the sentinel's next under
      * head_lock while it is also the tail being linked here. */
-    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
+    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
     atomic_store_explicit(&q->tail->next, node, memory_order_release);
     q->tail = node;
     pthread_mutex_unlock(&q->tail_lock);
 
-    if (prev == 0) {
-        pthread_mutex_lock(&q->sleep_lock);
+    pthread_mutex_lock(&q->sleep_lock);
+    if (q->waiters > 0) {
         pthread_cond_signal(&q->sleep_cond);
-        pthread_mutex_unlock(&q->sleep_lock);
     }
+    pthread_mutex_unlock(&q->sleep_lock);
 }
 
 /**
@@ -117,10 +118,12 @@ static bool cwist_queue_pop(cwist_io_queue *q, cwist_job_func *func, void **arg)
  */
 static bool cwist_queue_wait(cwist_io_queue *q) {
     pthread_mutex_lock(&q->sleep_lock);
+    q->waiters++;
     while (atomic_load_explicit(&q->pending_jobs, memory_order_acquire) == 0 &&
            atomic_load_explicit(&q->running, memory_order_acquire)) {
         pthread_cond_wait(&q->sleep_cond, &q->sleep_lock);
     }
+    q->waiters--;
     bool should_continue = atomic_load_explicit(&q->running, memory_order_acquire) ||
                            atomic_load_explicit(&q->pending_jobs, memory_order_acquire) > 0;
     pthread_mutex_unlock(&q->sleep_lock);
@@ -148,6 +151,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
     q->tail = stub;
     atomic_init(&q->pending_jobs, 0);
     atomic_store_explicit(&q->running, true, memory_order_release);
+    q->waiters = 0;
 
     if (pthread_mutex_init(&q->head_lock, NULL) != 0) goto fail_head;
     if (pthread_mutex_init(&q->tail_lock, NULL) != 0) goto fail_tail;
