@@ -267,7 +267,7 @@ static void *https_pool_worker(void *arg) {
                 cwist_https_close_connection(task.conn);
             } else {
                 if (task.pres_ssl) SSL_free(task.pres_ssl);
-                close(task.client_fd);
+                if (task.client_fd >= 0) close(task.client_fd);
             }
         }
     }
@@ -751,13 +751,14 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
     conn->park_expired = false;
     /* This thread stops serving the connection: if it exits while the
      * connection is parked or queued again, its sweep must not close it. */
-    cwist_conn_registry_disown(conn);
+    bool disowned = cwist_conn_registry_disown(conn);
     /* Register while holding the lock: once the fd is armed the park thread
      * may resubmit the connection, and it takes this lock first. */
     struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};
     if (epoll_ctl(g_park.epoll_fd, EPOLL_CTL_ADD, conn->fd, &ev) != 0) {
         park_unlink_locked(p);
         pthread_mutex_unlock(&g_park.lock);
+        if (disowned) cwist_conn_registry_adopt(conn);
         cwist_free(p);
         return false;
     }
@@ -1011,8 +1012,8 @@ static uint64_t https_hs_total_budget_ms(void) {
 }
 
 static https_hs_shard_t g_hs_shards[CWIST_HTTPS_HS_MAX_SHARDS];
-static long g_hs_shard_count = 0;
-static pthread_mutex_t g_hs_start_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic long g_hs_shard_count = 0;
+static pthread_rwlock_t g_hs_lifecycle_lock = PTHREAD_RWLOCK_INITIALIZER;
 
 /* Both called with sh->lock held; O(1), so the shepherd's per-event and
  * sweep costs no longer grow with the number of pending handshakes. */
@@ -1176,9 +1177,12 @@ static void https_hs_shard_stop(https_hs_shard_t *sh) {
 }
 
 int https_hs_shepherd_start(void) {
-    pthread_mutex_lock(&g_hs_start_lock);
-    if (g_hs_shard_count > 0) {
-        pthread_mutex_unlock(&g_hs_start_lock);
+    if (atomic_load_explicit(&g_hs_shard_count, memory_order_acquire) > 0) {
+        return 0;
+    }
+    pthread_rwlock_wrlock(&g_hs_lifecycle_lock);
+    if (atomic_load_explicit(&g_hs_shard_count, memory_order_relaxed) > 0) {
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
         return 0;
     }
     /* Spread handshakes across as many shepherd threads as this process has
@@ -1233,29 +1237,32 @@ int https_hs_shepherd_start(void) {
         started++;
     }
     if (started == 0) {
-        pthread_mutex_unlock(&g_hs_start_lock);
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
         return -1;
     }
-    g_hs_shard_count = started;
-    pthread_mutex_unlock(&g_hs_start_lock);
+    atomic_store_explicit(&g_hs_shard_count, started, memory_order_release);
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
     return 0;
 }
 
 void https_hs_shepherd_stop(void) {
-    pthread_mutex_lock(&g_hs_start_lock);
-    long count = g_hs_shard_count;
-    g_hs_shard_count = 0;
-    pthread_mutex_unlock(&g_hs_start_lock);
+    pthread_rwlock_wrlock(&g_hs_lifecycle_lock);
+    long count = atomic_load_explicit(&g_hs_shard_count, memory_order_relaxed);
+    atomic_store_explicit(&g_hs_shard_count, 0, memory_order_release);
     for (long i = 0; i < count; i++) {
         https_hs_shard_stop(&g_hs_shards[i]);
     }
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
 }
 
 long cwist_https_pending_handshakes(void) {
     long total = 0;
-    for (long i = 0; i < g_hs_shard_count; i++) {
+    pthread_rwlock_rdlock(&g_hs_lifecycle_lock);
+    long count = atomic_load_explicit(&g_hs_shard_count, memory_order_acquire);
+    for (long i = 0; i < count; i++) {
         total += atomic_load_explicit(&g_hs_shards[i].pending, memory_order_acquire);
     }
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
     return total;
 }
 
@@ -1280,7 +1287,8 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
      * facto timeout. */
     int nodelay = 1;
     (void)setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-    if (https_hs_shepherd_start() != 0) {
+    if (atomic_load_explicit(&g_hs_shard_count, memory_order_acquire) <= 0 &&
+        https_hs_shepherd_start() != 0) {
         /* No shepherd, no dispatch: fall back to the blocking pool path. */
         https_pool_submit(client_fd, ctx, handler, user_ctx);
         return;
@@ -1302,6 +1310,8 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
         close(client_fd);
         return;
     }
+    memset(p, 0, sizeof(*p));
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
     p->fd = client_fd;
     p->ssl = ssl;
     p->ctx = ctx;
@@ -1312,17 +1322,30 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
     p->total_deadline_ms = dispatched_ms + https_hs_total_budget_ms();
     if (p->deadline_ms > p->total_deadline_ms) p->deadline_ms = p->total_deadline_ms;
 
+    /* Hold the lifecycle read lock across shard selection, linking,
+     * epoll_ctl(ADD), and the wakeup write so https_hs_shepherd_stop() cannot
+     * tear down or re-initialize shards concurrently. */
+    pthread_rwlock_rdlock(&g_hs_lifecycle_lock);
+    long shard_count = atomic_load_explicit(&g_hs_shard_count, memory_order_acquire);
+    if (shard_count <= 0) {
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
+        SSL_free(ssl);
+        cwist_free(p);
+        if (fl >= 0) fcntl(client_fd, F_SETFL, fl);
+        https_pool_submit(client_fd, ctx, handler, user_ctx);
+        return;
+    }
+
     /* P2C (Power of Two Choices) Shard Selection:
      * Samples two shepherd shards and assigns to the one with lower pending count. */
     unsigned shard_idx = 0;
-    if (g_hs_shard_count > 1) {
+    if (shard_count > 1) {
         _Atomic uint32_t pending_arr[CWIST_HTTPS_HS_MAX_SHARDS];
-        for (long i = 0; i < g_hs_shard_count; i++) {
+        for (long i = 0; i < shard_count; i++) {
             atomic_init(&pending_arr[i],
                         atomic_load_explicit(&g_hs_shards[i].pending, memory_order_relaxed));
         }
-        shard_idx =
-            (unsigned)cwist_sched_p2c_select_worker(pending_arr, (uint32_t)g_hs_shard_count);
+        shard_idx = (unsigned)cwist_sched_p2c_select_worker(pending_arr, (uint32_t)shard_count);
     }
 
     https_hs_shard_t *sh = &g_hs_shards[shard_idx];
@@ -1331,23 +1354,36 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
         .data.ptr = p,
     };
 
+    /* Register while holding sh->lock so the shepherd cannot sweep and free p
+     * before epoll_ctl(EPOLL_CTL_ADD) completes (matching cwist_https_park). */
     pthread_mutex_lock(&sh->lock);
+    if (!atomic_load_explicit(&sh->running, memory_order_acquire) || sh->epoll_fd < 0) {
+        pthread_mutex_unlock(&sh->lock);
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
+        SSL_free(ssl);
+        cwist_free(p);
+        if (fl >= 0) fcntl(client_fd, F_SETFL, fl);
+        https_pool_submit(client_fd, ctx, handler, user_ctx);
+        return;
+    }
     https_hs_link_locked(sh, p);
-    pthread_mutex_unlock(&sh->lock);
-
     if (epoll_ctl(sh->epoll_fd, EPOLL_CTL_ADD, client_fd, &ev) != 0) {
-        pthread_mutex_lock(&sh->lock);
         https_hs_unlink_locked(sh, p);
         pthread_mutex_unlock(&sh->lock);
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
         SSL_free(ssl);
         close(client_fd);
         cwist_free(p);
         return;
     }
+    pthread_mutex_unlock(&sh->lock);
     /* Wake the shepherd so pending handshakes are processed promptly. */
-    char b = 1;
-    if (write(sh->wakeup_wr, &b, 1) < 0) { /* non-fatal */
+    if (sh->wakeup_wr >= 0) {
+        char b = 1;
+        if (write(sh->wakeup_wr, &b, 1) < 0) { /* non-fatal */
+        }
     }
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
 }
 
 #else /* !__linux__ */
@@ -1543,6 +1579,10 @@ static pthread_once_t g_ticket_key_ex_data_once = PTHREAD_ONCE_INIT;
 
 static void cwist_tls_ticket_key_ex_data_init(void) {
     g_ticket_key_ex_data_idx = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, NULL);
+#ifdef CWIST_TLS_MBEDTLS
+    extern void cwist_mtls_set_ticket_key_ex_index(int idx);
+    cwist_mtls_set_ticket_key_ex_index(g_ticket_key_ex_data_idx);
+#endif
 }
 
 static int cwist_tls_ticket_key_cb(SSL *ssl, uint8_t *key_name, uint8_t *iv, EVP_CIPHER_CTX *ectx,
@@ -1730,6 +1770,8 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
  * unchanged, so tickets issued before the reload still resume afterwards
  * (see docs/decisions/0002-tls-hot-reload.md).
  */
+static pthread_mutex_t g_https_reload_lock = PTHREAD_MUTEX_INITIALIZER;
+
 cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *cert_path,
                                          const char *key_path, cwist_app *app) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
@@ -1738,11 +1780,14 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
         return err;
     }
 
+    pthread_mutex_lock(&g_https_reload_lock);
+
     cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
                                    .enable_http3 = ctx->http3_enabled};
     SSL_CTX *new_ctx = NULL;
     err = cwist_https_build_ssl_ctx(&new_ctx, cert_path, key_path, &options, app);
     if (!cwist_error_is_ok(&err)) {
+        pthread_mutex_unlock(&g_https_reload_lock);
         return err;
     }
 
@@ -1752,6 +1797,7 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
      * gate runs here because the reloading thread may not be the one that
      * created the context. */
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
+    pthread_rwlock_wrlock(&ctx->ctx_lock);
     if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
         SSL_CTX_set_ex_data(new_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
         SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
@@ -1763,10 +1809,10 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
 
     SSL_CTX_set_alpn_select_cb(new_ctx, cwist_https_alpn_select_cb, (void *)ctx);
 
-    pthread_rwlock_wrlock(&ctx->ctx_lock);
     SSL_CTX *old_ctx = ctx->ctx;
     ctx->ctx = new_ctx;
     pthread_rwlock_unlock(&ctx->ctx_lock);
+    pthread_mutex_unlock(&g_https_reload_lock);
 
     /* Drops only the listener's reference; in-flight handshakes and
      * established connections hold their own. */
