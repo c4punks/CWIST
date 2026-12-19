@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/core/db/pool.h>
+#include <cwist/core/mem/gc.h>
 #include <cjson/cJSON.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,6 +68,19 @@ static void test_destroy_with_waiters(void) {
     cwist_db_pool_release(pool, held);
     assert(pthread_join(destroyer, NULL) == 0);
     assert(dctx.done);
+}
+
+static void test_pool_full_gc_disown(void) {
+    cwist_full_gc(true);
+    size_t before = cwist_gc_scope_pending_count();
+    cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 2);
+    assert(pool != NULL);
+    assert(cwist_gc_scope_pending_count() == before);
+    cwist_gc_scope_flush();
+    cwist_error_t err = cwist_db_pool_exec(pool, "CREATE TABLE gc_t (id INTEGER PRIMARY KEY);");
+    assert(cwist_error_is_ok(&err));
+    cwist_db_pool_destroy(pool);
+    cwist_full_gc(false);
 }
 
 int main(void) {
@@ -138,6 +152,7 @@ int main(void) {
     cwist_db_pool_release(pool, conn);
     assert(cwist_db_pool_destroy_timeout(pool, 100));
     test_destroy_with_waiters();
+    test_pool_full_gc_disown();
     printf("All DB pool tests passed.\n");
     return 0;
 }

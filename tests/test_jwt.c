@@ -355,6 +355,17 @@ static void test_input_shape_and_time_bounds(void) {
     assert(exp && cJSON_IsNumber(exp) && exp->valuedouble == 9999999999.0);
     cwist_jwt_claims_destroy(claims);
     cwist_free(token);
+    /* #1733: 2^63 (INT64_MAX rounded up in double) must be rejected. */
+    token = cwist_jwt_sign("{\"sub\":\"1\",\"exp\":9223372036854775808}", "secret", 0);
+    assert(token != NULL);
+    assert(cwist_jwt_verify(token, "secret") == NULL);
+    cwist_free(token);
+
+    token = cwist_jwt_sign("{\"sub\":\"1\",\"nbf\":9223372036854775808}", "secret",
+                           CWIST_JWT_NO_EXPIRY);
+    assert(token != NULL);
+    assert(cwist_jwt_verify(token, "secret") == NULL);
+    cwist_free(token);
     printf("  Passed input shape and time bounds.\n");
 }
 
