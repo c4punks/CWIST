@@ -23,11 +23,33 @@ struct cwist_nats {
      * its message handler has returned for the last time (#981). */
     pthread_mutex_t done_mu;
     pthread_cond_t done_cv;
+    clockid_t done_clock;
     bool sub_done;
+    bool cb_closing;
+    size_t cb_inflight;
 };
 
 /** Upper bound on how long destroy waits for an in-flight message callback. */
 #define CWIST_NATS_DESTROY_WAIT_MS 5000
+
+/** @brief Initialize a condvar with CLOCK_MONOTONIC where supported. */
+static int cwist_nats_cond_init(pthread_cond_t *cv, clockid_t *out_clock) {
+#if defined(CLOCK_MONOTONIC) && !defined(__APPLE__)
+    pthread_condattr_t attr;
+    if (pthread_condattr_init(&attr) == 0) {
+        if (pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) == 0 &&
+            pthread_cond_init(cv, &attr) == 0) {
+            pthread_condattr_destroy(&attr);
+            *out_clock = CLOCK_MONOTONIC;
+            return 0;
+        }
+        pthread_condattr_destroy(&attr);
+    }
+#endif
+    if (pthread_cond_init(cv, NULL) != 0) return -1;
+    *out_clock = CLOCK_REALTIME;
+    return 0;
+}
 
 /** @brief cnats completion callback: the handler will not run again. */
 static void cwist_nats_on_complete(void *closure) {
@@ -54,12 +76,27 @@ static void cwist_nats_adapter(natsConnection *nc, natsSubscription *sub, natsMs
     (void)nc;
     (void)sub;
     cwist_nats_t *nats = (cwist_nats_t *)closure;
-    if (nats && nats->user_cb) {
-        const char *subject = natsMsg_GetSubject(msg);
-        const char *data = natsMsg_GetData(msg);
-        int len = natsMsg_GetDataLength(msg);
-        if (len >= 0) {
-            nats->user_cb(subject, data, (size_t)len, nats->user_ctx);
+    if (nats) {
+        cwist_nats_msg_cb cb = NULL;
+        void *ctx = NULL;
+        pthread_mutex_lock(&nats->done_mu);
+        if (nats->user_cb && !nats->cb_closing) {
+            cb = nats->user_cb;
+            ctx = nats->user_ctx;
+            nats->cb_inflight++;
+        }
+        pthread_mutex_unlock(&nats->done_mu);
+        if (cb) {
+            const char *subject = natsMsg_GetSubject(msg);
+            const char *data = natsMsg_GetData(msg);
+            int len = natsMsg_GetDataLength(msg);
+            if (len >= 0) {
+                cb(subject, data, (size_t)len, ctx);
+            }
+            pthread_mutex_lock(&nats->done_mu);
+            nats->cb_inflight--;
+            if (nats->cb_inflight == 0) pthread_cond_broadcast(&nats->done_cv);
+            pthread_mutex_unlock(&nats->done_mu);
         }
     }
     natsMsg_Destroy(msg);
@@ -94,7 +131,7 @@ cwist_error_t cwist_nats_connect(cwist_nats_t **nats, const char *url) {
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
-    if (pthread_cond_init(&obj->done_cv, NULL) != 0) {
+    if (cwist_nats_cond_init(&obj->done_cv, &obj->done_clock) != 0) {
         pthread_mutex_destroy(&obj->done_mu);
         cwist_free(obj);
         err.error.err_i16 = CWIST_ERROR_NOMEM;
@@ -133,20 +170,31 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
+    pthread_mutex_lock(&nats->done_mu);
     nats->user_cb = cb;
     nats->user_ctx = ctx;
     nats->sub_done = false;
+    nats->cb_closing = false;
+    pthread_mutex_unlock(&nats->done_mu);
     natsStatus s =
         natsConnection_Subscribe(&nats->sub, nats->conn, subject, cwist_nats_adapter, nats);
     if (s == NATS_OK) s = natsSubscription_SetOnCompleteCB(nats->sub, cwist_nats_on_complete, nats);
     if (s != NATS_OK) {
+        pthread_mutex_lock(&nats->done_mu);
+        nats->cb_closing = true;
+        pthread_mutex_unlock(&nats->done_mu);
         if (nats->sub) {
-            natsSubscription_Unsubscribe(nats->sub);
+            (void)natsSubscription_Unsubscribe(nats->sub);
             natsSubscription_Destroy(nats->sub);
             nats->sub = NULL;
         }
+        pthread_mutex_lock(&nats->done_mu);
+        while (nats->cb_inflight > 0) {
+            pthread_cond_wait(&nats->done_cv, &nats->done_mu);
+        }
         nats->user_cb = NULL;
         nats->user_ctx = NULL;
+        pthread_mutex_unlock(&nats->done_mu);
         err.error.err_i16 = (int16_t)s;
         return err;
     }
@@ -214,7 +262,7 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
         bool done;
         {
             struct timespec deadline;
-            clock_gettime(CLOCK_REALTIME, &deadline);
+            clock_gettime(nats->done_clock, &deadline);
             deadline.tv_sec += CWIST_NATS_DESTROY_WAIT_MS / 1000;
             deadline.tv_nsec += (long)(CWIST_NATS_DESTROY_WAIT_MS % 1000) * 1000000L;
             if (deadline.tv_nsec >= 1000000000L) {
@@ -222,12 +270,12 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
                 deadline.tv_nsec -= 1000000000L;
             }
             pthread_mutex_lock(&nats->done_mu);
-            while (!nats->sub_done) {
+            while (!nats->sub_done || nats->cb_inflight > 0) {
                 if (pthread_cond_timedwait(&nats->done_cv, &nats->done_mu, &deadline) ==
                     ETIMEDOUT)
                     break;
             }
-            done = nats->sub_done;
+            done = nats->sub_done && nats->cb_inflight == 0;
             pthread_mutex_unlock(&nats->done_mu);
         }
         natsSubscription_Destroy(nats->sub);
