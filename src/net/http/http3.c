@@ -1060,19 +1060,26 @@ static struct lsxpack_header *cwist_h3_hsi_prepare(void *hset_p, struct lsxpack_
         /* One field longer than lsxpack can describe cannot be decoded at
          * all; only this case still fails the connection. */
         if (req_space > LSXPACK_MAX_STRLEN || xhdr->name_offset < 0 ||
-            (size_t)xhdr->name_offset >= sizeof(hset->decode_buf)) {
+            (size_t)xhdr->name_offset >= sizeof(hset->decode_buf) ||
+            (size_t)xhdr->name_len > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset ||
+            xhdr->val_offset < 0 || (size_t)xhdr->val_offset > sizeof(hset->decode_buf)) {
             fprintf(stderr,
                     "[HTTP/3] Rejecting oversized QPACK header resize (space=%zu, offset=%d)\n",
                     req_space, (int)xhdr->name_offset);
             return NULL;
         }
-        if (req_space > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset) {
+        size_t val_start = (size_t)xhdr->name_offset + (size_t)xhdr->name_len;
+        if (xhdr->val_offset > 0 && (size_t)xhdr->val_offset > val_start) {
+            val_start = (size_t)xhdr->val_offset;
+        }
+        if (req_space > sizeof(hset->decode_buf) - val_start) {
             /* Does not fit where it started: switch to overflow and move
              * what was decoded so far to the start of the buffer, which
              * always has room for LSXPACK_MAX_STRLEN bytes. */
             size_t off = (size_t)xhdr->name_offset;
             size_t have = xhdr->val_len;
             if (have > sizeof(hset->decode_buf) - off) have = sizeof(hset->decode_buf) - off;
+            if (req_space > sizeof(hset->decode_buf) - (val_start - off)) return NULL;
             memmove(hset->decode_buf, hset->decode_buf + off, have);
             if (xhdr->val_offset >= (lsxpack_offset_t)off) xhdr->val_offset -= (lsxpack_offset_t)off;
             xhdr->name_offset = 0;
