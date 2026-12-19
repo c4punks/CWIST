@@ -23,7 +23,8 @@ if (!fs.existsSync(path.join(JCO_DIR, 'package.json'))) {
     fs.writeFileSync(path.join(JCO_DIR, 'package.json'), JSON.stringify({ type: 'module' }));
 }
 
-const SECRET = 'cwist-sw-demo-secret-change-me-0123456789abcdef';
+const crypto = require('crypto');
+const SECRET = process.env.CWIST_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const decode = (u8) => new TextDecoder().decode(u8);
 
 /* One fresh component instance per call: jco's node output instantiates on

@@ -25,13 +25,22 @@ import * as wasiShim from '@bytecodealliance/preview2-shim';
 import { createCwistFromComponent } from '../../wasm/npm/index.js';
 
 /*
- * Pinned session signing secret, injected before the first dispatch so signed
- * session cookies survive instance restarts. In a real deployment store this
- * outside the bundle (KV, env var) and rotate it to force sign-out; anyone who
- * knows it can forge sessions. Must be long enough for
- * cwist_app_use_session() to accept it.
+ * Session signing secret, injected before the first dispatch. Because this
+ * worker keeps its cookie jar in memory, an ephemeral CSPRNG secret generated
+ * at startup matches the cookie jar lifetime. Hosts that persist cookies may
+ * supply a rotated secret via self.CWIST_SESSION_SECRET (>= 32 chars).
  */
-const CWIST_SESSION_SECRET = 'cwist-sw-demo-secret-change-me-0123456789abcdef';
+function generateSessionSecret() {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const CWIST_SESSION_SECRET =
+    (typeof self !== 'undefined' && typeof self.CWIST_SESSION_SECRET === 'string' &&
+     self.CWIST_SESSION_SECRET.length >= 32)
+        ? self.CWIST_SESSION_SECRET
+        : generateSessionSecret();
 
 /* Precached at install and served cache-first; all other same-origin
  * GET/POST requests go to the CWIST app in WASM. */

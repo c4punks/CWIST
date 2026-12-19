@@ -12,7 +12,8 @@ const WHITE = 2;
 let currentPlayer = BLACK;
 let board = [];
 let isMultiplayer = false;
-let myPlayerId = 0; 
+let myPlayerId = 0;
+let myPlayerToken = '';
 let gameActive = false;
 let pollInterval = null;
 let currentMode = 'othello'; // 'othello' or 'reversi'
@@ -398,6 +399,7 @@ function renderBoard() {
 function startLocalGame(mode) {
     isMultiplayer = false;
     myPlayerId = 0;
+    myPlayerToken = '';
     currentDifficulty = document.getElementById('difficulty-select').value;
     if (pollInterval) clearInterval(pollInterval);
     initGame(mode);
@@ -415,6 +417,7 @@ async function startMultiplayerGame(mode) {
         const data = await res.json();
         
         myPlayerId = data.player_id;
+        myPlayerToken = data.player_token || '';
         currentMode = data.mode; // Sync mode from server
         isMultiplayer = true;
 
@@ -480,7 +483,11 @@ async function sendMove(r, c) {
     try {
         await fetch(`/move?room=${roomId}`, { 
             method: 'POST',
-            body: JSON.stringify({ r, c, player: myPlayerId })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Player-Token': myPlayerToken
+            },
+            body: JSON.stringify({ r, c })
         });
         pollState(roomId);
     } catch (e) { console.error(e); }
