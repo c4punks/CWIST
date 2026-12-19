@@ -137,6 +137,44 @@ static void mock_set_ctx(lsquic_stream_t *s, lsquic_stream_ctx_t *ctx) {
     (void)ctx;
 }
 
+static int g_sent_ct_count;
+static char g_sent_ct[128];
+static int g_push_calls;
+
+static int mock_send_headers(lsquic_stream_t *s, const lsquic_http_headers_t *hdrs, int eos) {
+    (void)s;
+    (void)eos;
+    g_sent_ct_count = 0;
+    g_sent_ct[0] = '\0';
+    for (int i = 0; i < hdrs->count; i++) {
+        const char *name = lsxpack_header_get_name(&hdrs->headers[i]);
+        const char *val = lsxpack_header_get_value(&hdrs->headers[i]);
+        if (hdrs->headers[i].name_len == 12 && memcmp(name, "content-type", 12) == 0) {
+            size_t n = hdrs->headers[i].val_len;
+            if (n >= sizeof(g_sent_ct)) n = sizeof(g_sent_ct) - 1;
+            memcpy(g_sent_ct, val, n);
+            g_sent_ct[n] = '\0';
+            g_sent_ct_count++;
+        }
+    }
+    return 0;
+}
+
+static int mock_is_push_enabled(lsquic_conn_t *c) {
+    (void)c;
+    return 1;
+}
+
+static int mock_push_stream(lsquic_conn_t *c, void *hset, lsquic_stream_t *s,
+                            const lsquic_http_headers_t *hdrs) {
+    (void)c;
+    (void)hset;
+    (void)s;
+    (void)hdrs;
+    g_push_calls++;
+    return 0;
+}
+
 #define lsquic_stream_get_hset mock_get_hset
 #define lsquic_stream_read mock_read
 #define lsquic_stream_reset mock_stream_reset
@@ -148,6 +186,9 @@ static void mock_set_ctx(lsquic_stream_t *s, lsquic_stream_ctx_t *ctx) {
 #define lsquic_conn_get_ctx mock_conn_get_ctx
 #define lsquic_conn_status mock_conn_status
 #define lsquic_stream_set_ctx mock_set_ctx
+#define lsquic_stream_send_headers mock_send_headers
+#define lsquic_conn_is_push_enabled mock_is_push_enabled
+#define lsquic_conn_push_stream mock_push_stream
 
 #include "../src/net/http/http3.c"
 
@@ -418,6 +459,96 @@ static void test_gso_keeps_packet_boundaries(size_t size, unsigned count) {
 }
 #endif
 
+static void test_content_type_sanitized(void) {
+    int f0 = g_failures;
+    lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
+    h3_stream_ctx_t st;
+    memset(&st, 0, sizeof(st));
+    st.res = cwist_http_response_create();
+    CHECK(st.res != NULL, "allocate response");
+    if (!st.res) return;
+
+    st.res->status_code = CWIST_HTTP_OK;
+    cwist_sstring_assign(st.res->body, "ok");
+    cwist_http_header_add(&st.res->headers, "content-type", "  \ttext/plain \t");
+    g_sent_ct_count = -1;
+    h3_write_response_headers(stream, &st);
+    CHECK(g_sent_ct_count == 1, "trimmed content-type emitted once");
+    CHECK(strcmp(g_sent_ct, "text/plain") == 0, "content-type trimmed of SP/HTAB");
+    cwist_http_response_destroy(st.res);
+
+    memset(&st, 0, sizeof(st));
+    st.res = cwist_http_response_create();
+    CHECK(st.res != NULL, "allocate response for unsafe ct");
+    if (!st.res) return;
+    st.res->status_code = CWIST_HTTP_OK;
+    cwist_sstring_assign(st.res->body, "ok");
+    cwist_http_header_add(&st.res->headers, "content-type", "text/plain\r\nX-Injected: 1");
+    g_sent_ct_count = -1;
+    h3_write_response_headers(stream, &st);
+    CHECK(g_sent_ct_count == 0, "unsafe content-type with CRLF dropped");
+    cwist_http_response_destroy(st.res);
+    report(f0, "HTTP/3 content-type validated and trimmed (#1731)");
+}
+
+static void test_push_resource_overflow(void) {
+    int f0 = g_failures;
+    cwist_http_request *req = cwist_http_request_create();
+    CHECK(req != NULL, "allocate request");
+    if (!req) return;
+    cwist_http_header_add(&req->headers, "host", "example.com");
+
+    lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
+    const cwist_http_request *prev_req = t_h3_handler_req;
+    lsquic_stream_t *prev_stream = t_h3_handler_stream;
+    t_h3_handler_req = req;
+    t_h3_handler_stream = stream;
+
+    char long_path[2200];
+    long_path[0] = '/';
+    memset(long_path + 1, 'a', sizeof(long_path) - 2);
+    long_path[sizeof(long_path) - 1] = '\0';
+
+    g_push_calls = 0;
+    CHECK(cwist_http3_push_resource(req, long_path, NULL) == -1,
+          "oversized push path returns -1");
+    CHECK(g_push_calls == 0, "lsquic_conn_push_stream not called on header overflow");
+
+    CHECK(cwist_http3_push_resource(req, "/ok.js", NULL) == 0,
+          "valid push path succeeds");
+    CHECK(g_push_calls == 1, "lsquic_conn_push_stream called once for valid push");
+
+    t_h3_handler_req = prev_req;
+    t_h3_handler_stream = prev_stream;
+    cwist_http_request_destroy(req);
+    report(f0, "HTTP/3 push_resource rejects header overflow (#1731)");
+}
+
+static void test_early_data_lock(void) {
+    int f0 = g_failures;
+    cwist_http3_context ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    pthread_rwlock_init(&ctx.ssl_ctx_lock, NULL);
+
+    cwist_http3_set_early_data(&ctx, true);
+    CHECK(ctx.early_data_enabled == 0 && ctx.early_data_guard == 0,
+          "set_early_data is a no-op without ssl_ctx");
+
+    ctx.ssl_ctx = SSL_CTX_new(TLS_method());
+    CHECK(ctx.ssl_ctx != NULL, "allocate SSL_CTX");
+    if (ctx.ssl_ctx) {
+        cwist_http3_set_early_data(&ctx, true);
+        CHECK(ctx.early_data_enabled == 1 && ctx.early_data_guard == 1,
+              "set_early_data enables early_data and arms replay guard");
+        cwist_http3_set_early_data(&ctx, false);
+        CHECK(ctx.early_data_enabled == 0, "set_early_data disables early_data");
+        SSL_CTX_free(ctx.ssl_ctx);
+        ctx.ssl_ctx = NULL;
+    }
+    pthread_rwlock_destroy(&ctx.ssl_ctx_lock);
+    report(f0, "HTTP/3 set_early_data updates under wrlock (#1719)");
+}
+
 int main(void) {
 #if defined(__linux__)
     test_gso_keeps_packet_boundaries(1200, 8);
@@ -439,6 +570,9 @@ int main(void) {
     test_incomplete_request(&ctx);
     test_connect_answered(&ctx);
     test_datagram_on_request_stream(&ctx);
+    test_content_type_sanitized();
+    test_push_resource_overflow();
+    test_early_data_lock();
 
     if (g_failures) {
         fprintf(stderr, "%d check(s) failed\n", g_failures);

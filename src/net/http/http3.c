@@ -832,6 +832,7 @@ typedef struct cwist_wt_handle {
 
 #define CWIST_WT_HANDLE_MAGIC UINT64_C(0x4357495354575431)
 #define CWIST_WT_HANDLE_VERSION 1
+#define CWIST_WT_HANDLE_FLAG_NOTIFIED (1u << 0)
 
 /**
  * @brief Allocate a new typed WebTransport handle wrapping @p ptr.
@@ -1397,7 +1398,7 @@ static bool h3_same_dest(const struct lsquic_out_spec *a, const struct lsquic_ou
  * set to 1 if CWIST_H3_NO_GSO=1 env or if GSO sendmsg fails with a
  * hard error (ENOPROTOOPT, EIO, EMSGSIZE on a coalesced send).
  * 0 means GSO is confirmed working. */
-static int h3_gso_state = -1; /* -1 = unknown, 0 = enabled, 1 = disabled */
+static _Atomic int h3_gso_state = -1; /* -1 = unknown, 0 = enabled, 1 = disabled */
 
 /**
  * @brief Fallback sender used when UDP GSO is disabled: batches specs into
@@ -1476,12 +1477,14 @@ static int cwist_h3_packets_out(void *ctx, const struct lsquic_out_spec *specs, 
     int udp_fd = *(int *)ctx;
 #if defined(__linux__)
     /* One-time GSO probe: check env var on first call. */
-    if (__builtin_expect(h3_gso_state < 0, 0)) {
+    int gso_state = atomic_load_explicit(&h3_gso_state, memory_order_relaxed);
+    if (__builtin_expect(gso_state < 0, 0)) {
         const char *no_gso = getenv("CWIST_H3_NO_GSO");
-        h3_gso_state = (no_gso && no_gso[0] == '1') ? 1 : 0;
+        gso_state = (no_gso && no_gso[0] == '1') ? 1 : 0;
+        atomic_store_explicit(&h3_gso_state, gso_state, memory_order_relaxed);
     }
 
-    if (!h3_gso_state) {
+    if (!gso_state) {
         /* GSO fast path: coalesce runs of equal-size datagrams to the same
          * peer into one sendmsg with UDP_SEGMENT. */
         unsigned i = 0;
@@ -1526,7 +1529,7 @@ static int cwist_h3_packets_out(void *ctx, const struct lsquic_out_spec *specs, 
                 }
                 if (errno == EAGAIN || errno == EWOULDBLOCK) break;
                 /* GSO rejected: permanently disable and fall back to sendmmsg. */
-                h3_gso_state = 1;
+                atomic_store_explicit(&h3_gso_state, 1, memory_order_relaxed);
                 return h3_sendmmsg_batch(udp_fd, specs, i, n_specs);
             }
             /* Single packet: send directly. */
@@ -3304,7 +3307,7 @@ static int h3_add_user_header(h3_hdr_out *hdrs, const cwist_http_header_node *no
     while (vlen > 0 && (v[0] == ' ' || v[0] == '\t')) v++, vlen--;
     while (vlen > 0 && (v[vlen - 1] == ' ' || v[vlen - 1] == '\t')) vlen--;
     nlen = strlen(h3_name); /* a key with an embedded NUL ends there */
-    if (nlen > LSXPACK_MAX_STRLEN || vlen > LSXPACK_MAX_STRLEN) {
+    if (nlen > LSXPACK_MAX_STRLEN - 2 || vlen > LSXPACK_MAX_STRLEN) {
         CWIST_LOG_ERROR("[HTTP/3] response header '%s' is too long to encode", h3_name);
         return -1;
     }
@@ -3427,7 +3430,18 @@ static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     /* content-type (if body is present or HEAD request) */
     if (st->res->headers && (body_len > 0 || is_head)) {
         char *ct = cwist_http_header_get(st->res->headers, "content-type");
-        if (ct && ct[0] != '\0' && !h3_hdr_out_add_str(&hdrs, "content-type", ct)) goto overflow;
+        if (ct && cwist_http3_response_header_value_is_safe(ct)) {
+            size_t ct_len = strlen(ct);
+            while (ct_len > 0 && (ct[0] == ' ' || ct[0] == '\t')) ct++, ct_len--;
+            while (ct_len > 0 && (ct[ct_len - 1] == ' ' || ct[ct_len - 1] == '\t')) ct_len--;
+            if (ct_len > 0) {
+                if (ct_len > LSXPACK_MAX_STRLEN) {
+                    CWIST_LOG_ERROR("[HTTP/3] response header 'content-type' is too long to encode");
+                    goto fail;
+                }
+                if (!h3_hdr_out_add(&hdrs, "content-type", 12, ct, ct_len)) goto overflow;
+            }
+        }
     }
 
     /* user headers (skip content-length/content-type already handled) */
@@ -3905,6 +3919,7 @@ static lsquic_stream_ctx_t *cwist_h3_wt_on_stream(lsquic_wt_session_t *sess,
     if (ctx && ctx->wt_new_stream_handler) {
         cwist_wt_handle_t *stream_handle = cwist_wt_handle_new(CWIST_WT_HANDLE_STREAM, stream);
         if (!stream_handle) return NULL;
+        stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
         ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
         lsquic_stream_wantread(stream, 1);
         return (lsquic_stream_ctx_t *)stream_handle;
@@ -3933,15 +3948,17 @@ static lsquic_stream_ctx_t *cwist_h3_wt_on_bidi_stream(lsquic_wt_session_t *sess
 
 /**
  * @brief wti_on_stream_read callback: first data on a WT stream; notifies
- *        the app's new-stream handler with the stream handle.
+ *        the app's new-stream handler once with the stream handle.
  */
 static void cwist_h3_wt_on_stream_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     cwist_wt_handle_t *stream_handle = (cwist_wt_handle_t *)st_h;
+    if (!stream_handle || (stream_handle->flags & CWIST_WT_HANDLE_FLAG_NOTIFIED)) return;
     lsquic_wt_session_t *sess = lsquic_wt_session_from_stream(stream);
     if (!sess) return;
     lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
     cwist_http3_context *ctx = h3_shared_ctx(conn);
     if (ctx && ctx->wt_new_stream_handler) {
+        stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
         ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
     }
 }
@@ -3980,7 +3997,10 @@ static uint32_t cwist_h3_wt_on_stream_ss_code(lsquic_stream_t *stream, lsquic_st
 static void cwist_h3_wt_on_datagram_read(lsquic_wt_session_t *sess, const void *buf, size_t len) {
     lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
     cwist_http3_context *ctx = h3_shared_ctx(conn);
-    if (ctx && ctx->datagram_cb) {
+    if (!ctx) return;
+    if (ctx->datagram_conn_cb) {
+        ctx->datagram_conn_cb(conn, buf, len, ctx->datagram_conn_user_ctx);
+    } else if (ctx->datagram_cb) {
         ctx->datagram_cb(buf, len, ctx->datagram_user_ctx);
     }
 }
@@ -4475,25 +4495,70 @@ cwist_error_t cwist_http3_reload_context(cwist_http3_context *ctx, const char *c
         return err;
     }
 
+    int early_data = 0;
+    char *tls_groups = NULL;
+    cwist_h3_ticket_key *existing_tkey = NULL;
+    pthread_rwlock_rdlock(&ctx->ssl_ctx_lock);
+    early_data = ctx->early_data_enabled;
+    existing_tkey = (cwist_h3_ticket_key *)ctx->ticket_key;
+    if (ctx->tls_groups) {
+        tls_groups = cwist_strdup(ctx->tls_groups);
+        if (!tls_groups) {
+            pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
+            err.error.err_i16 = -1;
+            return err;
+        }
+    }
+    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
+
     /* The wrapper owns the shared ticket key; the new SSL_CTX reuses it, so
      * tickets issued before the reload still resume afterwards. */
     SSL_CTX *new_ctx = NULL;
-    err = cwist_h3_build_ssl_ctx(&new_ctx, cert_path, key_path, ctx->early_data_enabled,
-                                 (cwist_h3_ticket_key **)&ctx->ticket_key);
+    cwist_h3_ticket_key *tkey = existing_tkey;
+    err = cwist_h3_build_ssl_ctx(&new_ctx, cert_path, key_path, early_data, &tkey);
     if (!cwist_error_is_ok(&err)) {
+        if (tkey != existing_tkey) cwist_h3_free_ticket_key(tkey);
+        cwist_free(tls_groups);
         return err;
     }
     /* Key-exchange policy (PQC layer) survives the certificate swap. */
-    if (ctx->tls_groups && SSL_CTX_set1_groups_list(new_ctx, ctx->tls_groups) != 1) {
+    if (tls_groups && SSL_CTX_set1_groups_list(new_ctx, tls_groups) != 1) {
         SSL_CTX_free(new_ctx);
+        if (tkey != existing_tkey) cwist_h3_free_ticket_key(tkey);
+        cwist_free(tls_groups);
         err.error.err_i16 = -1;
         return err;
     }
 
     pthread_rwlock_wrlock(&ctx->ssl_ctx_lock);
+    if (tkey != existing_tkey) {
+        if (!ctx->ticket_key) {
+            ctx->ticket_key = tkey;
+        } else {
+            /* Another concurrent reload initialized ctx->ticket_key first. */
+            if (g_h3_ticket_key_ex_data_idx >= 0) {
+                SSL_CTX_set_ex_data(new_ctx, g_h3_ticket_key_ex_data_idx, ctx->ticket_key);
+            }
+            cwist_h3_free_ticket_key(tkey);
+        }
+    }
+    if (ctx->early_data_enabled != early_data) {
+        SSL_CTX_set_early_data_enabled(new_ctx, ctx->early_data_enabled ? 1 : 0);
+    }
+    if (ctx->tls_groups && (!tls_groups || strcmp(ctx->tls_groups, tls_groups) != 0)) {
+        if (SSL_CTX_set1_groups_list(new_ctx, ctx->tls_groups) != 1) {
+            pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
+            SSL_CTX_free(new_ctx);
+            cwist_free(tls_groups);
+            err.error.err_i16 = -1;
+            return err;
+        }
+    }
     SSL_CTX *old_ctx = ctx->ssl_ctx;
     ctx->ssl_ctx = new_ctx;
     pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
+
+    cwist_free(tls_groups);
 
     /* Drops only the listener's reference; the handout pin and live
      * connections hold their own. */
@@ -4946,12 +5011,14 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
                          cmsg = CMSG_NXTHDR(&batch_msgs[b].msg_hdr, cmsg)) {
                         if (cmsg->cmsg_level == IPPROTO_IP) {
 #ifdef IP_PKTINFO
-                            if (cmsg->cmsg_type == IP_PKTINFO) {
-                                struct in_pktinfo *pi = (struct in_pktinfo *)CMSG_DATA(cmsg);
-                                if (pi->ipi_addr.s_addr != INADDR_ANY) {
+                            if (cmsg->cmsg_type == IP_PKTINFO &&
+                                cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in_pktinfo))) {
+                                struct in_pktinfo pi;
+                                memcpy(&pi, CMSG_DATA(cmsg), sizeof(pi));
+                                if (pi.ipi_addr.s_addr != INADDR_ANY) {
                                     struct sockaddr_in *sin = (struct sockaddr_in *)&cur_local_addr;
                                     sin->sin_family = AF_INET;
-                                    sin->sin_addr = pi->ipi_addr;
+                                    sin->sin_addr = pi.ipi_addr;
                                     if (local_addr_len >= sizeof(struct sockaddr_in)) {
                                         sin->sin_port =
                                             ((struct sockaddr_in *)&local_addr)->sin_port;
@@ -4962,19 +5029,29 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
 #endif
 #ifdef IP_TOS
                             if (cmsg->cmsg_type == IP_TOS) {
-                                ecn = *(int *)CMSG_DATA(cmsg) & 0x3;
+                                if (cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
+                                    int tos = 0;
+                                    memcpy(&tos, CMSG_DATA(cmsg), sizeof(tos));
+                                    ecn = tos & 0x3;
+                                } else if (cmsg->cmsg_len >= CMSG_LEN(sizeof(uint8_t))) {
+                                    uint8_t tos = 0;
+                                    memcpy(&tos, CMSG_DATA(cmsg), sizeof(tos));
+                                    ecn = tos & 0x3;
+                                }
                             }
 #endif
                         } else if (cmsg->cmsg_level == IPPROTO_IPV6) {
 #ifdef IPV6_PKTINFO
-                            if (cmsg->cmsg_type == IPV6_PKTINFO) {
-                                struct in6_pktinfo *pi6 = (struct in6_pktinfo *)CMSG_DATA(cmsg);
-                                if (memcmp(&pi6->ipi6_addr, &in6addr_any,
+                            if (cmsg->cmsg_type == IPV6_PKTINFO &&
+                                cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in6_pktinfo))) {
+                                struct in6_pktinfo pi6;
+                                memcpy(&pi6, CMSG_DATA(cmsg), sizeof(pi6));
+                                if (memcmp(&pi6.ipi6_addr, &in6addr_any,
                                            sizeof(struct in6_addr)) != 0) {
                                     struct sockaddr_in6 *sin6 =
                                         (struct sockaddr_in6 *)&cur_local_addr;
                                     sin6->sin6_family = AF_INET6;
-                                    sin6->sin6_addr = pi6->ipi6_addr;
+                                    sin6->sin6_addr = pi6.ipi6_addr;
                                     if (local_addr_len >= sizeof(struct sockaddr_in6)) {
                                         sin6->sin6_port =
                                             ((struct sockaddr_in6 *)&local_addr)->sin6_port;
@@ -4985,7 +5062,15 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
 #endif
 #ifdef IPV6_TCLASS
                             if (cmsg->cmsg_type == IPV6_TCLASS) {
-                                ecn = *(int *)CMSG_DATA(cmsg) & 0x3;
+                                if (cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
+                                    int tclass = 0;
+                                    memcpy(&tclass, CMSG_DATA(cmsg), sizeof(tclass));
+                                    ecn = tclass & 0x3;
+                                } else if (cmsg->cmsg_len >= CMSG_LEN(sizeof(uint8_t))) {
+                                    uint8_t tclass = 0;
+                                    memcpy(&tclass, CMSG_DATA(cmsg), sizeof(tclass));
+                                    ecn = tclass & 0x3;
+                                }
                             }
 #endif
                         }
@@ -5040,12 +5125,14 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
                      cmsg = CMSG_NXTHDR(&msg, cmsg)) {
                     if (cmsg->cmsg_level == IPPROTO_IP) {
 #ifdef IP_PKTINFO
-                        if (cmsg->cmsg_type == IP_PKTINFO) {
-                            struct in_pktinfo *pi = (struct in_pktinfo *)CMSG_DATA(cmsg);
-                            if (pi->ipi_addr.s_addr != INADDR_ANY) {
+                        if (cmsg->cmsg_type == IP_PKTINFO &&
+                            cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in_pktinfo))) {
+                            struct in_pktinfo pi;
+                            memcpy(&pi, CMSG_DATA(cmsg), sizeof(pi));
+                            if (pi.ipi_addr.s_addr != INADDR_ANY) {
                                 struct sockaddr_in *sin = (struct sockaddr_in *)&cur_local_addr;
                                 sin->sin_family = AF_INET;
-                                sin->sin_addr = pi->ipi_addr;
+                                sin->sin_addr = pi.ipi_addr;
                                 if (local_addr_len >= sizeof(struct sockaddr_in)) {
                                     sin->sin_port = ((struct sockaddr_in *)&local_addr)->sin_port;
                                 }
@@ -5055,18 +5142,28 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
 #endif
 #ifdef IP_TOS
                         if (cmsg->cmsg_type == IP_TOS) {
-                            ecn = *(int *)CMSG_DATA(cmsg) & 0x3;
+                            if (cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
+                                int tos = 0;
+                                memcpy(&tos, CMSG_DATA(cmsg), sizeof(tos));
+                                ecn = tos & 0x3;
+                            } else if (cmsg->cmsg_len >= CMSG_LEN(sizeof(uint8_t))) {
+                                uint8_t tos = 0;
+                                memcpy(&tos, CMSG_DATA(cmsg), sizeof(tos));
+                                ecn = tos & 0x3;
+                            }
                         }
 #endif
                     } else if (cmsg->cmsg_level == IPPROTO_IPV6) {
 #ifdef IPV6_PKTINFO
-                        if (cmsg->cmsg_type == IPV6_PKTINFO) {
-                            struct in6_pktinfo *pi6 = (struct in6_pktinfo *)CMSG_DATA(cmsg);
-                            if (memcmp(&pi6->ipi6_addr, &in6addr_any, sizeof(struct in6_addr)) !=
+                        if (cmsg->cmsg_type == IPV6_PKTINFO &&
+                            cmsg->cmsg_len >= CMSG_LEN(sizeof(struct in6_pktinfo))) {
+                            struct in6_pktinfo pi6;
+                            memcpy(&pi6, CMSG_DATA(cmsg), sizeof(pi6));
+                            if (memcmp(&pi6.ipi6_addr, &in6addr_any, sizeof(struct in6_addr)) !=
                                 0) {
                                 struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&cur_local_addr;
                                 sin6->sin6_family = AF_INET6;
-                                sin6->sin6_addr = pi6->ipi6_addr;
+                                sin6->sin6_addr = pi6.ipi6_addr;
                                 if (local_addr_len >= sizeof(struct sockaddr_in6)) {
                                     sin6->sin6_port =
                                         ((struct sockaddr_in6 *)&local_addr)->sin6_port;
@@ -5077,7 +5174,15 @@ cwist_error_t cwist_http3_server_loop(int udp_fd, cwist_http3_context *ctx,
 #endif
 #ifdef IPV6_TCLASS
                         if (cmsg->cmsg_type == IPV6_TCLASS) {
-                            ecn = *(int *)CMSG_DATA(cmsg) & 0x3;
+                            if (cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
+                                int tclass = 0;
+                                memcpy(&tclass, CMSG_DATA(cmsg), sizeof(tclass));
+                                ecn = tclass & 0x3;
+                            } else if (cmsg->cmsg_len >= CMSG_LEN(sizeof(uint8_t))) {
+                                uint8_t tclass = 0;
+                                memcpy(&tclass, CMSG_DATA(cmsg), sizeof(tclass));
+                                ecn = tclass & 0x3;
+                            }
                         }
 #endif
                     }
@@ -5151,17 +5256,17 @@ void cwist_http3_set_push_enabled(cwist_http3_context *ctx, int enabled) {
  */
 void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
     if (!ctx) return;
-    pthread_rwlock_rdlock(&ctx->ssl_ctx_lock);
-    SSL_CTX *ssl_ctx = ctx->ssl_ctx;
-    if (ssl_ctx) SSL_CTX_set_early_data_enabled(ssl_ctx, enabled ? 1 : 0);
-    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
-    if (!ssl_ctx) return;
-    ctx->early_data_enabled = enabled ? 1 : 0;
-    if (enabled) {
-        /* Replay protection is opt-out: restrict 0-RTT requests to safe
-         * methods unless the application overrides the guard. */
-        ctx->early_data_guard = 1;
+    pthread_rwlock_wrlock(&ctx->ssl_ctx_lock);
+    if (ctx->ssl_ctx) {
+        SSL_CTX_set_early_data_enabled(ctx->ssl_ctx, enabled ? 1 : 0);
+        ctx->early_data_enabled = enabled ? 1 : 0;
+        if (enabled) {
+            /* Replay protection is opt-out: restrict 0-RTT requests to safe
+             * methods unless the application overrides the guard. */
+            ctx->early_data_guard = 1;
+        }
     }
+    pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
 }
 
 /**
@@ -5220,13 +5325,15 @@ int cwist_http3_push_resource(cwist_http_request *req, const char *path, const c
     char hbuf[2048];
     h3_hdr_out hdrs = {.arr = headers_arr, .max = 4, .buf = hbuf, .cap = sizeof(hbuf)};
 
-    h3_hdr_out_add_str(&hdrs, ":method", "GET");
-    /* HTTP/3 is always over QUIC/TLS. */
-    h3_hdr_out_add_str(&hdrs, ":scheme", "https");
-    h3_hdr_out_add_str(&hdrs, ":path", path);
     /* :authority: copy from the original request if available. */
     const char *authority = cwist_http_header_get(req->headers, "host");
-    h3_hdr_out_add_str(&hdrs, ":authority", authority ? authority : "localhost");
+    if (!h3_hdr_out_add_str(&hdrs, ":method", "GET") ||
+        /* HTTP/3 is always over QUIC/TLS. */
+        !h3_hdr_out_add_str(&hdrs, ":scheme", "https") ||
+        !h3_hdr_out_add_str(&hdrs, ":path", path) ||
+        !h3_hdr_out_add_str(&hdrs, ":authority", authority ? authority : "localhost")) {
+        return -1;
+    }
 
     lsquic_http_headers_t headers = {
         .count = (unsigned)hdrs.count,
@@ -5386,7 +5493,11 @@ int cwist_webtransport_open_bidi_stream(void *session) {
         cwist_http3_context *ctx = h3_shared_ctx(conn);
         if (ctx && ctx->wt_new_stream_handler) {
             cwist_wt_handle_t *stream_handle = cwist_wt_handle_new(CWIST_WT_HANDLE_STREAM, stream);
-            if (!stream_handle) return -1;
+            if (!stream_handle) {
+                lsquic_stream_close(stream);
+                return -1;
+            }
+            stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
             cwist_wt_handle_attach(session_handle, stream_handle);
             ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
         }
@@ -5417,7 +5528,11 @@ int cwist_webtransport_open_uni_stream(void *session) {
         cwist_http3_context *ctx = h3_shared_ctx(conn);
         if (ctx && ctx->wt_new_stream_handler) {
             cwist_wt_handle_t *stream_handle = cwist_wt_handle_new(CWIST_WT_HANDLE_STREAM, stream);
-            if (!stream_handle) return -1;
+            if (!stream_handle) {
+                lsquic_stream_close(stream);
+                return -1;
+            }
+            stream_handle->flags |= CWIST_WT_HANDLE_FLAG_NOTIFIED;
             cwist_wt_handle_attach(session_handle, stream_handle);
             ctx->wt_new_stream_handler(stream_handle, ctx->wt_new_stream_ctx);
         }
