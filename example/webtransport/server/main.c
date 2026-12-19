@@ -82,8 +82,22 @@ static int bind_udp(uint16_t port) {
     return fd;
 }
 
+static int parse_port(const char *s, uint16_t *out) {
+    if (!s || s[0] < '0' || s[0] > '9') return -1;
+    errno = 0;
+    char *end = NULL;
+    unsigned long v = strtoul(s, &end, 10);
+    if (errno != 0 || end == s || *end != '\0' || v < 1 || v > 65535) return -1;
+    *out = (uint16_t)v;
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    uint16_t port = argc > 1 ? (uint16_t)atoi(argv[1]) : 9443;
+    uint16_t port = 9443;
+    if (argc > 1 && parse_port(argv[1], &port) != 0) {
+        fprintf(stderr, "invalid port: %s (expected 1..65535)\n", argv[1]);
+        return 1;
+    }
     const char *cert = argc > 2 ? argv[2] : "example/othello-web/server.crt";
     const char *key = argc > 3 ? argv[3] : "example/othello-web/server.key";
     if (argc <= 3) {
