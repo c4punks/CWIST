@@ -55,6 +55,8 @@
 /** The ctx this thread is servicing right now, if any. */
 static _Thread_local cwist_webrtc_ctx *tl_ctx;
 
+bool cwist_reactor_is_single_slot(const cwist_reactor_t *reactor);
+
 static void ctx_release(cwist_webrtc_ctx *ctx);
 static void ctx_release_resources(cwist_webrtc_ctx *ctx);
 static void conn_teardown(struct cwist_webrtc_conn *conn);
@@ -1300,10 +1302,16 @@ static void ctx_teardown_on_reactor(cwist_webrtc_ctx *ctx) {
         self.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         uint8_t b = 0;
         if (sendto(ctx->udp_fd, &b, 1, 0, (struct sockaddr *)&self, sizeof(self)) == 1) return;
-        /* Could not wake it: cancel the slot and close here. */
+        /* Could not wake it: cancel the slot. On single-slot reactors (epoll /
+         * kqueue) del() removes the slot synchronously; on io_uring a readiness
+         * that beat the cancel can still deliver udp_readable() and release
+         * the slot's reference, so only drop the slot reference here on
+         * single-slot reactors. */
         cwist_reactor_del(ctx->reactor, ctx->udp_fd);
-        ctx->udp_armed = false;
-        drop_slot = true;
+        if (cwist_reactor_is_single_slot(ctx->reactor)) {
+            ctx->udp_armed = false;
+            drop_slot = true;
+        }
     }
     ctx_close_fd(ctx);
     if (drop_slot) ctx_release(ctx); /* the slot's reference */
@@ -1343,7 +1351,7 @@ void cwist_webrtc_ctx_free(cwist_webrtc_ctx *ctx) {
         if (ctx->thread_running) {
             ctx->free_post.cb = ctx_stop_post_cb;
             ctx->free_post.ctx = ctx;
-            cwist_reactor_post(reactor, &ctx->free_post);
+            if (!cwist_reactor_post(reactor, &ctx->free_post)) cwist_reactor_stop(reactor);
             pthread_join(ctx->thread, NULL);
         }
         if (extra) {
@@ -1384,10 +1392,13 @@ void cwist_webrtc_ctx_free(cwist_webrtc_ctx *ctx) {
         ctx_retain(ctx);
         ctx->free_post.cb = ctx_free_post_cb;
         ctx->free_post.ctx = ctx;
-        cwist_reactor_post(reactor, &ctx->free_post);
-        pthread_mutex_lock(&ctx->free_mu);
-        while (!ctx->fd_closed) pthread_cond_wait(&ctx->free_cv, &ctx->free_mu);
-        pthread_mutex_unlock(&ctx->free_mu);
+        if (cwist_reactor_post(reactor, &ctx->free_post)) {
+            pthread_mutex_lock(&ctx->free_mu);
+            while (!ctx->fd_closed) pthread_cond_wait(&ctx->free_cv, &ctx->free_mu);
+            pthread_mutex_unlock(&ctx->free_mu);
+        } else {
+            ctx_release(ctx); /* failed post never runs ctx_free_post_cb */
+        }
     }
     ctx_release(ctx);
 }
