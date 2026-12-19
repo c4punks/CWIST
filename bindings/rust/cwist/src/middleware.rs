@@ -284,12 +284,11 @@ impl crate::App {
     /// (`cwist_mw_compress_ex`), unlike [`compress`], whose threshold is
     /// process-wide. The app owns the middleware state and releases it.
     pub fn use_compression(&mut self, min_body_size: usize) -> Result<(), Error> {
-        // Registers the built-in backends once, as `compress` does.
-        let _ = compress(min_body_size);
         let mut ctx: *mut std::ffi::c_void = std::ptr::null_mut();
         let mut destroy: sys::cwist_middleware_ctx_destroy_func = None;
-        // SAFETY: the out pointers are valid; the factory returns the
-        // middleware together with its context and destructor.
+        // SAFETY: the out pointers are valid; cwist_mw_compress_ex registers
+        // the default backends itself and returns the middleware together
+        // with its context and destructor.
         let mw = unsafe { sys::cwist_mw_compress_ex(min_body_size, &mut ctx, &mut destroy) };
         if mw.is_none() {
             return Err(Error::Middleware);

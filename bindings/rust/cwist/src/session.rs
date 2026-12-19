@@ -123,6 +123,12 @@ impl OwnedSession {
     /// the same app; see [`Session::commit`]. Nothing else commits a
     /// detached session. Fails when `req` is not being served by the app
     /// that started the session (which proves that app is alive).
+    ///
+    /// Limitation: this check compares raw `cwist_app` pointers
+    /// (`app != self.app`). If the original `App` was dropped and a new `App`
+    /// happened to be allocated at the exact same address, pointer equality
+    /// cannot detect the reuse; closing that ABA gap requires a generation
+    /// token in the C API.
     pub fn commit(&self, req: &Request<'_>, res: &mut Response<'_>) -> Result<(), Error> {
         // SAFETY: the request is live.
         let app = unsafe { sys::cwist_http_request_app(req.raw().as_ptr()) };
