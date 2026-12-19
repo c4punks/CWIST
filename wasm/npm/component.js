@@ -42,6 +42,11 @@ function streamFailure(message) {
   return { payload: message };
 }
 
+function isThenable(value) {
+  return value !== null && (typeof value === 'object' || typeof value === 'function') &&
+    typeof value.then === 'function';
+}
+
 /**
  * Create the c4punks:cwist/host import for a cwist-guest-stream component.
  * Pass the returned object (or its sendChunk) as the host import, and the
@@ -51,12 +56,14 @@ function streamFailure(message) {
 function createStreamHost() {
   let sink = null;
   let sinkError = null;
+  let runQueue = Promise.resolve();
 
   /* Awaited by the guest: delaying resolution is the backpressure. */
   async function sendChunk(chunk) {
-    if (!sink) throw streamFailure('cwist-wasm: send-chunk outside a streaming dispatch');
+    const currentSink = sink;
+    if (!currentSink) throw streamFailure('cwist-wasm: send-chunk outside a streaming dispatch');
     try {
-      await sink(chunk);
+      await currentSink(chunk);
     } catch (e) {
       sinkError = { error: e };
       throw streamFailure('cwist-wasm: chunk callback failed: ' + String(e && e.message ? e.message : e));
@@ -64,20 +71,29 @@ function createStreamHost() {
   }
 
   const host = { sendChunk };
-  STREAM_RUNNERS.set(host, async function run(onChunk, dispatch) {
-    sink = onChunk;
-    sinkError = null;
-    try {
-      await dispatch();
-    } catch (e) {
-      /* A failed callback aborts the guest's pump, which then reports a
-       * dispatch-error; surface the callback's own error instead. */
-      if (sinkError) throw sinkError.error;
-      throw e;
-    } finally {
-      sink = null;
-    }
-    if (sinkError) throw sinkError.error;
+  STREAM_RUNNERS.set(host, function run(onChunk, dispatch) {
+    /* Serialize runs on the host itself so sharing one streamHost across
+     * multiple handles cannot clobber sink or sinkError. */
+    const result = runQueue.then(async () => {
+      sink = onChunk;
+      sinkError = null;
+      let capturedSinkError = null;
+      try {
+        await dispatch();
+      } catch (e) {
+        /* A failed callback aborts the guest's pump, which then reports a
+         * dispatch-error; surface the callback's own error instead. */
+        if (sinkError) throw sinkError.error;
+        throw e;
+      } finally {
+        capturedSinkError = sinkError;
+        sink = null;
+        sinkError = null;
+      }
+      if (capturedSinkError) throw capturedSinkError.error;
+    });
+    runQueue = result.then(() => {}, () => {});
+    return result;
   });
   return host;
 }
@@ -102,9 +118,12 @@ function createCwistFromComponent(component) {
   /* dispatch() returns the serialized response bytes; a dispatch-error
    * variant surfaces as a thrown ComponentError from jco. jco lowers
    * exports of 0.3 (wasip3) components to async functions, so handle()
-   * returns a Promise there; 0.2 exports are plain synchronous calls. */
-  const asyncExports = typeof component.dispatch === 'function' &&
-    component.dispatch[Symbol.toStringTag] === 'AsyncFunction';
+   * returns a Promise there; 0.2 exports are plain synchronous calls.
+   * Detect thenables dynamically as well so wrapped or bound async exports
+   * are handled the same way as AsyncFunction exports. */
+  let asyncMode = component.dispatch[Symbol.toStringTag] === 'AsyncFunction' ||
+    (typeof component.useSession === 'function' &&
+      component.useSession[Symbol.toStringTag] === 'AsyncFunction');
   let chain = Promise.resolve();
 
   function useSession(secret) {
@@ -113,28 +132,49 @@ function createCwistFromComponent(component) {
     }
     /* null/undefined lets CWIST generate a per-instance random secret. */
     const arg = secret == null ? null : String(secret);
-    if (asyncExports) {
-      /* Serialize against pending dispatches: the secret must be applied
-       * before any later dispatch runs. */
-      chain = chain.then(() => component.useSession(arg));
-      return;
+    if (asyncMode) {
+      /* Serialize against pending calls: the secret must be applied before
+       * any later dispatch runs. Keep chain settled so one rejection does
+       * not poison subsequent handle(), useSession(), or stream() calls. */
+      const next = chain.then(() => component.useSession(arg));
+      chain = next.then(() => {}, () => {});
+      return next;
     }
-    component.useSession(arg);
+    const out = component.useSession(arg);
+    if (isThenable(out)) {
+      asyncMode = true;
+      const next = Promise.resolve(out);
+      chain = next.then(() => {}, () => {});
+      return next;
+    }
   }
 
   /* Declarative form: component.cwistSessionSecret applied once at binding
-   * time, before any dispatch. */
+   * time, before any dispatch. Attach a rejection handler on async failures
+   * so Node.js does not see an unhandled rejection; chain stays settled. */
   if (typeof component.useSession === 'function' &&
       typeof component.cwistSessionSecret === 'string') {
-    useSession(component.cwistSessionSecret);
+    const initSession = useSession(component.cwistSessionSecret);
+    if (isThenable(initSession)) {
+      initSession.catch((err) => {
+        if (typeof console !== 'undefined' && typeof console.error === 'function') {
+          console.error('cwist-wasm: declarative cwistSessionSecret failed:', err);
+        }
+      });
+    }
   }
 
   function handle(init) {
     const request = buildRequestBytes(init || {});
-    if (asyncExports) {
+    if (asyncMode) {
       return chain.then(() => component.dispatch(request)).then(parseResponseBytes);
     }
-    return parseResponseBytes(component.dispatch(request));
+    const out = component.dispatch(request);
+    if (isThenable(out)) {
+      asyncMode = true;
+      return out.then(parseResponseBytes);
+    }
+    return parseResponseBytes(out);
   }
 
   /* One sink per host, so streaming dispatches run one at a time; they also
