@@ -8,6 +8,9 @@
 #include <ctype.h>
 #include <limits.h>
 #include <stdbool.h>
+#if !defined(CWIST_BAREMETAL)
+#include <errno.h>
+#endif
 #include "../utils/number_internal.h"
 
 #ifndef PATH_MAX
@@ -1191,39 +1194,176 @@ cwist_sstring *cwist_template_render_rooted(const char *template_str, const cJSO
  * @param context JSON object supplying values for substitutions and control flow.
  * @return Heap-allocated rendered output, or NULL when file IO or rendering fails.
  */
+#if !defined(CWIST_BAREMETAL)
+static bool strip_prefix_dir(const char *path, const char *prefix, const char **out_rel) {
+    if (!path || !prefix) return false;
+    size_t plen = strlen(prefix);
+    while (plen > 1 && prefix[plen - 1] == '/') plen--;
+    if (plen == 1 && prefix[0] == '/') {
+        if (path[0] == '/') {
+            *out_rel = path + 1;
+            return true;
+        }
+        return false;
+    }
+    if (strncmp(path, prefix, plen) == 0 && path[plen] == '/') {
+        *out_rel = path + plen + 1;
+        return true;
+    }
+    return false;
+}
+#endif
+
 /**
- * @brief Open an included file only if its canonical path lies inside @p root.
+ * @brief Open a template file inside @p root without realpath()-to-open TOCTOU.
  *
+ * Walks each path component relative to @p root using openat() with
+ * O_NOFOLLOW | O_CLOEXEC, rejecting symlinks and ".." traversal components.
  * Kept out of line so the PATH_MAX buffer is not part of every recursive
- * render frame. The canonical path is what gets opened, so the file checked
- * is the file read.
+ * render frame.
  */
 static TEMPLATE_NOINLINE FILE *open_confined(const char *root, const char *path,
                                              cwist_template_error_code_t *code) {
 #if defined(CWIST_BAREMETAL)
-    /* No realpath() in newlib; canonical_root() already refused the root. */
+    /* No realpath() or openat() in newlib; canonical_root() already refused the root. */
     (void)root;
     (void)path;
     *code = CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT;
     return NULL;
 #else
-    char canonical[PATH_MAX];
-    if (!realpath(path, canonical)) {
+    if (!root || !path || root[0] != '/') {
+        *code = CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT;
+        return NULL;
+    }
+
+    const char *rel = path;
+    if (path[0] == '/') {
+        if (!strip_prefix_dir(path, root, &rel)) {
+            *code = CWIST_TEMPLATE_ERROR_FORBIDDEN;
+            return NULL;
+        }
+    }
+
+    int dir_flags = O_RDONLY | O_NOFOLLOW | O_CLOEXEC;
+#ifdef O_DIRECTORY
+    dir_flags |= O_DIRECTORY;
+#endif
+    int dir_fd = open(root, dir_flags);
+    if (dir_fd < 0) {
+        int err = errno;
+        if (err == ENOTDIR) {
+            struct stat lst;
+            if (lstat(root, &lst) == 0 && S_ISLNK(lst.st_mode)) err = ELOOP;
+        }
+        *code = (err == ELOOP || err == EACCES || err == EPERM)
+                    ? CWIST_TEMPLATE_ERROR_FORBIDDEN
+                    : CWIST_TEMPLATE_ERROR_IO;
+        return NULL;
+    }
+#ifndef O_DIRECTORY
+    struct stat root_st;
+    if (fstat(dir_fd, &root_st) != 0 || !S_ISDIR(root_st.st_mode)) {
+        close(dir_fd);
         *code = CWIST_TEMPLATE_ERROR_IO;
         return NULL;
     }
-    if (!cwist_file_path_is_inside(canonical, root)) {
+#endif
+
+    char comp[PATH_MAX];
+    const char *p = rel;
+    int file_fd = -1;
+    for (;;) {
+        while (*p == '/') p++;
+        if (*p == '\0') {
+            close(dir_fd);
+            *code = CWIST_TEMPLATE_ERROR_FORBIDDEN;
+            return NULL;
+        }
+        const char *slash = strchr(p, '/');
+        size_t comp_len = slash ? (size_t)(slash - p) : strlen(p);
+        if (comp_len >= sizeof(comp)) {
+            close(dir_fd);
+            *code = CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT;
+            return NULL;
+        }
+        memcpy(comp, p, comp_len);
+        comp[comp_len] = '\0';
+
+        if (strcmp(comp, ".") == 0) {
+            p = slash ? slash : p + comp_len;
+            continue;
+        }
+        if (strcmp(comp, "..") == 0) {
+            close(dir_fd);
+            *code = CWIST_TEMPLATE_ERROR_FORBIDDEN;
+            return NULL;
+        }
+
+        const char *rest = slash ? slash : "";
+        while (*rest == '/') rest++;
+        bool is_last = (*rest == '\0');
+        if (slash && is_last) {
+            /* Trailing slash names a directory, not a template file. */
+            close(dir_fd);
+            *code = CWIST_TEMPLATE_ERROR_FORBIDDEN;
+            return NULL;
+        }
+
+        if (!is_last) {
+            int next_fd = openat(dir_fd, comp, dir_flags);
+            if (next_fd < 0) {
+                int err = errno;
+                if (err == ENOTDIR) {
+                    struct stat lst;
+                    if (fstatat(dir_fd, comp, &lst, AT_SYMLINK_NOFOLLOW) == 0 &&
+                        S_ISLNK(lst.st_mode))
+                        err = ELOOP;
+                }
+                close(dir_fd);
+                *code = (err == ELOOP || err == EACCES || err == EPERM)
+                            ? CWIST_TEMPLATE_ERROR_FORBIDDEN
+                            : CWIST_TEMPLATE_ERROR_IO;
+                return NULL;
+            }
+            close(dir_fd);
+#ifndef O_DIRECTORY
+            struct stat dir_st;
+            if (fstat(next_fd, &dir_st) != 0 || !S_ISDIR(dir_st.st_mode)) {
+                close(next_fd);
+                *code = CWIST_TEMPLATE_ERROR_IO;
+                return NULL;
+            }
+#endif
+            dir_fd = next_fd;
+            p = rest;
+        } else {
+            file_fd = openat(dir_fd, comp, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+            close(dir_fd);
+            if (file_fd < 0) {
+                *code = (errno == ELOOP || errno == EACCES || errno == EPERM)
+                            ? CWIST_TEMPLATE_ERROR_FORBIDDEN
+                            : CWIST_TEMPLATE_ERROR_IO;
+                return NULL;
+            }
+            break;
+        }
+    }
+
+    struct stat st;
+    if (fstat(file_fd, &st) != 0) {
+        close(file_fd);
+        *code = CWIST_TEMPLATE_ERROR_IO;
+        return NULL;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        close(file_fd);
         *code = CWIST_TEMPLATE_ERROR_FORBIDDEN;
         return NULL;
     }
-    int fd = cwist_file_open_confined(root, canonical);
-    if (fd < 0) {
-        *code = CWIST_TEMPLATE_ERROR_FORBIDDEN;
-        return NULL;
-    }
-    FILE *f = fdopen(fd, "rb");
+
+    FILE *f = fdopen(file_fd, "rb");
     if (!f) {
-        close(fd);
+        close(file_fd);
         *code = CWIST_TEMPLATE_ERROR_IO;
     }
     return f;
@@ -1240,7 +1380,7 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
         return NULL;
     }
     cwist_template_error_code_t code = CWIST_TEMPLATE_ERROR_IO;
-    FILE *f = include_tag && parent->include_root
+    FILE *f = parent->include_root
                   ? open_confined(parent->include_root, file_path, &code)
                   : fopen(file_path, "rb");
     if (!f) {
@@ -1313,25 +1453,28 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
     if (!file_path) return NULL;
     char root[PATH_MAX];
     if (!canonical_root(include_root, root, error)) return NULL;
-    char resolved_file[PATH_MAX];
-    if (!realpath(file_path, resolved_file)) {
-        if (error) {
-            error->code = CWIST_TEMPLATE_ERROR_IO;
+#if defined(CWIST_BAREMETAL)
+    (void)context;
+    return NULL;
+#else
+    char entry_buf[PATH_MAX];
+    const char *entry_path = file_path;
+    const char *rel = NULL;
+    if (!strip_prefix_dir(file_path, root, &rel) &&
+        (strip_prefix_dir(file_path, include_root, &rel) || file_path[0] != '/')) {
+        const char *suffix = rel ? rel : file_path;
+        int n = strcmp(root, "/") == 0
+                    ? snprintf(entry_buf, sizeof(entry_buf), "/%s", suffix)
+                    : snprintf(entry_buf, sizeof(entry_buf), "%s/%s", root, suffix);
+        if (n < 0 || (size_t)n >= sizeof(entry_buf)) {
+            if (error) error->code = CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT;
+            return NULL;
         }
-        return NULL;
-    }
-    size_t root_len = strlen(root);
-    bool in_root = (strcmp(root, "/") == 0) ||
-                   (strncmp(resolved_file, root, root_len) == 0 &&
-                    (resolved_file[root_len] == '/' || resolved_file[root_len] == '\0'));
-    if (!in_root) {
-        if (error) {
-            error->code = CWIST_TEMPLATE_ERROR_IO;
-        }
-        return NULL;
+        entry_path = entry_buf;
     }
     template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
-    const template_source source = {NULL, resolved_file, NULL, root, error, NULL, false, &budget,
+    const template_source source = {NULL, entry_path, NULL, root, error, NULL, false, &budget,
                                     TAG_NONE, false};
-    return render_file_internal(resolved_file, context, NULL, 0, &source, NULL);
+    return render_file_internal(entry_path, context, NULL, 0, &source, NULL);
+#endif
 }
