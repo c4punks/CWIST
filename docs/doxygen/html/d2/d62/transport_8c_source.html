@@ -485,8 +485,8 @@ $(document).ready(function(){initNavTree('d2/d62/transport_8c_source.html','../.
 <div class="line"><a id="l00370" name="l00370"></a><span class="lineno">  370</span>            <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a>++;</div>
 <div class="line"><a id="l00371" name="l00371"></a><span class="lineno">  371</span>        }</div>
 <div class="line"><a id="l00372" name="l00372"></a><span class="lineno">  372</span>        <span class="keywordtype">int</span> rc = poll(fds, <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a> + 1, <a class="code hl_define" href="../../d2/d62/transport_8c.html#a25ffc7df20850a96907720d2cf86312b">PROXY_TRANSPORT_POLL_MS</a>);</div>
-<div class="line"><a id="l00373" name="l00373"></a><span class="lineno">  373</span>        uint64_t now = proxy_transport_now_ms();</div>
-<div class="line"><a id="l00374" name="l00374"></a><span class="lineno">  374</span>        <span class="keywordflow">if</span> (rc &lt; 0 &amp;&amp; errno != EINTR) <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00373" name="l00373"></a><span class="lineno">  373</span>        <span class="keywordflow">if</span> (rc &lt; 0 &amp;&amp; errno != EINTR) <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00374" name="l00374"></a><span class="lineno">  374</span>        uint64_t now = proxy_transport_now_ms();</div>
 <div class="line"><a id="l00375" name="l00375"></a><span class="lineno">  375</span>        <span class="keywordflow">if</span> (rc &gt; 0) {</div>
 <div class="line"><a id="l00376" name="l00376"></a><span class="lineno">  376</span>            <span class="keywordflow">for</span> (<span class="keywordtype">size_t</span> i = 0; i &lt; <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a>; i++) {</div>
 <div class="line"><a id="l00377" name="l00377"></a><span class="lineno">  377</span>                <span class="keywordflow">if</span> (!(fds[i + 1].revents &amp; (POLLIN | POLLERR))) <span class="keywordflow">continue</span>;</div>
@@ -629,102 +629,106 @@ $(document).ready(function(){initNavTree('d2/d62/transport_8c_source.html','../.
 <div class="line"><a id="l00513" name="l00513"></a><span class="lineno">  513</span>            <span class="keywordflow">return</span> err;</div>
 <div class="line"><a id="l00514" name="l00514"></a><span class="lineno">  514</span>        }</div>
 <div class="line"><a id="l00515" name="l00515"></a><span class="lineno">  515</span>    }</div>
-<div class="line"><a id="l00516" name="l00516"></a><span class="lineno">  516</span>    rule-&gt;next = g_transport_rules;</div>
-<div class="line"><a id="l00517" name="l00517"></a><span class="lineno">  517</span>    g_transport_rules = rule;</div>
-<div class="line"><a id="l00518" name="l00518"></a><span class="lineno">  518</span>    g_transport_rule_count++;</div>
-<div class="line"><a id="l00519" name="l00519"></a><span class="lineno">  519</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00520" name="l00520"></a><span class="lineno">  520</span>    err.<a class="code hl_variable" href="../../d4/d50/structcwist__error__t.html#abb3e67e1a2f692e0a9ef039dd5903272">error</a>.<a class="code hl_variable" href="../../d6/d55/structprim____cwist__error__t.html#a5ed935fd594acc0d234b5efb7c137e58">err_i16</a> = 0;</div>
-<div class="line"><a id="l00521" name="l00521"></a><span class="lineno">  521</span>    <span class="keywordflow">return</span> err;</div>
-<div class="line"><a id="l00522" name="l00522"></a><span class="lineno">  522</span>}</div>
+<div class="line"><a id="l00516" name="l00516"></a><span class="lineno">  516</span>    <span class="keywordflow">if</span> (<a class="code hl_function" href="../../d0/daa/gc_8h.html#a35e613a89ca213039b7b8b80464c223c">cwist_full_gc_enabled</a>()) {</div>
+<div class="line"><a id="l00517" name="l00517"></a><span class="lineno">  517</span>        <a class="code hl_function" href="../../d0/daa/gc_8h.html#a28b862cd5828d70bdb18dfad374d97ef">cwist_gc_scope_disown</a>(rule);</div>
+<div class="line"><a id="l00518" name="l00518"></a><span class="lineno">  518</span>        <a class="code hl_function" href="../../d0/daa/gc_8h.html#a28b862cd5828d70bdb18dfad374d97ef">cwist_gc_scope_disown</a>(rule-&gt;target_host);</div>
+<div class="line"><a id="l00519" name="l00519"></a><span class="lineno">  519</span>    }</div>
+<div class="line"><a id="l00520" name="l00520"></a><span class="lineno">  520</span>    rule-&gt;next = g_transport_rules;</div>
+<div class="line"><a id="l00521" name="l00521"></a><span class="lineno">  521</span>    g_transport_rules = rule;</div>
+<div class="line"><a id="l00522" name="l00522"></a><span class="lineno">  522</span>    g_transport_rule_count++;</div>
+<div class="line"><a id="l00523" name="l00523"></a><span class="lineno">  523</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00524" name="l00524"></a><span class="lineno">  524</span>    err.<a class="code hl_variable" href="../../d4/d50/structcwist__error__t.html#abb3e67e1a2f692e0a9ef039dd5903272">error</a>.<a class="code hl_variable" href="../../d6/d55/structprim____cwist__error__t.html#a5ed935fd594acc0d234b5efb7c137e58">err_i16</a> = 0;</div>
+<div class="line"><a id="l00525" name="l00525"></a><span class="lineno">  525</span>    <span class="keywordflow">return</span> err;</div>
+<div class="line"><a id="l00526" name="l00526"></a><span class="lineno">  526</span>}</div>
 </div>
-<div class="line"><a id="l00523" name="l00523"></a><span class="lineno">  523</span> </div>
-<div class="foldopen" id="foldopen00524" data-start="{" data-end="}">
-<div class="line"><a id="l00524" name="l00524"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb">  524</a></span><span class="keywordtype">size_t</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb">cwist_proxy_transport_count</a>(<span class="keywordtype">void</span>) {</div>
-<div class="line"><a id="l00525" name="l00525"></a><span class="lineno">  525</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00526" name="l00526"></a><span class="lineno">  526</span>    <span class="keywordtype">size_t</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a> = g_transport_rule_count;</div>
-<div class="line"><a id="l00527" name="l00527"></a><span class="lineno">  527</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00528" name="l00528"></a><span class="lineno">  528</span>    <span class="keywordflow">return</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a>;</div>
-<div class="line"><a id="l00529" name="l00529"></a><span class="lineno">  529</span>}</div>
+<div class="line"><a id="l00527" name="l00527"></a><span class="lineno">  527</span> </div>
+<div class="foldopen" id="foldopen00528" data-start="{" data-end="}">
+<div class="line"><a id="l00528" name="l00528"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb">  528</a></span><span class="keywordtype">size_t</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb">cwist_proxy_transport_count</a>(<span class="keywordtype">void</span>) {</div>
+<div class="line"><a id="l00529" name="l00529"></a><span class="lineno">  529</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00530" name="l00530"></a><span class="lineno">  530</span>    <span class="keywordtype">size_t</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a> = g_transport_rule_count;</div>
+<div class="line"><a id="l00531" name="l00531"></a><span class="lineno">  531</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00532" name="l00532"></a><span class="lineno">  532</span>    <span class="keywordflow">return</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a>;</div>
+<div class="line"><a id="l00533" name="l00533"></a><span class="lineno">  533</span>}</div>
 </div>
-<div class="line"><a id="l00530" name="l00530"></a><span class="lineno">  530</span> </div>
-<div class="foldopen" id="foldopen00531" data-start="{" data-end="}">
-<div class="line"><a id="l00531" name="l00531"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb">  531</a></span><span class="keywordtype">int</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb">cwist_proxy_transport_start</a>(<span class="keywordtype">void</span>) {</div>
-<div class="line"><a id="l00532" name="l00532"></a><span class="lineno">  532</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00533" name="l00533"></a><span class="lineno">  533</span>    <span class="keywordflow">if</span> (g_transport_rule_count == 0 || atomic_load(&amp;g_transport_running)) {</div>
-<div class="line"><a id="l00534" name="l00534"></a><span class="lineno">  534</span>        pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00535" name="l00535"></a><span class="lineno">  535</span>        <span class="keywordflow">return</span> g_transport_rule_count == 0 ? 0 : -1;</div>
-<div class="line"><a id="l00536" name="l00536"></a><span class="lineno">  536</span>    }</div>
-<div class="line"><a id="l00537" name="l00537"></a><span class="lineno">  537</span>    g_transport_connect_timeout_ms = <a class="code hl_variable" href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a>.<a class="code hl_variable" href="../../df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3">connect_timeout_ms</a> &gt; 0</div>
-<div class="line"><a id="l00538" name="l00538"></a><span class="lineno">  538</span>                                         ? <a class="code hl_variable" href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a>.<a class="code hl_variable" href="../../df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3">connect_timeout_ms</a></div>
-<div class="line"><a id="l00539" name="l00539"></a><span class="lineno">  539</span>                                         : <a class="code hl_define" href="../../d2/d62/transport_8c.html#ab710d669b5ae3ed728fd269a767c80d7">PROXY_TRANSPORT_CONNECT_TIMEOUT_MS</a>;</div>
-<div class="line"><a id="l00540" name="l00540"></a><span class="lineno">  540</span>    atomic_store(&amp;g_transport_running, 1);</div>
-<div class="line"><a id="l00541" name="l00541"></a><span class="lineno">  541</span>    <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *failed = NULL;</div>
-<div class="line"><a id="l00542" name="l00542"></a><span class="lineno">  542</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = g_transport_rules; rule; rule = rule-&gt;next) {</div>
-<div class="line"><a id="l00543" name="l00543"></a><span class="lineno">  543</span>        rule-&gt;listen_fd = proxy_transport_listener(rule-&gt;transport, rule-&gt;origin_port);</div>
-<div class="line"><a id="l00544" name="l00544"></a><span class="lineno">  544</span>        <span class="keywordflow">if</span> (rule-&gt;listen_fd &lt; 0) {</div>
-<div class="line"><a id="l00545" name="l00545"></a><span class="lineno">  545</span>            failed = rule;</div>
-<div class="line"><a id="l00546" name="l00546"></a><span class="lineno">  546</span>            <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00547" name="l00547"></a><span class="lineno">  547</span>        }</div>
-<div class="line"><a id="l00548" name="l00548"></a><span class="lineno">  548</span>        <span class="keywordtype">void</span> *(*entry)(<span class="keywordtype">void</span> *) =</div>
-<div class="line"><a id="l00549" name="l00549"></a><span class="lineno">  549</span>            rule-&gt;transport == <a class="code hl_define" href="../../d1/de2/transport__internal_8h.html#a78d59cbd3c28391643a99be7521801f0">CWIST_PROXY_TRANSPORT_TCP</a> ? proxy_tcp_listener : proxy_udp_listener;</div>
-<div class="line"><a id="l00550" name="l00550"></a><span class="lineno">  550</span>        <span class="keywordflow">if</span> (pthread_create(&amp;rule-&gt;thread, NULL, entry, rule) != 0) {</div>
-<div class="line"><a id="l00551" name="l00551"></a><span class="lineno">  551</span>            failed = rule;</div>
-<div class="line"><a id="l00552" name="l00552"></a><span class="lineno">  552</span>            <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00553" name="l00553"></a><span class="lineno">  553</span>        }</div>
-<div class="line"><a id="l00554" name="l00554"></a><span class="lineno">  554</span>        rule-&gt;thread_started = <span class="keyword">true</span>;</div>
-<div class="line"><a id="l00555" name="l00555"></a><span class="lineno">  555</span>    }</div>
-<div class="line"><a id="l00556" name="l00556"></a><span class="lineno">  556</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00557" name="l00557"></a><span class="lineno">  557</span>    <span class="keywordflow">if</span> (!failed) <span class="keywordflow">return</span> 0;</div>
-<div class="line"><a id="l00558" name="l00558"></a><span class="lineno">  558</span>    <a class="code hl_function" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a>();</div>
-<div class="line"><a id="l00559" name="l00559"></a><span class="lineno">  559</span>    <span class="keywordflow">return</span> -1;</div>
-<div class="line"><a id="l00560" name="l00560"></a><span class="lineno">  560</span>}</div>
+<div class="line"><a id="l00534" name="l00534"></a><span class="lineno">  534</span> </div>
+<div class="foldopen" id="foldopen00535" data-start="{" data-end="}">
+<div class="line"><a id="l00535" name="l00535"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb">  535</a></span><span class="keywordtype">int</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb">cwist_proxy_transport_start</a>(<span class="keywordtype">void</span>) {</div>
+<div class="line"><a id="l00536" name="l00536"></a><span class="lineno">  536</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00537" name="l00537"></a><span class="lineno">  537</span>    <span class="keywordflow">if</span> (g_transport_rule_count == 0 || atomic_load(&amp;g_transport_running)) {</div>
+<div class="line"><a id="l00538" name="l00538"></a><span class="lineno">  538</span>        pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00539" name="l00539"></a><span class="lineno">  539</span>        <span class="keywordflow">return</span> g_transport_rule_count == 0 ? 0 : -1;</div>
+<div class="line"><a id="l00540" name="l00540"></a><span class="lineno">  540</span>    }</div>
+<div class="line"><a id="l00541" name="l00541"></a><span class="lineno">  541</span>    g_transport_connect_timeout_ms = <a class="code hl_variable" href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a>.<a class="code hl_variable" href="../../df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3">connect_timeout_ms</a> &gt; 0</div>
+<div class="line"><a id="l00542" name="l00542"></a><span class="lineno">  542</span>                                         ? <a class="code hl_variable" href="../../d9/d76/proxy_8h.html#a3e1bcbabbfb63dde10014452e85e6d1c">cwist_proxy</a>.<a class="code hl_variable" href="../../df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3">connect_timeout_ms</a></div>
+<div class="line"><a id="l00543" name="l00543"></a><span class="lineno">  543</span>                                         : <a class="code hl_define" href="../../d2/d62/transport_8c.html#ab710d669b5ae3ed728fd269a767c80d7">PROXY_TRANSPORT_CONNECT_TIMEOUT_MS</a>;</div>
+<div class="line"><a id="l00544" name="l00544"></a><span class="lineno">  544</span>    atomic_store(&amp;g_transport_running, 1);</div>
+<div class="line"><a id="l00545" name="l00545"></a><span class="lineno">  545</span>    <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *failed = NULL;</div>
+<div class="line"><a id="l00546" name="l00546"></a><span class="lineno">  546</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = g_transport_rules; rule; rule = rule-&gt;next) {</div>
+<div class="line"><a id="l00547" name="l00547"></a><span class="lineno">  547</span>        rule-&gt;listen_fd = proxy_transport_listener(rule-&gt;transport, rule-&gt;origin_port);</div>
+<div class="line"><a id="l00548" name="l00548"></a><span class="lineno">  548</span>        <span class="keywordflow">if</span> (rule-&gt;listen_fd &lt; 0) {</div>
+<div class="line"><a id="l00549" name="l00549"></a><span class="lineno">  549</span>            failed = rule;</div>
+<div class="line"><a id="l00550" name="l00550"></a><span class="lineno">  550</span>            <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00551" name="l00551"></a><span class="lineno">  551</span>        }</div>
+<div class="line"><a id="l00552" name="l00552"></a><span class="lineno">  552</span>        <span class="keywordtype">void</span> *(*entry)(<span class="keywordtype">void</span> *) =</div>
+<div class="line"><a id="l00553" name="l00553"></a><span class="lineno">  553</span>            rule-&gt;transport == <a class="code hl_define" href="../../d1/de2/transport__internal_8h.html#a78d59cbd3c28391643a99be7521801f0">CWIST_PROXY_TRANSPORT_TCP</a> ? proxy_tcp_listener : proxy_udp_listener;</div>
+<div class="line"><a id="l00554" name="l00554"></a><span class="lineno">  554</span>        <span class="keywordflow">if</span> (pthread_create(&amp;rule-&gt;thread, NULL, entry, rule) != 0) {</div>
+<div class="line"><a id="l00555" name="l00555"></a><span class="lineno">  555</span>            failed = rule;</div>
+<div class="line"><a id="l00556" name="l00556"></a><span class="lineno">  556</span>            <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00557" name="l00557"></a><span class="lineno">  557</span>        }</div>
+<div class="line"><a id="l00558" name="l00558"></a><span class="lineno">  558</span>        rule-&gt;thread_started = <span class="keyword">true</span>;</div>
+<div class="line"><a id="l00559" name="l00559"></a><span class="lineno">  559</span>    }</div>
+<div class="line"><a id="l00560" name="l00560"></a><span class="lineno">  560</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00561" name="l00561"></a><span class="lineno">  561</span>    <span class="keywordflow">if</span> (!failed) <span class="keywordflow">return</span> 0;</div>
+<div class="line"><a id="l00562" name="l00562"></a><span class="lineno">  562</span>    <a class="code hl_function" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a>();</div>
+<div class="line"><a id="l00563" name="l00563"></a><span class="lineno">  563</span>    <span class="keywordflow">return</span> -1;</div>
+<div class="line"><a id="l00564" name="l00564"></a><span class="lineno">  564</span>}</div>
 </div>
-<div class="line"><a id="l00561" name="l00561"></a><span class="lineno">  561</span> </div>
-<div class="foldopen" id="foldopen00562" data-start="{" data-end="}">
-<div class="line"><a id="l00562" name="l00562"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">  562</a></span><span class="keywordtype">void</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a>(<span class="keywordtype">void</span>) {</div>
-<div class="line"><a id="l00563" name="l00563"></a><span class="lineno">  563</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00564" name="l00564"></a><span class="lineno">  564</span>    <span class="keywordflow">if</span> (!atomic_load(&amp;g_transport_running)) {</div>
-<div class="line"><a id="l00565" name="l00565"></a><span class="lineno">  565</span>        pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00566" name="l00566"></a><span class="lineno">  566</span>        <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00567" name="l00567"></a><span class="lineno">  567</span>    }</div>
-<div class="line"><a id="l00568" name="l00568"></a><span class="lineno">  568</span>    atomic_store(&amp;g_transport_running, 0);</div>
-<div class="line"><a id="l00569" name="l00569"></a><span class="lineno">  569</span>    <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rules = g_transport_rules;</div>
-<div class="line"><a id="l00570" name="l00570"></a><span class="lineno">  570</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = rules; rule; rule = rule-&gt;next) {</div>
-<div class="line"><a id="l00571" name="l00571"></a><span class="lineno">  571</span>        <span class="keywordflow">if</span> (rule-&gt;listen_fd &gt;= 0) (void)shutdown(rule-&gt;listen_fd, SHUT_RDWR);</div>
-<div class="line"><a id="l00572" name="l00572"></a><span class="lineno">  572</span>    }</div>
-<div class="line"><a id="l00573" name="l00573"></a><span class="lineno">  573</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00565" name="l00565"></a><span class="lineno">  565</span> </div>
+<div class="foldopen" id="foldopen00566" data-start="{" data-end="}">
+<div class="line"><a id="l00566" name="l00566"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">  566</a></span><span class="keywordtype">void</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a>(<span class="keywordtype">void</span>) {</div>
+<div class="line"><a id="l00567" name="l00567"></a><span class="lineno">  567</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00568" name="l00568"></a><span class="lineno">  568</span>    <span class="keywordflow">if</span> (!atomic_load(&amp;g_transport_running)) {</div>
+<div class="line"><a id="l00569" name="l00569"></a><span class="lineno">  569</span>        pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00570" name="l00570"></a><span class="lineno">  570</span>        <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00571" name="l00571"></a><span class="lineno">  571</span>    }</div>
+<div class="line"><a id="l00572" name="l00572"></a><span class="lineno">  572</span>    atomic_store(&amp;g_transport_running, 0);</div>
+<div class="line"><a id="l00573" name="l00573"></a><span class="lineno">  573</span>    <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rules = g_transport_rules;</div>
 <div class="line"><a id="l00574" name="l00574"></a><span class="lineno">  574</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = rules; rule; rule = rule-&gt;next) {</div>
-<div class="line"><a id="l00575" name="l00575"></a><span class="lineno">  575</span>        <span class="keywordflow">if</span> (rule-&gt;thread_started) {</div>
-<div class="line"><a id="l00576" name="l00576"></a><span class="lineno">  576</span>            pthread_join(rule-&gt;thread, NULL);</div>
-<div class="line"><a id="l00577" name="l00577"></a><span class="lineno">  577</span>            rule-&gt;thread_started = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00578" name="l00578"></a><span class="lineno">  578</span>        }</div>
-<div class="line"><a id="l00579" name="l00579"></a><span class="lineno">  579</span>    }</div>
-<div class="line"><a id="l00580" name="l00580"></a><span class="lineno">  580</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00581" name="l00581"></a><span class="lineno">  581</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = rules; rule; rule = rule-&gt;next) {</div>
-<div class="line"><a id="l00582" name="l00582"></a><span class="lineno">  582</span>        <span class="keywordflow">if</span> (rule-&gt;listen_fd &gt;= 0) {</div>
-<div class="line"><a id="l00583" name="l00583"></a><span class="lineno">  583</span>            close(rule-&gt;listen_fd);</div>
-<div class="line"><a id="l00584" name="l00584"></a><span class="lineno">  584</span>            rule-&gt;listen_fd = -1;</div>
-<div class="line"><a id="l00585" name="l00585"></a><span class="lineno">  585</span>        }</div>
-<div class="line"><a id="l00586" name="l00586"></a><span class="lineno">  586</span>    }</div>
-<div class="line"><a id="l00587" name="l00587"></a><span class="lineno">  587</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00588" name="l00588"></a><span class="lineno">  588</span>}</div>
+<div class="line"><a id="l00575" name="l00575"></a><span class="lineno">  575</span>        <span class="keywordflow">if</span> (rule-&gt;listen_fd &gt;= 0) (void)shutdown(rule-&gt;listen_fd, SHUT_RDWR);</div>
+<div class="line"><a id="l00576" name="l00576"></a><span class="lineno">  576</span>    }</div>
+<div class="line"><a id="l00577" name="l00577"></a><span class="lineno">  577</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00578" name="l00578"></a><span class="lineno">  578</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = rules; rule; rule = rule-&gt;next) {</div>
+<div class="line"><a id="l00579" name="l00579"></a><span class="lineno">  579</span>        <span class="keywordflow">if</span> (rule-&gt;thread_started) {</div>
+<div class="line"><a id="l00580" name="l00580"></a><span class="lineno">  580</span>            pthread_join(rule-&gt;thread, NULL);</div>
+<div class="line"><a id="l00581" name="l00581"></a><span class="lineno">  581</span>            rule-&gt;thread_started = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00582" name="l00582"></a><span class="lineno">  582</span>        }</div>
+<div class="line"><a id="l00583" name="l00583"></a><span class="lineno">  583</span>    }</div>
+<div class="line"><a id="l00584" name="l00584"></a><span class="lineno">  584</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00585" name="l00585"></a><span class="lineno">  585</span>    <span class="keywordflow">for</span> (<a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = rules; rule; rule = rule-&gt;next) {</div>
+<div class="line"><a id="l00586" name="l00586"></a><span class="lineno">  586</span>        <span class="keywordflow">if</span> (rule-&gt;listen_fd &gt;= 0) {</div>
+<div class="line"><a id="l00587" name="l00587"></a><span class="lineno">  587</span>            close(rule-&gt;listen_fd);</div>
+<div class="line"><a id="l00588" name="l00588"></a><span class="lineno">  588</span>            rule-&gt;listen_fd = -1;</div>
+<div class="line"><a id="l00589" name="l00589"></a><span class="lineno">  589</span>        }</div>
+<div class="line"><a id="l00590" name="l00590"></a><span class="lineno">  590</span>    }</div>
+<div class="line"><a id="l00591" name="l00591"></a><span class="lineno">  591</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00592" name="l00592"></a><span class="lineno">  592</span>}</div>
 </div>
-<div class="line"><a id="l00589" name="l00589"></a><span class="lineno">  589</span> </div>
-<div class="foldopen" id="foldopen00590" data-start="{" data-end="}">
-<div class="line"><a id="l00590" name="l00590"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a">  590</a></span><span class="keywordtype">void</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a">cwist_proxy_transport_reset</a>(<span class="keywordtype">void</span>) {</div>
-<div class="line"><a id="l00591" name="l00591"></a><span class="lineno">  591</span>    <a class="code hl_function" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a>();</div>
-<div class="line"><a id="l00592" name="l00592"></a><span class="lineno">  592</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00593" name="l00593"></a><span class="lineno">  593</span>    <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = g_transport_rules;</div>
-<div class="line"><a id="l00594" name="l00594"></a><span class="lineno">  594</span>    g_transport_rules = NULL;</div>
-<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>    g_transport_rule_count = 0;</div>
-<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
-<div class="line"><a id="l00597" name="l00597"></a><span class="lineno">  597</span>    <span class="keywordflow">while</span> (rule) {</div>
-<div class="line"><a id="l00598" name="l00598"></a><span class="lineno">  598</span>        <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *next = rule-&gt;next;</div>
-<div class="line"><a id="l00599" name="l00599"></a><span class="lineno">  599</span>        <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(rule-&gt;target_host);</div>
-<div class="line"><a id="l00600" name="l00600"></a><span class="lineno">  600</span>        <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(rule);</div>
-<div class="line"><a id="l00601" name="l00601"></a><span class="lineno">  601</span>        rule = next;</div>
-<div class="line"><a id="l00602" name="l00602"></a><span class="lineno">  602</span>    }</div>
-<div class="line"><a id="l00603" name="l00603"></a><span class="lineno">  603</span>}</div>
+<div class="line"><a id="l00593" name="l00593"></a><span class="lineno">  593</span> </div>
+<div class="foldopen" id="foldopen00594" data-start="{" data-end="}">
+<div class="line"><a id="l00594" name="l00594"></a><span class="lineno"><a class="line" href="../../d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a">  594</a></span><span class="keywordtype">void</span> <a class="code hl_function" href="../../d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a">cwist_proxy_transport_reset</a>(<span class="keywordtype">void</span>) {</div>
+<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>    <a class="code hl_function" href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a>();</div>
+<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span>    pthread_mutex_lock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00597" name="l00597"></a><span class="lineno">  597</span>    <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *rule = g_transport_rules;</div>
+<div class="line"><a id="l00598" name="l00598"></a><span class="lineno">  598</span>    g_transport_rules = NULL;</div>
+<div class="line"><a id="l00599" name="l00599"></a><span class="lineno">  599</span>    g_transport_rule_count = 0;</div>
+<div class="line"><a id="l00600" name="l00600"></a><span class="lineno">  600</span>    pthread_mutex_unlock(&amp;g_transport_lock);</div>
+<div class="line"><a id="l00601" name="l00601"></a><span class="lineno">  601</span>    <span class="keywordflow">while</span> (rule) {</div>
+<div class="line"><a id="l00602" name="l00602"></a><span class="lineno">  602</span>        <a class="code hl_typedef" href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a> *next = rule-&gt;next;</div>
+<div class="line"><a id="l00603" name="l00603"></a><span class="lineno">  603</span>        <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(rule-&gt;target_host);</div>
+<div class="line"><a id="l00604" name="l00604"></a><span class="lineno">  604</span>        <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(rule);</div>
+<div class="line"><a id="l00605" name="l00605"></a><span class="lineno">  605</span>        rule = next;</div>
+<div class="line"><a id="l00606" name="l00606"></a><span class="lineno">  606</span>    }</div>
+<div class="line"><a id="l00607" name="l00607"></a><span class="lineno">  607</span>}</div>
 </div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
 <div class="ttc" id="aalloc_8h_html_a220abeebe2823e72511d1690fc561306"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a></div><div class="ttdeci">void cwist_free(void *ptr)</div><div class="ttdoc">Free memory obtained via cwist_alloc/cwist_strdup/etc.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00052">alloc.c:52</a></div></div>
@@ -733,8 +737,9 @@ $(document).ready(function(){initNavTree('d2/d62/transport_8c_source.html','../.
 <div class="ttc" id="aerr_2cwist__err_8h_html_a5d9104925cd11ab0ded2ddfcef4375baa7ddc038cc3ea431cfc59c528e375e518"><div class="ttname"><a href="../../d3/d73/err_2cwist__err_8h.html#a5d9104925cd11ab0ded2ddfcef4375baa7ddc038cc3ea431cfc59c528e375e518">CWIST_ERR_INT16</a></div><div class="ttdeci">@ CWIST_ERR_INT16</div><div class="ttdoc">used when checking common errcodes in Unix/Linux</div><div class="ttdef"><b>Definition</b> <a href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">cwist_err.h:16</a></div></div>
 <div class="ttc" id="aerr_2cwist__err_8h_html_acebd12423b82bb0e4580503397972ac0"><div class="ttname"><a href="../../d3/d73/err_2cwist__err_8h.html#acebd12423b82bb0e4580503397972ac0">make_error</a></div><div class="ttdeci">cwist_error_t make_error(cwist_errtype_t type)</div><div class="ttdoc">Creates an error object initialized with the specified type.</div><div class="ttdef"><b>Definition</b> <a href="../../db/dcc/error_8c_source.html#l00014">error.c:14</a></div></div>
 <div class="ttc" id="agc_8h_html"><div class="ttname"><a href="../../d0/daa/gc_8h.html">gc.h</a></div><div class="ttdoc">Epoch-based garbage collection wrapper.</div></div>
-<div class="ttc" id="agc_8h_html_a28b862cd5828d70bdb18dfad374d97ef"><div class="ttname"><a href="../../d0/daa/gc_8h.html#a28b862cd5828d70bdb18dfad374d97ef">cwist_gc_scope_disown</a></div><div class="ttdeci">bool cwist_gc_scope_disown(void *ptr)</div><div class="ttdoc">Remove ptr from the current thread's pending-sweep list without freeing it, because ownership is bein...</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d16/gc_8c_source.html#l00780">gc.c:780</a></div></div>
-<div class="ttc" id="ahttp3_8c_html_ab18d3d439e4a9c8d0f73e7166e8eb376"><div class="ttname"><a href="../../de/daf/http3_8c.html#ab18d3d439e4a9c8d0f73e7166e8eb376">MSG_DONTWAIT</a></div><div class="ttdeci">#define MSG_DONTWAIT</div><div class="ttdef"><b>Definition</b> <a href="../../de/daf/http3_8c_source.html#l00091">http3.c:91</a></div></div>
+<div class="ttc" id="agc_8h_html_a28b862cd5828d70bdb18dfad374d97ef"><div class="ttname"><a href="../../d0/daa/gc_8h.html#a28b862cd5828d70bdb18dfad374d97ef">cwist_gc_scope_disown</a></div><div class="ttdeci">bool cwist_gc_scope_disown(void *ptr)</div><div class="ttdoc">Remove ptr from the current thread's pending-sweep list without freeing it, because ownership is bein...</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d16/gc_8c_source.html#l00784">gc.c:784</a></div></div>
+<div class="ttc" id="agc_8h_html_a35e613a89ca213039b7b8b80464c223c"><div class="ttname"><a href="../../d0/daa/gc_8h.html#a35e613a89ca213039b7b8b80464c223c">cwist_full_gc_enabled</a></div><div class="ttdeci">bool cwist_full_gc_enabled(void)</div><div class="ttdoc">Check whether full-GC mode is currently enabled.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d16/gc_8c_source.html#l00533">gc.c:533</a></div></div>
+<div class="ttc" id="ahttp3_8c_html_ab18d3d439e4a9c8d0f73e7166e8eb376"><div class="ttname"><a href="../../de/daf/http3_8c.html#ab18d3d439e4a9c8d0f73e7166e8eb376">MSG_DONTWAIT</a></div><div class="ttdeci">#define MSG_DONTWAIT</div><div class="ttdef"><b>Definition</b> <a href="../../de/daf/http3_8c_source.html#l00092">http3.c:92</a></div></div>
 <div class="ttc" id="aorm_8c_html_a9f55d0e90dc8cc6b2287312435cdde48"><div class="ttname"><a href="../../d8/d03/orm_8c.html#a9f55d0e90dc8cc6b2287312435cdde48">MSG_NOSIGNAL</a></div><div class="ttdeci">#define MSG_NOSIGNAL</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00031">orm.c:31</a></div></div>
 <div class="ttc" id="aotel_8c_html_a233291193a02b9ae0ec3fe08ed2de03b"><div class="ttname"><a href="../../d3/db2/otel_8c.html#a233291193a02b9ae0ec3fe08ed2de03b">batch</a></div><div class="ttdeci">size_t batch</div><div class="ttdef"><b>Definition</b> <a href="../../d3/db2/otel_8c_source.html#l00058">otel.c:58</a></div></div>
 <div class="ttc" id="aotel_8c_html_a76d971a3c552bc58ba9f0d5fceae9806"><div class="ttname"><a href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a></div><div class="ttdeci">size_t count</div><div class="ttdef"><b>Definition</b> <a href="../../d3/db2/otel_8c_source.html#l00062">otel.c:62</a></div></div>
@@ -747,20 +752,20 @@ $(document).ready(function(){initNavTree('d2/d62/transport_8c_source.html','../.
 <div class="ttc" id="astructcwist__error__t_html_abb3e67e1a2f692e0a9ef039dd5903272"><div class="ttname"><a href="../../d4/d50/structcwist__error__t.html#abb3e67e1a2f692e0a9ef039dd5903272">cwist_error_t::error</a></div><div class="ttdeci">prim__cwist_error_t error</div><div class="ttdef"><b>Definition</b> <a href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_err.h:74</a></div></div>
 <div class="ttc" id="astructcwist__proxy__config_html_acdd8a98d3f6aa3fb8f87dc6982902fc3"><div class="ttname"><a href="../../df/dd0/structcwist__proxy__config.html#acdd8a98d3f6aa3fb8f87dc6982902fc3">cwist_proxy_config::connect_timeout_ms</a></div><div class="ttdeci">int connect_timeout_ms</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d76/proxy_8h_source.html#l00090">proxy.h:90</a></div></div>
 <div class="ttc" id="astructprim____cwist__error__t_html_a5ed935fd594acc0d234b5efb7c137e58"><div class="ttname"><a href="../../d6/d55/structprim____cwist__error__t.html#a5ed935fd594acc0d234b5efb7c137e58">prim__cwist_error_t::err_i16</a></div><div class="ttdeci">int16_t err_i16</div><div class="ttdef"><b>Definition</b> <a href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">cwist_err.h:49</a></div></div>
-<div class="ttc" id="atransport_8c_html_a19472074a962df77cf7a884774a4897a"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a">cwist_proxy_transport_reset</a></div><div class="ttdeci">void cwist_proxy_transport_reset(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00590">transport.c:590</a></div></div>
+<div class="ttc" id="atransport_8c_html_a19472074a962df77cf7a884774a4897a"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a">cwist_proxy_transport_reset</a></div><div class="ttdeci">void cwist_proxy_transport_reset(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00594">transport.c:594</a></div></div>
 <div class="ttc" id="atransport_8c_html_a1ab73799e65c5082e7fd897e1ba3715c"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a1ab73799e65c5082e7fd897e1ba3715c">PROXY_TRANSPORT_IDLE_TIMEOUT_MS</a></div><div class="ttdeci">#define PROXY_TRANSPORT_IDLE_TIMEOUT_MS</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00026">transport.c:26</a></div></div>
 <div class="ttc" id="atransport_8c_html_a25ffc7df20850a96907720d2cf86312b"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a25ffc7df20850a96907720d2cf86312b">PROXY_TRANSPORT_POLL_MS</a></div><div class="ttdeci">#define PROXY_TRANSPORT_POLL_MS</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00027">transport.c:27</a></div></div>
 <div class="ttc" id="atransport_8c_html_a416dc53e0ff622ff60e149aa35ac2c9a"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a416dc53e0ff622ff60e149aa35ac2c9a">PROXY_UDP_MAX_RETIRED</a></div><div class="ttdeci">#define PROXY_UDP_MAX_RETIRED</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00032">transport.c:32</a></div></div>
 <div class="ttc" id="atransport_8c_html_a6e2a094c5a389e795c20bb6610219e19"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19">proxy_transport_rule</a></div><div class="ttdeci">struct proxy_transport_rule proxy_transport_rule</div></div>
 <div class="ttc" id="atransport_8c_html_a84156430fbd5da09674529bdb15d30d1"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a84156430fbd5da09674529bdb15d30d1">PROXY_UDP_MAX_DGRAM</a></div><div class="ttdeci">#define PROXY_UDP_MAX_DGRAM</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00030">transport.c:30</a></div></div>
-<div class="ttc" id="atransport_8c_html_a91314c576de3660596fe2ce80b7f1dea"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a></div><div class="ttdeci">void cwist_proxy_transport_stop(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00562">transport.c:562</a></div></div>
-<div class="ttc" id="atransport_8c_html_a923623f6845efaf706a310be450eaeeb"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb">cwist_proxy_transport_start</a></div><div class="ttdeci">int cwist_proxy_transport_start(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00531">transport.c:531</a></div></div>
+<div class="ttc" id="atransport_8c_html_a91314c576de3660596fe2ce80b7f1dea"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea">cwist_proxy_transport_stop</a></div><div class="ttdeci">void cwist_proxy_transport_stop(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00566">transport.c:566</a></div></div>
+<div class="ttc" id="atransport_8c_html_a923623f6845efaf706a310be450eaeeb"><div class="ttname"><a href="../../d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb">cwist_proxy_transport_start</a></div><div class="ttdeci">int cwist_proxy_transport_start(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00535">transport.c:535</a></div></div>
 <div class="ttc" id="atransport_8c_html_aa82ce75088aaa26e381d90c473a993ef"><div class="ttname"><a href="../../d2/d62/transport_8c.html#aa82ce75088aaa26e381d90c473a993ef">proxy_udp_session</a></div><div class="ttdeci">struct proxy_udp_session proxy_udp_session</div></div>
 <div class="ttc" id="atransport_8c_html_aad58d2f4e1965b9b744df2ec3db79022"><div class="ttname"><a href="../../d2/d62/transport_8c.html#aad58d2f4e1965b9b744df2ec3db79022">PROXY_UDP_MAX_BATCH</a></div><div class="ttdeci">#define PROXY_UDP_MAX_BATCH</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00031">transport.c:31</a></div></div>
 <div class="ttc" id="atransport_8c_html_ab710d669b5ae3ed728fd269a767c80d7"><div class="ttname"><a href="../../d2/d62/transport_8c.html#ab710d669b5ae3ed728fd269a767c80d7">PROXY_TRANSPORT_CONNECT_TIMEOUT_MS</a></div><div class="ttdeci">#define PROXY_TRANSPORT_CONNECT_TIMEOUT_MS</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00025">transport.c:25</a></div></div>
 <div class="ttc" id="atransport_8c_html_abe55eb20f4fa343c3c63f58ee4b27809"><div class="ttname"><a href="../../d2/d62/transport_8c.html#abe55eb20f4fa343c3c63f58ee4b27809">cwist_proxy_transport_add</a></div><div class="ttdeci">cwist_error_t cwist_proxy_transport_add(int transport, unsigned short origin_port, const char *target_host, unsigned short target_port)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00479">transport.c:479</a></div></div>
 <div class="ttc" id="atransport_8c_html_ac1a2251d9b7a3d5ef88957bd0a5d1ce8"><div class="ttname"><a href="../../d2/d62/transport_8c.html#ac1a2251d9b7a3d5ef88957bd0a5d1ce8">PROXY_UDP_MAX_SESSIONS</a></div><div class="ttdeci">#define PROXY_UDP_MAX_SESSIONS</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00029">transport.c:29</a></div></div>
-<div class="ttc" id="atransport_8c_html_adbd6cb37041ee3f7631140662e7c8ffb"><div class="ttname"><a href="../../d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb">cwist_proxy_transport_count</a></div><div class="ttdeci">size_t cwist_proxy_transport_count(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00524">transport.c:524</a></div></div>
+<div class="ttc" id="atransport_8c_html_adbd6cb37041ee3f7631140662e7c8ffb"><div class="ttname"><a href="../../d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb">cwist_proxy_transport_count</a></div><div class="ttdeci">size_t cwist_proxy_transport_count(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00528">transport.c:528</a></div></div>
 <div class="ttc" id="atransport_8c_html_ae4a791647c4192ee864e8e818bca6eec"><div class="ttname"><a href="../../d2/d62/transport_8c.html#ae4a791647c4192ee864e8e818bca6eec">proxy_tcp_conn</a></div><div class="ttdeci">struct proxy_tcp_conn proxy_tcp_conn</div></div>
 <div class="ttc" id="atransport_8c_html_af72b41cf51e61f4996e4cc96a885c2aa"><div class="ttname"><a href="../../d2/d62/transport_8c.html#af72b41cf51e61f4996e4cc96a885c2aa">PROXY_TCP_MAX_CONNECTIONS</a></div><div class="ttdeci">#define PROXY_TCP_MAX_CONNECTIONS</div><div class="ttdef"><b>Definition</b> <a href="../../d2/d62/transport_8c_source.html#l00028">transport.c:28</a></div></div>
 <div class="ttc" id="atransport__internal_8h_html"><div class="ttname"><a href="../../d1/de2/transport__internal_8h.html">transport_internal.h</a></div></div>

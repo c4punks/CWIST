@@ -1,5 +1,6 @@
 var NAVTREEINDEX5 =
 {
+"d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md822":[77,0,7],
 "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md823":[77,1],
 "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md824":[77,2],
 "d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md825":[77,3],
@@ -248,6 +249,5 @@ var NAVTREEINDEX5 =
 "d3/da8/latin__square_8c.html#a3e0ce8469daf02f0e3dc5d276630429a":[110,0,2,0,1,0,3],
 "d3/da8/latin__square_8c.html#a4d14a052c06568e07e78ebe378e77333":[110,0,2,0,1,0,8],
 "d3/da8/latin__square_8c.html#a7c52f2d8550bb5afad447605d07a6c31":[110,0,2,0,1,0,4],
-"d3/da8/latin__square_8c.html#aa3b933533be079ef66bcaf143b0e6164":[110,0,2,0,1,0,2],
-"d3/da8/latin__square_8c.html#ac3d6336d33865e8cac04996b949f9bef":[110,0,2,0,1,0,10]
+"d3/da8/latin__square_8c.html#aa3b933533be079ef66bcaf143b0e6164":[110,0,2,0,1,0,2]
 };

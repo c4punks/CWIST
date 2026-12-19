@@ -1,5 +1,7 @@
 var NAVTREEINDEX23 =
 {
+"de/d19/md_docs_2api_2app.html#autotoc_md54":[0],
+"de/d19/md_docs_2api_2app.html#autotoc_md55":[1],
 "de/d19/md_docs_2api_2app.html#autotoc_md56":[2],
 "de/d19/md_docs_2api_2app.html#autotoc_md57":[3],
 "de/d19/md_docs_2api_2app.html#autotoc_md58":[4],
@@ -247,7 +249,5 @@ var NAVTREEINDEX23 =
 "de/daf/http3_8c.html#a803d6bcd034170278ec940df48c1c049":[110,0,2,2,3,15,11],
 "de/daf/http3_8c.html#a816bc34002d19798559c68c62e2ea165":[110,0,2,2,3,15,77],
 "de/daf/http3_8c.html#a87fa429ed0a7d2ae56ba41508df35541":[110,0,2,2,3,15,24],
-"de/daf/http3_8c.html#a883319bf0c3a19099bb8a40974d4bb59":[110,0,2,2,3,15,62],
-"de/daf/http3_8c.html#a8c28e16978b028a0e4bfa3f1b35bedfd":[110,0,2,2,3,15,75],
-"de/daf/http3_8c.html#a8d60b85d41105c404f177a04a03f0d51":[110,0,2,2,3,15,58]
+"de/daf/http3_8c.html#a883319bf0c3a19099bb8a40974d4bb59":[110,0,2,2,3,15,62]
 };

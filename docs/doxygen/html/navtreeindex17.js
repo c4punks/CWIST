@@ -1,5 +1,7 @@
 var NAVTREEINDEX17 =
 {
+"da/dc7/net_2graphql_2graphql__ws_8h.html#a4bd821fd1b3e33b5c8d4e03a7ac1c12b":[110,0,1,0,2,1,1,10],
+"da/dc7/net_2graphql_2graphql__ws_8h.html#a4beb4576f06cd84e9c56d4b2a6013ad0":[110,0,1,0,2,1,1,14],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#a55ef23928941bd834de72d3592e69b25":[110,0,1,0,2,1,1,1],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#a7170a006e65284f9115c6e32e8280fc6":[110,0,1,0,2,1,1,9],
 "da/dc7/net_2graphql_2graphql__ws_8h.html#a7cfa54fa39ba52785ec9cef66c74edcf":[110,0,1,0,2,1,1,12],
@@ -247,7 +249,5 @@ var NAVTREEINDEX17 =
 "db/d5b/protobuf_8h.html#a09186af2d3672e8b29c6b7a3110d812b":[110,0,1,0,2,2,3,30],
 "db/d5b/protobuf_8h.html#a240f4a10e9cc5b4a7d54b98f591fae4b":[110,0,1,0,2,2,3,15],
 "db/d5b/protobuf_8h.html#a243949d43f89df2df2a36235ee7250f3":[110,0,1,0,2,2,3,11],
-"db/d5b/protobuf_8h.html#a37986127d9bf81df758ff84fe1554789":[110,0,1,0,2,2,3,22],
-"db/d5b/protobuf_8h.html#a3db91d6c62775029a7060054560b8cef":[110,0,1,0,2,2,3,4],
-"db/d5b/protobuf_8h.html#a43142d6ab3468b97ce62f91fc10dd9e3":[110,0,1,0,2,2,3,24]
+"db/d5b/protobuf_8h.html#a37986127d9bf81df758ff84fe1554789":[110,0,1,0,2,2,3,22]
 };

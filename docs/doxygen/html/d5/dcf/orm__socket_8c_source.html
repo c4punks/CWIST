@@ -254,7 +254,7 @@ $(document).ready(function(){initNavTree('d5/dcf/orm__socket_8c_source.html','..
 <div class="line"><a id="l00193" name="l00193"></a><span class="lineno">  193</span>    <span class="comment">/* A REAL value is a number whatever its text looks like (&quot;100.0&quot;). */</span></div>
 <div class="line"><a id="l00194" name="l00194"></a><span class="lineno">  194</span>    <span class="keywordflow">if</span> (ctype == SQLITE_FLOAT) {</div>
 <div class="line"><a id="l00195" name="l00195"></a><span class="lineno">  195</span>        <span class="keywordtype">double</span> d = sqlite3_column_double(stmt, i);</div>
-<div class="line"><a id="l00196" name="l00196"></a><span class="lineno">  196</span>        <span class="keywordflow">if</span> (isfinite(d)) {</div>
+<div class="line"><a id="l00196" name="l00196"></a><span class="lineno">  196</span>        <span class="keywordflow">if</span> (cwist_number_double_is_finite(d)) {</div>
 <div class="line"><a id="l00197" name="l00197"></a><span class="lineno">  197</span>            <span class="keywordtype">char</span> num[40];</div>
 <div class="line"><a id="l00198" name="l00198"></a><span class="lineno">  198</span>            cwist_number_format_double(num, <span class="keyword">sizeof</span>(num), d);</div>
 <div class="line"><a id="l00199" name="l00199"></a><span class="lineno">  199</span>            <span class="keywordflow">return</span> cJSON_AddRawToObject(row, colname, num) != NULL;</div>

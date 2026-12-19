@@ -1,5 +1,7 @@
 var NAVTREEINDEX19 =
 {
+"db/ddd/md_docs_2ko_2api_2http.html#autotoc_md494":[40,0,8],
+"db/ddd/md_docs_2ko_2api_2http.html#autotoc_md495":[40,0,9],
 "db/ddd/md_docs_2ko_2api_2http.html#autotoc_md496":[40,1],
 "db/ddd/md_docs_2ko_2api_2http.html#autotoc_md497":[40,1,0],
 "db/ddd/md_docs_2ko_2api_2http.html#autotoc_md498":[40,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX19 =
 "dc/da0/proxy_8c.html#a19bcdfa64f0e0aee4364d0da43b03c6a":[110,0,2,2,6,0,19],
 "dc/da0/proxy_8c.html#a248637d1c3043f5871c213f5f7f9eb1a":[110,0,2,2,6,0,35],
 "dc/da0/proxy_8c.html#a310e7054162dc51328b0b2382d016ac2":[110,0,2,2,6,0,8],
-"dc/da0/proxy_8c.html#a3969a26182791370029f662caa10935f":[110,0,2,2,6,0,0],
-"dc/da0/proxy_8c.html#a3c90b0c7df1e7afbc75ca16e8711f05e":[110,0,2,2,6,0,21],
-"dc/da0/proxy_8c.html#a3e1bcbabbfb63dde10014452e85e6d1c":[110,0,2,2,6,0,36]
+"dc/da0/proxy_8c.html#a3969a26182791370029f662caa10935f":[110,0,2,2,6,0,0]
 };

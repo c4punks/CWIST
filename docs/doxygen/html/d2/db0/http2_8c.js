@@ -79,6 +79,7 @@ var http2_8c =
     [ "cwist_http2_push_resource", "d2/db0/http2_8c.html#ab8e27dab5d9316a6e42601f3e7ad547f", null ],
     [ "cwist_http2_serve_connection", "d2/db0/http2_8c.html#a655fe1a9b4231e4423977a46082b78e3", null ],
     [ "cwist_http2_serve_connection_ex", "d2/db0/http2_8c.html#a4adac7434d422ecc351ca2c5b2aa789d", null ],
+    [ "cwist_http2_stream_abort_send", "d2/db0/http2_8c.html#ac4ec4e9c829dfb7928285ba003cd0fc8", null ],
     [ "cwist_http2_stream_send_data", "d2/db0/http2_8c.html#ad9e5c4cf6b03ee73297494895b88a864", null ],
     [ "cwist_http2_stream_send_headers", "d2/db0/http2_8c.html#a2047eae56537a00b46a2a7d7a1463818", null ],
     [ "cwist_http2_stream_send_trailers", "d2/db0/http2_8c.html#a1ab4b2ededc52b8f4798b3d76045b445", null ],
