@@ -95,6 +95,7 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
  * @return number of bytes consumed; 0 aborts the transfer (header cap hit).
  */
 static size_t header_callback(char *ptr, size_t size, size_t nmemb, void *userp) {
+    if (size && nmemb > SIZE_MAX / size) return 0;
     size_t total = size * nmemb;
     response_headers_t *rh = (response_headers_t *)userp;
 

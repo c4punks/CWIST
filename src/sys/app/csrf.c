@@ -96,7 +96,7 @@ static const char *csrf_session_cookie_value(const cwist_http_request *req,
     const char *session_name = name_copy ? name_copy : "cwist_session";
     const char *val = NULL;
     bool selected_host = false;
-    if (req && req->app && req->app->use_ssl && strncmp(session_name, "__Host-", 7) != 0) {
+    if (req && req->app && req->app->use_ssl && strncasecmp(session_name, "__Host-", 7) != 0) {
         char host_name[128];
         int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
         if (n > 0 && (size_t)n < sizeof(host_name)) {

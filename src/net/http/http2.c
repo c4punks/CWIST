@@ -4342,6 +4342,7 @@ static bool h2_content_length_matches(const h2_stream *s) {
 
 static int h2_reject_content_length(h2_conn *hc, h2_stream *s) {
     int rc = h2_send_rst_stream(hc, s->stream_id, H2_ERR_PROTOCOL_ERROR);
+    if (rc == 0 && h2_auto_window_update(hc, NULL) != 0) rc = -1;
     h2_stream_remove(hc, s->stream_id);
     return rc == 0 ? 1 : rc;
 }
@@ -5802,6 +5803,8 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                             hooks->on_data(hc->hook_ctx, s->hook_ctx, data, data_len, end_stream);
                     if (hook_rc != 0) {
                         if (h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR) != 0)
+                            connected = false;
+                        else if (h2_auto_window_update(hc, NULL) != 0)
                             connected = false;
                         h2_stream_remove(hc, stream_id);
                         s = NULL;
