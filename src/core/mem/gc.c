@@ -42,6 +42,7 @@
 typedef struct {
     void *ptr;         /* NULL marks an empty slot */
     cwist_gc_t *owner; /* context responsible for releasing the block */
+    size_t size;       /* size hint passed to cwist_reg_ptr_sized() */
 } cwist_reg_entry_t;
 
 static pthread_mutex_t g_reg_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -110,8 +111,9 @@ static bool cwist_reg_reserve_locked(void) {
  * @param ptr Block to detach; a no-op when NULL.
  * @return true when @p ptr was registered and has been detached.
  */
-bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner) {
+bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner, size_t *out_size) {
     if (out_owner) *out_owner = NULL;
+    if (out_size) *out_size = 0;
     if (!ptr) return false;
     pthread_mutex_lock(&g_reg_lock);
     cwist_reg_entry_t *e = cwist_reg_find_locked(ptr);
@@ -120,6 +122,7 @@ bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner) {
         return false;
     }
     cwist_gc_t *owner = e->owner;
+    size_t size = e->size;
     cwist_reg_remove_locked(e);
     if (owner && owner->initialized) {
         ttak_mem_node_t *node = ttak_mem_tree_find_node(&owner->impl.tree, ptr);
@@ -127,11 +130,12 @@ bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner) {
     }
     pthread_mutex_unlock(&g_reg_lock);
     if (out_owner) *out_owner = owner;
+    if (out_size) *out_size = size;
     return true;
 }
 
 bool cwist_gc_reg_untrack(void *ptr) {
-    return cwist_gc_reg_take(ptr, NULL);
+    return cwist_gc_reg_take(ptr, NULL, NULL);
 }
 
 /**
@@ -308,7 +312,7 @@ void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
         size_t mask = g_reg_cap - 1;
         size_t i = cwist_reg_slot(ptr, mask);
         while (g_reg_slots[i].ptr) i = (i + 1) & mask;
-        g_reg_slots[i] = (cwist_reg_entry_t){.ptr = ptr, .owner = gc};
+        g_reg_slots[i] = (cwist_reg_entry_t){.ptr = ptr, .owner = gc, .size = size};
         g_reg_count++;
         ttak_epoch_gc_register(&gc->impl, ptr, size);
     }

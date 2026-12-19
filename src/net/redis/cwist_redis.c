@@ -74,6 +74,13 @@ struct cwist_redis {
     atomic_int sub_active;
     pthread_t sub_thread;
     bool sub_close_deferred;
+    /* True for handles owned by a cwist_redis_pool_t (never closed
+     * concurrently via cwist_redis_close()). */
+    bool pooled;
+    /* True when a direct handle hit a transport/parse error or left unread
+     * bytes, so subsequent commands fail cleanly without closing r->fd out
+     * from under a concurrent cwist_redis_close() shutdown(). */
+    bool poisoned;
 };
 
 struct cwist_redis_pool {
@@ -442,6 +449,7 @@ static void redis_conn_discard(cwist_redis_t *r) {
     }
     r->fd = -1;
     r->recv_len = 0;
+    r->poisoned = false;
 }
 
 /** True when an idle connection is not in a clean request state: bytes are
@@ -484,6 +492,7 @@ static int redis_reconnect(const cwist_redis_pool_t *pool, cwist_redis_t *r, uin
     if (fcntl(fd, F_SETFL, flags) != 0 || redis_set_io_timeouts(fd) != 0) goto out;
     r->fd = fd;
     r->recv_len = 0;
+    r->poisoned = false;
     return 0;
 out:
     close(fd);
@@ -741,13 +750,18 @@ static cwist_error_t redis_command_frame_tree(cwist_redis_t *r, const char *fram
      * replies on the same connection. */
     pthread_mutex_lock(&r->mtx);
     cwist_error_t err;
-    if (r->fd < 0) {
+    if (r->fd < 0 || r->poisoned) {
         err = redis_fail(-EIO);
     } else {
         err = redis_send_all(r->fd, frame, frame_len) == 0
                   ? redis_read_resp(r, 0, out_tree)
                   : redis_fail(-EIO);
-        if (!cwist_error_is_ok(&err) || r->recv_len != 0) redis_conn_discard(r);
+        if (!cwist_error_is_ok(&err) || r->recv_len != 0) {
+            if (r->pooled)
+                redis_conn_discard(r);
+            else
+                r->poisoned = true;
+        }
     }
     pthread_mutex_unlock(&r->mtx);
     return err;
@@ -881,6 +895,8 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
     atomic_init(&r->closing, 0);
     atomic_init(&r->sub_active, 0);
     r->sub_close_deferred = false;
+    r->pooled = false;
+    r->poisoned = false;
     pthread_mutex_init(&r->mtx, NULL);
     return r;
 }
@@ -1212,7 +1228,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     }
     cwist_error_t err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
     pthread_mutex_lock(&r->mtx);
-    if (atomic_load(&r->closing)) {
+    if (atomic_load(&r->closing) || r->fd < 0 || r->poisoned) {
         pthread_mutex_unlock(&r->mtx);
         cwist_sstring_destroy(cmd);
         return redis_fail(-EIO);
@@ -1324,6 +1340,7 @@ cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t m
     for (size_t i = 0; i < max_conns; i++) {
         pool->conns[i] = cwist_redis_connect(host, port);
         if (!pool->conns[i]) goto fail;
+        pool->conns[i]->pooled = true;
         pool->available[i] = true;
     }
 

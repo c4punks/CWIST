@@ -763,7 +763,7 @@ static void test_https_send_after_pool_stop(void) {
 
 static void test_internal_buffer_growth(void) {
     static const size_t targets[] = {1, 4096, 16384, 65536, 65537, 131073};
-    static const size_t capacities[] = {4096, 4096, 16384, 65536, 131072, 196608};
+    static const size_t capacities[] = {4096, 4096, 16384, 65536, 131072, 262144};
     char block[65536];
     memset(block, 'b', sizeof(block));
     cwist_buffer b;
