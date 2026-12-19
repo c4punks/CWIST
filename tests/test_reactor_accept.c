@@ -30,6 +30,13 @@
 void *cwist_alloc(size_t size) {
     return calloc(1, size);
 }
+bool cwist_full_gc_enabled(void) {
+    return false;
+}
+bool cwist_gc_scope_disown(void *ptr) {
+    (void)ptr;
+    return false;
+}
 void cwist_free(void *ptr) {
     free(ptr);
 }

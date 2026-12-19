@@ -27,7 +27,80 @@ static void *bdr_worker(void *opaque) {
     return NULL;
 }
 
+#include <cwist/core/mem/gc.h>
+
+typedef struct {
+    int id;
+    const char *text;
+} bdr_reval_ctx_t;
+
+static bool bdr_reval_fn_a(void *arg, void **out_data, size_t *out_len,
+                           void (**out_free)(void *)) {
+    bdr_reval_ctx_t *ctx = arg;
+    assert(ctx->id == 1);
+    size_t n = strlen(ctx->text) + 1;
+    char *buf = cwist_alloc(n);
+    if (!buf) return false;
+    memcpy(buf, ctx->text, n);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(buf);
+    *out_data = buf;
+    *out_len = n;
+    *out_free = cwist_free;
+    return true;
+}
+
+static bool bdr_reval_fn_b(void *arg, void **out_data, size_t *out_len,
+                           void (**out_free)(void *)) {
+    bdr_reval_ctx_t *ctx = arg;
+    assert(ctx->id == 2);
+    size_t n = strlen(ctx->text) + 1;
+    char *buf = cwist_alloc(n);
+    if (!buf) return false;
+    memcpy(buf, ctx->text, n);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(buf);
+    *out_data = buf;
+    *out_len = n;
+    *out_free = cwist_free;
+    return true;
+}
+
+typedef struct {
+    cwist_bdr_t *bdr;
+    bdr_reval_ctx_t *ctx_a;
+    bdr_reval_ctx_t *ctx_b;
+} bdr_reval_args_t;
+
+static void *bdr_reval_writer(void *opaque) {
+    bdr_reval_args_t *args = opaque;
+    for (int i = 0; i < 300; ++i) {
+        if ((i & 1) == 0) {
+            cwist_bdr_put_revalidatable(args->bdr, "GET", "/reval", "init", 5, bdr_reval_fn_a,
+                                        args->ctx_a);
+        } else {
+            cwist_bdr_put_revalidatable(args->bdr, "GET", "/reval", "init", 5, bdr_reval_fn_b,
+                                        args->ctx_b);
+        }
+    }
+    return NULL;
+}
+
+static void *bdr_reval_reader(void *opaque) {
+    bdr_reval_args_t *args = opaque;
+    for (int i = 0; i < 300; ++i) {
+        size_t len = 0;
+        bdr_blob_t *pin = NULL;
+        const void *p = cwist_bdr_get_pinned(args->bdr, "GET", "/reval", &len, &pin);
+        if (p) {
+            assert(len > 0);
+            cwist_bdr_unpin(pin);
+        }
+    }
+    cwist_gc_scope_flush();
+    return NULL;
+}
+
 int main(void) {
+    cwist_full_gc(true);
     cwist_bdr_t *bdr = cwist_bdr_create();
     assert(bdr != NULL);
 
@@ -118,7 +191,22 @@ int main(void) {
     pin = NULL;
     assert(cwist_bdr_get_pinned_cursor(bdr, "GET", "/nope", 5, &len, &pin, &cursor) == NULL);
 
+    /* --- Concurrent revalidation hook update + full-GC blob wrap --- */
+    cwist_bdr_set_limits(bdr, 65536, 0, 0);
+    bdr_reval_ctx_t ctx_a = {1, "fresh-a"};
+    bdr_reval_ctx_t ctx_b = {2, "fresh-b"};
+    bdr_reval_args_t rargs = {bdr, &ctx_a, &ctx_b};
+    cwist_bdr_put_revalidatable(bdr, "GET", "/reval", "init", 5, bdr_reval_fn_a, &ctx_a);
+    pthread_t rwriter, rreader;
+    assert(pthread_create(&rwriter, NULL, bdr_reval_writer, &rargs) == 0);
+    assert(pthread_create(&rreader, NULL, bdr_reval_reader, &rargs) == 0);
+    assert(pthread_join(rwriter, NULL) == 0);
+    assert(pthread_join(rreader, NULL) == 0);
+    cwist_gc_scope_flush();
+    for (int i = 0; i < 16; ++i) cwist_gc_pipeline_tick();
+
     cwist_bdr_destroy(bdr);
+    for (int i = 0; i < 16; ++i) cwist_gc_pipeline_tick();
     puts("test_bdr: OK");
     return 0;
 }

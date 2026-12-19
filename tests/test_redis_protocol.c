@@ -436,6 +436,50 @@ static void test_command_allocation_failure(void) {
 }
 #endif
 
+typedef struct {
+    cwist_redis_t *redis;
+    atomic_int done;
+} sub_confirm_args;
+
+static void *sub_confirm_main(void *arg) {
+    sub_confirm_args *a = arg;
+    const char *channels[] = {"x", NULL};
+    (void)cwist_redis_subscribe(a->redis, channels, count_message, NULL);
+    atomic_store(&a->done, 1);
+    return NULL;
+}
+
+static void test_subscribe_closed_during_confirm(void) {
+    mock_server server;
+    /* Server holds open without sending subscribe confirmation. */
+    mock_start_mode(&server, "", 1);
+    sub_confirm_args args = {.redis = mock_connect(&server), .done = 0};
+    pthread_t th;
+    assert(pthread_create(&th, NULL, sub_confirm_main, &args) == 0);
+    struct timespec ts = {0, 20 * 1000 * 1000};
+    nanosleep(&ts, NULL);
+    cwist_redis_close(args.redis);
+    assert(pthread_join(th, NULL) == 0);
+    assert(atomic_load(&args.done) == 1);
+    mock_join(&server);
+}
+
+static void test_resp_node_budget(void) {
+    /* *2 where first child claims 1048576 elements: nodes becomes 1 + 2 = 3,
+     * then child's count (1048576) exceeds remaining budget (1048576 - 2). */
+    static const char wire[] = "*2\r\n*1048576\r\n";
+    mock_server server;
+    mock_start(&server, wire);
+    cwist_redis_t *redis = mock_connect(&server);
+    const void *const args[] = {"GET", "k"};
+    size_t lens[] = {3, 1};
+    cwist_redis_reply_t *reply = (cwist_redis_reply_t *)1;
+    cwist_error_t err = cwist_redis_command_argv_reply(redis, 2, args, lens, &reply);
+    assert(err.error.err_i16 != 0 && reply == NULL);
+    cwist_redis_close(redis);
+    mock_join(&server);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_command_allocation_failure();
@@ -448,6 +492,8 @@ int main(void) {
     test_argv_reply_keeps_error_text();
     test_subscribe_closed_from_callback();
     test_subscribe_closed_from_other_thread();
+    test_subscribe_closed_during_confirm();
+    test_resp_node_budget();
     puts("strict RESP and pub/sub framing: ok");
     return 0;
 }
