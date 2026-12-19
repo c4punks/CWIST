@@ -290,10 +290,13 @@ unsafe extern "C" fn revalidate_tramp(
         let Some(fresh) = hook() else {
             return;
         };
+        if fresh.is_empty() {
+            return;
+        }
         // The cache frees the buffer with cwist_free, so it must come from
         // CWIST's allocator.
         // SAFETY: plain allocation; NULL keeps the cached bytes.
-        let buf = unsafe { sys::cwist_alloc(fresh.len().max(1)) };
+        let buf = unsafe { sys::cwist_alloc(fresh.len()) };
         if buf.is_null() {
             return;
         }
