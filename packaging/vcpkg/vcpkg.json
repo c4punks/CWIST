@@ -1,6 +1,6 @@
 {
   "name": "cwist",
-  "version": "3.2",
+  "version": "4.6.6",
   "description": "C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, PQC TLS)",
   "homepage": "https://github.com/c4punks/CWIST",
   "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND blessing",

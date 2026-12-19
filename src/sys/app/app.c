@@ -702,6 +702,11 @@ static cwist_route_entry *cwist_route_entry_create(const char *path, const char 
     entry->opts = opts;
     entry->has_params = route_has_params(entry->path);
     entry->next = NULL;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(entry);
+        cwist_gc_scope_disown(entry->path);
+        cwist_gc_scope_disown(entry->name);
+    }
     return entry;
 }
 
@@ -739,7 +744,10 @@ static cwist_route_table *cwist_route_table_create(void) {
         cwist_free(table);
         return NULL;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(table->buckets);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(table);
+        cwist_gc_scope_disown(table->buckets);
+    }
     table->param_routes = NULL;
     table->error_ex = NULL;
     return table;
@@ -788,6 +796,7 @@ static bool error_ex_put(cwist_route_table *table, bool global, cwist_http_statu
     e->handler = handler;
     e->user_ctx = user_ctx;
     e->destroy = destroy;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(e);
     cwist_error_handler_ex_entry *old = error_ex_find(table, global, status);
     if (old && user_ctx && old->user_ctx == user_ctx) old->destroy = NULL;
     error_ex_remove(table, global, status);
@@ -1204,7 +1213,10 @@ static void cwist_mem_init(cwist_app *app) {
     if (!app || !app->static_dirs) return;
 
     cwist_static_cache_t *cache = cwist_alloc(sizeof(*cache));
-    if (cache) memset(cache, 0, sizeof(*cache));
+    if (cache) {
+        memset(cache, 0, sizeof(*cache));
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(cache);
+    }
     app->mem_manager = cache ? &cache->pub : NULL;
     if (!app->mem_manager) {
         /* The server keeps running (#341), but static files are only ever
@@ -1407,9 +1419,11 @@ static char *cwist_normalize_directory(const char *directory) {
     if (!directory || directory[0] == '\0') {
         directory = ".";
     }
-    char *resolved = realpath(directory, NULL);
-    if (resolved) {
-        return resolved;
+    char resolved[PATH_MAX];
+    if (realpath(directory, resolved)) {
+        char *copy = cwist_strdup(resolved);
+        if (copy && cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+        return copy;
     }
     /* Fallback when the path does not yet exist: strip trailing slashes */
     size_t len = strlen(directory);
@@ -1420,6 +1434,7 @@ static char *cwist_normalize_directory(const char *directory) {
     if (!copy) return NULL;
     memcpy(copy, directory, len);
     copy[len] = '\0';
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     return copy;
 }
 
@@ -2033,6 +2048,7 @@ cwist_app *cwist_app_create(void) {
     cwist_app_refresh_https_request_handler(app);
 #endif
 
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(app);
     return app;
 }
 
@@ -2900,6 +2916,10 @@ cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const cha
     entry->url_prefix = normalized;
     entry->fs_root = resolved;
     entry->cache_control = NULL;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(entry);
+        cwist_gc_scope_disown(normalized);
+    }
     entry->next = app->static_dirs;
     app->static_dirs = entry;
 
@@ -2953,6 +2973,11 @@ cwist_error_t cwist_app_static_with_cache(cwist_app *app, const char *url_prefix
         cwist_free(entry);
         err.error.err_i16 = -1;
         return err;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(entry);
+        cwist_gc_scope_disown(normalized);
+        cwist_gc_scope_disown(entry->cache_control);
     }
     entry->next = app->static_dirs;
     app->static_dirs = entry;
@@ -3707,6 +3732,10 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     h->handler_ex = route->ws_handler_ex;
     h->user_ctx = route->user_ctx;
     h->tls = tls;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(h);
+        cwist_gc_scope_disown(ws);
+    }
     pthread_t tid;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -5781,6 +5810,7 @@ static cwist_multiport_group *cwist_multiport_get_group(cwist_app *root) {
     if (!group) return NULL;
     memset(group, 0, sizeof(*group));
     group->root = root;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(group);
     group->next = g_cwist_multiport_groups;
     g_cwist_multiport_groups = group;
     return group;
@@ -6059,6 +6089,12 @@ static cwist_static_dir *cwist_static_dirs_clone(cwist_static_dir *src, bool *ok
             cwist_free(entry);
             goto oom;
         }
+        if (cwist_full_gc_enabled()) {
+            cwist_gc_scope_disown(entry);
+            cwist_gc_scope_disown(entry->url_prefix);
+            cwist_gc_scope_disown(entry->fs_root);
+            cwist_gc_scope_disown(entry->cache_control);
+        }
         *tail = entry;
         tail = &entry->next;
         src = src->next;
@@ -6218,6 +6254,7 @@ cwist_app *cwist_multiport_get_app(cwist_app **app_ref, unsigned short port) {
     slot->port = port;
     slot->app = sub_app;
     slot->detached = true;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(slot);
     slot->next = group->slots;
     group->slots = slot;
     return sub_app;
@@ -7435,6 +7472,10 @@ void cwist_app_enable_swagger(cwist_app *app, const char *mount_path,
     if (!sctx->json_path) {
         cwist_free(sctx);
         return;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(sctx);
+        cwist_gc_scope_disown(sctx->json_path);
     }
     const char *mp = mount_path ? mount_path : "/docs";
     cwist_app_get(app, mp, cwist_swagger_html_handler);

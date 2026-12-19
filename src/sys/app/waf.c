@@ -113,34 +113,60 @@ static void waf_build(void) {
 
 /** @brief Run one Aho-Corasick pass over @p input.
  *
- * When @p strip_comments is false, SQL block comments are scanned verbatim so
+ * When @p strip_comments is false, SQL comments are scanned verbatim so
  * unclosed or closed comments cannot hide hostile signatures or control bytes.
- * When @p strip_comments is true, SQL block comments collapse to a single space
- * (while MySQL executable comments still have their body scanned). */
+ * When @p strip_comments is true, nested SQL block comments and single-line
+ * comments ('--' and '#') collapse to a single space, while MySQL executable
+ * comments still have their body scanned and their matching closing delimiter
+ * collapsed to a space. */
 static bool waf_scan(const char *input, size_t length, bool strip_comments) {
     uint16_t s = 0;
-    bool in_comment = false;
+    size_t comment_depth = 0;
+    size_t exec_comment_depth = 0;
+    bool in_line_comment = false;
     bool last_space = false;
     for (size_t i = 0; i < length; ++i) {
         unsigned char c = (unsigned char)input[i];
         if (c == 0 || (c < 0x20U && c != '\t' && c != '\n' && c != '\r')) return false;
         if (strip_comments) {
-            if (in_comment) {
-                if (c == '*' && i + 1 < length && input[i + 1] == '/') {
-                    in_comment = false;
+            if (in_line_comment) {
+                if (c == '\n' || c == '\r') {
+                    in_line_comment = false;
+                    c = ' ';
+                } else {
+                    continue;
+                }
+            } else if (comment_depth > 0) {
+                if (c == '/' && i + 1 < length && input[i + 1] == '*') {
+                    ++comment_depth;
+                    ++i;
+                } else if (c == '*' && i + 1 < length && input[i + 1] == '/') {
+                    --comment_depth;
                     ++i;
                 }
                 continue;
-            }
-            if (c == '/' && i + 1 < length && input[i + 1] == '*') {
+            } else if (c == '/' && i + 1 < length && input[i + 1] == '*') {
                 ++i;
                 if (i + 1 < length && input[i + 1] == '!') {
                     /* MySQL runs the body of a version comment: scan it. */
                     ++i;
                     while (i + 1 < length && input[i + 1] >= '0' && input[i + 1] <= '9') ++i;
+                    ++exec_comment_depth;
                 } else {
-                    in_comment = true;
+                    comment_depth = 1;
                 }
+                c = ' ';
+            } else if (exec_comment_depth > 0 && c == '*' && i + 1 < length &&
+                       input[i + 1] == '/') {
+                --exec_comment_depth;
+                ++i;
+                c = ' ';
+            } else if (c == '-' && i + 1 < length && input[i + 1] == '-') {
+                in_line_comment = true;
+                ++i;
+                c = ' ';
+            } else if (c == '#') {
+                in_line_comment = true;
                 c = ' ';
             }
         }
@@ -338,9 +364,10 @@ static bool waf_body_is_text(const char *ct) {
 /** @brief Scan @p data again with JSON string escapes decoded (#1509).
  *
  * cJSON hands handlers decoded strings, so "\u003cscript>" must be screened
- * as "<script>". Decoded control characters read as a space (the raw text is
- * scanned separately); code points at or above 0x80 read as a non-ASCII byte,
- * which cannot be part of a signature.
+ * as "<script>". Decoded NUL (\u0000) is rejected like raw NUL bytes; other
+ * decoded control characters read as a space (the raw text is scanned
+ * separately); code points at or above 0x80 read as a non-ASCII byte, which
+ * cannot be part of a signature.
  *
  * @param data Text body bytes.
  * @param len Number of bytes in @p data.
@@ -362,6 +389,10 @@ static bool waf_json_unescaped_safe(const char *data, size_t len) {
             int h2 = waf_hex((unsigned char)data[i + 4]), h3 = waf_hex((unsigned char)data[i + 5]);
             if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
                 unsigned cp = (unsigned)((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
+                if (cp == 0) {
+                    cwist_free(decoded);
+                    return false;
+                }
                 decoded[out++] = cp >= 0x80 ? (char)0x80 : cp < 0x20 ? ' ' : (char)cp;
                 i += 5;
                 continue;
@@ -391,10 +422,10 @@ static bool waf_text_safe(const char *data, size_t len) {
 
 /** @brief Screen a multipart/form-data body part by part.
  *
- * Part names and file names are always scanned. Part contents are scanned
- * only for form fields (no filename or empty filename) whose own Content-Type
- * is text, so file uploads pass unchanged. A body that does not parse as
- * multipart is rejected.
+ * Part names and file names are always scanned. Part contents are always
+ * scanned for form fields (no filename or empty filename) regardless of their
+ * declared Content-Type, while file uploads pass unchanged. A body that does
+ * not parse as multipart is rejected.
  *
  * @param body Request body.
  * @param ct Content-Type header value carrying the boundary.
@@ -411,7 +442,7 @@ static bool waf_multipart_safe(const cwist_sstring *body, const char *ct) {
         if (f->name && !cwist_waf_is_safe(f->name, strlen(f->name))) safe = false;
         if (safe && f->filename && !cwist_waf_is_safe(f->filename, strlen(f->filename)))
             safe = false;
-        if (safe && (!f->filename || f->filename[0] == '\0') && waf_body_is_text(f->content_type) &&
+        if (safe && (!f->filename || f->filename[0] == '\0') &&
             !waf_text_safe(f->data, f->data_len))
             safe = false;
     }

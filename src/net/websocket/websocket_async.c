@@ -19,6 +19,7 @@
 
 #include "ws_async_internal.h"
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/http/writer_fast.h>
 #include <cwist/sys/io/reactor.h>
 #include "../../sys/io/reactor_rx.h"
@@ -709,6 +710,8 @@ static void ws_async_sweep_link(cwist_websocket_async *ws, cwist_reactor_t *reac
     ws->sweep = sweep;
     ws->sweep_next = NULL;
 
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(sweep);
+
     pthread_t thread;
     if (pthread_create(&thread, NULL, ws_async_sweep_watchdog, sweep) != 0) {
         ws->sweep = NULL;
@@ -833,6 +836,10 @@ static int ws_async_queue_frame(cwist_websocket_async *ws, cwist_ws_opcode_t opc
     if (!node) {
         cwist_free(frame);
         return -1;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(frame);
+        cwist_gc_scope_disown(node);
     }
     node->buf = frame;
     node->off = 0;
@@ -1563,6 +1570,7 @@ static cwist_websocket_async *ws_async_attach_common(
         ws_async_close_transport(fd, tls, tls_ops);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ws);
     ws->fd = fd;
     ws->tls = tls;
     ws->tls_ops = tls_ops;

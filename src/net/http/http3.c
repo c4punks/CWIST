@@ -19,6 +19,7 @@
 #include <cwist/net/http/http2.h>
 #include <cwist/core/log.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/seq/seq.h>
 #include <cwist/sys/err/cwist_err.h>
 #include <cwist/sys/app/shutdown.h>
@@ -178,6 +179,7 @@ typedef struct h3_stream_ctx {
     int expectation_failed;
     int malformed;           /* RFC 9114 Section 4.3.1 violation */
     bool has_content_length; /* content-length was present and valid */
+    int early_seen;          /* stream observed activity before handshake completed */
 #ifdef CWIST_WEBTRANSPORT_SERVER
     int is_webtransport; /* extended CONNECT with :protocol webtransport */
     int wt_taken;
@@ -434,6 +436,7 @@ typedef struct h3_early_ssl {
 static pthread_mutex_t g_h3_early_lock = PTHREAD_MUTEX_INITIALIZER;
 static h3_early_ssl_t *g_h3_early_head;
 static _Atomic size_t g_h3_early_count;
+static _Atomic int g_h3_early_fail;
 static int g_h3_early_ex_idx = -1;
 static pthread_once_t g_h3_early_once = PTHREAD_ONCE_INIT;
 /* Ex-data value of an SSL whose handshake completed before its connection
@@ -465,6 +468,8 @@ static void h3_early_ex_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int in
 
 static void h3_early_ex_init(void) {
     g_h3_early_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, h3_early_ex_free);
+    if (g_h3_early_ex_idx < 0)
+        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
 }
 
 /* Drop @p ssl's entry, if it has one; with @p done, also mark the SSL so
@@ -492,13 +497,22 @@ static void h3_early_note(SSL *ssl, lsquic_conn_t *conn) {
         return;
     }
     pthread_once(&g_h3_early_once, h3_early_ex_init);
-    if (g_h3_early_ex_idx < 0 || SSL_get_ex_data(ssl, g_h3_early_ex_idx)) return;
+    if (g_h3_early_ex_idx < 0) {
+        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
+        return;
+    }
+    if (SSL_get_ex_data(ssl, g_h3_early_ex_idx)) return;
     h3_early_ssl_t *e = (h3_early_ssl_t *)cwist_alloc(sizeof(*e));
-    if (!e) return; /* see h3_early_claim(): an unknown connection counts as early */
+    if (!e) {
+        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
+        return; /* h3_early_claim() fails closed while g_h3_early_fail is set */
+    }
+    cwist_gc_scope_disown(e);
     e->ssl = ssl;
     e->engine = lsquic_conn_get_engine(conn);
     e->prev = NULL;
     if (SSL_set_ex_data(ssl, g_h3_early_ex_idx, e) != 1) {
+        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
         cwist_free(e);
         return;
     }
@@ -511,8 +525,10 @@ static void h3_early_note(SSL *ssl, lsquic_conn_t *conn) {
 }
 
 /* on_new_conn, engine thread: whether @p conn's SSL was parked as being in
- * early data (and take it off the list). */
+ * early data (and take it off the list). Fails closed if any earlier
+ * tracking attempt failed. */
 static bool h3_early_claim(lsquic_conn_t *conn) {
+    if (atomic_load_explicit(&g_h3_early_fail, memory_order_acquire) != 0) return true;
     if (atomic_load_explicit(&g_h3_early_count, memory_order_relaxed) == 0) return false;
     lsquic_engine_t *engine = lsquic_conn_get_engine(conn);
     SSL *found = NULL;
@@ -1077,7 +1093,7 @@ static struct lsxpack_header *cwist_h3_hsi_prepare(void *hset_p, struct lsxpack_
              * what was decoded so far to the start of the buffer, which
              * always has room for LSXPACK_MAX_STRLEN bytes. */
             size_t off = (size_t)xhdr->name_offset;
-            size_t have = xhdr->val_len;
+            size_t have = (val_start - off) + (size_t)xhdr->val_len;
             if (have > sizeof(hset->decode_buf) - off) have = sizeof(hset->decode_buf) - off;
             if (req_space > sizeof(hset->decode_buf) - (val_start - off)) return NULL;
             memmove(hset->decode_buf, hset->decode_buf + off, have);
@@ -1776,6 +1792,9 @@ static lsquic_stream_ctx_t *cwist_h3_on_new_stream(void *stream_if_ctx, lsquic_s
     if (!st) return NULL;
     st->stream = stream;
     st->conn_ctx = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
+    if (!st->conn_ctx || st->conn_ctx->tls_early) {
+        st->early_seen = 1;
+    }
     st->req = cwist_http_request_create();
     if (!st->req) {
         free(st);
@@ -2982,6 +3001,11 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
     h3_stream_ctx_t *st = (h3_stream_ctx_t *)st_h;
     if (!st) return;
 
+    h3_conn_ctx_t *rd_cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
+    if (!rd_cc || rd_cc->tls_early) {
+        st->early_seen = 1;
+    }
+
     unsigned char buf[8192];
     ssize_t nread;
 
@@ -3177,8 +3201,10 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                  * early. */
                 h3_conn_ctx_t *ecc =
                     (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
-                bool is_early_data = h3_ctx->early_data_enabled && h3_ctx->early_data_guard &&
-                                     (!ecc || ecc->tls_early);
+                bool is_early_data =
+                    __atomic_load_n(&h3_ctx->early_data_enabled, __ATOMIC_ACQUIRE) &&
+                    __atomic_load_n(&h3_ctx->early_data_guard, __ATOMIC_ACQUIRE) &&
+                    (st->early_seen || !ecc || ecc->tls_early);
                 if (is_early_data && !h3_early_request_allowed(ecc, st->req, body_len)) {
                     /* RFC 8470 section 5.2: refuse replayable early data the
                      * policy does not allow, so the client retries after
@@ -4139,6 +4165,7 @@ static void cwist_h3_setup_session_tickets(SSL_CTX *ssl_ctx, cwist_h3_ticket_key
             cwist_free(key);
             return; /* Fall back to the library-internal (per-worker) keys. */
         }
+        cwist_gc_scope_disown(key);
         *key_io = key;
     }
     SSL_CTX_set_ex_data(ssl_ctx, g_h3_ticket_key_ex_data_idx, *key_io);
@@ -4168,11 +4195,19 @@ static void cwist_h3_tls_info_cb(const SSL *ssl, int where, int ret) {
     if (!conn) return;
     if (where & SSL_CB_HANDSHAKE_DONE) {
         h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
-        h3_early_forget((SSL *)ssl, cc == NULL && SSL_in_early_data(ssl));
         if (cc) {
+            h3_early_forget((SSL *)ssl, false);
             cc->tls_group = SSL_get_group_id(ssl);
             cc->tls_early = 0;
             cc->tls_done = 1;
+        } else if (SSL_in_early_data(ssl)) {
+            /* Keep any already-parked early-data entry until
+             * h3_early_claim() transfers it to the new conn ctx; only mark
+             * H3_EARLY_DONE when no entry is parked. */
+            pthread_once(&g_h3_early_once, h3_early_ex_init);
+            if (g_h3_early_ex_idx >= 0 && !SSL_get_ex_data(ssl, g_h3_early_ex_idx)) {
+                SSL_set_ex_data((SSL *)ssl, g_h3_early_ex_idx, H3_EARLY_DONE);
+            }
         }
         return;
     }
@@ -4295,6 +4330,7 @@ cwist_error_t cwist_http3_init_context(cwist_http3_context **ctx, const char *ce
         return err;
     }
 
+    cwist_gc_scope_disown(*ctx);
     memset(*ctx, 0, sizeof(cwist_http3_context));
     (*ctx)->ssl_ctx = ssl_ctx;
     (*ctx)->udp_fd = -1;
@@ -4406,6 +4442,7 @@ cwist_error_t cwist_http3_init_context_ephemeral(cwist_http3_context **ctx) {
         return err;
     }
 
+    cwist_gc_scope_disown(*ctx);
     memset(*ctx, 0, sizeof(cwist_http3_context));
     (*ctx)->ssl_ctx = ssl_ctx;
     (*ctx)->udp_fd = -1;
@@ -4503,7 +4540,7 @@ cwist_error_t cwist_http3_reload_context(cwist_http3_context *ctx, const char *c
     char *tls_groups = NULL;
     cwist_h3_ticket_key *existing_tkey = NULL;
     pthread_rwlock_rdlock(&ctx->ssl_ctx_lock);
-    early_data = ctx->early_data_enabled;
+    early_data = __atomic_load_n(&ctx->early_data_enabled, __ATOMIC_ACQUIRE);
     existing_tkey = (cwist_h3_ticket_key *)ctx->ticket_key;
     if (ctx->tls_groups) {
         tls_groups = cwist_strdup(ctx->tls_groups);
@@ -4546,8 +4583,9 @@ cwist_error_t cwist_http3_reload_context(cwist_http3_context *ctx, const char *c
             cwist_h3_free_ticket_key(tkey);
         }
     }
-    if (ctx->early_data_enabled != early_data) {
-        SSL_CTX_set_early_data_enabled(new_ctx, ctx->early_data_enabled ? 1 : 0);
+    int cur_early_data = __atomic_load_n(&ctx->early_data_enabled, __ATOMIC_ACQUIRE);
+    if (cur_early_data != early_data) {
+        SSL_CTX_set_early_data_enabled(new_ctx, cur_early_data ? 1 : 0);
     }
     if (ctx->tls_groups && (!tls_groups || strcmp(ctx->tls_groups, tls_groups) != 0)) {
         if (SSL_CTX_set1_groups_list(new_ctx, ctx->tls_groups) != 1) {
@@ -5263,12 +5301,12 @@ void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
     pthread_rwlock_wrlock(&ctx->ssl_ctx_lock);
     if (ctx->ssl_ctx) {
         SSL_CTX_set_early_data_enabled(ctx->ssl_ctx, enabled ? 1 : 0);
-        ctx->early_data_enabled = enabled ? 1 : 0;
         if (enabled) {
             /* Replay protection is opt-out: restrict 0-RTT requests to safe
              * methods unless the application overrides the guard. */
-            ctx->early_data_guard = 1;
+            __atomic_store_n(&ctx->early_data_guard, 1, __ATOMIC_RELEASE);
         }
+        __atomic_store_n(&ctx->early_data_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
     }
     pthread_rwlock_unlock(&ctx->ssl_ctx_lock);
 }
@@ -5281,7 +5319,7 @@ void cwist_http3_set_early_data(cwist_http3_context *ctx, bool enabled) {
  * OPTIONS without a body, and at most H3_EARLY_MAX_REQUESTS per connection.
  */
 void cwist_http3_set_early_data_guard(cwist_http3_context *ctx, int enabled) {
-    if (ctx) ctx->early_data_guard = enabled ? 1 : 0;
+    if (ctx) __atomic_store_n(&ctx->early_data_guard, enabled ? 1 : 0, __ATOMIC_RELEASE);
 }
 
 /**

@@ -23,9 +23,19 @@ make
 ```
 
 ### Run
-Generate self-signed certificates (optional):
+WARNING: The bundled `server.crt` and `server.key` files are public,
+self-signed test fixtures shared by the repository test suite. Do NOT use them
+in production.
+
+Generate fresh local self-signed certificates (optional):
 ```bash
+rm -f server.crt server.key
 ./keygen.sh
+```
+
+Or specify your own certificate and key via environment variables:
+```bash
+OTHELLO_TLS_CERT=/path/to/cert.pem OTHELLO_TLS_KEY=/path/to/key.pem ./server
 ```
 
 Run server (default port: `31744`):

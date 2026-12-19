@@ -10,6 +10,7 @@
 #include "ws_deflate.h"
 
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/http/http.h>
 
 #include <ctype.h>
@@ -344,6 +345,7 @@ ws_deflate *ws_deflate_create(const ws_deflate_negotiation *neg) {
     memset(d, 0, sizeof(*d));
     d->server_window_bits = neg->server_window_bits;
     d->client_window_bits = neg->client_window_bits;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(d);
     return d;
 }
 
@@ -414,6 +416,7 @@ static ws_zpool_node *ws_zpool_get_deflate(int bits) {
         cwist_free(n);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(n);
     atomic_fetch_add(&g_zpool_live, 1);
     return n;
 }
@@ -441,6 +444,7 @@ static ws_zpool_node *ws_zpool_get_inflate(int bits) {
         cwist_free(n);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(n);
     atomic_fetch_add(&g_zpool_live, 1);
     return n;
 }
@@ -481,6 +485,7 @@ bool ws_deflate_bind(const cwist_websocket *ws, ws_deflate *d) {
     if (!b) return false;
     b->ws = ws;
     b->codec = d;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(b);
     unsigned i = ws_deflate_bucket(ws);
     pthread_mutex_lock(&g_deflate_lock);
     b->next = g_deflate_table[i];
