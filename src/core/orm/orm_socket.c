@@ -157,30 +157,38 @@ static cJSON *socket_b64_string(const unsigned char *data, int n);
  * @param ctype sqlite3_column_type() read before any text conversion.
  */
 static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ctype) {
-    const char *txt = (const char *)sqlite3_column_text(stmt, i);
     const char *colname = sqlite3_column_name(stmt, i);
     if (!colname) colname = "";
 
     if (ctype == SQLITE_BLOB) {
         const unsigned char *blob = (const unsigned char *)sqlite3_column_blob(stmt, i);
         int blob_len = sqlite3_column_bytes(stmt, i);
-        bool ascii = (blob != NULL || blob_len == 0);
-        for (int j = 0; blob && j < blob_len; j++) {
+        if (blob_len < 0 || (!blob && blob_len > 0)) return false;
+        bool ascii = true;
+        for (int j = 0; j < blob_len; j++) {
             if (blob[j] == 0 || blob[j] >= 0x80) {
                 ascii = false;
                 break;
             }
         }
-        if (ascii) return cJSON_AddStringToObject(row, colname, txt ? txt : "") != NULL;
+        if (ascii) {
+            if (blob_len == 0) return cJSON_AddStringToObject(row, colname, "") != NULL;
+            char *str = (char *)malloc((size_t)blob_len + 1);
+            if (!str) return false;
+            memcpy(str, blob, (size_t)blob_len);
+            str[blob_len] = '\0';
+            bool ok = cJSON_AddStringToObject(row, colname, str) != NULL;
+            free(str);
+            return ok;
+        }
         cJSON *encoded = socket_b64_string(blob ? blob : (const unsigned char *)"", blob_len);
         if (!encoded) return false;
         if (cJSON_AddItemToObject(row, colname, encoded)) return true;
         cJSON_Delete(encoded);
         return false;
     }
-    if (!txt) return cJSON_AddNullToObject(row, colname) != NULL;
-    int text_len = sqlite3_column_bytes(stmt, i);
-    if (text_len > 0 && memchr(txt, '\0', (size_t)text_len)) return false;
+
+    if (ctype == SQLITE_NULL) return cJSON_AddNullToObject(row, colname) != NULL;
 
     /* A REAL value is a number whatever its text looks like ("100.0"). */
     if (ctype == SQLITE_FLOAT) {
@@ -190,8 +198,17 @@ static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ct
             cwist_number_format_double(num, sizeof(num), d);
             return cJSON_AddRawToObject(row, colname, num) != NULL;
         }
-        return cJSON_AddStringToObject(row, colname, txt) != NULL;
+        const char *ftxt = (const char *)sqlite3_column_text(stmt, i);
+        if (!ftxt) return cJSON_AddNullToObject(row, colname) != NULL;
+        int ftext_len = sqlite3_column_bytes(stmt, i);
+        if (ftext_len > 0 && memchr(ftxt, '\0', (size_t)ftext_len)) return false;
+        return cJSON_AddStringToObject(row, colname, ftxt) != NULL;
     }
+
+    const char *txt = (const char *)sqlite3_column_text(stmt, i);
+    if (!txt) return cJSON_AddNullToObject(row, colname) != NULL;
+    int text_len = sqlite3_column_bytes(stmt, i);
+    if (text_len > 0 && memchr(txt, '\0', (size_t)text_len)) return false;
 
     /* Attempt numeric conversion for cleaner JSON. */
     char *endptr = NULL;
@@ -288,6 +305,10 @@ static cJSON *socket_typed_cell(sqlite3_stmt *stmt, int i, int ctype) {
         case SQLITE_BLOB: {
             const unsigned char *blob = (const unsigned char *)sqlite3_column_blob(stmt, i);
             int n = sqlite3_column_bytes(stmt, i);
+            if (n < 0 || (!blob && n > 0)) {
+                ok = false;
+                break;
+            }
             cJSON *encoded = socket_b64_string(blob ? blob : (const unsigned char *)"", n);
             ok = cJSON_AddStringToObject(cell, "t", "blob") && encoded;
             bool attached = false;
