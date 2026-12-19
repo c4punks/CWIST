@@ -4250,6 +4250,253 @@ static void test_hpack_integer_boundaries(void) {
     free(full);
 }
 
+static _Atomic int http2_expect_calls;
+
+static void http2_expect_never_handler(void *user_ctx, cwist_http_request *req,
+                                       cwist_http_response *res) {
+    (void)user_ctx;
+    (void)req;
+    atomic_fetch_add(&http2_expect_calls, 1);
+    res->status_code = 200;
+    cwist_sstring_assign(res->body, "wrong");
+}
+
+/* Regression test for #1718: a flow-control-paused 417 Expectation Failed
+ * must not dispatch the request when subsequent DATA with END_STREAM arrives,
+ * and must still flush the complete 417 body once send credit opens. */
+static void test_http2_paused_417_skips_dispatch(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char win_zero[] = {0, 4, 0, 0, 0, 0};
+    /* POST / with Expect: unsupported (static index 35 = expect) */
+    static const unsigned char req[] = {0x83, 0x87, 0x84, 0x01, 0x01, 'h',
+                                        0x0f, 0x14, 0x0b, 'u',  'n',  's',
+                                        'u',  'p',  'p',  'o',  'r',  't',
+                                        'e',  'd'};
+    static const unsigned char body[] = "body";
+    static const unsigned char win_open[] = {0x00, 0x00, 0xff, 0xff};
+    static const unsigned char ping[8] = {'4', '1', '7', 'c', 'h', 'e', 'c', 'k'};
+    static const unsigned char status_417[] = {0x00, 0x07, ':', 's', 't', 'a', 't',
+                                               'u',  's',  0x03, '4', '1', '7'};
+
+    atomic_store(&http2_expect_calls, 0);
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_expect_never_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, win_zero, sizeof(win_zero));
+    /* END_HEADERS only (no END_STREAM). */
+    test_http2_write_frame(client, 0x1, 0x4, 1, req, sizeof(req));
+    /* Follow-up DATA with END_STREAM while 417 body is still paused. */
+    test_http2_write_frame(client, 0x0, 0x1, 1, body, sizeof(body));
+    /* Release send window and sync with PING. */
+    test_http2_write_frame(client, 0x8, 0, 1, win_open, sizeof(win_open));
+    test_http2_write_frame(client, 0x6, 0, 0, ping, sizeof(ping));
+
+    bool saw_417_hdr = false, saw_417_body = false, saw_end = false, acked = false;
+    unsigned char got[128];
+    size_t got_len = 0;
+    for (int i = 0; i < 64 && !acked; i++) {
+        unsigned char hdr[9], payload[4096];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                       ((uint32_t)hdr[7] << 8) | hdr[8];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        assert(hdr[3] != 0x3 && hdr[3] != 0x7);
+        if (hdr[3] == 0x1 && sid == 1) {
+            assert(memmem(payload, len, status_417, sizeof(status_417)) != NULL);
+            saw_417_hdr = true;
+        }
+        if (hdr[3] == 0x0 && sid == 1) {
+            assert(got_len + len <= sizeof(got));
+            memcpy(got + got_len, payload, len);
+            got_len += len;
+            if (hdr[4] & 0x1) saw_end = true;
+        }
+        if (hdr[3] == 0x6 && (hdr[4] & 0x1) && len == 8 && memcmp(payload, ping, 8) == 0)
+            acked = true;
+    }
+    saw_417_body = (got_len == sizeof("417 Expectation Failed") - 1 &&
+                    memcmp(got, "417 Expectation Failed", got_len) == 0);
+    assert(saw_417_hdr && saw_417_body && saw_end && acked);
+    assert(atomic_load(&http2_expect_calls) == 0);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 paused 417 skips dispatch.\n");
+}
+
+/* Regression test for #1730 item 1: repeated content-length mismatches must
+ * spend the outbound RST_STREAM budget and close with ENHANCE_YOUR_CALM. */
+static void test_http2_content_length_rst_budget(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* GET / with content-length: 5 and END_STREAM (0 bytes received). */
+    static const unsigned char bad_cl[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h',
+                                           0x0f, 0x0d, 0x01, '5'};
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_test_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    for (uint32_t sid = 1; sid <= 401; sid += 2) {
+        test_http2_write_frame(client, 0x1, 0x5, sid, bad_cl, sizeof(bad_cl));
+    }
+    uint32_t goaway_err = UINT32_MAX;
+    unsigned rsts = 0;
+    for (int i = 0; i < 1024; i++) {
+        unsigned char hdr[9], body[16384];
+        if (ssl_read_exact(client, hdr, sizeof(hdr)) != 0) break;
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        assert(len <= sizeof(body));
+        if (len && ssl_read_exact(client, body, len) != 0) break;
+        if (hdr[3] == 0x3) rsts++;
+        if (hdr[3] == 0x7 && len >= 8) {
+            goaway_err = ((uint32_t)body[4] << 24) | ((uint32_t)body[5] << 16) |
+                         ((uint32_t)body[6] << 8) | body[7];
+            break;
+        }
+    }
+    assert(rsts > 0 && goaway_err == 0xb);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 content-length RST budget enforcement.\n");
+}
+
+/* Regression test for #1730 item 4: SETTINGS(ACK) floods spend ctrl_budget. */
+static void test_http2_settings_ack_flood(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char settings_ack[9] = {0, 0, 0, 0x4, 0x1, 0, 0, 0, 0};
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_test_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    uint32_t err = test_http2_flood(client, settings_ack, sizeof(settings_ack), 5000);
+    assert(err == 0xb);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 SETTINGS(ACK) flood limit.\n");
+}
+
+/* Regression test for #1730 item 5: SETTINGS_MAX_CONCURRENT_STREAMS = 0
+ * forbids server push per RFC 9113 section 6.5.2. */
+static void test_http2_push_max_concurrent_zero(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char max_zero[] = {0, 3, 0, 0, 0, 0};
+    static const unsigned char req[] = {0x82, 0x87, 0x04, 0x05, '/', 'p',
+                                        'u',  's',  'h',  0x01, 0x01, 'h'};
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_push_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, max_zero, sizeof(max_zero));
+    test_http2_write_frame(client, 0x1, 0x5, 1, req, sizeof(req));
+
+    bool saw_body = false, saw_push = false;
+    for (int i = 0; i < 32 && !saw_body; i++) {
+        unsigned char hdr[9], payload[4096];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                       ((uint32_t)hdr[7] << 8) | hdr[8];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        assert(hdr[3] != 0x3 && hdr[3] != 0x7);
+        if (hdr[3] == 0x5) saw_push = true;
+        if (hdr[3] == 0x0 && sid == 1) {
+            assert(len == sizeof("push disabled") - 1 &&
+                   memcmp(payload, "push disabled", len) == 0);
+            saw_body = true;
+        }
+    }
+    assert(saw_body && !saw_push);
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 SETTINGS_MAX_CONCURRENT_STREAMS=0 forbids push.\n");
+}
+
+/* Regression test for #1730 item 6: malformed PRIORITY on an idle even stream
+ * must send GOAWAY instead of RST_STREAM. */
+static void test_http2_priority_idle_even_stream(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char bad_prio[] = {0, 0, 0, 0}; /* len 4 != 5 */
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_test_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x2, 0, 2, bad_prio, sizeof(bad_prio));
+
+    uint32_t goaway_err = UINT32_MAX;
+    for (int i = 0; i < 32; i++) {
+        unsigned char hdr[9], body[16384];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        assert(len <= sizeof(body));
+        if (len) assert(ssl_read_exact(client, body, len) == 0);
+        assert(hdr[3] != 0x3); /* must not send RST_STREAM on idle even stream */
+        if (hdr[3] == 0x7 && len >= 8) {
+            goaway_err = ((uint32_t)body[4] << 24) | ((uint32_t)body[5] << 16) |
+                         ((uint32_t)body[6] << 8) | body[7];
+            break;
+        }
+    }
+    assert(goaway_err == 0x6); /* FRAME_SIZE_ERROR */
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 malformed PRIORITY on idle even stream sends GOAWAY.\n");
+}
+
+static void http2_head_long_length_handler(void *user_ctx, cwist_http_request *req,
+                                           cwist_http_response *res) {
+    (void)user_ctx;
+    if (strcmp(req->path->data, "/304") == 0) res->status_code = 304;
+    cwist_http_header_add(&res->headers, "Content-Length",
+                          "00000000000000000000000000000000123");
+}
+
+/* Regression test for #1730 item 7: HEAD/304 content-length longer than 31
+ * chars (leading zeros) must not silently truncate to 0. */
+static void test_http2_head_long_content_length(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const unsigned char head_req[] = {0x02, 0x04, 'H', 'E',  'A',  'D', 0x87,
+                                             0x04, 0x02, '/', 'x',  0x01, 0x01, 'h'};
+    static const unsigned char get_304[] = {0x82, 0x87, 0x04, 0x04, '/', '3',
+                                            '0',  '4',  0x01, 0x01, 'h'};
+    static const unsigned char want[] = {0x0f, 0x0d, 0x03, '1', '2', '3'};
+    const struct {
+        const unsigned char *req;
+        size_t len;
+    } cases[] = {{head_req, sizeof(head_req)}, {get_304, sizeof(get_304)}};
+    for (size_t c = 0; c < 2; c++) {
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        test_http2_server_ctx server = {
+            .fd = sv[0], .handler = http2_head_long_length_handler, .standard_data = true};
+        pthread_t tid;
+        SSL *client = test_http2_start_client(sv, &server, &tid);
+        assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+        test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+        test_http2_write_frame(client, 0x1, 0x5, 1, cases[c].req, cases[c].len);
+        unsigned char block[16384];
+        size_t n = test_http2_read_headers(client, 1, block, sizeof(block));
+        assert(n > 0);
+        assert(memmem(block, n, want, sizeof(want)) != NULL);
+        test_http2_stop_client(client, sv[1], tid);
+    }
+    printf("Passed HTTP/2 HEAD/304 long Content-Length without truncation.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     test_hpack_integer_boundaries();
@@ -4329,6 +4576,12 @@ int main(void) {
     test_http2_data_frame_size(16385, true);
     test_http2_oversized_frame(0x01, true);
     test_http2_oversized_frame(0x20, false);
+    test_http2_paused_417_skips_dispatch();
+    test_http2_content_length_rst_budget();
+    test_http2_settings_ack_flood();
+    test_http2_push_max_concurrent_zero();
+    test_http2_priority_idle_even_stream();
+    test_http2_head_long_content_length();
     printf("All HTTP/2 tests passed!\n");
     return 0;
 }
