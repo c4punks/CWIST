@@ -832,10 +832,25 @@ static void test_zod_and_heal_nul_precision(void) {
  * main
  * ======================================================================== */
 
+static void test_l1_consecutive_trailing_commas(void) {
+    printf("L1: consecutive trailing commas...\n");
+    const char *cases[] = {"[1,,]", "[1, , , ]", "{\"a\":1,,}", "{\"a\":[1,2,,],}"};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_heal_result_t r = cwist_json_heal(cases[i], NULL);
+        assert(r.json != NULL && r.healed && r.level == 1);
+        cJSON *parsed = cJSON_Parse(r.json);
+        assert(parsed != NULL);
+        cJSON_Delete(parsed);
+        cwist_heal_result_free(&r);
+    }
+    printf("  Passed.\n");
+}
+
 int main(void) {
     printf("=== L1 Syntax Healing ===\n");
     test_l1_already_valid();
     test_l1_trailing_comma();
+    test_l1_consecutive_trailing_commas();
     test_l1_string_with_comma_and_closer();
     test_l1_missing_closers();
     test_l1_missing_closers_with_trailing_comma();

@@ -352,49 +352,82 @@ cwist_error_t cwist_db_query(cwist_db *db, const char *sql, cJSON **result) {
  * @param obj JSON object whose fields become columns and values.
  * @return sqlite3_malloc-allocated SQL string, or NULL on failure.
  */
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+} sql_buf_t;
+
+static bool sql_buf_append_len(sql_buf_t *b, const char *s, size_t slen) {
+    if (slen > SIZE_MAX - b->len - 1) return false;
+    size_t need = b->len + slen + 1;
+    if (need > b->cap) {
+        size_t new_cap = b->cap ? b->cap : 128;
+        while (new_cap < need) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = need;
+                break;
+            }
+            new_cap *= 2;
+        }
+        char *nb = (char *)sqlite3_realloc64(b->data, (sqlite3_uint64)new_cap);
+        if (!nb) return false;
+        b->data = nb;
+        b->cap = new_cap;
+    }
+    if (slen > 0) memcpy(b->data + b->len, s, slen);
+    b->len += slen;
+    b->data[b->len] = '\0';
+    return true;
+}
+
+static bool sql_buf_append(sql_buf_t *b, const char *s) {
+    return sql_buf_append_len(b, s, strlen(s));
+}
+
+static void sql_buf_free(sql_buf_t *b) {
+    sqlite3_free(b->data);
+    b->data = NULL;
+    b->len = 0;
+    b->cap = 0;
+}
+
 static char *build_insert_sql(const char *table, const cJSON *obj) {
     /* Collect column/value fragments. */
     int count = cJSON_GetArraySize((cJSON *)obj);
     if (count <= 0) return NULL;
 
-    /* Initial capacities; each fragment grows its buffer to the actual length. */
-    if ((size_t)count > (SIZE_MAX - 16) / 256) return NULL;
-    char *cols_buf = (char *)sqlite3_malloc64((sqlite3_uint64)count * 64 + 16);
-    char *vals_buf = (char *)sqlite3_malloc64((sqlite3_uint64)count * 256 + 16);
-    if (!cols_buf || !vals_buf) {
-        sqlite3_free(cols_buf);
-        sqlite3_free(vals_buf);
-        return NULL;
-    }
-    cols_buf[0] = '\0';
-    vals_buf[0] = '\0';
+    sql_buf_t cols_buf = {0};
+    sql_buf_t vals_buf = {0};
 
     const cJSON *child = obj->child;
     bool first = true;
     while (child) {
-        /* Column name – double-quoted for safety */
+        /* Column name - double-quoted for safety */
         char *col_frag = sqlite3_mprintf(first ? "\"%w\"" : ",\"%w\"", child->string);
         if (!col_frag) {
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
             return NULL;
         }
-        char *new_cols = sqlite3_mprintf("%s%s", cols_buf, col_frag);
-        if (!new_cols) {
-            sqlite3_free(col_frag);
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
-            return NULL;
-        }
-        sqlite3_free(cols_buf);
-        cols_buf = new_cols;
+        bool col_ok = sql_buf_append(&cols_buf, col_frag);
         sqlite3_free(col_frag);
+        if (!col_ok) {
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
+            return NULL;
+        }
 
         /* Value */
         char *val_frag = NULL;
         if (cJSON_IsString(child)) {
             val_frag = sqlite3_mprintf(first ? "%Q" : ",%Q", child->valuestring);
         } else if (cJSON_IsNumber(child)) {
+            if (!cwist_number_double_is_finite(child->valuedouble)) {
+                sql_buf_free(&cols_buf);
+                sql_buf_free(&vals_buf);
+                return NULL;
+            }
             char num[64];
             cwist_number_format_double(num, sizeof(num), child->valuedouble);
             val_frag = sqlite3_mprintf(first ? "%s" : ",%s", num);
@@ -405,7 +438,7 @@ static char *build_insert_sql(const char *table, const cJSON *obj) {
         } else if (cJSON_IsNull(child)) {
             val_frag = sqlite3_mprintf(first ? "NULL" : ",NULL");
         } else {
-            /* Object / Array → store as JSON text */
+            /* Object / Array -> store as JSON text */
             char *serialised = cJSON_PrintUnformatted(child);
             if (serialised) {
                 val_frag = sqlite3_mprintf(first ? "%Q" : ",%Q", serialised);
@@ -414,28 +447,27 @@ static char *build_insert_sql(const char *table, const cJSON *obj) {
         }
 
         if (!val_frag) {
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
             return NULL;
         }
-        char *new_vals = sqlite3_mprintf("%s%s", vals_buf, val_frag);
-        if (!new_vals) {
-            sqlite3_free(val_frag);
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
-            return NULL;
-        }
-        sqlite3_free(vals_buf);
-        vals_buf = new_vals;
+        bool val_ok = sql_buf_append(&vals_buf, val_frag);
         sqlite3_free(val_frag);
+        if (!val_ok) {
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
+            return NULL;
+        }
 
         first = false;
         child = child->next;
     }
 
-    char *sql = sqlite3_mprintf("INSERT INTO \"%w\" (%s) VALUES (%s);", table, cols_buf, vals_buf);
-    sqlite3_free(cols_buf);
-    sqlite3_free(vals_buf);
+    char *sql = sqlite3_mprintf("INSERT INTO \"%w\" (%s) VALUES (%s);", table,
+                                cols_buf.data ? cols_buf.data : "",
+                                vals_buf.data ? vals_buf.data : "");
+    sql_buf_free(&cols_buf);
+    sql_buf_free(&vals_buf);
     return sql;
 }
 

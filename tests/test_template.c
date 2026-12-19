@@ -338,6 +338,22 @@ static void test_loop_variable_shadows_context(void) {
     /* The outer value is back after the loop. */
     expect_render("{% for user in users %}{{ user }}{% endfor %}{{ user }}",
                   "{\"user\":\"outer\",\"users\":[\"a\"]}", "aouter");
+    /* Lexical scoping handles many iterations without deep-cloning context. */
+    cJSON *big = cJSON_CreateObject();
+    cJSON *items = cJSON_AddArrayToObject(big, "items");
+    assert(big && items);
+    for (int i = 0; i < 200; i++) {
+        char k[32];
+        snprintf(k, sizeof(k), "pad_%d", i);
+        cJSON_AddStringToObject(big, k, "padding_value");
+    }
+    for (int i = 0; i < 500; i++) {
+        cJSON_AddItemToArray(items, cJSON_CreateNumber(i));
+    }
+    cwist_sstring *rendered = cwist_template_render("{% for x in items %}{{ x }},{% endfor %}", big);
+    assert(rendered && rendered->data && strlen(rendered->data) > 1000);
+    cwist_sstring_destroy(rendered);
+    cJSON_Delete(big);
 }
 
 /* Any whitespace separates the words of a tag, a CR or a line break

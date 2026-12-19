@@ -419,6 +419,25 @@ static void test_subscription_argument_validation(void) {
         "subscription { counter(topic: \"prefix\\u0000suffix\") }", NULL, field, sizeof(field),
         &args));
     assert(args == NULL);
+
+    /* Valid nested selection set passes. */
+    assert(cwist_graphql_parse_subscription("subscription { counter { id meta { seq } } }", NULL,
+                                            field, sizeof(field), &args));
+    assert(strcmp(field, "counter") == 0 && args == NULL);
+
+    /* Empty selection set and malformed syntax rejected. */
+    assert(!cwist_graphql_parse_subscription("subscription { counter {} }", NULL, field,
+                                             sizeof(field), &args));
+    assert(!cwist_graphql_parse_subscription("subscription { counter { 123 } }", NULL, field,
+                                             sizeof(field), &args));
+
+    /* Excessive nesting depth rejected. */
+    char deep[256];
+    size_t dpos = (size_t)snprintf(deep, sizeof(deep), "subscription { counter ");
+    for (int i = 0; i < 20; i++) dpos += (size_t)snprintf(deep + dpos, sizeof(deep) - dpos, "{ a ");
+    for (int i = 0; i < 20; i++) dpos += (size_t)snprintf(deep + dpos, sizeof(deep) - dpos, "} ");
+    snprintf(deep + dpos, sizeof(deep) - dpos, "}");
+    assert(!cwist_graphql_parse_subscription(deep, NULL, field, sizeof(field), &args));
 }
 
 /* cwist_app_graphql_ws(): arguments and endpoint ownership. The route holds

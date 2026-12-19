@@ -396,6 +396,30 @@ static void test_migrate_out_of_order(void) {
     printf("  Passed.\n");
 }
 
+static void test_db_crypt_rejects_v2(void) {
+    printf("Testing db_crypt rejects v2 blobs...\n");
+
+    cwist_db_crypt_ctx_t ctx;
+    memset(ctx.kek, 0x3C, sizeof(ctx.kek));
+    const unsigned char plaintext[] = "v2 downgrade test";
+    size_t blob_len = 0;
+    unsigned char *blob = cwist_db_crypt_seal(&ctx, plaintext, sizeof(plaintext) - 1, &blob_len);
+    assert(blob != NULL);
+
+    /* Rewrite version byte to v2 and re-sign with raw ctx.kek. */
+    blob[4] = 0x02;
+    unsigned int tag_len = 0;
+    assert(HMAC(EVP_sha256(), ctx.kek, sizeof(ctx.kek), blob,
+                blob_len - TEST_DB_CRYPT_AUTH_TAG_LEN,
+                blob + blob_len - TEST_DB_CRYPT_AUTH_TAG_LEN, &tag_len));
+    assert(tag_len == TEST_DB_CRYPT_AUTH_TAG_LEN);
+
+    size_t out_len = 0;
+    assert(cwist_db_crypt_open(&ctx, blob, blob_len, &out_len) == NULL);
+    free(blob);
+    printf("  Passed.\n");
+}
+
 int main(void) {
     printf("=== Migration tests ===\n");
     test_migrate_up_and_version();
@@ -412,6 +436,7 @@ int main(void) {
     test_db_crypt_wrong_kek();
     test_db_crypt_rejects_tampering();
     test_db_crypt_length_guards();
+    test_db_crypt_rejects_v2();
 
     printf("\nAll tests passed.\n");
     return 0;

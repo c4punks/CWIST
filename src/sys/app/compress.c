@@ -124,6 +124,7 @@ static int zlib_compress(void *state, const char *in, size_t in_len, char *out, 
  * @retval -1 if the stream did not end (e.g. trailer did not fit).
  */
 static int zlib_finish(void *state, char *out, size_t *out_len) {
+    if (!state || !out || !out_len || *out_len > UINT_MAX) return -1;
     z_stream *zs = (z_stream *)state;
     zs->next_in = NULL;
     zs->avail_in = 0;
@@ -291,6 +292,7 @@ static int brotli_compress(void *state, const char *in, size_t in_len, char *out
     }
 
     /* On flush, compress accumulated input plus the final chunk. */
+    if (in_len > SIZE_MAX - bs->accum_len) return -1;
     size_t total_in_len = bs->accum_len + in_len;
     const uint8_t *total_in = NULL;
     uint8_t *merged = NULL;
@@ -432,10 +434,18 @@ static int zstd_init(void **state) {
  * @retval -1 if reallocation failed (state unchanged on failure).
  */
 static int zstd_ensure_accum(cwist_zstd_state_t *zs, size_t need) {
+    if (!zs) return -1;
+    if (need > SIZE_MAX - zs->accum_len) return -1;
     size_t required = zs->accum_len + need;
     if (required > zs->accum_cap) {
-        size_t new_cap = zs->accum_cap ? zs->accum_cap * 2 : 4096;
-        while (new_cap < required) new_cap *= 2;
+        size_t new_cap = zs->accum_cap ? zs->accum_cap : 4096;
+        while (new_cap < required) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = required;
+                break;
+            }
+            new_cap *= 2;
+        }
         char *tmp = (char *)realloc(zs->accum, new_cap);
         if (!tmp) return -1;
         zs->accum = tmp;
@@ -478,6 +488,7 @@ static int zstd_compress(void *state, const char *in, size_t in_len, char *out, 
         return 0;
     }
 
+    if (in_len > SIZE_MAX - zs->accum_len) return -1;
     size_t total_in_len = zs->accum_len + in_len;
     char *total_in = (char *)malloc(total_in_len);
     if (!total_in) return -1;
@@ -751,8 +762,8 @@ typedef struct {
  * limit (not worth sending compressed) or memory ran out. */
 static int compress_out_grow(compress_out_t *o) {
     if (o->cap >= o->limit) return -1;
-    size_t new_cap = o->cap ? o->cap * 2 : 4096;
-    if (new_cap < o->cap || new_cap > o->limit) new_cap = o->limit;
+    size_t new_cap = o->cap ? (o->cap > SIZE_MAX / 2 ? o->limit : o->cap * 2) : 4096;
+    if (new_cap > o->limit) new_cap = o->limit;
     char *nb = (char *)cwist_realloc(o->buf, new_cap);
     if (!nb) return -1;
     o->buf = nb;
@@ -929,6 +940,10 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
     void *state = NULL;
     if (backend->init(&state) != 0) return;
 
+    if (res->body->size > SIZE_MAX - 256) {
+        backend->cleanup(state);
+        return;
+    }
     size_t out_cap = res->body->size + 256;
     char *out_buf = (char *)cwist_malloc(out_cap);
     if (!out_buf) {
@@ -946,6 +961,10 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
         size_t chunk_out = out_cap - total_out;
         if (chunk_out == 0) {
             /* Grow output buffer */
+            if (out_cap > SIZE_MAX / 2) {
+                ok = 0;
+                break;
+            }
             size_t new_cap = out_cap * 2;
             char *new_buf = (char *)cwist_realloc(out_buf, new_cap);
             if (!new_buf) {
@@ -974,6 +993,10 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
         for (;;) {
             size_t tail = out_cap - total_out;
             if (tail == 0) {
+                if (out_cap > SIZE_MAX / 2) {
+                    ok = 0;
+                    break;
+                }
                 size_t new_cap = out_cap * 2;
                 char *new_buf = (char *)cwist_realloc(out_buf, new_cap);
                 if (!new_buf) {
