@@ -11,6 +11,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <inttypes.h>
 #include <poll.h>
@@ -118,8 +119,15 @@ static int db_sync_configure_socket(int fd) {
                : -1;
 }
 
-static int db_sync_connect(const struct addrinfo *addresses) {
+static uint64_t db_sync_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
+
+static int db_sync_connect(const struct addrinfo *addresses, uint64_t deadline) {
     for (const struct addrinfo *ai = addresses; ai; ai = ai->ai_next) {
+        if (db_sync_now_ms() >= deadline) break;
         int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
         int flags = fcntl(fd, F_GETFL, 0);
@@ -131,7 +139,14 @@ static int db_sync_connect(const struct addrinfo *addresses) {
         if (rc != 0 && (errno == EINPROGRESS || errno == EINTR)) {
             struct pollfd pfd = {.fd = fd, .events = POLLOUT};
             do {
-                rc = poll(&pfd, 1, CWIST_DB_SYNC_TIMEOUT_SEC * 1000);
+                uint64_t now = db_sync_now_ms();
+                if (now >= deadline) {
+                    rc = 0;
+                    break;
+                }
+                uint64_t rem = deadline - now;
+                int timeout_ms = rem > (uint64_t)INT_MAX ? INT_MAX : (int)rem;
+                rc = poll(&pfd, 1, timeout_ms);
             } while (rc < 0 && errno == EINTR);
             if (rc > 0) {
                 int error = 0;
@@ -148,12 +163,6 @@ static int db_sync_connect(const struct addrinfo *addresses) {
         return fd;
     }
     return -1;
-}
-
-static uint64_t db_sync_now_ms(void) {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
-    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
 static int db_sync_wait(int fd, short events, uint64_t deadline) {
@@ -267,6 +276,7 @@ static size_t db_sync_count_ip(const db_sync_pending_t *pending, size_t count, s
 int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) {
     if (!db || !ctx) return CWIST_DB_SYNC_ERR_ARGS;
     if (port <= 0) port = CWIST_DB_SYNC_DEFAULT_PORT;
+    if (port > 65535) return CWIST_DB_SYNC_ERR_ARGS;
 
     db_sync_keys_t keys;
     if (db_sync_derive_keys(ctx, &keys) != 0) return CWIST_DB_SYNC_ERR_CRYPTO;
@@ -511,6 +521,7 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
                        unsigned char **out_bytes, size_t *out_len) {
     if (!host || !ctx || !out_bytes || !out_len) return CWIST_DB_SYNC_ERR_ARGS;
     if (port <= 0) port = CWIST_DB_SYNC_DEFAULT_PORT;
+    if (port > 65535) return CWIST_DB_SYNC_ERR_ARGS;
     uint64_t deadline = db_sync_now_ms() + CWIST_DB_SYNC_TIMEOUT_SEC * 1000;
 
     db_sync_keys_t keys;
@@ -532,7 +543,7 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
     }
 
     /* 2. Connect. */
-    int fd = db_sync_connect(res);
+    int fd = db_sync_connect(res, deadline);
     freeaddrinfo(res);
     if (fd < 0) {
         fprintf(stderr, "[db_sync] connect to %s:%d failed\n", host, port);
