@@ -139,7 +139,10 @@ struct cwist_graphql_event_source {
  *         caller; free with cwist_graphql_event_source_destroy().
  */
 cwist_graphql_event_source_t *cwist_graphql_event_source_create(void) {
-    return (cwist_graphql_event_source_t *)cwist_alloc(sizeof(cwist_graphql_event_source_t));
+    cwist_graphql_event_source_t *src =
+        (cwist_graphql_event_source_t *)cwist_alloc(sizeof(cwist_graphql_event_source_t));
+    if (src && cwist_full_gc_enabled()) cwist_gc_scope_disown(src);
+    return src;
 }
 
 /**
@@ -163,6 +166,7 @@ bool cwist_graphql_event_source_add_topic(cwist_graphql_event_source_t *src, con
         size_t new_cap = src->topic_cap ? src->topic_cap * 2 : 4;
         char **nt = (char **)cwist_alloc_array(new_cap, sizeof(char *));
         if (!nt) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nt);
         if (src->topic_count > 0) memcpy(nt, src->topics, src->topic_count * sizeof(char *));
         cwist_free(src->topics);
         src->topics = nt;
@@ -170,6 +174,7 @@ bool cwist_graphql_event_source_add_topic(cwist_graphql_event_source_t *src, con
     }
     char *copy = cwist_strdup(topic);
     if (!copy) return false;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     src->topics[src->topic_count++] = copy;
     return true;
 }
@@ -244,6 +249,7 @@ cwist_graphql_ws_t *cwist_graphql_ws_create(cwist_graphql_schema_t *schema) {
     if (!schema) return NULL;
     cwist_graphql_ws_t *gws = (cwist_graphql_ws_t *)cwist_alloc(sizeof(*gws));
     if (gws) {
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(gws);
         gws->schema = schema;
         gws->subs = NULL;
         atomic_init(&gws->refs, 1);
@@ -309,6 +315,10 @@ bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *fiel
     if (!f->name) {
         cwist_free(f);
         return false;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(f);
+        cwist_gc_scope_disown(f->name);
     }
     f->fn = subscribe_fn;
     f->ctx = ctx;
@@ -775,6 +785,11 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
         gql_ws_send_error(ws, op_id, "Out of memory");
         return;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(op);
+        cwist_gc_scope_disown(op->id);
+        cwist_gc_scope_disown(op->field);
+    }
     op->src = src;
     op->conn = conn;
 
@@ -887,15 +902,23 @@ static void gql_ws_dispatch(cwist_websocket_async *ws, gql_ws_conn_t *conn, cJSO
 
 static void gql_ws_init_timeout(void *ctx) {
     gql_ws_conn_t *conn = ctx;
-    if (!conn->dead && !conn->init_done && conn->ws)
-        cwist_websocket_async_close_code(conn->ws, GQL_WS_CLOSE_INIT_TIMEOUT);
+    pthread_mutex_lock(&g_broker_lock);
+    bool dead = conn->dead;
+    cwist_websocket_async *ws = conn->ws;
+    pthread_mutex_unlock(&g_broker_lock);
+    if (!dead && !conn->init_done && ws)
+        cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_INIT_TIMEOUT);
 }
 
 static void gql_ws_arm_init_timeout(void *ctx) {
     gql_ws_conn_t *conn = ctx;
-    if (!conn->dead && !conn->init_done && conn->ws &&
+    pthread_mutex_lock(&g_broker_lock);
+    bool dead = conn->dead;
+    cwist_websocket_async *ws = conn->ws;
+    pthread_mutex_unlock(&g_broker_lock);
+    if (!dead && !conn->init_done && ws &&
         !cwist_reactor_timer_arm(conn->reactor, &conn->init_timer, conn->init_timeout_us))
-        cwist_websocket_async_close_code(conn->ws, GQL_WS_CLOSE_INIT_TIMEOUT);
+        cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_INIT_TIMEOUT);
     gql_ws_conn_unref(conn);
 }
 
@@ -988,6 +1011,14 @@ bool cwist_graphql_ws_attach_ex(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t
         return false;
     }
 
+    /* Initialize post/timeout fields and hold an attach-side ref before the
+     * socket becomes visible to the reactor thread (which may immediately
+     * handle EOF/CLOSE and drop the protocol ref). */
+    conn->init_timeout_us = init_timeout_ms * 1000;
+    conn->init_post.cb = gql_ws_arm_init_timeout;
+    conn->init_post.ctx = conn;
+    gql_ws_conn_ref(conn);
+
     /* on_close releases the protocol state at teardown. */
     cwist_websocket_async *ws = cwist_websocket_async_attach_ex(
         fd, reactor, gql_ws_on_message, gql_ws_on_close, conn, initial, initial_len);
@@ -995,26 +1026,27 @@ bool cwist_graphql_ws_attach_ex(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t
         /* Attach failed after any inline initial-bytes delivery; no on_close
          * will ever run, so clean up here. */
         gql_ws_conn_dispose(conn);
+        gql_ws_conn_unref(conn);
         return false;
     }
 
     pthread_mutex_lock(&g_broker_lock);
-    conn->ws = ws;
+    bool alive = !conn->dead;
+    if (alive) conn->ws = ws;
     pthread_mutex_unlock(&g_broker_lock);
 
-    if (init_timeout_ms > 0) {
-        conn->init_timeout_us = init_timeout_ms * 1000;
-        conn->init_post.cb = gql_ws_arm_init_timeout;
-        conn->init_post.ctx = conn;
+    if (alive && init_timeout_ms > 0) {
         gql_ws_conn_ref(conn);
         if (!cwist_reactor_post(reactor, &conn->init_post)) {
+            /* Do not touch ws from a non-reactor thread; the reactor owns ws
+             * and may already have freed it. */
             gql_ws_conn_unref(conn);
-            cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_INIT_TIMEOUT);
         }
     }
 
     /* Drain anything queued by inline initial-bytes delivery. */
-    gql_ws_post_flush(conn);
+    if (alive) gql_ws_post_flush(conn);
+    gql_ws_conn_unref(conn);
     return true;
 }
 

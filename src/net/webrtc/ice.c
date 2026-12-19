@@ -336,7 +336,8 @@ int cwist_ice_stun_build_response(uint8_t *out, size_t cap, const uint8_t *req, 
  */
 int cwist_ice_stun_build_request(uint8_t *out, size_t cap, const uint8_t txid[12],
                                  const char *username, uint64_t tie_breaker) {
-    size_t ulen = strlen(username);
+    if (!out || !txid) return -1;
+    size_t ulen = username ? strlen(username) : 0;
     uint8_t body[544];
     if (ulen > UINT16_MAX) return -1;
     size_t username_attr_len = ulen ? 4 + ((ulen + 3) & ~3u) : 0;

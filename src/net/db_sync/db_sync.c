@@ -169,8 +169,10 @@ static int db_sync_wait(int fd, short events, uint64_t deadline) {
     for (;;) {
         uint64_t now = db_sync_now_ms();
         if (now >= deadline) return -1;
+        uint64_t rem = deadline - now;
+        int timeout_ms = rem > (uint64_t)INT_MAX ? INT_MAX : (int)rem;
         struct pollfd pfd = {.fd = fd, .events = events};
-        int rc = poll(&pfd, 1, (int)(deadline - now));
+        int rc = poll(&pfd, 1, timeout_ms);
         if (rc < 0 && errno == EINTR) continue;
         if (rc <= 0 || (pfd.revents & (POLLERR | POLLNVAL))) return -1;
         return 0;
@@ -358,7 +360,8 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
         for (size_t i = 0; i < pending_count; i++) {
             if (pending[i].deadline < next_timeout) next_timeout = pending[i].deadline;
         }
-        int timeout_ms = (next_timeout > now) ? (int)(next_timeout - now) : 0;
+        uint64_t rem = (next_timeout > now) ? (next_timeout - now) : 0;
+        int timeout_ms = rem > (uint64_t)INT_MAX ? INT_MAX : (int)rem;
 
         struct pollfd pfds[1 + CWIST_DB_SYNC_MAX_PENDING];
         nfds_t nfds = 0;
@@ -494,6 +497,7 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
     }
     OPENSSL_cleanse(&keys, sizeof(keys));
 
+    deadline = db_sync_now_ms() + CWIST_DB_SYNC_TIMEOUT_SEC * 1000;
     if (db_sync_write_all(cli_fd, server_auth, sizeof(server_auth), deadline) < 0 ||
         db_sync_write_all(cli_fd, len_buf, sizeof(len_buf), deadline) < 0 ||
         db_sync_write_all(cli_fd, blob, blob_len, deadline) < 0 ||
