@@ -55,6 +55,11 @@ static pthread_mutex_t g_nuke_lock = PTHREAD_MUTEX_INITIALIZER;
 static sigset_t g_sigset;
 static sigset_t g_saved_sigmask;
 static bool g_sigmask_saved = false;
+static pthread_once_t g_atexit_once = PTHREAD_ONCE_INIT;
+
+static void nuke_register_atexit(void) {
+    atexit(cwist_nuke_close);
+}
 
 #if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__APPLE__)
 // @brief bsd compatible sigtimedwait
@@ -121,7 +126,12 @@ static uint64_t nuke_estimate_required_ram(const char *disk_path) {
         db_size = (uint64_t)st.st_size;
     }
     // Need room for the DB plus SQLite cache/overhead. Double the DB and add base buffer.
-    uint64_t required = (db_size * 2) + CWIST_MIB(32);
+    uint64_t required;
+    if (db_size > (UINT64_MAX - CWIST_MIB(32)) / 2) {
+        required = UINT64_MAX;
+    } else {
+        required = (db_size * 2) + CWIST_MIB(32);
+    }
     if (required < CWIST_MIB(64)) {
         required = CWIST_MIB(64);
     }
@@ -321,8 +331,7 @@ static void nuke_cleanup_internal(void) {
  * @brief Stop the sync thread, flush state, and tear down the global NUKE context.
  */
 void cwist_nuke_close(void) {
-    if (!g_running) return;
-    g_running = false;
+    if (!atomic_exchange(&g_running, false)) return;
 
     // Wake up the sync thread if it's sleeping/waiting
     pthread_mutex_lock(&g_sync_thread_lock);
@@ -526,7 +535,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     }
 
     // 6. Register atexit for ultimate safety
-    atexit(cwist_nuke_close);
+    pthread_once(&g_atexit_once, nuke_register_atexit);
 
     return CWIST_NUKE_OK;
 }

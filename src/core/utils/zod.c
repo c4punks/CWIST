@@ -1,4 +1,5 @@
 #include <cwist/core/utils/zod.h>
+#include "zod_internal.h"
 #include "number_internal.h"
 #include "json_internal.h"
 #include <math.h>
@@ -114,6 +115,39 @@ cwist_zod_result_t cwist_zod_validate(const cJSON *json, const cwist_schema_t *s
             char msg[CWIST_ZOD_MSG_MAX];
             snprintf(msg, sizeof(msg), "expected type '%s'", field_type_name(fd->type));
             add_error(&r, fd->name, msg);
+        }
+    }
+
+    return r;
+}
+
+/**
+ * @brief Validate a JSON object against a schema and reject undeclared properties.
+ * @param json Parsed JSON object to inspect.
+ * @param schema Expected field list and type requirements.
+ * @return Validation result containing success flag and collected errors.
+ */
+cwist_zod_result_t cwist_zod_validate_strict(const cJSON *json, const cwist_schema_t *schema) {
+    cwist_zod_result_t r = cwist_zod_validate(json, schema);
+    if (!r.valid) return r;
+
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, json) {
+        if (!item->string) {
+            add_error(&r, "(root)", "object member has null key");
+            continue;
+        }
+        bool allowed = false;
+        for (int fi = 0; fi < schema->field_count; fi++) {
+            if (strcmp(item->string, schema->fields[fi].name) == 0) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) {
+            char msg[CWIST_ZOD_MSG_MAX];
+            snprintf(msg, sizeof(msg), "unexpected field '%s'", item->string);
+            add_error(&r, item->string, msg);
         }
     }
 
