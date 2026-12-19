@@ -399,6 +399,7 @@ typedef struct cwist_h2_stream {
     h2_async_node *async_response;
     bool has_content_length;
     bool expectation_failed;
+    bool rejected; /* Rejected before END_STREAM (e.g. paused 417). */
     /* Announced body size.  Kept on the stream because a hook that takes
      * the stream also takes the request object (s->req becomes NULL). */
     size_t content_length;
@@ -920,6 +921,7 @@ typedef struct h2_conn {
     uint32_t peer_max_frame_size;
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
+    bool peer_max_concurrent_streams_set;
     bool peer_enable_push;
     /* The peer's SETTINGS arrived (the first frame must be SETTINGS, RFC 9113
      * section 3.4). */
@@ -1996,7 +1998,7 @@ static bool h2_upload_wants_credit(const h2_stream *s) {
  * the credit it asks for, and REFUSED_STREAM enforces the budget.
  * Not used for hook-taken streams and sequenced connections.
  * @param hc Connection to serve, called on its own thread.
- * @return 0 on success, -1 on a write error.
+ * @return 0 on success, -1 on a write error, -2 when the outbound RST budget is exhausted.
  */
 static int h2_upload_credit(h2_conn *hc) {
     hc->upload_check = false;
@@ -2020,9 +2022,9 @@ static int h2_upload_credit(h2_conn *hc) {
             /* It can never fit: refuse it before the client sends it. */
             uint32_t id = s->stream_id;
             CWIST_LOG_WARN("[h2] content-length of stream %u is over the request body limit", id);
-            int rc = h2_write_rst_raw(hc, id, H2_ERR_REFUSED_STREAM);
+            int rc = h2_send_rst_stream(hc, id, H2_ERR_REFUSED_STREAM);
             h2_stream_remove(hc, id);
-            if (rc != 0) return -1;
+            if (rc != 0) return rc;
             continue;
         }
         int64_t share = (int64_t)s->body_charged + (int64_t)s->fc.receive_window;
@@ -3232,25 +3234,22 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
      * representation a GET would return (RFC 9110 sections 9.3.2 and
      * 15.4.5): when the body is empty, the length the application or an
      * upstream set is the one to send, as HTTP/1.1 does, not 0. */
-    const char *app_length = NULL;
+    bool have_app_length = false;
+    size_t app_length = 0;
     if (!grpc_mode && body_len == 0 && (head || res->status_code == 304)) {
         for (cwist_http_header_node *n = res->headers; n; n = n->next) {
             if (!n->key || !n->key->data || !n->value || !n->value->data ||
                 strcasecmp(n->key->data, "content-length") != 0)
                 continue;
-            size_t ignored;
-            if (h2_parse_content_length(n->value->data, n->value->size, &ignored) == 0)
-                app_length = n->value->data;
+            if (h2_parse_content_length(n->value->data, n->value->size, &app_length) == 0)
+                have_app_length = true;
             break;
         }
     }
 
-    if (!grpc_mode && (!bodyless || (res->status_code == 304 && app_length))) {
+    if (!grpc_mode && (!bodyless || (res->status_code == 304 && have_app_length))) {
         char cl_str[32];
-        if (app_length)
-            snprintf(cl_str, sizeof(cl_str), "%s", app_length);
-        else
-            snprintf(cl_str, sizeof(cl_str), "%zu", body_len);
+        snprintf(cl_str, sizeof(cl_str), "%zu", have_app_length ? app_length : body_len);
         int name_idx = 28; /* RFC 7541 static table: content-length */
         if (name_idx > 0) {
             if (pos + 1 > dst_cap) return 0;
@@ -3464,8 +3463,14 @@ static int h2_send_seq_file_body(h2_conn *hc, h2_stream *s, uint32_t stream_id, 
             hc->pacing_waiting = true;
             return 1;
         }
+        size_t total_chunks = (body_len - 1) / chunk_payload + 1;
+        if (total_chunks > UINT16_MAX) {
+            CWIST_LOG_WARN("[h2] sequenced file body needs %zu chunks (max %u); rejecting",
+                           total_chunks, (unsigned)UINT16_MAX);
+            return -1;
+        }
         s->response_chunk_payload = chunk_payload;
-        s->response_total_chunks = (uint32_t)((body_len + chunk_payload - 1) / chunk_payload);
+        s->response_total_chunks = (uint32_t)total_chunks;
     }
 
     uint16_t chunk_payload = s->response_chunk_payload;
@@ -3541,8 +3546,15 @@ static int h2_send_seq_memory_body(h2_conn *hc, h2_stream *s, uint32_t stream_id
             hc->pacing_waiting = true;
             return 1;
         }
+        if (body_len == 0) return -1;
+        size_t total_chunks = (body_len - 1) / chunk_payload + 1;
+        if (total_chunks > UINT16_MAX) {
+            CWIST_LOG_WARN("[h2] sequenced memory body needs %zu chunks (max %u); rejecting",
+                           total_chunks, (unsigned)UINT16_MAX);
+            return -1;
+        }
         s->response_chunk_payload = chunk_payload;
-        s->response_total_chunks = (uint32_t)((body_len + chunk_payload - 1) / chunk_payload);
+        s->response_total_chunks = (uint32_t)total_chunks;
     }
 
     cwist_seq_message_t msg;
@@ -4154,6 +4166,12 @@ static int h2_reject_expectation(h2_conn *hc, h2_stream *s) {
     int rc = h2_send_response_hc(hc, s->stream_id, res, false);
     if (rc == 1) {
         s->response = res;
+        s->rejected = true;
+        s->input_deadline_ms = 0;
+        if (s->req) {
+            cwist_http_request_destroy(s->req);
+            s->req = NULL;
+        }
         return 1;
     }
     cwist_http_response_destroy(res);
@@ -4282,9 +4300,9 @@ static bool h2_content_length_matches(const h2_stream *s) {
 }
 
 static int h2_reject_content_length(h2_conn *hc, h2_stream *s) {
-    h2_write_rst_raw(hc, s->stream_id, H2_ERR_PROTOCOL_ERROR);
+    int rc = h2_send_rst_stream(hc, s->stream_id, H2_ERR_PROTOCOL_ERROR);
     h2_stream_remove(hc, s->stream_id);
-    return 1;
+    return rc == 0 ? 1 : rc;
 }
 
 /**
@@ -4406,7 +4424,10 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
             int rc = h2_decode_stream_headers(hc, s, payload + block_offset, block_len, is_new);
             if (rc != 0) return rc;
             if (is_new) {
-                if (s->expectation_failed) return h2_reject_expectation(hc, s);
+                if (s->expectation_failed) {
+                    if (end_stream) s->remote_closed = true;
+                    return h2_reject_expectation(hc, s);
+                }
                 return 0;
             }
             return h2_check_followup_headers(hc, s, end_stream);
@@ -4526,8 +4547,10 @@ static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigne
         }
         if (s && hc->cont_buf && hc->cont_len > 0) {
             rc = h2_decode_stream_headers(hc, s, hc->cont_buf, hc->cont_len, is_new);
-            if (rc == 0 && is_new && s->expectation_failed)
+            if (rc == 0 && is_new && s->expectation_failed) {
+                if (hc->cont_end_stream) s->remote_closed = true;
                 rc = h2_reject_expectation(hc, s);
+            }
             else if (rc == 0 && !is_new)
                 rc = h2_check_followup_headers(hc, s, hc->cont_end_stream);
         } else if (s && !is_new) {
@@ -4587,6 +4610,7 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                 break;
             case 0x3: /* SETTINGS_MAX_CONCURRENT_STREAMS */
                 hc->peer_max_concurrent_streams = value;
+                hc->peer_max_concurrent_streams_set = true;
                 break;
             case 0x4: /* SETTINGS_INITIAL_WINDOW_SIZE */
                 if (value > 2147483647U) return H2_ERR_FLOW_CONTROL_ERROR;
@@ -4784,7 +4808,7 @@ static int h2_async_drain(h2_conn *hc) {
             continue;
         }
         h2_stream *s = h2_stream_find(hc, n->stream_id);
-        if (!s) {
+        if (!s || s->response || s->rejected) {
             h2_async_node_discard(n);
             continue;
         }
@@ -5498,7 +5522,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
-                if (!(flags & CWIST_HTTP2_FLAG_ACK) && !h2_conn_consume_ctrl_budget(hc)) {
+                if (!h2_conn_consume_ctrl_budget(hc)) {
                     CWIST_LOG_WARN("[h2] peer exceeded SETTINGS rate limit (CVE-2019-9515)");
                     h2_send_goaway(hc, hc->last_processed_stream_id, H2_ERR_ENHANCE_YOUR_CALM);
                     connected = false;
@@ -5577,7 +5601,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                          * terminates the inbound message flow. */
                         if ((flags & CWIST_HTTP2_FLAG_END_STREAM) && !hc->sequenced_data &&
                             !h2_content_length_matches(s)) {
-                            h2_reject_content_length(hc, s);
+                            if (h2_reject_content_length(hc, s) < 0) connected = false;
                             break;
                         }
                         if (hooks && hooks->on_data && (flags & CWIST_HTTP2_FLAG_END_STREAM))
@@ -5586,7 +5610,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     }
                     if ((flags & CWIST_HTTP2_FLAG_END_STREAM) && s && s->req &&
                         !h2_content_length_matches(s)) {
-                        h2_reject_content_length(hc, s);
+                        if (h2_reject_content_length(hc, s) < 0) connected = false;
                         break;
                     }
                     h2_hook_offer(hc, s);
@@ -5630,7 +5654,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     if (s) s->remote_closed = true;
                     if (s && (s->req || (s->hook_ctx && !hc->sequenced_data)) &&
                         !h2_content_length_matches(s)) {
-                        h2_reject_content_length(hc, s);
+                        if (h2_reject_content_length(hc, s) < 0) connected = false;
                         break;
                     }
                     h2_hook_offer(hc, s);
@@ -5708,11 +5732,16 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     cwist_http2_flow_control_consume(&hc->fc, len);
                     cwist_http2_stream_flow_control_consume(&s->fc, len);
                 }
+                if (s->rejected) {
+                    if (flags & CWIST_HTTP2_FLAG_END_STREAM) s->remote_closed = true;
+                    if (h2_auto_window_update(hc, s) != 0) connected = false;
+                    break;
+                }
                 if (data_len > 0) s->input_deadline_ms = h2_now_ms() + h2_stream_timeout_ms();
                 if (!hc->sequenced_data) {
                     s->received_content += data_len;
                     if (s->has_content_length && s->received_content > s->content_length) {
-                        h2_reject_content_length(hc, s);
+                        if (h2_reject_content_length(hc, s) < 0) connected = false;
                         break;
                     }
                 }
@@ -5722,7 +5751,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     int end_stream = (flags & CWIST_HTTP2_FLAG_END_STREAM) != 0;
                     if (end_stream) s->remote_closed = true;
                     if (end_stream && !hc->sequenced_data && !h2_content_length_matches(s)) {
-                        h2_reject_content_length(hc, s);
+                        if (h2_reject_content_length(hc, s) < 0) connected = false;
                         s = NULL;
                         break;
                     }
@@ -5823,7 +5852,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     }
                     if (hc->sequenced_data) s->received_content = s->req->body->size;
                     if (!h2_content_length_matches(s)) {
-                        h2_reject_content_length(hc, s);
+                        if (h2_reject_content_length(hc, s) < 0) connected = false;
                         s = NULL;
                         break;
                     }
@@ -5988,7 +6017,7 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 else if (h2_get_u31(payload) == stream_id) /* section 5.3.1 */
                     prio_err = H2_ERR_PROTOCOL_ERROR;
                 if (!prio_err) break;
-                if ((stream_id & 1u) && stream_id > hc->last_processed_stream_id) {
+                if (h2_stream_is_idle(hc, stream_id)) {
                     /* RST_STREAM must not be sent on an idle stream. */
                     h2_send_goaway(hc, hc->last_processed_stream_id, prio_err);
                     connected = false;
@@ -6064,7 +6093,7 @@ static int h2_push_on_conn(h2_conn *hc, uint32_t parent_id, const h2_push_cmd *c
     for (h2_stream *s = hc->streams; s; s = s->next) {
         if ((s->stream_id & 1u) == 0) active_pushes++;
     }
-    if (hc->peer_max_concurrent_streams > 0 && active_pushes >= hc->peer_max_concurrent_streams)
+    if (hc->peer_max_concurrent_streams_set && active_pushes >= hc->peer_max_concurrent_streams)
         return -1;
     uint32_t next_id = atomic_load_explicit(&hc->next_server_stream_id, memory_order_relaxed);
     if (next_id == 0 || next_id > 0x7ffffffe) return -1;
