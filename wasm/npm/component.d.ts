@@ -32,8 +32,9 @@ export interface CwistHandle {
    * Pin the session signing secret (host-injected contract; issue #93).
    * Pass null to let CWIST generate a per-instance random secret (dev
    * mode). Must be called before the first session-bearing dispatch.
+   * Returns a Promise when the underlying component export is async.
    */
-  useSession(secret: string | null): void;
+  useSession(secret: string | null): void | Promise<void>;
   /**
    * Streaming dispatch through the cwist-guest-stream world (0.3 only):
    * resolves once the last chunk has been delivered to onChunk, rejects

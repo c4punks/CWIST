@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -52,8 +53,36 @@ static void test_speculative_writer(void) {
     assert(n == sizeof(msg));
     assert(memcmp(recv_buf, msg, sizeof(msg)) == 0);
 
+    /* Zero-length iovec with NULL base must be safe. */
+    struct iovec empty_iov = {.iov_base = NULL, .iov_len = 0};
+    sent = 1234;
+    st = cwist_http_sendmsg_speculative(sv[0], &empty_iov, 1, 0, &sent);
+    assert(st == CWIST_WRITE_DONE);
+    assert(sent == 0);
+
+    /* Overflowing iovec length sum must fail without wrapping (#1717). */
+    char dummy = 'a';
+    struct iovec ovf_iov[2] = {
+        {.iov_base = &dummy, .iov_len = SIZE_MAX - 3},
+        {.iov_base = &dummy, .iov_len = 16},
+    };
+    sent = 0xdeadbeef;
+    st = cwist_http_sendmsg_speculative(sv[0], ovf_iov, 2, 0, &sent);
+    assert(st == CWIST_WRITE_ERR);
+    assert(sent == 0);
+
     close(sv[0]);
     close(sv[1]);
+
+    /* Hard send error must initialize output counters to 0 (#1729). */
+    sent = 0xdeadbeef;
+    assert(cwist_http_send_speculative(-1, msg, sizeof(msg), &sent) == CWIST_WRITE_ERR);
+    assert(sent == 0);
+
+    struct iovec one = {.iov_base = (void *)msg, .iov_len = sizeof(msg)};
+    sent = 0xdeadbeef;
+    assert(cwist_http_sendmsg_speculative(-1, &one, 1, 0, &sent) == CWIST_WRITE_ERR);
+    assert(sent == 0);
     printf("OK\n");
 }
 

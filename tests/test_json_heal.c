@@ -628,13 +628,15 @@ static void test_db_query_strict(void) {
     assert(cJSON_GetArraySize(rows) == 2);
     cJSON_Delete(rows);
 
-    /* With strict schema (user_id must be INT) the sqlite exec callback
-     * returns user_id as a STRING, so both rows are filtered out. */
+    /* With strict schema (user_id must be INT), query_strict preserves SQLite
+     * storage classes via sqlite3_prepare_v2()/sqlite3_column_type(), so both
+     * rows pass validation with numeric user_id values. */
     cJSON *strict_rows = NULL;
     err = cwist_db_query_strict(db, "SELECT user_id, name FROM users;", &strict_rows, &qschema);
     assert(err.error.err_i16 == 0);
-    /* exec callback gives all values as strings → user_id type mismatch */
-    assert(cJSON_GetArraySize(strict_rows) == 0);
+    assert(cJSON_GetArraySize(strict_rows) == 2);
+    cJSON *first = cJSON_GetArrayItem(strict_rows, 0);
+    assert(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(first, "user_id")));
     cJSON_Delete(strict_rows);
 
     cwist_db_close(db);
@@ -832,10 +834,25 @@ static void test_zod_and_heal_nul_precision(void) {
  * main
  * ======================================================================== */
 
+static void test_l1_consecutive_trailing_commas(void) {
+    printf("L1: consecutive trailing commas...\n");
+    const char *cases[] = {"[1,,]", "[1, , , ]", "{\"a\":1,,}", "{\"a\":[1,2,,],}"};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cwist_heal_result_t r = cwist_json_heal(cases[i], NULL);
+        assert(r.json != NULL && r.healed && r.level == 1);
+        cJSON *parsed = cJSON_Parse(r.json);
+        assert(parsed != NULL);
+        cJSON_Delete(parsed);
+        cwist_heal_result_free(&r);
+    }
+    printf("  Passed.\n");
+}
+
 int main(void) {
     printf("=== L1 Syntax Healing ===\n");
     test_l1_already_valid();
     test_l1_trailing_comma();
+    test_l1_consecutive_trailing_commas();
     test_l1_string_with_comma_and_closer();
     test_l1_missing_closers();
     test_l1_missing_closers_with_trailing_comma();

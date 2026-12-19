@@ -12,6 +12,7 @@
  * the real free is deferred until cwist_gc_pipeline_tick() confirms every
  * thread has moved past the epoch the release happened in.
  */
+#include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
 #include <ttak/mem/epoch.h>
 #include <assert.h>
@@ -72,6 +73,24 @@ static void *reader_main(void *arg) {
     return NULL;
 }
 
+typedef struct {
+    cwist_gc_t *gc;
+    atomic_int stop;
+} reg_stress_arg_t;
+
+static void *reg_stress_main(void *arg) {
+    reg_stress_arg_t *a = arg;
+    while (!atomic_load_explicit(&a->stop, memory_order_acquire)) {
+        void *p = cwist_alloc(32);
+        if (!p) continue;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
+        cwist_reg_ptr_sized(a->gc, p, 32);
+        cwist_free(p);
+    }
+    ttak_epoch_deregister_thread();
+    return NULL;
+}
+
 int main(void) {
     cwist_release_guard_t guard;
     atomic_int release_count = 0;
@@ -122,6 +141,33 @@ int main(void) {
     for (int i = 0; i < 16; i++) {
         cwist_gc_pipeline_tick();
     }
+
+    /* Stress cwist_reg_ptr_sized() and cwist_free() concurrently on the same
+     * GC context, then verify idempotent cwist_gc_shutdown(). */
+    cwist_gc_t stress_gc = {0};
+    cwist_gc(&stress_gc, true);
+    reg_stress_arg_t stress_arg = {.gc = &stress_gc, .stop = 0};
+    pthread_t st1, st2;
+    assert(pthread_create(&st1, NULL, reg_stress_main, &stress_arg) == 0);
+    assert(pthread_create(&st2, NULL, reg_stress_main, &stress_arg) == 0);
+    for (int iter = 0; iter < 500; iter++) {
+        void *p = cwist_alloc(32);
+        assert(p != NULL);
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
+        cwist_reg_ptr_sized(&stress_gc, p, 32);
+        cwist_free(p);
+    }
+    atomic_store_explicit(&stress_arg.stop, 1, memory_order_release);
+    pthread_join(st1, NULL);
+    pthread_join(st2, NULL);
+    for (int i = 0; i < 32; i++) {
+        void *p = cwist_alloc(32);
+        assert(p != NULL);
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
+        cwist_reg_ptr_sized(&stress_gc, p, 32);
+    }
+    cwist_gc_shutdown(&stress_gc);
+    cwist_gc_shutdown(&stress_gc);
 
     printf("test_gc_ebr_release: ok (released=%d)\n", atomic_load(&release_count));
     return 0;

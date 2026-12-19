@@ -48,9 +48,15 @@ int nanosleep(const struct timespec *req, struct timespec *rem) {
         errno = EINVAL;
         return -1;
     }
-    uint64_t until = cwist_port_monotonic_ns() + (uint64_t)req->tv_sec * 1000000000u +
-                     (uint64_t)req->tv_nsec;
-    while (cwist_port_monotonic_ns() < until) {
+    uint64_t sec = (uint64_t)req->tv_sec;
+    uint64_t nsec = (uint64_t)req->tv_nsec;
+    if (sec > (UINT64_MAX - nsec) / 1000000000ULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint64_t duration = sec * 1000000000ULL + nsec;
+    uint64_t start = cwist_port_monotonic_ns();
+    while ((uint64_t)(cwist_port_monotonic_ns() - start) < duration) {
     }
     if (rem) rem->tv_sec = 0, rem->tv_nsec = 0;
     return 0;

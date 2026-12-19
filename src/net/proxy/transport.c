@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
@@ -27,6 +28,8 @@
 #define PROXY_TCP_MAX_CONNECTIONS 256
 #define PROXY_UDP_MAX_SESSIONS 1024
 #define PROXY_UDP_MAX_DGRAM 65535
+#define PROXY_UDP_MAX_BATCH 64
+#define PROXY_UDP_MAX_RETIRED 64
 
 typedef struct proxy_transport_rule {
     int transport;
@@ -117,8 +120,13 @@ static int proxy_transport_upstream(const char *target_host, unsigned short targ
     };
     struct addrinfo *addrs = NULL;
     if (getaddrinfo(target_host, service, &hints, &addrs) != 0) return -1;
+    int timeout_ms = g_transport_connect_timeout_ms > 0
+                         ? g_transport_connect_timeout_ms
+                         : PROXY_TRANSPORT_CONNECT_TIMEOUT_MS;
+    uint64_t deadline = proxy_transport_now_ms() + (uint64_t)timeout_ms;
     int fd = -1;
     for (struct addrinfo *ai = addrs; ai; ai = ai->ai_next) {
+        if (transport == CWIST_PROXY_TRANSPORT_TCP && proxy_transport_now_ms() >= deadline) break;
         fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
         proxy_transport_set_nonblock(fd);
@@ -127,9 +135,18 @@ static int proxy_transport_upstream(const char *target_host, unsigned short targ
         } else if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0 || errno == EINPROGRESS) {
             struct pollfd pfd = {.fd = fd, .events = POLLOUT};
             int rc;
-            do {
-                rc = poll(&pfd, 1, g_transport_connect_timeout_ms);
-            } while (rc < 0 && errno == EINTR);
+            for (;;) {
+                uint64_t now = proxy_transport_now_ms();
+                if (now >= deadline) {
+                    rc = 0;
+                    break;
+                }
+                uint64_t remaining = deadline - now;
+                int wait_ms = remaining > (uint64_t)INT_MAX ? INT_MAX : (int)remaining;
+                rc = poll(&pfd, 1, wait_ms);
+                if (rc < 0 && errno == EINTR) continue;
+                break;
+            }
             int error = 0;
             socklen_t error_len = sizeof(error);
             if (rc > 0 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &error_len) == 0 &&
@@ -194,7 +211,7 @@ static void *proxy_tcp_relay(void *arg) {
         if (now - last_active_ms >= PROXY_TRANSPORT_IDLE_TIMEOUT_MS) break;
         struct pollfd fds[2] = {
             {.fd = client_open ? client_fd : -1, .events = POLLIN},
-            {.fd = upstream_fd, .events = POLLIN},
+            {.fd = upstream_open ? upstream_fd : -1, .events = POLLIN},
         };
         int rc = poll(fds, 2, PROXY_TRANSPORT_POLL_MS);
         if (rc < 0) {
@@ -340,6 +357,7 @@ static void *proxy_udp_listener(void *arg) {
     proxy_udp_session *sessions = NULL;
     proxy_udp_session *retired = NULL;
     size_t session_count = 0;
+    size_t retired_count = 0;
     unsigned char buf[PROXY_UDP_MAX_DGRAM];
     while (proxy_transport_active()) {
         struct pollfd fds[PROXY_UDP_MAX_SESSIONS + 1];
@@ -354,8 +372,20 @@ static void *proxy_udp_listener(void *arg) {
         int rc = poll(fds, count + 1, PROXY_TRANSPORT_POLL_MS);
         uint64_t now = proxy_transport_now_ms();
         if (rc < 0 && errno != EINTR) break;
+        if (rc > 0) {
+            for (size_t i = 0; i < count; i++) {
+                if (!(fds[i + 1].revents & (POLLIN | POLLERR))) continue;
+                proxy_udp_session *session = owners[i];
+                ssize_t n = recv(session->fd, buf, sizeof(buf), 0);
+                if (n > 0) {
+                    session->last_active_ms = now;
+                    (void)sendto(rule->listen_fd, buf, (size_t)n, MSG_NOSIGNAL,
+                                 (struct sockaddr *)&session->client, session->client_len);
+                }
+            }
+        }
         if (rc > 0 && (fds[0].revents & (POLLIN | POLLERR))) {
-            for (;;) {
+            for (size_t batch = 0; batch < PROXY_UDP_MAX_BATCH; batch++) {
                 struct sockaddr_storage client;
                 socklen_t client_len = sizeof(client);
                 ssize_t n = recvfrom(rule->listen_fd, buf, sizeof(buf), 0,
@@ -383,6 +413,7 @@ static void *proxy_udp_listener(void *arg) {
                         if (proxy_udp_same_client(*retired_link, &client, client_len)) {
                             session = *retired_link;
                             *retired_link = session->next;
+                            retired_count--;
                             session->next = sessions;
                             sessions = session;
                             session_count++;
@@ -390,41 +421,43 @@ static void *proxy_udp_listener(void *arg) {
                         }
                         retired_link = &(*retired_link)->next;
                     }
-                    if (!session && session_count >= PROXY_UDP_MAX_SESSIONS) {
-                        proxy_udp_session **oldest = &sessions;
-                        while ((*oldest)->next) oldest = &(*oldest)->next;
-                        proxy_udp_session *victim = *oldest;
-                        *oldest = NULL;
-                        victim->next = retired;
-                        retired = victim;
-                        session_count--;
-                    }
-                    if (!session) session = proxy_udp_session_new(rule, &client, client_len, now);
-                    if (session && !session->next) {
-                        session->next = sessions;
-                        sessions = session;
-                        session_count++;
+                    if (!session) {
+                        session = proxy_udp_session_new(rule, &client, client_len, now);
+                        if (session) {
+                            if (session_count >= PROXY_UDP_MAX_SESSIONS && sessions) {
+                                proxy_udp_session **oldest = &sessions;
+                                while ((*oldest)->next) oldest = &(*oldest)->next;
+                                proxy_udp_session *victim = *oldest;
+                                *oldest = NULL;
+                                victim->next = retired;
+                                retired = victim;
+                                retired_count++;
+                                session_count--;
+                            }
+                            session->next = sessions;
+                            sessions = session;
+                            session_count++;
+                        }
                     }
                 }
                 if (session) {
                     session->last_active_ms = now;
                     (void)send(session->fd, buf, (size_t)n, MSG_NOSIGNAL);
                 }
+                if (retired_count >= PROXY_UDP_MAX_RETIRED) {
+                    proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
+                    proxy_udp_close_sessions(retired);
+                    retired = NULL;
+                    retired_count = 0;
+                }
             }
         }
-        for (size_t i = 0; i < count; i++) {
-            if (!(fds[i + 1].revents & (POLLIN | POLLERR))) continue;
-            proxy_udp_session *session = owners[i];
-            ssize_t n = recv(session->fd, buf, sizeof(buf), 0);
-            if (n > 0) {
-                session->last_active_ms = now;
-                (void)sendto(rule->listen_fd, buf, (size_t)n, MSG_NOSIGNAL,
-                             (struct sockaddr *)&session->client, session->client_len);
-            }
+        if (retired) {
+            proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
+            proxy_udp_close_sessions(retired);
+            retired = NULL;
+            retired_count = 0;
         }
-        proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
-        proxy_udp_close_sessions(retired);
-        retired = NULL;
         proxy_udp_session **link = &sessions;
         while (*link) {
             proxy_udp_session *session = *link;

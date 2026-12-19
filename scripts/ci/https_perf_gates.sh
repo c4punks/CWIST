@@ -25,13 +25,33 @@ set -eu
 
 OUT=${1:-https-gates-result.json}
 
+HTTPS_PID=""
+HTTP_PID=""
+WORKDIR="$(mktemp -d)"
+cleanup() {
+  [ -n "$HTTPS_PID" ] && kill -TERM "$HTTPS_PID" 2>/dev/null || true
+  [ -n "$HTTP_PID" ] && kill -TERM "$HTTP_PID" 2>/dev/null || true
+  rm -rf "$WORKDIR"
+}
+trap cleanup EXIT
+
+CERT_FILE="$WORKDIR/cert.pem"
+KEY_FILE="$WORKDIR/key.pem"
+SERVER_SRC="$WORKDIR/https_gates_server.c"
+SERVER_BIN="$WORKDIR/https_gates_server"
+RTT_SRC="$WORKDIR/https_gates_rtt.c"
+RTT_BIN="$WORKDIR/https_gates_rtt"
+BUILD_LOG="$WORKDIR/build.log"
+HTTPS_LOG="$WORKDIR/srv_https.log"
+HTTP_LOG="$WORKDIR/srv_http.log"
+
 # --- cert: self-signed, generated at runtime (no example/ certs) -----------
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
-  -keyout /tmp/https_gates_key.pem -out /tmp/https_gates_cert.pem \
+  -keyout "$KEY_FILE" -out "$CERT_FILE" \
   -days 1 -nodes -subj "/CN=localhost" 2>/dev/null
 
 # --- bench server -----------------------------------------------------------
-cat << 'EOF' > /tmp/https_gates_server.c
+cat << 'EOF' > "$SERVER_SRC"
 #include <cwist/app.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,10 +69,12 @@ static void big(cwist_http_request *req, cwist_http_response *res) {
 
 int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(big_body); i++) big_body[i] = (char)('a' + (i % 26));
-    if (argc < 3) { fprintf(stderr, "usage: %s http|https port\n", argv[0]); return 1; }
+    if (argc < 3) { fprintf(stderr, "usage: %s http|https port [cert key]\n", argv[0]); return 1; }
     cwist_app *app = cwist_app_create();
-    if (strcmp(argv[1], "https") == 0)
-        cwist_app_use_https(app, "/tmp/https_gates_cert.pem", "/tmp/https_gates_key.pem");
+    if (strcmp(argv[1], "https") == 0) {
+        if (argc < 5) { fprintf(stderr, "missing cert/key args for https\n"); return 1; }
+        cwist_app_use_https(app, argv[3], argv[4]);
+    }
     cwist_app_get(app, "/", hello);
     cwist_app_get(app, "/big", big);
     cwist_app_listen(app, atoi(argv[2]));
@@ -62,7 +84,7 @@ int main(int argc, char **argv) {
 EOF
 
 # --- gate 1 client: sequential TLS, NO TCP_NODELAY --------------------------
-cat << 'EOF' > /tmp/https_gates_rtt.c
+cat << 'EOF' > "$RTT_SRC"
 /* Sequential TLS first-response RTT probe. Deliberately does NOT set
  * TCP_NODELAY: this is the client shape that exposed the #307 quickack
  * stall (request held behind Nagle waiting for the server's delayed ACK
@@ -122,8 +144,8 @@ int main(int argc, char **argv) {
 EOF
 
 # --- build ------------------------------------------------------------------
-make -j"$(nproc)" libcwist.a > /tmp/https_gates_build.log 2>&1 || {
-    tail -30 /tmp/https_gates_build.log; exit 1; }
+make -j"$(nproc)" libcwist.a > "$BUILD_LOG" 2>&1 || {
+    tail -30 "$BUILD_LOG"; exit 1; }
 
 CWIST_LIBS="libcwist.a lib/cnats/build/lib/libnats_static.a lib/libttak/lib/libttak.a \
   lib/cjson/libcjson.a lib/uriparser/build/liburiparser.a \
@@ -135,16 +157,15 @@ gcc -O2 -I./include -I./lib -I./lib/libttak/include -I./lib/cjson -I./lib/sqlite
   -I./lib/uriparser/include -I./lib/cnats/src -I./lib/boringssl/include \
   -I./build/lsquic/src/include -I./lib/multipart-parser-c \
   -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -D_REENTRANT -DSQLITE_ENABLE_DESERIALIZE \
-  -o /tmp/https_gates_server /tmp/https_gates_server.c $CWIST_LIBS
+  -o "$SERVER_BIN" "$SERVER_SRC" $CWIST_LIBS
 
-gcc -O2 -o /tmp/https_gates_rtt /tmp/https_gates_rtt.c -lssl -lcrypto
+gcc -O2 -o "$RTT_BIN" "$RTT_SRC" -lssl -lcrypto
 
 # --- run servers ------------------------------------------------------------
-/tmp/https_gates_server https 18443 > /tmp/https_gates_srv.log 2>&1 &
+"$SERVER_BIN" https 18443 "$CERT_FILE" "$KEY_FILE" > "$HTTPS_LOG" 2>&1 &
 HTTPS_PID=$!
-/tmp/https_gates_server http 18080 > /tmp/https_gates_srv_http.log 2>&1 &
+"$SERVER_BIN" http 18080 > "$HTTP_LOG" 2>&1 &
 HTTP_PID=$!
-trap 'kill -TERM $HTTPS_PID $HTTP_PID 2>/dev/null || true' EXIT
 
 for i in $(seq 1 30); do
   curl -sfk https://127.0.0.1:18443/ > /dev/null 2>&1 && curl -sf http://127.0.0.1:18080/ > /dev/null 2>&1 && break
@@ -153,7 +174,7 @@ done
 
 # --- measurements -----------------------------------------------------------
 # Gate 1: TLS request-phase RTT, no-TCP_NODELAY sequential client.
-RTT_OUT=$(/tmp/https_gates_rtt 127.0.0.1 18443 200)
+RTT_OUT=$("$RTT_BIN" 127.0.0.1 18443 200)
 RTT_P50=$(echo "$RTT_OUT" | sed -n 's/^p50_ms=\([0-9.]*\).*/\1/p')
 RTT_P90=$(echo "$RTT_OUT" | sed -n 's/.*p90_ms=\([0-9.]*\)/\1/p')
 
@@ -169,11 +190,29 @@ wrk -t4 -c100 -d5s http://127.0.0.1:18080/ > /dev/null 2>&1 || true
 HTTPS_KEEP=$(wrk -t4 -c100 -d10s https://127.0.0.1:18443/ 2>/dev/null | sed -n 's/^Requests\/sec:\s*\([0-9.]*\).*/\1/p')
 HTTP_KEEP=$(wrk -t4 -c100 -d10s http://127.0.0.1:18080/ 2>/dev/null | sed -n 's/^Requests\/sec:\s*\([0-9.]*\).*/\1/p')
 
-# Gate 4: 1 MiB transfer throughput.
-HTTPS_BIG=$(wrk -t4 -c32 -d10s https://127.0.0.1:18443/big 2>/dev/null | sed -n 's/^Transfer\/sec:\s*\([0-9.]*\)GB.*/\1/p')
-[ -n "$HTTPS_BIG" ] || HTTPS_BIG=$(wrk -t4 -c32 -d10s https://127.0.0.1:18443/big 2>/dev/null | sed -n 's/^Transfer\/sec:\s*\([0-9.]*\)MB.*/0\1/p')
-HTTP_BIG=$(wrk -t4 -c32 -d10s http://127.0.0.1:18080/big 2>/dev/null | sed -n 's/^Transfer\/sec:\s*\([0-9.]*\)GB.*/\1/p')
-[ -n "$HTTP_BIG" ] || HTTP_BIG=$(wrk -t4 -c32 -d10s http://127.0.0.1:18080/big 2>/dev/null | sed -n 's/^Transfer\/sec:\s*\([0-9.]*\)MB.*/0\1/p')
+# Gate 4: 1 MiB transfer throughput (capture once and convert units accurately).
+parse_transfer_gbps() {
+  awk '
+    /^Transfer\/sec:/ {
+      sub(/^Transfer\/sec:[[:space:]]*/, "")
+      if (match($0, /^[0-9.]+/)) {
+        val = substr($0, RSTART, RLENGTH) + 0
+        rest = substr($0, RLENGTH + 1)
+        sub(/^[[:space:]]*/, "", rest)
+        if (rest ~ /^TB/)      { printf "%.6f\n", val * 1024 }
+        else if (rest ~ /^GB/) { printf "%.6f\n", val }
+        else if (rest ~ /^MB/) { printf "%.6f\n", val / 1024 }
+        else if (rest ~ /^KB/) { printf "%.6f\n", val / 1048576 }
+        else if (rest ~ /^B/)  { printf "%.9f\n", val / 1073741824 }
+        exit
+      }
+    }
+  '
+}
+HTTPS_BIG_OUT=$(wrk -t4 -c32 -d10s https://127.0.0.1:18443/big 2>/dev/null)
+HTTPS_BIG=$(printf '%s\n' "$HTTPS_BIG_OUT" | parse_transfer_gbps)
+HTTP_BIG_OUT=$(wrk -t4 -c32 -d10s http://127.0.0.1:18080/big 2>/dev/null)
+HTTP_BIG=$(printf '%s\n' "$HTTP_BIG_OUT" | parse_transfer_gbps)
 
 RUNNER_HW="$(nproc) vCPU | $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
 

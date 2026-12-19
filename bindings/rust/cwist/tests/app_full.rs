@@ -522,12 +522,17 @@ fn sessions_flash_and_csrf_round_trip_through_cookies() {
     assert!(client.cookie("rs_session").is_some());
     assert_eq!(client.cookie("csrf_token"), Some(token.as_str()));
     assert_eq!(text(client.get("/get")), "ada - saved -");
+    // CSRF tokens are bound to the session ID once a session cookie exists, so
+    // the pre-session token from /set rotates on the first request carrying
+    // rs_session and then stays stable across session/flash updates.
+    let session_token = client.cookie("csrf_token").unwrap().to_owned();
+    assert_ne!(session_token, token);
     assert!(text(client.get("/flash-json")).contains("\"a\":\"1\""));
 
-    // CSRF: an unsafe request needs the token back.
+    // CSRF: an unsafe request needs the session-bound token back.
     assert_eq!(client.post("/change", "").unwrap().status(), 403);
     let with_token = TestRequest {
-        headers: &[("X-CSRF-Token", &token)],
+        headers: &[("X-CSRF-Token", &session_token)],
         ..TestRequest::default()
     };
     let ok = client

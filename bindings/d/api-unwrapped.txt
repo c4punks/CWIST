@@ -141,7 +141,9 @@ cwist_release_guard_acquire: by design: GC internals; one-shot teardown guard ov
 cwist_release_guard_init: by design: GC internals; one-shot teardown guard over a C atomic, for C teardown paths
 cwist_sched_p2c_select_worker: by design: writer_fast; socket-level send path and worker selection used inside the server
 cwist_sstring_append: by design: NUL-terminated twin of cwist_sstring_append_len, which SString.append uses
+cwist_sstring_copy: by design: SString.dup copies directly from this[] to preserve embedded NUL bytes
 cwist_sstring_init: by design: initializes caller-provided struct storage; SString always uses cwist_sstring_create
+cwist_sstring_seek: by design: SString.tail slices directly from this[] with bounds checking to preserve embedded NUL bytes
 cwist_strdup: by design: allocator internals; cwistAlloc/cwistDup/cwistFree cover what a wrapper user hands to C
 cwist_template_render: by design: renderTemplate and renderTemplateFile call the _ex variants, which do the same and report the diagnostic
 cwist_template_render_file: by design: renderTemplate and renderTemplateFile call the _ex variants, which do the same and report the diagnostic

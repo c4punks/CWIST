@@ -60,6 +60,7 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
             if (capacity > SIZE_MAX / 2) {
                 free(buffer);
                 *lineptr = NULL;
+                *n = 0;
                 return -1;
             }
             size_t grown = capacity * 2;
@@ -67,6 +68,7 @@ ssize_t getline(char **lineptr, size_t *n, FILE *stream) {
             if (!next) {
                 free(buffer);
                 *lineptr = NULL;
+                *n = 0;
                 return -1;
             }
             buffer = next;

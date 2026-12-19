@@ -308,8 +308,19 @@ static char *url_decode_in_place(char *src) {
  * pair that carries it: the HTTP parser answers 400, so this server never
  * sees a different query than an upstream that receives the raw one.
  */
+static bool query_has_encoded_nul(const char *raw_query) {
+    for (const char *p = raw_query; *p; p++) {
+        if (p[0] == '%' && p[1] == '0' && p[2] == '0') return true;
+    }
+    return false;
+}
+
 int cwist_query_map_parse_checked(cwist_query_map *map, const char *raw_query) {
     if (!map || !raw_query || raw_query[0] == '\0') return 0;
+    if (query_has_encoded_nul(raw_query)) {
+        cwist_query_map_clear(map);
+        return -1;
+    }
 
     char *buffer = query_strdup(map->arena, raw_query);
     if (!buffer) return -1;
@@ -333,41 +344,10 @@ int cwist_query_map_parse_checked(cwist_query_map *map, const char *raw_query) {
 
         char *key = url_decode_in_place(token);
         value = url_decode_in_place(value);
-        if (!key || !value) {
+        if (!key || !value || query_map_set_checked(map, key, value) != 0) {
             status = -1;
             break;
         }
-    }
-
-    if (status == 0) {
-        char *buf2 = query_strdup(map->arena, raw_query);
-        if (!buf2) {
-            query_release(map->arena, buffer);
-            return -1;
-        }
-        char *s2 = buf2;
-        char *e2 = buf2 + strlen(buf2);
-        while (s2 < e2) {
-            char *amp = memchr(s2, '&', (size_t)(e2 - s2));
-            char *seg_end = amp ? amp : e2;
-            if (amp) *amp = '\0';
-
-            char *token = s2;
-            s2 = seg_end + (amp ? 1 : 0);
-            if (seg_end == token) continue;
-
-            char *eq = memchr(token, '=', (size_t)(seg_end - token));
-            char *value = eq ? eq + 1 : seg_end;
-            if (eq) *eq = '\0';
-
-            char *key = url_decode_in_place(token);
-            value = url_decode_in_place(value);
-            if (!key || !value || query_map_set_checked(map, key, value) != 0) {
-                status = -1;
-                break;
-            }
-        }
-        query_release(map->arena, buf2);
     }
 
     query_release(map->arena, buffer);

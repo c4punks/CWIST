@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "../src/sys/app/otel.c"
@@ -188,6 +189,27 @@ int main(void) {
     FAIL_IF(g_otel.configured || g_otel.exporter_alive || g_otel.endpoint || g_otel.service_name ||
                 g_otel.ring,
             "exporter shutdown releases process state");
+    FAIL_IF(!g_otel.atfork_registered, "atfork registration tracked");
+
+    /* Post-shutdown enqueue must not divide by zero, deref NULL, or respawn. */
+    otel_span_t post = {.method = CWIST_HTTP_GET, .status = 200};
+    otel_enqueue(&post);
+    FAIL_IF(g_otel.exporter_alive || g_otel.count != 0,
+            "post-shutdown otel_enqueue is a safe no-op");
+
+    /* Re-initializing after shutdown must not register duplicate atfork hooks. */
+    cwist_middleware_func mw2 = cwist_mw_otel_trace(&cfg);
+    FAIL_IF(!mw2 || !g_otel.configured || !g_otel.atfork_registered,
+            "re-init after shutdown succeeds");
+    pid_t child = fork();
+    FAIL_IF(child < 0, "fork after otel re-init");
+    if (child == 0) _exit(0);
+    int cstatus = 0;
+    FAIL_IF(waitpid(child, &cstatus, 0) != child || !WIFEXITED(cstatus) ||
+                WEXITSTATUS(cstatus) != 0,
+            "child exits cleanly after otel re-init");
+    otel_shutdown();
+
     printf("test_otel: OK\n");
     return 0;
 }

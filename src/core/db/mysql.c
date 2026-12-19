@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #if defined(CWIST_HAS_MYSQL)
 #if defined(__has_include)
@@ -28,6 +29,10 @@
 #endif
 
 #if defined(CWIST_INTERNAL_MYSQL)
+
+#define CWIST_MYSQL_MAX_FIELDS 4096U
+#define CWIST_MYSQL_MAX_ROWS 100000U
+#define CWIST_MYSQL_MAX_CELL_BYTES (16U * 1024U * 1024U)
 
 typedef __typeof__(*((MYSQL_BIND *)0)->is_null) cwist_mysql_bool_t;
 
@@ -81,6 +86,42 @@ static bool mysql_parse_kv_field(const char *conninfo, const char *key, char *ou
         }
         if (quote && *p == quote) p++;
         while (*p && *p != ' ' && *p != ';' && *p != '&') p++;
+    }
+    return true;
+}
+
+static bool mysql_is_known_kv_key(const char *key, size_t len) {
+    static const char *const known[] = {
+        "host", "user", "password", "pass", "dbname", "database",
+        "port", "connect_timeout", "read_timeout", "write_timeout",
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (strlen(known[i]) == len && strncmp(known[i], key, len) == 0) return true;
+    }
+    return false;
+}
+
+static bool mysql_validate_kv_keys(const char *conninfo) {
+    const char *p = conninfo;
+    while (*p) {
+        while (*p == ' ' || *p == ';' || *p == '&') p++;
+        if (!*p) break;
+        const char *key_start = p;
+        while (*p && *p != ' ' && *p != '=' && *p != ';' && *p != '&') p++;
+        const char *key_end = p;
+        while (*p == ' ') p++;
+        if (*p != '=') return false;
+        size_t key_len = (size_t)(key_end - key_start);
+        if (key_len == 0 || !mysql_is_known_kv_key(key_start, key_len)) return false;
+        p++;
+        while (*p == ' ') p++;
+        char quote = (*p == '\'' || *p == '"') ? *p++ : 0;
+        while (*p && (quote ? *p != quote : (*p != ' ' && *p != ';' && *p != '&'))) p++;
+        if (quote) {
+            if (*p != quote) return false;
+            p++;
+        }
+        if (*p && *p != ' ' && *p != ';' && *p != '&') return false;
     }
     return true;
 }
@@ -185,12 +226,24 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
                 goto invalid;
             if (!mysql_uri_component(host, sizeof(host), p, (size_t)(host_end - p))) goto invalid;
         }
+        const char *query = NULL;
         if (slash && slash[1]) {
             const char *db_end = strchr(slash + 1, '?');
             size_t db_len = db_end ? (size_t)(db_end - slash - 1) : strlen(slash + 1);
             if (!mysql_uri_component(dbname, sizeof(dbname), slash + 1, db_len)) goto invalid;
+            if (db_end) query = db_end + 1;
+        } else if (*authority_end == '?') {
+            query = authority_end + 1;
+        }
+        if (query && *query != '\0') {
+            mysql_set_last_error(mysql, "unsupported MySQL URI query parameter");
+            goto invalid;
         }
     } else {
+        if (!mysql_validate_kv_keys(conninfo)) {
+            mysql_set_last_error(mysql, "unsupported MySQL connection option");
+            goto invalid;
+        }
         if (!mysql_parse_kv_field(conninfo, "host", host, sizeof(host), &present) ||
             !mysql_parse_kv_field(conninfo, "user", user, sizeof(user), &present) ||
             !mysql_parse_kv_field(conninfo, "password", password, sizeof(password), &present))
@@ -335,14 +388,28 @@ cwist_error_t cwist_mysql_exec_params(cwist_mysql_t *mysql, const char *sql, int
         if (!meta && mysql_stmt_field_count(stmt) != 0) goto driver_error;
         if (meta) {
             num_fields = mysql_num_fields(meta);
+            if (num_fields > CWIST_MYSQL_MAX_FIELDS) {
+                num_fields = 0;
+                mysql_set_last_error(mysql, "result exceeds maximum field count");
+                err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+                goto cleanup;
+            }
             MYSQL_FIELD *fields = mysql_fetch_fields(meta);
             rows = cJSON_CreateArray();
-            result_binds = (MYSQL_BIND *)cwist_alloc(sizeof(MYSQL_BIND) * num_fields);
-            buffers = (char **)cwist_alloc(sizeof(char *) * num_fields);
-            capacities = (size_t *)cwist_alloc(sizeof(size_t) * num_fields);
-            lengths = (unsigned long *)cwist_alloc(sizeof(unsigned long) * num_fields);
-            is_null = (cwist_mysql_bool_t *)cwist_alloc(sizeof(cwist_mysql_bool_t) * num_fields);
-            if (!rows || !result_binds || !buffers || !capacities || !lengths || !is_null) goto oom;
+            if (!rows) goto oom;
+            if (num_fields == 0) {
+                *out_rows = rows;
+                rows = NULL;
+                mysql_set_last_error(mysql, NULL);
+                err.error.err_i16 = CWIST_SUCCESS;
+                goto cleanup;
+            }
+            result_binds = (MYSQL_BIND *)cwist_alloc_array(num_fields, sizeof(MYSQL_BIND));
+            buffers = (char **)cwist_alloc_array(num_fields, sizeof(char *));
+            capacities = (size_t *)cwist_alloc_array(num_fields, sizeof(size_t));
+            lengths = (unsigned long *)cwist_alloc_array(num_fields, sizeof(unsigned long));
+            is_null = (cwist_mysql_bool_t *)cwist_alloc_array(num_fields, sizeof(cwist_mysql_bool_t));
+            if (!result_binds || !buffers || !capacities || !lengths || !is_null) goto oom;
             memset(result_binds, 0, sizeof(MYSQL_BIND) * num_fields);
             memset(buffers, 0, sizeof(char *) * num_fields);
             for (unsigned int j = 0; j < num_fields; j++) {
@@ -359,22 +426,35 @@ cwist_error_t cwist_mysql_exec_params(cwist_mysql_t *mysql, const char *sql, int
                 mysql_stmt_store_result(stmt) != 0)
                 goto driver_error;
 
+            size_t row_count = 0;
             for (;;) {
                 int fetch_rc = mysql_stmt_fetch(stmt);
                 if (fetch_rc == MYSQL_NO_DATA) break;
                 if (fetch_rc != 0 && fetch_rc != MYSQL_DATA_TRUNCATED) goto driver_error;
+                if (row_count >= CWIST_MYSQL_MAX_ROWS) {
+                    mysql_set_last_error(mysql, "result exceeds maximum row count");
+                    err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+                    goto cleanup;
+                }
+                row_count++;
                 bool resized = false;
                 for (unsigned int j = 0; j < num_fields; j++) {
-                    if (is_null[j] || lengths[j] < capacities[j]) continue;
-                    size_t new_cap = (size_t)lengths[j] + 1;
+                    if (is_null[j]) continue;
+                    if (lengths[j] > CWIST_MYSQL_MAX_CELL_BYTES) {
+                        mysql_set_last_error(mysql, "result cell exceeds maximum size");
+                        err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+                        goto cleanup;
+                    }
+                    if (lengths[j] < capacities[j]) continue;
                     if (lengths[j] >= SIZE_MAX) goto oom;
+                    size_t new_cap = (size_t)lengths[j] + 1;
                     char *new_buffer = (char *)cwist_alloc(new_cap);
                     if (!new_buffer) goto oom;
                     cwist_free(buffers[j]);
                     buffers[j] = new_buffer;
                     capacities[j] = new_cap;
                     result_binds[j].buffer = new_buffer;
-                    result_binds[j].buffer_length = lengths[j] + 1;
+                    result_binds[j].buffer_length = (unsigned long)new_cap;
                     if (mysql_stmt_fetch_column(stmt, &result_binds[j], j, 0) != 0)
                         goto driver_error;
                     resized = true;

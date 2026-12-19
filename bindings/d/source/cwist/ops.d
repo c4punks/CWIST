@@ -411,7 +411,7 @@ private extern (C) bool bdrRevalidate(void* arg, void** outData, size_t* outLen,
 struct Bdr
 {
     private cwist_bdr_t* raw;
-    private void*[] boxes;
+    private BoxList boxes;
 
     @disable this(this);
 
@@ -431,9 +431,7 @@ struct Bdr
             cwist_bdr_destroy(raw);
             raw = null;
         }
-        foreach (b; boxes)
-            unrootBox(b);
-        boxes = null;
+        boxes.releaseAll();
     }
 
     cwist_bdr_t* ptr() @safe pure nothrow @nogc
@@ -467,9 +465,11 @@ struct Bdr
     void putRevalidatable(scope const(char)[] method, scope const(char)[] path,
             scope const(void)[] response, BdrRevalidator revalidate) @trusted
     {
+        auto m = cz(method);
+        auto p = cz(path);
         auto box = rootBox(revalidate);
-        boxes ~= box;
-        cwist_bdr_put_revalidatable(raw, cz(method), cz(path), response.ptr, response.length,
+        boxes.add(box);
+        cwist_bdr_put_revalidatable(raw, m, p, response.ptr, response.length,
                 &bdrRevalidate, box);
     }
 

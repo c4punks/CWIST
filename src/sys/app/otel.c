@@ -64,6 +64,7 @@ static struct {
     bool exporter_alive;
     bool exporter_stop;
     bool atexit_registered;
+    bool atfork_registered;
     pthread_t exporter;
 } g_otel;
 static pthread_mutex_t g_otel_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -320,6 +321,10 @@ static void otel_atfork_child(void) {
 
 static void otel_enqueue(const otel_span_t *span) {
     pthread_mutex_lock(&g_otel_lock);
+    if (!g_otel.configured || !g_otel.ring || g_otel.cap == 0 || g_otel.exporter_stop) {
+        pthread_mutex_unlock(&g_otel_lock);
+        return;
+    }
     if (!g_otel.exporter_alive)
         g_otel.exporter_alive =
             pthread_create(&g_otel.exporter, NULL, otel_exporter_main, NULL) == 0;
@@ -385,13 +390,21 @@ cwist_middleware_func cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg) {
         g_otel.service_name = cwist_strdup(service);
         g_otel.ring = cwist_alloc_array(cap, sizeof(*g_otel.ring));
         if (g_otel.ring && cwist_full_gc_enabled()) cwist_gc_scope_disown(g_otel.ring);
-        if (g_otel.endpoint && g_otel.service_name && g_otel.ring &&
-            pthread_atfork(otel_atfork_prepare, otel_atfork_parent, otel_atfork_child) == 0 &&
-            (g_otel.atexit_registered || atexit(otel_shutdown) == 0)) {
+        bool atfork_ok = g_otel.atfork_registered;
+        if (!atfork_ok && g_otel.endpoint && g_otel.service_name && g_otel.ring) {
+            atfork_ok =
+                pthread_atfork(otel_atfork_prepare, otel_atfork_parent, otel_atfork_child) == 0;
+            if (atfork_ok) g_otel.atfork_registered = true;
+        }
+        bool atexit_ok = g_otel.atexit_registered;
+        if (!atexit_ok && atfork_ok) {
+            atexit_ok = atexit(otel_shutdown) == 0;
+            if (atexit_ok) g_otel.atexit_registered = true;
+        }
+        if (g_otel.endpoint && g_otel.service_name && g_otel.ring && atfork_ok && atexit_ok) {
             g_otel.cap = cap;
             g_otel.batch = batch < cap ? batch : cap;
             g_otel.exporter_stop = false;
-            g_otel.atexit_registered = true;
             g_otel.configured = true;
         } else {
             cwist_free(g_otel.endpoint);

@@ -743,6 +743,44 @@ static void test_session_revocation_set_bounded(void) {
     puts("[session] bounded hashed revocation set OK");
 }
 
+typedef struct {
+    cwist_app *app;
+} session_race_ctx_t;
+
+static void *session_race_worker(void *arg) {
+    session_race_ctx_t *ctx = (session_race_ctx_t *)arg;
+    for (int i = 0; i < 16; i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_http_response *res = cwist_http_response_create();
+        assert(req && res);
+        cwist_session_t *s = cwist_session_start(ctx->app, req, res);
+        assert(s != NULL);
+        cwist_session_set(s, "k", "v");
+        assert(cwist_session_commit(s, res) == 0);
+        cwist_http_request_destroy(req);
+        cwist_http_response_destroy(res);
+    }
+    return NULL;
+}
+
+static void test_session_concurrent_lazy_init(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    session_race_ctx_t ctx = {.app = app};
+    pthread_t threads[8];
+    for (size_t i = 0; i < 8; i++) {
+        assert(pthread_create(&threads[i], NULL, session_race_worker, &ctx) == 0);
+    }
+    for (size_t i = 0; i < 8; i++) {
+        assert(pthread_join(threads[i], NULL) == 0);
+    }
+    assert(app->session_secret != NULL);
+    assert(app->session_name != NULL);
+    assert(app->session_max_age > 0);
+    cwist_app_destroy(app);
+    puts("[session] concurrent lazy init OK");
+}
+
 int main(void) {
     test_entropy_short_reads();
 #ifdef CWIST_TEST_WRAP
@@ -760,6 +798,7 @@ int main(void) {
     test_session_expiry_and_revocation();
     test_session_secret_reconfiguration();
     test_session_revocation_set_bounded();
+    test_session_concurrent_lazy_init();
     printf("All session tests passed.\n");
     return 0;
 }

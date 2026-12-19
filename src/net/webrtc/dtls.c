@@ -89,19 +89,33 @@ int cwist_dtls_generate_cert(X509 **cert_out, EVP_PKEY **pkey_out) {
  *       beyond what snprintf() already emits.
  */
 int cwist_dtls_fingerprint(X509 *cert, char *out, size_t cap) {
-    uint8_t der[2048];
+    if (!cert || !out || cap == 0) return -1;
     int der_len = i2d_X509(cert, NULL);
-    if (der_len <= 0 || (size_t)der_len > sizeof(der))
-        return -1;
+    if (der_len <= 0) return -1;
+    uint8_t der_stack[2048];
+    uint8_t *der = der_stack;
+    uint8_t *der_heap = NULL;
+    if ((size_t)der_len > sizeof(der_stack)) {
+        der_heap = (uint8_t *)OPENSSL_malloc((size_t)der_len);
+        if (!der_heap) return -1;
+        der = der_heap;
+    }
     uint8_t *p = der;
-    i2d_X509(cert, &p);
+    int encoded_len = i2d_X509(cert, &p);
     uint8_t digest[EVP_MAX_MD_SIZE];
     unsigned int dlen = 0;
-    if (!EVP_Digest(der, (size_t)der_len, digest, &dlen, EVP_sha256(), NULL)) return -1;
+    int ok = (encoded_len == der_len) &&
+             EVP_Digest(der, (size_t)der_len, digest, &dlen, EVP_sha256(), NULL);
+    OPENSSL_free(der_heap);
+    if (!ok || dlen == 0) return -1;
+    if (dlen > EVP_MAX_MD_SIZE || cap < (size_t)dlen * 3) return -1;
     size_t off = 0;
-    for (unsigned int i = 0; i < dlen && off + 3 < cap; i++)
-        off += (size_t)snprintf(out + off, cap - off, "%s%02X", i ? ":" : "", digest[i]);
-    return off > 0 && off < cap ? 0 : -1;
+    for (unsigned int i = 0; i < dlen; i++) {
+        int n = snprintf(out + off, cap - off, "%s%02X", i ? ":" : "", digest[i]);
+        if (n < 0 || (size_t)n >= cap - off) return -1;
+        off += (size_t)n;
+    }
+    return 0;
 }
 
 int cwist_dtls_verify_fingerprint(SSL *ssl, const char *expected) {

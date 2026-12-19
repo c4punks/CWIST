@@ -138,10 +138,11 @@ static void test_stream_window_update(void) {
 
     cwist_http2_flow_control_init(&connection, 0, CWIST_HTTP2_INITIAL_CONNECTION_WINDOW * 2U);
     cwist_http2_flow_control_update_rtt(&connection, 100);
-    connection.last_window_update_us = 1000;
+    connection.last_window_update_us = 1049;
 
     cwist_http2_stream_flow_control_init(&stream, 7, CWIST_HTTP2_INITIAL_STREAM_WINDOW,
                                          CWIST_HTTP2_INITIAL_STREAM_WINDOW * 2U);
+    stream.last_window_update_us = 1000;
     half = stream.target_window / 2U;
     assert(cwist_http2_stream_flow_control_receive(&stream, half));
     assert(!cwist_http2_stream_flow_control_receive(&stream, half + 1U));
@@ -149,8 +150,20 @@ static void test_stream_window_update(void) {
     assert(cwist_http2_stream_flow_control_maybe_window_update(
                &connection, &stream, frame, sizeof(frame), &written, 1050, false) == 1);
     assert(stream.target_window == CWIST_HTTP2_INITIAL_STREAM_WINDOW * 2U);
+    assert(stream.last_window_update_us == 1050);
     assert_window_update(frame, 7, CWIST_HTTP2_INITIAL_STREAM_WINDOW * 3U / 2U);
     assert(stream.pending_update == 0);
+
+    /* A stream with no prior update timestamp must not borrow the connection's. */
+    cwist_http2_stream_flow_control_init(&stream, 9, CWIST_HTTP2_INITIAL_STREAM_WINDOW,
+                                         CWIST_HTTP2_INITIAL_STREAM_WINDOW * 2U);
+    connection.last_window_update_us = 1049;
+    assert(cwist_http2_stream_flow_control_receive(&stream, half));
+    cwist_http2_stream_flow_control_consume(&stream, half);
+    assert(cwist_http2_stream_flow_control_maybe_window_update(
+               &connection, &stream, frame, sizeof(frame), &written, 1050, false) == 1);
+    assert(stream.target_window == CWIST_HTTP2_INITIAL_STREAM_WINDOW);
+    assert(stream.last_window_update_us == 1050);
 
     cwist_http2_stream_flow_control_init(&invalid_stream, 0, 0, 0);
     cwist_http2_stream_flow_control_consume(&invalid_stream, 1U);
@@ -162,6 +175,47 @@ static void test_stream_window_update(void) {
     cwist_http2_stream_flow_control_consume(&invalid_stream, 1U);
     assert(cwist_http2_stream_flow_control_maybe_window_update(
                &connection, &invalid_stream, frame, sizeof(frame), &written, 1100, true) == 0);
+}
+
+static void test_window_clamping_and_overflow_guards(void) {
+    cwist_http2_flow_control connection;
+    cwist_http2_stream_flow_control stream;
+    uint8_t frame[FRAME_SIZE];
+    size_t written = 0;
+
+    /* initial_*_window above CWIST_HTTP2_MAX_WINDOW must clamp. */
+    cwist_http2_flow_control_init(&connection, UINT32_MAX, UINT32_MAX);
+    assert(connection.receive_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(connection.target_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(connection.min_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(connection.max_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(connection.send_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(connection.pacing_rate_bytes_per_sec == (uint64_t)CWIST_HTTP2_MAX_WINDOW * 10U);
+
+    cwist_http2_flow_control_init(&connection, 500U * 1024U * 1024U, 0);
+    assert(connection.pacing_rate_bytes_per_sec == (uint64_t)(500U * 1024U * 1024U) * 10U);
+
+    cwist_http2_stream_flow_control_init(&stream, 3, UINT32_MAX, 0);
+    assert(stream.receive_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(stream.target_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(stream.min_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(stream.max_window == CWIST_HTTP2_MAX_WINDOW);
+    assert(stream.send_window == (int32_t)CWIST_HTTP2_MAX_WINDOW);
+
+    /* receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW must not underflow. */
+    cwist_http2_flow_control_init(&connection, 0, CWIST_HTTP2_MAX_WINDOW);
+    connection.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW + 100U;
+    cwist_http2_flow_control_consume(&connection, 64U);
+    assert(cwist_http2_flow_control_maybe_window_update(&connection, frame, sizeof(frame), &written,
+                                                        200, true) == 1);
+    assert(connection.receive_window == CWIST_HTTP2_MAX_RECEIVE_WINDOW);
+
+    cwist_http2_stream_flow_control_init(&stream, 5, 0, CWIST_HTTP2_MAX_WINDOW);
+    stream.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW + 100U;
+    cwist_http2_stream_flow_control_consume(&stream, 64U);
+    assert(cwist_http2_stream_flow_control_maybe_window_update(
+               &connection, &stream, frame, sizeof(frame), &written, 200, true) == 1);
+    assert(stream.receive_window == CWIST_HTTP2_MAX_RECEIVE_WINDOW);
 }
 
 static void test_send_windows_and_pacing(void) {
@@ -239,6 +293,7 @@ int main(void) {
     test_receive_consume_and_connection_window_update();
     test_connection_auto_tuning();
     test_stream_window_update();
+    test_window_clamping_and_overflow_guards();
     test_send_windows_and_pacing();
     test_negative_stream_window_recovers_without_false_credit();
     puts("http2_flow_control tests passed");

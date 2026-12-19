@@ -464,7 +464,13 @@ struct App
         return this;
     }
 
-    /// Keeps a registration context alive until this app is destroyed.
+    /**
+     * Keeps a registration context alive until this app is destroyed.
+     *
+     * On a borrowed `App` view (which does not own or destroy the underlying
+     * `cwist_app`), `box` stays GC-rooted for the lifetime of the process so
+     * C callbacks never see a collected context.
+     */
     package void keep(void* box) nothrow @trusted
     {
         if (!borrowed)

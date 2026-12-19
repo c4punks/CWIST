@@ -325,6 +325,12 @@ test "JSON repair fixes syntax, aligns to a schema and calls a recovery function
         try testing.expectEqual(@as(u32, 0), recovery.calls);
     }
     try testing.expectError(error.InteriorNul, validation.heal.run("{}\x00", .{}));
+    var overflow: validation.heal.Recovered = .{ .len = std.math.maxInt(usize) };
+    overflow.append("a");
+    try testing.expect(overflow.failed);
+    var plus_one_overflow: validation.heal.Recovered = .{ .len = std.math.maxInt(usize) - 1 };
+    plus_one_overflow.append("a");
+    try testing.expect(plus_one_overflow.failed);
 }
 
 test "the strict database helpers use a schema" {

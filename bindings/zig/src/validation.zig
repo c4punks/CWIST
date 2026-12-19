@@ -225,12 +225,20 @@ pub const heal = struct {
                 self.failed = true;
                 return;
             }
-            const grown: [*]u8 = @ptrCast(std.c.realloc(self.ptr, self.len + bytes.len + 1) orelse {
+            const next_len = std.math.add(usize, self.len, bytes.len) catch {
+                self.failed = true;
+                return;
+            };
+            const alloc_size = std.math.add(usize, next_len, 1) catch {
+                self.failed = true;
+                return;
+            };
+            const grown: [*]u8 = @ptrCast(std.c.realloc(self.ptr, alloc_size) orelse {
                 self.failed = true;
                 return;
             });
             @memcpy(grown[self.len..][0..bytes.len], bytes);
-            self.len += bytes.len;
+            self.len = next_len;
             grown[self.len] = 0;
             self.ptr = @ptrCast(grown);
         }

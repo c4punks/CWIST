@@ -18,7 +18,6 @@
 
 static const unsigned char MAGIC[4] = {0x43, 0x57, 0x44, 0x42}; /* "CWDB" */
 static const unsigned char LEGACY_VERSION = 0x01;
-static const unsigned char VERSION_2 = 0x02;
 static const unsigned char VERSION = 0x03;
 #define CWIST_DB_CRYPT_AUTH_TAG_LEN 32
 
@@ -30,8 +29,10 @@ static int db_crypt_derive_keys(const cwist_db_crypt_ctx_t *ctx,
     unsigned char input[CWIST_DB_CRYPT_KEY_LEN + sizeof(info)];
     unsigned int len = 0;
     if (!HMAC(EVP_sha256(), salt, sizeof(salt), ctx->kek, CWIST_DB_CRYPT_KEY_LEN, prk, &len) ||
-        len != CWIST_DB_CRYPT_KEY_LEN)
+        len != CWIST_DB_CRYPT_KEY_LEN) {
+        OPENSSL_cleanse(prk, sizeof(prk));
         return 0;
+    }
 
     for (unsigned int i = 0; i < 2; i++) {
         size_t prefix = i * CWIST_DB_CRYPT_KEY_LEN;
@@ -59,6 +60,7 @@ static int db_crypt_derive_keys(const cwist_db_crypt_ctx_t *ctx,
  */
 static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
                           const unsigned char *in, size_t in_len, unsigned char *out) {
+    if (in_len > (size_t)INT_MAX) return -1;
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return -1;
 
@@ -72,6 +74,7 @@ static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
     }
 
     EVP_CIPHER_CTX_free(ctx);
+    if (len1 < 0 || len2 < 0 || len1 > INT_MAX - len2) return -1;
     return len1 + len2;
 }
 
@@ -82,6 +85,7 @@ static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
  */
 static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
                           const unsigned char *in, size_t in_len, unsigned char *out) {
+    if (in_len > (size_t)INT_MAX) return -1;
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return -1;
 
@@ -95,6 +99,7 @@ static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
     }
 
     EVP_CIPHER_CTX_free(ctx);
+    if (len1 < 0 || len2 < 0 || len1 > INT_MAX - len2) return -1;
     return len1 + len2;
 }
 
@@ -105,7 +110,7 @@ static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
 unsigned char *cwist_db_crypt_seal(const cwist_db_crypt_ctx_t *ctx,
                                    const unsigned char *sqlite_bytes, size_t sqlite_len,
                                    size_t *out_len) {
-    if (!ctx || !sqlite_bytes || !out_len || sqlite_len > INT_MAX || sqlite_len > SIZE_MAX - 17)
+    if (!ctx || !sqlite_bytes || !out_len || sqlite_len > (size_t)INT_MAX - 16)
         return NULL;
 
     unsigned char dek[CWIST_DB_CRYPT_KEY_LEN];
@@ -184,7 +189,7 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
     size_t off = 0;
     if (memcmp(blob + off, MAGIC, 4) != 0) return NULL;
     off += 4;
-    if (blob[off] != LEGACY_VERSION && blob[off] != VERSION_2 && blob[off] != VERSION) return NULL;
+    if (blob[off] != LEGACY_VERSION && blob[off] != VERSION) return NULL;
     off += 1;
 
     const unsigned char *kek_iv = blob + off;
@@ -195,7 +200,10 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
 
     unsigned char dek_plain[CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN + 16];
     int dek_plain_len = aes256_decrypt(wrap_key, kek_iv, blob + off, enc_dek_len, dek_plain);
-    if (dek_plain_len < (int)(CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN)) return NULL;
+    if (dek_plain_len < (int)(CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN)) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
     off += enc_dek_len;
 
     const unsigned char *dek_iv = dek_plain;
@@ -206,14 +214,23 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
     uint64_t ptlen_le = 0;
     for (int i = 0; i < 8; i++) ptlen_le |= ((uint64_t)blob[off + i]) << (8 * i);
     off += 8;
-    if (ptlen_le > (uint64_t)SIZE_MAX) return NULL;
+    if (ptlen_le > (uint64_t)SIZE_MAX) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
     size_t expected_pt_len = (size_t)ptlen_le;
 
     size_t ct_len = blob_len - off;
-    if (ct_len == 0 || ct_len > INT_MAX || ct_len == SIZE_MAX) return NULL;
+    if (ct_len == 0 || ct_len > INT_MAX || ct_len == SIZE_MAX) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
 
     unsigned char *pt = (unsigned char *)malloc(ct_len + 1);
-    if (!pt) return NULL;
+    if (!pt) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
 
     int pt_len = aes256_decrypt(dek, dek_iv, blob + off, ct_len, pt);
     OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
@@ -237,20 +254,17 @@ unsigned char *cwist_db_crypt_open_legacy(const cwist_db_crypt_ctx_t *ctx,
 
 unsigned char *cwist_db_crypt_open(const cwist_db_crypt_ctx_t *ctx, const unsigned char *blob,
                                    size_t blob_len, size_t *out_len) {
+    /* Accept v3 only so wrap and MAC keys are always HKDF-derived subkeys,
+     * rejecting v2 blobs that reused raw ctx->kek for both roles (#1703). */
     if (!ctx || !blob || !out_len ||
-        blob_len < CWIST_DB_CRYPT_HDR_LEN + CWIST_DB_CRYPT_AUTH_TAG_LEN ||
-        (blob[4] != VERSION_2 && blob[4] != VERSION))
+        blob_len < CWIST_DB_CRYPT_HDR_LEN + CWIST_DB_CRYPT_AUTH_TAG_LEN || blob[4] != VERSION)
         return NULL;
 
     unsigned char keys[CWIST_DB_CRYPT_KEY_LEN * 2];
-    const unsigned char *wrap_key = ctx->kek;
-    const unsigned char *mac_key = ctx->kek;
     unsigned char *result = NULL;
-    if (blob[4] == VERSION) {
-        if (!db_crypt_derive_keys(ctx, keys)) goto out;
-        wrap_key = keys;
-        mac_key = keys + CWIST_DB_CRYPT_KEY_LEN;
-    }
+    if (!db_crypt_derive_keys(ctx, keys)) goto out;
+    const unsigned char *wrap_key = keys;
+    const unsigned char *mac_key = keys + CWIST_DB_CRYPT_KEY_LEN;
 
     size_t authenticated_len = blob_len - CWIST_DB_CRYPT_AUTH_TAG_LEN;
     unsigned char expected[CWIST_DB_CRYPT_AUTH_TAG_LEN];

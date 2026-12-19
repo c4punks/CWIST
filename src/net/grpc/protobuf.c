@@ -289,7 +289,8 @@ int cwist_pb_read_varint(cwist_pb_reader *r, uint64_t *out) {
  * @retval -1 Malformed data or invalid argument.
  */
 int cwist_pb_read_field(cwist_pb_reader *r, cwist_pb_field *field) {
-    if (!r || !field || r->pos >= r->len) return 0;
+    if (!r || !field) return -1;
+    if (r->pos >= r->len) return 0;
     memset(field, 0, sizeof(*field));
 
     uint64_t key = 0;

@@ -40,6 +40,8 @@
  * beyond that (or an absurd element count) means a rogue server. */
 #define CWIST_REDIS_MAX_REPLY_DEPTH 16
 #define CWIST_REDIS_MAX_REPLY_ELEMENTS (1 << 20)
+#define CWIST_REDIS_MAX_REPLY_NODES ((size_t)(1 << 20))
+#define CWIST_REDIS_MAX_REPLY_PAYLOAD ((size_t)512 * 1024 * 1024)
 
 /* Limits for the deadline-bounded pooled command. Tighter than the legacy
  * parser: a timed caller (e.g. a per-request rate limiter) never needs huge
@@ -72,6 +74,13 @@ struct cwist_redis {
     atomic_int sub_active;
     pthread_t sub_thread;
     bool sub_close_deferred;
+    /* True for handles owned by a cwist_redis_pool_t (never closed
+     * concurrently via cwist_redis_close()). */
+    bool pooled;
+    /* True when a direct handle hit a transport/parse error or left unread
+     * bytes, so subsequent commands fail cleanly without closing r->fd out
+     * from under a concurrent cwist_redis_close() shutdown(). */
+    bool poisoned;
 };
 
 struct cwist_redis_pool {
@@ -141,7 +150,7 @@ static int redis_connect_addr(const struct addrinfo *ai) {
         return -1;
     }
     int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
-    if (rc != 0 && errno == EINPROGRESS) {
+    if (rc != 0 && (errno == EINPROGRESS || errno == EINTR)) {
         struct pollfd pfd = {.fd = fd, .events = POLLOUT};
         do {
             rc = poll(&pfd, 1, CWIST_REDIS_CONNECT_TIMEOUT_MS);
@@ -192,16 +201,24 @@ static int redis_send_all(int fd, const char *buf, size_t len) {
 /** Read one CRLF-terminated RESP line from the connection's buffered stream,
  * stripping the trailing "\r\n".
  * @param line Output buffer of @p line_len bytes.
- * @return 0 on success, -1 on I/O error, disconnect, or line longer than
- *         @p line_len - 1 bytes. Not thread-safe by itself; callers must hold
- *         the connection mutex. */
-static int redis_recv_line(cwist_redis_t *r, char *line, size_t line_len) {
+ * @param[out] out_len Optional exact length of the returned line without CRLF.
+ * @return 0 on success, -1 on I/O error, disconnect, embedded NUL, or line
+ *         longer than @p line_len - 1 bytes. Not thread-safe by itself;
+ *         callers must hold the connection mutex. */
+static int redis_recv_line(cwist_redis_t *r, char *line, size_t line_len, size_t *out_len) {
     size_t i = 0;
+    if (out_len) *out_len = 0;
+    if (!line || line_len == 0) return -1;
     while (1) {
         if (r->recv_len > 0) {
             size_t pos = 0;
             while (pos < r->recv_len && i < line_len - 1) {
                 char c = r->recv_buf[pos++];
+                if (c == '\0') {
+                    if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
+                    r->recv_len -= pos;
+                    return -1;
+                }
                 if (c == '\n') {
                     if (i == 0 || line[i - 1] != '\r') {
                         if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
@@ -209,6 +226,7 @@ static int redis_recv_line(cwist_redis_t *r, char *line, size_t line_len) {
                         return -1;
                     }
                     line[--i] = '\0';
+                    if (out_len) *out_len = i;
                     if (pos < r->recv_len) memmove(r->recv_buf, r->recv_buf + pos, r->recv_len - pos);
                     r->recv_len -= pos;
                     return 0;
@@ -431,6 +449,7 @@ static void redis_conn_discard(cwist_redis_t *r) {
     }
     r->fd = -1;
     r->recv_len = 0;
+    r->poisoned = false;
 }
 
 /** True when an idle connection is not in a clean request state: bytes are
@@ -473,6 +492,7 @@ static int redis_reconnect(const cwist_redis_pool_t *pool, cwist_redis_t *r, uin
     if (fcntl(fd, F_SETFL, flags) != 0 || redis_set_io_timeouts(fd) != 0) goto out;
     r->fd = fd;
     r->recv_len = 0;
+    r->poisoned = false;
     return 0;
 out:
     close(fd);
@@ -554,41 +574,62 @@ static void flatten_reply(const cwist_redis_reply_t *tree, char **out_value, siz
     }
 }
 
-/** Recursive RESP2 reply parser: builds a cwist_redis_reply_t tree. On any
- * failure the partially built tree is freed and *@p out is NULL. */
-static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_reply_t **out) {
+typedef struct {
+    size_t nodes;
+    size_t payload;
+} redis_resp_budget_t;
+
+/** Recursive RESP2 reply parser with cumulative node and payload budgets. On
+ * any failure the partially built tree is freed and *@p out is NULL. */
+static cwist_error_t redis_read_resp_budget(cwist_redis_t *r, int depth,
+                                            redis_resp_budget_t *budget,
+                                            cwist_redis_reply_t **out) {
     char line[CWIST_REDIS_LINE_MAX];
+    if (++budget->nodes > CWIST_REDIS_MAX_REPLY_NODES) {
+        *out = NULL;
+        return redis_fail(-EPROTO);
+    }
     cwist_redis_reply_t *node = cwist_alloc(sizeof(*node));
-    if (!node) return redis_fail(-ENOMEM);
+    if (!node) {
+        *out = NULL;
+        return redis_fail(-ENOMEM);
+    }
     *out = node;
-    if (redis_recv_line(r, line, sizeof(line)) != 0) goto fail;
+    size_t line_len = 0;
+    if (redis_recv_line(r, line, sizeof(line), &line_len) != 0 || line_len == 0) goto fail;
+    size_t slen = line_len - 1;
     node->type = line[0];
 
     switch (line[0]) {
         case '+': /* simple string */
-        case '-': /* error */
-            node->str = cwist_strdup(line + 1);
+        case '-': { /* error */
+            if (slen > CWIST_REDIS_MAX_REPLY_PAYLOAD - budget->payload) goto fail;
+            budget->payload += slen;
+            node->str = cwist_strndup(line + 1, slen);
             if (!node->str) goto fail;
-            node->len = strlen(line + 1);
+            node->len = slen;
             /* Legacy behavior: a '-' reply is signalled through the reply
              * tree (type '-') with a zeroed error value. */
             return (line[0] == '-')
                        ? make_error(CWIST_ERR_INT16)
                        : (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
+        }
 
         case ':': { /* integer */
             long long v = 0;
-            if (!redis_parse_ll(line + 1, strlen(line + 1), &v)) goto fail;
-            node->str = cwist_strdup(line + 1);
+            if (!redis_parse_ll(line + 1, slen, &v)) goto fail;
+            if (slen > CWIST_REDIS_MAX_REPLY_PAYLOAD - budget->payload) goto fail;
+            budget->payload += slen;
+            node->str = cwist_strndup(line + 1, slen);
             if (!node->str) goto fail;
-            node->len = strlen(line + 1);
+            node->len = slen;
             node->integer = v;
             return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
         }
 
         case '$': { /* bulk string */
             long long blen = 0;
-            if (!redis_parse_ll(line + 1, strlen(line + 1), &blen)) goto fail;
+            if (!redis_parse_ll(line + 1, slen, &blen)) goto fail;
             if (blen == -1) {
                 node->integer = -1;
                 return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
@@ -597,6 +638,8 @@ static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_re
             /* Guard against a rogue/malicious server advertising a huge bulk
              * string that would exhaust memory before we read a single byte. */
             if (blen > CWIST_REDIS_MAX_BULK_BYTES) goto fail;
+            if ((size_t)blen > CWIST_REDIS_MAX_REPLY_PAYLOAD - budget->payload) goto fail;
+            budget->payload += (size_t)blen;
             char *buf = cwist_alloc((size_t)blen + 1);
             if (!buf) goto fail;
             if (redis_recv_bytes(r, buf, (size_t)blen) != 0) {
@@ -619,8 +662,10 @@ static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_re
         case '*': { /* array */
             if (depth >= CWIST_REDIS_MAX_REPLY_DEPTH) goto fail;
             long long count = 0;
-            if (!redis_parse_ll(line + 1, strlen(line + 1), &count) || count < -1 ||
+            if (!redis_parse_ll(line + 1, slen, &count) || count < -1 ||
                 count > CWIST_REDIS_MAX_REPLY_ELEMENTS)
+                goto fail;
+            if (count > 0 && (unsigned long long)count > CWIST_REDIS_MAX_REPLY_NODES - budget->nodes)
                 goto fail;
             node->integer = count;
             node->elements = count > 0 ? (size_t)count : 0;
@@ -629,7 +674,7 @@ static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_re
                 if (!node->element) goto fail;
                 for (long long i = 0; i < count; i++) {
                     node->element[i] = NULL;
-                    cwist_error_t e = redis_read_resp(r, depth + 1, &node->element[i]);
+                    cwist_error_t e = redis_read_resp_budget(r, depth + 1, budget, &node->element[i]);
                     if (e.error.err_i16 != 0) goto fail;
                 }
             }
@@ -643,6 +688,13 @@ fail:
     cwist_redis_reply_free(*out);
     *out = NULL;
     return redis_fail(-EIO);
+}
+
+/** Recursive RESP2 reply parser: builds a cwist_redis_reply_t tree. On any
+ * failure the partially built tree is freed and *@p out is NULL. */
+static cwist_error_t redis_read_resp(cwist_redis_t *r, int depth, cwist_redis_reply_t **out) {
+    redis_resp_budget_t budget = {0, 0};
+    return redis_read_resp_budget(r, depth, &budget, out);
 }
 
 /** Compatibility wrapper: flatten a reply tree into the legacy
@@ -697,9 +749,20 @@ static cwist_error_t redis_command_frame_tree(cwist_redis_t *r, const char *fram
      * send and receive separate allows two callers to consume each other's
      * replies on the same connection. */
     pthread_mutex_lock(&r->mtx);
-    cwist_error_t err = redis_send_all(r->fd, frame, frame_len) == 0
-                            ? redis_read_resp(r, 0, out_tree)
-                            : redis_fail(-EIO);
+    cwist_error_t err;
+    if (r->fd < 0 || r->poisoned) {
+        err = redis_fail(-EIO);
+    } else {
+        err = redis_send_all(r->fd, frame, frame_len) == 0
+                  ? redis_read_resp(r, 0, out_tree)
+                  : redis_fail(-EIO);
+        if (!cwist_error_is_ok(&err) || r->recv_len != 0) {
+            if (r->pooled)
+                redis_conn_discard(r);
+            else
+                r->poisoned = true;
+        }
+    }
     pthread_mutex_unlock(&r->mtx);
     return err;
 }
@@ -816,7 +879,7 @@ fail:
  * @return New connection handle on success, NULL on connection or allocation
  *         failure. */
 cwist_redis_t *cwist_redis_connect(const char *host, int port) {
-    if (!host || port <= 0) return NULL;
+    if (!host || port <= 0 || port > 65535) return NULL;
     int fd = redis_open_socket(host, port);
     if (fd < 0) return NULL;
 
@@ -832,6 +895,8 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
     atomic_init(&r->closing, 0);
     atomic_init(&r->sub_active, 0);
     r->sub_close_deferred = false;
+    r->pooled = false;
+    r->poisoned = false;
     pthread_mutex_init(&r->mtx, NULL);
     return r;
 }
@@ -880,30 +945,6 @@ void cwist_redis_close(cwist_redis_t *r) {
 }
 
 /* --- Command helpers ---------------------------------------------------- */
-
-/** Read one reply from the connection under the mutex and flatten it into the
- * legacy out_value contract.
- * @return Error value; on success *@p out_value (if non-NULL input) is a
- *         heap-allocated value the caller must free. */
-static cwist_error_t recv_reply(cwist_redis_t *r, char **out_value) {
-    if (!r) return redis_fail(-EINVAL);
-    pthread_mutex_lock(&r->mtx);
-    cwist_error_t err = read_reply(r, out_value, NULL, NULL);
-    pthread_mutex_unlock(&r->mtx);
-    return err;
-}
-
-/** Send one raw command under the connection mutex without waiting for a
- * reply (used for SUBSCRIBE-style flows where the reply is read separately).
- * @return Error value indicating success or send failure. */
-static cwist_error_t send_command(cwist_redis_t *r, const char *cmd) {
-    pthread_mutex_lock(&r->mtx);
-    cwist_error_t err = redis_send_all(r->fd, cmd, strlen(cmd)) == 0
-                            ? (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0}
-                            : redis_fail(-EIO);
-    pthread_mutex_unlock(&r->mtx);
-    return err;
-}
 
 /** Send a command given as text and return the flattened first-payload
  * reply. Plain text such as "GET foo" is an inline command and needs a line
@@ -1185,34 +1226,52 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     for (size_t i = 0; i < count; i++) {
         WRITE_BULK_OR_FAIL(cmd, channels[i]);
     }
-    cwist_error_t err = send_command(r, cmd->data);
-    cwist_sstring_destroy(cmd);
-    if (err.error.err_i16 != 0) return err;
-
-    /* Consume subscription confirmations. */
-    for (size_t i = 0; i < count; i++) {
-        char *out = NULL;
-        err = recv_reply(r, &out);
-        cwist_free(out);
-        if (err.error.err_i16 != 0) return err;
-    }
-
-    /* Blocking read loop for messages. The loop holds the connection mutex:
-     * cwist_redis_close() from another thread shuts the socket down, then
-     * waits for this mutex before it frees the handle, so the loop never
-     * reads a freed handle. Nothing touches @p r after the unlock. */
+    cwist_error_t err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
     pthread_mutex_lock(&r->mtx);
+    if (atomic_load(&r->closing) || r->fd < 0 || r->poisoned) {
+        pthread_mutex_unlock(&r->mtx);
+        cwist_sstring_destroy(cmd);
+        return redis_fail(-EIO);
+    }
     r->sub_thread = pthread_self();
     atomic_store(&r->sub_active, 1);
+
+    if (redis_send_all(r->fd, cmd->data, strlen(cmd->data)) != 0) {
+        cwist_sstring_destroy(cmd);
+        err = redis_fail(-EIO);
+        goto done;
+    }
+    cwist_sstring_destroy(cmd);
+
+    /* Consume subscription confirmations while holding r->mtx so a concurrent
+     * cwist_redis_close() waits for this thread to finish instead of freeing r. */
+    for (size_t i = 0; i < count; i++) {
+        char *out = NULL;
+        err = read_reply(r, &out, NULL, NULL);
+        cwist_free(out);
+        if (err.error.err_i16 != 0) goto done;
+    }
+
+    /* Blocking read loop for messages. The loop keeps holding the connection
+     * mutex: cwist_redis_close() from another thread shuts the socket down,
+     * then waits for this mutex before it frees the handle. Nothing touches
+     * @p r after the unlock. */
+    err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
     /* A closed handle delivers nothing more, buffered messages included. */
     while (!atomic_load(&r->closing)) {
         char line[CWIST_REDIS_LINE_MAX];
-        if (redis_recv_line(r, line, sizeof(line)) != 0) break;
-        if (line[0] != '*') continue;
+        size_t line_len = 0;
+        if (redis_recv_line(r, line, sizeof(line), &line_len) != 0) break;
+        if (line_len == 0 || line[0] != '*') {
+            err = redis_fail(-EPROTO);
+            break;
+        }
         long long arr_count = 0;
-        if (!redis_parse_ll(line + 1, strlen(line + 1), &arr_count) || arr_count < 3 ||
-            arr_count > CWIST_REDIS_MAX_REPLY_ELEMENTS)
-            continue;
+        if (!redis_parse_ll(line + 1, line_len - 1, &arr_count) || arr_count < 3 ||
+            arr_count > CWIST_REDIS_MAX_REPLY_ELEMENTS) {
+            err = redis_fail(-EPROTO);
+            break;
+        }
 
         char *type = NULL;
         char *channel = NULL;
@@ -1245,11 +1304,13 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
         cwist_free(channel);
         cwist_free(message);
     }
+
+done:
     atomic_store(&r->sub_active, 0);
     bool release = r->sub_close_deferred;
     pthread_mutex_unlock(&r->mtx);
     if (release) redis_release(r);
-    return (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
+    return err;
 }
 
 /* --- Connection pool ---------------------------------------------------- */
@@ -1261,7 +1322,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
  * @return New pool handle on success, NULL on any connection or allocation
  *         failure (partial state is cleaned up). */
 cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t max_conns) {
-    if (!host || port <= 0 || max_conns == 0) return NULL;
+    if (!host || port <= 0 || port > 65535 || max_conns == 0) return NULL;
 
     cwist_redis_pool_t *pool = cwist_alloc(sizeof(*pool));
     if (!pool) return NULL;
@@ -1279,6 +1340,7 @@ cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t m
     for (size_t i = 0; i < max_conns; i++) {
         pool->conns[i] = cwist_redis_connect(host, port);
         if (!pool->conns[i]) goto fail;
+        pool->conns[i]->pooled = true;
         pool->available[i] = true;
     }
 
@@ -1357,10 +1419,13 @@ static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
                 pool->available[i] = false;
                 pthread_mutex_unlock(&pool->mtx);
                 cwist_redis_t *r = pool->conns[i];
+                pthread_mutex_lock(&r->mtx);
+                if (r->fd >= 0 && redis_conn_unclean(r)) redis_conn_discard(r);
                 if (r->fd < 0)
                     (void)redis_reconnect(
                         pool, r,
                         redis_now_ns() + (uint64_t)CWIST_REDIS_CONNECT_TIMEOUT_MS * 1000000ULL);
+                pthread_mutex_unlock(&r->mtx);
                 return r;
             }
         }

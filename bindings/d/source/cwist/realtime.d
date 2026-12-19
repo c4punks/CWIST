@@ -12,7 +12,7 @@ import cwist.base;
 import cwist.c;
 import cwist.http;
 
-import core.atomic : atomicExchange, atomicLoad, atomicStore, cas;
+import core.atomic : atomicLoad, atomicStore, cas;
 import std.json : JSONValue;
 
 // --- Reactor ---------------------------------------------------------------------------
@@ -259,8 +259,10 @@ final class GraphqlSchema
     /// Registers or replaces a Query field.
     GraphqlSchema addQuery(scope const(char)[] field, GraphqlResolver resolver) @trusted
     {
+        auto s = live();
+        auto f = cz(field);
         auto box = rootBox(resolver);
-        if (!cwist_graphql_add_query(live(), cz(field), &resolverTrampoline, box))
+        if (!cwist_graphql_add_query(s, f, &resolverTrampoline, box))
         {
             unrootBox(box);
             throw new CwistException("invalid GraphQL field name");
@@ -272,8 +274,10 @@ final class GraphqlSchema
     /// Registers or replaces a Mutation field.
     GraphqlSchema addMutation(scope const(char)[] field, GraphqlResolver resolver) @trusted
     {
+        auto s = live();
+        auto f = cz(field);
         auto box = rootBox(resolver);
-        if (!cwist_graphql_add_mutation(live(), cz(field), &resolverTrampoline, box))
+        if (!cwist_graphql_add_mutation(s, f, &resolverTrampoline, box))
         {
             unrootBox(box);
             throw new CwistException("invalid GraphQL field name");
@@ -469,8 +473,10 @@ final class GraphqlWs
     /// Registers or replaces a subscription field.
     GraphqlWs addSubscription(scope const(char)[] field, GraphqlSubscriber subscriber) @trusted
     {
+        auto g = live();
+        auto f = cz(field);
         auto box = rootBox(subscriber);
-        if (!cwist_graphql_ws_add_subscription(live(), cz(field), &subscribeTrampoline, box))
+        if (!cwist_graphql_ws_add_subscription(g, f, &subscribeTrampoline, box))
         {
             unrootBox(box);
             throw new CwistException("invalid subscription field name");
@@ -964,11 +970,12 @@ struct RtcConn
  */
 final class RtcConnRef
 {
-    private shared(cwist_webrtc_conn*) raw;
+    private cwist_webrtc_conn* raw;
+    private shared(uint) lock;
 
     private this(cwist_webrtc_conn* c) @trusted
     {
-        raw = cast(shared) c;
+        raw = c;
     }
 
     ~this() @trusted
@@ -976,33 +983,65 @@ final class RtcConnRef
         release();
     }
 
-    private RtcConn conn() @trusted
+    private void lockState() @trusted nothrow @nogc
     {
-        auto c = cast(cwist_webrtc_conn*) atomicLoad(raw);
-        if (c is null)
+        import core.atomic : cas;
+
+        while (!cas(&lock, 0u, 1u))
+        {
+        }
+    }
+
+    private void unlockState() @trusted nothrow @nogc
+    {
+        import core.atomic : atomicStore, MemoryOrder;
+
+        atomicStore!(MemoryOrder.rel)(lock, 0u);
+    }
+
+    private cwist_webrtc_conn* retain() @trusted
+    {
+        lockState();
+        scope (exit)
+            unlockState();
+        if (raw is null)
             throw new CwistException("connection reference was released");
-        return RtcConn(c);
+        cwist_webrtc_conn_retain(raw);
+        return raw;
     }
 
-    bool send(ushort channel, scope const(void)[] data, RtcDataType type = RtcDataType.binary) @safe
+    bool send(ushort channel, scope const(void)[] data, RtcDataType type = RtcDataType.binary) @trusted
     {
-        return conn.send(channel, data, type);
+        auto c = retain();
+        scope (exit)
+            cwist_webrtc_conn_release(c);
+        return RtcConn(c).send(channel, data, type);
     }
 
-    size_t bufferedAmount() @safe
+    size_t bufferedAmount() @trusted
     {
-        return conn.bufferedAmount;
+        auto c = retain();
+        scope (exit)
+            cwist_webrtc_conn_release(c);
+        return RtcConn(c).bufferedAmount;
     }
 
-    void close() @safe
+    void close() @trusted
     {
-        conn.close();
+        auto c = retain();
+        scope (exit)
+            cwist_webrtc_conn_release(c);
+        RtcConn(c).close();
     }
 
     /// Drops the reference. Idempotent.
     void release() @trusted nothrow
     {
-        auto c = cast(cwist_webrtc_conn*) atomicExchange(&raw, cast(shared(cwist_webrtc_conn*)) null);
+        cwist_webrtc_conn* c;
+        lockState();
+        c = raw;
+        raw = null;
+        unlockState();
         if (c !is null)
         {
             try
@@ -1128,25 +1167,28 @@ final class WebRtc
 
     WebRtc onMessage(RtcMessageHandler h) @trusted
     {
+        auto c = live();
         auto box = rootBox(h);
         boxes.add(box);
-        cwist_webrtc_ctx_set_message_handler(live(), &rtcMessage, box);
+        cwist_webrtc_ctx_set_message_handler(c, &rtcMessage, box);
         return this;
     }
 
     WebRtc onChannel(RtcChannelHandler h) @trusted
     {
+        auto c = live();
         auto box = rootBox(h);
         boxes.add(box);
-        cwist_webrtc_ctx_set_channel_handler(live(), &rtcChannel, box);
+        cwist_webrtc_ctx_set_channel_handler(c, &rtcChannel, box);
         return this;
     }
 
     WebRtc onClose(RtcCloseHandler h) @trusted
     {
+        auto c = live();
         auto box = rootBox(h);
         boxes.add(box);
-        cwist_webrtc_ctx_set_close_handler(live(), &rtcClose, box);
+        cwist_webrtc_ctx_set_close_handler(c, &rtcClose, box);
         return this;
     }
 

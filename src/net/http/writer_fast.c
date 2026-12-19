@@ -9,6 +9,7 @@
 #include <stdatomic.h>
 #include <unistd.h>
 #include <time.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,6 +59,7 @@ cwist_write_status_t cwist_http_send_speculative(int fd, const void *buf, size_t
         return CWIST_WRITE_PENDING;
     }
 
+    if (sent_out) *sent_out = 0;
     return CWIST_WRITE_ERR;
 }
 
@@ -87,6 +89,16 @@ cwist_write_status_t cwist_http_sendmsg_speculative(int fd, struct iovec *iov, i
         return CWIST_WRITE_DONE;
     }
 
+    /* Calculate total expected payload length across all iovec items with overflow check. */
+    size_t expected = 0;
+    for (int i = 0; i < iovcnt; ++i) {
+        if (iov[i].iov_len > SIZE_MAX - expected) {
+            if (total_sent) *total_sent = 0;
+            return CWIST_WRITE_ERR;
+        }
+        expected += iov[i].iov_len;
+    }
+
     int send_flags = flags | MSG_DONTWAIT;
 #if defined(MSG_NOSIGNAL)
     send_flags |= MSG_NOSIGNAL;
@@ -96,21 +108,26 @@ cwist_write_status_t cwist_http_sendmsg_speculative(int fd, struct iovec *iov, i
     /* wasi:sockets (0.2) has no sendmsg(2): coalesce and send once.
      * This is the speculative path - the blocking drain in
      * cwist_http_sendmsg_all() re-drives whatever is left. */
-    size_t expected_wasi = 0;
-    for (int i = 0; i < iovcnt; ++i) expected_wasi += iov[i].iov_len;
-    char *wasi_buf = cwist_alloc(expected_wasi ? expected_wasi : 1);
+    char *wasi_buf = cwist_alloc(expected ? expected : 1);
     if (!wasi_buf) {
         if (total_sent) *total_sent = 0;
         return CWIST_WRITE_ERR;
     }
     size_t wasi_off = 0;
     for (int i = 0; i < iovcnt; ++i) {
-        memcpy(wasi_buf + wasi_off, iov[i].iov_base, iov[i].iov_len);
-        wasi_off += iov[i].iov_len;
+        if (iov[i].iov_len > 0) {
+            if (!iov[i].iov_base) {
+                cwist_free(wasi_buf);
+                if (total_sent) *total_sent = 0;
+                return CWIST_WRITE_ERR;
+            }
+            memcpy(wasi_buf + wasi_off, iov[i].iov_base, iov[i].iov_len);
+            wasi_off += iov[i].iov_len;
+        }
     }
     ssize_t n;
     do {
-        n = send(fd, wasi_buf, expected_wasi, send_flags);
+        n = send(fd, wasi_buf, expected, send_flags);
     } while (n < 0 && errno == EINTR);
     cwist_free(wasi_buf);
 #else
@@ -125,12 +142,6 @@ cwist_write_status_t cwist_http_sendmsg_speculative(int fd, struct iovec *iov, i
     if (n >= 0) {
         if (total_sent) *total_sent = (size_t)n;
 
-        /* Calculate total expected payload length across all iovec items */
-        size_t expected = 0;
-        for (int i = 0; i < iovcnt; ++i) {
-            expected += iov[i].iov_len;
-        }
-
         if ((size_t)n >= expected) {
             return CWIST_WRITE_DONE;
         }
@@ -142,6 +153,7 @@ cwist_write_status_t cwist_http_sendmsg_speculative(int fd, struct iovec *iov, i
         return CWIST_WRITE_PENDING;
     }
 
+    if (total_sent) *total_sent = 0;
     return CWIST_WRITE_ERR;
 }
 

@@ -1062,7 +1062,7 @@ DEPSDIR ?= $(LIBDIR)/cwist
 # Release version: latest numeric release tag without the leading 'v'.
 VERSION ?= $(shell (git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || git tag --sort=-v:refname -l "v[0-9]*" 2>/dev/null | head -n 1) | sed 's/^v//')
 ifeq ($(strip $(VERSION)),)
-VERSION = 4.6.4
+VERSION = 4.6.5
 endif
 
 PC_FILE = cwist.pc
@@ -1484,6 +1484,7 @@ TEST_TARGETS = test_worker_affinity \
                test_sse \
                test_graphql \
                test_graphql_subscriptions \
+               test_graphql_ws_full_gc \
                test_core_hardening \
                test_https_full_gc \
                test_cwist \
@@ -1635,7 +1636,9 @@ TEST_TARGETS = test_worker_affinity \
                test_proto_gen \
                test_proto_desc \
                test_css_composer \
-               test_multipart
+               test_multipart \
+               test_http_wave5 \
+               test_tls_chain_ssrf
 
 FUZZ_TARGETS = fuzz_seq fuzz_http1 fuzz_http2 fuzz_http3 fuzz_websocket fuzz_proxy
 
@@ -2112,6 +2115,20 @@ endif
 test_https: $(LIB_NAME) tests/test_https.c
 	$(CC) $(CFLAGS) -o test_https tests/test_https.c $(LIB_NAME) $(LIBS)
 	./test_https
+
+test_http_wave5: $(LIB_NAME) tests/test_http_wave5.c
+	$(CC) $(CFLAGS) -o test_http_wave5 tests/test_http_wave5.c $(LIB_NAME) $(LIBS)
+	./test_http_wave5
+
+ifneq ($(CWIST_TLS),mbedtls)
+test_tls_chain_ssrf: $(LIB_NAME) tests/test_tls_chain_ssrf.c
+	$(CC) $(CFLAGS) -o test_tls_chain_ssrf tests/test_tls_chain_ssrf.c $(LIB_NAME) $(LIBS)
+	./test_tls_chain_ssrf
+else
+# CWIST_TLS=mbedtls: tls_chain.c AIA fetching is compiled out.
+test_tls_chain_ssrf:
+	@echo "CWIST_TLS=mbedtls: skipping $@"
+endif
 
 ifeq ($(CWIST_HTTP3),1)
 test_tls_hot_reload: $(LIB_NAME) tests/test_tls_hot_reload.c
@@ -2852,9 +2869,16 @@ ifeq ($(CWIST_WS),1)
 test_graphql_subscriptions: $(LIB_NAME) tests/test_graphql_subscriptions.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cJSON_AddItemToObject) $(call wrap_flag,cJSON_AddStringToObject) $(call wrap_flag,cwist_http_header_add) -o test_graphql_subscriptions tests/test_graphql_subscriptions.c $(LIB_NAME) $(LIBS)
 	./test_graphql_subscriptions
+
+test_graphql_ws_full_gc: $(LIB_NAME) tests/test_graphql_ws_full_gc.c
+	$(CC) $(CFLAGS) -o test_graphql_ws_full_gc tests/test_graphql_ws_full_gc.c $(LIB_NAME) $(LIBS)
+	./test_graphql_ws_full_gc
 else
 # CWIST_WS=0: graphql_ws.c rides on websocket_async, so its test is compiled out.
 test_graphql_subscriptions:
+	@echo "CWIST_WS=0: skipping $@"
+
+test_graphql_ws_full_gc:
 	@echo "CWIST_WS=0: skipping $@"
 endif
 

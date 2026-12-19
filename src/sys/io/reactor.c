@@ -27,6 +27,7 @@
 #include "reactor_rx.h"
 #include "async_debug.h"
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/sys/app/shutdown.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -280,7 +281,8 @@ struct cwist_reactor {
      * per loop iteration as a backstop). */
     _Atomic(cwist_reactor_post_t *) post_head;
     int wake_fd;   /* Read side registered with the poller. */
-    int wake_wr;   /* Write side (same fd as wake_fd for eventfd). */
+    _Atomic int wake_wr;   /* Write side (same fd as wake_fd for eventfd). */
+    pthread_mutex_t wake_lock; /* Serializes wake_wr writes against close. */
     /* Dynamically grown slot chunks: a fixed pool (formerly 4096 slots)
      * capped every reactor at 4096 live connections, which is what shed
      * requests en masse past ~500k concurrent connections.  Chunks are never
@@ -546,6 +548,7 @@ static epoll_fd_slot_t *epfd_slot(int fd, bool create) {
          * reused by every later fd in their range. */
         epoll_fd_slot_t *fresh = cwist_alloc(EPFD_CHUNK * sizeof(*fresh));
         if (!fresh) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fresh);
         memset(fresh, 0, EPFD_CHUNK * sizeof(*fresh));
         if (atomic_compare_exchange_strong_explicit(chunk, &c, fresh, memory_order_acq_rel,
                                                     memory_order_acquire)) {
@@ -656,6 +659,7 @@ static bool rx_ready_push(cwist_reactor_t *r, int fd, epoll_fd_slot_t *slot) {
         uint32_t cap = r->rx_ready_cap ? r->rx_ready_cap * 2 : 64;
         int *grown = cwist_alloc(cap * sizeof(*grown));
         if (!grown) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(grown);
         if (r->rx_ready_n) memcpy(grown, r->rx_ready, r->rx_ready_n * sizeof(*grown));
         cwist_free(r->rx_ready);
         r->rx_ready = grown;
@@ -854,6 +858,7 @@ bool cwist_reactor_accept_arm(cwist_reactor_t *reactor, int listen_fd, cwist_acc
 
     reactor_accept_slot_t *slot = cwist_alloc(sizeof(*slot));
     if (!slot) return false;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(slot);
     slot->listen_fd = listen_fd;
     slot->cb = cb;
     slot->ctx = ctx;
@@ -896,6 +901,7 @@ static reactor_event_ctx_t *alloc_reactor_ctx(cwist_reactor_t *r, int fd, cwist_
         reactor_slot_chunk_t *chunk =
             cwist_alloc(sizeof(*chunk) + REACTOR_CHUNK_EVENTS * sizeof(reactor_event_ctx_t));
         if (!chunk) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(chunk);
         for (uint32_t i = 0; i + 1 < REACTOR_CHUNK_EVENTS; i++) {
             chunk->slots[i].ctx = &chunk->slots[i + 1];
         }
@@ -940,10 +946,15 @@ bool cwist_reactor_post(cwist_reactor_t *r, cwist_reactor_post_t *node) {
                                                     memory_order_release, memory_order_relaxed));
     /* Wake only on the first post of a pending batch. A non-empty stack
      * already has a wake pending; another write would be redundant. */
-    if (head == NULL && r->wake_wr >= 0) {
-        uint64_t one = 1;
-        ssize_t ign = write(r->wake_wr, &one, sizeof(one));
-        (void)ign; /* EAGAIN means the run thread is already awake. */
+    if (head == NULL) {
+        pthread_mutex_lock(&r->wake_lock);
+        int wr = atomic_load_explicit(&r->wake_wr, memory_order_relaxed);
+        if (wr >= 0) {
+            uint64_t one = 1;
+            ssize_t ign = write(wr, &one, sizeof(one));
+            (void)ign; /* EAGAIN means the run thread is already awake. */
+        }
+        pthread_mutex_unlock(&r->wake_lock);
     }
     return true;
 }
@@ -1050,6 +1061,7 @@ bool cwist_reactor_timer_arm(cwist_reactor_t *r, cwist_reactor_timer_t *timer, u
 #endif
         cwist_reactor_timer_t **heap = cwist_alloc(cap * sizeof(*heap));
         if (!heap) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(heap);
         if (r->timer_n) memcpy(heap, r->timer_heap, r->timer_n * sizeof(*heap));
         cwist_free(r->timer_heap);
         r->timer_heap = heap;
@@ -1107,20 +1119,23 @@ static void reactor_wake_cb(int fd, void *ctx) {
     reactor_drain_posts(r);
     /* One-shot slots are recycled after firing: re-arm for the next post. */
     if (!cwist_reactor_add(r, fd, reactor_wake_cb, &r, sizeof(r))) {
-        int wr = r->wake_wr;
+        pthread_mutex_lock(&r->wake_lock);
+        int wr = atomic_exchange_explicit(&r->wake_wr, -1, memory_order_relaxed);
         r->wake_fd = -1;
-        r->wake_wr = -1;
         close(fd);
         if (wr >= 0 && wr != fd) close(wr);
+        pthread_mutex_unlock(&r->wake_lock);
     }
 }
 
 cwist_reactor_t *cwist_reactor_create(void) {
     cwist_reactor_t *r = cwist_alloc(sizeof(cwist_reactor_t));
     if (!r) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(r);
     memset(r, 0, sizeof(cwist_reactor_t));
     __atomic_store_n(&r->running, false, __ATOMIC_RELEASE);
     pthread_mutex_init(&r->pool_lock, NULL);
+    pthread_mutex_init(&r->wake_lock, NULL);
 #ifdef __linux__
     pthread_mutex_init(&r->impl.sq_lock, NULL);
 #endif
@@ -1179,6 +1194,7 @@ cwist_reactor_t *cwist_reactor_create(void) {
         r->impl.epoll_fd = epoll_create1(0);
         if (r->impl.epoll_fd < 0) {
             pthread_mutex_destroy(&r->impl.sq_lock);
+            pthread_mutex_destroy(&r->wake_lock);
             pthread_mutex_destroy(&r->pool_lock);
             cwist_free(r);
             return NULL;
@@ -1187,6 +1203,7 @@ cwist_reactor_t *cwist_reactor_create(void) {
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     r->impl.kq_fd = kqueue();
     if (r->impl.kq_fd < 0) {
+        pthread_mutex_destroy(&r->wake_lock);
         pthread_mutex_destroy(&r->pool_lock);
         cwist_free(r);
         return NULL;
@@ -1195,10 +1212,10 @@ cwist_reactor_t *cwist_reactor_create(void) {
     atomic_init(&r->post_head, NULL);
 #ifdef __linux__
     r->wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    r->wake_wr = r->wake_fd;
+    atomic_init(&r->wake_wr, r->wake_fd);
 #else
     r->wake_fd = -1;
-    r->wake_wr = -1;
+    atomic_init(&r->wake_wr, -1);
     {
         int pfds[2];
         if (pipe(pfds) == 0) {
@@ -1207,7 +1224,7 @@ cwist_reactor_t *cwist_reactor_create(void) {
                 if (fl >= 0) fcntl(pfds[i], F_SETFL, fl | O_NONBLOCK);
             }
             r->wake_fd = pfds[0];
-            r->wake_wr = pfds[1];
+            atomic_init(&r->wake_wr, pfds[1]);
         }
     }
 #endif
@@ -1217,10 +1234,13 @@ cwist_reactor_t *cwist_reactor_create(void) {
      * reactor_wake_cb, including when posts arrive during a dispatch. */
     if (r->wake_fd >= 0 && !cwist_reactor_add(r, r->wake_fd, reactor_wake_cb, &r, sizeof(r))) {
         /* Wake best-effort: the run loop still drains the stack each round. */
-        close(r->wake_fd);
-        if (r->wake_wr != r->wake_fd) close(r->wake_wr);
+        pthread_mutex_lock(&r->wake_lock);
+        int wr = atomic_exchange_explicit(&r->wake_wr, -1, memory_order_relaxed);
+        int rd = r->wake_fd;
         r->wake_fd = -1;
-        r->wake_wr = -1;
+        close(rd);
+        if (wr >= 0 && wr != rd) close(wr);
+        pthread_mutex_unlock(&r->wake_lock);
     }
     return r;
 }
@@ -1240,8 +1260,11 @@ void cwist_reactor_destroy(cwist_reactor_t *reactor) {
 #endif
     /* Run any completions posted after the run thread parked for good. */
     reactor_drain_posts(reactor);
+    pthread_mutex_lock(&reactor->wake_lock);
+    int wr = atomic_exchange_explicit(&reactor->wake_wr, -1, memory_order_relaxed);
     if (reactor->wake_fd >= 0) close(reactor->wake_fd);
-    if (reactor->wake_wr >= 0 && reactor->wake_wr != reactor->wake_fd) close(reactor->wake_wr);
+    if (wr >= 0 && wr != reactor->wake_fd) close(wr);
+    pthread_mutex_unlock(&reactor->wake_lock);
 #ifdef __linux__
     if (!reactor->impl.use_epoll) {
         /* Teardown absorbed from io_uring_backend.c: unmap all three rings. */
@@ -1265,6 +1288,7 @@ void cwist_reactor_destroy(cwist_reactor_t *reactor) {
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     close(reactor->impl.kq_fd);
 #endif
+    pthread_mutex_destroy(&reactor->wake_lock);
     pthread_mutex_destroy(&reactor->pool_lock);
 #ifdef __linux__
     pthread_mutex_destroy(&reactor->impl.sq_lock);
@@ -1300,19 +1324,21 @@ static bool uring_submit(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe)
         memcpy(sqe, out_sqe, sizeof(*sqe));
         reactor_tsan_release(&reactor->impl);
         __atomic_store_n(reactor->impl.sq_tail, tail + 1, __ATOMIC_RELEASE);
-        if (sys_io_uring_enter(reactor->impl.ring_fd, 1, 0, 0, NULL) < 0) {
+        int sret = sys_io_uring_enter(reactor->impl.ring_fd, 1, 0, 0, NULL);
+        if (sret >= 1) {
+            ok = true;
+        } else {
             if (cwist_async_debug_enabled()) {
                 static _Atomic long dbg_enter_fail;
                 long n = atomic_fetch_add(&dbg_enter_fail, 1) + 1;
                 if (n <= 5 || n % 10000 == 0)
                     fprintf(stderr,
-                            "[reactor] uring enter failed fd=%d errno=%d(%s) sq=%u/%u total=%ld\n",
-                            out_sqe->fd, errno, strerror(errno), tail - head,
+                            "[reactor] uring enter failed fd=%d sret=%d errno=%d(%s) sq=%u/%u total=%ld\n",
+                            out_sqe->fd, sret, sret < 0 ? errno : 0,
+                            sret < 0 ? strerror(errno) : "short submit", tail - head,
                             reactor->impl.sq_entries, n);
             }
             __atomic_store_n(reactor->impl.sq_tail, tail, __ATOMIC_RELEASE);
-        } else {
-            ok = true;
         }
     } else if (cwist_async_debug_enabled()) {
         static _Atomic long dbg_sq_full;
@@ -1332,47 +1358,133 @@ static bool uring_submit(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe)
  * submissions) fall back to per-SQE submits with a short retry; a final
  * failure closes the connection and recycles its slot, matching every
  * caller's add-failure path. */
-static bool uring_submit_batch(cwist_reactor_t *reactor, struct io_uring_sqe *batch, uint32_t n) {
+static bool uring_submit_batch_checked(cwist_reactor_t *reactor, struct io_uring_sqe *batch,
+                                       reactor_event_ctx_t **ctxs, uint32_t n,
+                                       uint32_t *out_kept_n) {
     bool ok = false;
+    uint32_t valid_n = n;
     pthread_mutex_lock(&reactor->impl.sq_lock);
-    uint32_t tail = *reactor->impl.sq_tail;
-    uint32_t head = __atomic_load_n(reactor->impl.sq_head, __ATOMIC_ACQUIRE);
-    if (tail - head + n <= reactor->impl.sq_entries) {
+    if (ctxs && atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) {
+        uint32_t keep = 0;
         for (uint32_t i = 0; i < n; i++) {
-            uint32_t index = (tail + i) & *reactor->impl.sq_ring_mask;
-            memcpy(&reactor->impl.sqes[index], &batch[i], sizeof(batch[i]));
+            reactor_event_ctx_t *ev_ctx = ctxs[i];
+            if (ev_ctx && (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
+                continue;
+            }
+            if (keep != i) {
+                reactor_event_ctx_t *stale_ctx = ctxs[keep];
+                batch[keep] = batch[i];
+                ctxs[keep] = ev_ctx;
+                ctxs[i] = stale_ctx;
+            }
+            keep++;
         }
-        reactor_tsan_release(&reactor->impl);
-        __atomic_store_n(reactor->impl.sq_tail, tail + n, __ATOMIC_RELEASE);
-        if (sys_io_uring_enter(reactor->impl.ring_fd, n, 0, 0, NULL) >= 0) {
-            ok = true;
-        } else {
-            __atomic_store_n(reactor->impl.sq_tail, tail, __ATOMIC_RELEASE);
+        valid_n = keep;
+    }
+    if (valid_n == 0) {
+        ok = true;
+    } else {
+        uint32_t tail = *reactor->impl.sq_tail;
+        uint32_t head = __atomic_load_n(reactor->impl.sq_head, __ATOMIC_ACQUIRE);
+        if (tail - head + valid_n <= reactor->impl.sq_entries) {
+            for (uint32_t i = 0; i < valid_n; i++) {
+                uint32_t index = (tail + i) & *reactor->impl.sq_ring_mask;
+                memcpy(&reactor->impl.sqes[index], &batch[i], sizeof(batch[i]));
+            }
+            reactor_tsan_release(&reactor->impl);
+            __atomic_store_n(reactor->impl.sq_tail, tail + valid_n, __ATOMIC_RELEASE);
+            uint32_t remaining = valid_n;
+            while (remaining > 0) {
+                int sret = sys_io_uring_enter(reactor->impl.ring_fd, remaining, 0, 0, NULL);
+                if (sret <= 0) {
+                    if (remaining == valid_n) {
+                        __atomic_store_n(reactor->impl.sq_tail, tail, __ATOMIC_RELEASE);
+                    } else {
+                        /* Some SQEs were already consumed by the kernel: keep the
+                         * rest queued in the SQ ring and do not duplicate them. */
+                        reactor->sq_unsubmitted += remaining;
+                        ok = true;
+                    }
+                    break;
+                }
+                if ((uint32_t)sret >= remaining) {
+                    ok = true;
+                    break;
+                }
+                remaining -= (uint32_t)sret;
+            }
         }
     }
     pthread_mutex_unlock(&reactor->impl.sq_lock);
+    if (out_kept_n) *out_kept_n = valid_n;
     return ok;
 }
 
-/* Submit the deferred SQEs now.  Whatever the kernel does not take stays
- * queued, in order, for the next loop round (the run loop retries before its
- * next wait and shortens that wait while anything is pending).  Nothing is
- * closed or completed here: the fd and the callback state belong to whoever
- * armed the wait, and closing the fd behind their back left them holding a
- * number the kernel could hand to another socket (issue #1524). */
+static bool uring_submit_batch(cwist_reactor_t *reactor, struct io_uring_sqe *batch, uint32_t n) {
+    return uring_submit_batch_checked(reactor, batch, NULL, n, NULL);
+}
+
+static bool uring_submit_checked(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe,
+                                 reactor_event_ctx_t *ev_ctx, bool *out_stale) {
+    bool ok = false;
+    bool stale = false;
+    pthread_mutex_lock(&reactor->impl.sq_lock);
+    if (ev_ctx && atomic_load_explicit(&g_arm_gen_used, memory_order_acquire) &&
+        (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
+        stale = true;
+    } else {
+        uint32_t tail = *reactor->impl.sq_tail;
+        uint32_t head = __atomic_load_n(reactor->impl.sq_head, __ATOMIC_ACQUIRE);
+        if (tail - head < reactor->impl.sq_entries) {
+            uint32_t index = tail & *reactor->impl.sq_ring_mask;
+            struct io_uring_sqe *sqe = &reactor->impl.sqes[index];
+            memcpy(sqe, out_sqe, sizeof(*sqe));
+            reactor_tsan_release(&reactor->impl);
+            __atomic_store_n(reactor->impl.sq_tail, tail + 1, __ATOMIC_RELEASE);
+            int sret = sys_io_uring_enter(reactor->impl.ring_fd, 1, 0, 0, NULL);
+            if (sret >= 1) {
+                ok = true;
+            } else {
+                __atomic_store_n(reactor->impl.sq_tail, tail, __ATOMIC_RELEASE);
+            }
+        }
+    }
+    pthread_mutex_unlock(&reactor->impl.sq_lock);
+    if (out_stale) *out_stale = stale;
+    return ok;
+}
+
+/* Submit the deferred SQEs now.  Revalidate each entry's arm_gen while
+ * holding sq_lock (the same lock used for cancellation submission) so a
+ * concurrent foreign cwist_reactor_del() cannot slip between check and SQ
+ * publication (issue #1524, #1795). */
 static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
     if (n == 0) return;
-    if (uring_submit_batch(reactor, reactor->deferred_sqes, n)) {
+    uint32_t kept_n = n;
+    bool ok = uring_submit_batch_checked(reactor, reactor->deferred_sqes, reactor->deferred_ctxs, n,
+                                         &kept_n);
+    for (uint32_t i = kept_n; i < n; i++) {
+        free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+    }
+    if (ok) {
         reactor->deferred_n = 0;
         return;
     }
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        if (uring_submit(reactor, &reactor->deferred_sqes[i])) continue;
+    for (uint32_t i = 0; i < kept_n; i++) {
+        reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
+        bool entry_stale = false;
+        if (uring_submit_checked(reactor, &reactor->deferred_sqes[i], ev_ctx, &entry_stale)) {
+            continue;
+        }
+        if (entry_stale) {
+            free_reactor_ctx(reactor, ev_ctx);
+            continue;
+        }
         if (kept != i) {
             reactor->deferred_sqes[kept] = reactor->deferred_sqes[i];
-            reactor->deferred_ctxs[kept] = reactor->deferred_ctxs[i];
+            reactor->deferred_ctxs[kept] = ev_ctx;
         }
         kept++;
     }
@@ -1389,21 +1501,35 @@ static void flush_deferred(cwist_reactor_t *reactor) {
 static void queue_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
     if (n == 0) return;
+    uint32_t dropped_n = 0;
     pthread_mutex_lock(&reactor->impl.sq_lock);
+    bool check_gen = atomic_load_explicit(&g_arm_gen_used, memory_order_acquire);
     uint32_t tail = *reactor->impl.sq_tail;
     uint32_t head = __atomic_load_n(reactor->impl.sq_head, __ATOMIC_ACQUIRE);
     if (tail - head + n <= reactor->impl.sq_entries) {
+        uint32_t queued = 0;
         for (uint32_t i = 0; i < n; i++) {
-            uint32_t index = (tail + i) & *reactor->impl.sq_ring_mask;
+            reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
+            if (check_gen && ev_ctx && (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
+                reactor->deferred_ctxs[dropped_n++] = ev_ctx;
+                continue;
+            }
+            uint32_t index = (tail + queued) & *reactor->impl.sq_ring_mask;
             memcpy(&reactor->impl.sqes[index], &reactor->deferred_sqes[i],
                    sizeof(reactor->deferred_sqes[i]));
+            queued++;
         }
-        reactor_tsan_release(&reactor->impl);
-        __atomic_store_n(reactor->impl.sq_tail, tail + n, __ATOMIC_RELEASE);
+        if (queued > 0) {
+            reactor_tsan_release(&reactor->impl);
+            __atomic_store_n(reactor->impl.sq_tail, tail + queued, __ATOMIC_RELEASE);
+            reactor->sq_unsubmitted += queued;
+        }
         reactor->deferred_n = 0;
-        reactor->sq_unsubmitted += n;
     }
     pthread_mutex_unlock(&reactor->impl.sq_lock);
+    for (uint32_t i = 0; i < dropped_n; i++) {
+        free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+    }
     if (reactor->deferred_n) flush_deferred(reactor);
 }
 #endif
@@ -1809,12 +1935,12 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
              * unbounded enter would be restarted after SIGTERM and hang an
              * idle reactor forever.  It passes to_submit=0, so it consumes
              * nothing and needs no lock. */
+            bool need_submit_retry = false;
+            pthread_mutex_lock(&reactor->impl.sq_lock);
             uint32_t to_submit = reactor->sq_unsubmitted;
             reactor->sq_unsubmitted = 0;
             if (to_submit > 0) {
-                pthread_mutex_lock(&reactor->impl.sq_lock);
                 int sret = sys_io_uring_enter(reactor->impl.ring_fd, to_submit, 0, 0, NULL);
-                pthread_mutex_unlock(&reactor->impl.sq_lock);
                 if (sret < 0) {
                     /* Submission state is unknown on EINTR; anything else
                      * failed before consuming.  Either way the SQEs are
@@ -1822,8 +1948,12 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                      * is actually there), so restore the count and let the
                      * next round retry. */
                     reactor->sq_unsubmitted += to_submit;
+                } else if ((uint32_t)sret < to_submit) {
+                    reactor->sq_unsubmitted += to_submit - (uint32_t)sret;
                 }
             }
+            need_submit_retry = (reactor->sq_unsubmitted > 0);
+            pthread_mutex_unlock(&reactor->impl.sq_lock);
             /* CQ grace: completions that land while the previous batch is
              * dispatching would otherwise force a fresh wake. After the
              * locked submit enter above, peek the CQ ring from userspace for
@@ -1834,14 +1964,14 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
              * code falls through to the bounded wait below. */
             bool cq_pending = false;
             if (cq_grace_ns > 0) {
-                uint32_t ph = __atomic_load_n(reactor->impl.cq_head, __ATOMIC_ACQUIRE);
-                if (ph == *reactor->impl.cq_tail) {
+                uint32_t ph = __atomic_load_n(reactor->impl.cq_head, __ATOMIC_RELAXED);
+                if (ph == __atomic_load_n(reactor->impl.cq_tail, __ATOMIC_ACQUIRE)) {
                     struct timespec gs;
                     clock_gettime(CLOCK_MONOTONIC, &gs);
                     uint64_t g_end =
                         (uint64_t)gs.tv_sec * 1000000000ull + (uint64_t)gs.tv_nsec + cq_grace_ns;
                     uint32_t spins = 0;
-                    while (ph == *reactor->impl.cq_tail) {
+                    while (ph == __atomic_load_n(reactor->impl.cq_tail, __ATOMIC_ACQUIRE)) {
                         reactor_cpu_relax();
                         if (((++spins) & 31u) == 0) {
                             clock_gettime(CLOCK_MONOTONIC, &gs);
@@ -1849,16 +1979,17 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                                 (uint64_t)gs.tv_sec * 1000000000ull + (uint64_t)gs.tv_nsec;
                             if (now >= g_end) break;
                         }
-                        ph = __atomic_load_n(reactor->impl.cq_head, __ATOMIC_ACQUIRE);
+                        ph = __atomic_load_n(reactor->impl.cq_head, __ATOMIC_RELAXED);
                     }
-                    cq_pending = (ph != *reactor->impl.cq_tail);
+                    cq_pending = (ph != __atomic_load_n(reactor->impl.cq_tail, __ATOMIC_ACQUIRE));
                 }
             }
 
             /* Bounded by the idle wait, shortened to the next timer, and to
              * 1 ms while kept-back SQEs still wait for room in the SQ. */
             uint64_t wait_ns = reactor_wait_ns(reactor);
-            if (reactor->deferred_n && wait_ns > 1000000ull) wait_ns = 1000000ull;
+            if ((reactor->deferred_n || need_submit_retry) && wait_ns > 1000000ull)
+                wait_ns = 1000000ull;
             const struct __kernel_timespec idle_ts = {
                 .tv_sec = (long long)(wait_ns / 1000000000ull),
                 .tv_nsec = (long long)(wait_ns % 1000000000ull)};
@@ -1869,8 +2000,8 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                  * head/tail check below still decides eventfulness. */
                 if (ret < 0 && errno != EINTR && errno != ETIME) break;
             }
-            uint32_t head = __atomic_load_n(reactor->impl.cq_head, __ATOMIC_ACQUIRE);
-            uint32_t tail = *reactor->impl.cq_tail;
+            uint32_t head = __atomic_load_n(reactor->impl.cq_head, __ATOMIC_RELAXED);
+            uint32_t tail = __atomic_load_n(reactor->impl.cq_tail, __ATOMIC_ACQUIRE);
             if (head == tail) {
                 /* Zero-completion wake: pure idle. Feeds the idle malloc_trim
                  * cadence; see reactor_idle_note_wake(). */
@@ -2123,9 +2254,12 @@ void cwist_reactor_stop(cwist_reactor_t *reactor) {
      * process (observed as a worker child surviving SIGTERM until SIGKILL,
      * wedging the supervisor's shutdown waitpid). Nudge the registered
      * wake fd so the run thread re-checks its shutdown flags. */
-    if (reactor->wake_wr >= 0) {
+    pthread_mutex_lock(&reactor->wake_lock);
+    int wr = atomic_load_explicit(&reactor->wake_wr, memory_order_relaxed);
+    if (wr >= 0) {
         uint64_t one = 1;
-        ssize_t ign = write(reactor->wake_wr, &one, sizeof(one));
+        ssize_t ign = write(wr, &one, sizeof(one));
         (void)ign; /* EAGAIN: a wake is already pending, which is fine. */
     }
+    pthread_mutex_unlock(&reactor->wake_lock);
 }

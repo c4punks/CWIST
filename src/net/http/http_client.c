@@ -19,6 +19,7 @@
 #include <curl/curl.h>
 #include <ctype.h>
 #include <limits.h>
+#include <stdint.h>
 #include <sys/stat.h>
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -465,6 +466,44 @@ cwist_error_t cwist_http_client_request(cwist_http_client *client, const char *u
     return err;
 }
 
+static bool hc_header_name_ok(const char *s, size_t len) {
+    if (!s || len == 0) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        switch (c) {
+        case '!':
+        case '#':
+        case '$':
+        case '%':
+        case '&':
+        case '\'':
+        case '*':
+        case '+':
+        case '-':
+        case '.':
+        case '^':
+        case '_':
+        case '`':
+        case '|':
+        case '~':
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool hc_header_value_ok(const char *s, size_t len) {
+    if (!s) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
+    }
+    return true;
+}
+
 static cwist_error_t http_client_request_locked(cwist_http_client *client, const char *url,
                                                 cwist_http_method_t method,
                                                 cwist_http_header_node *headers, const char *body,
@@ -541,6 +580,15 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
     cwist_http_header_node *node = headers;
     while (node) {
         if (node->key && node->key->data && node->value && node->value->data) {
+            size_t nlen = node->key->size;
+            size_t vlen = node->value->size;
+            if (!hc_header_name_ok(node->key->data, nlen) ||
+                !hc_header_value_ok(node->value->data, vlen) ||
+                node->key->data[nlen] != '\0' || node->value->data[vlen] != '\0') {
+                curl_slist_free_all(curl_headers);
+                err.error.err_i16 = -1;
+                return err;
+            }
             /* libcurl drops "Name: " (nothing after the colon) as a request
              * to remove the header; "Name;" is its syntax for an empty value. */
             bool empty = node->value->data[strspn(node->value->data, " \t")] == '\0';
@@ -575,6 +623,11 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
 
     /* Request body */
     if (body && body_len > 0) {
+        if (body_len > (size_t)INT64_MAX) {
+            curl_slist_free_all(curl_headers);
+            err.error.err_i16 = -1;
+            return err;
+        }
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body_len);
         curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, body);
     } else if (strcmp(method_str, "POST") == 0) {

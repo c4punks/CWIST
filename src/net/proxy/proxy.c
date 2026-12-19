@@ -772,9 +772,11 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
     } else {
         if (strcasecmp(name, "content-length") == 0) {
             size_t clen = 0;
+            bool skip_body_limit = (u->job && u->job->head) ||
+                                   CWIST_HTTP_STATUS_FORBIDS_BODY(u->status);
             if (!proxy_parse_clen(value, &clen) || (u->has_clen && u->clen != clen)) {
                 u->bad_header = true;
-            } else if (clen > u->max) {
+            } else if (!skip_body_limit && clen > u->max) {
                 u->too_big = true;
                 cwist_free(value);
                 return 0;
@@ -1154,8 +1156,8 @@ static int proxy_build_job(cwist_http_request *req, proxy_job *job) {
         if (!cwist_proxy_header_name_ok(k) || !cwist_proxy_header_value_ok(v)) {
             return CWIST_HTTP_BAD_REQUEST;
         }
-        if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_list(k_proxy_req_drop, k) ||
-            proxy_in_tokens(&tokens, k))
+        if (strncasecmp(k, "x-forwarded-", 12) == 0 || proxy_in_list(k_proxy_hop_by_hop, k) ||
+            proxy_in_list(k_proxy_req_drop, k) || proxy_in_tokens(&tokens, k))
             continue;
         if (!proxy_append_header(&job->headers, k, v)) return CWIST_HTTP_INTERNAL_ERROR;
     }
@@ -1240,6 +1242,7 @@ static bool proxy_tunnel_up_send(CURL *curl, curl_socket_t fd, const char *buf, 
         size_t n = 0;
         CURLcode cc = curl_easy_send(curl, buf + off, len - off, &n);
         if (cc == CURLE_OK) {
+            if (n == 0) return false;
             off += n;
         } else if (cc == CURLE_AGAIN) {
             struct pollfd p = {.fd = fd, .events = POLLOUT};
@@ -1322,13 +1325,8 @@ static void *proxy_tunnel_run(void *arg) {
 
 /* Dial @p url in CONNECT_ONLY mode, taking ownership of @p url. On success
  * holds one cwist_curl_global_acquire() reference owned by the caller. */
-static bool proxy_tunnel_dial(cwist_http_request *req, char *url, CURL **curl_out,
-                              curl_socket_t *up_fd_out) {
-    proxy_job tls_probe;
-    memset(&tls_probe, 0, sizeof(tls_probe));
-    tls_probe.url = url;
-    proxy_set_upstream_tls(req, &tls_probe);
-
+static bool proxy_tunnel_dial_url(char *url, long upstream_tls_min, bool upstream_pq_only,
+                                  CURL **curl_out, curl_socket_t *up_fd_out) {
     cwist_curl_global_acquire();
     CURL *curl = curl_easy_init();
     if (!curl) {
@@ -1340,10 +1338,10 @@ static bool proxy_tunnel_dial(cwist_http_request *req, char *url, CURL **curl_ou
     curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long)g_proxy_cfg.connect_timeout_ms);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    if (tls_probe.upstream_tls_min != CURL_SSLVERSION_DEFAULT) {
-        curl_easy_setopt(curl, CURLOPT_SSLVERSION, tls_probe.upstream_tls_min);
+    if (upstream_tls_min != CURL_SSLVERSION_DEFAULT) {
+        curl_easy_setopt(curl, CURLOPT_SSLVERSION, upstream_tls_min);
     }
-    if (tls_probe.upstream_pq_only) {
+    if (upstream_pq_only) {
         curl_easy_setopt(curl, CURLOPT_SSL_EC_CURVES, PROXY_PQ_GROUPS);
     }
     if (g_proxy_cfg.upstream_ca_path) {
@@ -1366,6 +1364,16 @@ static bool proxy_tunnel_dial(cwist_http_request *req, char *url, CURL **curl_ou
     *curl_out = curl;
     *up_fd_out = up_fd;
     return true;
+}
+
+static bool proxy_tunnel_dial(cwist_http_request *req, char *url, CURL **curl_out,
+                              curl_socket_t *up_fd_out) {
+    proxy_job tls_probe;
+    memset(&tls_probe, 0, sizeof(tls_probe));
+    tls_probe.url = url;
+    proxy_set_upstream_tls(req, &tls_probe);
+    return proxy_tunnel_dial_url(url, tls_probe.upstream_tls_min, tls_probe.upstream_pq_only,
+                                 curl_out, up_fd_out);
 }
 
 /* Reserve one of the PROXY_CONNECT_MAX_TUNNELS relay slots. Done before the
@@ -1421,35 +1429,26 @@ static void proxy_tunnel_fail(cwist_http_request *req, cwist_http_response *res,
     proxy_set_text(res, status, text);
 }
 
-/* Hand @p req->client_fd and @p curl over to a detached relay thread. The
- * caller holds a slot from proxy_tunnel_reserve(); @p committed says a 2xx
- * already went to the client. */
-static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res, CURL *curl,
-                               curl_socket_t up_fd, bool committed) {
-    /* Flush any bytes the C1M recv stash already read past the request head. */
-    cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
-    if (aconn && aconn->rbuf && aconn->len > 0) {
-        bool sent = proxy_tunnel_up_send(curl, up_fd, aconn->rbuf, aconn->len);
-        aconn->len = 0;
-        aconn->rbuf[0] = '\0';
-        if (!sent) {
-            curl_easy_cleanup(curl);
-            cwist_curl_global_release();
-            proxy_tunnel_fail(req, res, committed, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
-            return;
+/* Hand @p client_fd and @p curl over to a detached relay thread. The caller
+ * holds a slot from proxy_tunnel_reserve(). On success returns true and the
+ * relay owns @p client_fd, @p curl, and the tunnel slot. On failure returns
+ * false and the caller still owns @p client_fd, @p curl, and the slot. */
+static bool proxy_tunnel_start_fd(int client_fd, const char *preread, size_t preread_len,
+                                  CURL *curl, curl_socket_t up_fd, int *err_status) {
+    if (preread && preread_len > 0) {
+        if (!proxy_tunnel_up_send(curl, up_fd, preread, preread_len)) {
+            if (err_status) *err_status = CWIST_HTTP_BAD_GATEWAY;
+            return false;
         }
     }
 
     proxy_tunnel *t = (proxy_tunnel *)cwist_alloc(sizeof(*t));
     if (!t) {
-        curl_easy_cleanup(curl);
-        cwist_curl_global_release();
-        proxy_tunnel_fail(req, res, committed, CWIST_HTTP_INTERNAL_ERROR,
-                          "500 Internal Server Error");
-        return;
+        if (err_status) *err_status = CWIST_HTTP_INTERNAL_ERROR;
+        return false;
     }
     cwist_gc_scope_disown(t);
-    t->client_fd = req->client_fd;
+    t->client_fd = client_fd;
     t->curl = curl;
     t->up_fd = up_fd;
     int fl = fcntl(t->client_fd, F_GETFL, 0);
@@ -1457,19 +1456,43 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
 
     pthread_t tid;
     if (pthread_create(&tid, NULL, proxy_tunnel_run, t) != 0) {
-        t->client_fd = -1; /* fd still owned by the HTTP layer on failure */
-        /* proxy_tunnel_free() gives the slot back itself. */
-        proxy_tunnel_free(t);
-        if (committed) {
-            req->upgraded = true;
-            req->keep_alive = false;
-            res->keep_alive = false;
-        } else {
-            proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
-        }
-        return;
+        cwist_free(t);
+        if (err_status) *err_status = CWIST_HTTP_SERVICE_UNAVAILABLE;
+        return false;
     }
     pthread_detach(tid);
+    return true;
+}
+
+/* Hand @p req->client_fd and @p curl over to a detached relay thread. The
+ * caller holds a slot from proxy_tunnel_reserve(); @p committed says a 2xx
+ * already went to the client. */
+static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res, CURL *curl,
+                               curl_socket_t up_fd, bool committed) {
+    /* Flush any bytes the C1M recv stash already read past the request head. */
+    cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+    const char *preread = NULL;
+    size_t preread_len = 0;
+    if (aconn && aconn->rbuf && aconn->len > 0) {
+        preread = aconn->rbuf;
+        preread_len = aconn->len;
+    }
+    int err_status = CWIST_HTTP_BAD_GATEWAY;
+    bool started = proxy_tunnel_start_fd(req->client_fd, preread, preread_len, curl, up_fd,
+                                         &err_status);
+    if (aconn && aconn->rbuf && preread_len > 0) {
+        aconn->len = 0;
+        aconn->rbuf[0] = '\0';
+    }
+    if (!started) {
+        curl_easy_cleanup(curl);
+        cwist_curl_global_release();
+        const char *msg = err_status == CWIST_HTTP_SERVICE_UNAVAILABLE ? "503 Service Unavailable"
+                          : err_status == CWIST_HTTP_INTERNAL_ERROR  ? "500 Internal Server Error"
+                                                                     : "502 Bad Gateway";
+        proxy_tunnel_fail(req, res, committed, err_status, msg);
+        return;
+    }
 
     /* The relay owns the fd now. Signal the serve loop to detach. */
     req->ws_async_handoff = true;
@@ -1511,7 +1534,8 @@ static bool proxy_url_split(const char *url, const char **authority_begin, size_
  * the X-Forwarded-* set. Returns the length, or 0 on overflow/error. */
 static size_t proxy_ws_build_request(cwist_http_request *req, const char *target,
                                      const char *authority_begin, size_t authority_len,
-                                     const char *xff, bool front_tls, char *out, size_t cap) {
+                                     const char *client_host, const char *xff, bool front_tls,
+                                     char *out, size_t cap) {
     if (authority_len > INT_MAX) return 0;
     int w = snprintf(out, cap, "GET %s HTTP/1.1\r\nHost: %.*s\r\n", target, (int)authority_len,
                      authority_begin);
@@ -1545,8 +1569,13 @@ static size_t proxy_ws_build_request(cwist_http_request *req, const char *target
         if (w < 0 || (size_t)w >= cap - len) return 0;
         len += (size_t)w;
     }
-    w = snprintf(out + len, cap - len, "X-Forwarded-Host: %.*s\r\nX-Forwarded-Proto: %s\r\n\r\n",
-                 (int)authority_len, authority_begin, front_tls ? "https" : "http");
+    if (client_host && client_host[0]) {
+        w = snprintf(out + len, cap - len, "X-Forwarded-Host: %s\r\n", client_host);
+        if (w < 0 || (size_t)w >= cap - len) return 0;
+        len += (size_t)w;
+    }
+    w = snprintf(out + len, cap - len, "X-Forwarded-Proto: %s\r\n\r\n",
+                 front_tls ? "https" : "http");
     if (w < 0 || (size_t)w >= cap - len) return 0;
     len += (size_t)w;
     return len;
@@ -1784,6 +1813,7 @@ static int proxy_ws_read_body(proxy_up_reader *r, size_t off, int status,
                     return 0;
                 }
                 if (size > limit - (out - off)) return PROXY_UP_ERROR;
+                if (line_end > SIZE_MAX - 2 || size > SIZE_MAX - line_end - 2) return PROXY_UP_ERROR;
                 while (r->len < line_end + size + 2) {
                     long n = proxy_up_read_more(r, max);
                     if (n <= 0) return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
@@ -1814,14 +1844,21 @@ static int proxy_ws_read_body(proxy_up_reader *r, size_t off, int status,
     return 0;
 }
 
-/* Wait for the upstream's answer to the replayed upgrade request and act on
- * it. A valid 101 goes to the client together with any bytes the upstream
- * sent after it, and then the relay starts. Any other final answer is
- * passed to the client as an ordinary response with Connection: close, and
- * the upstream connection is closed. No client byte reaches the upstream
- * before the 101 has been checked. Takes over @p curl and the tunnel slot. */
-static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_response *res,
-                                      CURL *curl, curl_socket_t up_fd, const char *client_key) {
+enum { PROXY_WS_HS_101, PROXY_WS_HS_RESPONSE, PROXY_WS_HS_FAIL };
+
+/* Read and validate the upstream answer to a replayed WebSocket upgrade.
+ * On PROXY_WS_HS_101, @p out_buf/@p out_len hold the validated 101 head plus
+ * any trailing upstream bytes, and the caller keeps ownership of @p curl and
+ * the tunnel slot. On PROXY_WS_HS_RESPONSE, @p res is populated and @p curl
+ * and the tunnel slot are already released. On PROXY_WS_HS_FAIL, @p curl and
+ * the tunnel slot are already released and @p *fail_status_out is 502 or 504. */
+static int proxy_ws_read_handshake(cwist_http_response *res, unsigned short front_port, CURL *curl,
+                                   curl_socket_t up_fd, const char *client_key, char **out_buf,
+                                   size_t *out_len, int *fail_status_out) {
+    *out_buf = NULL;
+    *out_len = 0;
+    *fail_status_out = CWIST_HTTP_BAD_GATEWAY;
+
     proxy_up_reader r = {.curl = curl, .fd = up_fd, .buf = NULL, .len = 0, .cap = 0};
     clock_gettime(CLOCK_MONOTONIC, &r.deadline);
     r.deadline.tv_sec += g_proxy_cfg.timeout_ms / 1000;
@@ -1860,22 +1897,9 @@ static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_respon
         cwist_http_header_free_all(hdrs);
         hdrs = NULL;
         if (!valid) goto fail;
-        /* Responses to earlier pipelined requests still sit in the C1M
-         * coalesce buffer; they go out before the 101. */
-        cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
-        bool sent = !(aconn && aconn->olen > 0 &&
-                      cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) &&
-                    proxy_fd_write_all(req->client_fd, r.buf, r.len);
-        cwist_free(r.buf);
-        if (!sent) {
-            /* Part of the 101 may be on the wire: close, do not answer again. */
-            curl_easy_cleanup(curl);
-            cwist_curl_global_release();
-            proxy_tunnel_fail(req, res, true, 0, NULL);
-            return;
-        }
-        proxy_tunnel_start(req, res, curl, up_fd, true);
-        return;
+        *out_buf = r.buf;
+        *out_len = r.len;
+        return PROXY_WS_HS_101;
     }
 
     size_t body_len = 0;
@@ -1890,46 +1914,359 @@ static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_respon
     curl_easy_cleanup(curl);
     cwist_curl_global_release();
     proxy_tunnel_unreserve();
-    req->keep_alive = false;
-    res->keep_alive = false;
 
-    cwist_http_header_free_all(res->headers);
-    res->headers = NULL;
-    res->status_code = (cwist_http_status_t)status;
-    for (cwist_http_header_node *h = hdrs; h; h = h->next) {
-        const char *k = h->key->data;
-        if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_tokens(&tokens, k)) continue;
-        if (strcasecmp(k, "alt-svc") == 0 || strcasecmp(k, "content-length") == 0) continue;
-        cwist_http_header_add(&res->headers, k, h->value->data);
+    if (res) {
+        res->keep_alive = false;
+        cwist_http_header_free_all(res->headers);
+        res->headers = NULL;
+        res->status_code = (cwist_http_status_t)status;
+        for (cwist_http_header_node *h = hdrs; h; h = h->next) {
+            const char *k = h->key->data;
+            if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_tokens(&tokens, k)) continue;
+            if (strcasecmp(k, "alt-svc") == 0 || strcasecmp(k, "content-length") == 0) continue;
+            cwist_http_header_add(&res->headers, k, h->value->data);
+        }
+        cwist_http_header_add(&res->headers, "Via", "1.1 cwist");
+        proxy_apply_alt_svc(res, front_port, false);
+        if (body_len > 0) {
+            memmove(r.buf, r.buf + head_len, body_len);
+            cwist_gc_scope_disown(r.buf);
+            cwist_http_response_set_body_ptr_managed(res, r.buf, body_len, proxy_body_free_cb, NULL);
+            r.buf = NULL;
+        }
     }
     cwist_http_header_free_all(hdrs);
-    cwist_http_header_add(&res->headers, "Via", "1.1 cwist");
-    proxy_apply_alt_svc(res, (unsigned short)req->app->port, false);
-    if (body_len > 0) {
-        memmove(r.buf, r.buf + head_len, body_len);
-        cwist_gc_scope_disown(r.buf);
-        cwist_http_response_set_body_ptr_managed(res, r.buf, body_len, proxy_body_free_cb, NULL);
-    } else {
-        cwist_free(r.buf);
-    }
-    return;
+    cwist_free(r.buf);
+    return PROXY_WS_HS_RESPONSE;
 
 fail:
     cwist_http_header_free_all(hdrs);
     cwist_free(r.buf);
     curl_easy_cleanup(curl);
     cwist_curl_global_release();
-    req->keep_alive = false;
-    res->keep_alive = false;
-    proxy_tunnel_fail(req, res, false, fail_status,
-                      fail_status == CWIST_HTTP_GATEWAY_TIMEOUT ? "504 Gateway Timeout"
-                                                                : "502 Bad Gateway");
+    proxy_tunnel_unreserve();
+    *fail_status_out = fail_status;
+    return PROXY_WS_HS_FAIL;
 }
 
-/* Attempt a WebSocket passthrough for @p req. On success the client fd is
- * handed to a relay thread, @p req->ws_async_handoff is set, and the caller
- * must not touch the fd or @p res. On failure @p res carries an error status
- * and the caller responds normally. */
+/* Inline fallback for proxy_ws_finish_handshake when cwist_async_defer() is
+ * unavailable. Takes over @p curl and the tunnel slot. */
+static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_response *res,
+                                      CURL *curl, curl_socket_t up_fd, const char *client_key) {
+    char *up_buf = NULL;
+    size_t up_len = 0;
+    int fail_status = CWIST_HTTP_BAD_GATEWAY;
+    int outcome = proxy_ws_read_handshake(res, (unsigned short)req->app->port, curl, up_fd,
+                                          client_key, &up_buf, &up_len, &fail_status);
+    if (outcome == PROXY_WS_HS_101) {
+        /* Responses to earlier pipelined requests still sit in the C1M
+         * coalesce buffer; they go out before the 101. */
+        cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+        bool sent = !(aconn && aconn->olen > 0 &&
+                      cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) &&
+                    proxy_fd_write_all(req->client_fd, up_buf, up_len);
+        cwist_free(up_buf);
+        if (!sent) {
+            /* Part of the 101 may be on the wire: close, do not answer again. */
+            curl_easy_cleanup(curl);
+            cwist_curl_global_release();
+            proxy_tunnel_fail(req, res, true, 0, NULL);
+            return;
+        }
+        proxy_tunnel_start(req, res, curl, up_fd, true);
+        return;
+    }
+    req->keep_alive = false;
+    res->keep_alive = false;
+    if (outcome == PROXY_WS_HS_FAIL) {
+        proxy_set_text(res, fail_status,
+                       fail_status == CWIST_HTTP_GATEWAY_TIMEOUT ? "504 Gateway Timeout"
+                                                                 : "502 Bad Gateway");
+    }
+}
+
+/* Deferred CONNECT / WebSocket passthrough job (#1699). All blocking upstream
+ * dialing, handshake reads, and client response writes run on proxy_scheduler()
+ * instead of the C1M reactor worker thread. */
+typedef struct proxy_tunnel_job {
+    _Atomic size_t refs;
+    cwist_async *async;
+    bool is_ws;
+    _Atomic bool handoff_ready;
+    _Atomic bool claim_lost;
+    _Atomic bool fd_detached;
+    int orig_client_fd;
+    int relay_fd;
+    unsigned short front_port;
+    long upstream_tls_min;
+    bool upstream_pq_only;
+    char *url;
+    char *ws_req;
+    size_t ws_req_len;
+    char client_key[65];
+    char *client_preread;
+    size_t client_preread_len;
+} proxy_tunnel_job;
+
+static void proxy_tunnel_job_release(proxy_tunnel_job *job) {
+    if (!job) return;
+    if (atomic_fetch_sub_explicit(&job->refs, 1, memory_order_acq_rel) != 1) return;
+    if (job->relay_fd >= 0) close(job->relay_fd);
+    cwist_free(job->url);
+    cwist_free(job->ws_req);
+    cwist_free(job->client_preread);
+    cwist_free(job);
+}
+
+/* Completion hook installed on the cwist_async handle before submission.
+ * Runs inside cwist_async_deliver() strictly before cwist_async_complete()
+ * touches a->client_fd. On a successful tunnel handoff (or partial 200/101
+ * write), swap orig_client_fd to /dev/null so the HTTP layer's close path
+ * neither drains tunnel bytes nor closes the relay's duplicate fd. */
+static void proxy_tunnel_detach_hook(cwist_async *a, void *ctx) {
+    (void)a;
+    proxy_tunnel_job *job = (proxy_tunnel_job *)ctx;
+    if (!atomic_load(&job->handoff_ready)) {
+        atomic_store(&job->claim_lost, true);
+    } else {
+        int dn = open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (dn >= 0 && dup2(dn, job->orig_client_fd) >= 0) {
+            atomic_store(&job->fd_detached, true);
+        } else if (job->relay_fd >= 0) {
+            /* Prevent cwist_async_complete() from writing error bytes onto the
+             * live socket after 200/101 was already sent. */
+            (void)shutdown(job->relay_fd, SHUT_RDWR);
+        }
+        if (dn >= 0) close(dn);
+    }
+    proxy_tunnel_job_release(job);
+}
+
+static void proxy_tunnel_respond_error(cwist_async *a, int status, const char *text) {
+    cwist_http_response *res = cwist_http_response_create();
+    if (!res) {
+        (void)cwist_async_abort(a, (cwist_http_status_t)status);
+        return;
+    }
+    res->keep_alive = false;
+    proxy_set_text(res, status, text);
+    if (!cwist_async_respond_with(a, res)) cwist_http_response_destroy(res);
+}
+
+static void proxy_tunnel_job_finish_committed(proxy_tunnel_job *job, CURL *curl,
+                                              curl_socket_t up_fd, bool start_relay) {
+    cwist_async *a = job->async;
+    atomic_store(&job->handoff_ready, true);
+    bool won = cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR);
+    if (start_relay && won && atomic_load(&job->fd_detached)) {
+        if (proxy_tunnel_start_fd(job->relay_fd, job->client_preread, job->client_preread_len,
+                                  curl, up_fd, NULL)) {
+            /* Relay thread now owns relay_fd, curl, and the tunnel slot. */
+            job->relay_fd = -1;
+            return;
+        }
+    }
+    curl_easy_cleanup(curl);
+    cwist_curl_global_release();
+    proxy_tunnel_unreserve();
+}
+
+static void proxy_tunnel_job_run(void *arg) {
+    proxy_tunnel_job *job = (proxy_tunnel_job *)arg;
+    cwist_async *a = job->async;
+
+    /* Ensure app_serve_parsed_request() has flushed any coalesced pipelined
+     * responses and released req/res before touching the socket or completing. */
+    cwist_async_wait_dispatched(a);
+    if (atomic_load(&job->claim_lost)) {
+        proxy_tunnel_unreserve();
+        cwist_async_release(a);
+        proxy_tunnel_job_release(job);
+        return;
+    }
+
+    char *url = job->url;
+    job->url = NULL;
+    CURL *curl = NULL;
+    curl_socket_t up_fd = CURL_SOCKET_BAD;
+    if (!proxy_tunnel_dial_url(url, job->upstream_tls_min, job->upstream_pq_only, &curl, &up_fd)) {
+        proxy_tunnel_unreserve();
+        proxy_tunnel_respond_error(a, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+        cwist_async_release(a);
+        proxy_tunnel_job_release(job);
+        return;
+    }
+
+    if (job->is_ws) {
+        if (!proxy_tunnel_up_send(curl, up_fd, job->ws_req, job->ws_req_len)) {
+            curl_easy_cleanup(curl);
+            cwist_curl_global_release();
+            proxy_tunnel_unreserve();
+            proxy_tunnel_respond_error(a, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
+            cwist_async_release(a);
+            proxy_tunnel_job_release(job);
+            return;
+        }
+        cwist_http_response *res = cwist_http_response_create();
+        char *up_buf = NULL;
+        size_t up_len = 0;
+        int fail_status = CWIST_HTTP_BAD_GATEWAY;
+        int outcome = proxy_ws_read_handshake(res, job->front_port, curl, up_fd, job->client_key,
+                                              &up_buf, &up_len, &fail_status);
+        if (outcome == PROXY_WS_HS_101) {
+            if (res) cwist_http_response_destroy(res);
+            bool sent = !atomic_load(&job->claim_lost) &&
+                        proxy_fd_write_all(job->relay_fd, up_buf, up_len);
+            cwist_free(up_buf);
+            proxy_tunnel_job_finish_committed(job, curl, up_fd, sent);
+        } else if (outcome == PROXY_WS_HS_RESPONSE) {
+            if (res) {
+                if (!cwist_async_respond_with(a, res)) cwist_http_response_destroy(res);
+            } else {
+                (void)cwist_async_abort(a, CWIST_HTTP_BAD_GATEWAY);
+            }
+        } else {
+            if (res) cwist_http_response_destroy(res);
+            proxy_tunnel_respond_error(a, fail_status,
+                                       fail_status == CWIST_HTTP_GATEWAY_TIMEOUT
+                                           ? "504 Gateway Timeout"
+                                           : "502 Bad Gateway");
+        }
+        cwist_async_release(a);
+        proxy_tunnel_job_release(job);
+        return;
+    }
+
+    static const char k_established[] = "HTTP/1.1 200 Connection Established\r\n\r\n";
+    bool sent = !atomic_load(&job->claim_lost) &&
+                proxy_fd_write_all(job->relay_fd, k_established, sizeof(k_established) - 1);
+    proxy_tunnel_job_finish_committed(job, curl, up_fd, sent);
+    cwist_async_release(a);
+    proxy_tunnel_job_release(job);
+}
+
+/* Try to defer a validated, slot-reserved CONNECT or WebSocket passthrough
+ * onto proxy_scheduler(). Returns true when handled (deferred or answered with
+ * an error); returns false when cwist_async_defer() is unavailable and the
+ * caller should fall back inline with @p url, @p ws_req, and the reserved slot. */
+static bool proxy_tunnel_try_defer(cwist_http_request *req, cwist_http_response *res, bool is_ws,
+                                   char *url, const char *ws_req, size_t ws_req_len,
+                                   const char *client_key) {
+    cwist_scheduler_t *sched = proxy_scheduler();
+    if (!sched) {
+        cwist_free(url);
+        proxy_tunnel_unreserve();
+        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        return true;
+    }
+
+    proxy_tunnel_job *job = (proxy_tunnel_job *)cwist_alloc(sizeof(*job));
+    if (!job) {
+        cwist_free(url);
+        proxy_tunnel_unreserve();
+        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        return true;
+    }
+    memset(job, 0, sizeof(*job));
+    job->orig_client_fd = req->client_fd;
+    job->relay_fd = -1;
+    job->is_ws = is_ws;
+    job->front_port = (unsigned short)req->app->port;
+
+    proxy_job tls_probe;
+    memset(&tls_probe, 0, sizeof(tls_probe));
+    tls_probe.url = url;
+    proxy_set_upstream_tls(req, &tls_probe);
+    job->upstream_tls_min = tls_probe.upstream_tls_min;
+    job->upstream_pq_only = tls_probe.upstream_pq_only;
+
+    if (is_ws) {
+        job->ws_req = (char *)cwist_alloc(ws_req_len + 1);
+        if (!job->ws_req) {
+            cwist_free(job);
+            cwist_free(url);
+            proxy_tunnel_unreserve();
+            proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+            return true;
+        }
+        memcpy(job->ws_req, ws_req, ws_req_len);
+        job->ws_req[ws_req_len] = '\0';
+        job->ws_req_len = ws_req_len;
+        snprintf(job->client_key, sizeof(job->client_key), "%s", client_key);
+    }
+
+    cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+    size_t preread_len = (aconn && aconn->rbuf && aconn->len > 0) ? aconn->len : 0;
+    if (preread_len > 0) {
+        job->client_preread = (char *)cwist_alloc(preread_len);
+        if (!job->client_preread) {
+            cwist_free(job->ws_req);
+            cwist_free(job);
+            cwist_free(url);
+            proxy_tunnel_unreserve();
+            proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+            return true;
+        }
+        memcpy(job->client_preread, aconn->rbuf, preread_len);
+        job->client_preread_len = preread_len;
+    }
+
+    job->relay_fd = fcntl(req->client_fd, F_DUPFD_CLOEXEC, 0);
+    if (job->relay_fd < 0) {
+        cwist_free(job->client_preread);
+        cwist_free(job->ws_req);
+        cwist_free(job);
+        cwist_free(url);
+        proxy_tunnel_unreserve();
+        proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
+        return true;
+    }
+
+    req->keep_alive = false;
+    res->keep_alive = false;
+    cwist_async *a = cwist_async_defer(req, res);
+    if (!a) {
+        close(job->relay_fd);
+        cwist_free(job->client_preread);
+        cwist_free(job->ws_req);
+        cwist_free(job);
+        return false;
+    }
+
+    job->url = url;
+    job->async = cwist_async_retain(a);
+    atomic_init(&job->refs, 2);
+    if (!cwist_async_add_completion_hook(a, proxy_tunnel_detach_hook, job)) {
+        proxy_tunnel_unreserve();
+        cwist_async_release(a);
+        close(job->relay_fd);
+        cwist_free(job->url);
+        cwist_free(job->ws_req);
+        cwist_free(job->client_preread);
+        cwist_free(job);
+        (void)cwist_async_abort(a, CWIST_HTTP_SERVICE_UNAVAILABLE);
+        return true;
+    }
+    if (aconn && aconn->rbuf && preread_len > 0) {
+        aconn->len = 0;
+        aconn->rbuf[0] = '\0';
+    }
+    cwist_gc_scope_disown(job->url);
+    cwist_gc_scope_disown(job->ws_req);
+    cwist_gc_scope_disown(job->client_preread);
+    cwist_gc_scope_disown(job);
+    if (!cwist_scheduler_submit(sched, proxy_tunnel_job_run, job)) {
+        proxy_tunnel_unreserve();
+        cwist_async_release(a);
+        proxy_tunnel_job_release(job);
+        (void)cwist_async_abort(a, CWIST_HTTP_SERVICE_UNAVAILABLE);
+    }
+    return true;
+}
+
+/* Attempt a WebSocket passthrough for @p req. Defers upstream dialing and
+ * handshake completion onto proxy_scheduler() via cwist_async_defer(), falling
+ * back inline only when no async completion path is available. */
 static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *res) {
     const char *path = proxy_req_path(req);
     const char *query = (req->query && req->query->data) ? req->query->data : NULL;
@@ -1971,7 +2308,7 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
     if (!proxy_peer_ip(req->client_fd, xff, sizeof(xff))) xff[0] = '\0';
 
     char reqbuf[16384];
-    size_t reqlen = proxy_ws_build_request(req, target, authority_begin, authority_len, xff,
+    size_t reqlen = proxy_ws_build_request(req, target, authority_begin, authority_len, host, xff,
                                            req->app->use_ssl, reqbuf, sizeof(reqbuf));
     if (reqlen == 0) {
         cwist_free(url);
@@ -1984,6 +2321,8 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
         proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
         return;
     }
+    if (proxy_tunnel_try_defer(req, res, true, url, reqbuf, reqlen, client_key)) return;
+
     CURL *curl = NULL;
     curl_socket_t up_fd = CURL_SOCKET_BAD;
     if (!proxy_tunnel_dial(req, url, &curl, &up_fd)) {
@@ -2001,7 +2340,9 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
 
 /* Attempt a CONNECT tunnel passthrough for @p req. The upstream is resolved
  * strictly from the registered rule table (never from the client's target),
- * and only a rule that covers the whole upstream host may be tunnelled. */
+ * and only a rule that covers the whole upstream host may be tunnelled.
+ * Defers upstream dialing and the 200 response write onto proxy_scheduler()
+ * via cwist_async_defer(), falling back inline only when defer is unavailable. */
 static void proxy_connect_passthrough(cwist_http_request *req, cwist_http_response *res) {
     const char *host = cwist_http_header_get(req->headers, "host");
     if (!host || !cwist_proxy_header_value_ok(host)) {
@@ -2064,6 +2405,8 @@ static void proxy_connect_passthrough(cwist_http_request *req, cwist_http_respon
         proxy_set_text(res, CWIST_HTTP_SERVICE_UNAVAILABLE, "503 Service Unavailable");
         return;
     }
+    if (proxy_tunnel_try_defer(req, res, false, url, NULL, 0, NULL)) return;
+
     CURL *curl = NULL;
     curl_socket_t up_fd = CURL_SOCKET_BAD;
     if (!proxy_tunnel_dial(req, url, &curl, &up_fd)) {
@@ -2246,6 +2589,12 @@ static void proxy_snapshot_config(void) {
     }
 }
 
+static void proxy_clear_started(void) {
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    g_proxy_started = false;
+    pthread_mutex_unlock(&g_proxy_rules_mu);
+}
+
 int cwist_proxy_listen(void) {
     unsigned short ports[CWIST_MULTIPORT_MAX_PORTS];
     size_t port_count = 0;
@@ -2289,22 +2638,22 @@ int cwist_proxy_listen(void) {
     if (has_http && has_https) {
         fprintf(stderr,
                 "cwist_proxy: http:// and https:// origins cannot be served together yet\n");
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     if (has_https && !have_cert) {
         fprintf(stderr, "cwist_proxy: https:// origins need cwist_proxy.cert_path/key_path\n");
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     if (has_http && have_cert) {
         fprintf(stderr, "cwist_proxy: certificate configured but every origin is http://\n");
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     bool tls = has_https || (!has_http && have_cert);
     if (cwist_proxy_transport_start() != 0) {
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     if (port_count == 0) {
@@ -2312,14 +2661,14 @@ int cwist_proxy_listen(void) {
         while (atomic_load(&g_cwist_running)) usleep(100000);
         cwist_proxy_transport_stop();
         cwist_shutdown_restore_handlers();
-        g_proxy_started = false;
+        proxy_clear_started();
         return 0;
     }
 
     cwist_app *root = proxy_build_front_app(tls);
     if (!root) {
         cwist_proxy_transport_stop();
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     root->port = ports[0];
@@ -2331,7 +2680,7 @@ int cwist_proxy_listen(void) {
             cwist_app_destroy(root);
             cwist_proxy_transport_stop();
             g_proxy_front_app_count = 0;
-            g_proxy_started = false;
+            proxy_clear_started();
             return -1;
         }
         g_proxy_front_apps[g_proxy_front_app_count++] = sub;
@@ -2351,9 +2700,7 @@ int cwist_proxy_listen(void) {
     cwist_proxy_transport_stop();
     cwist_app_internal_set_fallback(NULL, NULL);
     g_proxy_front_app_count = 0;
-    pthread_mutex_lock(&g_proxy_rules_mu);
-    g_proxy_started = false;
-    pthread_mutex_unlock(&g_proxy_rules_mu);
+    proxy_clear_started();
     cwist_app_destroy(root); /* also releases detached multiport sub-apps */
     cwist_curl_global_release();
     return rc;

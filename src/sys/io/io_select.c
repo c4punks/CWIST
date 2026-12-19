@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/io/cwist_io.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -43,6 +44,7 @@ struct cwist_io_queue {
 static job_node_t *cwist_job_node_create(cwist_job_func func, void *arg) {
     job_node_t *node = cwist_alloc(sizeof(*node));
     if (!node) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
     node->func = func;
     node->arg = arg;
     atomic_store_explicit(&node->next, NULL, memory_order_relaxed);
@@ -134,6 +136,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
     (void)capacity;
     cwist_io_queue *q = cwist_alloc(sizeof(*q));
     if (!q) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
 
     job_node_t *stub = cwist_job_node_create(NULL, NULL);
     if (!stub) {
@@ -202,6 +205,8 @@ void cwist_io_queue_run(cwist_io_queue *q) {
 
         atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         if (func) func(arg);
+
+        if (cwist_full_gc_enabled()) cwist_gc_scope_flush();
     }
 }
 

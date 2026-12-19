@@ -120,23 +120,25 @@ fi
 # --- Server -----------------------------------------------------------------
 
 WORK="$(mktemp -d)"
-ns_exec openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-    -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 \
-    || { echo "c1m: certificate generation failed" >&2; cleanup_netns; exit 2; }
-
-CWIST_WORKERS="$WORKERS" CWIST_HTTPS_IDLE_TIMEOUT_MS="${CWIST_HTTPS_IDLE_TIMEOUT_MS:-900000}" \
-    ns_exec "$SERVER_BIN" "$PORT" "$WORK/cert.pem" "$WORK/key.pem" >c1m_server.log 2>&1 &
-MASTER=$!
+MASTER=""
 CLIENT=""
 
 cleanup() {
-    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null
-    kill -TERM "$MASTER" 2>/dev/null
-    wait "$MASTER" 2>/dev/null
+    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null || true
+    [ -n "$MASTER" ] && kill -TERM "$MASTER" 2>/dev/null || true
+    [ -n "$MASTER" ] && wait "$MASTER" 2>/dev/null || true
     rm -rf "$WORK"
     cleanup_netns
 }
 trap cleanup EXIT
+
+ns_exec openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+    -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 \
+    || { echo "c1m: certificate generation failed" >&2; exit 2; }
+
+CWIST_WORKERS="$WORKERS" CWIST_HTTPS_IDLE_TIMEOUT_MS="${CWIST_HTTPS_IDLE_TIMEOUT_MS:-900000}" \
+    ns_exec "$SERVER_BIN" "$PORT" "$WORK/cert.pem" "$WORK/key.pem" >c1m_server.log 2>&1 &
+MASTER=$!
 
 URL="${ADDR_BASE}.0.1"
 for _ in $(seq 1 200); do

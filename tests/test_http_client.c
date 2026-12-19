@@ -678,6 +678,21 @@ static void test_status_line_is_length_delimited(void) {
     report(before, "length-delimited status line");
 }
 
+static void test_body_len_overflow(cwist_http_client *client) {
+    int f0 = g_failures;
+    cwist_http_header_node *headers = NULL;
+    cwist_http_header_add(&headers, "X-Test", "1");
+    cwist_http_response *res = NULL;
+    const char dummy = 'x';
+    cwist_error_t err = cwist_http_client_request(client, "http://127.0.0.1:1/overflow",
+                                                  CWIST_HTTP_POST, headers, &dummy,
+                                                  (size_t)INT64_MAX + 1u, &res);
+    CHECK(err.error.err_i16 != 0, "body_len > INT64_MAX should fail");
+    CHECK(res == NULL, "response should stay NULL on body_len overflow");
+    cwist_http_header_free_all(headers);
+    printf("[%s] body_len > INT64_MAX rejected (#1731)\n", g_failures == f0 ? "PASS" : "FAIL");
+}
+
 int main(void) {
     printf("Testing cwist_http_client against a loopback CWIST server...\n");
     test_status_line_is_length_delimited();
@@ -734,6 +749,7 @@ int main(void) {
     if (client) {
         test_closed_port(client);
         test_file_scheme(client);
+        test_body_len_overflow(client);
         cwist_http_client_destroy(client);
     }
 

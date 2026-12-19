@@ -99,6 +99,21 @@ static void test_transfer_sqlite_to_socket(void) {
     cJSON_free(text);
     cJSON_Delete(rows);
 
+    /* Legacy cells: BLOB, empty BLOB, REAL, and NULL must be converted from
+     * their storage class without corrupting values via column_text first. */
+    assert(cwist_orm_exec(orm, "CREATE TABLE cells(ab BLOB, bb BLOB, eb BLOB, rf REAL, nz TEXT);")
+               .error.err_i16 == 0);
+    assert(cwist_orm_exec(orm, "INSERT INTO cells VALUES(X'616263', X'00FF', X'', 3.5, NULL);")
+               .error.err_i16 == 0);
+    rows = NULL;
+    assert(cwist_orm_select(orm, "cells", "*", NULL, &rows).error.err_i16 == 0);
+    assert(rows && cJSON_GetArraySize(rows) == 1);
+    text = cJSON_PrintUnformatted(cJSON_GetArrayItem(rows, 0));
+    assert(text);
+    assert(strcmp(text, "{\"ab\":\"abc\",\"bb\":\"AP8=\",\"eb\":\"\",\"rf\":3.5,\"nz\":null}") == 0);
+    cJSON_free(text);
+    cJSON_Delete(rows);
+
     rows = NULL;
 #ifdef CWIST_TEST_WRAP
     fail_add = 1;

@@ -210,6 +210,11 @@ static int run_suite(cwist_job_queue_t *(*create)(void *ctx, const char *name,
                    &(cwist_job_queue_opts_t){.name = name, .visibility_timeout_ms = UINT64_MAX});
         CHECK(invalid_q == NULL, "NATS visibility timeout above the nanosecond range was accepted");
     }
+    make_name(name, sizeof(name), tag);
+    cwist_job_queue_t *bad_delay_q =
+        create(ctx, name,
+               &(cwist_job_queue_opts_t){.name = name, .retry_delay_ms = (uint64_t)INT64_MAX + 1});
+    CHECK(bad_delay_q == NULL, "retry_delay_ms above INT64_MAX was accepted");
     if (t_enqueue_claim_ack(q) != 0) return -1;
     cwist_job_queue_destroy(q);
 

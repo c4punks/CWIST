@@ -15,6 +15,7 @@ const cString = support.cString;
 const z = support.z;
 const zOpt = support.zOpt;
 const CwistString = support.CwistString;
+const CwistBytes = support.CwistBytes;
 
 // --- Router -------------------------------------------------------------
 
@@ -478,14 +479,15 @@ pub const health = struct {
         var count: usize = 0;
         var overall: c.cwist_health_status_t = c.CWIST_HEALTH_OK;
         c.cwist_healthz_run(&raw, @min(raw.len, out.len), &count, &overall);
-        for (raw[0..count], 0..) |p, i| {
+        const written = @min(count, @min(raw.len, out.len));
+        for (raw[0..written], 0..) |p, i| {
             out[i] = .{
                 .name = cString(p.name) orelse "",
                 .status = Status.fromC(p.status),
                 .message = cString(p.message),
             };
         }
-        return .{ .results = out[0..count], .overall = Status.fromC(overall) };
+        return .{ .results = out[0..written], .overall = Status.fromC(overall) };
     }
 
     /// Fills `res` with the health JSON: 200 when everything is ok, 503
@@ -767,10 +769,13 @@ pub const Bdr = struct {
             fn call(arg: ?*anyopaque, out_data: [*c]?*anyopaque, out_len: [*c]usize, out_free: [*c]?*const fn (?*anyopaque) callconv(.c) void) callconv(.c) bool {
                 const fresh: ?CwistString = refresh(support.ctxCast(Context, arg));
                 const blob = fresh orelse return false;
+                if (blob.len == 0) {
+                    blob.deinit();
+                    return false;
+                }
                 out_data.* = blob.ptr;
                 out_len.* = blob.len;
-                // NULL selects cwist_free, which is what a CwistString needs.
-                out_free.* = null;
+                out_free.* = &c.cwist_free;
                 return true;
             }
         };
@@ -778,11 +783,11 @@ pub const Bdr = struct {
     }
 
     /// A copy of the cached response, owned by the caller; null on a miss.
-    pub fn copyGet(self: Bdr, method: [:0]const u8, path: [:0]const u8) ?CwistString {
+    pub fn copyGet(self: Bdr, method: [:0]const u8, path: [:0]const u8) ?CwistBytes {
         if (support.hasNul(method) or support.hasNul(path)) return null;
         var len: usize = 0;
         const p = c.cwist_bdr_copy_get(self.raw, method.ptr, path.ptr, &len) orelse return null;
-        return CwistString.takeLen(@ptrCast(p), len);
+        return CwistBytes.take(@ptrCast(p), len);
     }
 
     /// The cached response without a copy, pinned so a concurrent update

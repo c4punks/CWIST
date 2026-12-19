@@ -2,6 +2,7 @@
 #include <cwist/core/db/nuke_db.h>
 #include <cwist/core/db/sql.h>
 #include <cjson/cJSON.h>
+#include <signal.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <string.h>
@@ -61,6 +62,11 @@ int main(void) {
         return 1;
     }
 
+    sigset_t mask_before, mask_after;
+    sigemptyset(&mask_before);
+    assert(pthread_sigmask(SIG_SETMASK, NULL, &mask_before) == 0);
+    bool term_was_blocked = sigismember(&mask_before, SIGTERM) == 1;
+
     if (cwist_nuke_init(db_path, 0) != 0) {
         fprintf(stderr, "cwist_nuke_init failed\n");
         unlink(db_path);
@@ -83,6 +89,14 @@ int main(void) {
     test_integrity_check(&db);
     test_null_db_guards();
 
+    /* #1733: deserialize must free data with sqlite3_free even when data_len <= 0. */
+    unsigned char *dummy0 = sqlite3_malloc(16);
+    assert(dummy0 != NULL);
+    assert(cwist_nuke_deserialize(dummy0, 0) == -1);
+    unsigned char *dummy_neg = sqlite3_malloc(16);
+    assert(dummy_neg != NULL);
+    assert(cwist_nuke_deserialize(dummy_neg, -5) == -1);
+
     assert(sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS stable_state(id INT);", NULL, NULL,
                         NULL) == SQLITE_OK);
     assert(cwist_nuke_force_disk_mode() == 0);
@@ -95,6 +109,12 @@ int main(void) {
     printf("[NukeDB] Missing-record safety tests passed.\n");
 
     cwist_nuke_close();
+
+    /* #1733: signal mask must be restored on close. */
+    sigemptyset(&mask_after);
+    assert(pthread_sigmask(SIG_SETMASK, NULL, &mask_after) == 0);
+    assert((sigismember(&mask_after, SIGTERM) == 1) == term_was_blocked);
+
     setup = NULL;
     assert(sqlite3_open(db_path, &setup) == SQLITE_OK);
     sqlite3_stmt *stmt = NULL;

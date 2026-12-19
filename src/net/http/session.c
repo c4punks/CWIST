@@ -90,6 +90,11 @@ typedef struct session_revocation {
  * sessions were invalidated. A binary min-heap on expires_at drives expiry:
  * expired entries are pruned from the heap top on every access, and when
  * the set reaches its cap the entry that expires soonest is evicted.
+ *
+ * Limitation: g_revocations is process-local. In pre-fork multi-worker
+ * deployments, revoking a session in one worker process does not revoke it
+ * in sibling worker processes; cross-worker logout requires a shared
+ * external store or session-secret rotation.
  */
 #ifndef CWIST_SESSION_REVOCATION_MAX
 #define CWIST_SESSION_REVOCATION_MAX ((size_t)1 << 17)
@@ -229,7 +234,7 @@ static bool session_hmac_sha256(const char *key, size_t key_len, const char *msg
 static char *generate_secret(size_t len) {
     char *secret = cwist_alloc(len * 2 + 1);
     if (!secret) return NULL;
-    int fd = open("/dev/urandom", O_RDONLY);
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
         unsigned char *buf CWIST_DEFER_FREE = cwist_alloc(len);
         if (!buf) {
@@ -302,14 +307,15 @@ static char *generate_secret(size_t len) {
  * @return 0 on success.
  * @retval -1 if app is NULL or the secret could not be set.
  */
-int cwist_app_use_session(cwist_app *app, const char *secret) {
-    if (!app) return -1;
+static pthread_mutex_t g_session_config_lock = PTHREAD_MUTEX_INITIALIZER;
 
+static int app_use_session_locked(cwist_app *app, const char *secret) {
     /* Handle self-aliasing: if secret points to app->session_secret, it is already active */
     if (secret && app->session_secret && secret == app->session_secret) {
         if (!app->session_name) {
             char *def_name = cwist_strdup(CWIST_SESSION_DEFAULT_NAME);
             if (!def_name) return -1;
+            cwist_gc_scope_disown(def_name);
             app->session_name = def_name;
         }
         if (app->session_max_age <= 0) app->session_max_age = CWIST_SESSION_DEFAULT_MAX_AGE;
@@ -333,6 +339,8 @@ int cwist_app_use_session(cwist_app *app, const char *secret) {
         }
     }
 
+    cwist_gc_scope_disown(new_secret);
+    if (new_name) cwist_gc_scope_disown(new_name);
     if (app->session_secret) cwist_free(app->session_secret);
     app->session_secret = new_secret;
     if (new_name) {
@@ -340,6 +348,14 @@ int cwist_app_use_session(cwist_app *app, const char *secret) {
     }
     if (app->session_max_age <= 0) app->session_max_age = CWIST_SESSION_DEFAULT_MAX_AGE;
     return 0;
+}
+
+int cwist_app_use_session(cwist_app *app, const char *secret) {
+    if (!app) return -1;
+    pthread_mutex_lock(&g_session_config_lock);
+    int rc = app_use_session_locked(app, secret);
+    pthread_mutex_unlock(&g_session_config_lock);
+    return rc;
 }
 
 /**
@@ -350,11 +366,17 @@ int cwist_app_use_session(cwist_app *app, const char *secret) {
  */
 void cwist_app_set_session_name(cwist_app *app, const char *name) {
     if (!app || !name) return;
+    pthread_mutex_lock(&g_session_config_lock);
     /* Keep the current name if the copy fails rather than leave it NULL. */
     char *copy = cwist_strdup(name);
-    if (!copy) return;
+    if (!copy) {
+        pthread_mutex_unlock(&g_session_config_lock);
+        return;
+    }
+    cwist_gc_scope_disown(copy);
     if (app->session_name) cwist_free(app->session_name);
     app->session_name = copy;
+    pthread_mutex_unlock(&g_session_config_lock);
 }
 
 /**
@@ -365,7 +387,9 @@ void cwist_app_set_session_name(cwist_app *app, const char *name) {
  */
 void cwist_app_set_session_max_age(cwist_app *app, int seconds) {
     if (!app || seconds <= 0) return;
+    pthread_mutex_lock(&g_session_config_lock);
     app->session_max_age = seconds;
+    pthread_mutex_unlock(&g_session_config_lock);
 }
 
 /* --- JSON serialization helpers ----------------------------------------- */
@@ -402,8 +426,12 @@ static bool verify_signature(cwist_app *app, const char *payload_b64, const char
     uint8_t sig[32];
     if (base64_decode(sig_b64, sig, sizeof(sig)) != 32) return false;
     uint8_t expected[32];
-    if (!session_hmac_sha256(app->session_secret, strlen(app->session_secret), payload_b64,
-                             strlen(payload_b64), expected)) {
+    pthread_mutex_lock(&g_session_config_lock);
+    bool hmac_ok = app->session_secret &&
+                   session_hmac_sha256(app->session_secret, strlen(app->session_secret),
+                                       payload_b64, strlen(payload_b64), expected);
+    pthread_mutex_unlock(&g_session_config_lock);
+    if (!hmac_ok) {
         return false;
     }
 #if !defined(CWIST_PLATFORM_HOSTED)
@@ -634,8 +662,11 @@ static void revocation_insert(session_revocation *entry, time_t now) {
     if (g_revocations.seed == 0) {
         /* Keys are not attacker-chosen (see revocation_bucket), so the seed
          * only needs to differ between processes, not be unpredictable. */
+        struct timespec ts = {0};
+        (void)clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t seed = (uint64_t)now ^ ((uint64_t)(uintptr_t)&g_revocations << 16) ^
-                        ((uint64_t)(uintptr_t)entry << 32) ^ (uint64_t)clock();
+                        ((uint64_t)(uintptr_t)entry << 32) ^
+                        ((uint64_t)ts.tv_sec ^ (uint64_t)ts.tv_nsec);
         g_revocations.seed = seed | 1;
     }
     while (g_revocations.max_entries > 0 && g_revocations.count >= g_revocations.max_entries) {
@@ -757,14 +788,25 @@ size_t cwist_session_revocation_set_max(size_t max_entries) {
 cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
                                      cwist_http_response *res) {
     if (!app || !req || !res) return NULL;
-    if (!app->session_secret && cwist_app_use_session(app, NULL) != 0) return NULL;
+    pthread_mutex_lock(&g_session_config_lock);
+    if (!app->session_secret && app_use_session_locked(app, NULL) != 0) {
+        pthread_mutex_unlock(&g_session_config_lock);
+        return NULL;
+    }
+    char *session_name = app->session_name ? cwist_strdup(app->session_name) : NULL;
+    pthread_mutex_unlock(&g_session_config_lock);
+    if (!session_name) return NULL;
 
     cwist_session_t *session = cwist_alloc(sizeof(*session));
-    if (!session) return NULL;
+    if (!session) {
+        cwist_free(session_name);
+        return NULL;
+    }
     session->app = app;
     session->req = req;
     session->data = cwist_query_map_create();
     if (!session->data) {
+        cwist_free(session_name);
         cwist_free(session);
         return NULL;
     }
@@ -777,7 +819,17 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
     if (cookies) {
         const char *cookie_header = cwist_http_header_get(req->headers, "Cookie");
         cwist_cookie_parse(cookies, cookie_header);
-        const char *raw = cwist_cookie_get(cookies, app->session_name);
+        const char *raw = NULL;
+        if (app->use_ssl && strncmp(session_name, "__Host-", 7) != 0) {
+            char host_name[128];
+            int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
+            if (n > 0 && (size_t)n < sizeof(host_name)) {
+                raw = cwist_cookie_get(cookies, host_name);
+            }
+        }
+        if (!raw) {
+            raw = cwist_cookie_get(cookies, session_name);
+        }
         if (raw) {
             /* On OOM the cookie is treated as absent: a fresh session. */
             char *copy = cwist_strdup(raw);
@@ -826,6 +878,7 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
         cwist_query_map_destroy(cookies);
     }
 
+    cwist_free(session_name);
     req->session = session;
     return session;
 }
@@ -938,12 +991,17 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
         /* Delete with the attributes the cookie was set with. A __Host- or
          * __Secure- name needs Secure, and some browsers keep a cookie whose
          * deletion does not match its Path/Secure attributes (#957). */
+        pthread_mutex_lock(&g_session_config_lock);
+        char *del_name = session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+        pthread_mutex_unlock(&g_session_config_lock);
+        if (!del_name) return -1;
         cwist_cookie_options del = {0};
         del.path = "/";
         del.http_only = true;
         del.secure = session->app->use_ssl;
         del.same_site = "Lax";
-        int rc = cwist_cookie_delete_ex(res, session->app->session_name, &del);
+        int rc = cwist_cookie_delete_ex(res, del_name, &del);
+        cwist_free(del_name);
         if (rc == 0) {
             session->modified = false;
             session->loaded = false;
@@ -954,41 +1012,66 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     if (!session->session_id) session->session_id = generate_secret(16);
     if (!session->session_id) return -1;
 
+    pthread_mutex_lock(&g_session_config_lock);
+    char *commit_name = session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+    int commit_max_age = session->app->session_max_age;
+    pthread_mutex_unlock(&g_session_config_lock);
+    if (!commit_name) return -1;
+
     json_ctx_t ctx = {.ok = true};
     ctx.json = cJSON_CreateObject();
-    if (!ctx.json) return -1;
-    time_t expires_at = time(NULL) + session->app->session_max_age;
+    if (!ctx.json) {
+        cwist_free(commit_name);
+        return -1;
+    }
+    time_t expires_at = time(NULL) + commit_max_age;
     if (!cJSON_AddNumberToObject(ctx.json, "__cwist_exp", (double)expires_at) ||
         !cJSON_AddStringToObject(ctx.json, "__cwist_jti", session->session_id)) {
         cJSON_Delete(ctx.json);
+        cwist_free(commit_name);
         return -1;
     }
     cwist_query_map_foreach(session->data, add_to_json, &ctx);
     if (!ctx.ok) {
         cJSON_Delete(ctx.json);
+        cwist_free(commit_name);
         return -1;
     }
     char *raw = cJSON_PrintUnformatted(ctx.json);
     cJSON_Delete(ctx.json);
-    if (!raw) return -1;
+    if (!raw) {
+        cwist_free(commit_name);
+        return -1;
+    }
 
     char *payload_b64 = session_base64_encode((const uint8_t *)raw, strlen(raw));
     cJSON_free(raw);
-    if (!payload_b64) return -1;
+    if (!payload_b64) {
+        cwist_free(commit_name);
+        return -1;
+    }
     if (strlen(payload_b64) > 8192) {
         cwist_free(payload_b64);
+        cwist_free(commit_name);
         return -1;
     }
 
     uint8_t sig[32];
-    if (!session_hmac_sha256(session->app->session_secret, strlen(session->app->session_secret),
-                             payload_b64, strlen(payload_b64), sig)) {
+    pthread_mutex_lock(&g_session_config_lock);
+    bool hmac_ok = session->app->session_secret &&
+                   session_hmac_sha256(session->app->session_secret,
+                                       strlen(session->app->session_secret), payload_b64,
+                                       strlen(payload_b64), sig);
+    pthread_mutex_unlock(&g_session_config_lock);
+    if (!hmac_ok) {
         cwist_free(payload_b64);
+        cwist_free(commit_name);
         return -1;
     }
     char *sig_b64 = session_base64_encode(sig, sizeof(sig));
     if (!sig_b64) {
         cwist_free(payload_b64);
+        cwist_free(commit_name);
         return -1;
     }
 
@@ -997,18 +1080,36 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     if (cookie_value) snprintf(cookie_value, cookie_len + 1, "%s.%s", payload_b64, sig_b64);
     cwist_free(payload_b64);
     cwist_free(sig_b64);
-    if (!cookie_value) return -1;
-    /* Browsers silently drop a cookie whose name and value exceed 4096
+    if (!cookie_value) {
+        cwist_free(commit_name);
+        return -1;
+    }
+    /* Browsers silently drop a cookie whose name and encoded value exceed 4096
      * bytes, so the session would be lost on the next request (#998). */
-    if (strlen(session->app->session_name) + 1 + strlen(cookie_value) >
-        CWIST_SESSION_MAX_COOKIE_BYTES) {
-        fprintf(stderr, "[CWIST] session cookie too large (%zu bytes); not sent\n",
-                strlen(cookie_value));
+    size_t encoded_len = 0;
+    for (const unsigned char *p = (const unsigned char *)cookie_value; *p; p++) {
+        unsigned char c = *p;
+        bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                    c == '-' || c == '_' || c == '.' || c == '~';
+        encoded_len += safe ? 1 : 3;
+    }
+    size_t name_len = strlen(commit_name);
+    if (name_len > CWIST_SESSION_MAX_COOKIE_BYTES - 1 ||
+        encoded_len > CWIST_SESSION_MAX_COOKIE_BYTES - 1 - name_len) {
+        fprintf(stderr, "[CWIST] session cookie too large (%zu encoded bytes); not sent\n",
+                encoded_len);
         cwist_free(cookie_value);
+        cwist_free(commit_name);
         return -1;
     }
 
-    session_revocation *revocation = session->revocation;
+    /* When a loaded legacy cookie lacked __cwist_jti, committing mints a new
+     * session_id and replaces the cookie. Keep the original revocation entry
+     * (signature + original expiry) so we can revoke it on commit rather than
+     * overwriting its signature and letting the old cookie survive logout. */
+    session_revocation *old_legacy =
+        (session->revocation && !session->revocation->session_id) ? session->revocation : NULL;
+    session_revocation *revocation = old_legacy ? NULL : session->revocation;
     bool fresh = revocation == NULL;
     if (fresh) revocation = cwist_alloc(sizeof(*revocation));
     char *signature_copy = revocation ? cwist_strdup(strstr(cookie_value, ".") + 1) : NULL;
@@ -1019,6 +1120,7 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
         cwist_free(signature_copy);
         cwist_free(id_copy);
         cwist_free(cookie_value);
+        cwist_free(commit_name);
         return -1;
     }
     if (fresh) {
@@ -1029,18 +1131,25 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
 
     cwist_cookie_options opts = {0};
     opts.path = "/";
-    opts.max_age_seconds = session->app->session_max_age;
+    opts.max_age_seconds = commit_max_age;
     opts.http_only = true;
     opts.secure = session->app->use_ssl;
     opts.same_site = "Lax";
 
-    int rc = cwist_cookie_set(res, session->app->session_name, cookie_value, &opts);
+    int rc = cwist_cookie_set(res, commit_name, cookie_value, &opts);
     cwist_free(cookie_value);
+    cwist_free(commit_name);
     if (rc != 0) {
         if (fresh) cwist_free(revocation);
         cwist_free(signature_copy);
         cwist_free(id_copy);
         return rc;
+    }
+
+    if (old_legacy) {
+        pthread_mutex_lock(&g_session_revocations_lock);
+        revocation_insert(old_legacy, time(NULL));
+        pthread_mutex_unlock(&g_session_revocations_lock);
     }
 
     if (fresh) {
@@ -1105,9 +1214,39 @@ static void cwist_mw_session_handler(cwist_http_request *req, cwist_http_respons
  * @return Middleware function that starts and commits sessions per request.
  */
 cwist_middleware_func cwist_mw_session(cwist_app *app) {
-    if (app && !app->session_secret) {
-        cwist_app_use_session(app, NULL);
+    if (app) {
+        pthread_mutex_lock(&g_session_config_lock);
+        if (!app->session_secret) {
+            app_use_session_locked(app, NULL);
+        }
+        pthread_mutex_unlock(&g_session_config_lock);
     }
     CWIST_UNUSED(app);
     return cwist_mw_session_handler;
+}
+
+const char *cwist_session_internal_id(const cwist_session_t *session) {
+    if (!session || !session->loaded || !session->session_id || !session->session_id[0]) {
+        return NULL;
+    }
+    return session->session_id;
+}
+
+char *cwist_session_internal_dup_secret(const cwist_app *app) {
+    if (!app) return NULL;
+    pthread_mutex_lock(&g_session_config_lock);
+    char *copy = (app->session_secret && app->session_secret[0])
+                     ? cwist_strdup(app->session_secret)
+                     : NULL;
+    pthread_mutex_unlock(&g_session_config_lock);
+    return copy;
+}
+
+char *cwist_session_internal_dup_name(const cwist_app *app) {
+    if (!app) return NULL;
+    pthread_mutex_lock(&g_session_config_lock);
+    char *copy =
+        (app->session_name && app->session_name[0]) ? cwist_strdup(app->session_name) : NULL;
+    pthread_mutex_unlock(&g_session_config_lock);
+    return copy;
 }
