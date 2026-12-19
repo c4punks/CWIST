@@ -31,6 +31,7 @@ bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx) {
         CWIST_LOG_ERROR("PQC layer requires TLS 1.3");
         return false;
     }
+    SSL_CTX_set_options(ctx, SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1 | SSL_OP_NO_TLSv1_2);
     return true;
 #else
     const char *groups = app->tls_groups;

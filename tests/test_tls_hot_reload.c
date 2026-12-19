@@ -16,6 +16,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/shutdown.h>
+#include <cwist/core/mem/alloc.h>
 #include <cwist/net/http/http3.h>
 #include <cwist/net/http/http3_client.h>
 #include <arpa/inet.h>
@@ -460,6 +461,61 @@ static void test_context_level_reload(void) {
     printf("[PASS] context-level reload APIs.\n");
 }
 
+/* --- Concurrent context reloads (#1733) ------------------------------------ */
+
+typedef struct {
+    cwist_https_context *hctx;
+    int iters;
+    int tid_idx;
+} reload_worker_arg_t;
+
+static void *reload_worker(void *arg) {
+    reload_worker_arg_t *w = (reload_worker_arg_t *)arg;
+    for (int i = 0; i < w->iters; i++) {
+        bool use_a = ((i + w->tid_idx) % 2) == 0;
+        const char *cert = use_a ? g_cert_a : g_cert_b;
+        const char *key = use_a ? g_key_a : g_key_b;
+        cwist_error_t err = cwist_https_reload_context(w->hctx, cert, key, NULL);
+        assert(cwist_error_is_ok(&err));
+    }
+    return NULL;
+}
+
+static void test_concurrent_context_reload(void) {
+    printf("Testing concurrent cwist_https_reload_context()...\n");
+    cwist_https_context *hctx = NULL;
+    cwist_error_t err = cwist_https_init_context(&hctx, g_cert_a, g_key_a);
+    assert(cwist_error_is_ok(&err));
+
+    /* Force the lazy ticket_key initialization path inside reload under
+     * contention to verify reloads are serialized and share one key. */
+    if (hctx->ticket_key) {
+        cwist_free(hctx->ticket_key);
+        hctx->ticket_key = NULL;
+    }
+
+    enum { NTHREADS = 4, ITERS = 8 };
+    pthread_t threads[NTHREADS];
+    reload_worker_arg_t args[NTHREADS];
+    for (int i = 0; i < NTHREADS; i++) {
+        args[i].hctx = hctx;
+        args[i].iters = ITERS;
+        args[i].tid_idx = i;
+        assert(pthread_create(&threads[i], NULL, reload_worker, &args[i]) == 0);
+    }
+    for (int i = 0; i < NTHREADS; i++) {
+        assert(pthread_join(threads[i], NULL) == 0);
+    }
+
+    assert(hctx->ticket_key != NULL);
+    char cn[64];
+    ctx_cert_cn(hctx->ctx, cn, sizeof(cn));
+    assert(strcmp(cn, "reload-a.local") == 0 || strcmp(cn, "reload-b.local") == 0);
+
+    cwist_https_destroy_context(hctx);
+    printf("[PASS] concurrent cwist_https_reload_context().\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     if (!run_cmd("command -v openssl >/dev/null 2>&1")) {
@@ -469,6 +525,7 @@ int main(void) {
     generate_fixtures();
     test_reload_rejects_unconfigured_app();
     test_context_level_reload();
+    test_concurrent_context_reload();
     test_https_hot_reload();
     test_http3_hot_reload();
     remove_fixtures();
