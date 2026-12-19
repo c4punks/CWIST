@@ -113,6 +113,55 @@ static void test_thread_exit_sweep(void) {
     printf("test_https_full_gc: thread-exit sweep closed the forgotten connection\n");
 }
 
+/* --- dispatched pending handshake survives dispatcher thread exit (#1726) --- */
+#include <stdatomic.h>
+
+typedef struct {
+    cwist_https_context *ctx;
+    int server_fd;
+    _Atomic int *handled;
+} dispatch_arg_t;
+
+static void dispatch_noop_handler(cwist_https_connection *conn, void *user_ctx) {
+    (void)conn;
+    _Atomic int *handled = (_Atomic int *)user_ctx;
+    atomic_fetch_add_explicit(handled, 1, memory_order_release);
+}
+
+static void *thread_dispatches_and_exits(void *arg) {
+    dispatch_arg_t *da = (dispatch_arg_t *)arg;
+    cwist_https_dispatch(da->server_fd, da->ctx, dispatch_noop_handler, da->handled);
+    /* Return immediately so full-GC exit sweep runs while shepherd owns p. */
+    return NULL;
+}
+
+static void test_dispatch_full_gc_thread_exit(void) {
+    cwist_https_context *ctx = NULL;
+    assert(cwist_https_init_context(&ctx, TEST_CERT, TEST_KEY).error.err_i16 == 0);
+    assert(https_pool_init() == 0);
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    _Atomic int handled = 0;
+    dispatch_arg_t da = {.ctx = ctx, .server_fd = sv[0], .handled = &handled};
+    pthread_t dispatcher;
+    assert(pthread_create(&dispatcher, NULL, thread_dispatches_and_exits, &da) == 0);
+    assert(pthread_join(dispatcher, NULL) == 0);
+
+    /* Now finish the handshake from the peer; shepherd must still hold live p. */
+    run_tls_client(sv[1]);
+
+    for (int i = 0; i < 200 && atomic_load_explicit(&handled, memory_order_acquire) == 0; i++) {
+        usleep(10000);
+    }
+    assert(atomic_load_explicit(&handled, memory_order_acquire) == 1);
+
+    https_pool_destroy();
+    cwist_https_destroy_context(ctx);
+    printf("test_https_full_gc: dispatch survives dispatcher thread exit\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN); /* the client side of the test closes its fd
                                * right after SSL_shutdown(); the server's
@@ -122,6 +171,7 @@ int main(void) {
     cwist_full_gc(true);
     test_explicit_close();
     test_thread_exit_sweep();
+    test_dispatch_full_gc_thread_exit();
     printf("test_https_full_gc: ok\n");
     return 0;
 }
