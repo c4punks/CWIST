@@ -155,6 +155,21 @@ static void check_final_status_coercion(void) {
     cwist_http_response_destroy(up);
 }
 
+static void check_cookie_field_preserves_existing(void) {
+    /* #1701: rejected Cookie append must not drop existing Cookie header. */
+    cwist_http_header_node *headers = NULL;
+    require_ok(cwist_http_header_add_cookie_field(&headers, "a=1"));
+    cwist_error_t err = cwist_http_header_add_cookie_field(&headers, "b=2\r\ninjected: 1");
+    REQUIRE(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    const char *cookie = cwist_http_header_get(headers, "cookie");
+    REQUIRE(cookie && strcmp(cookie, "a=1") == 0);
+    require_ok(cwist_http_header_add_cookie_field(&headers, "b=2"));
+    cookie = cwist_http_header_get(headers, "cookie");
+    REQUIRE(cookie && strcmp(cookie, "a=1; b=2") == 0);
+    cwist_http_header_free_all(headers);
+}
+
 int main(void) {
     REQUIRE(cwist_http_stringify_response(NULL) == NULL);
     cwist_http_response *overflow = cwist_http_response_create();
@@ -177,6 +192,7 @@ int main(void) {
                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2");
     check_borrowed_headers();
     check_final_status_coercion();
+    check_cookie_field_preserves_existing();
     puts("test_http_stringify: 8 wire cases, borrowed headers, and NULL input passed");
     return 0;
 }
