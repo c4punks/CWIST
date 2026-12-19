@@ -1792,7 +1792,7 @@ static lsquic_stream_ctx_t *cwist_h3_on_new_stream(void *stream_if_ctx, lsquic_s
     if (!st) return NULL;
     st->stream = stream;
     st->conn_ctx = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
-    if (!st->conn_ctx || st->conn_ctx->tls_early || !st->conn_ctx->tls_done) {
+    if (!st->conn_ctx || st->conn_ctx->tls_early) {
         st->early_seen = 1;
     }
     st->req = cwist_http_request_create();
@@ -3002,7 +3002,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
     if (!st) return;
 
     h3_conn_ctx_t *rd_cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
-    if (!rd_cc || rd_cc->tls_early || !rd_cc->tls_done) {
+    if (!rd_cc || rd_cc->tls_early) {
         st->early_seen = 1;
     }
 
@@ -3204,7 +3204,7 @@ static void cwist_h3_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h)
                 bool is_early_data =
                     __atomic_load_n(&h3_ctx->early_data_enabled, __ATOMIC_ACQUIRE) &&
                     __atomic_load_n(&h3_ctx->early_data_guard, __ATOMIC_ACQUIRE) &&
-                    (st->early_seen || !ecc || ecc->tls_early || !ecc->tls_done);
+                    (st->early_seen || !ecc || ecc->tls_early);
                 if (is_early_data && !h3_early_request_allowed(ecc, st->req, body_len)) {
                     /* RFC 8470 section 5.2: refuse replayable early data the
                      * policy does not allow, so the client retries after
@@ -4195,11 +4195,19 @@ static void cwist_h3_tls_info_cb(const SSL *ssl, int where, int ret) {
     if (!conn) return;
     if (where & SSL_CB_HANDSHAKE_DONE) {
         h3_conn_ctx_t *cc = (h3_conn_ctx_t *)lsquic_conn_get_ctx(conn);
-        h3_early_forget((SSL *)ssl, cc == NULL && SSL_in_early_data(ssl));
         if (cc) {
+            h3_early_forget((SSL *)ssl, false);
             cc->tls_group = SSL_get_group_id(ssl);
             cc->tls_early = 0;
             cc->tls_done = 1;
+        } else if (SSL_in_early_data(ssl)) {
+            /* Keep any already-parked early-data entry until
+             * h3_early_claim() transfers it to the new conn ctx; only mark
+             * H3_EARLY_DONE when no entry is parked. */
+            pthread_once(&g_h3_early_once, h3_early_ex_init);
+            if (g_h3_early_ex_idx >= 0 && !SSL_get_ex_data(ssl, g_h3_early_ex_idx)) {
+                SSL_set_ex_data((SSL *)ssl, g_h3_early_ex_idx, H3_EARLY_DONE);
+            }
         }
         return;
     }

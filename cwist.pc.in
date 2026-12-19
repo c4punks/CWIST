@@ -8,7 +8,10 @@ Name: cwist
 Description: C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, PQC TLS)
 URL: https://github.com/c4punks/CWIST
 Version: @VERSION@
-Requires: libzstd libbrotlienc libbrotlicommon libbrotlidec libcurl libnghttp2
-Libs: -L${libdir} -L${depsdir} -lcwist @WEBRTC_LIBS@ @NATS_LIBS@ -lttak -lcjson -luriparser @HTTP3_LIBS@ @TLS_LIBS@ -lz -ldl -lpthread -lm -lstdc++ @DB_LIBS@
+# libcurl and libnghttp2 stay as plain -l flags (not Requires) because
+# pkg-config --static expands Ubuntu's libcurl.pc Libs.private into
+# uninstalled static-only transitive deps (-lidn2, -lrtmp, -lssh, ...).
+Requires: libzstd libbrotlienc libbrotlicommon libbrotlidec
+Libs: -L${libdir} -L${depsdir} -lcwist @WEBRTC_LIBS@ @NATS_LIBS@ -lttak -lcjson -luriparser @HTTP3_LIBS@ @TLS_LIBS@ -lz -ldl -lpthread -lm -lstdc++ -lcurl -lnghttp2 @DB_LIBS@
 Libs.private:
 Cflags: -I${includedir} -I${includedir}/cwist/vendor -D_POSIX_C_SOURCE=200809L
