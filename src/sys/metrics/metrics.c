@@ -219,10 +219,18 @@ void cwist_metric_add(cwist_metrics_registry_t *reg, cwist_metric_id_t id, uintm
 }
 
 static bool cwist_metric_scaled_value(long double value, intmax_t *scaled) {
-    if (!cwist_number_long_double_is_finite(value) || value > (long double)INTMAX_MAX / 1000.0L ||
-        value < (long double)INTMAX_MIN / 1000.0L)
+    if (!cwist_number_long_double_is_finite(value)) return false;
+    /* INTMAX_MIN is an exact power of two (-2^63), so both bounds are exact
+     * in IEEE binary64 and x87 80-bit long double. Check rounded < upper so
+     * rounding up to 2^63 never reaches the intmax_t cast. */
+    const long double lower = (long double)INTMAX_MIN;
+    const long double upper = -lower;
+    if (value < lower / 1000.0L || value > upper / 1000.0L) return false;
+    long double rounded = roundl(value * 1000.0L);
+    if (!cwist_number_long_double_is_finite(rounded) || rounded < lower || rounded >= upper) {
         return false;
-    *scaled = (intmax_t)roundl(value * 1000.0L);
+    }
+    *scaled = (intmax_t)rounded;
     return true;
 }
 

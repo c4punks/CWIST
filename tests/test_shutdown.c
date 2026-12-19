@@ -11,6 +11,8 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <string.h>
+#include <errno.h>
+#include <assert.h>
 
 static void hello_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
@@ -70,6 +72,23 @@ int main(void) {
     }
 
     if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        pid_t ep = fork();
+        assert(ep >= 0);
+        if (ep == 0) {
+            cwist_shutdown_reset();
+            cwist_shutdown_install_handlers();
+            errno = EPROTO;
+            raise(SIGTERM);
+            int saved = errno;
+            cwist_shutdown_restore_handlers();
+            _exit(saved == EPROTO ? 0 : 1);
+        }
+        int estatus = 0;
+        assert(waitpid(ep, &estatus, 0) == ep);
+        if (!WIFEXITED(estatus) || WEXITSTATUS(estatus) != 0) {
+            fprintf(stderr, "Shutdown signal handler clobbered errno\n");
+            return 1;
+        }
         printf("Passed graceful shutdown test.\n");
         return 0;
     }

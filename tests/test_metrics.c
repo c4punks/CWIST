@@ -48,6 +48,13 @@ void test_metrics_gauge(void) {
     assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
     cwist_metric_set(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, strtold("nan", NULL));
     assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
+    long double over_max = (-(long double)INTMAX_MIN) / 1000.0L;
+    cwist_metric_set(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, over_max);
+    assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
+    cwist_metric_set(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, over_max * 1.001L);
+    assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
+    cwist_metric_set(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH, ((long double)INTMAX_MIN) / 1000.0L * 1.001L);
+    assert((intmax_t)cwist_metric_load(reg, CWIST_METRIC_FLOW_WINDOW_HEALTH) == -12500);
     printf("  OK\n");
 }
 

@@ -69,7 +69,7 @@ void cwist_logger_set_level(cwist_logger *log, cwist_log_level_t level) {
  * @param enabled true to colorize level prefixes, false for plain output.
  */
 void cwist_logger_set_colors(cwist_logger *log, bool enabled) {
-    if (log) log->use_colors = enabled;
+    if (log) __atomic_store_n(&log->use_colors, enabled, __ATOMIC_RELAXED);
 }
 
 /** @brief Writes one log line: timestamp, level tag, logger name, message.
@@ -89,7 +89,11 @@ static void logger_vlog(cwist_logger *log, cwist_log_level_t level, const char *
     static _Thread_local time_t cached_sec = (time_t)-1;
     static _Thread_local char time_buf[32];
     time_t now = time(NULL);
-    if (now != cached_sec) {
+    if (now == (time_t)-1) {
+        if (time_buf[0] == '\0') {
+            snprintf(time_buf, sizeof(time_buf), "1970-01-01 00:00:00");
+        }
+    } else if (now != cached_sec) {
         struct tm tm_info;
         struct tm *tm_ptr = localtime_r(&now, &tm_info);
         if (tm_ptr) {
@@ -104,8 +108,9 @@ static void logger_vlog(cwist_logger *log, cwist_log_level_t level, const char *
      * for the async writer) instead of a prefix, a message and a newline. */
     char stack_buf[1024];
     char *line = stack_buf;
-    const char *color = log->use_colors ? level_colors[level] : "";
-    const char *reset = log->use_colors ? color_reset : "";
+    bool use_colors = __atomic_load_n(&log->use_colors, __ATOMIC_RELAXED);
+    const char *color = use_colors ? level_colors[level] : "";
+    const char *reset = use_colors ? color_reset : "";
     /* With colors off, color and reset are "" and the line reads
      * "[time] [LEVEL] name: ", as before. */
     int prefix = snprintf(NULL, 0, "%s[%s]%s [%s] %s: ", color, time_buf, reset,
