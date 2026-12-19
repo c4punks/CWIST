@@ -113,39 +113,49 @@ static void log_append(char *log, size_t log_sz, const char *msg) {
 static void remove_trailing_commas(strbuf_t *b) {
     char *d = b->data;
     size_t len = b->len;
+    size_t w = 0;
     bool in_str = false;
     bool esc = false;
-    for (size_t i = 0; i < len; i++) {
+
+    for (size_t i = 0; i < len;) {
         char c = d[i];
         if (esc) {
             esc = false;
+            d[w++] = c;
+            i++;
             continue;
         }
         if (c == '\\' && in_str) {
             esc = true;
+            d[w++] = c;
+            i++;
             continue;
         }
         if (c == '"') {
             in_str = !in_str;
+            d[w++] = c;
+            i++;
             continue;
         }
-        if (in_str) continue;
-
-        if (c == ']' || c == '}') {
-            /* find last non-whitespace before i */
-            size_t j = i;
-            while (j > 0 &&
-                   (d[j - 1] == ' ' || d[j - 1] == '\t' || d[j - 1] == '\r' || d[j - 1] == '\n')) {
-                j--;
-            }
-            if (j > 0 && d[j - 1] == ',') {
-                memmove(&d[j - 1], &d[j], len - j + 1);
-                len--;
-                b->len = len;
-                i--; /* re-examine the same position */
-            }
+        if (in_str || c != ',') {
+            d[w++] = c;
+            i++;
+            continue;
         }
+
+        size_t j = i;
+        while (j < len && (d[j] == ',' || d[j] == ' ' || d[j] == '\t' || d[j] == '\r' ||
+                           d[j] == '\n')) {
+            j++;
+        }
+        bool trailing = (j < len && (d[j] == ']' || d[j] == '}'));
+        for (size_t k = i; k < j; k++) {
+            if (!trailing || d[k] != ',') d[w++] = d[k];
+        }
+        i = j;
     }
+    d[w] = '\0';
+    b->len = w;
 }
 
 /**

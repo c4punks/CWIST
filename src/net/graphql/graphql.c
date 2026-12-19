@@ -8,6 +8,13 @@
 #include "../../core/utils/number_internal.h"
 #include "../../core/utils/json_internal.h"
 
+#ifndef CWIST_GRAPHQL_MAX_TOTAL_FIELDS
+#define CWIST_GRAPHQL_MAX_TOTAL_FIELDS 256U
+#endif
+#ifndef CWIST_GRAPHQL_MAX_ARGS
+#define CWIST_GRAPHQL_MAX_ARGS 64U
+#endif
+
 typedef enum { GQL_OP_QUERY, GQL_OP_MUTATION } gql_op_type_t;
 
 typedef struct graphql_field {
@@ -373,6 +380,7 @@ static const char *parse_arguments(const char *p, const cJSON *variables, cJSON 
         return p;
     }
 
+    size_t arg_count = 0;
     bool closed = false;
     while (*p) {
         p = skip_ws_comments(p);
@@ -382,6 +390,11 @@ static const char *parse_arguments(const char *p, const cJSON *variables, cJSON 
             break;
         }
         if (*p == '\0') break;
+        if (++arg_count > CWIST_GRAPHQL_MAX_ARGS) {
+            gql_add_error(errors, "Argument count limit exceeded");
+            cJSON_Delete(args);
+            return p;
+        }
 
         const char *name_start = p;
         if (!gql_name_char(*p, true)) {
@@ -579,7 +592,11 @@ static const char *skip_operation_prelude(const char *p) {
     return p;
 }
 
-static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value) {
+static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value, unsigned int depth) {
+    if (depth > CWIST_GRAPHQL_MAX_DEPTH) {
+        cJSON_Delete(value);
+        return false;
+    }
     cJSON *existing = cJSON_GetObjectItem(parent, key);
     if (!existing) {
         if (cJSON_AddItemToObject(parent, key, value)) return true;
@@ -591,7 +608,7 @@ static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value) {
         while (child) {
             cJSON *next = child->next;
             cJSON_DetachItemViaPointer(value, child);
-            if (!gql_add_or_merge(existing, child->string, child)) {
+            if (!gql_add_or_merge(existing, child->string, child, depth + 1)) {
                 cJSON_Delete(value);
                 return false;
             }
@@ -617,7 +634,7 @@ static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value) {
 static const char *parse_selection_set(const char *p, graphql_field_t *schema_fields,
                                        const cJSON *variables, cJSON *parent_data, cJSON *errors,
                                        const cJSON *parent_value, unsigned int depth,
-                                       bool validate_only) {
+                                       size_t *total_fields, bool validate_only) {
     if (depth > CWIST_GRAPHQL_MAX_DEPTH) {
         gql_add_error(errors, "Query selection depth exceeds maximum allowed");
         return p;
@@ -639,6 +656,10 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
         if (*p == '\0') break;
         if (++field_count > CWIST_GRAPHQL_MAX_FIELDS) {
             gql_add_error(errors, "Field count limit exceeded");
+            break;
+        }
+        if (total_fields && ++(*total_fields) > CWIST_GRAPHQL_MAX_TOTAL_FIELDS) {
+            gql_add_error(errors, "Total field count limit exceeded");
             break;
         }
 
@@ -729,7 +750,7 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                 cJSON *selected = cJSON_CreateObject();
                 if (selected) {
                     p = parse_selection_set(p, schema_fields, variables, selected, errors, val,
-                                            depth + 1, validate_only);
+                                            depth + 1, total_fields, validate_only);
                 } else {
                     gql_add_error(errors, "Internal memory error building selection");
                     p = skip_selection_set(p);
@@ -743,12 +764,16 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                 cJSON *item = NULL;
                 cJSON_ArrayForEach(item, val) {
                     if (!list) break;
+                    if (total_fields && *total_fields >= CWIST_GRAPHQL_MAX_TOTAL_FIELDS) {
+                        gql_add_error(errors, "Total field count limit exceeded");
+                        break;
+                    }
                     cJSON *entry = NULL;
                     if (cJSON_IsObject(item)) {
                         entry = cJSON_CreateObject();
                         if (entry)
                             end = parse_selection_set(sel, schema_fields, variables, entry, errors,
-                                                      item, depth + 1, validate_only);
+                                                      item, depth + 1, total_fields, validate_only);
                     } else if (cJSON_IsNull(item)) {
                         entry = cJSON_CreateNull();
                     } else {
@@ -773,7 +798,7 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
             }
         }
 
-        if (val && !gql_add_or_merge(parent_data, output_key, val))
+        if (val && !gql_add_or_merge(parent_data, output_key, val, 0))
             gql_add_error(errors, "Internal memory error merging selection");
         cwist_free(token1);
         cwist_free(field_name);
@@ -931,16 +956,20 @@ cwist_error_t cwist_graphql_execute(cwist_graphql_schema_t *schema, const char *
             if (!validated) {
                 gql_add_error(errors, "Internal memory error validating query");
             } else {
+                size_t total_fields = 0;
                 const char *end = parse_selection_set(selected.selection, target_schema, variables,
-                                                      validated, errors, NULL, 1, true);
+                                                      validated, errors, NULL, 1, &total_fields,
+                                                      true);
                 /* selected.end is the byte after the closing brace; what may
                  * follow it (ignored tokens, another operation) was already
                  * checked by gql_select_operation(). */
                 if (end != selected.end)
                     gql_add_error(errors, "Unexpected trailing content after operation");
-                if (cJSON_GetArraySize(errors) == 0)
+                if (cJSON_GetArraySize(errors) == 0) {
+                    total_fields = 0;
                     (void)parse_selection_set(selected.selection, target_schema, variables, data,
-                                              errors, NULL, 1, false);
+                                              errors, NULL, 1, &total_fields, false);
+                }
                 cJSON_Delete(validated);
             }
         }
@@ -972,6 +1001,64 @@ cwist_error_t cwist_graphql_execute(cwist_graphql_schema_t *schema, const char *
     cwist_error_dispose(&out_err);
 
     return gql_error(0);
+}
+
+static const char *validate_sub_selection_set(const char *p, const cJSON *variables,
+                                              unsigned int depth, size_t *total_fields,
+                                              cJSON *errors) {
+    if (depth > CWIST_GRAPHQL_MAX_DEPTH) {
+        gql_add_error(errors, "Query selection depth exceeds maximum allowed");
+        return NULL;
+    }
+    p = skip_ws_comments(p);
+    if (*p != '{') return NULL;
+    p++;
+
+    size_t field_count = 0;
+    while (*p) {
+        p = skip_ws_comments(p);
+        if (*p == '}') {
+            if (field_count == 0) {
+                gql_add_error(errors, "Empty selection set");
+                return NULL;
+            }
+            return p + 1;
+        }
+        if (++field_count > CWIST_GRAPHQL_MAX_FIELDS) {
+            gql_add_error(errors, "Field count limit exceeded");
+            return NULL;
+        }
+        if (++(*total_fields) > CWIST_GRAPHQL_MAX_TOTAL_FIELDS) {
+            gql_add_error(errors, "Total field count limit exceeded");
+            return NULL;
+        }
+        if (!gql_name_char(*p, true)) {
+            gql_add_error(errors, "Invalid field name syntax");
+            return NULL;
+        }
+        while (*p && gql_name_char(*p, false)) p++;
+        p = skip_ws_comments(p);
+        if (*p == ':') {
+            p++;
+            p = skip_ws_comments(p);
+            if (!gql_name_char(*p, true)) {
+                gql_add_error(errors, "Invalid field name after alias");
+                return NULL;
+            }
+            while (*p && gql_name_char(*p, false)) p++;
+        }
+        cJSON *sub_args = NULL;
+        p = parse_arguments(p, variables, &sub_args, errors);
+        cJSON_Delete(sub_args);
+        if (cJSON_GetArraySize(errors) != 0) return NULL;
+        p = skip_ws_comments(p);
+        if (*p == '{') {
+            p = validate_sub_selection_set(p, variables, depth + 1, total_fields, errors);
+            if (!p) return NULL;
+        }
+    }
+    gql_add_error(errors, "Unterminated selection set");
+    return NULL;
 }
 
 /**
@@ -1045,10 +1132,15 @@ bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables,
     if (!errors) return false;
     const char *end = parse_arguments(p, variables, args_out, errors);
     end = skip_ws_comments(end);
-    if (*end == '{') end = skip_selection_set(end);
-    end = skip_ws_comments(end);
-    bool valid =
-        cJSON_GetArraySize(errors) == 0 && *end == '}' && *skip_ws_comments(end + 1) == '\0';
+    if (*end == '{') {
+        size_t total_fields = 1;
+        end = validate_sub_selection_set(end, variables, 2, &total_fields, errors);
+    }
+    bool valid = end != NULL && cJSON_GetArraySize(errors) == 0;
+    if (valid) {
+        end = skip_ws_comments(end);
+        valid = (*end == '}' && *skip_ws_comments(end + 1) == '\0');
+    }
     cJSON_Delete(errors);
     if (!valid) {
         cJSON_Delete(*args_out);

@@ -56,10 +56,19 @@ typedef enum {
     TAG_ENDBLOCK
 } template_tag_kind;
 
+/** @brief Lexical loop-variable binding chain to avoid deep-cloning context. */
+typedef struct template_scope {
+    const char *name;
+    const cJSON *value;
+    const struct template_scope *parent;
+} template_scope;
+
 /** @brief Forward declarations for recursive block and file rendering. */
-static cwist_sstring *render_internal(const char **template_str, const cJSON *context, int depth,
+static cwist_sstring *render_internal(const char **template_str, const cJSON *context,
+                                      const template_scope *scope, int depth,
                                       const template_source *source);
-static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context, int depth,
+static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context,
+                                           const template_scope *scope, int depth,
                                            const template_source *parent, const char *include_tag);
 
 /** @brief Maximum nesting depth for includes/control structures. */
@@ -489,29 +498,42 @@ oom:
  * @param key Dot-separated key path, or "." for the current loop item.
  * @return Matching cJSON node, or NULL when the path cannot be resolved.
  */
-static const cJSON *get_value_from_context(const cJSON *context, const char *key) {
-    if (!context || !key) return NULL;
+static const cJSON *get_value_from_context(const cJSON *context, const template_scope *scope,
+                                           const char *key) {
+    if (!key) return NULL;
 
     // Handle the special case of "." referring to the current context in a loop
     if (strcmp(key, ".") == 0) {
         return context;
     }
+    if (!context && !scope) return NULL;
 
     char *key_copy = cwist_strdup(key);
     if (!key_copy) return NULL;
     char *ptr_to_free = key_copy;
     char *saveptr = NULL;
     char *token = strtok_r(key_copy, ".", &saveptr);
-    const cJSON *current = context;
+    const cJSON *current = NULL;
 
-    while (token != NULL) {
-        if (!cJSON_IsObject(current)) {
-            current = NULL;
-            break;
+    if (token != NULL) {
+        bool found_in_scope = false;
+        for (const template_scope *s = scope; s; s = s->parent) {
+            if (s->name && strcasecmp(s->name, token) == 0) {
+                current = s->value;
+                found_in_scope = true;
+                break;
+            }
         }
-        current = cJSON_GetObjectItem(current, token);
-        if (!current) break;
-        token = strtok_r(NULL, ".", &saveptr);
+        if (!found_in_scope) {
+            current = cJSON_IsObject(context) ? cJSON_GetObjectItem(context, token) : NULL;
+        }
+        while (current && (token = strtok_r(NULL, ".", &saveptr)) != NULL) {
+            if (!cJSON_IsObject(current)) {
+                current = NULL;
+                break;
+            }
+            current = cJSON_GetObjectItem(current, token);
+        }
     }
 
     cwist_free(ptr_to_free);
@@ -626,11 +648,11 @@ static bool template_append(cwist_sstring *output, const char *text) {
 }
 
 /** @brief Render @p block one level deeper and append it to @p output. */
-static bool append_block(cwist_sstring *output, const char *block, const cJSON *context, int depth,
-                         const template_source *source) {
+static bool append_block(cwist_sstring *output, const char *block, const cJSON *context,
+                         const template_scope *scope, int depth, const template_source *source) {
     template_source block_source = *source;
     block_source.extends_allowed = false;
-    cwist_sstring *rendered = render_internal(&block, context, depth, &block_source);
+    cwist_sstring *rendered = render_internal(&block, context, scope, depth, &block_source);
     if (!rendered) return false;
     bool ok = template_append(output, rendered->data);
     cwist_sstring_destroy(rendered);
@@ -644,7 +666,8 @@ static bool append_block(cwist_sstring *output, const char *block, const cJSON *
  * @param context JSON context used for variable lookups and loop bindings.
  * @return Newly allocated rendered string fragment, or NULL on invalid input.
  */
-static cwist_sstring *render_internal(const char **template_str, const cJSON *context, int depth,
+static cwist_sstring *render_internal(const char **template_str, const cJSON *context,
+                                      const template_scope *scope, int depth,
                                       const template_source *source) {
     if (!template_str || !*template_str) {
         template_report_error(source, NULL, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -712,8 +735,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         parent_source.extends_allowed = true;
                         if (inherited_tail) inherited_tail->next = child_blocks;
 
-                        cwist_sstring *res = render_file_internal(resolved, context, depth + 1,
-                                                                  &parent_source, scan);
+                        cwist_sstring *res = render_file_internal(resolved, context, scope,
+                                                                  depth + 1, &parent_source, scan);
                         if (inherited_tail) inherited_tail->next = NULL;
                         free_block_list(child_blocks);
                         cwist_sstring_destroy(output);
@@ -784,7 +807,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     while (fe > filter && isspace((unsigned char)fe[-1])) *--fe = '\0';
                 }
 
-                const cJSON *value = get_value_from_context(context, trimmed_var);
+                const cJSON *value = get_value_from_context(context, scope, trimmed_var);
                 char num_str[64] = {0};
                 const char *raw = value ? json_scalar_text(value, num_str, sizeof(num_str)) : NULL;
                 if (raw || filter) {
@@ -836,7 +859,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         char *tok = strtok_r(NULL, TAG_DELIMS, &tag_saveptr);
                         bool negate = tok && strcmp(tok, "not") == 0;
                         if (negate) tok = strtok_r(NULL, TAG_DELIMS, &tag_saveptr);
-                        bool cond = json_truthy(tok ? get_value_from_context(context, tok) : NULL);
+                        bool cond =
+                            json_truthy(tok ? get_value_from_context(context, scope, tok) : NULL);
                         if (negate) cond = !cond;
 
                         const char *else_pos = NULL;
@@ -854,7 +878,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            if (!append_block(output, branch, context, depth + 1, source))
+                            if (!append_block(output, branch, context, scope, depth + 1, source))
                                 goto fail;
                         }
                         p = strstr(block_end, "%}") + 2;
@@ -865,9 +889,10 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         char *item_name = strtok_r(NULL, TAG_DELIMS, &tag_saveptr);
                         strtok_r(NULL, TAG_DELIMS, &tag_saveptr); /* "in" */
                         char *array_name = strtok_r(NULL, TAG_DELIMS, &tag_saveptr);
-                        const cJSON *array = (array_name && context)
-                                                 ? get_value_from_context(context, array_name)
-                                                 : NULL;
+                        const cJSON *array =
+                            (array_name && (context || scope))
+                                ? get_value_from_context(context, scope, array_name)
+                                : NULL;
 
                         const char *block_end = find_block_end(p, opening, TAG_FOR, NULL, source);
                         if (!block_end) goto fail;
@@ -878,29 +903,18 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            cJSON *item;
+                            /* Bind the loop variable in a lexical scope chain
+                             * instead of deep-cloning context on every iteration. */
+                            const cJSON *item;
                             cJSON_ArrayForEach(item, array) {
-                                cJSON *loop_context = cJSON_Duplicate(context, 1);
-                                cJSON *loop_item = cJSON_Duplicate(item, 1);
-                                /* The loop variable shadows a context key of
-                                 * the same name (an outer loop variable
-                                 * too).  Lookups return the first match and
-                                 * ignore case, so remove those keys from the
-                                 * copy before the item is appended. */
-                                while (loop_context &&
-                                       cJSON_GetObjectItem(loop_context, item_name))
-                                    cJSON_DeleteItemFromObject(loop_context, item_name);
-                                if (!loop_context || !loop_item ||
-                                    !cJSON_AddItemToObject(loop_context, item_name, loop_item)) {
-                                    template_report_error(source, opening,
-                                                          CWIST_TEMPLATE_ERROR_NO_MEMORY);
-                                    cJSON_Delete(loop_item);
-                                    cJSON_Delete(loop_context);
+                                const template_scope loop_scope = {
+                                    .name = item_name,
+                                    .value = item,
+                                    .parent = scope,
+                                };
+                                if (!append_block(output, p, context, &loop_scope, depth + 1,
+                                                  source))
                                     goto fail;
-                                }
-                                bool ok = append_block(output, p, loop_context, depth + 1, source);
-                                cJSON_Delete(loop_context);
-                                if (!ok) goto fail;
                             }
                         }
                         p = strstr(block_end, "%}") + 2;
@@ -922,8 +936,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                          * includes do not depend on the process working directory. */
                         char resolved[4096];
                         resolve_include_path(source->base_dir, path, resolved, sizeof(resolved));
-                        cwist_sstring *included =
-                            render_file_internal(resolved, context, depth + 1, source, opening);
+                        cwist_sstring *included = render_file_internal(resolved, context, scope,
+                                                                       depth + 1, source, opening);
                         if (!included) goto fail;
                         bool appended = template_append(output, included->data);
                         cwist_sstring_destroy(included);
@@ -946,7 +960,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            if (!append_block(output, override->content, context, depth + 1,
+                            if (!append_block(output, override->content, context, scope, depth + 1,
                                               source))
                                 goto fail;
                         } else {
@@ -954,7 +968,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            if (!append_block(output, p, context, depth + 1, source)) goto fail;
+                            if (!append_block(output, p, context, scope, depth + 1, source))
+                                goto fail;
                         }
                         p = strstr(block_end, "%}") + 2;
                         break;
@@ -1009,7 +1024,7 @@ cwist_sstring *cwist_template_render_ex(const char *template_str, const cJSON *c
     if (error) memset(error, 0, sizeof(*error));
     const template_source source = {template_str, NULL, NULL, NULL, error, NULL, true};
     const char *p = template_str;
-    return render_internal(&p, context, 0, &source);
+    return render_internal(&p, context, NULL, 0, &source);
 }
 
 /**
@@ -1039,7 +1054,7 @@ cwist_sstring *cwist_template_render_rooted(const char *template_str, const cJSO
     if (!canonical_root(include_root, root, error)) return NULL;
     const template_source source = {template_str, NULL, root, root, error, NULL, true};
     const char *p = template_str;
-    return render_internal(&p, context, 0, &source);
+    return render_internal(&p, context, NULL, 0, &source);
 }
 
 /**
@@ -1093,7 +1108,8 @@ static TEMPLATE_NOINLINE FILE *open_confined(const char *root, const char *path,
 #endif
 }
 
-static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context, int depth,
+static cwist_sstring *render_file_internal(const char *file_path, const cJSON *context,
+                                           const template_scope *scope, int depth,
                                            const template_source *parent, const char *include_tag) {
     if (!file_path || depth > CWIST_TEMPLATE_MAX_DEPTH) {
         template_report_error(parent, include_tag,
@@ -1133,7 +1149,7 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
     const template_source source = {template_str,  file_path,      dir_buf, parent->include_root,
                                     parent->error, parent->blocks, true};
     const char *p = template_str;
-    cwist_sstring *rendered = render_internal(&p, context, depth, &source);
+    cwist_sstring *rendered = render_internal(&p, context, scope, depth, &source);
     cwist_free(template_str);
     return rendered;
 
@@ -1153,7 +1169,7 @@ cwist_sstring *cwist_template_render_file_ex(const char *file_path, const cJSON 
                                              cwist_template_error_t *error) {
     if (error) memset(error, 0, sizeof(*error));
     const template_source source = {NULL, file_path, NULL, NULL, error, NULL, false};
-    return render_file_internal(file_path, context, 0, &source, NULL);
+    return render_file_internal(file_path, context, NULL, 0, &source, NULL);
 }
 
 cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJSON *context,
@@ -1181,5 +1197,5 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
         return NULL;
     }
     const template_source source = {NULL, resolved_file, NULL, root, error, NULL, false};
-    return render_file_internal(resolved_file, context, 0, &source, NULL);
+    return render_file_internal(resolved_file, context, NULL, 0, &source, NULL);
 }
