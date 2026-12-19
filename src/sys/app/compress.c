@@ -677,7 +677,9 @@ static void remove_header(cwist_http_header_node **head, const char *key) {
 
 static void weaken_strong_etag(cwist_http_header_node *headers) {
     for (cwist_http_header_node *node = headers; node; node = node->next) {
-        if (!node->key || !node->value || strcasecmp(node->key->data, "ETag") != 0) continue;
+        if (!node->key || !node->key->data || !node->value || !node->value->data ||
+            strcasecmp(node->key->data, "ETag") != 0)
+            continue;
         const char *etag = node->value->data;
         if (!etag || strncmp(etag, "W/", 2) == 0) continue;
         size_t len = strlen(etag);
@@ -692,7 +694,9 @@ static void weaken_strong_etag(cwist_http_header_node *headers) {
 
 static bool vary_has_accept_encoding(const cwist_http_header_node *headers) {
     for (const cwist_http_header_node *node = headers; node; node = node->next) {
-        if (!node->key || !node->value || strcasecmp(node->key->data, "Vary") != 0) continue;
+        if (!node->key || !node->key->data || !node->value || !node->value->data ||
+            strcasecmp(node->key->data, "Vary") != 0)
+            continue;
         const char *p = node->value->data;
         while (*p) {
             while (*p == ' ' || *p == '\t' || *p == ',') p++;
@@ -924,13 +928,19 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
     int builtin = compress_body_builtin(backend, res->body->data, res->body->size, &bout);
     if (builtin >= 0) {
         if (builtin == 1) {
-            cwist_error_t body_err = cwist_sstring_assign_len(res->body, bout.buf, bout.len);
-            if (cwist_error_is_ok(&body_err)) {
-                weaken_strong_etag(res->headers);
+            cwist_error_t hdr_err =
                 cwist_http_header_add(&res->headers, "Content-Encoding", backend->encoding_name);
-                remove_header(&res->headers, "Content-Length");
+            if (cwist_error_is_ok(&hdr_err)) {
+                cwist_error_t body_err = cwist_sstring_assign_len(res->body, bout.buf, bout.len);
+                if (cwist_error_is_ok(&body_err)) {
+                    weaken_strong_etag(res->headers);
+                    remove_header(&res->headers, "Content-Length");
+                } else {
+                    remove_header(&res->headers, "Content-Encoding");
+                }
+                cwist_error_dispose(&body_err);
             }
-            cwist_error_dispose(&body_err);
+            cwist_error_dispose(&hdr_err);
         }
         cwist_free(bout.buf);
         return;
@@ -1020,16 +1030,22 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
     backend->cleanup(state);
 
     if (ok && total_out > 0 && total_out < res->body->size) {
-        cwist_error_t body_err = cwist_sstring_assign_len(res->body, out_buf, total_out);
-        if (!cwist_error_is_ok(&body_err)) {
-            cwist_error_dispose(&body_err);
-            ok = 0;
-        } else {
-            cwist_error_dispose(&body_err);
-            weaken_strong_etag(res->headers);
+        cwist_error_t hdr_err =
             cwist_http_header_add(&res->headers, "Content-Encoding", backend->encoding_name);
-            remove_header(&res->headers, "Content-Length");
+        if (cwist_error_is_ok(&hdr_err)) {
+            cwist_error_t body_err = cwist_sstring_assign_len(res->body, out_buf, total_out);
+            if (cwist_error_is_ok(&body_err)) {
+                weaken_strong_etag(res->headers);
+                remove_header(&res->headers, "Content-Length");
+            } else {
+                remove_header(&res->headers, "Content-Encoding");
+                ok = 0;
+            }
+            cwist_error_dispose(&body_err);
+        } else {
+            ok = 0;
         }
+        cwist_error_dispose(&hdr_err);
     }
     cwist_free(out_buf);
 }

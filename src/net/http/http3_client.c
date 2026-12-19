@@ -155,6 +155,7 @@ struct cwist_http3_client {
     h3c_stream_ctx_t *dgc; /* open channel stream, or NULL */
     h3c_dgram_node *dgc_out_head; /* guarded by dgram_mtx */
     h3c_dgram_node *dgc_out_tail;
+    size_t dgc_out_count;
 #endif
 };
 
@@ -257,7 +258,15 @@ static struct lsxpack_header *h3c_hsi_prepare(void *hset_p, struct lsxpack_heade
     if (xhdr) {
         if (req_space > LSXPACK_MAX_STRLEN || xhdr->name_offset < 0 ||
             (size_t)xhdr->name_offset >= sizeof(hset->decode_buf) ||
-            req_space > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset) {
+            (size_t)xhdr->name_len > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset ||
+            xhdr->val_offset < 0 || (size_t)xhdr->val_offset > sizeof(hset->decode_buf)) {
+            return NULL;
+        }
+        size_t val_start = (size_t)xhdr->name_offset + (size_t)xhdr->name_len;
+        if (xhdr->val_offset > 0 && (size_t)xhdr->val_offset > val_start) {
+            val_start = (size_t)xhdr->val_offset;
+        }
+        if (req_space > sizeof(hset->decode_buf) - val_start) {
             return NULL;
         }
         xhdr->val_len = (lsxpack_strlen_t)req_space;
@@ -375,6 +384,7 @@ static int h3c_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h,
     if (n) {
         client->dgc_out_head = n->next;
         if (!client->dgc_out_head) client->dgc_out_tail = NULL;
+        if (client->dgc_out_count > 0) client->dgc_out_count--;
     }
     if (!client->dgc_out_head) lsquic_stream_want_http_dg_write(stream, 0);
     pthread_mutex_unlock(&client->dgram_mtx);
@@ -397,6 +407,7 @@ static void h3c_dgc_free_out(cwist_http3_client *client) {
     pthread_mutex_lock(&client->dgram_mtx);
     h3c_dgram_node *n = client->dgc_out_head;
     client->dgc_out_head = client->dgc_out_tail = NULL;
+    client->dgc_out_count = 0;
     pthread_mutex_unlock(&client->dgram_mtx);
     while (n) {
         h3c_dgram_node *next = n->next;
@@ -936,6 +947,10 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
             }
             node = node->next;
         }
+        if (node) {
+            lsquic_stream_close(stream);
+            return;
+        }
 
         lsquic_http_headers_t headers = {
             .count = (unsigned)hdrs.count,
@@ -1329,6 +1344,33 @@ cwist_http3_client *cwist_http3_client_create(void) {
     return client;
 }
 
+static void h3c_dgram_reset(cwist_http3_client *client) {
+    pthread_mutex_lock(&client->dgram_mtx);
+    free(client->out_dgram.data);
+    client->out_dgram.data = NULL;
+    client->out_dgram.len = 0;
+    client->out_dgram.pending = 0;
+    h3c_dgram_node *node = client->in_dgram.head;
+    client->in_dgram.head = NULL;
+    client->in_dgram.tail = NULL;
+    client->in_dgram.count = 0;
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    client->dgc = NULL;
+    client->caps_known = 0;
+    client->caps = 0;
+#endif
+    pthread_mutex_unlock(&client->dgram_mtx);
+    while (node) {
+        h3c_dgram_node *next = node->next;
+        free(node->data);
+        free(node);
+        node = next;
+    }
+#ifdef CWIST_WEBTRANSPORT_CLIENT
+    h3c_dgc_free_out(client);
+#endif
+}
+
 void cwist_http3_client_destroy(cwist_http3_client *client) {
     if (!client) return;
     if (client->engine) {
@@ -1351,14 +1393,6 @@ void cwist_http3_client_destroy(cwist_http3_client *client) {
         close(client->udp_fd);
     }
     free(client->host);
-    free(client->out_dgram.data);
-    h3c_dgram_node *node = client->in_dgram.head;
-    while (node) {
-        h3c_dgram_node *next = node->next;
-        free(node->data);
-        free(node);
-        node = next;
-    }
 #ifdef CWIST_WEBTRANSPORT_CLIENT
     free(client->wt_connecting);
     cwist_webtransport_client_session *ws = client->wt_sessions;
@@ -1367,8 +1401,8 @@ void cwist_http3_client_destroy(cwist_http3_client *client) {
         free(ws);
         ws = next;
     }
-    h3c_dgc_free_out(client);
 #endif
+    h3c_dgram_reset(client);
     pthread_mutex_destroy(&client->dgram_mtx);
     pthread_mutex_destroy(&client->mtx);
     pthread_cond_destroy(&client->cond);
@@ -1384,6 +1418,7 @@ int cwist_http3_client_set_server(cwist_http3_client *client, const char *host, 
     if (!copy) return -1; /* keep the previous server */
 
     h3c_drop_conn(client);
+    h3c_dgram_reset(client);
     if (client->udp_fd >= 0) {
         close(client->udp_fd);
         client->udp_fd = -1;
@@ -1426,7 +1461,7 @@ void cwist_http3_client_set_insecure(cwist_http3_client *client, int enabled) {
 }
 
 void cwist_http3_client_set_timeout_ms(cwist_http3_client *client, int timeout_ms) {
-    if (client) client->timeout_ms = timeout_ms;
+    if (client && timeout_ms >= 0) client->timeout_ms = timeout_ms;
 }
 
 void cwist_http3_client_enable_0rtt(cwist_http3_client *client, int enabled) {
@@ -1852,22 +1887,31 @@ static int h3c_dgc_route(cwist_http3_client *client) {
 static int h3c_dgc_queue(cwist_http3_client *client, const void *data, size_t len) {
     lsquic_stream_t *stream = client->dgc->stream;
     if (len > lsquic_stream_get_max_http_dg_size(stream)) return -1;
+    pthread_mutex_lock(&client->dgram_mtx);
+    if (client->dgc_out_count >= H3C_DGRAM_QUEUE_LIMIT) {
+        pthread_mutex_unlock(&client->dgram_mtx);
+        return -1;
+    }
     h3c_dgram_node *node = malloc(sizeof(*node));
-    if (!node) return -1;
+    if (!node) {
+        pthread_mutex_unlock(&client->dgram_mtx);
+        return -1;
+    }
     node->data = malloc(len);
     if (!node->data) {
+        pthread_mutex_unlock(&client->dgram_mtx);
         free(node);
         return -1;
     }
     memcpy(node->data, data, len);
     node->len = len;
     node->next = NULL;
-    pthread_mutex_lock(&client->dgram_mtx);
     if (client->dgc_out_tail)
         client->dgc_out_tail->next = node;
     else
         client->dgc_out_head = node;
     client->dgc_out_tail = node;
+    client->dgc_out_count++;
     pthread_mutex_unlock(&client->dgram_mtx);
     lsquic_stream_want_http_dg_write(stream, 1);
     return 0;
