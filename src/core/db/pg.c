@@ -29,6 +29,10 @@
 
 #if defined(CWIST_INTERNAL_LIBPQ)
 
+#define CWIST_PG_MAX_FIELDS 4096
+#define CWIST_PG_MAX_ROWS 100000
+#define CWIST_PG_MAX_CELL_BYTES (16U * 1024U * 1024U)
+
 struct cwist_pg {
     PGconn *conn;
     char last_error[512];
@@ -107,6 +111,7 @@ static PGresult *pg_results(cwist_pg_t *pg, const char *sql, int n_params,
                 set_last_error(pg, PQerrorMessage(pg->conn));
                 goto fail;
             }
+            if (!PQisBusy(pg->conn)) break;
             if (pg_wait_until(pg, POLLIN, deadline) != 1) goto fail;
         }
         PGresult *next = PQgetResult(pg->conn);
@@ -228,19 +233,38 @@ cwist_error_t cwist_pg_exec_params(cwist_pg_t *pg, const char *sql, int n_params
     }
 
     if (out_rows) {
-        rows = cJSON_CreateArray();
-        if (!rows) goto oom;
         int n_rows = PQntuples(res);
         int n_fields = PQnfields(res);
+        if (n_rows < 0 || n_rows > CWIST_PG_MAX_ROWS ||
+            n_fields < 0 || n_fields > CWIST_PG_MAX_FIELDS) {
+            PQclear(res);
+            set_last_error(pg, "result exceeds maximum row or field count");
+            err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+            return err;
+        }
+        rows = cJSON_CreateArray();
+        if (!rows) goto oom;
 
         for (int i = 0; i < n_rows; i++) {
             cJSON *row = cJSON_CreateObject();
             if (!row) goto oom;
             for (int j = 0; j < n_fields; j++) {
                 const char *field_name = PQfname(res, j);
-                cJSON *cell = PQgetisnull(res, i, j)
-                                  ? cJSON_AddNullToObject(row, field_name)
-                                  : cJSON_AddStringToObject(row, field_name, PQgetvalue(res, i, j));
+                cJSON *cell;
+                if (PQgetisnull(res, i, j)) {
+                    cell = cJSON_AddNullToObject(row, field_name);
+                } else {
+                    int cell_len = PQgetlength(res, i, j);
+                    if (cell_len < 0 || (size_t)cell_len > CWIST_PG_MAX_CELL_BYTES) {
+                        cJSON_Delete(row);
+                        cJSON_Delete(rows);
+                        PQclear(res);
+                        set_last_error(pg, "result cell exceeds maximum size");
+                        err.error.err_i16 = CWIST_ERROR_PROTOCOL;
+                        return err;
+                    }
+                    cell = cJSON_AddStringToObject(row, field_name, PQgetvalue(res, i, j));
+                }
                 if (!cell) {
                     cJSON_Delete(row);
                     goto oom;
