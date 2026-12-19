@@ -2,6 +2,7 @@
 #include <cwist/net/http/sse.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/sstring/sstring.h>
 #include <errno.h>
 #include <poll.h>
@@ -317,6 +318,7 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
     atomic_init(&stream->closing, 0);
     atomic_init(&stream->refs, 1);
     pthread_mutex_init(&stream->mutex, NULL);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(stream);
     req->upgraded = true;
     if (head_only) {
         /* The server still owns the socket and closes it after the handler. */

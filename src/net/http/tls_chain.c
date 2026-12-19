@@ -380,7 +380,7 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
         curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-TLS-AIA/1.0");
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cwist_cert_fetch_write_cb);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, out);
-#if defined(CURLOPT_PROTOCOLS_STR)
+#if LIBCURL_VERSION_NUM >= 0x075500
         curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
 #elif defined(CURLOPT_PROTOCOLS)
         curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);

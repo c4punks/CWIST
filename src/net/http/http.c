@@ -5860,17 +5860,11 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
 
             char k0 = line_start[0];
             if (key_len == 10 && (k0 == 'C' || k0 == 'c')) {
-                uint64_t w0;
-                memcpy(&w0, line_start, 8);
-                if ((w0 | 0x2020202020202020ULL) == 0x697463656e6e6f63ULL) { /* "connecti" */
-                    uint16_t w1;
-                    memcpy(&w1, line_start + 8, 2);
-                    if ((w1 | 0x2020) == 0x6e6f) { /* "on" */
-                        if (http_header_token_present(val_start, val_len, "close"))
-                            connection_close = true;
-                        if (http_header_token_present(val_start, val_len, "keep-alive"))
-                            connection_keep_alive = true;
-                    }
+                if (strncasecmp(line_start, "Connection", 10) == 0) {
+                    if (http_header_token_present(val_start, val_len, "close"))
+                        connection_close = true;
+                    if (http_header_token_present(val_start, val_len, "keep-alive"))
+                        connection_keep_alive = true;
                 }
             } else if (key_len == 14 && (k0 == 'C' || k0 == 'c')) {
                 if (strncasecmp(line_start, "Content-Length", 14) == 0) {
@@ -7027,6 +7021,13 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             st->header_len = header_len;
         }
 
+        if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
+            if (st) http_nb_state_free(st);
+            else cwist_http_request_destroy(req);
+            if (err_out) *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
+            return CWIST_RECV_FATAL;
+        }
+
         /* RFC 9110 section 10.1.1: answer a validated Expect: 100-continue once, before
          * the stash accumulates the full body. Flags come from the header pass. */
         size_t body_received = conn->len - header_len;
@@ -7041,13 +7042,6 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 http_send_100_continue(conn->fd);
             }
             conn->expect_continue_sent = true;
-        }
-
-        if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
-            if (st) http_nb_state_free(st);
-            else cwist_http_request_destroy(req);
-            if (err_out) *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
-            return CWIST_RECV_FATAL;
         }
     }
 

@@ -225,7 +225,11 @@ static bool mux_add_route(cwist_mux_router *router, cwist_http_method_t method, 
     route->param_next = NULL;
     route->middleware = NULL;
     route->is_wildcard = false;
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ex);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(ex);
+        if (!route->path->borrows_buffer) cwist_gc_scope_disown(route->path->data);
+        if (route->path->owns_storage) cwist_gc_scope_disown(route->path);
+    }
     route->next = router->routes;
     router->routes = route;
 
