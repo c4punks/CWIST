@@ -111,6 +111,34 @@ static void test_nanosleep_waits_on_hook(void) {
     g_tick_ns = 0;
 }
 
+static void test_nanosleep_wrap_and_overflow(void) {
+    /* Wrap past UINT64_MAX: elapsed time stays small while now < start. */
+    uint64_t start = UINT64_MAX - 2500u;
+    g_now_ns = start;
+    g_tick_ns = 1000;
+    struct timespec req = {.tv_sec = 0, .tv_nsec = 5000}, rem = {1, 1};
+    assert(cwist_bm_nanosleep(&req, &rem) == 0);
+    assert(g_now_ns < start);
+    assert((uint64_t)(g_now_ns - start) >= 5000u);
+    assert(rem.tv_sec == 0 && rem.tv_nsec == 0);
+
+    /* Zero duration returns immediately. */
+    g_tick_ns = 0;
+    g_now_ns = 42;
+    struct timespec zero = {.tv_sec = 0, .tv_nsec = 0};
+    assert(cwist_bm_nanosleep(&zero, NULL) == 0);
+
+    /* Overflow in tv_sec * 1e9 + tv_nsec fails closed with EINVAL. */
+    struct timespec over_ns = {.tv_sec = (time_t)(UINT64_MAX / 1000000000ULL),
+                               .tv_nsec = 709551616L};
+    errno = 0;
+    assert(cwist_bm_nanosleep(&over_ns, NULL) == -1 && errno == EINVAL);
+
+    struct timespec over_s = {.tv_sec = (time_t)(UINT64_MAX / 1000000000ULL) + 1, .tv_nsec = 0};
+    errno = 0;
+    assert(cwist_bm_nanosleep(&over_s, NULL) == -1 && errno == EINVAL);
+}
+
 /* --- timegm --------------------------------------------------------------- */
 
 static time_t utc(int y, int mon, int d, int h, int mi, int s) {
@@ -139,6 +167,7 @@ int main(void) {
     test_seed_fails_closed();
     test_monotonic_clock();
     test_nanosleep_waits_on_hook();
+    test_nanosleep_wrap_and_overflow();
     test_timegm();
     printf("test_baremetal_port: all passed\n");
     return 0;
