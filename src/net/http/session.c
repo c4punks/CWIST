@@ -90,6 +90,11 @@ typedef struct session_revocation {
  * sessions were invalidated. A binary min-heap on expires_at drives expiry:
  * expired entries are pruned from the heap top on every access, and when
  * the set reaches its cap the entry that expires soonest is evicted.
+ *
+ * Limitation: g_revocations is process-local. In pre-fork multi-worker
+ * deployments, revoking a session in one worker process does not revoke it
+ * in sibling worker processes; cross-worker logout requires a shared
+ * external store or session-secret rotation.
  */
 #ifndef CWIST_SESSION_REVOCATION_MAX
 #define CWIST_SESSION_REVOCATION_MAX ((size_t)1 << 17)
@@ -229,7 +234,7 @@ static bool session_hmac_sha256(const char *key, size_t key_len, const char *msg
 static char *generate_secret(size_t len) {
     char *secret = cwist_alloc(len * 2 + 1);
     if (!secret) return NULL;
-    int fd = open("/dev/urandom", O_RDONLY);
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
         unsigned char *buf CWIST_DEFER_FREE = cwist_alloc(len);
         if (!buf) {
@@ -1076,18 +1081,32 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
         cwist_free(commit_name);
         return -1;
     }
-    /* Browsers silently drop a cookie whose name and value exceed 4096
+    /* Browsers silently drop a cookie whose name and encoded value exceed 4096
      * bytes, so the session would be lost on the next request (#998). */
-    if (strlen(commit_name) + 1 + strlen(cookie_value) >
-        CWIST_SESSION_MAX_COOKIE_BYTES) {
-        fprintf(stderr, "[CWIST] session cookie too large (%zu bytes); not sent\n",
-                strlen(cookie_value));
+    size_t encoded_len = 0;
+    for (const unsigned char *p = (const unsigned char *)cookie_value; *p; p++) {
+        unsigned char c = *p;
+        bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                    c == '-' || c == '_' || c == '.' || c == '~';
+        encoded_len += safe ? 1 : 3;
+    }
+    size_t name_len = strlen(commit_name);
+    if (name_len > CWIST_SESSION_MAX_COOKIE_BYTES - 1 ||
+        encoded_len > CWIST_SESSION_MAX_COOKIE_BYTES - 1 - name_len) {
+        fprintf(stderr, "[CWIST] session cookie too large (%zu encoded bytes); not sent\n",
+                encoded_len);
         cwist_free(cookie_value);
         cwist_free(commit_name);
         return -1;
     }
 
-    session_revocation *revocation = session->revocation;
+    /* When a loaded legacy cookie lacked __cwist_jti, committing mints a new
+     * session_id and replaces the cookie. Keep the original revocation entry
+     * (signature + original expiry) so we can revoke it on commit rather than
+     * overwriting its signature and letting the old cookie survive logout. */
+    session_revocation *old_legacy =
+        (session->revocation && !session->revocation->session_id) ? session->revocation : NULL;
+    session_revocation *revocation = old_legacy ? NULL : session->revocation;
     bool fresh = revocation == NULL;
     if (fresh) revocation = cwist_alloc(sizeof(*revocation));
     char *signature_copy = revocation ? cwist_strdup(strstr(cookie_value, ".") + 1) : NULL;
@@ -1122,6 +1141,12 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
         cwist_free(signature_copy);
         cwist_free(id_copy);
         return rc;
+    }
+
+    if (old_legacy) {
+        pthread_mutex_lock(&g_session_revocations_lock);
+        revocation_insert(old_legacy, time(NULL));
+        pthread_mutex_unlock(&g_session_revocations_lock);
     }
 
     if (fresh) {
@@ -1202,4 +1227,23 @@ const char *cwist_session_internal_id(const cwist_session_t *session) {
         return NULL;
     }
     return session->session_id;
+}
+
+char *cwist_session_internal_dup_secret(const cwist_app *app) {
+    if (!app) return NULL;
+    pthread_mutex_lock(&g_session_config_lock);
+    char *copy = (app->session_secret && app->session_secret[0])
+                     ? cwist_strdup(app->session_secret)
+                     : NULL;
+    pthread_mutex_unlock(&g_session_config_lock);
+    return copy;
+}
+
+char *cwist_session_internal_dup_name(const cwist_app *app) {
+    if (!app) return NULL;
+    pthread_mutex_lock(&g_session_config_lock);
+    char *copy =
+        (app->session_name && app->session_name[0]) ? cwist_strdup(app->session_name) : NULL;
+    pthread_mutex_unlock(&g_session_config_lock);
+    return copy;
 }

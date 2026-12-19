@@ -22,7 +22,7 @@
  * 109+N     32      HMAC-SHA256 over every preceding byte
  *
  * Version 3 derives independent wrapping and MAC keys from the caller's KEK
- * with HKDF-SHA256. cwist_db_crypt_open() accepts authenticated v2 and v3 blobs.
+ * with HKDF-SHA256. cwist_db_crypt_open() accepts authenticated v3 blobs only.
  * Applications migrating v1 data must explicitly use cwist_db_crypt_open_legacy()
  * and reseal it, which prevents silent downgrade to unauthenticated decryption.
  */

@@ -776,9 +776,11 @@ static void https_park_reopen(void) {
 
 static void https_park_stop(void) {
     pthread_mutex_lock(&g_park.lock);
-    bool running = g_park.running && g_park.owner == getpid();
+    pid_t pid = getpid();
+    bool running = g_park.running && g_park.owner == pid;
     g_park.running = false;
-    if (running) g_park.closed = true;
+    g_park.closed = true;
+    g_park.owner = pid;
     pthread_mutex_unlock(&g_park.lock);
     if (!running) return;
     pthread_join(g_park.thread, NULL);
@@ -1210,9 +1212,18 @@ int https_hs_shepherd_start(void) {
         pthread_mutex_init(&sh->lock, NULL);
         atomic_init(&sh->pending, 0);
 
-        sh->epoll_fd = epoll_create1(0);
+        sh->epoll_fd = epoll_create1(EPOLL_CLOEXEC);
         if (sh->epoll_fd < 0) break;
         int pfd[2];
+#if defined(_GNU_SOURCE)
+        if (pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0) {
+            close(sh->epoll_fd);
+            sh->epoll_fd = -1;
+            break;
+        }
+        sh->wakeup_rd = pfd[0];
+        sh->wakeup_wr = pfd[1];
+#else
         if (pipe(pfd) != 0) {
             close(sh->epoll_fd);
             sh->epoll_fd = -1;
@@ -1220,8 +1231,11 @@ int https_hs_shepherd_start(void) {
         }
         sh->wakeup_rd = pfd[0];
         sh->wakeup_wr = pfd[1];
+        fcntl(sh->wakeup_rd, F_SETFD, FD_CLOEXEC);
+        fcntl(sh->wakeup_wr, F_SETFD, FD_CLOEXEC);
         fcntl(sh->wakeup_rd, F_SETFL, O_NONBLOCK);
         fcntl(sh->wakeup_wr, F_SETFL, O_NONBLOCK);
+#endif
         struct epoll_event ev = {.events = EPOLLIN, .data.ptr = NULL};
         epoll_ctl(sh->epoll_fd, EPOLL_CTL_ADD, sh->wakeup_rd, &ev);
         sh->running = true;
