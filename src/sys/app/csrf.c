@@ -4,6 +4,7 @@
 #include <cwist/net/http/cookie.h>
 #include <cwist/net/http/multipart.h>
 #include <cwist/core/mem/alloc.h>
+#include "../../net/http/session_internal.h"
 #include <openssl/hmac.h>
 #include <openssl/mem.h>
 #include <pthread.h>
@@ -83,18 +84,27 @@ static const char *csrf_secret(const cwist_http_request *req) {
 
 static const char *csrf_session_cookie_value(const cwist_http_request *req,
                                              cwist_query_map *cookies) {
+    /* When session middleware ran before CSRF, bind to the stable session ID
+     * (__cwist_jti) so flash/session mutations do not rotate the CSRF token. */
+    if (req && req->session) {
+        const char *sid = cwist_session_internal_id(req->session);
+        if (sid) return sid;
+    }
     if (!cookies) return NULL;
     const char *session_name =
         (req && req->app && req->app->session_name && req->app->session_name[0])
             ? req->app->session_name
             : "cwist_session";
-    const char *val = cwist_cookie_get(cookies, session_name);
-    if (!val && req && req->app && req->app->use_ssl) {
+    const char *val = NULL;
+    if (req && req->app && req->app->use_ssl) {
         char host_name[128];
         int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
         if (n > 0 && (size_t)n < sizeof(host_name)) {
             val = cwist_cookie_get(cookies, host_name);
         }
+    }
+    if (!val) {
+        val = cwist_cookie_get(cookies, session_name);
     }
     return val;
 }

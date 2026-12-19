@@ -108,7 +108,7 @@ int cwist_dtls_fingerprint(X509 *cert, char *out, size_t cap) {
              EVP_Digest(der, (size_t)der_len, digest, &dlen, EVP_sha256(), NULL);
     OPENSSL_free(der_heap);
     if (!ok || dlen == 0) return -1;
-    if (dlen > SIZE_MAX / 3 || cap < (size_t)dlen * 3) return -1;
+    if (dlen > EVP_MAX_MD_SIZE || cap < (size_t)dlen * 3) return -1;
     size_t off = 0;
     for (unsigned int i = 0; i < dlen; i++) {
         int n = snprintf(out + off, cap - off, "%s%02X", i ? ":" : "", digest[i]);

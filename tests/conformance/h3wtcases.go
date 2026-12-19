@@ -86,7 +86,6 @@ func init() {
 			}},
 		Case{ID: "h3wt-03", Source: aioquic + " test_handle_datagram_before_headers", RFC: "RFC 9297 section 2.1",
 			Name:  "datagram for a stream not yet created is dropped or buffered",
-			XFail: "a datagram with Quarter Stream ID 25 (stream 100, within the stream limit, not opened yet) makes the server close the connection; RFC 9297 section 2.1 says the receiver SHALL drop or buffer it; the connection close comes from lsquic's HTTP Datagram dispatch",
 			Run: func(t string) error {
 				c, err := h3wtDial(t)
 				if err != nil {

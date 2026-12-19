@@ -1186,3 +1186,10 @@ cwist_middleware_func cwist_mw_session(cwist_app *app) {
     CWIST_UNUSED(app);
     return cwist_mw_session_handler;
 }
+
+const char *cwist_session_internal_id(const cwist_session_t *session) {
+    if (!session || !session->loaded || !session->session_id || !session->session_id[0]) {
+        return NULL;
+    }
+    return session->session_id;
+}
