@@ -5,6 +5,7 @@
 
 #include <cwist/core/db/pg.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -169,6 +170,7 @@ cwist_pg_t *cwist_pg_connect(const char *conninfo) {
     }
 
     set_last_error(pg, NULL);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pg);
     return pg;
 }
 

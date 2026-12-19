@@ -5,6 +5,7 @@
 
 #include <cwist/core/html/component.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 
 struct cwist_html_component {
     char *name;
@@ -33,6 +34,10 @@ cwist_html_component_t *cwist_html_component_create(const char *name,
         return NULL;
     }
     comp->render_fn = render_fn;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(comp->name);
+        cwist_gc_scope_disown(comp);
+    }
     return comp;
 }
 
