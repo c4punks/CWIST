@@ -305,12 +305,23 @@ void cwist_app_enable_openapi(cwist_app *app, const char *json_path,
     }
 
     pthread_mutex_lock(&g_docs_mu);
+    if (find_doc(app) != NULL) {
+        pthread_mutex_unlock(&g_docs_mu);
+        cwist_free(doc->json_path);
+        cwist_free(doc->title);
+        cwist_free(doc->version);
+        cwist_free(doc->description);
+        cwist_free(doc->server_url);
+        cwist_free(doc);
+        return;
+    }
     doc->next = g_docs;
     g_docs = doc;
     pthread_mutex_unlock(&g_docs_mu);
 
+    /* cwist_app_get_ex() invokes doc_destroy() itself on every failure path. */
     cwist_error_t err = cwist_app_get_ex(app, doc->json_path, openapi_handler, doc, doc_destroy);
-    if (!cwist_error_is_ok(&err)) doc_destroy(doc);
+    cwist_error_dispose(&err);
 }
 
 void cwist_openapi_annotate(cwist_app *app, const char *method, const char *path,

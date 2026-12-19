@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <pthread.h>
+#include <errno.h>
 #include <cwist/sys/platform.h>
 #include "shutdown_internal.h"
 #ifndef CWIST_PLATFORM_NO_PROC
@@ -154,7 +155,9 @@ void cwist_shutdown_request(void) {
  */
 static void cwist_shutdown_handler(int sig) {
     (void)sig;
+    int saved_errno = errno;
     cwist_shutdown_request();
+    errno = saved_errno;
 }
 #endif
 

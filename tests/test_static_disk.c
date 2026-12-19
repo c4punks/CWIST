@@ -309,6 +309,44 @@ int main(void) {
     fetch("GET", "/s/a/", NULL, buf, sizeof(buf));
     assert(strncmp(buf, "HTTP/1.1 404 ", 13) == 0); /* no index.html in the root */
 
+    /* #1732: symlink to an external directory must return 403, not 301. */
+    char ext_dir[160];
+    snprintf(ext_dir, sizeof(ext_dir), "%s-ext", g_root);
+    assert(mkdir(ext_dir, 0755) == 0);
+    char ext_link[160];
+    snprintf(ext_link, sizeof(ext_link), "%s/extdir", g_root);
+    assert(symlink(ext_dir, ext_link) == 0);
+    fetch("GET", "/s/extdir", NULL, buf, sizeof(buf));
+    assert(strncmp(buf, "HTTP/1.1 403 ", 13) == 0);
+    unlink(ext_link);
+    rmdir(ext_dir);
+
+    /* #1724: relative static path >= PATH_MAX must be rejected with 400. */
+    {
+        size_t long_len = 4100;
+        char *long_path = malloc(long_len + 4);
+        assert(long_path != NULL);
+        long_path[0] = '/';
+        long_path[1] = 's';
+        long_path[2] = '/';
+        memset(long_path + 3, 'a', long_len);
+        long_path[3 + long_len] = '\0';
+        int fd = connect_server();
+        assert(fd >= 0);
+        const char *p1 = "GET ";
+        const char *p2 = " HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n";
+        assert(send(fd, p1, strlen(p1), 0) == (ssize_t)strlen(p1));
+        assert(send(fd, long_path, strlen(long_path), 0) == (ssize_t)strlen(long_path));
+        assert(send(fd, p2, strlen(p2), 0) == (ssize_t)strlen(p2));
+        ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+        assert(n > 0);
+        buf[n] = '\0';
+        close(fd);
+        free(long_path);
+        assert(strncmp(buf, "HTTP/1.1 400 ", 13) == 0 ||
+               strncmp(buf, "HTTP/1.1 414 ", 13) == 0);
+    }
+
     kill(pid, SIGTERM);
     int status = 0;
     for (int i = 0; i < 50 && waitpid(pid, &status, WNOHANG) != pid; i++) {

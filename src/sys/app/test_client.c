@@ -550,11 +550,18 @@ void cwist_test_client_set_cookie(cwist_test_client *client, const char *name, c
     if (!client || !name) return;
     cwist_test_client_cookie *c = find_cookie(client->cookies, name);
     if (c) {
+        char *new_value = value ? clone_str(value) : NULL;
+        char *new_path = path ? clone_str(path) : NULL;
+        if ((value && !new_value) || (path && !new_path)) {
+            cwist_free(new_value);
+            cwist_free(new_path);
+            return;
+        }
         cwist_free(c->value);
-        c->value = value ? clone_str(value) : NULL;
+        c->value = new_value;
         if (path) {
             cwist_free(c->path);
-            c->path = clone_str(path);
+            c->path = new_path;
         }
     } else {
         c = (cwist_test_client_cookie *)cwist_alloc(sizeof(*c));
