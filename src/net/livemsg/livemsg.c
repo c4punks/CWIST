@@ -6,6 +6,7 @@
 #include <cwist/app.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/arena.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/webrtc.h>
 #include <cwist/net/websocket/websocket_async.h>
 
@@ -66,6 +67,7 @@ static cwist_livemsg_peer *peer_create(cwist_livemsg_ctx *ctx) {
     peer->ctx = ctx;
     peer->next = ctx->peers;
     ctx->peers = peer;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(peer);
     return peer;
 }
 #endif
@@ -323,6 +325,11 @@ static bool config_copy(cwist_livemsg_ctx *ctx, const cwist_livemsg_config *conf
         config_free(&ctx->config);
         return false;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown((char *)ctx->config.ws_path);
+        if (ctx->config.signaling_path)
+            cwist_gc_scope_disown((char *)ctx->config.signaling_path);
+    }
     return true;
 }
 
@@ -367,6 +374,7 @@ cwist_livemsg_ctx *cwist_livemsg_create(const cwist_livemsg_config *config) {
     cwist_livemsg_ctx *ctx = cwist_alloc(sizeof(*ctx));
     if (!ctx) return NULL;
     memset(ctx, 0, sizeof(*ctx));
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ctx);
     if (!config_copy(ctx, config)) {
         int error = errno;
         cwist_free(ctx);

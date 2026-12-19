@@ -51,7 +51,7 @@ static int sdp_parse_port(const char *line, uint16_t *port) {
  *       defaults; attributes on the first data section override them.
  */
 int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
-    if (!sdp || !info) return -1;
+    if (!sdp || !info || (len > 0 && memchr(sdp, '\0', len) != NULL)) return -1;
     memset(info, 0, sizeof(*info));
     enum { SDP_V = 1, SDP_O = 2, SDP_S = 4, SDP_T = 8 };
     unsigned required = 0;
@@ -233,7 +233,8 @@ static bool sdp_bundle_has_mid(const char *group, const char *mid) {
 int cwist_sdp_write_answer_for_offer(char *out, size_t cap, const char *fingerprint,
                                      const char *ufrag, const char *pwd,
                                      const cwist_sdp_info *offer, const char *host, uint16_t port) {
-    if (!out || !offer || !host || offer->section_count == 0) return -1;
+    if (!out || !offer || !host || strpbrk(host, "\r\n") != NULL || offer->section_count == 0)
+        return -1;
     unsigned long long session_id;
     if (RAND_bytes((unsigned char *)&session_id, sizeof(session_id)) != 1) return -1;
 
@@ -289,6 +290,7 @@ int cwist_sdp_write_answer_for_offer(char *out, size_t cap, const char *fingerpr
 
 int cwist_sdp_write_answer(char *out, size_t cap, const char *fingerprint, const char *ufrag,
                            const char *pwd, const char *mid, const char *host, uint16_t port) {
+    if (!mid) return -1;
     cwist_sdp_info offer = {0};
     offer.section_count = 1;
     snprintf(offer.bundle_group, sizeof(offer.bundle_group), "%s", mid);
