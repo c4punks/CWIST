@@ -222,6 +222,12 @@ Macros</h2></td></tr>
 <tr class="separator:a42a7349257ad10380bcc9144b3fa2889"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a47402c59682dcd1bec47a9dcbb27ae1b" id="r_a47402c59682dcd1bec47a9dcbb27ae1b"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#a47402c59682dcd1bec47a9dcbb27ae1b">WEBRTC_MAX_PARKED</a>&#160;&#160;&#160;1024u</td></tr>
 <tr class="separator:a47402c59682dcd1bec47a9dcbb27ae1b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab75ac2fbd7898871dc1d361c73dc1aff" id="r_ab75ac2fbd7898871dc1d361c73dc1aff"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#ab75ac2fbd7898871dc1d361c73dc1aff">WEBRTC_MAX_PENDING_MSGS</a>&#160;&#160;&#160;4096u</td></tr>
+<tr class="separator:ab75ac2fbd7898871dc1d361c73dc1aff"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a780295d52f87912c4588321e8c8c26d3" id="r_a780295d52f87912c4588321e8c8c26d3"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#a780295d52f87912c4588321e8c8c26d3">WEBRTC_CTX_EXTRA_BUCKETS</a>&#160;&#160;&#160;64u</td></tr>
+<tr class="separator:a780295d52f87912c4588321e8c8c26d3"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac7a61940fc3a778dae457f7da7e0f8e2" id="r_ac7a61940fc3a778dae457f7da7e0f8e2"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#ac7a61940fc3a778dae457f7da7e0f8e2">WEBRTC_EXTRA_BUCKETS</a>&#160;&#160;&#160;512u</td></tr>
+<tr class="separator:ac7a61940fc3a778dae457f7da7e0f8e2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr><td colspan="2"><div class="groupHeader">Timing</div></td></tr>
 <tr class="memitem:a1959587fceddbc55a3cf88486afa74b9" id="r_a1959587fceddbc55a3cf88486afa74b9"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#a1959587fceddbc55a3cf88486afa74b9">STUN_RTO_INITIAL_MS</a>&#160;&#160;&#160;300</td></tr>
 <tr class="separator:a1959587fceddbc55a3cf88486afa74b9"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -244,8 +250,10 @@ Macros</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
-<tr class="memitem:a4dd7fb68db4260f912329cb7d3ff3456" id="r_a4dd7fb68db4260f912329cb7d3ff3456"><td class="memItemLeft" align="right" valign="top">typedef struct webrtc_offer_creds&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#a4dd7fb68db4260f912329cb7d3ff3456">webrtc_offer_creds_t</a></td></tr>
-<tr class="separator:a4dd7fb68db4260f912329cb7d3ff3456"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5d6071ab459c1af0daa1e32540a0cfaf" id="r_a5d6071ab459c1af0daa1e32540a0cfaf"><td class="memItemLeft" align="right" valign="top">typedef struct webrtc_conn_extra&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#a5d6071ab459c1af0daa1e32540a0cfaf">webrtc_conn_extra_t</a></td></tr>
+<tr class="separator:a5d6071ab459c1af0daa1e32540a0cfaf"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9d0b9df5df9ccb102dd5976d476b4ddd" id="r_a9d0b9df5df9ccb102dd5976d476b4ddd"><td class="memItemLeft" align="right" valign="top">typedef struct webrtc_ctx_extra&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d90/webrtc_8c.html#a9d0b9df5df9ccb102dd5976d476b4ddd">webrtc_ctx_extra_t</a></td></tr>
+<tr class="separator:a9d0b9df5df9ccb102dd5976d476b4ddd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -508,6 +516,38 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a780295d52f87912c4588321e8c8c26d3" name="a780295d52f87912c4588321e8c8c26d3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a780295d52f87912c4588321e8c8c26d3">&#9670;&#160;</a></span>WEBRTC_CTX_EXTRA_BUCKETS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WEBRTC_CTX_EXTRA_BUCKETS&#160;&#160;&#160;64u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00082">82</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+
+</div>
+</div>
+<a id="ac7a61940fc3a778dae457f7da7e0f8e2" name="ac7a61940fc3a778dae457f7da7e0f8e2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac7a61940fc3a778dae457f7da7e0f8e2">&#9670;&#160;</a></span>WEBRTC_EXTRA_BUCKETS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WEBRTC_EXTRA_BUCKETS&#160;&#160;&#160;512u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00083">83</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+
+</div>
+</div>
 <a id="a47402c59682dcd1bec47a9dcbb27ae1b" name="a47402c59682dcd1bec47a9dcbb27ae1b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a47402c59682dcd1bec47a9dcbb27ae1b">&#9670;&#160;</a></span>WEBRTC_MAX_PARKED</h2>
 
@@ -520,19 +560,49 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00076">76</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00080">80</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 </div>
 </div>
-<h2 class="groupheader">Typedef Documentation</h2>
-<a id="a4dd7fb68db4260f912329cb7d3ff3456" name="a4dd7fb68db4260f912329cb7d3ff3456"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4dd7fb68db4260f912329cb7d3ff3456">&#9670;&#160;</a></span>webrtc_offer_creds_t</h2>
+<a id="ab75ac2fbd7898871dc1d361c73dc1aff" name="ab75ac2fbd7898871dc1d361c73dc1aff"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab75ac2fbd7898871dc1d361c73dc1aff">&#9670;&#160;</a></span>WEBRTC_MAX_PENDING_MSGS</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">typedef struct webrtc_offer_creds <a class="el" href="../../d3/d90/webrtc_8c.html#a4dd7fb68db4260f912329cb7d3ff3456">webrtc_offer_creds_t</a></td>
+          <td class="memname">#define WEBRTC_MAX_PENDING_MSGS&#160;&#160;&#160;4096u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00081">81</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+
+</div>
+</div>
+<h2 class="groupheader">Typedef Documentation</h2>
+<a id="a5d6071ab459c1af0daa1e32540a0cfaf" name="a5d6071ab459c1af0daa1e32540a0cfaf"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5d6071ab459c1af0daa1e32540a0cfaf">&#9670;&#160;</a></span>webrtc_conn_extra_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct webrtc_conn_extra <a class="el" href="../../d3/d90/webrtc_8c.html#a5d6071ab459c1af0daa1e32540a0cfaf">webrtc_conn_extra_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a9d0b9df5df9ccb102dd5976d476b4ddd" name="a9d0b9df5df9ccb102dd5976d476b4ddd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9d0b9df5df9ccb102dd5976d476b4ddd">&#9670;&#160;</a></span>webrtc_ctx_extra_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct webrtc_ctx_extra <a class="el" href="../../d3/d90/webrtc_8c.html#a9d0b9df5df9ccb102dd5976d476b4ddd">webrtc_ctx_extra_t</a></td>
         </tr>
       </table>
 </div><div class="memdoc">
@@ -558,7 +628,7 @@ Functions</h2></td></tr>
 
 <p>Bytes accepted by <a class="el" href="../../dd/d3b/webrtc_8h.html#aeb291e2d3233e9cde4e59f0a1149cecd" title="Send a message on a DataChannel.">cwist_webrtc_conn_send()</a> and not yet handed to SCTP (like RTCDataChannel.bufferedAmount, summed over channels). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01159">1159</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01425">1425</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00086">cwist_webrtc_conn::buffered</a>.</p>
 
@@ -582,9 +652,9 @@ Functions</h2></td></tr>
 
 <p>Close a connection (SCTP abort, DTLS teardown). Safe from any thread; the close handler runs on the reactor thread. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01388">1388</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01691">1691</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00134">cwist_webrtc_conn::close_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00085">cwist_webrtc_conn::close_posted</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00093">cwist_webrtc_conn::close_requested</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00183">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00202">cwist_webrtc_on_owner()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00084">cwist_webrtc_conn::detached</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>.</p>
+<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00134">cwist_webrtc_conn::close_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00085">cwist_webrtc_conn::close_posted</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00093">cwist_webrtc_conn::close_requested</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00402">cwist_webrtc_conn_release()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00398">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00418">cwist_webrtc_on_owner()</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00084">cwist_webrtc_conn::detached</a>.</p>
 
 </div>
 </div>
@@ -622,7 +692,7 @@ Functions</h2></td></tr>
 
 <p>Queue one datagram to the conn's peer (owner thread). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00672">672</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00902">902</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00097">cwist_webrtc_conn::remote</a>.</p>
 
@@ -662,7 +732,7 @@ Functions</h2></td></tr>
 
 <p>Report a channel the peer opened to the channel handler. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00666">666</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00896">896</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00165">cwist_webrtc_ctx::ch_cb</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00166">cwist_webrtc_ctx::ch_user</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>.</p>
 
@@ -714,7 +784,7 @@ Functions</h2></td></tr>
 
 <p>Deliver a complete inbound message to the message handler. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00658">658</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00888">888</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../dd/d3b/webrtc_8h_source.html#l00040">CWIST_WEBRTC_DATA_BINARY</a>, <a class="el" href="../../dd/d3b/webrtc_8h_source.html#l00041">CWIST_WEBRTC_DATA_STRING</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00163">cwist_webrtc_ctx::msg_cb</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00164">cwist_webrtc_ctx::msg_user</a>.</p>
 
@@ -738,11 +808,11 @@ Functions</h2></td></tr>
 
 <p>Drop a reference taken with <a class="el" href="../../dd/d3b/webrtc_8h.html#adf92cd13a87dc0e778ffa48ff02549d1" title="Take a reference on conn so it stays valid outside a callback.">cwist_webrtc_conn_retain()</a>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00187">187</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00402">402</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00117">cwist_webrtc_conn::ch_bits</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00083">cwist_webrtc_conn::refs</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::rx_partial</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00110">cwist_webrtc_conn::ssl</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00167">SSL_free</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01227">cwist_webrtc_connect()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01182">cwist_webrtc_handle_offer()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01691">cwist_webrtc_conn_close()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00925">cwist_webrtc_conn_sctp_out()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01618">cwist_webrtc_conn_send()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01499">cwist_webrtc_connect()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01449">cwist_webrtc_handle_offer()</a>.</p>
 
 </div>
 </div>
@@ -764,11 +834,11 @@ Functions</h2></td></tr>
 
 <p>Take a reference on <code>conn</code> so it stays valid outside a callback. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00183">183</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00398">398</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00083">cwist_webrtc_conn::refs</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01388">cwist_webrtc_conn_close()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00695">cwist_webrtc_conn_sctp_out()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01317">cwist_webrtc_conn_send()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01227">cwist_webrtc_connect()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01691">cwist_webrtc_conn_close()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00925">cwist_webrtc_conn_sctp_out()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01618">cwist_webrtc_conn_send()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01499">cwist_webrtc_connect()</a>.</p>
 
 </div>
 </div>
@@ -806,9 +876,9 @@ Functions</h2></td></tr>
 
 <p>usrsctp output for <code>conn</code>; marshalled to the owner thread when needed. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00695">695</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00925">925</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00522">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00183">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00202">cwist_webrtc_on_owner()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00110">cwist_webrtc_conn::ssl</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00172">SSL_write</a>.</p>
+<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00529">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00780">cwist_gc_scope_disown()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00402">cwist_webrtc_conn_release()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00398">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00418">cwist_webrtc_on_owner()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00110">cwist_webrtc_conn::ssl</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00172">SSL_write</a>.</p>
 
 </div>
 </div>
@@ -859,9 +929,9 @@ Functions</h2></td></tr>
 <p>Send a message on a DataChannel. </p>
 <p>Safe from any thread. The message is queued if SCTP is not ready or its send buffer is full; queued bytes are reported by <a class="el" href="../../dd/d3b/webrtc_8h.html#a3e8eeec3ceae262b6993fe77f585c277" title="Bytes accepted by cwist_webrtc_conn_send() and not yet handed to SCTP (like RTCDataChannel....">cwist_webrtc_conn_buffered_amount()</a>. </p><dl class="section return"><dt>Returns</dt><dd>0 when sent or queued; -1 if the conn is closed, <code>len</code> exceeds 262144 bytes (the advertised max-message-size), or the queue already holds 4 MiB. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01317">1317</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01618">1618</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00086">cwist_webrtc_conn::buffered</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00072">cwist_webrtc_msg::channel</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00070">cwist_webrtc_msg::conn</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00522">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00467">cwist_sctp_send()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00183">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../dd/d3b/webrtc_8h_source.html#l00041">CWIST_WEBRTC_DATA_STRING</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00043">CWIST_WEBRTC_MAX_MESSAGE</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00202">cwist_webrtc_on_owner()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00074">cwist_webrtc_msg::data</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00084">cwist_webrtc_conn::detached</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">head</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00073">cwist_webrtc_msg::is_string</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00135">cwist_webrtc_conn::kick_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00071">cwist_webrtc_msg::len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00069">cwist_webrtc_msg::next</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00125">cwist_webrtc_conn::pending_head</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00092">cwist_webrtc_conn::sctp_ready</a>.</p>
+<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00072">cwist_webrtc_msg::channel</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00070">cwist_webrtc_msg::conn</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00529">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00780">cwist_gc_scope_disown()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00467">cwist_sctp_send()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00402">cwist_webrtc_conn_release()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00398">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../dd/d3b/webrtc_8h_source.html#l00041">CWIST_WEBRTC_DATA_STRING</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00043">CWIST_WEBRTC_MAX_MESSAGE</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00418">cwist_webrtc_on_owner()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00074">cwist_webrtc_msg::data</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00084">cwist_webrtc_conn::detached</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">head</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00073">cwist_webrtc_msg::is_string</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00135">cwist_webrtc_conn::kick_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00071">cwist_webrtc_msg::len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00069">cwist_webrtc_msg::next</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00125">cwist_webrtc_conn::pending_head</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00092">cwist_webrtc_conn::sctp_ready</a>.</p>
 
 </div>
 </div>
@@ -912,9 +982,9 @@ Functions</h2></td></tr>
 <p>Offering-side dialer used by the loopback tests: registers a client conn to <code>remote</code> and starts ICE. </p>
 <dl class="section return"><dt>Returns</dt><dd>A conn reference owned by the caller (<a class="el" href="../../dd/d3b/webrtc_8h.html#aa37449f92a112ca3fd972baf1f77ec41" title="Drop a reference taken with cwist_webrtc_conn_retain().">cwist_webrtc_conn_release()</a>), or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01227">1227</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01499">1499</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00187">cwist_webrtc_conn_release()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00183">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00077">CWIST_WEBRTC_ICE_CREDENTIAL_MAX</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00104">cwist_webrtc_conn::peer_fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00103">cwist_webrtc_conn::peer_pwd</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00102">cwist_webrtc_conn::peer_ufrag</a>, <a class="el" href="../../d5/d66/rand_8h_source.html#l00017">RAND_bytes</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00133">cwist_webrtc_conn::reg_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00097">cwist_webrtc_conn::remote</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00105">cwist_webrtc_conn::stun_txid</a>.</p>
+<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00402">cwist_webrtc_conn_release()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00398">cwist_webrtc_conn_retain()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00077">CWIST_WEBRTC_ICE_CREDENTIAL_MAX</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00104">cwist_webrtc_conn::peer_fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00103">cwist_webrtc_conn::peer_pwd</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00102">cwist_webrtc_conn::peer_ufrag</a>, <a class="el" href="../../d5/d66/rand_8h_source.html#l00017">RAND_bytes</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00133">cwist_webrtc_conn::reg_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00097">cwist_webrtc_conn::remote</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00105">cwist_webrtc_conn::stun_txid</a>.</p>
 
 </div>
 </div>
@@ -936,7 +1006,7 @@ Functions</h2></td></tr>
 
 <p>Number of connections whose SCTP association is up. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01155">1155</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01421">1421</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00176">cwist_webrtc_ctx::ready_count</a>.</p>
 
@@ -960,7 +1030,7 @@ Functions</h2></td></tr>
 
 <p>Local certificate fingerprint (SHA-256, colon-separated hex). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01133">1133</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01399">1399</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00157">cwist_webrtc_ctx::fingerprint</a>.</p>
 
@@ -985,11 +1055,11 @@ Functions</h2></td></tr>
 <p>Close every connection and free the context. </p>
 <p>Safe from any thread. For a ctx made with <a class="el" href="../../dd/d3b/webrtc_8h.html#a64bce6673e53f8e3378669ffb3184a14" title="Create a WebRTC context on a reactor the caller runs.">cwist_webrtc_ctx_new_on()</a> and called off the reactor thread, this waits for the reactor to finish the teardown, so the reactor must still be running. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01084">1084</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01324">1324</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01241">cwist_reactor_destroy()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00198">cwist_webrtc_ctx::fd_closed</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00197">cwist_webrtc_ctx::free_cv</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00196">cwist_webrtc_ctx::free_mu</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00195">cwist_webrtc_ctx::free_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00142">cwist_webrtc_ctx::owner_pid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00141">cwist_webrtc_ctx::owns_reactor</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00143">cwist_webrtc_ctx::thread</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00144">cwist_webrtc_ctx::thread_running</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00147">cwist_webrtc_ctx::udp_fd</a>.</p>
+<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01244">cwist_reactor_destroy()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00198">cwist_webrtc_ctx::fd_closed</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00197">cwist_webrtc_ctx::free_cv</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00196">cwist_webrtc_ctx::free_mu</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00195">cwist_webrtc_ctx::free_post</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00142">cwist_webrtc_ctx::owner_pid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00141">cwist_webrtc_ctx::owns_reactor</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00143">cwist_webrtc_ctx::thread</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00144">cwist_webrtc_ctx::thread_running</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00147">cwist_webrtc_ctx::udp_fd</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00421">cwist_livemsg_destroy()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01019">cwist_webrtc_ctx_new()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00423">cwist_livemsg_destroy()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01259">cwist_webrtc_ctx_new()</a>.</p>
 
 </div>
 </div>
@@ -1012,11 +1082,11 @@ Functions</h2></td></tr>
 <p>Create a WebRTC context bound to a UDP port (0 picks an ephemeral port), running on its own reactor thread. </p>
 <dl class="section return"><dt>Returns</dt><dd>NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01019">1019</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01259">1259</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d99/reactor_8c_source.html#l01124">cwist_reactor_create()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01241">cwist_reactor_destroy()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01084">cwist_webrtc_ctx_free()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00143">cwist_webrtc_ctx::thread</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00144">cwist_webrtc_ctx::thread_running</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d99/reactor_8c_source.html#l01126">cwist_reactor_create()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01244">cwist_reactor_destroy()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01324">cwist_webrtc_ctx_free()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00143">cwist_webrtc_ctx::thread</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00144">cwist_webrtc_ctx::thread_running</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00365">cwist_livemsg_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00366">cwist_livemsg_create()</a>.</p>
 
 </div>
 </div>
@@ -1049,7 +1119,7 @@ Functions</h2></td></tr>
 <p>Create a WebRTC context on a reactor the caller runs. </p>
 <p>The ctx registers its UDP socket and timers with <code>reactor</code> and does all of its work inside that reactor's callbacks; no thread is created. The reactor must keep running until <a class="el" href="../../dd/d3b/webrtc_8h.html#a976f4b94d6289461c8869cce55aacc7f" title="Close every connection and free the context.">cwist_webrtc_ctx_free()</a> returns. </p><dl class="section return"><dt>Returns</dt><dd>NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01035">1035</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01275">1275</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00147">cwist_webrtc_ctx::udp_fd</a>.</p>
 
@@ -1073,7 +1143,7 @@ Functions</h2></td></tr>
 
 <p>UDP port the context is bound to. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01129">1129</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01395">1395</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00148">cwist_webrtc_ctx::port</a>.</p>
 
@@ -1113,11 +1183,11 @@ Functions</h2></td></tr>
 
 <p>Set the callback for incoming DataChannel open (DCEP) events. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01143">1143</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01409">1409</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00165">cwist_webrtc_ctx::ch_cb</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00166">cwist_webrtc_ctx::ch_user</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00365">cwist_livemsg_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00366">cwist_livemsg_create()</a>.</p>
 
 </div>
 </div>
@@ -1155,11 +1225,11 @@ Functions</h2></td></tr>
 
 <p>Set the callback for closed connections. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01149">1149</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01415">1415</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00167">cwist_webrtc_ctx::close_cb</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00168">cwist_webrtc_ctx::close_user</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00365">cwist_livemsg_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00366">cwist_livemsg_create()</a>.</p>
 
 </div>
 </div>
@@ -1197,11 +1267,11 @@ Functions</h2></td></tr>
 
 <p>Set the callback for incoming DataChannel messages. Set handlers before answering the first offer. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01137">1137</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01403">1403</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00163">cwist_webrtc_ctx::msg_cb</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00164">cwist_webrtc_ctx::msg_user</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00365">cwist_livemsg_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00366">cwist_livemsg_create()</a>.</p>
 
 </div>
 </div>
@@ -1255,11 +1325,11 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>0 on success, -1 on error.</dd></dl>
 <p>Safe from any thread. The connection completes asynchronously (ICE nomination, DTLS, SCTP) on the ctx's reactor thread. An answered offer whose peer never shows up is dropped after 30 seconds. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01182">1182</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01449">1449</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00599">cwist_ice_random_creds()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00053">cwist_sdp_parse()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00233">cwist_sdp_write_answer_for_offer()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00187">cwist_webrtc_conn_release()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00157">cwist_webrtc_ctx::fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00276">cwist_sdp_info::fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00161">cwist_webrtc_ctx::host_ip</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00151">cwist_webrtc_ctx::ice_lite_server</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00275">cwist_sdp_info::ice_pwd</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00274">cwist_sdp_info::ice_ufrag</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00142">cwist_webrtc_ctx::owner_pid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00104">cwist_webrtc_conn::peer_fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00103">cwist_webrtc_conn::peer_pwd</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00102">cwist_webrtc_conn::peer_ufrag</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00148">cwist_webrtc_ctx::port</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00140">cwist_webrtc_ctx::reactor</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00133">cwist_webrtc_conn::reg_post</a>.</p>
+<p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00100">cwist_reactor_post::ctx</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00599">cwist_ice_random_creds()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00053">cwist_sdp_parse()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00233">cwist_sdp_write_answer_for_offer()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00402">cwist_webrtc_conn_release()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00157">cwist_webrtc_ctx::fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00276">cwist_sdp_info::fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00161">cwist_webrtc_ctx::host_ip</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00151">cwist_webrtc_ctx::ice_lite_server</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00275">cwist_sdp_info::ice_pwd</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00274">cwist_sdp_info::ice_ufrag</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00142">cwist_webrtc_ctx::owner_pid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00104">cwist_webrtc_conn::peer_fingerprint</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00103">cwist_webrtc_conn::peer_pwd</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00102">cwist_webrtc_conn::peer_ufrag</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00148">cwist_webrtc_ctx::port</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00133">cwist_webrtc_conn::reg_post</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00277">cwist_sdp_info::setup</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00453">cwist_livemsg_webrtc_offer()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/df2/livemsg_8c_source.html#l00455">cwist_livemsg_webrtc_offer()</a>.</p>
 
 </div>
 </div>
@@ -1281,9 +1351,9 @@ Functions</h2></td></tr>
 
 <p>true when the calling thread is servicing <code>ctx</code> right now. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00202">202</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00418">418</a> of file <a class="el" href="../../d3/d90/webrtc_8c_source.html">webrtc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01388">cwist_webrtc_conn_close()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00695">cwist_webrtc_conn_sctp_out()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01317">cwist_webrtc_conn_send()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01691">cwist_webrtc_conn_close()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l00925">cwist_webrtc_conn_sctp_out()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01618">cwist_webrtc_conn_send()</a>.</p>
 
 </div>
 </div>

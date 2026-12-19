@@ -17,6 +17,8 @@ var session_8c =
     [ "cwist_session_destroy", "de/d67/session_8c.html#add2f4b7d3f0e2b4cce6e0042951f43a3", null ],
     [ "cwist_session_detach", "de/d67/session_8c.html#a2bb704056bbcb123dba22edbffa3a09d", null ],
     [ "cwist_session_get", "de/d67/session_8c.html#aa2370fb1ec237c20caa71fcc0b0c7dd0", null ],
+    [ "cwist_session_internal_dup_name", "de/d67/session_8c.html#ad2e4c56813e2e3319b8b78160d96552f", null ],
+    [ "cwist_session_internal_dup_secret", "de/d67/session_8c.html#aa26bc8027d5cf72442cc8cfb06532645", null ],
     [ "cwist_session_internal_id", "de/d67/session_8c.html#a1a0f15e6f6d19dd387ec3e065dd00bcc", null ],
     [ "cwist_session_invalidate", "de/d67/session_8c.html#a4fe0e13df977d97143b3db339bd9ab1f", null ],
     [ "cwist_session_revocation_count", "de/d67/session_8c.html#aca7a11c101ea2155dd39428dadf39388", null ],

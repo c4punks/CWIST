@@ -1,5 +1,6 @@
 var builder_8c =
 [
+    [ "CWIST_HTML_MAX_DEPTH", "d1/d43/builder_8c.html#a885b5f05fded447c4a3bd11f25c52ed3", null ],
     [ "cwist_html_element_add_attr", "d1/d43/builder_8c.html#a5477230fd23fb3ded7efe0fa1f4c255b", null ],
     [ "cwist_html_element_add_child", "d1/d43/builder_8c.html#a311b88491b6b06bc046a1e1639c4e53b", null ],
     [ "cwist_html_element_add_class", "d1/d43/builder_8c.html#aa098b57a58454ec41fc66e70005f860b", null ],

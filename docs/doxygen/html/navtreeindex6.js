@@ -1,5 +1,14 @@
 var NAVTREEINDEX6 =
 {
+"d3/da8/latin__square_8c.html#ac43d5f4ec364cd80b68f374d3650f1a6":[110,0,2,0,1,0,6],
+"d3/da8/latin__square_8c.html#ac970a9cf048a9b2df2f33b8703f58836":[110,0,2,0,1,0,1],
+"d3/da8/latin__square_8c.html#ac970a9cf048a9b2df2f33b8703f58836a6262bfb53a5e7215ae146abba1ad6a28":[110,0,2,0,1,0,1,0],
+"d3/da8/latin__square_8c.html#ac970a9cf048a9b2df2f33b8703f58836aa22de41ac0fd6d1e0554c95a418f2580":[110,0,2,0,1,0,1,3],
+"d3/da8/latin__square_8c.html#ac970a9cf048a9b2df2f33b8703f58836abf6a5cf0ec2400bb96f89e60aed612ce":[110,0,2,0,1,0,1,1],
+"d3/da8/latin__square_8c.html#ac970a9cf048a9b2df2f33b8703f58836af1cc63eb9ed70d25116f28b0bfdf088f":[110,0,2,0,1,0,1,2],
+"d3/da8/latin__square_8c.html#af95eb45e143ea7c55456bc01bbe38506":[110,0,2,0,1,0,5],
+"d3/da8/latin__square_8c.html#affba43871e18da9a641166fb34072589":[110,0,2,0,1,0,9],
+"d3/da8/latin__square_8c.html#affea9d7e9eb21a0542ffaacd184076d3":[110,0,2,0,1,0,7],
 "d3/da8/latin__square_8c_source.html":[110,0,2,0,1,0],
 "d3/dac/structbdr__blob__t.html":[109,0,0],
 "d3/dac/structbdr__blob__t.html#a2301f726c92f30460786adffd347a75c":[109,0,0,0],
@@ -240,14 +249,5 @@ var NAVTREEINDEX6 =
 "d4/d54/grpc__client_8c.html#abdfc7855683d1154beefc4785714ed3f":[110,0,2,2,2,2,36],
 "d4/d54/grpc__client_8c.html#abe847a9b57494bf66a1b60e870b8307f":[110,0,2,2,2,2,23],
 "d4/d54/grpc__client_8c.html#ac36b0c87fd7beb99465f842ebebd3ff7":[110,0,2,2,2,2,22],
-"d4/d54/grpc__client_8c.html#acc3275ede6828445a3f50fcb652e6a3f":[110,0,2,2,2,2,12],
-"d4/d54/grpc__client_8c.html#ad5db76f8a96e35b7b42ec327845b6184":[110,0,2,2,2,2,16],
-"d4/d54/grpc__client_8c.html#ad684e83a72ea7c5ec5e86ba367f3d618":[110,0,2,2,2,2,13],
-"d4/d54/grpc__client_8c.html#adc76ee18f14c9e7e7eec22dbfa38f745":[110,0,2,2,2,2,1],
-"d4/d54/grpc__client_8c_source.html":[110,0,2,2,2,2],
-"d4/d57/websocket__async_8c.html":[110,0,2,2,9,1],
-"d4/d57/websocket__async_8c.html#a0b4951dfba578f6e4fd07502f75549b1":[110,0,2,2,9,1,10],
-"d4/d57/websocket__async_8c.html#a165d9025b8d5feacc0653f12fff43ba3":[110,0,2,2,9,1,2],
-"d4/d57/websocket__async_8c.html#a1b1876284aff1fd7c7edd98ca4727028":[110,0,2,2,9,1,16],
-"d4/d57/websocket__async_8c.html#a2062c9d5c9840925cb0c6f978cd9e9e0":[110,0,2,2,9,1,25]
+"d4/d54/grpc__client_8c.html#acc3275ede6828445a3f50fcb652e6a3f":[110,0,2,2,2,2,12]
 };

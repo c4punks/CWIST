@@ -1,59 +1,62 @@
 <map id="src/core/db/db.c" name="src/core/db/db.c">
-<area shape="rect" id="Node000001" title="SQLite convenience wrappers for query execution and JSON healing." alt="" coords="885,5,1009,31"/>
-<area shape="rect" id="Node000002" href="$d0/dae/core_2db_2sql_8h.html" title="Database operations wrapper (SQLite3)." alt="" coords="187,79,329,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="885,28,343,84,343,79,885,23"/>
+<area shape="rect" id="Node000001" title="SQLite convenience wrappers for query execution and JSON healing." alt="" coords="596,5,720,31"/>
+<area shape="rect" id="Node000002" href="$d0/dae/core_2db_2sql_8h.html" title="Database operations wrapper (SQLite3)." alt="" coords="317,79,460,104"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="615,33,446,78,445,73,614,28"/>
 <area shape="rect" id="Node000003" title=" " alt="" coords="5,159,84,185"/>
-<area shape="poly" id="edge26_Node000001_Node000003" title=" " alt="" coords="885,23,725,26,519,35,318,52,236,65,175,81,144,96,115,114,68,152,64,148,111,110,141,91,173,76,235,60,317,47,519,30,725,21,885,17"/>
-<area shape="rect" id="Node000005" href="$d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="795,152,937,192"/>
-<area shape="poly" id="edge19_Node000001_Node000005" title=" " alt="" coords="944,32,885,141,880,139,939,29"/>
-<area shape="rect" id="Node000007" title=" " alt="" coords="782,328,865,353"/>
-<area shape="poly" id="edge31_Node000001_Node000007" title=" " alt="" coords="955,30,972,74,989,139,993,176,992,213,984,248,968,281,950,301,928,316,879,334,877,329,925,312,947,297,964,279,979,247,987,212,988,176,984,140,967,76,950,32"/>
-<area shape="rect" id="Node000009" href="$db/dd3/json__heal_8h.html" title="Self&#45;Healing JSON Recovery Layer (CWIST)" alt="" coords="261,240,412,280"/>
-<area shape="poly" id="edge17_Node000001_Node000009" title=" " alt="" coords="915,33,770,84,583,154,391,237,389,232,581,150,768,79,913,28"/>
-<area shape="rect" id="Node000010" href="$dc/d6e/zod_8h.html" title="Strict JSON schema validation (Zod&#45;style) for CWIST." alt="" coords="296,159,455,185"/>
-<area shape="poly" id="edge18_Node000001_Node000010" title=" " alt="" coords="885,22,809,26,716,35,616,53,518,81,484,96,453,115,401,152,398,148,450,110,482,92,516,76,614,47,715,30,809,20,885,17"/>
-<area shape="rect" id="Node000011" href="$d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="594,159,767,185"/>
-<area shape="poly" id="edge20_Node000001_Node000011" title=" " alt="" coords="929,33,714,155,712,150,926,28"/>
-<area shape="rect" id="Node000014" title=" " alt="" coords="1013,159,1079,185"/>
-<area shape="poly" id="edge27_Node000001_Node000014" title=" " alt="" coords="959,29,996,77,1036,145,1031,148,992,80,955,32"/>
-<area shape="rect" id="Node000015" title=" " alt="" coords="1308,159,1379,185"/>
-<area shape="poly" id="edge28_Node000001_Node000015" title=" " alt="" coords="1010,23,1155,43,1223,58,1271,76,1291,91,1308,109,1333,145,1329,148,1304,113,1288,95,1269,81,1222,63,1154,48,1009,28"/>
-<area shape="rect" id="Node000016" title=" " alt="" coords="1403,159,1473,185"/>
-<area shape="poly" id="edge29_Node000001_Node000016" title=" " alt="" coords="1010,19,1073,24,1147,35,1226,51,1303,76,1336,92,1367,111,1417,148,1413,153,1364,115,1333,97,1301,81,1225,57,1146,40,1072,30,1009,24"/>
-<area shape="rect" id="Node000017" title=" " alt="" coords="1384,79,1455,104"/>
-<area shape="poly" id="edge30_Node000001_Node000017" title=" " alt="" coords="1010,24,1171,46,1365,76,1370,77,1369,82,1364,81,1170,51,1009,30"/>
-<area shape="rect" id="Node000018" href="$de/d66/number__internal_8h.html" title=" " alt="" coords="1072,79,1257,104"/>
-<area shape="poly" id="edge32_Node000001_Node000018" title=" " alt="" coords="983,28,1117,72,1116,77,981,33"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="228,107,89,157,87,152,226,102"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="466,328,541,353"/>
-<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="255,105,243,139,232,185,231,210,232,234,239,258,251,278,263,289,283,298,335,314,396,325,452,332,452,337,395,330,334,319,281,303,260,293,247,282,234,260,227,235,225,210,227,184,238,137,250,103"/>
-<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="330,96,533,116,780,149,781,150,780,155,779,155,532,121,329,101"/>
-<area shape="rect" id="Node000008" title=" " alt="" coords="225,328,336,353"/>
-<area shape="poly" id="edge8_Node000002_Node000008" title=" " alt="" coords="220,106,184,125,169,138,156,153,140,187,135,216,140,246,156,278,181,304,213,321,211,326,178,308,152,282,135,248,129,216,135,185,152,151,165,134,181,120,217,102"/>
-<area shape="poly" id="edge9_Node000002_Node000009" title=" " alt="" coords="262,104,269,143,286,191,311,228,307,231,281,193,264,145,257,105"/>
-<area shape="poly" id="edge13_Node000002_Node000010" title=" " alt="" coords="277,102,348,149,345,154,274,106"/>
-<area shape="rect" id="Node000006" title=" " alt="" coords="1059,247,1129,273"/>
-<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="917,190,1052,240,1050,245,915,195"/>
-<area shape="poly" id="edge6_Node000005_Node000007" title=" " alt="" coords="901,190,927,211,947,239,954,260,947,281,933,298,916,311,879,329,876,325,914,307,930,294,942,279,948,260,942,241,923,215,898,194"/>
-<area shape="poly" id="edge7_Node000005_Node000008" title=" " alt="" coords="795,192,577,243,439,286,325,326,323,321,437,281,576,237,794,186"/>
-<area shape="poly" id="edge11_Node000009_Node000004" title=" " alt="" coords="378,278,468,320,465,324,375,282"/>
-<area shape="poly" id="edge10_Node000009_Node000007" title=" " alt="" coords="413,271,769,328,768,333,412,276"/>
-<area shape="poly" id="edge12_Node000009_Node000008" title=" " alt="" coords="325,282,299,318,295,315,321,279"/>
-<area shape="poly" id="edge16_Node000010_Node000007" title=" " alt="" coords="395,183,473,228,524,254,578,277,678,308,769,328,768,333,677,313,576,283,522,259,470,233,392,187"/>
-<area shape="poly" id="edge15_Node000010_Node000008" title=" " alt="" coords="330,187,286,207,266,223,251,241,245,259,248,279,265,315,261,318,243,280,240,259,246,239,263,219,283,203,328,182"/>
-<area shape="poly" id="edge14_Node000010_Node000009" title=" " alt="" coords="373,186,353,228,348,226,368,184"/>
-<area shape="poly" id="edge21_Node000011_Node000004" title=" " alt="" coords="659,187,620,210,578,242,545,280,519,318,515,315,541,277,575,238,617,206,657,182"/>
-<area shape="rect" id="Node000012" title=" " alt="" coords="791,247,933,273"/>
-<area shape="poly" id="edge22_Node000011_Node000012" title=" " alt="" coords="706,182,826,239,824,244,704,187"/>
-<area shape="rect" id="Node000013" href="$da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="589,247,767,273"/>
-<area shape="poly" id="edge23_Node000011_Node000013" title=" " alt="" coords="683,185,681,233,676,233,678,185"/>
-<area shape="poly" id="edge25_Node000013_Node000004" title=" " alt="" coords="654,275,542,325,540,320,652,270"/>
-<area shape="poly" id="edge24_Node000013_Node000007" title=" " alt="" coords="701,270,791,319,789,324,698,275"/>
-<area shape="poly" id="edge34_Node000018_Node000006" title=" " alt="" coords="1162,105,1107,236,1102,233,1157,103"/>
-<area shape="poly" id="edge33_Node000018_Node000007" title=" " alt="" coords="1170,104,1176,138,1178,186,1169,237,1159,261,1144,282,1125,295,1098,306,1028,323,949,334,879,339,878,334,949,328,1027,318,1097,301,1123,291,1140,278,1155,258,1164,235,1172,185,1170,139,1165,105"/>
-<area shape="poly" id="edge35_Node000018_Node000014" title=" " alt="" coords="1149,106,1077,154,1074,149,1146,102"/>
-<area shape="poly" id="edge36_Node000018_Node000015" title=" " alt="" coords="1192,102,1306,151,1304,156,1190,106"/>
-<area shape="poly" id="edge37_Node000018_Node000016" title=" " alt="" coords="1216,101,1299,122,1392,149,1399,152,1397,157,1391,155,1298,127,1215,107"/>
-<area shape="rect" id="Node000019" title=" " alt="" coords="1205,159,1284,185"/>
-<area shape="poly" id="edge38_Node000018_Node000019" title=" " alt="" coords="1178,102,1225,147,1221,151,1175,106"/>
+<area shape="poly" id="edge26_Node000001_Node000003" title=" " alt="" coords="596,24,459,31,294,43,149,59,99,69,72,81,60,94,53,111,47,146,42,145,48,109,56,91,68,77,97,64,148,54,294,37,459,26,596,19"/>
+<area shape="rect" id="Node000005" href="$d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="587,152,729,192"/>
+<area shape="poly" id="edge19_Node000001_Node000005" title=" " alt="" coords="661,31,661,138,655,138,655,31"/>
+<area shape="rect" id="Node000007" title=" " alt="" coords="566,328,649,353"/>
+<area shape="poly" id="edge31_Node000001_Node000007" title=" " alt="" coords="650,32,612,82,592,116,578,153,572,197,577,241,587,282,599,314,594,316,582,283,572,242,567,197,573,151,588,114,608,79,646,29"/>
+<area shape="rect" id="Node000009" href="$db/dd3/json__heal_8h.html" title="Self&#45;Healing JSON Recovery Layer (CWIST)" alt="" coords="317,240,468,280"/>
+<area shape="poly" id="edge17_Node000001_Node000009" title=" " alt="" coords="647,33,426,233,422,229,643,29"/>
+<area shape="rect" id="Node000010" href="$dc/d6e/zod_8h.html" title="Strict JSON schema validation (Zod&#45;style) for CWIST." alt="" coords="108,159,267,185"/>
+<area shape="poly" id="edge18_Node000001_Node000010" title=" " alt="" coords="596,23,534,28,459,38,381,55,306,81,278,96,252,114,210,151,206,147,248,110,275,92,304,76,380,50,459,32,533,22,596,18"/>
+<area shape="rect" id="Node000011" href="$d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="1239,159,1413,185"/>
+<area shape="poly" id="edge20_Node000001_Node000011" title=" " alt="" coords="720,17,807,20,916,30,1035,47,1152,76,1194,92,1234,111,1299,149,1296,154,1231,116,1192,97,1151,81,1034,53,915,35,806,26,720,22"/>
+<area shape="rect" id="Node000014" title=" " alt="" coords="754,159,821,185"/>
+<area shape="poly" id="edge27_Node000001_Node000014" title=" " alt="" coords="670,29,771,147,767,151,666,32"/>
+<area shape="rect" id="Node000015" title=" " alt="" coords="1049,159,1120,185"/>
+<area shape="poly" id="edge28_Node000001_Node000015" title=" " alt="" coords="720,19,776,25,841,35,910,52,975,76,1002,92,1027,110,1067,147,1063,151,1024,114,999,96,973,81,908,57,840,40,776,30,720,24"/>
+<area shape="rect" id="Node000016" title=" " alt="" coords="1144,159,1215,185"/>
+<area shape="poly" id="edge29_Node000001_Node000016" title=" " alt="" coords="720,18,820,23,938,33,1047,50,1090,62,1122,76,1140,91,1154,109,1173,145,1169,148,1150,112,1136,95,1119,81,1088,67,1046,55,937,38,820,28,720,24"/>
+<area shape="rect" id="Node000017" title=" " alt="" coords="1037,79,1108,104"/>
+<area shape="poly" id="edge30_Node000001_Node000017" title=" " alt="" coords="721,26,1018,76,1024,77,1023,82,1018,81,720,31"/>
+<area shape="rect" id="Node000018" href="$de/d66/number__internal_8h.html" title=" " alt="" coords="776,79,961,104"/>
+<area shape="poly" id="edge32_Node000001_Node000018" title=" " alt="" coords="693,28,823,72,821,77,691,33"/>
+<area shape="rect" id="Node000020" href="$d3/d7e/zod__internal_8h.html" title=" " alt="" coords="83,79,241,104"/>
+<area shape="poly" id="edge39_Node000001_Node000020" title=" " alt="" coords="596,31,256,79,255,74,595,26"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="317,107,212,127,96,155,87,157,85,152,95,149,211,121,316,101"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="861,328,935,353"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="409,102,544,180,639,230,738,278,851,321,849,326,736,282,637,235,542,184,406,107"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="429,101,581,146,579,151,427,107"/>
+<area shape="rect" id="Node000008" title=" " alt="" coords="281,328,392,353"/>
+<area shape="poly" id="edge8_Node000002_Node000008" title=" " alt="" coords="381,106,343,162,322,200,307,241,304,260,307,279,323,315,318,317,302,281,299,260,302,239,317,198,338,159,377,103"/>
+<area shape="poly" id="edge9_Node000002_Node000009" title=" " alt="" coords="392,104,395,226,389,226,386,104"/>
+<area shape="poly" id="edge13_Node000002_Node000010" title=" " alt="" coords="360,106,230,157,228,152,358,102"/>
+<area shape="rect" id="Node000006" title=" " alt="" coords="748,247,819,273"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="687,190,757,237,754,242,684,194"/>
+<area shape="poly" id="edge6_Node000005_Node000007" title=" " alt="" coords="655,193,629,281,618,316,613,314,623,279,650,191"/>
+<area shape="poly" id="edge7_Node000005_Node000008" title=" " alt="" coords="631,194,563,236,481,282,382,325,380,320,478,278,561,232,628,190"/>
+<area shape="poly" id="edge11_Node000009_Node000004" title=" " alt="" coords="469,274,488,277,687,308,847,330,847,335,686,314,487,283,468,279"/>
+<area shape="poly" id="edge10_Node000009_Node000007" title=" " alt="" coords="445,278,564,321,562,326,443,283"/>
+<area shape="poly" id="edge12_Node000009_Node000008" title=" " alt="" coords="381,282,355,318,351,315,377,279"/>
+<area shape="poly" id="edge16_Node000010_Node000007" title=" " alt="" coords="198,183,241,230,272,256,306,278,369,303,435,320,499,330,553,335,552,340,498,335,434,325,367,308,303,282,269,260,237,234,194,187"/>
+<area shape="poly" id="edge15_Node000010_Node000008" title=" " alt="" coords="189,185,192,229,199,255,212,278,241,304,276,321,274,326,238,308,208,282,194,257,187,230,184,185"/>
+<area shape="poly" id="edge14_Node000010_Node000009" title=" " alt="" coords="216,182,336,232,334,237,214,187"/>
+<area shape="poly" id="edge21_Node000011_Node000004" title=" " alt="" coords="1310,187,1237,233,1189,259,1138,282,1039,314,950,333,949,328,1037,309,1136,278,1186,255,1235,228,1308,183"/>
+<area shape="rect" id="Node000012" title=" " alt="" coords="1255,247,1397,273"/>
+<area shape="poly" id="edge22_Node000011_Node000012" title=" " alt="" coords="1329,185,1329,233,1323,233,1323,185"/>
+<area shape="rect" id="Node000013" href="$da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="946,247,1125,273"/>
+<area shape="poly" id="edge23_Node000011_Node000013" title=" " alt="" coords="1288,187,1088,246,1087,241,1286,182"/>
+<area shape="poly" id="edge25_Node000013_Node000004" title=" " alt="" coords="1016,275,931,323,929,319,1014,271"/>
+<area shape="poly" id="edge24_Node000013_Node000007" title=" " alt="" coords="974,275,663,332,662,327,973,270"/>
+<area shape="poly" id="edge34_Node000018_Node000006" title=" " alt="" coords="868,105,856,145,835,193,804,238,800,235,830,191,851,143,863,103"/>
+<area shape="poly" id="edge33_Node000018_Node000007" title=" " alt="" coords="873,104,876,139,874,187,862,238,850,262,833,282,794,309,750,327,704,337,663,342,662,336,703,332,748,322,792,305,830,278,845,259,857,236,869,186,870,139,868,105"/>
+<area shape="poly" id="edge35_Node000018_Node000014" title=" " alt="" coords="859,106,811,152,807,148,855,102"/>
+<area shape="poly" id="edge36_Node000018_Node000015" title=" " alt="" coords="903,102,1039,149,1045,152,1043,157,1037,155,902,107"/>
+<area shape="poly" id="edge37_Node000018_Node000016" title=" " alt="" coords="933,101,1028,121,1133,149,1141,152,1139,157,1132,155,1027,127,932,107"/>
+<area shape="rect" id="Node000019" title=" " alt="" coords="947,159,1025,185"/>
+<area shape="poly" id="edge38_Node000018_Node000019" title=" " alt="" coords="887,102,959,149,956,154,885,106"/>
+<area shape="poly" id="edge40_Node000020_Node000010" title=" " alt="" coords="168,103,182,146,177,147,163,105"/>
 </map>

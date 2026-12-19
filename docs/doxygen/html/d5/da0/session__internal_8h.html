@@ -142,6 +142,10 @@ This graph shows which files directly or indirectly include this file:</div>
 Functions</h2></td></tr>
 <tr class="memitem:aa30d284831f1088c9a4026cd2c1f36af" id="r_aa30d284831f1088c9a4026cd2c1f36af"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da0/session__internal_8h.html#aa30d284831f1088c9a4026cd2c1f36af">cwist_session_internal_id</a> (const struct cwist_session *session)</td></tr>
 <tr class="separator:aa30d284831f1088c9a4026cd2c1f36af"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a06c102c5e4c247b6e3c23d64027fe894" id="r_a06c102c5e4c247b6e3c23d64027fe894"><td class="memItemLeft" align="right" valign="top">char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da0/session__internal_8h.html#a06c102c5e4c247b6e3c23d64027fe894">cwist_session_internal_dup_secret</a> (const struct <a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app)</td></tr>
+<tr class="separator:a06c102c5e4c247b6e3c23d64027fe894"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af594a98611df99cf9743cb83951aad49" id="r_af594a98611df99cf9743cb83951aad49"><td class="memItemLeft" align="right" valign="top">char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da0/session__internal_8h.html#af594a98611df99cf9743cb83951aad49">cwist_session_internal_dup_name</a> (const struct <a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app)</td></tr>
+<tr class="separator:af594a98611df99cf9743cb83951aad49"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8ccee4b9265a6b1c9d3fce21f9f81aa7" id="r_a8ccee4b9265a6b1c9d3fce21f9f81aa7"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da0/session__internal_8h.html#a8ccee4b9265a6b1c9d3fce21f9f81aa7">cwist_session_app_destroy</a> (struct <a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app)</td></tr>
 <tr class="separator:a8ccee4b9265a6b1c9d3fce21f9f81aa7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aca7a11c101ea2155dd39428dadf39388" id="r_aca7a11c101ea2155dd39428dadf39388"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d5/da0/session__internal_8h.html#aca7a11c101ea2155dd39428dadf39388">cwist_session_revocation_count</a> (void)</td></tr>
@@ -167,9 +171,47 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Drop every revocation recorded for <code>app</code> (called by cwist_app_destroy). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00725">725</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00730">730</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02240">cwist_app_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02255">cwist_app_destroy()</a>.</p>
+
+</div>
+</div>
+<a id="af594a98611df99cf9743cb83951aad49" name="af594a98611df99cf9743cb83951aad49"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af594a98611df99cf9743cb83951aad49">&#9670;&#160;</a></span>cwist_session_internal_dup_name()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">char * cwist_session_internal_dup_name </td>
+          <td>(</td>
+          <td class="paramtype">const struct <a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *&#160;</td>
+          <td class="paramname"><em>app</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Return a <a class="el" href="../../d2/dfe/alloc_8h.html#a59e88ae09b889a715cfdec6966d9cb43" title="Duplicate a string using libttak-backed storage.">cwist_strdup()</a> copy of <code>app-&gt;session_name</code>, or NULL if unset. </p>
+
+</div>
+</div>
+<a id="a06c102c5e4c247b6e3c23d64027fe894" name="a06c102c5e4c247b6e3c23d64027fe894"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a06c102c5e4c247b6e3c23d64027fe894">&#9670;&#160;</a></span>cwist_session_internal_dup_secret()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">char * cwist_session_internal_dup_secret </td>
+          <td>(</td>
+          <td class="paramtype">const struct <a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *&#160;</td>
+          <td class="paramname"><em>app</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Return a <a class="el" href="../../d2/dfe/alloc_8h.html#a59e88ae09b889a715cfdec6966d9cb43" title="Duplicate a string using libttak-backed storage.">cwist_strdup()</a> copy of <code>app-&gt;session_secret</code>, or NULL if unset. </p>
 
 </div>
 </div>
@@ -209,7 +251,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Number of revocations currently held, expired ones included until pruned. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00754">754</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00759">759</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 </div>
 </div>
@@ -230,9 +272,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Set the revocation-set cap; 0 restores the built-in default (CWIST_SESSION_REVOCATION_MAX). Returns the previous cap. Used by tests. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00761">761</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00766">766</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../de/d67/session_8c_source.html#l00095">CWIST_SESSION_REVOCATION_MAX</a>.</p>
+<p class="reference">References <a class="el" href="../../de/d67/session_8c_source.html#l00100">CWIST_SESSION_REVOCATION_MAX</a>.</p>
 
 </div>
 </div>

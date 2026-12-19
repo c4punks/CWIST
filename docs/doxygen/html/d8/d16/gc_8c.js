@@ -22,6 +22,7 @@ var gc_8c =
     [ "cwist_gc_auto_rotated", "d8/d16/gc_8c.html#a555a946c1e2bb6d5685d4f4dd153c8bc", null ],
     [ "cwist_gc_pipeline_tick", "d8/d16/gc_8c.html#aa040287ba20204989d60d04e984d0937", null ],
     [ "cwist_gc_raw", "d8/d16/gc_8c.html#a0ec6a82fe196a811d41577f091577282", null ],
+    [ "cwist_gc_reg_take", "d8/d16/gc_8c.html#a1c51d3ada36f49b4e7338f75c33dfe9c", null ],
     [ "cwist_gc_reg_untrack", "d8/d16/gc_8c.html#a45eb150717e87ba0b5eba6dc4738ddb1", null ],
     [ "cwist_gc_rotate", "d8/d16/gc_8c.html#a8dada7cf385c59eb67c2dfc296a07ba1", null ],
     [ "cwist_gc_scope_disown", "d8/d16/gc_8c.html#a28b862cd5828d70bdb18dfad374d97ef", null ],
