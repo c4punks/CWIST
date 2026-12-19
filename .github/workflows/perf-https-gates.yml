@@ -39,11 +39,6 @@ jobs:
   https-gates:
     name: HTTPS performance gates
     runs-on: ubuntu-24.04
-    # Write is needed only for the post-gate history commit on dev pushes;
-    # that step never runs on pull_request events, and fork PRs get a
-    # read-only token regardless.
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
@@ -67,28 +62,39 @@ jobs:
           name: https-gates-result
           path: https-gates-result.json
 
-      # History update: only after the gates passed on a dev push, so the
-      # same-CPU medians never absorb a regression. PR runs never touch the
-      # history file.
+  # History update: only after the gates passed on a dev push, so the
+  # same-CPU medians never absorb a regression. PR runs never touch the
+  # history file, and only this job receives contents: write.
+  publish-history:
+    name: Record HTTPS gate history on dev
+    needs: https-gates
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+
+      - name: Download result
+        uses: actions/download-artifact@v4
+        with:
+          name: https-gates-result
+
       - name: Update gate history on dev
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         run: python3 scripts/ci/https_gates_eval.py --update https-gates-result.json
 
       - name: Commit updated history
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { execSync } = require('child_process');
-            try {
-              execSync('git diff --quiet -- benchmarks/https_gates.json');
-              console.log('no history changes');
-            } catch {
-              execSync('git config user.name "github-actions[bot]"');
-              execSync('git config user.email "github-actions[bot]@users.noreply.github.com"');
-              execSync('git add benchmarks/https_gates.json');
-              execSync(`git commit -m "bench(ci): record HTTPS gate run [skip ci]"`);
-              execSync('git fetch origin dev');
-              execSync('git rebase origin/dev');
-              execSync('git push origin HEAD:dev');
-            }
+        run: |
+          if git diff --quiet -- benchmarks/https_gates.json; then
+            echo "no history changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add benchmarks/https_gates.json
+          git commit -m "bench(ci): record HTTPS gate run [skip ci]"
+          git fetch origin dev
+          git rebase origin/dev
+          git push origin HEAD:dev

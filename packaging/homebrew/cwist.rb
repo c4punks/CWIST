@@ -24,6 +24,7 @@ class Cwist < Formula
   depends_on "cmake" => :build
   depends_on "pkg-config" => :build
   depends_on "brotli"
+  depends_on "nghttp2"
   depends_on "zstd"
 
   uses_from_macos "zlib"

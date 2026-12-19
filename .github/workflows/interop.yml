@@ -34,11 +34,11 @@ jobs:
         "$RUNNER_TEMP/redbot/bin/pip" install -q redbot==2.8.1 hpack==4.0.0
         echo "REDBOT=$RUNNER_TEMP/redbot/bin/redbot" >> "$GITHUB_ENV"
         echo "PYTHON=$RUNNER_TEMP/redbot/bin/python" >> "$GITHUB_ENV"
-        curl -sL -o /tmp/h2spec.tar.gz https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz
-        sudo tar -xzf /tmp/h2spec.tar.gz -C /usr/local/bin h2spec
+        curl -fsSL -o "$RUNNER_TEMP/h2spec.tar.gz" https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz
+        sudo tar -xzf "$RUNNER_TEMP/h2spec.tar.gz" -C /usr/local/bin h2spec
         h2spec --version
-        sudo curl -sL -o /usr/local/bin/h3spec https://github.com/kazu-yamamoto/h3spec/releases/download/v0.1.15/h3spec-linux-x86_64
-        sudo chmod +x /usr/local/bin/h3spec
+        curl -fsSL -o "$RUNNER_TEMP/h3spec" https://github.com/kazu-yamamoto/h3spec/releases/download/v0.1.15/h3spec-linux-x86_64
+        sudo install -m 0755 "$RUNNER_TEMP/h3spec" /usr/local/bin/h3spec
         h3spec --version
         docker pull -q crossbario/autobahn-testsuite
 

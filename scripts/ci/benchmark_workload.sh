@@ -8,13 +8,13 @@ STAT_TXT=$3
 WAIT=$4
 THREADS=$5
 CONNECTIONS=$6
-for i in $(seq 1 $WAIT); do
-  curl -sf http://127.0.0.1:$PORT/ > /dev/null 2>&1 && break
+for i in $(seq 1 "$WAIT"); do
+  curl -sf "http://127.0.0.1:$PORT/" > /dev/null 2>&1 && break
   sleep 1
 done
 
 # Warmup (results discarded)
-wrk -t"$THREADS" -c"$CONNECTIONS" -d10s http://127.0.0.1:$PORT/ > /dev/null 2>&1 || true
+wrk -t"$THREADS" -c"$CONNECTIONS" -d10s "http://127.0.0.1:$PORT/" > /dev/null 2>&1 || true
 
 # Context switches: `ps -o nvcsw/nivcsw` is not a procps keyword on Linux
 # (it prints "-", which awk summed to 0 -- every row recorded Csw 0). Read
@@ -72,7 +72,7 @@ EOF
 BEFORE_CSW=$(mktemp)
 csw_snapshot "$PID" "$BEFORE_CSW"
 
-wrk -t"$THREADS" -c"$CONNECTIONS" -d10s -s "$GITHUB_WORKSPACE/scripts/ci/tail_latency.lua" --latency http://127.0.0.1:$PORT/ > $TXT 2>&1 || true
+wrk -t"$THREADS" -c"$CONNECTIONS" -d10s -s "$GITHUB_WORKSPACE/scripts/ci/tail_latency.lua" --latency "http://127.0.0.1:$PORT/" > "$TXT" 2>&1 || true
 
 AFTER_CSW=$(mktemp)
 csw_snapshot "$PID" "$AFTER_CSW"
@@ -94,5 +94,5 @@ EOF
 )
 rm -f "$BEFORE_CSW" "$AFTER_CSW"
 
-echo "rss_kib=$RSS csw=$CSW" > $STAT_TXT
-cat $TXT
+echo "rss_kib=$RSS csw=$CSW" > "$STAT_TXT"
+cat "$TXT"

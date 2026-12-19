@@ -69,6 +69,16 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
 fi
 
 WORK="$(mktemp -d)"
+MASTER=""
+CLIENT=""
+cleanup() {
+    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null || true
+    [ -n "$MASTER" ] && kill -TERM "$MASTER" 2>/dev/null || true
+    [ -n "$MASTER" ] && wait "$MASTER" 2>/dev/null || true
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
     -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 \
     || { echo "c100k: certificate generation failed" >&2; exit 2; }
@@ -78,14 +88,6 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
 CWIST_WORKERS="$WORKERS" CWIST_HTTPS_IDLE_TIMEOUT_MS="${CWIST_HTTPS_IDLE_TIMEOUT_MS:-600000}" \
     "$SERVER_BIN" "$PORT" "$WORK/cert.pem" "$WORK/key.pem" >c100k_server.log 2>&1 &
 MASTER=$!
-CLIENT=""
-cleanup() {
-    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null
-    kill -TERM "$MASTER" 2>/dev/null
-    wait "$MASTER" 2>/dev/null
-    rm -rf "$WORK"
-}
-trap cleanup EXIT
 
 URL="https://127.0.0.1:${PORT}/"
 for _ in $(seq 1 100); do

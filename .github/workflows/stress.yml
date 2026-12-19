@@ -47,4 +47,13 @@ jobs:
     - name: Run stress gate
       env:
         STRESS_TESTS: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tests || '' }}
-      run: ./scripts/ci/stress.sh ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.runs || '20' }}
+        STRESS_RUNS: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.runs || '20' }}
+      run: |
+        case "$STRESS_RUNS" in
+          ''|*[!0-9]*) echo "STRESS_RUNS must be a positive integer" >&2; exit 1 ;;
+        esac
+        if [ "$STRESS_RUNS" -lt 1 ]; then
+          echo "STRESS_RUNS must be a positive integer" >&2
+          exit 1
+        fi
+        ./scripts/ci/stress.sh "$STRESS_RUNS"
