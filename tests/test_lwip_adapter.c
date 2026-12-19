@@ -13,6 +13,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char g_big[20000];
@@ -278,6 +279,130 @@ static void test_partial_direct_stream_header(void) {
     stop();
 }
 
+typedef struct managed_body_state {
+    int cleanup_calls;
+} managed_body_state;
+
+static managed_body_state g_managed_direct;
+static managed_body_state g_managed_chunked;
+
+static void managed_body_cleanup(const void *ptr, size_t len, void *ctx) {
+    managed_body_state *st = ctx;
+    (void)len;
+    st->cleanup_calls++;
+    free((void *)ptr);
+}
+
+static void managed_direct_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    char *buf = malloc(sizeof g_big);
+    assert(buf);
+    memcpy(buf, g_big, sizeof g_big);
+    cwist_http_response_set_body_ptr_managed(res, buf, sizeof g_big, managed_body_cleanup,
+                                             &g_managed_direct);
+}
+
+static void managed_chunked_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    size_t len = 70000;
+    char *buf = malloc(len);
+    assert(buf);
+    for (size_t i = 0; i < len; i++) buf[i] = (char)('A' + i % 26);
+    cwist_http_response_set_body_ptr_managed(res, buf, len, managed_body_cleanup,
+                                             &g_managed_chunked);
+}
+
+static void test_managed_ptr_body_lifetime(void) {
+    cwist_app_get(g_app, "/managed-direct", managed_direct_handler);
+    cwist_app_get(g_app, "/managed-chunked", managed_chunked_handler);
+    g_managed_direct.cleanup_calls = 0;
+    g_managed_chunked.cleanup_calls = 0;
+
+    start(NULL);
+    loop_client c;
+    assert(loop_connect(&c, 80));
+
+    static const char req_direct[] = "GET /managed-direct HTTP/1.1\r\nHost: x\r\n\r\n";
+    loop_send(&c, req_direct, sizeof req_direct - 1);
+    assert(loop_wait_responses(&c, 1, 5000));
+    char *body = strstr(c.rx, "\r\n\r\n") + 4;
+    assert((size_t)(c.rx + c.rx_len - body) == sizeof g_big);
+    assert(memcmp(body, g_big, sizeof g_big) == 0);
+    loop_run(500);
+    assert(g_managed_direct.cleanup_calls == 1);
+
+    size_t before = c.rx_len;
+    static const char req_chunked[] = "GET /managed-chunked HTTP/1.1\r\nHost: x\r\n\r\n";
+    loop_send(&c, req_chunked, sizeof req_chunked - 1);
+    assert(loop_wait_responses(&c, 2, 10000));
+    char *cbody = strstr(c.rx + before, "\r\n\r\n") + 4;
+    size_t clen = (size_t)(c.rx + c.rx_len - cbody);
+    assert(clen == 70000);
+    for (size_t i = 0; i < clen; i++) assert(cbody[i] == (char)('A' + i % 26));
+    loop_run(500);
+    assert(g_managed_chunked.cleanup_calls == 1);
+
+    loop_close(&c);
+    stop();
+}
+
+static void test_pool_overflow_and_cap_saturation(void) {
+    cwist_lwip_config cfg;
+    cwist_lwip_config_init(&cfg);
+    cfg.rx_buffer_bytes = SIZE_MAX - 8;
+    cfg.tx_buffer_bytes = 16;
+    assert(cwist_lwip_listen(g_app, &cfg) == NULL);
+
+    cfg.rx_buffer_bytes = SIZE_MAX;
+    cfg.tx_buffer_bytes = 1;
+    assert(cwist_lwip_listen(g_app, &cfg) == NULL);
+
+    cwist_lwip_config_init(&cfg);
+    cfg.max_header_bytes = SIZE_MAX;
+    cfg.max_body_bytes = SIZE_MAX;
+    start(&cfg);
+    loop_client c;
+    assert(loop_connect(&c, 80));
+    loop_send(&c, GET_HELLO, sizeof GET_HELLO - 1);
+    assert(loop_wait_responses(&c, 1, 2000));
+    assert(strstr(c.rx, "\r\n\r\nhello"));
+    loop_close(&c);
+    stop();
+}
+
+static void test_oversized_pipelined_segment(void) {
+    cwist_lwip_config cfg;
+    cwist_lwip_config_init(&cfg);
+    cfg.max_header_bytes = 256;
+    cfg.max_body_bytes = 64;
+    cfg.idle_timeout_ms = 1000;
+    start(&cfg);
+
+    /* One segment larger than limit + 1 (321) starting with a valid complete
+     * request plus pipelined bytes: must not silently drop trailing bytes, and
+     * refused-data redeliveries must not keep the idle timer alive forever. */
+    char burst[400];
+    size_t off = sizeof GET_HELLO - 1;
+    memcpy(burst, GET_HELLO, off);
+    int n = snprintf(burst + off, sizeof burst - off,
+                     "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 40\r\n\r\n");
+    assert(n > 0);
+    off += (size_t)n;
+    size_t pad = 380 - off;
+    memset(burst + off, 'z', pad);
+    off += pad;
+    assert(off > 321);
+
+    loop_client c;
+    assert(loop_connect(&c, 80));
+    loop_send(&c, burst, off);
+    loop_run(300);
+    assert(loop_response_count(&c) == 0);
+    assert(loop_wait_closed(&c, 2500));
+    loop_close(&c);
+    stop();
+}
+
 int main(void) {
     for (size_t i = 0; i < sizeof g_big; i++) g_big[i] = (char)('a' + i % 26);
     loop_init();
@@ -294,6 +419,9 @@ int main(void) {
     test_framing_errors();
     test_close_large_and_head();
     test_partial_direct_stream_header();
+    test_managed_ptr_body_lifetime();
+    test_pool_overflow_and_cap_saturation();
+    test_oversized_pipelined_segment();
     test_conn_cap_idle_and_teardown();
 
     cwist_app_destroy(g_app);

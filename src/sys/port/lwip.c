@@ -22,8 +22,9 @@
  * and the response object is destroyed immediately. Small streamed bodies are
  * referenced directly after the header so a tiny staging chunk never waits for
  * an ACK before the rest is queued. Larger bodies use tx_store chunks to bound
- * memory and avoid referencing external storage. Owned bodies retain their
- * response object, while application-owned pointer bodies release it early.
+ * memory and avoid referencing external storage. Owned and managed pointer
+ * bodies retain their response object, while unmanaged pointer bodies
+ * release it early.
  *
  * With CWIST_LWIP_TLS and cfg.tls set, mbedTLS sits between the pcb and the
  * same rx/tx buffers: received ciphertext queues in tin and is decrypted
@@ -249,7 +250,7 @@ static frame_result frame_request(const cwist_lwip_conn *c, size_t *req_len, int
         *status = CWIST_HTTP_PAYLOAD_TOO_LARGE;
         return FRAME_ERROR;
     }
-    if (head_len + cl > c->rx_cap) {
+    if (head_len > c->rx_cap || cl > c->rx_cap - head_len) {
         *status = CWIST_HTTP_PAYLOAD_TOO_LARGE; /* does not fit the pooled buffer */
         return FRAME_ERROR;
     }
@@ -260,6 +261,15 @@ static frame_result frame_request(const cwist_lwip_conn *c, size_t *req_len, int
 bad_request:
     *status = CWIST_HTTP_BAD_REQUEST;
     return FRAME_ERROR;
+}
+
+static size_t conn_rx_limit(const cwist_lwip_conn *c) {
+    const cwist_lwip_config *cfg = &c->srv->cfg;
+    size_t limit = cfg->max_body_bytes > SIZE_MAX - cfg->max_header_bytes
+                       ? SIZE_MAX
+                       : cfg->max_header_bytes + cfg->max_body_bytes;
+    if (limit > c->rx_cap - 1) limit = c->rx_cap - 1;
+    return limit;
 }
 
 /* --- connection lifecycle ---------------------------------------------------- */
@@ -523,8 +533,8 @@ static err_t conn_process(cwist_lwip_conn *c) {
     response_body(res, &body, &body_len);
     if (head) body_len = 0;
 
-    size_t total = header_len + body_len;
-    if (total <= c->tx_cap) {
+    if (header_len <= c->tx_cap && body_len <= c->tx_cap - header_len) {
+        size_t total = header_len + body_len;
         memcpy(c->tx_store, header_buf, header_len);
         if (body_len) memcpy(c->tx_store + header_len, body, body_len);
         cwist_http_response_destroy(res);
@@ -535,9 +545,10 @@ static err_t conn_process(cwist_lwip_conn *c) {
         return conn_send_error(c, CWIST_HTTP_INTERNAL_ERROR);
     }
 
-    /* Owned bodies keep their response alive. Pointer bodies are owned by the
-     * application, so the response and its arena can be released now. */
-    if (res->is_ptr_body) {
+    /* Owned and managed pointer bodies keep their response alive until the
+     * stream completes. Unmanaged pointer bodies are owned by the application,
+     * so the response and its arena can be released now. */
+    if (res->is_ptr_body && !res->ptr_body_cleanup) {
         cwist_http_response_destroy(res);
         c->stream_res = NULL;
     } else {
@@ -643,8 +654,7 @@ static err_t tls_pump(cwist_lwip_conn *c) {
     }
     if (c->close_after_tx) return ERR_OK;
 
-    size_t limit = c->srv->cfg.max_header_bytes + c->srv->cfg.max_body_bytes;
-    if (limit > c->rx_cap - 1) limit = c->rx_cap - 1;
+    size_t limit = conn_rx_limit(c);
     while (c->rx_len < limit + 1) {
         size_t want = limit + 1 - c->rx_len;
         if (want > 2048) want = 2048;
@@ -758,8 +768,8 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
         pbuf_free(p);
         return err;
     }
-    c->last_active_ms = sys_now();
     if (c->close_after_tx) { /* draining toward close: discard */
+        c->last_active_ms = sys_now();
         tcp_recved(pcb, p->tot_len);
         pbuf_free(p);
         return ERR_OK;
@@ -768,13 +778,33 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
     /* One request is at most header cap + body cap, and never more than the
      * pooled buffer; keep one spare request worth of pipelined bytes while a
      * response is in flight. */
-    size_t limit = c->srv->cfg.max_header_bytes + c->srv->cfg.max_body_bytes;
-    if (limit > c->rx_cap - 1) limit = c->rx_cap - 1;
+    size_t limit = conn_rx_limit(c);
+    if (p->tot_len > SIZE_MAX - c->rx_len) return ERR_MEM;
     size_t need = c->rx_len + p->tot_len;
     if (need > limit + 1) {
         if (c->tx) return ERR_MEM; /* lwIP keeps p and redelivers it later */
-        need = limit + 1;           /* enough to classify as 413/431 */
+        /* Peek without acknowledging p so trailing pipelined bytes are not
+         * discarded unless framing confirms a 413/431 (or other) error. */
+        size_t saved_rx_len = c->rx_len;
+        size_t take = saved_rx_len < limit + 1 ? (limit + 1) - saved_rx_len : 0;
+        if (take > 0) {
+            pbuf_copy_partial(p, c->rx + saved_rx_len, (u16_t)take, 0);
+            c->rx_len = saved_rx_len + take;
+        }
+        size_t req_len = 0;
+        int status = 0;
+        bool expect_continue = false;
+        frame_result fr = frame_request(c, &req_len, &status, &expect_continue);
+        if (fr == FRAME_ERROR) {
+            c->last_active_ms = sys_now();
+            tcp_recved(pcb, p->tot_len);
+            pbuf_free(p);
+            return conn_send_error(c, status);
+        }
+        c->rx_len = saved_rx_len;
+        return ERR_MEM;
     }
+    c->last_active_ms = sys_now();
     size_t take = need - c->rx_len;
     pbuf_copy_partial(p, c->rx + c->rx_len, (u16_t)take, 0);
     c->rx_len += take;
@@ -907,10 +937,15 @@ cwist_lwip_server *cwist_lwip_listen(cwist_app *app, const cwist_lwip_config *cf
 
     /* Static pool: max_conns slots of conn + request buffer + response
      * buffer. No per-connection or per-response heap traffic after this. */
-    size_t conn_bytes = (sizeof(cwist_lwip_conn) + 7u) & ~7u;
-    size_t slot = conn_bytes + srv->cfg.rx_buffer_bytes + srv->cfg.tx_buffer_bytes;
-    slot = (slot + 7u) & ~7u;
-    if (srv->cfg.max_conns > SIZE_MAX / slot) goto fail;
+    if (sizeof(cwist_lwip_conn) > SIZE_MAX - 7u) goto fail;
+    size_t conn_bytes = (sizeof(cwist_lwip_conn) + 7u) & ~(size_t)7u;
+    if (srv->cfg.rx_buffer_bytes > SIZE_MAX - conn_bytes) goto fail;
+    size_t slot = conn_bytes + srv->cfg.rx_buffer_bytes;
+    if (srv->cfg.tx_buffer_bytes > SIZE_MAX - slot) goto fail;
+    slot += srv->cfg.tx_buffer_bytes;
+    if (slot > SIZE_MAX - 7u) goto fail;
+    slot = (slot + 7u) & ~(size_t)7u;
+    if (slot == 0 || srv->cfg.max_conns > SIZE_MAX / slot) goto fail;
     srv->slot_bytes = slot;
     srv->pool = cwist_alloc(slot * srv->cfg.max_conns);
     if (!srv->pool) goto fail;
