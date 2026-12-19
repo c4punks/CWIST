@@ -31,16 +31,12 @@ typedef struct template_block_entry {
     struct template_block_entry *next;
 } template_block_entry;
 
-/** @brief Original source and shared diagnostic for the current file/string. */
+/** @brief Shared step and output-byte budget across a render tree. */
 typedef struct {
-    const char *text;
-    const char *file_path;
-    const char *base_dir; /**< Directory used to resolve relative includes; may be NULL. */
-    const char *include_root; /**< Canonical directory includes must stay in; NULL = any. */
-    cwist_template_error_t *error;
-    const template_block_entry *blocks;
-    bool extends_allowed;
-} template_source;
+    size_t remaining_steps;
+    size_t output_bytes;
+    size_t max_output_bytes;
+} template_budget;
 
 /** @brief Command named by a {% ... %} tag. */
 typedef enum {
@@ -55,6 +51,20 @@ typedef enum {
     TAG_BLOCK,
     TAG_ENDBLOCK
 } template_tag_kind;
+
+/** @brief Original source and shared diagnostic for the current file/string. */
+typedef struct {
+    const char *text;
+    const char *file_path;
+    const char *base_dir; /**< Directory used to resolve relative includes; may be NULL. */
+    const char *include_root; /**< Canonical directory includes must stay in; NULL = any. */
+    cwist_template_error_t *error;
+    const template_block_entry *blocks;
+    bool extends_allowed;
+    template_budget *budget;
+    template_tag_kind expected_end;
+    bool allow_else;
+} template_source;
 
 /** @brief Lexical loop-variable binding chain to avoid deep-cloning context. */
 typedef struct template_scope {
@@ -73,6 +83,15 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
 
 /** @brief Maximum nesting depth for includes/control structures. */
 #define CWIST_TEMPLATE_MAX_DEPTH 32
+
+/** @brief Maximum expansion steps across a single render call. */
+#define CWIST_TEMPLATE_MAX_STEPS 1000000u
+
+/** @brief Maximum rendered output bytes across a single render call. */
+#define CWIST_TEMPLATE_MAX_OUTPUT_BYTES (64u * 1024u * 1024u)
+
+/** @brief Maximum template file size loaded from disk. */
+#define CWIST_TEMPLATE_MAX_FILE_BYTES (16u * 1024u * 1024u)
 
 /** @brief Separators between the words of a {% ... %} tag. */
 #define TAG_DELIMS " \t\r\n"
@@ -129,26 +148,30 @@ static void path_dirname(const char *path, char *buf, size_t buf_len) {
  * @param buf    Output buffer for the resolved path.
  * @param buf_len Size of buf.
  */
-static void resolve_include_path(const char *base_dir, const char *include_path, char *buf,
+static bool resolve_include_path(const char *base_dir, const char *include_path, char *buf,
                                  size_t buf_len) {
     if (!include_path || buf_len == 0) {
         if (buf_len > 0) buf[0] = '\0';
-        return;
+        return false;
     }
 
+    int n;
     /* Absolute path: use as-is. */
     if (include_path[0] == '/' || include_path[0] == '\\' ||
         (include_path[0] != '\0' && include_path[1] == ':')) {
-        snprintf(buf, buf_len, "%s", include_path);
-        return;
-    }
-
-    /* Relative path: prepend base_dir when available. */
-    if (base_dir && base_dir[0] != '\0' && !(base_dir[0] == '.' && base_dir[1] == '\0')) {
-        snprintf(buf, buf_len, "%s/%s", base_dir, include_path);
+        n = snprintf(buf, buf_len, "%s", include_path);
+    } else if (base_dir && base_dir[0] != '\0' &&
+               !(base_dir[0] == '.' && base_dir[1] == '\0')) {
+        /* Relative path: prepend base_dir when available. */
+        n = snprintf(buf, buf_len, "%s/%s", base_dir, include_path);
     } else {
-        snprintf(buf, buf_len, "%s", include_path);
+        n = snprintf(buf, buf_len, "%s", include_path);
     }
+    if (n < 0 || (size_t)n >= buf_len) {
+        buf[0] = '\0';
+        return false;
+    }
+    return true;
 }
 
 static template_tag_kind classify_command(const char *cmd, size_t len) {
@@ -235,7 +258,11 @@ static const char *find_block_end(const char *start, const char *opening,
                 } else if (kind == close_kind) {
                     if (nested == 0) return scan;
                     nested--;
-                } else if (kind == TAG_ELSE && else_pos && !*else_pos && nested == 0) {
+                } else if (kind == TAG_ELSE && nested == 0) {
+                    if (!else_pos || *else_pos) {
+                        template_report_error(source, scan, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+                        return NULL;
+                    }
                     *else_pos = scan;
                 }
                 scan = end + 2;
@@ -293,15 +320,17 @@ static cwist_sstring *apply_filter(const char *value, const char *filter) {
         bool upper = strcmp(filter, "upper") == 0;
         if (value) {
             const char *p = value;
-            while (*p) {
+            size_t rem = strlen(value);
+            while (rem > 0) {
                 char chunk[256];
-                size_t len = strlen(p) < sizeof(chunk) ? strlen(p) : sizeof(chunk);
+                size_t len = rem < sizeof(chunk) ? rem : sizeof(chunk);
                 for (size_t i = 0; i < len; i++) {
                     unsigned char c = (unsigned char)p[i];
                     chunk[i] = (char)(upper ? toupper(c) : tolower(c));
                 }
                 if (!template_append_len(out, chunk, len)) goto oom;
                 p += len;
+                rem -= len;
             }
         }
     } else if (strcmp(filter, "escape") == 0 || strcmp(filter, "e") == 0) {
@@ -586,7 +615,10 @@ static bool extract_child_blocks(const char *template_str, const template_source
             if (!tag_end) break;
             char tag[256] = {0};
             size_t tag_len = (size_t)(tag_end - (p + 2));
-            if (tag_len >= sizeof(tag)) tag_len = sizeof(tag) - 1;
+            if (tag_len >= sizeof(tag)) {
+                template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                goto fail;
+            }
             memcpy(tag, p + 2, tag_len);
             p = tag_end + 2;
 
@@ -633,6 +665,27 @@ fail:
     return false;
 }
 
+static bool budget_consume_step(const template_source *source, const char *position) {
+    if (!source || !source->budget) return true;
+    if (source->budget->remaining_steps == 0) {
+        template_report_error(source, position, CWIST_TEMPLATE_ERROR_DEPTH);
+        return false;
+    }
+    source->budget->remaining_steps--;
+    return true;
+}
+
+static bool budget_consume_bytes(const template_source *source, const char *position, size_t len) {
+    if (!source || !source->budget) return true;
+    if (source->budget->output_bytes > source->budget->max_output_bytes ||
+        len > source->budget->max_output_bytes - source->budget->output_bytes) {
+        template_report_error(source, position, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+        return false;
+    }
+    source->budget->output_bytes += len;
+    return true;
+}
+
 static bool template_append_len(cwist_sstring *output, const char *data, size_t len) {
     cwist_error_t err = cwist_sstring_append_len(output, data, len);
     bool ok = cwist_error_is_ok(&err);
@@ -647,14 +700,28 @@ static bool template_append(cwist_sstring *output, const char *text) {
     return ok;
 }
 
+static bool template_append_budget_len(cwist_sstring *output, const char *data, size_t len,
+                                       const template_source *source, const char *position) {
+    if (!budget_consume_bytes(source, position, len)) return false;
+    if (!template_append_len(output, data, len)) {
+        template_report_error(source, position, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+        return false;
+    }
+    return true;
+}
+
 /** @brief Render @p block one level deeper and append it to @p output. */
 static bool append_block(cwist_sstring *output, const char *block, const cJSON *context,
-                         const template_scope *scope, int depth, const template_source *source) {
+                         const template_scope *scope, int depth, const template_source *source,
+                         template_tag_kind expected_end, bool allow_else) {
+    if (!budget_consume_step(source, block)) return false;
     template_source block_source = *source;
     block_source.extends_allowed = false;
+    block_source.expected_end = expected_end;
+    block_source.allow_else = allow_else;
     cwist_sstring *rendered = render_internal(&block, context, scope, depth, &block_source);
     if (!rendered) return false;
-    bool ok = template_append(output, rendered->data);
+    bool ok = template_append_len(output, rendered->data ? rendered->data : "", rendered->size);
     cwist_sstring_destroy(rendered);
     if (!ok) template_report_error(source, block, CWIST_TEMPLATE_ERROR_NO_MEMORY);
     return ok;
@@ -702,7 +769,11 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
             if (tag_end) {
                 char first_tag[256] = {0};
                 size_t ftlen = (size_t)(tag_end - (scan + 2));
-                if (ftlen >= sizeof(first_tag)) ftlen = sizeof(first_tag) - 1;
+                if (ftlen >= sizeof(first_tag)) {
+                    template_report_error(source, scan, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                    cwist_sstring_destroy(output);
+                    return NULL;
+                }
                 memcpy(first_tag, scan + 2, ftlen);
                 char *sp = NULL;
                 char *cmd = strtok_r(first_tag, TAG_DELIMS, &sp);
@@ -717,12 +788,28 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                             *--end = '\0';
                         if (parent_path[0] == '"' || parent_path[0] == '\'') parent_path++;
 
-                        char resolved[4096];
-                        resolve_include_path(source->base_dir, parent_path, resolved,
-                                             sizeof(resolved));
+                        if (!budget_consume_step(source, scan)) {
+                            cwist_sstring_destroy(output);
+                            return NULL;
+                        }
+                        char *resolved = (char *)cwist_alloc(PATH_MAX);
+                        if (!resolved) {
+                            template_report_error(source, scan, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+                            cwist_sstring_destroy(output);
+                            return NULL;
+                        }
+                        if (!resolve_include_path(source->base_dir, parent_path, resolved,
+                                                  PATH_MAX)) {
+                            cwist_free(resolved);
+                            template_report_error(source, scan,
+                                                  CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                            cwist_sstring_destroy(output);
+                            return NULL;
+                        }
 
                         template_block_entry *child_blocks = NULL;
                         if (!extract_child_blocks(tag_end + 2, source, &child_blocks)) {
+                            cwist_free(resolved);
                             cwist_sstring_destroy(output);
                             return NULL;
                         }
@@ -733,10 +820,13 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         template_source parent_source = *source;
                         parent_source.blocks = source->blocks ? source->blocks : child_blocks;
                         parent_source.extends_allowed = true;
+                        parent_source.expected_end = TAG_NONE;
+                        parent_source.allow_else = false;
                         if (inherited_tail) inherited_tail->next = child_blocks;
 
                         cwist_sstring *res = render_file_internal(resolved, context, scope,
                                                                   depth + 1, &parent_source, scan);
+                        cwist_free(resolved);
                         if (inherited_tail) inherited_tail->next = NULL;
                         free_block_list(child_blocks);
                         cwist_sstring_destroy(output);
@@ -758,10 +848,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
 
         switch (p[1]) {
             case '#': /* Comment: {# ... #} -- skip silently. */
-                if (!template_append_len(output, start, (size_t)(p - start))) {
-                    template_report_error(source, p, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+                if (!template_append_budget_len(output, start, (size_t)(p - start), source, p))
                     goto fail;
-                }
                 p += 2;
                 while (*p && !(p[0] == '#' && p[1] == '}')) p++;
                 if (!*p) {
@@ -773,10 +861,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                 break;
 
             case '{': { /* Variable: {{ key [| filter] }} */
-                if (!template_append_len(output, start, (size_t)(p - start))) {
-                    template_report_error(source, p, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+                if (!template_append_budget_len(output, start, (size_t)(p - start), source, p))
                     goto fail;
-                }
                 p += 2;
                 const char *var_start = p;
                 while (*p && (p[0] != '}' || p[1] != '}')) p++;
@@ -787,7 +873,10 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
 
                 char var_buf[256] = {0};
                 size_t var_len = (size_t)(p - var_start);
-                if (var_len >= sizeof(var_buf)) var_len = sizeof(var_buf) - 1;
+                if (var_len >= sizeof(var_buf)) {
+                    template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                    goto fail;
+                }
                 memcpy(var_buf, var_start, var_len);
 
                 char *trimmed_var = var_buf;
@@ -818,12 +907,11 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         goto fail;
                     }
                     if (filtered) {
-                        bool ok = template_append(output, filtered->data);
+                        bool ok = template_append_budget_len(
+                            output, filtered->data ? filtered->data : "", filtered->size, source,
+                            opening);
                         cwist_sstring_destroy(filtered);
-                        if (!ok) {
-                            template_report_error(source, opening, CWIST_TEMPLATE_ERROR_NO_MEMORY);
-                            goto fail;
-                        }
+                        if (!ok) goto fail;
                     }
                 }
                 p += 2;
@@ -832,10 +920,8 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
             }
 
             case '%': { /* Tag: {% ... %} */
-                if (!template_append_len(output, start, (size_t)(p - start))) {
-                    template_report_error(source, p, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+                if (!template_append_budget_len(output, start, (size_t)(p - start), source, p))
                     goto fail;
-                }
                 p += 2;
                 const char *tag_start = p;
                 while (*p && (p[0] != '%' || p[1] != '}')) p++;
@@ -846,7 +932,10 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
 
                 char tag[256] = {0};
                 size_t tag_len = (size_t)(p - tag_start);
-                if (tag_len >= sizeof(tag)) tag_len = sizeof(tag) - 1;
+                if (tag_len >= sizeof(tag)) {
+                    template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                    goto fail;
+                }
                 memcpy(tag, tag_start, tag_len);
                 p += 2; /* past "%}": start of a block body, or of the text after the tag */
 
@@ -869,16 +958,20 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         if (!block_end) goto fail;
 
                         const char *branch = NULL;
-                        if (cond)
+                        bool branch_allow_else = false;
+                        if (cond) {
                             branch = p;
-                        else if (else_pos)
+                            branch_allow_else = (else_pos != NULL);
+                        } else if (else_pos) {
                             branch = strstr(else_pos, "%}") + 2;
+                        }
                         if (branch) {
                             if (depth >= CWIST_TEMPLATE_MAX_DEPTH) {
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            if (!append_block(output, branch, context, scope, depth + 1, source))
+                            if (!append_block(output, branch, context, scope, depth + 1, source,
+                                              TAG_ENDIF, branch_allow_else))
                                 goto fail;
                         }
                         p = strstr(block_end, "%}") + 2;
@@ -913,7 +1006,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                     .parent = scope,
                                 };
                                 if (!append_block(output, p, context, &loop_scope, depth + 1,
-                                                  source))
+                                                  source, TAG_ENDFOR, false))
                                     goto fail;
                             }
                         }
@@ -932,14 +1025,27 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                         if (path[0] == '"' || path[0] == '\'') path++;
                         if (!path[0]) break;
 
+                        if (!budget_consume_step(source, opening)) goto fail;
+
                         /* Resolve against the including file's directory so relative
                          * includes do not depend on the process working directory. */
-                        char resolved[4096];
-                        resolve_include_path(source->base_dir, path, resolved, sizeof(resolved));
+                        char *resolved = (char *)cwist_alloc(PATH_MAX);
+                        if (!resolved) {
+                            template_report_error(source, opening, CWIST_TEMPLATE_ERROR_NO_MEMORY);
+                            goto fail;
+                        }
+                        if (!resolve_include_path(source->base_dir, path, resolved, PATH_MAX)) {
+                            cwist_free(resolved);
+                            template_report_error(source, opening,
+                                                  CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+                            goto fail;
+                        }
                         cwist_sstring *included = render_file_internal(resolved, context, scope,
                                                                        depth + 1, source, opening);
+                        cwist_free(resolved);
                         if (!included) goto fail;
-                        bool appended = template_append(output, included->data);
+                        bool appended = template_append_len(
+                            output, included->data ? included->data : "", included->size);
                         cwist_sstring_destroy(included);
                         if (!appended) {
                             template_report_error(source, opening, CWIST_TEMPLATE_ERROR_NO_MEMORY);
@@ -961,14 +1067,15 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                                 goto fail;
                             }
                             if (!append_block(output, override->content, context, scope, depth + 1,
-                                              source))
+                                              source, TAG_NONE, false))
                                 goto fail;
                         } else {
                             if (depth >= CWIST_TEMPLATE_MAX_DEPTH) {
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;
                             }
-                            if (!append_block(output, p, context, scope, depth + 1, source))
+                            if (!append_block(output, p, context, scope, depth + 1, source,
+                                              TAG_ENDBLOCK, false))
                                 goto fail;
                         }
                         p = strstr(block_end, "%}") + 2;
@@ -978,9 +1085,22 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     case TAG_EXTENDS: break;
 
                     case TAG_ELSE:
+                        if (source->allow_else) {
+                            *template_str = p;
+                            return output;
+                        }
+                        template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+                        goto fail;
+
                     case TAG_ENDIF:
                     case TAG_ENDFOR:
-                    case TAG_ENDBLOCK: *template_str = p; return output;
+                    case TAG_ENDBLOCK:
+                        if (kind == source->expected_end) {
+                            *template_str = p;
+                            return output;
+                        }
+                        template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+                        goto fail;
 
                     case TAG_NONE: break;
                 }
@@ -992,10 +1112,7 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
         }
     }
 
-    if (!template_append_len(output, start, (size_t)(p - start))) {
-        template_report_error(source, p, CWIST_TEMPLATE_ERROR_NO_MEMORY);
-        goto fail;
-    }
+    if (!template_append_budget_len(output, start, (size_t)(p - start), source, p)) goto fail;
     *template_str = p;
     return output;
 
@@ -1022,7 +1139,9 @@ cwist_sstring *cwist_template_render(const char *template_str, const cJSON *cont
 cwist_sstring *cwist_template_render_ex(const char *template_str, const cJSON *context,
                                         cwist_template_error_t *error) {
     if (error) memset(error, 0, sizeof(*error));
-    const template_source source = {template_str, NULL, NULL, NULL, error, NULL, true};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    const template_source source = {template_str, NULL, NULL, NULL, error, NULL, true, &budget,
+                                    TAG_NONE, false};
     const char *p = template_str;
     return render_internal(&p, context, NULL, 0, &source);
 }
@@ -1041,7 +1160,8 @@ static bool canonical_root(const char *include_root, char out[PATH_MAX],
 #else
     if (include_root && realpath(include_root, out)) return true;
 #endif
-    const template_source source = {NULL, NULL, NULL, NULL, error, NULL, false};
+    const template_source source = {NULL, NULL, NULL, NULL, error, NULL, false, NULL, TAG_NONE,
+                                    false};
     template_report_error(&source, NULL, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
     return false;
 }
@@ -1052,7 +1172,9 @@ cwist_sstring *cwist_template_render_rooted(const char *template_str, const cJSO
     if (error) memset(error, 0, sizeof(*error));
     char root[PATH_MAX];
     if (!canonical_root(include_root, root, error)) return NULL;
-    const template_source source = {template_str, NULL, root, root, error, NULL, true};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    const template_source source = {template_str, NULL, root, root, error, NULL, true, &budget,
+                                    TAG_NONE, false};
     const char *p = template_str;
     return render_internal(&p, context, NULL, 0, &source);
 }
@@ -1131,6 +1253,10 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
     long len;
     if (fseek(f, 0, SEEK_END) != 0 || (len = ftell(f)) < 0 || fseek(f, 0, SEEK_SET) != 0)
         goto fail_close;
+    if ((unsigned long)len > CWIST_TEMPLATE_MAX_FILE_BYTES) {
+        code = CWIST_TEMPLATE_ERROR_NO_MEMORY;
+        goto fail_close;
+    }
 
     template_str = cwist_alloc((size_t)len + 1);
     if (!template_str) {
@@ -1143,13 +1269,19 @@ static cwist_sstring *render_file_internal(const char *file_path, const cJSON *c
     if (fclose(f) != 0 || read_failed) goto fail;
     template_str[read_len] = '\0';
 
-    char dir_buf[4096];
-    path_dirname(file_path, dir_buf, sizeof(dir_buf));
+    char *dir_buf = (char *)cwist_alloc(PATH_MAX);
+    if (!dir_buf) {
+        code = CWIST_TEMPLATE_ERROR_NO_MEMORY;
+        goto fail;
+    }
+    path_dirname(file_path, dir_buf, PATH_MAX);
 
     const template_source source = {template_str,  file_path,      dir_buf, parent->include_root,
-                                    parent->error, parent->blocks, true};
+                                    parent->error, parent->blocks, true,    parent->budget,
+                                    TAG_NONE,      false};
     const char *p = template_str;
     cwist_sstring *rendered = render_internal(&p, context, scope, depth, &source);
+    cwist_free(dir_buf);
     cwist_free(template_str);
     return rendered;
 
@@ -1168,7 +1300,9 @@ cwist_sstring *cwist_template_render_file(const char *file_path, const cJSON *co
 cwist_sstring *cwist_template_render_file_ex(const char *file_path, const cJSON *context,
                                              cwist_template_error_t *error) {
     if (error) memset(error, 0, sizeof(*error));
-    const template_source source = {NULL, file_path, NULL, NULL, error, NULL, false};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    const template_source source = {NULL, file_path, NULL, NULL, error, NULL, false, &budget,
+                                    TAG_NONE, false};
     return render_file_internal(file_path, context, NULL, 0, &source, NULL);
 }
 
@@ -1196,6 +1330,8 @@ cwist_sstring *cwist_template_render_file_rooted(const char *file_path, const cJ
         }
         return NULL;
     }
-    const template_source source = {NULL, resolved_file, NULL, root, error, NULL, false};
+    template_budget budget = {CWIST_TEMPLATE_MAX_STEPS, 0, CWIST_TEMPLATE_MAX_OUTPUT_BYTES};
+    const template_source source = {NULL, resolved_file, NULL, root, error, NULL, false, &budget,
+                                    TAG_NONE, false};
     return render_file_internal(resolved_file, context, NULL, 0, &source, NULL);
 }

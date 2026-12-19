@@ -31,12 +31,11 @@ static inline bool cwist_buffer_reserve(cwist_buffer *b, size_t extra) {
 
     size_t capacity = b->capacity ? b->capacity : 4096;
     while (capacity < needed) {
-        if (capacity < 65536) {
-            capacity = capacity > 32768 ? 65536 : capacity * 2;
-        } else {
-            if (capacity > SIZE_MAX - 65536) return false;
-            capacity += 65536;
+        if (capacity > SIZE_MAX / 2) {
+            capacity = needed;
+            break;
         }
+        capacity *= 2;
     }
     char *data = b->data ? (char *)cwist_realloc(b->data, capacity) : (char *)cwist_alloc(capacity);
     if (!data) return false;
