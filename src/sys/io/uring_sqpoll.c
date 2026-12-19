@@ -107,8 +107,12 @@ int cwist_io_uring_init_sqpoll(cwist_sqpoll_ring_t *r, unsigned entries,
         return -1;
     }
 
-    if (p.sq_entries == 0 || p.sq_entries > (SIZE_MAX - p.sq_off.array) / sizeof(uint32_t) ||
-        p.sq_entries > SIZE_MAX / sizeof(struct io_uring_sqe)) {
+    if (p.sq_entries == 0
+#if SIZE_MAX <= UINT32_MAX
+        || p.sq_entries > (SIZE_MAX - (size_t)p.sq_off.array) / sizeof(uint32_t)
+        || p.sq_entries > SIZE_MAX / sizeof(struct io_uring_sqe)
+#endif
+    ) {
         close(fd);
         return -1;
     }
@@ -117,11 +121,13 @@ int cwist_io_uring_init_sqpoll(cwist_sqpoll_ring_t *r, unsigned entries,
     r->entries = p.sq_entries;
 
     size_t sq_sz = (size_t)p.sq_off.array + (size_t)p.sq_entries * sizeof(uint32_t);
+#if SIZE_MAX <= UINT32_MAX
     if ((size_t)p.sq_off.flags > SIZE_MAX - sizeof(uint32_t)) {
         close(fd);
         memset(r, 0, sizeof(*r));
         return -1;
     }
+#endif
     size_t flags_end = (size_t)p.sq_off.flags + sizeof(uint32_t);
     if (sq_sz < flags_end) sq_sz = flags_end;
 

@@ -811,7 +811,17 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
     if (cookies) {
         const char *cookie_header = cwist_http_header_get(req->headers, "Cookie");
         cwist_cookie_parse(cookies, cookie_header);
-        const char *raw = cwist_cookie_get(cookies, session_name);
+        const char *raw = NULL;
+        if (app->use_ssl && strncmp(session_name, "__Host-", 7) != 0) {
+            char host_name[128];
+            int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
+            if (n > 0 && (size_t)n < sizeof(host_name)) {
+                raw = cwist_cookie_get(cookies, host_name);
+            }
+        }
+        if (!raw) {
+            raw = cwist_cookie_get(cookies, session_name);
+        }
         if (raw) {
             /* On OOM the cookie is treated as absent: a fresh session. */
             char *copy = cwist_strdup(raw);
@@ -1185,4 +1195,11 @@ cwist_middleware_func cwist_mw_session(cwist_app *app) {
     }
     CWIST_UNUSED(app);
     return cwist_mw_session_handler;
+}
+
+const char *cwist_session_internal_id(const cwist_session_t *session) {
+    if (!session || !session->loaded || !session->session_id || !session->session_id[0]) {
+        return NULL;
+    }
+    return session->session_id;
 }

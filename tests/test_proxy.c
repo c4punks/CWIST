@@ -576,7 +576,8 @@ static void run_slow_ws_upstream(void) {
         if (fork() == 0) {
             close(s);
             char req[1024];
-            (void)read(c, req, sizeof(req));
+            ssize_t n = read(c, req, sizeof(req));
+            (void)n;
             usleep(1500000);
             close(c);
             _exit(0);

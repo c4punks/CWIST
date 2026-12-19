@@ -972,6 +972,7 @@ struct Next
 final class Async
 {
     private cwist_async* raw;
+    private shared(uint) lock;
 
     package this(cwist_async* a) @trusted
     {
@@ -985,31 +986,49 @@ final class Async
             cwist_async_release(a);
     }
 
-    private cwist_async* take() @trusted nothrow
+    private void lockState() @trusted nothrow @nogc
     {
-        synchronized (this)
+        import core.atomic : cas;
+
+        while (!cas(&lock, 0u, 1u))
         {
-            auto a = raw;
-            raw = null;
-            return a;
         }
+    }
+
+    private void unlockState() @trusted nothrow @nogc
+    {
+        import core.atomic : atomicStore, MemoryOrder;
+
+        atomicStore!(MemoryOrder.rel)(lock, 0u);
+    }
+
+    private cwist_async* take() @trusted nothrow @nogc
+    {
+        lockState();
+        scope (exit)
+            unlockState();
+        auto a = raw;
+        raw = null;
+        return a;
     }
 
     private cwist_async* retain() @trusted
     {
-        synchronized (this)
-        {
-            if (raw is null)
-                return null;
-            return cwist_async_retain(raw);
-        }
+        lockState();
+        scope (exit)
+            unlockState();
+        if (raw is null)
+            return null;
+        return cwist_async_retain(raw);
     }
 
     /// True until a completion call went through this object.
     bool pending() @trusted
     {
-        synchronized (this)
-            return raw !is null;
+        lockState();
+        scope (exit)
+            unlockState();
+        return raw !is null;
     }
 
     /**

@@ -2,21 +2,17 @@
 # was added (2026-10-11). This list may only shrink: v3.9.2 works it down to empty.
 cwist_app_configure_bdr
 cwist_app_get_redis_pool
-cwist_app_http_handler
 cwist_app_static_with_cache
 cwist_app_use_nuke_db
 cwist_app_use_redis
 cwist_app_ws_opt
 cwist_calloc_shim
 cwist_create_owner
-cwist_db_pool_destroy
 cwist_free_shim
-cwist_gc
 cwist_gc_auto_rotate
 cwist_gc_auto_rotated
 cwist_gc_raw
 cwist_gc_rotate
-cwist_gc_shutdown
 cwist_grpc_call_await_headers
 cwist_grpc_call_committed
 cwist_grpc_call_refused
@@ -37,14 +33,10 @@ cwist_http3_set_handshake_timeout
 cwist_http3_set_stream_priority
 cwist_http_async_rearm
 cwist_http_async_send_response
-cwist_http_coalesce_append
 cwist_http_coalesce_error_response
 cwist_http_coalesce_flush
 cwist_http_pool_rearm_current
 cwist_http_response_create_in_arena
-cwist_http_send_response_async
-cwist_http_sendmsg_speculative
-cwist_http_server_loop
 cwist_https_conn_idle
 cwist_https_connection_uses_http2
 cwist_https_idle_timeout_ms
@@ -67,7 +59,6 @@ cwist_reactor_add_out
 cwist_redis_pool_publish
 cwist_redis_publish
 cwist_reg_ptr
-cwist_reg_ptr_sized
 cwist_seq_auth_random
 cwist_tcp_cork_enabled
 cwist_webrtc_conn_retain

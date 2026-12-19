@@ -980,8 +980,7 @@ static bool cwist_path_has_parent_ref(const char *path) {
         if (*cursor == '.') {
             char prev = (cursor == path) ? '/' : *(cursor - 1);
             char next = *(cursor + 1);
-            char next_next = *(cursor + 2);
-            if (prev == '/' && next == '.' && (next_next == '/' || next_next == '\0')) {
+            if (prev == '/' && next == '.' && (cursor[2] == '/' || cursor[2] == '\0')) {
                 return true;
             }
         }
@@ -5071,7 +5070,7 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
      * deferred to a parked writer, return APP_SERVE_DEFERRED so aconn remains
      * owned by the parked write until completion. */
     if (req->ws_async_handoff) {
-#if defined(CWIST_PLATFORM_HOSTED)
+#if defined(CWIST_WS) && defined(CWIST_PLATFORM_HOSTED)
         bool send_deferred = g_app_ws_send_deferred;
         g_app_ws_send_deferred = false;
 #else

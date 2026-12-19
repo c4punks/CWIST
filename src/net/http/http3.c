@@ -3997,10 +3997,7 @@ static uint32_t cwist_h3_wt_on_stream_ss_code(lsquic_stream_t *stream, lsquic_st
 static void cwist_h3_wt_on_datagram_read(lsquic_wt_session_t *sess, const void *buf, size_t len) {
     lsquic_conn_t *conn = lsquic_wt_session_conn(sess);
     cwist_http3_context *ctx = h3_shared_ctx(conn);
-    if (!ctx) return;
-    if (ctx->datagram_conn_cb) {
-        ctx->datagram_conn_cb(conn, buf, len, ctx->datagram_conn_user_ctx);
-    } else if (ctx->datagram_cb) {
+    if (ctx && ctx->datagram_cb) {
         ctx->datagram_cb(buf, len, ctx->datagram_user_ctx);
     }
 }

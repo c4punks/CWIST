@@ -1636,7 +1636,9 @@ TEST_TARGETS = test_worker_affinity \
                test_proto_gen \
                test_proto_desc \
                test_css_composer \
-               test_multipart
+               test_multipart \
+               test_http_wave5 \
+               test_tls_chain_ssrf
 
 FUZZ_TARGETS = fuzz_seq fuzz_http1 fuzz_http2 fuzz_http3 fuzz_websocket fuzz_proxy
 
@@ -2113,6 +2115,20 @@ endif
 test_https: $(LIB_NAME) tests/test_https.c
 	$(CC) $(CFLAGS) -o test_https tests/test_https.c $(LIB_NAME) $(LIBS)
 	./test_https
+
+test_http_wave5: $(LIB_NAME) tests/test_http_wave5.c
+	$(CC) $(CFLAGS) -o test_http_wave5 tests/test_http_wave5.c $(LIB_NAME) $(LIBS)
+	./test_http_wave5
+
+ifneq ($(CWIST_TLS),mbedtls)
+test_tls_chain_ssrf: $(LIB_NAME) tests/test_tls_chain_ssrf.c
+	$(CC) $(CFLAGS) -o test_tls_chain_ssrf tests/test_tls_chain_ssrf.c $(LIB_NAME) $(LIBS)
+	./test_tls_chain_ssrf
+else
+# CWIST_TLS=mbedtls: tls_chain.c AIA fetching is compiled out.
+test_tls_chain_ssrf:
+	@echo "CWIST_TLS=mbedtls: skipping $@"
+endif
 
 ifeq ($(CWIST_HTTP3),1)
 test_tls_hot_reload: $(LIB_NAME) tests/test_tls_hot_reload.c
