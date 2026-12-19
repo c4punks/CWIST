@@ -125,6 +125,15 @@ static void *serve(void *arg) {
         send_frame(fd, 7, 0, stream, goaway, sizeof(goaway));
     } else if (ctx->push == 7) {
         send_frame(fd, 3, 0, stream, NULL, 0);
+    } else if (ctx->push == 8) {
+        static const unsigned char rst[4] = {0, 0, 0, 0};
+        send_frame(fd, 3, 0, stream + 2, rst, sizeof(rst));
+    } else if (ctx->push == 9) {
+        static const unsigned char extra_data[1] = {'z'};
+        send_frame(fd, 0, 0, stream + 2, extra_data, sizeof(extra_data));
+    } else if (ctx->push == 10) {
+        static const unsigned char bad_hpack[1] = {0x80}; /* indexed header field, index 0 */
+        send_frame(fd, 1, 4, stream, bad_hpack, sizeof(bad_hpack));
     }
     if (ctx->over_limit > 0) {
         send_frame(fd, 1, 0, stream, status_ok, sizeof(status_ok));
@@ -225,6 +234,9 @@ int main(void) {
     run_case(0, 5, 0);
     run_case(0, 6, 0);
     run_case(0, 7, 0);
+    run_case(0, 8, 0);
+    run_case(0, 9, 0);
+    run_case(0, 10, 0);
     run_case(0, 0, 1);
     puts("test_grpc_client_headers: all passed");
     return 0;

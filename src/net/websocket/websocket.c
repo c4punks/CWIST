@@ -1217,21 +1217,27 @@ int cwist_websocket_send_fragments(cwist_websocket *ws, cwist_ws_opcode_t opcode
     size_t compressed_len = 0;
     if (d) {
         size_t total = 0;
-        for (size_t i = 0; i < count; i++) total += fragments[i].len;
-        uint8_t *joined = (uint8_t *)cwist_alloc(total ? total : 1);
-        if (!joined) return -1;
-        size_t off = 0;
         for (size_t i = 0; i < count; i++) {
-            if (fragments[i].len) {
-                memcpy(joined + off, fragments[i].data, fragments[i].len);
-                off += fragments[i].len;
-            }
+            if (fragments[i].len > SIZE_MAX - total) return -1;
+            total += fragments[i].len;
         }
-        int c = ws_deflate_compress_message(d, joined, total, &compressed, &compressed_len);
-        cwist_free(joined);
-        if (c < 0) return -1;
-        /* c == 0: short or incompressible, so the caller's fragments go out
-         * uncompressed below (#1587). */
+        /* Deflate takes uInt lengths; send uncompressed without copying above UINT_MAX. */
+        if (total <= (size_t)UINT_MAX) {
+            uint8_t *joined = (uint8_t *)cwist_alloc(total ? total : 1);
+            if (!joined) return -1;
+            size_t off = 0;
+            for (size_t i = 0; i < count; i++) {
+                if (fragments[i].len) {
+                    memcpy(joined + off, fragments[i].data, fragments[i].len);
+                    off += fragments[i].len;
+                }
+            }
+            int c = ws_deflate_compress_message(d, joined, total, &compressed, &compressed_len);
+            cwist_free(joined);
+            if (c < 0) return -1;
+            /* c == 0: short or incompressible, so the caller's fragments go out
+             * uncompressed below (#1587). */
+        }
     }
     if (compressed) {
         size_t frames = count ? count : 1;

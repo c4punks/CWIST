@@ -549,9 +549,10 @@ int ws_deflate_compress_message(ws_deflate *d, const uint8_t *data, size_t len, 
     z_stream *z = &n->z;
 
     uLong bound = deflateBound(z, (uLong)len);
-    int rc = -1;
+    int rc = 0;
     uint8_t *out = NULL;
-    if (bound <= SIZE_MAX - 16) {
+    if (bound <= SIZE_MAX - 17 && (size_t)bound + 16 <= (size_t)UINT_MAX) {
+        rc = -1;
         size_t cap = (size_t)bound + 16;
         out = (uint8_t *)cwist_alloc(cap + 1); /* +1 keeps a NUL terminator */
         if (out) {
@@ -599,6 +600,9 @@ size_t ws_deflate_max_inflated_bytes(void) {
             long long parsed = strtoll(env, &end, 10);
             if (end != env && *end == '\0' && parsed > 0) v = parsed;
         }
+        /* Keep cap + 2 representable in size_t on 32-bit and 64-bit targets. */
+        if ((unsigned long long)v > (unsigned long long)(SIZE_MAX - 2))
+            v = (long long)(SIZE_MAX - 2);
         atomic_store_explicit(&cached, v, memory_order_relaxed);
     }
     return (size_t)v;

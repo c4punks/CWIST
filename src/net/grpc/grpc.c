@@ -367,12 +367,18 @@ static int grpc_client_accepts_gzip(cwist_http_request *req) {
  * @retval 0 Compression succeeded.
  * @retval -1 zlib initialization or compression failure. */
 static int grpc_gzip_deflate(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len) {
+    if (in_len > UINT_MAX) return -1;
     z_stream zs;
     memset(&zs, 0, sizeof(zs));
     if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 16 + MAX_WBITS, 8,
                      Z_DEFAULT_STRATEGY) != Z_OK)
         return -1;
-    size_t cap = deflateBound(&zs, (uLong)in_len) + 32;
+    uLong bound = deflateBound(&zs, (uLong)in_len);
+    if (bound > SIZE_MAX - 32 || (size_t)bound + 32 > (size_t)UINT_MAX) {
+        deflateEnd(&zs);
+        return -1;
+    }
+    size_t cap = (size_t)bound + 32;
     if (cap < 64) cap = 64;
     uint8_t *buf = (uint8_t *)cwist_alloc(cap);
     if (!buf) {
