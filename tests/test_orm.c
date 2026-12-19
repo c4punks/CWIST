@@ -63,11 +63,39 @@ static cwist_orm_t *open_memdb(void) {
     return orm;
 }
 
+static char shared_db_dir[64];
+static int shared_db_dir_created;
 static char shared_db_path[160];
 static int shared_db_generation;
 
+static void unlink_shared_db_files(const char *path) {
+    if (!path || !path[0]) return;
+    char aux[192];
+    unlink(path);
+    snprintf(aux, sizeof(aux), "%s-wal", path);
+    unlink(aux);
+    snprintf(aux, sizeof(aux), "%s-shm", path);
+    unlink(aux);
+}
+
+static void cleanup_shared_db_dir(void) {
+    unlink_shared_db_files(shared_db_path);
+    shared_db_path[0] = '\0';
+    if (shared_db_dir_created) {
+        rmdir(shared_db_dir);
+        shared_db_dir_created = 0;
+    }
+}
+
 static void next_shared_db(void) {
-    snprintf(shared_db_path, sizeof(shared_db_path), "/tmp/cwist-orm-test-%d-%d.db", getpid(),
+    if (!shared_db_dir_created) {
+        snprintf(shared_db_dir, sizeof(shared_db_dir), "/tmp/cwist-orm-test.XXXXXX");
+        assert(mkdtemp(shared_db_dir) != NULL);
+        shared_db_dir_created = 1;
+        atexit(cleanup_shared_db_dir);
+    }
+    unlink_shared_db_files(shared_db_path);
+    snprintf(shared_db_path, sizeof(shared_db_path), "%s/db-%d.db", shared_db_dir,
              shared_db_generation++);
 }
 

@@ -8,13 +8,13 @@
 class Cwist < Formula
   desc "C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, PQC TLS)"
   homepage "https://github.com/c4punks/CWIST"
-  url "https://github.com/c4punks/CWIST/releases/download/v4.6.2/cwist-4.6.2.tar.gz"
-  sha256 "a4034bfd5aec8c565e1b3a8fb81b7dae02c629442a6a19c752236bfb474b38c4"
+  url "https://github.com/c4punks/CWIST/releases/download/v4.6.6/cwist-4.6.6.tar.gz"
+  sha256 "38df8067afdf3a685ba87db5d6bbb186751b01e89872f72a941b21dbc8abde61"
   # The framework itself is MIT; the vendored components it statically links
   # are Apache-2.0 (BoringSSL, cnats), MIT (lsquic, cJSON,
-  # multipart-parser-c), BSD-3-Clause (libttak, uriparser, lsquic's Chromium
-  # portions), and SQLite (public domain, SPDX "blessing").
-  license all_of: ["MIT", "Apache-2.0", "BSD-3-Clause", :public_domain]
+  # multipart-parser-c), BSD-2-Clause, BSD-3-Clause (libttak, uriparser,
+  # lsquic's Chromium portions), and SQLite (public domain, SPDX "blessing").
+  license all_of: ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", :public_domain]
 
   livecheck do
     url :stable
@@ -31,8 +31,8 @@ class Cwist < Formula
   uses_from_macos "curl"
 
   def install
-    system "make", "-j#{ENV.make_jobs}", "CWIST_SQLITE_FTS5=1", "VERSION=4.6.2"
-    system "make", "install", "PREFIX=#{prefix}", "CWIST_SQLITE_FTS5=1", "VERSION=4.6.2"
+    system "make", "-j#{ENV.make_jobs}", "CWIST_SQLITE_FTS5=1", "VERSION=4.6.6"
+    system "make", "install", "PREFIX=#{prefix}", "CWIST_SQLITE_FTS5=1", "VERSION=4.6.6"
   end
 
   test do

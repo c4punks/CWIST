@@ -165,13 +165,17 @@ def main():
                     help="TLS backend header set to stage")
     args = ap.parse_args()
 
-    global FALLBACK_INCLUDE_DIRS
+    global FALLBACK_INCLUDE_DIRS, REWRITE_PREFIXES
     if args.tls == "mbedtls":
         FALLBACK_INCLUDE_DIRS = [
             "src/security/tls/shim" if d == "lib/boringssl/include" else d
             for d in FALLBACK_INCLUDE_DIRS
         ]
         FALLBACK_INCLUDE_DIRS.append("lib/mbedtls/include")
+        REWRITE_PREFIXES = [
+            ("lib/mbedtls/include/", ""),
+            ("src/security/tls/shim/", ""),
+        ] + REWRITE_PREFIXES
 
     root = os.path.abspath(args.root)
     out = os.path.abspath(args.out)
@@ -212,6 +216,8 @@ def main():
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, root)
+                if args.tls == "mbedtls" and rel.startswith("src/security/tls/shim/"):
+                    continue
                 dst = os.path.join(inc, map_repo_header(rel))
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with open(dst, "w", encoding="utf-8") as f:
