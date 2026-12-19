@@ -18,6 +18,7 @@ const ctxPtr = support.ctxPtr;
 const ctxCast = support.ctxCast;
 const checkContext = support.checkContext;
 const CwistString = support.CwistString;
+const CwistBytes = support.CwistBytes;
 
 /// A grpc-status code.
 pub const Status = enum(c_int) {
@@ -50,7 +51,9 @@ pub const Status = enum(c_int) {
 
     /// The bit for `RetryPolicy.retryable`.
     pub fn bit(self: Status) u32 {
-        return @as(u32, 1) << @intCast(@backingInt(self));
+        const code = @backingInt(self);
+        if (code < 0 or code >= 32) return 0;
+        return @as(u32, 1) << @intCast(code);
     }
 };
 
@@ -83,14 +86,14 @@ pub fn decodeNext(frames: []const u8, offset: *usize) ?Message {
 }
 
 /// Frames `payload` (5-byte header plus payload). Owned by the caller.
-pub fn encodeMessage(payload: []const u8, compressed: bool) Error!CwistString {
+pub fn encodeMessage(payload: []const u8, compressed: bool) Error!CwistBytes {
     var out: [*c]u8 = null;
     var out_len: usize = 0;
     if (c.cwist_grpc_encode_message(payload.ptr, payload.len, @intFromBool(compressed), &out, &out_len) != 0) {
         if (out != null) c.cwist_free(out);
         return error.NoMemory;
     }
-    return CwistString.takeLen(out, out_len) orelse error.NoMemory;
+    return CwistBytes.take(out, out_len) orelse error.NoMemory;
 }
 
 /// Makes `res` a unary gRPC answer: status, optional status message and
@@ -486,11 +489,11 @@ pub const ChannelOptions = struct {
     wait_for_ready: bool = false,
 };
 
-/// The result of `Channel.unary`; `deinit` frees both strings.
+/// The result of `Channel.unary`; `deinit` frees both buffers.
 pub const UnaryResult = struct {
     status: Status,
     /// The response message; null when the call carried none.
-    response: ?CwistString,
+    response: ?CwistBytes,
     /// The grpc-message trailer, when there was one.
     message: ?CwistString,
 
@@ -578,7 +581,7 @@ pub const Channel = struct {
         const st = c.cwist_grpc_channel_unary(self.raw, try z(method), ptr, request.len, timeout_ms, &response, &response_len, &message);
         return .{
             .status = Status.fromC(st),
-            .response = CwistString.takeLen(response, response_len),
+            .response = CwistBytes.take(response, response_len),
             .message = CwistString.take(message),
         };
     }

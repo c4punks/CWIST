@@ -93,10 +93,10 @@ const Collected = struct {
 };
 
 test "gRPC framing: encode, decode and the incremental decoder" {
-    const one = try grpc.encodeMessage("hello", false);
+    const one: cwist.CwistBytes = try grpc.encodeMessage("hello", false);
     defer one.deinit();
     try testing.expectEqual(@as(usize, 10), one.len);
-    const two = try grpc.encodeMessage("", false);
+    const two: cwist.CwistBytes = try grpc.encodeMessage("", false);
     defer two.deinit();
 
     const msg = grpc.decodeMessage(one.ptr[0..one.len]) orelse return error.NotDecoded;
@@ -140,6 +140,10 @@ test "gRPC framing: encode, decode and the incremental decoder" {
     try testing.expect(grpc.parseTimeout("soon") == null);
     try testing.expect(grpc.parseTimeout("1S\x00x") == null);
     try testing.expectEqual(@as(u32, 1 << 14), grpc.Status.unavailable.bit());
+    try testing.expectEqual(@as(u32, 0), @as(grpc.Status, @fromBackingInt(-1)).bit());
+    try testing.expectEqual(@as(u32, 0), @as(grpc.Status, @fromBackingInt(32)).bit());
+    const unary_empty: grpc.UnaryResult = .{ .status = .ok, .response = null, .message = null };
+    try testing.expect(unary_empty.response == null);
 }
 
 const Service = struct {

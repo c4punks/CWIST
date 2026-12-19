@@ -258,10 +258,11 @@ pub const nuke = struct {
     /// and `Db.serialize` both load.
     pub fn deserialize(image: []const u8) Error!void {
         if (image.len == 0) return error.Config;
+        const len = std.math.cast(c.sqlite3_int64, image.len) orelse return error.Config;
         const copy: [*]u8 = @ptrCast(c.sqlite3_malloc64(image.len) orelse return error.NoMemory);
         @memcpy(copy[0..image.len], image);
         // SQLite owns `copy` from here on, also when the call fails.
-        if (c.cwist_nuke_deserialize(copy, @intCast(image.len)) != 0) return error.Rejected;
+        if (c.cwist_nuke_deserialize(copy, len) != 0) return error.Rejected;
     }
 };
 

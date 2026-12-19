@@ -533,6 +533,10 @@ test "health probes, the summary and the endpoints" {
     }
     try testing.expect(found);
 
+    var small: [1]web.health.Result = undefined;
+    const clipped = web.health.run(&small);
+    try testing.expectEqual(@as(usize, 1), clipped.results.len);
+
     probe.status = .degraded;
     summary = web.health.run(&results);
     try testing.expectEqual(web.health.Status.degraded, summary.overall);
@@ -604,8 +608,9 @@ const Refresh = struct {
     calls: u32 = 0,
     fn refresh(self: *Refresh) ?cwist.CwistString {
         self.calls += 1;
-        if (self.calls != 2) return null;
-        return cwist.http.cookieEncode("fresh-response") catch null;
+        if (self.calls == 2) return cwist.http.cookieEncode("fresh-response") catch null;
+        if (self.calls == 3) return cwist.http.cookieEncode("") catch null;
+        return null;
     }
 };
 
@@ -616,7 +621,7 @@ test "Bdr caches, pins, copies and revalidates responses" {
     try testing.expect(bdr.copyGet("GET", "/a") == null);
 
     try bdr.putFixed("GET", "/a", "HTTP/1.1 200 OK\r\n\r\nA");
-    const copy = bdr.copyGet("GET", "/a") orelse return error.Miss;
+    const copy: cwist.CwistBytes = bdr.copyGet("GET", "/a") orelse return error.Miss;
     defer copy.deinit();
     try testing.expectEqualStrings("HTTP/1.1 200 OK\r\n\r\nA", copy.bytes());
     const pinned = bdr.getPinned("GET", "/a") orelse return error.Miss;
@@ -640,7 +645,10 @@ test "Bdr caches, pins, copies and revalidates responses" {
     const second = bdr.getPinned("GET", "/r") orelse return error.Miss;
     try testing.expectEqualStrings("fresh-response", second.bytes);
     second.release();
-    try testing.expectEqual(@as(u32, 2), state.calls);
+    const third = bdr.getPinned("GET", "/r") orelse return error.Miss;
+    try testing.expectEqualStrings("fresh-response", third.bytes);
+    third.release();
+    try testing.expectEqual(@as(u32, 3), state.calls);
     try testing.expectError(error.InteriorNul, bdr.put("GET", "/a\x00", "x"));
 }
 
@@ -813,6 +821,7 @@ test "app configuration calls are accepted" {
     try testing.expect(web.RdbmsProvider.mysql.name().len > 0);
 
     try testing.expect(cwist.middleware.requestId(null).func != null);
+    try testing.expect(cwist.middleware.requestId("X-Bad\x00Id").func == null);
     cwist.middleware.rateLimitReset();
     web.applyProfile();
 }
