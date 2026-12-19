@@ -22,6 +22,7 @@
 #include "webrtc_internal.h"
 
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -72,6 +73,106 @@ static uint64_t mono_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+#define WEBRTC_MAX_PARKED 1024u
+
+typedef struct webrtc_offer_creds {
+    cwist_webrtc_ctx *ctx;
+    struct cwist_webrtc_conn *conn;
+    char ice_ufrag[16];
+    char ice_pwd[64];
+    bool parked;
+    struct webrtc_offer_creds *next;
+} webrtc_offer_creds_t;
+
+static pthread_mutex_t g_offer_creds_mu = PTHREAD_MUTEX_INITIALIZER;
+static webrtc_offer_creds_t *g_offer_creds_head = NULL;
+
+/** @brief Count parked offers for @p ctx. Caller holds g_offer_creds_mu. */
+static size_t offer_creds_count_parked_locked(const cwist_webrtc_ctx *ctx) {
+    size_t n = 0;
+    for (webrtc_offer_creds_t *e = g_offer_creds_head; e; e = e->next) {
+        if (e->ctx == ctx && e->parked) n++;
+    }
+    return n;
+}
+
+/** @brief True if @p ctx has room for another parked offer. */
+static bool offer_creds_has_park_room(const cwist_webrtc_ctx *ctx) {
+    pthread_mutex_lock(&g_offer_creds_mu);
+    bool ok = offer_creds_count_parked_locked(ctx) < WEBRTC_MAX_PARKED;
+    pthread_mutex_unlock(&g_offer_creds_mu);
+    return ok;
+}
+
+/** @brief Store per-offer credentials for @p conn if @p ctx is under the parked cap. */
+static bool offer_creds_add(cwist_webrtc_ctx *ctx, struct cwist_webrtc_conn *conn,
+                            const char *ufrag, const char *pwd) {
+    webrtc_offer_creds_t *e = calloc(1, sizeof(*e));
+    if (!e) return false;
+    e->ctx = ctx;
+    e->conn = conn;
+    snprintf(e->ice_ufrag, sizeof(e->ice_ufrag), "%s", ufrag);
+    snprintf(e->ice_pwd, sizeof(e->ice_pwd), "%s", pwd);
+    e->parked = true;
+
+    pthread_mutex_lock(&g_offer_creds_mu);
+    if (offer_creds_count_parked_locked(ctx) >= WEBRTC_MAX_PARKED) {
+        pthread_mutex_unlock(&g_offer_creds_mu);
+        free(e);
+        return false;
+    }
+    e->next = g_offer_creds_head;
+    g_offer_creds_head = e;
+    pthread_mutex_unlock(&g_offer_creds_mu);
+    return true;
+}
+
+/** @brief Copy per-offer credentials for @p conn; false if none exist. */
+static bool offer_creds_get(const struct cwist_webrtc_conn *conn, char *ufrag_out, size_t ufrag_cap,
+                            char *pwd_out, size_t pwd_cap) {
+    bool found = false;
+    pthread_mutex_lock(&g_offer_creds_mu);
+    for (webrtc_offer_creds_t *e = g_offer_creds_head; e; e = e->next) {
+        if (e->conn == conn) {
+            snprintf(ufrag_out, ufrag_cap, "%s", e->ice_ufrag);
+            snprintf(pwd_out, pwd_cap, "%s", e->ice_pwd);
+            found = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_offer_creds_mu);
+    return found;
+}
+
+/** @brief Update the parked accounting flag for @p conn. */
+static void offer_creds_set_parked(const struct cwist_webrtc_conn *conn, bool parked) {
+    pthread_mutex_lock(&g_offer_creds_mu);
+    for (webrtc_offer_creds_t *e = g_offer_creds_head; e; e = e->next) {
+        if (e->conn == conn) {
+            e->parked = parked;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_offer_creds_mu);
+}
+
+/** @brief Remove and free per-offer credentials for @p conn. */
+static void offer_creds_remove(const struct cwist_webrtc_conn *conn) {
+    webrtc_offer_creds_t *victim = NULL;
+    pthread_mutex_lock(&g_offer_creds_mu);
+    webrtc_offer_creds_t **pp = &g_offer_creds_head;
+    while (*pp) {
+        if ((*pp)->conn == conn) {
+            victim = *pp;
+            *pp = victim->next;
+            break;
+        }
+        pp = &(*pp)->next;
+    }
+    pthread_mutex_unlock(&g_offer_creds_mu);
+    free(victim);
+}
+
 /* ---- references ---- */
 
 /** @brief Take a ctx reference. */
@@ -88,6 +189,7 @@ void cwist_webrtc_conn_release(cwist_webrtc_conn *conn) {
     /* Last reference: teardown already released everything but the memory,
      * unless the conn never got registered (post dropped at ctx teardown). */
     cwist_webrtc_ctx *ctx = conn->ctx;
+    offer_creds_remove(conn);
     if (conn->ssl) SSL_free(conn->ssl);
     cwist_free(conn->ch_bits);
     cwist_free(conn->rx_partial);
@@ -253,6 +355,7 @@ static void table_grow(cwist_webrtc_ctx *ctx) {
 #endif
     struct cwist_webrtc_conn **b = cwist_alloc(nb * sizeof(*b));
     if (!b) return; /* keep the old, longer chains */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(b);
     uint32_t old_n = ctx->nbuckets;
     struct cwist_webrtc_conn **old = ctx->buckets;
     ctx->buckets = b;
@@ -348,6 +451,7 @@ static void conn_teardown(struct cwist_webrtc_conn *conn) {
     conn->notified_open = false;
     if (notify && ctx->close_cb) ctx->close_cb(conn, ctx->close_user);
     if (conn->registered) {
+        if (conn->parked) offer_creds_set_parked(conn, false);
         table_remove(ctx, conn);
         cwist_webrtc_conn_release(conn); /* the table's reference */
     }
@@ -401,6 +505,7 @@ static void conn_dtls_input(struct cwist_webrtc_conn *conn, const uint8_t *buf, 
         int rc = SSL_do_handshake(conn->ssl);
         if (rc == 1) {
             conn_on_dtls_up(conn);
+            if (!conn->close_requested) conn->last_rx_ns = conn->ctx->now_ns;
         } else if (SSL_get_error(conn->ssl, rc) == SSL_ERROR_SSL) {
             conn->close_requested = true;
         } else {
@@ -411,6 +516,7 @@ static void conn_dtls_input(struct cwist_webrtc_conn *conn, const uint8_t *buf, 
         for (;;) {
             int n = SSL_read(conn->ssl, conn->ctx->plain_buf, CWIST_WEBRTC_MAX_MESSAGE);
             if (n > 0) {
+                conn->last_rx_ns = conn->ctx->now_ns;
                 cwist_sctp_conn_input(conn, conn->ctx->plain_buf, (size_t)n);
                 continue;
             }
@@ -596,6 +702,7 @@ void cwist_webrtc_conn_sctp_out(struct cwist_webrtc_conn *conn, const void *buff
     /* A usrsctp timer pass on another thread produced this packet. */
     sctp_out_post *p = cwist_alloc(sizeof(*p) + len);
     if (!p) return; /* SCTP retransmits */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
     p->conn = conn;
     p->len = len;
     memcpy(p->data, buffer, len);
@@ -613,30 +720,48 @@ static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
     if (cwist_ice_stun_is_binding_request(buf, len)) {
         if (!atomic_load(&ctx->ice_lite_server))
             return; /* no offer answered yet: not an ICE-lite endpoint */
-        if (!cwist_ice_stun_validate_request(buf, len, ctx->ice_pwd))
-            return; /* bad MESSAGE-INTEGRITY: drop (RFC 8445 would send a 400) */
+        char ufrag[16];
+        char pwd[64];
         char rfrag[CWIST_WEBRTC_ICE_CREDENTIAL_CAP];
-        if (cwist_ice_stun_validate_username(buf, len, ctx->ice_ufrag, rfrag, sizeof(rfrag)) != 0)
-            return;
-        uint8_t resp[256];
-        int rlen =
-            cwist_ice_stun_build_response(resp, sizeof(resp), buf, len, remote, ctx->ice_pwd);
-        if (rlen < 0) return;
-        ctx_tx_queue(ctx, resp, (size_t)rlen, remote);
-
         bool nominate = cwist_ice_stun_has_use_candidate(buf, len);
         struct cwist_webrtc_conn *conn = table_find(ctx, remote);
         if (conn) {
-            conn->last_rx_ns = ctx->now_ns; /* consent check keeps it alive */
-        } else if (nominate) {
+            if (!offer_creds_get(conn, ufrag, sizeof(ufrag), pwd, sizeof(pwd))) {
+                if (conn->is_server_role) return;
+                snprintf(ufrag, sizeof(ufrag), "%s", ctx->ice_ufrag);
+                snprintf(pwd, sizeof(pwd), "%s", ctx->ice_pwd);
+            }
+            if (cwist_ice_stun_validate_username(buf, len, ufrag, rfrag, sizeof(rfrag)) != 0)
+                return;
+            if (strcmp(conn->peer_ufrag, rfrag) != 0) return;
+            if (!cwist_ice_stun_validate_request(buf, len, pwd))
+                return; /* bad MESSAGE-INTEGRITY: drop (RFC 8445 would send a 400) */
+        } else {
             for (struct cwist_webrtc_conn *c = ctx->parked; c; c = c->hnext) {
-                if (strcmp(c->peer_ufrag, rfrag) == 0) {
-                    conn = c;
-                    break;
-                }
+                char cufrag[16];
+                char cpwd[64];
+                if (!offer_creds_get(c, cufrag, sizeof(cufrag), cpwd, sizeof(cpwd))) continue;
+                if (cwist_ice_stun_validate_username(buf, len, cufrag, rfrag, sizeof(rfrag)) != 0)
+                    continue;
+                if (strcmp(c->peer_ufrag, rfrag) != 0) continue;
+                if (!cwist_ice_stun_validate_request(buf, len, cpwd)) continue;
+                conn = c;
+                snprintf(ufrag, sizeof(ufrag), "%s", cufrag);
+                snprintf(pwd, sizeof(pwd), "%s", cpwd);
+                break;
             }
             if (!conn) return;
+        }
+        uint8_t resp[256];
+        int rlen = cwist_ice_stun_build_response(resp, sizeof(resp), buf, len, remote, pwd);
+        if (rlen < 0) return;
+        ctx_tx_queue(ctx, resp, (size_t)rlen, remote);
+
+        if (!conn->parked) {
+            conn->last_rx_ns = ctx->now_ns; /* consent check keeps it alive */
+        } else if (nominate) {
             table_remove(ctx, conn); /* the parked list's reference moves */
+            offer_creds_set_parked(conn, false);
             conn->remote = *remote;
             conn->last_rx_ns = ctx->now_ns;
             table_insert(ctx, conn);
@@ -665,7 +790,6 @@ static void handle_packet(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
     if (buf[0] < 20 || buf[0] > 63) return; /* not DTLS (RTP/RTCP or garbage) */
     struct cwist_webrtc_conn *conn = table_find(ctx, remote);
     if (!conn || !conn->ssl || atomic_load(&conn->detached)) return;
-    conn->last_rx_ns = ctx->now_ns;
     conn_dtls_input(conn, buf, len);
 }
 
@@ -839,6 +963,13 @@ static cwist_webrtc_ctx *ctx_create(cwist_reactor_t *reactor, bool owns_reactor,
     ctx->sctp_buf = cwist_alloc(CWIST_WEBRTC_MAX_MESSAGE);
     if (!ctx->buckets || !ctx->rx_bufs || !ctx->tx_bufs || !ctx->plain_buf || !ctx->sctp_buf)
         goto fail;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(ctx->buckets);
+        cwist_gc_scope_disown(ctx->rx_bufs);
+        cwist_gc_scope_disown(ctx->tx_bufs);
+        cwist_gc_scope_disown(ctx->plain_buf);
+        cwist_gc_scope_disown(ctx->sctp_buf);
+    }
 
     ctx->udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (ctx->udp_fd < 0) goto fail;
@@ -1054,11 +1185,20 @@ int cwist_webrtc_handle_offer(cwist_webrtc_ctx *ctx, const char *offer, char *an
     if (!ctx || !offer || cwist_sdp_parse(offer, strlen(offer), &info) < 0) return -1;
     if (getpid() != ctx->owner_pid)
         return -1; /* inherited across fork(): this process has no loop for it */
-    if (cwist_sdp_write_answer_for_offer(answer_out, out_len, ctx->fingerprint, ctx->ice_ufrag,
-                                         ctx->ice_pwd, &info, ctx->host_ip, ctx->port) < 0)
+    if (!offer_creds_has_park_room(ctx)) return -1;
+    char ufrag[16];
+    char pwd[64];
+    cwist_ice_random_creds(ufrag, sizeof(ufrag), pwd, sizeof(pwd));
+    if (ufrag[0] == '\0' || pwd[0] == '\0') return -1;
+    if (cwist_sdp_write_answer_for_offer(answer_out, out_len, ctx->fingerprint, ufrag, pwd, &info,
+                                         ctx->host_ip, ctx->port) < 0)
         return -1;
     struct cwist_webrtc_conn *conn = conn_new(ctx, NULL, true);
     if (!conn) return -1;
+    if (!offer_creds_add(ctx, conn, ufrag, pwd)) {
+        cwist_webrtc_conn_release(conn);
+        return -1;
+    }
     snprintf(conn->peer_ufrag, sizeof(conn->peer_ufrag), "%s", info.ice_ufrag);
     snprintf(conn->peer_pwd, sizeof(conn->peer_pwd), "%s", info.ice_pwd);
     snprintf(conn->peer_fingerprint, sizeof(conn->peer_fingerprint), "%s", info.fingerprint);
@@ -1193,6 +1333,7 @@ int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const u
             atomic_fetch_sub_explicit(&conn->buffered, len, memory_order_relaxed);
             return -1;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(m);
         m->conn = conn;
         m->len = (uint32_t)len;
         m->channel = channel_id;
@@ -1208,6 +1349,7 @@ int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const u
         atomic_fetch_sub_explicit(&conn->buffered, len, memory_order_relaxed);
         return -1;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(m);
     m->conn = conn;
     m->len = (uint32_t)len;
     m->channel = channel_id;

@@ -811,6 +811,35 @@ static void test_external_reactor(void) {
     free(cp);
 }
 
+static void test_per_offer_creds_and_park_cap(void) {
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new(0);
+    cwist_webrtc_ctx *client = cwist_webrtc_ctx_new(0);
+    assert(server && client);
+
+    char offer[2048];
+    char ans1[2048];
+    char ans2[2048];
+    assert(cwist_sdp_write_offer(offer, sizeof(offer), client->fingerprint, client->ice_ufrag,
+                                 client->ice_pwd, "0") == 0);
+    assert(cwist_webrtc_handle_offer(server, offer, ans1, sizeof(ans1)) == 0);
+    assert(cwist_webrtc_handle_offer(server, offer, ans2, sizeof(ans2)) == 0);
+
+    cwist_sdp_info i1, i2;
+    assert(cwist_sdp_parse(ans1, strlen(ans1), &i1) == 0);
+    assert(cwist_sdp_parse(ans2, strlen(ans2), &i2) == 0);
+    assert(strcmp(i1.ice_ufrag, i2.ice_ufrag) != 0);
+    assert(strcmp(i1.ice_pwd, i2.ice_pwd) != 0);
+
+    /* Fill remaining parked slots up to WEBRTC_MAX_PARKED (1024), then verify rejection. */
+    for (int i = 2; i < 1024; i++) {
+        assert(cwist_webrtc_handle_offer(server, offer, ans1, sizeof(ans1)) == 0);
+    }
+    assert(cwist_webrtc_handle_offer(server, offer, ans1, sizeof(ans1)) == -1);
+
+    cwist_webrtc_ctx_free(client);
+    cwist_webrtc_ctx_free(server);
+}
+
 int main(void) {
     unit_checks();
     test_end_to_end();
@@ -818,6 +847,7 @@ int main(void) {
     test_fingerprint_mismatch();
     test_send_queue_cap();
     test_external_reactor();
+    test_per_offer_creds_and_park_cap();
     printf("test_webrtc: all assertions passed\n");
     return 0;
 }

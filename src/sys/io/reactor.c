@@ -27,6 +27,7 @@
 #include "reactor_rx.h"
 #include "async_debug.h"
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/sys/app/shutdown.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -546,6 +547,7 @@ static epoll_fd_slot_t *epfd_slot(int fd, bool create) {
          * reused by every later fd in their range. */
         epoll_fd_slot_t *fresh = cwist_alloc(EPFD_CHUNK * sizeof(*fresh));
         if (!fresh) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fresh);
         memset(fresh, 0, EPFD_CHUNK * sizeof(*fresh));
         if (atomic_compare_exchange_strong_explicit(chunk, &c, fresh, memory_order_acq_rel,
                                                     memory_order_acquire)) {
@@ -656,6 +658,7 @@ static bool rx_ready_push(cwist_reactor_t *r, int fd, epoll_fd_slot_t *slot) {
         uint32_t cap = r->rx_ready_cap ? r->rx_ready_cap * 2 : 64;
         int *grown = cwist_alloc(cap * sizeof(*grown));
         if (!grown) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(grown);
         if (r->rx_ready_n) memcpy(grown, r->rx_ready, r->rx_ready_n * sizeof(*grown));
         cwist_free(r->rx_ready);
         r->rx_ready = grown;
@@ -854,6 +857,7 @@ bool cwist_reactor_accept_arm(cwist_reactor_t *reactor, int listen_fd, cwist_acc
 
     reactor_accept_slot_t *slot = cwist_alloc(sizeof(*slot));
     if (!slot) return false;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(slot);
     slot->listen_fd = listen_fd;
     slot->cb = cb;
     slot->ctx = ctx;
@@ -896,6 +900,7 @@ static reactor_event_ctx_t *alloc_reactor_ctx(cwist_reactor_t *r, int fd, cwist_
         reactor_slot_chunk_t *chunk =
             cwist_alloc(sizeof(*chunk) + REACTOR_CHUNK_EVENTS * sizeof(reactor_event_ctx_t));
         if (!chunk) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(chunk);
         for (uint32_t i = 0; i + 1 < REACTOR_CHUNK_EVENTS; i++) {
             chunk->slots[i].ctx = &chunk->slots[i + 1];
         }
@@ -1050,6 +1055,7 @@ bool cwist_reactor_timer_arm(cwist_reactor_t *r, cwist_reactor_timer_t *timer, u
 #endif
         cwist_reactor_timer_t **heap = cwist_alloc(cap * sizeof(*heap));
         if (!heap) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(heap);
         if (r->timer_n) memcpy(heap, r->timer_heap, r->timer_n * sizeof(*heap));
         cwist_free(r->timer_heap);
         r->timer_heap = heap;
@@ -1118,6 +1124,7 @@ static void reactor_wake_cb(int fd, void *ctx) {
 cwist_reactor_t *cwist_reactor_create(void) {
     cwist_reactor_t *r = cwist_alloc(sizeof(cwist_reactor_t));
     if (!r) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(r);
     memset(r, 0, sizeof(cwist_reactor_t));
     __atomic_store_n(&r->running, false, __ATOMIC_RELEASE);
     pthread_mutex_init(&r->pool_lock, NULL);
