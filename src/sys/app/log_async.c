@@ -151,13 +151,12 @@ static void atfork_parent(void) {
  * its first line. */
 static void atfork_child(void) {
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
-        g_rings[i].buf = NULL;
-        g_rings[i].cap = 0;
-        g_rings[i].head = 0;
-        g_rings[i].tail = 0;
+        g_rings[i].tail = g_rings[i].head;
     }
-    g_active = false;
-    g_stopping = false;
+    if (g_stopping) {
+        g_active = false;
+        g_stopping = false;
+    }
     g_writer_alive = false;
     /* Waiters of the parent do not exist here; start the conditions clean. */
     pthread_cond_init(&g_work, NULL);
@@ -205,6 +204,11 @@ bool cwist_log_async_start(size_t buffer_bytes) {
     }
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
         log_ring_t *r = &g_rings[i];
+        if (r->buf) {
+            cwist_free(r->buf);
+            r->buf = NULL;
+            r->cap = r->head = r->tail = 0;
+        }
         r->buf = cwist_alloc(buffer_bytes);
         if (!r->buf) {
             for (int j = 0; j < i; j++) {
