@@ -9,6 +9,7 @@
 #include <string.h>
 #include <signal.h>
 #include <pthread.h>
+#include <unistd.h>
 
 #include "common.h"
 #include "db.h"
@@ -48,7 +49,27 @@ int main(int argc, char **argv) {
     }
 
     if (use_https) {
-        cwist_app_use_https(app, "server.crt", "server.key");
+        const char *cert_path = getenv("OTHELLO_TLS_CERT");
+        const char *key_path = getenv("OTHELLO_TLS_KEY");
+        int using_default_cert = (!cert_path || !cert_path[0]);
+        int using_default_key = (!key_path || !key_path[0]);
+        if (using_default_cert) cert_path = "server.crt";
+        if (using_default_key) key_path = "server.key";
+        if (using_default_cert || using_default_key) {
+            fprintf(stderr,
+                    "WARNING: using default self-signed TLS fixture (%s / %s). "
+                    "Do NOT use in production; run ./keygen.sh or set "
+                    "OTHELLO_TLS_CERT and OTHELLO_TLS_KEY.\n",
+                    cert_path, key_path);
+        }
+        cwist_error_t tls_err = cwist_app_use_https(app, cert_path, key_path);
+        if (tls_err.error.err_i16 != 0) {
+            fprintf(stderr,
+                    "Failed to enable HTTPS with %s and %s (run ./keygen.sh or pass --no-certs)\n",
+                    cert_path, key_path);
+            cwist_app_destroy(app);
+            return 1;
+        }
     }
 
     cwist_app_use_db(app, "othello.db");
@@ -57,8 +78,9 @@ int main(int argc, char **argv) {
     init_db(db);
 
     pthread_t tid;
-    pthread_create(&tid, NULL, cleanup_thread, db);
-    pthread_detach(tid);
+    if (pthread_create(&tid, NULL, cleanup_thread, db) == 0) {
+        pthread_detach(tid);
+    }
 
     // Static assets
     cwist_app_get(app, "/", root_handler);

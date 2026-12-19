@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const board = document.getElementById('board');
     let player_id = null;
+    let player_token = null;
     let room_id = 1;
 
     const urlParams = new URLSearchParams(window.location.search);
@@ -25,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const response = await fetch(`/join?room=${room_id}`, { method: 'POST' });
             const data = await response.json();
             player_id = data.player_id;
+            player_token = data.player_token;
             document.getElementById('room-id').textContent = data.room_id;
             document.getElementById('game-mode').textContent = data.mode;
             pollState();
@@ -38,8 +40,11 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             await fetch(`/move?room=${room_id}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ r, c, player: player_id })
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Player-Token': player_token || ''
+                },
+                body: JSON.stringify({ r, c })
             });
             // The state will be updated by the poller
         } catch (error) {
