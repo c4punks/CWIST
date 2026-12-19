@@ -269,9 +269,14 @@ static struct curl_slist *cwist_cert_resolve_and_pin(const char *url) {
 
     if (!ok || !pinned_ip[0]) return NULL;
 
+    bool host_is_v6 = strchr(host, ':') != NULL;
     char resolve_entry[512];
     int n;
-    if (pinned_v6) {
+    if (host_is_v6 && pinned_v6) {
+        n = snprintf(resolve_entry, sizeof(resolve_entry), "[%s]:%d:[%s]", host, port, pinned_ip);
+    } else if (host_is_v6) {
+        n = snprintf(resolve_entry, sizeof(resolve_entry), "[%s]:%d:%s", host, port, pinned_ip);
+    } else if (pinned_v6) {
         n = snprintf(resolve_entry, sizeof(resolve_entry), "%s:%d:[%s]", host, port, pinned_ip);
     } else {
         n = snprintf(resolve_entry, sizeof(resolve_entry), "%s:%d:%s", host, port, pinned_ip);
@@ -298,6 +303,7 @@ static size_t cwist_cert_fetch_write_cb(void *ptr, size_t size, size_t nmemb, vo
     if (size != 0 && nmemb > SIZE_MAX / size) return 0;
 
     size_t total = size * nmemb;
+    if (total == 0) return 0;
     cwist_cert_fetch_buffer *buf = (cwist_cert_fetch_buffer *)userdata;
     if (total > CWIST_AIA_MAX_RESPONSE_BYTES || buf->len > CWIST_AIA_MAX_RESPONSE_BYTES - total) {
         return 0;
@@ -363,6 +369,8 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
         memset(out, 0, sizeof(*out));
 
         curl_easy_setopt(curl, CURLOPT_URL, current_url);
+        curl_easy_setopt(curl, CURLOPT_PROXY, "");
+        curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
         curl_easy_setopt(curl, CURLOPT_RESOLVE, resolve);
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, CWIST_AIA_CONNECT_TIMEOUT_MS);

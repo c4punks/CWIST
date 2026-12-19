@@ -29,8 +29,10 @@ static int db_crypt_derive_keys(const cwist_db_crypt_ctx_t *ctx,
     unsigned char input[CWIST_DB_CRYPT_KEY_LEN + sizeof(info)];
     unsigned int len = 0;
     if (!HMAC(EVP_sha256(), salt, sizeof(salt), ctx->kek, CWIST_DB_CRYPT_KEY_LEN, prk, &len) ||
-        len != CWIST_DB_CRYPT_KEY_LEN)
+        len != CWIST_DB_CRYPT_KEY_LEN) {
+        OPENSSL_cleanse(prk, sizeof(prk));
         return 0;
+    }
 
     for (unsigned int i = 0; i < 2; i++) {
         size_t prefix = i * CWIST_DB_CRYPT_KEY_LEN;
@@ -58,6 +60,7 @@ static int db_crypt_derive_keys(const cwist_db_crypt_ctx_t *ctx,
  */
 static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
                           const unsigned char *in, size_t in_len, unsigned char *out) {
+    if (in_len > (size_t)INT_MAX) return -1;
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return -1;
 
@@ -71,6 +74,7 @@ static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
     }
 
     EVP_CIPHER_CTX_free(ctx);
+    if (len1 < 0 || len2 < 0 || len1 > INT_MAX - len2) return -1;
     return len1 + len2;
 }
 
@@ -81,6 +85,7 @@ static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
  */
 static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
                           const unsigned char *in, size_t in_len, unsigned char *out) {
+    if (in_len > (size_t)INT_MAX) return -1;
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return -1;
 
@@ -94,6 +99,7 @@ static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
     }
 
     EVP_CIPHER_CTX_free(ctx);
+    if (len1 < 0 || len2 < 0 || len1 > INT_MAX - len2) return -1;
     return len1 + len2;
 }
 
@@ -104,7 +110,7 @@ static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
 unsigned char *cwist_db_crypt_seal(const cwist_db_crypt_ctx_t *ctx,
                                    const unsigned char *sqlite_bytes, size_t sqlite_len,
                                    size_t *out_len) {
-    if (!ctx || !sqlite_bytes || !out_len || sqlite_len > INT_MAX || sqlite_len > SIZE_MAX - 17)
+    if (!ctx || !sqlite_bytes || !out_len || sqlite_len > (size_t)INT_MAX - 16)
         return NULL;
 
     unsigned char dek[CWIST_DB_CRYPT_KEY_LEN];

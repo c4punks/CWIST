@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 
 /**
@@ -183,13 +184,13 @@ static bool cookie_same_site_is_valid(const char *same_site) {
 static bool cookie_options_are_valid(const char *name, const cwist_cookie_options *opts) {
     /* Without options the cookie carries no Secure attribute, which the
      * __Secure- and __Host- prefixes require (RFC 6265bis section 4.1.3). */
-    if (!opts) return strncmp(name, "__Secure-", 9) != 0 && strncmp(name, "__Host-", 7) != 0;
+    if (!opts) return strncasecmp(name, "__Secure-", 9) != 0 && strncasecmp(name, "__Host-", 7) != 0;
     if (opts->path && !cookie_path_is_valid(opts->path)) return false;
     if (opts->domain && !cookie_domain_is_valid(opts->domain)) return false;
     if (opts->same_site && !cookie_same_site_is_valid(opts->same_site)) return false;
     if (opts->same_site && strcmp(opts->same_site, "None") == 0 && !opts->secure) return false;
-    if (strncmp(name, "__Secure-", 9) == 0 && !opts->secure) return false;
-    if (strncmp(name, "__Host-", 7) == 0 &&
+    if (strncasecmp(name, "__Secure-", 9) == 0 && !opts->secure) return false;
+    if (strncasecmp(name, "__Host-", 7) == 0 &&
         (!opts->secure || opts->domain || !opts->path || strcmp(opts->path, "/") != 0))
         return false;
     return true;
