@@ -86,6 +86,12 @@ int main(int argc, char **argv) {
     uint16_t port = argc > 1 ? (uint16_t)atoi(argv[1]) : 9443;
     const char *cert = argc > 2 ? argv[2] : "example/othello-web/server.crt";
     const char *key = argc > 3 ? argv[3] : "example/othello-web/server.key";
+    if (argc <= 3) {
+        fprintf(stderr,
+                "WARNING: using public self-signed test fixture (%s / %s). "
+                "Do NOT use in production.\n",
+                cert, key);
+    }
 
     int udp_fd = bind_udp(port);
     if (udp_fd < 0) {

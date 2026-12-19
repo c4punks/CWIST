@@ -10,41 +10,51 @@
 #include <cwist/core/template/template.h>
 #include <cwist/core/mem/alloc.h>
 #include <cjson/cJSON.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-void root_handler(cwist_http_request *req, cwist_http_response *res) {
+static int get_room_id(cwist_http_request *req) {
     int room_id = 1;
     const char *room_str = cwist_query_map_get(req->query_params, "room");
-    if (room_str) {
-        room_id = atoi(room_str);
+    if (room_str && room_str[0] != '\0') {
+        errno = 0;
+        char *end = NULL;
+        long val = strtol(room_str, &end, 10);
+        if (errno == 0 && end != room_str && *end == '\0' && val > 0 && val <= INT_MAX) {
+            room_id = (int)val;
+        }
     }
+    return room_id;
+}
+
+void root_handler(cwist_http_request *req, cwist_http_response *res) {
+    int room_id = get_room_id(req);
 
     int board[SIZE][SIZE];
     int turn, players;
-    char status[32];
-    char mode[16];
-    get_game_state(req->db, room_id, board, &turn, status, &players, mode, NULL);
+    char status[OTHELLO_STATUS_LEN];
+    char mode[OTHELLO_MODE_LEN];
+    get_game_state(req->db, room_id, board, &turn, status, sizeof(status), &players, mode,
+                   sizeof(mode), NULL);
 
     cJSON *context = cJSON_CreateObject();
     cJSON_AddNumberToObject(context, "room_id", room_id);
     cJSON_AddStringToObject(context, "mode", mode);
     cJSON_AddStringToObject(context, "status", status);
 
-    char turn_str[16];
+    const char *turn_str = "None";
     if (turn == 1)
-        strcpy(turn_str, "Black");
+        turn_str = "Black";
     else if (turn == 2)
-        strcpy(turn_str, "White");
-    else
-        strcpy(turn_str, "None");
+        turn_str = "White";
     cJSON_AddStringToObject(context, "turn", turn_str);
 
     cJSON *board_json = cJSON_CreateArray();
-    cJSON *row_json;
     for (int i = 0; i < SIZE; i++) {
-        row_json = cJSON_CreateArray();
+        cJSON *row_json = cJSON_CreateArray();
         for (int j = 0; j < SIZE; j++) {
             cJSON_AddItemToArray(row_json, cJSON_CreateNumber(board[i][j]));
         }
@@ -103,35 +113,34 @@ static int count_pieces(int board[SIZE][SIZE]) {
     return count;
 }
 
-static int get_room_id(cwist_http_request *req) {
-    int room_id = 1;
-    const char *room_str = cwist_query_map_get(req->query_params, "room");
-    if (room_str && strlen(room_str) > 0) {
-        room_id = atoi(room_str);
-    }
-    return room_id;
-}
-
 void join_handler(cwist_http_request *req, cwist_http_response *res) {
     int room_id = get_room_id(req);
-    int pid;
-    char mode[16];
+    int pid = 0;
+    char mode[OTHELLO_MODE_LEN];
+    char player_token[OTHELLO_TOKEN_LEN];
     const char *requested_mode = cwist_query_map_get(req->query_params, "mode");
 
-    if (db_join_game(req->db, room_id, requested_mode, &pid, mode) < 0) {
+    if (db_join_game(req->db, room_id, requested_mode, &pid, mode, sizeof(mode), player_token,
+                     sizeof(player_token)) < 0) {
         res->status_code = CWIST_HTTP_FORBIDDEN;
+        cwist_http_header_add(&res->headers, "Content-Type", "application/json");
         cwist_sstring_assign(res->body, "{\"error\": \"Room full\"}");
         return;
     }
 
     cJSON *json = cJSON_CreateObject();
     cJSON_AddNumberToObject(json, "player_id", pid);
+    cJSON_AddStringToObject(json, "player_token", player_token);
     cJSON_AddNumberToObject(json, "room_id", room_id);
     cJSON_AddStringToObject(json, "mode", mode);
 
     char *str = cJSON_PrintUnformatted(json);
-    cwist_sstring_assign(res->body, str);
-    cwist_free(str);
+    if (str) {
+        cwist_sstring_assign(res->body, str);
+        cJSON_free(str);
+    } else {
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    }
     cJSON_Delete(json);
 
     cwist_http_header_add(&res->headers, "Content-Type", "application/json");
@@ -141,9 +150,10 @@ void state_handler(cwist_http_request *req, cwist_http_response *res) {
     int room_id = get_room_id(req);
     int board[SIZE][SIZE];
     int turn, players;
-    char status[32];
-    char mode[16];
-    get_game_state(req->db, room_id, board, &turn, status, &players, mode, NULL);
+    char status[OTHELLO_STATUS_LEN];
+    char mode[OTHELLO_MODE_LEN];
+    get_game_state(req->db, room_id, board, &turn, status, sizeof(status), &players, mode,
+                   sizeof(mode), NULL);
 
     cJSON *json = cJSON_CreateObject();
     cJSON_AddStringToObject(json, "status", status);
@@ -162,29 +172,69 @@ void state_handler(cwist_http_request *req, cwist_http_response *res) {
     cJSON_AddItemToObject(json, "board", board_arr);
 
     char *str = cJSON_PrintUnformatted(json);
-    cwist_sstring_assign(res->body, str);
-    cwist_free(str);
+    if (str) {
+        cwist_sstring_assign(res->body, str);
+        cJSON_free(str);
+    } else {
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+    }
     cJSON_Delete(json);
     cwist_http_header_add(&res->headers, "Content-Type", "application/json");
 }
 
 void move_handler(cwist_http_request *req, cwist_http_response *res) {
     int room_id = get_room_id(req);
+    if (!req->body || !req->body->data) {
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        return;
+    }
+
     cJSON *json = cJSON_Parse(req->body->data);
     if (!json) {
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         return;
     }
 
-    int r = cJSON_GetObjectItem(json, "r")->valueint;
-    int c = cJSON_GetObjectItem(json, "c")->valueint;
-    int p = cJSON_GetObjectItem(json, "player")->valueint;
+    cJSON *r_item = cJSON_GetObjectItem(json, "r");
+    cJSON *c_item = cJSON_GetObjectItem(json, "c");
+    if (!cJSON_IsNumber(r_item) || !cJSON_IsNumber(c_item)) {
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cJSON_Delete(json);
+        return;
+    }
+
+    int r = r_item->valueint;
+    int c = c_item->valueint;
+    if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) {
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cJSON_Delete(json);
+        return;
+    }
+
+    /* Bind player identity strictly to server-issued session token. */
+    const char *token = cwist_http_header_get(req->headers, "X-Player-Token");
+    if (!token || token[0] == '\0') {
+        cJSON *tok_item = cJSON_GetObjectItem(json, "player_token");
+        if (cJSON_IsString(tok_item) && tok_item->valuestring) {
+            token = tok_item->valuestring;
+        }
+    }
+
+    int p = db_resolve_player_token(req->db, room_id, token);
+    if (p != BLACK && p != WHITE) {
+        res->status_code = CWIST_HTTP_UNAUTHORIZED;
+        cwist_http_header_add(&res->headers, "Content-Type", "application/json");
+        cwist_sstring_assign(res->body, "{\"error\":\"invalid player token\"}");
+        cJSON_Delete(json);
+        return;
+    }
 
     int board[SIZE][SIZE];
     int turn, players;
-    char status[32];
-    char mode[16];
-    get_game_state(req->db, room_id, board, &turn, status, &players, mode, NULL);
+    char status[OTHELLO_STATUS_LEN];
+    char mode[OTHELLO_MODE_LEN];
+    get_game_state(req->db, room_id, board, &turn, status, sizeof(status), &players, mode,
+                   sizeof(mode), NULL);
 
     if (strcmp(status, "active") == 0 && p == turn) {
         int pieces = count_pieces(board);
@@ -218,9 +268,11 @@ void move_handler(cwist_http_request *req, cwist_http_response *res) {
                     c_temp += dc[i];
                     count++;
                 }
-                if (count > 0 && r_temp >= 0 && r_temp < SIZE && board[r_temp][c_temp] == p) {
+                if (count > 0 && r_temp >= 0 && r_temp < SIZE && c_temp >= 0 && c_temp < SIZE &&
+                    board[r_temp][c_temp] == p) {
                     int rr = r + dr[i], cc = c + dc[i];
-                    while (board[rr][cc] == opponent) {
+                    while (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE &&
+                           board[rr][cc] == opponent) {
                         board[rr][cc] = p;
                         rr += dr[i];
                         cc += dc[i];
@@ -236,11 +288,12 @@ void move_handler(cwist_http_request *req, cwist_http_response *res) {
             if (has_valid_moves(board, opponent)) {
                 turn = opponent;
             } else if (!has_valid_moves(board, p)) {
-                strcpy(status, "finished");
+                snprintf(status, sizeof(status), "%s", "finished");
             }
         }
 
         update_game_state(req->db, room_id, board, turn, status, players, mode);
+        cwist_http_header_add(&res->headers, "Content-Type", "application/json");
         cwist_sstring_assign(res->body, "{\"status\":\"ok\"}");
     } else {
         res->status_code = CWIST_HTTP_FORBIDDEN;
