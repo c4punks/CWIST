@@ -407,6 +407,7 @@ ubyte[] nukeSerialize() @trusted
         throw new CwistException("NukeDB: cannot serialize");
     scope (exit)
         sqlite3_free(p);
+    enforceCwist(n >= 0, "NukeDB: invalid serialized size");
     return p[0 .. cast(size_t) n].dup;
 }
 
@@ -415,7 +416,9 @@ void nukeDeserialize(scope const(ubyte)[] image) @trusted
 {
     import core.stdc.string : memcpy;
 
-    auto buf = cast(ubyte*) sqlite3_malloc64(image.length ? image.length : 1);
+    enforceCwist(image.length > 0 && image.length <= cast(size_t) sqlite3_int64.max,
+            "NukeDB: image size out of range");
+    auto buf = cast(ubyte*) sqlite3_malloc64(image.length);
     if (buf is null)
         throw new CwistException("out of memory");
     memcpy(buf, image.ptr, image.length);
@@ -464,6 +467,7 @@ private void migrateCheck(int rc) @safe
 /// Applies every migration not yet recorded, in version order, each in its own transaction.
 void migrateUp(sqlite3* db, scope const(Migration)[] migrations) @system
 {
+    enforceCwist(migrations.length <= cast(size_t) int.max, "too many migrations");
     auto c = toC(migrations);
     migrateCheck(cwist_migrate_up(db, c.ptr, cast(int) c.length));
 }
@@ -471,6 +475,7 @@ void migrateUp(sqlite3* db, scope const(Migration)[] migrations) @system
 /// Rolls back the newest `steps` applied migrations (0: all). Stops at an irreversible one.
 void migrateDown(sqlite3* db, scope const(Migration)[] migrations, int steps) @system
 {
+    enforceCwist(migrations.length <= cast(size_t) int.max, "too many migrations");
     auto c = toC(migrations);
     migrateCheck(cwist_migrate_down(db, c.ptr, cast(int) c.length, steps));
 }
@@ -627,6 +632,7 @@ private mixin template SqlClient(alias isConnected, alias execFn, alias execPara
      */
     JSONValue query(scope const(char)[] sql, scope const(string)[] params = null) @trusted
     {
+        enforceCwist(params.length <= cast(size_t) int.max, "too many query parameters");
         cJSON* rows;
         auto err = execParams(live(), cz(sql), cast(int) params.length, czArray(params), &rows);
         scope (exit)

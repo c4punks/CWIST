@@ -334,7 +334,10 @@ void[] cwistAlloc(size_t size) @trusted
     return p[0 .. size];
 }
 
-/// Copies `s` into a NUL-terminated block owned by the CWIST allocator.
+/**
+ * Copies `s` into a NUL-terminated block owned by the CWIST allocator.
+ * Uses `cwist_strndup`, which stops at the first embedded NUL byte.
+ */
 char* cwistDup(scope const(char)[] s) @trusted
 {
     auto p = cwist_strndup(s.length ? s.ptr : "".ptr, s.length);
@@ -522,24 +525,21 @@ struct SString
         .check(cwist_sstring_copy_sstring(raw, other.raw), "cwist_sstring_copy_sstring");
     }
 
-    /// Copies the contents into a fresh GC array through `cwist_sstring_copy`.
+    /// Copies the contents into a fresh GC array (preserves embedded NUL bytes).
     char[] dup() @trusted
     {
-        if (raw.data is null)
+        if (raw is null || raw.data is null)
             return null;
-        auto buf = new char[length + 1];
-        .check(cwist_sstring_copy(raw, buf.ptr), "cwist_sstring_copy");
-        return buf[0 .. $ - 1];
+        return this[].dup;
     }
 
     /// The contents from byte `location` on, copied; throws when out of range.
     char[] tail(size_t location) @trusted
     {
-        if (location > int.max)
+        auto src = this[];
+        if (location >= src.length)
             throw new CwistException("location out of range");
-        auto buf = new char[length + 1];
-        .check(cwist_sstring_seek(raw, buf.ptr, cast(int) location), "cwist_sstring_seek");
-        return buf[0 .. length - location];
+        return src[location .. $].dup;
     }
 
     /// A new string holding up to `count` bytes from `start`; throws when out of range.
@@ -601,10 +601,13 @@ struct SString
     /// Replaces the contents with `text`, moved into one CWIST-owned buffer.
     void adopt(scope const(char)[] text) @trusted
     {
-        auto buf = cwistDup(text);
-        if (!succeeded(cwist_sstring_adopt_len(raw, buf, text.length)))
+        auto buf = cast(char[]) cwistAlloc(text.length + 1);
+        if (text.length)
+            buf[0 .. text.length] = text[];
+        buf[text.length] = 0;
+        if (!succeeded(cwist_sstring_adopt_len(raw, buf.ptr, text.length)))
         {
-            cwist_free(buf);
+            cwist_free(buf.ptr);
             throw new CwistException("cwist_sstring_adopt_len failed");
         }
     }
@@ -675,6 +678,11 @@ unittest
     assert(b[] == "literal!");
     b.adopt("moved");
     assert(b[] == "moved");
+    b.adopt("a\0b\0c");
+    assert(b.length == 5 && b[] == "a\0b\0c");
+    assert(b.dup == "a\0b\0c");
+    assert(b.tail(1) == "\0b\0c");
+    assertThrown!CwistException(b.tail(b.length));
     b.adoptRegion("..window..", 2, 6);
     assert(b[] == "window", b.toString);
     b.append("s");

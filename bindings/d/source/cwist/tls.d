@@ -406,8 +406,10 @@ ref App http3OnDatagram(return ref App app, void delegate(Http3Peer peer, const(
         throw new CwistException("handler is null");
     auto ctx = appHttp3(app);
     auto box = rootBox(handler);
-    app.keep(box);
+    scope (failure)
+        unrootBox(box);
     cwist_http3_set_datagram_conn_callback(ctx, &h3Datagram, box);
+    app.keep(box);
     return app;
 }
 

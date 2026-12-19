@@ -225,14 +225,15 @@ struct Redis
      */
     void subscribe(scope const(string)[] channels, RedisMessageHandler handler) @system
     {
+        auto conn = live();
         auto list = new const(char)*[channels.length + 1];
         foreach (i, c; channels)
             list[i] = cz(c);
         auto box = rootBox(handler);
         scope (exit)
             unrootBox(box);
-        auto err = cwist_redis_subscribe(live(), list.ptr, &messageTrampoline, box);
-        cwist_error_dispose(&err);
+        auto err = cwist_redis_subscribe(conn, list.ptr, &messageTrampoline, box);
+        check(err, "Redis SUBSCRIBE failed");
     }
 
     /// Drops the handle without closing: for a connection another thread already closed.

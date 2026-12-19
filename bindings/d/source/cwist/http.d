@@ -13,8 +13,6 @@ import cwist.base;
 import cwist.c;
 import cwist.html : Component, Element, htmlBody, htmlOob, htmlView;
 
-import core.atomic : atomicExchange, atomicLoad;
-
 /// Standard reason phrase ("Not Found"), or null for an unknown status.
 string statusReason(int status) @trusted
 {
@@ -654,6 +652,8 @@ struct Response
      */
     void bodyPinned(immutable(void)[] data) @trusted
     {
+        if (raw is null || (data.ptr is null && data.length > 0))
+            return;
         cwist_http_response_set_body_ptr_managed(raw, data.ptr, data.length, &releasePinnedBody,
                 rootBox(data));
     }
@@ -971,11 +971,11 @@ struct Next
  */
 final class Async
 {
-    private shared(cwist_async*) raw;
+    private cwist_async* raw;
 
     package this(cwist_async* a) @trusted
     {
-        raw = cast(shared) a;
+        raw = a;
     }
 
     ~this() @trusted
@@ -985,15 +985,31 @@ final class Async
             cwist_async_release(a);
     }
 
-    private cwist_async* take() @trusted nothrow @nogc
+    private cwist_async* take() @trusted nothrow
     {
-        return cast(cwist_async*) atomicExchange(&raw, cast(shared(cwist_async*)) null);
+        synchronized (this)
+        {
+            auto a = raw;
+            raw = null;
+            return a;
+        }
+    }
+
+    private cwist_async* retain() @trusted
+    {
+        synchronized (this)
+        {
+            if (raw is null)
+                return null;
+            return cwist_async_retain(raw);
+        }
     }
 
     /// True until a completion call went through this object.
     bool pending() @trusted
     {
-        return atomicLoad(raw) !is null;
+        synchronized (this)
+            return raw !is null;
     }
 
     /**
@@ -1002,9 +1018,12 @@ final class Async
      */
     void timeout(ulong ms) @trusted
     {
-        auto a = cast(cwist_async*) atomicLoad(raw);
-        if (a !is null)
-            cwist_async_set_timeout(a, ms);
+        auto a = retain();
+        if (a is null)
+            return;
+        scope (exit)
+            cwist_async_release(a);
+        cwist_async_set_timeout(a, ms);
     }
 
     /**
@@ -1014,9 +1033,12 @@ final class Async
      */
     void waitDispatched() @trusted
     {
-        auto a = cast(cwist_async*) atomicLoad(raw);
-        if (a !is null)
-            cwist_async_wait_dispatched(a);
+        auto a = retain();
+        if (a is null)
+            return;
+        scope (exit)
+            cwist_async_release(a);
+        cwist_async_wait_dispatched(a);
     }
 
     /// Completes with a status, content type (may be null) and a copied body.
