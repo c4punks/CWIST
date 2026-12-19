@@ -1889,7 +1889,7 @@ static bool reactor_rearm_cancelled(cwist_reactor_t *reactor, reactor_event_ctx_
         reactor->deferred_ctxs[slot] = ev_ctx;
         return true;
     }
-    return uring_submit(reactor, &sqe);
+    return uring_submit_checked(reactor, &sqe, ev_ctx, NULL);
 }
 #endif
 
