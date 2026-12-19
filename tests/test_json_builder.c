@@ -173,8 +173,39 @@ static void test_json_builder_key_rules(void) {
     printf("Passed JSON builder key rules.\n");
 }
 
+/* #1733: a second root value after depth 0 completes must fail. */
+static void test_json_builder_rejects_second_root(void) {
+    for (int kind = 0; kind < 6; kind++) {
+        cwist_json_builder *b = cwist_json_builder_create();
+        assert(b != NULL);
+        cwist_json_begin_object(b);
+        cwist_json_end_object(b);
+        assert(cwist_json_get_raw(b) != NULL);
+
+        switch (kind) {
+            case 0: cwist_json_begin_object(b); break;
+            case 1: cwist_json_begin_array(b, NULL); break;
+            case 2: cwist_json_add_string(b, NULL, "extra"); break;
+            case 3: cwist_json_add_int(b, NULL, 2); break;
+            case 4: cwist_json_add_bool(b, NULL, true); break;
+            case 5: cwist_json_add_null(b, NULL); break;
+        }
+        assert(cwist_json_get_raw(b) == NULL);
+        cwist_json_builder_destroy(b);
+    }
+
+    cwist_json_builder *b = cwist_json_builder_create();
+    cwist_json_add_int(b, NULL, 1);
+    assert(strcmp(cwist_json_get_raw(b), "1") == 0);
+    cwist_json_add_int(b, NULL, 2);
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+    printf("Passed JSON builder second-root rejection.\n");
+}
+
 int main(void) {
     test_json_builder_key_rules();
+    test_json_builder_rejects_second_root();
     test_json_builder_null_guards();
     test_json_builder_basic();
     test_json_builder_escaping();

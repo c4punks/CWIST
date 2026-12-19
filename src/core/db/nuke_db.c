@@ -47,9 +47,14 @@
 
 static cwist_nuke_db_t g_nuke = {0};
 static pthread_t g_sync_thread = 0;
+static bool g_sync_thread_valid = false;
+static pthread_mutex_t g_sync_thread_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic bool g_running = false; /* read by the sync thread, written by init/close */
+static _Atomic bool g_is_disk_mode = false; /* mirrors g_nuke.is_disk_mode for lock-free reads */
 static pthread_mutex_t g_nuke_lock = PTHREAD_MUTEX_INITIALIZER;
 static sigset_t g_sigset;
+static sigset_t g_saved_sigmask;
+static bool g_sigmask_saved = false;
 
 #if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__APPLE__)
 // @brief bsd compatible sigtimedwait
@@ -203,7 +208,7 @@ static int nuke_backup(sqlite3 *dest, sqlite3 *source) {
  * @brief Switch the live NUKE database into disk mode after a low-memory event.
  */
 static int nuke_switch_to_disk(void) {
-    if (g_nuke.is_disk_mode) return 0;
+    if (atomic_load_explicit(&g_is_disk_mode, memory_order_acquire)) return 0;
 
     printf("[NukeDB] CRITICAL: Low RAM detected (%zu bytes). Releasing the memory mirror.\n",
            (size_t)cwist_get_available_ram());
@@ -213,13 +218,13 @@ static int nuke_switch_to_disk(void) {
         pthread_mutex_unlock(&g_nuke_lock);
         return 0;
     }
-    int rc = nuke_backup(g_nuke.mem_db, g_nuke.disk_db);
-    if (rc == 0) {
+    if (g_nuke.mem_db) {
         sqlite3_db_release_memory(g_nuke.mem_db);
-        g_nuke.is_disk_mode = true;
     }
+    g_nuke.is_disk_mode = true;
+    atomic_store_explicit(&g_is_disk_mode, true, memory_order_release);
     pthread_mutex_unlock(&g_nuke_lock);
-    return rc;
+    return 0;
 }
 
 int cwist_nuke_force_disk_mode(void) {
@@ -234,9 +239,13 @@ int cwist_nuke_force_disk_mode(void) {
  */
 static int nuke_commit_hook(void *arg) {
     CWIST_UNUSED(arg);
-    if (g_running && !g_nuke.is_disk_mode && g_sync_thread != 0) {
-        // Send signal to wake up sync thread
-        pthread_kill(g_sync_thread, SIGUSR2);
+    if (g_running && !atomic_load_explicit(&g_is_disk_mode, memory_order_acquire)) {
+        pthread_mutex_lock(&g_sync_thread_lock);
+        if (g_sync_thread_valid) {
+            // Send signal to wake up sync thread
+            pthread_kill(g_sync_thread, SIGUSR2);
+        }
+        pthread_mutex_unlock(&g_sync_thread_lock);
     }
     return 0;
 }
@@ -302,6 +311,7 @@ static void nuke_cleanup_internal(void) {
     g_nuke.auto_sync = false;
     g_nuke.sync_interval_ms = 0;
     g_nuke.is_disk_mode = false;
+    atomic_store_explicit(&g_is_disk_mode, false, memory_order_release);
     g_nuke.load_successful = false;
 
     pthread_mutex_unlock(&g_nuke_lock);
@@ -315,14 +325,27 @@ void cwist_nuke_close(void) {
     g_running = false;
 
     // Wake up the sync thread if it's sleeping/waiting
-    if (g_sync_thread != 0) {
-        pthread_kill(g_sync_thread, SIGUSR1);
-        pthread_join(g_sync_thread, NULL);
+    pthread_mutex_lock(&g_sync_thread_lock);
+    bool has_thread = g_sync_thread_valid;
+    pthread_t tid = g_sync_thread;
+    if (has_thread) {
+        pthread_kill(tid, SIGUSR1);
+        g_sync_thread_valid = false;
+    }
+    pthread_mutex_unlock(&g_sync_thread_lock);
+
+    if (has_thread) {
+        pthread_join(tid, NULL);
         g_sync_thread = 0;
     }
 
     cwist_nuke_sync();
     nuke_cleanup_internal();
+
+    if (g_sigmask_saved) {
+        pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
+        g_sigmask_saved = false;
+    }
 }
 
 /**
@@ -358,11 +381,11 @@ static void *sync_thread_func(void *arg) {
                 continue;
             }
 
-            // Handle termination signals (SIGINT, SIGTERM)
+            // Handle termination signals (SIGINT, SIGTERM).
+            // Sync state without closing live handles while other threads may still use them.
             printf("\n[NukeDB] Intercepted Signal %d. Saving data...\n", signum);
 
             cwist_nuke_sync();
-            nuke_cleanup_internal();
             g_running = false;
 
             // Unblock the signal first
@@ -414,6 +437,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     g_nuke.sync_interval_ms = sync_interval_ms > 0 ? sync_interval_ms : 1000;
     g_nuke.auto_sync = (sync_interval_ms > 0);
     g_nuke.is_disk_mode = false;
+    atomic_store_explicit(&g_is_disk_mode, false, memory_order_release);
     g_nuke.load_successful = false;
 
     // 1. Open Disk DB
@@ -455,13 +479,14 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         fprintf(stderr,
                 "[NukeDB] Initial disk->memory load failed. Falling back to disk-only mode.\n");
         g_nuke.is_disk_mode = true;
+        atomic_store_explicit(&g_is_disk_mode, true, memory_order_release);
         sqlite3_close(g_nuke.mem_db);
         g_nuke.mem_db = NULL;
     }
     pthread_mutex_unlock(&g_nuke_lock);
 
     // Register commit hook for immediate sync. Only needed while in-memory mode is active.
-    if (g_nuke.mem_db && !g_nuke.is_disk_mode) {
+    if (g_nuke.mem_db && !atomic_load_explicit(&g_is_disk_mode, memory_order_acquire)) {
         sqlite3_commit_hook(g_nuke.disk_db, nuke_commit_hook, NULL);
     }
 
@@ -474,12 +499,28 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     sigaddset(&g_sigset, SIGUSR1);
     sigaddset(&g_sigset, SIGUSR2);
 
-    pthread_sigmask(SIG_BLOCK, &g_sigset, NULL);
+    sigset_t saved;
+    sigemptyset(&saved);
+    if (pthread_sigmask(SIG_BLOCK, &g_sigset, &saved) == 0) {
+        g_saved_sigmask = saved;
+        g_sigmask_saved = true;
+    } else {
+        g_sigmask_saved = false;
+    }
 
     // 5. Start Sync/Signal Thread
-    if (pthread_create(&g_sync_thread, NULL, sync_thread_func, NULL) != 0) {
+    pthread_mutex_lock(&g_sync_thread_lock);
+    int create_rc = pthread_create(&g_sync_thread, NULL, sync_thread_func, NULL);
+    if (create_rc == 0) {
+        g_sync_thread_valid = true;
+    }
+    pthread_mutex_unlock(&g_sync_thread_lock);
+    if (create_rc != 0) {
         g_running = false;
-        pthread_sigmask(SIG_UNBLOCK, &g_sigset, NULL);
+        if (g_sigmask_saved) {
+            pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
+            g_sigmask_saved = false;
+        }
         nuke_cleanup_internal();
         return CWIST_NUKE_ERR_GENERIC;
     }
@@ -546,7 +587,10 @@ unsigned char *cwist_nuke_serialize(sqlite3_int64 *out_size) {
  * @return 0 on success, or -1 on invalid arguments or failure.
  */
 int cwist_nuke_deserialize(unsigned char *data, sqlite3_int64 data_len) {
-    if (!data || data_len <= 0) return -1;
+    if (!data || data_len <= 0) {
+        if (data) sqlite3_free(data);
+        return -1;
+    }
 
     sqlite3 *scratch = NULL;
     if (sqlite3_open(":memory:", &scratch) != SQLITE_OK) {

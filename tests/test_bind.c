@@ -711,11 +711,92 @@ static void test_bind_or_400_missing_arguments(void) {
     cwist_http_request_destroy(req);
 }
 
+/* #1733: string truncation rejection, nested JSON NUL escape, raw NUL
+ * payloads, and overflow-safe struct bounds check. */
+static void test_bind_wave10_hardening(void) {
+    typedef struct {
+        char tag[8];
+        cJSON *meta;
+    } wave10_t;
+    const cwist_bind_field_t fields[] = {
+        {.json_key = "tag",
+         .target_type = CWIST_BIND_STRING,
+         .target_offset = offsetof(wave10_t, tag),
+         .target_size = sizeof(((wave10_t *)0)->tag)},
+        {.json_key = "meta",
+         .target_type = CWIST_BIND_JSON_OBJECT,
+         .target_offset = offsetof(wave10_t, meta),
+         .target_size = sizeof(((wave10_t *)0)->meta)},
+    };
+    const cwist_bind_schema_t schema = {fields, 2, sizeof(wave10_t)};
+    cwist_bind_result_t result;
+    wave10_t out = {0};
+
+    /* 1. String exceeding target buffer must fail instead of truncating. */
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"tag\":\"12345678\"}");
+    assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(result.error_count > 0);
+    cJSON_Delete(out.meta);
+    out.meta = NULL;
+    cwist_http_request_destroy(req);
+
+    /* 2. Exact fit (7 chars + NUL) succeeds. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"tag\":\"1234567\"}");
+    assert(cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(strcmp(out.tag, "1234567") == 0);
+    cJSON_Delete(out.meta);
+    out.meta = NULL;
+    cwist_http_request_destroy(req);
+
+    /* 3. Nested JSON object from form field containing \u0000 must fail. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "tag=ok&meta=%7B%22a%22%3A%22x%5Cu0000y%22%7D");
+    assert(!cwist_app_req_bind_form(req, &schema, &out, &result));
+    assert(out.meta == NULL);
+    cwist_http_request_destroy(req);
+
+    /* 4. Raw embedded NUL in JSON body, form body, and query string must fail. */
+    static const char raw_json[] = "{\"tag\":\"ok\"}\0extra";
+    req = cwist_http_request_create();
+    cwist_sstring_assign_len(req->body, raw_json, sizeof(raw_json) - 1);
+    assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+    cwist_http_request_destroy(req);
+
+    static const char raw_form[] = "tag=ok\0&extra=1";
+    req = cwist_http_request_create();
+    cwist_sstring_assign_len(req->body, raw_form, sizeof(raw_form) - 1);
+    assert(!cwist_app_req_bind_form(req, &schema, &out, &result));
+    cwist_http_request_destroy(req);
+
+    req = cwist_http_request_create();
+    cwist_sstring_assign_len(req->query, raw_form, sizeof(raw_form) - 1);
+    assert(!cwist_app_req_bind_query(req, &schema, &out, &result));
+    cwist_http_request_destroy(req);
+
+    /* 5. Struct offset/size wraparound must fail cleanly. */
+    const cwist_bind_field_t wrap_fields[] = {
+        {.json_key = "tag",
+         .target_type = CWIST_BIND_STRING,
+         .target_offset = sizeof(wave10_t) - 1,
+         .target_size = SIZE_MAX},
+    };
+    const cwist_bind_schema_t wrap_schema = {wrap_fields, 1, sizeof(wave10_t)};
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"tag\":\"ok\"}");
+    assert(!cwist_app_req_bind_json(req, &wrap_schema, &out, &result));
+    assert(result.error_count > 0);
+    cwist_http_request_destroy(req);
+    printf("  test_bind_wave10_hardening OK\n");
+}
+
 int main(void) {
     test_bind_or_400_missing_arguments();
     test_bind_small_integers();
     test_bind_nul_and_precision();
     test_bind_rejects_invalid_numbers_and_shapes();
+    test_bind_wave10_hardening();
     test_bind_success();
     test_bind_missing_required();
     test_bind_invalid_email();

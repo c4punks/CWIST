@@ -49,12 +49,19 @@ static bool jb_top_is_object(const jb_impl *s) {
     return (s->in_object[i / 8] >> (i % 8)) & 1;
 }
 
-/* Key rule for the value about to be written: inside an object a key is
- * required, so a missing one fails the builder; inside an array or at the
- * top level the key is ignored. Returns the key to write. */
+/* Key rule for the value about to be written: only one root value is allowed,
+ * so starting another at depth 0 after one finished fails the builder; inside
+ * an object a key is required; inside an array or at the top level the key is
+ * ignored. Returns the key to write. */
 static const char *jb_value_key(cwist_json_builder *b, const char *key, bool *ok) {
     *ok = true;
-    if (!jb_top_is_object(jb_state(b))) return NULL;
+    jb_impl *s = jb_state(b);
+    if (s->depth == 0 && b->needs_comma) {
+        *ok = false;
+        jb_fail(b);
+        return NULL;
+    }
+    if (!jb_top_is_object(s)) return NULL;
     if (!key) {
         *ok = false;
         jb_fail(b);

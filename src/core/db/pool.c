@@ -97,12 +97,15 @@ cwist_db_pool_t *cwist_db_pool_create(const char *path, size_t max_conns) {
     if (!path || max_conns == 0) return NULL;
     cwist_db_pool_t *pool = cwist_alloc(sizeof(*pool));
     if (!pool) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pool);
     memset(pool, 0, sizeof(*pool));
     pool->path = cwist_strdup(path);
     pool->open_path = pool_open_path(path);
     pool->conns = cwist_alloc_array(max_conns, sizeof(*pool->conns));
     pool->idle_slots = cwist_alloc_array(max_conns, sizeof(*pool->idle_slots));
     pool->leased = cwist_alloc_array(max_conns, sizeof(*pool->leased));
+    if (pool->path && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->path);
+    if (pool->open_path && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->open_path);
     if (pool->conns && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->conns);
     if (pool->idle_slots && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->idle_slots);
     if (pool->leased && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->leased);
@@ -126,6 +129,7 @@ cwist_db_pool_t *cwist_db_pool_create(const char *path, size_t max_conns) {
             cwist_error_dispose(&open_err);
             goto fail;
         }
+        if (pool->conns[i] && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->conns[i]);
         pool->conns[i]->pool_slot = i;
         sqlite3_busy_timeout(pool->conns[i]->conn, 5000);
         pool->idle_slots[pool->idle_count++] = i;
