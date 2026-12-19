@@ -470,22 +470,38 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
                                                        uint64_t timeout_ms) {
     if (!ch || !method || (request_len && !request)) return NULL;
 
-    const cwist_grpc_retry_policy *policy = ch->has_policy ? &ch->policy : NULL;
-    int wfr = ch->wait_for_ready;
+    cwist_grpc_retry_policy policy_copy;
+    int has_policy = 0;
+    int wfr = 0;
     uint64_t eff_timeout = timeout_ms;
+    size_t buffer_limit = 0;
+
+    pthread_mutex_lock(&ch->mu);
+    if (ch->has_policy) {
+        policy_copy = ch->policy;
+        has_policy = 1;
+    }
+    wfr = ch->wait_for_ready;
+    buffer_limit = ch->buffer_limit;
     const grpc_method_config *mc = channel_find_mc(ch, method);
     if (mc) {
-        if (mc->has_policy) policy = &mc->policy;
+        if (mc->has_policy) {
+            policy_copy = mc->policy;
+            has_policy = 1;
+        }
         if (mc->has_wfr) wfr = mc->wait_for_ready;
         if (mc->has_timeout && (eff_timeout == 0 || mc->timeout_ms < eff_timeout))
             eff_timeout = mc->timeout_ms;
     }
+    pthread_mutex_unlock(&ch->mu);
+
+    const cwist_grpc_retry_policy *policy = has_policy ? &policy_copy : NULL;
     uint64_t deadline = 0;
     if (eff_timeout) {
         uint64_t now = channel_now_ms();
         deadline = eff_timeout > UINT64_MAX - now ? UINT64_MAX : now + eff_timeout;
     }
-    int buffer_ok = request_len <= ch->buffer_limit;
+    int buffer_ok = request_len <= buffer_limit;
     uint32_t max_attempts = 1;
     uint32_t mask = 0;
     if (policy && buffer_ok) {
@@ -495,7 +511,6 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
         if (max_attempts < 1) max_attempts = 1;
         mask = policy->retryable_status_mask;
     }
-    int has_policy = policy != NULL;
 
     uint32_t policy_attempts = 0;  /* counts against maxAttempts (A6) */
     uint32_t wire_attempts = 0;    /* grpc-previous-rpc-attempts header */

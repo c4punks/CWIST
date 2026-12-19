@@ -19,6 +19,7 @@
 #include "log_async.h"
 #include <cwist/sys/app/logger.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -207,6 +208,7 @@ bool cwist_log_async_start(size_t buffer_bytes) {
             pthread_mutex_unlock(&g_lock);
             return false;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(r->buf);
         r->cap = buffer_bytes;
         r->head = r->tail = 0;
     }
