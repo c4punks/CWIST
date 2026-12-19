@@ -110,7 +110,8 @@ static bool cwist_reg_reserve_locked(void) {
  * @param ptr Block to detach; a no-op when NULL.
  * @return true when @p ptr was registered and has been detached.
  */
-bool cwist_gc_reg_untrack(void *ptr) {
+bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner) {
+    if (out_owner) *out_owner = NULL;
     if (!ptr) return false;
     pthread_mutex_lock(&g_reg_lock);
     cwist_reg_entry_t *e = cwist_reg_find_locked(ptr);
@@ -125,7 +126,12 @@ bool cwist_gc_reg_untrack(void *ptr) {
         if (node) ttak_mem_tree_remove(&owner->impl.tree, node);
     }
     pthread_mutex_unlock(&g_reg_lock);
+    if (out_owner) *out_owner = owner;
     return true;
+}
+
+bool cwist_gc_reg_untrack(void *ptr) {
+    return cwist_gc_reg_take(ptr, NULL);
 }
 
 /**
@@ -229,6 +235,7 @@ void cwist_gc_auto_rotate(cwist_gc_t *gc, bool enabled) {
  * @ param gc GC context to get status.
  */
 bool cwist_gc_auto_rotated(cwist_gc_t *gc) {
+    if (!gc) return false;
     return atomic_load(&gc->auto_rotated);
 }
 

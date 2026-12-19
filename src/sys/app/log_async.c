@@ -150,12 +150,18 @@ static void atfork_parent(void) {
  * The parent writes those bytes itself; the child starts its own writer on
  * its first line. */
 static void atfork_child(void) {
-    for (int i = 0; i < LOG_ASYNC_STREAMS; i++) g_rings[i].tail = g_rings[i].head;
+    for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
+        g_rings[i].buf = NULL;
+        g_rings[i].cap = 0;
+        g_rings[i].head = 0;
+        g_rings[i].tail = 0;
+    }
+    g_active = false;
+    g_stopping = false;
     g_writer_alive = false;
     /* Waiters of the parent do not exist here; start the conditions clean. */
-    pthread_cond_t fresh = PTHREAD_COND_INITIALIZER;
-    g_work = fresh;
-    g_space = fresh;
+    pthread_cond_init(&g_work, NULL);
+    pthread_cond_init(&g_space, NULL);
     pthread_mutex_unlock(&g_lock);
 }
 

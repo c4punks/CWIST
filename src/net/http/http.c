@@ -5128,8 +5128,10 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
         cwist_free(heap);
         cwist_http_response_release_ptr_body(res);
         cwist_http_response_release_file_stream(res);
-        return (ok && keep_alive && res->keep_alive) ? CWIST_ASYNC_SEND_KEEPALIVE
-                                                     : CWIST_ASYNC_SEND_CLOSE;
+        return (ok && keep_alive &&
+                (res->keep_alive || res->status_code == CWIST_HTTP_SWITCHING_PROTOCOLS))
+                   ? CWIST_ASYNC_SEND_KEEPALIVE
+                   : CWIST_ASYNC_SEND_CLOSE;
     }
     conn->olen += header_len;
     if (body_len > 0 && body_ptr) {
