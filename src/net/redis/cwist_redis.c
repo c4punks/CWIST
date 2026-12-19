@@ -1228,7 +1228,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     }
     cwist_error_t err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
     pthread_mutex_lock(&r->mtx);
-    if (atomic_load(&r->closing)) {
+    if (atomic_load(&r->closing) || r->fd < 0 || r->poisoned) {
         pthread_mutex_unlock(&r->mtx);
         cwist_sstring_destroy(cmd);
         return redis_fail(-EIO);

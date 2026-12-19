@@ -1360,34 +1360,44 @@ static bool uring_submit(cwist_reactor_t *reactor, struct io_uring_sqe *out_sqe)
  * caller's add-failure path. */
 static bool uring_submit_batch_checked(cwist_reactor_t *reactor, struct io_uring_sqe *batch,
                                        reactor_event_ctx_t **ctxs, uint32_t n,
-                                       bool *out_stale) {
+                                       uint32_t *out_kept_n) {
     bool ok = false;
-    bool stale = false;
+    uint32_t valid_n = n;
     pthread_mutex_lock(&reactor->impl.sq_lock);
     if (ctxs && atomic_load_explicit(&g_arm_gen_used, memory_order_acquire)) {
+        uint32_t keep = 0;
         for (uint32_t i = 0; i < n; i++) {
             reactor_event_ctx_t *ev_ctx = ctxs[i];
             if (ev_ctx && (int32_t)(ev_ctx->arm_gen - fd_arm_gen(ev_ctx->fd)) < 0) {
-                stale = true;
-                break;
+                continue;
             }
+            if (keep != i) {
+                reactor_event_ctx_t *stale_ctx = ctxs[keep];
+                batch[keep] = batch[i];
+                ctxs[keep] = ev_ctx;
+                ctxs[i] = stale_ctx;
+            }
+            keep++;
         }
+        valid_n = keep;
     }
-    if (!stale) {
+    if (valid_n == 0) {
+        ok = true;
+    } else {
         uint32_t tail = *reactor->impl.sq_tail;
         uint32_t head = __atomic_load_n(reactor->impl.sq_head, __ATOMIC_ACQUIRE);
-        if (tail - head + n <= reactor->impl.sq_entries) {
-            for (uint32_t i = 0; i < n; i++) {
+        if (tail - head + valid_n <= reactor->impl.sq_entries) {
+            for (uint32_t i = 0; i < valid_n; i++) {
                 uint32_t index = (tail + i) & *reactor->impl.sq_ring_mask;
                 memcpy(&reactor->impl.sqes[index], &batch[i], sizeof(batch[i]));
             }
             reactor_tsan_release(&reactor->impl);
-            __atomic_store_n(reactor->impl.sq_tail, tail + n, __ATOMIC_RELEASE);
-            uint32_t remaining = n;
+            __atomic_store_n(reactor->impl.sq_tail, tail + valid_n, __ATOMIC_RELEASE);
+            uint32_t remaining = valid_n;
             while (remaining > 0) {
                 int sret = sys_io_uring_enter(reactor->impl.ring_fd, remaining, 0, 0, NULL);
                 if (sret <= 0) {
-                    if (remaining == n) {
+                    if (remaining == valid_n) {
                         __atomic_store_n(reactor->impl.sq_tail, tail, __ATOMIC_RELEASE);
                     } else {
                         /* Some SQEs were already consumed by the kernel: keep the
@@ -1406,7 +1416,7 @@ static bool uring_submit_batch_checked(cwist_reactor_t *reactor, struct io_uring
         }
     }
     pthread_mutex_unlock(&reactor->impl.sq_lock);
-    if (out_stale) *out_stale = stale;
+    if (out_kept_n) *out_kept_n = valid_n;
     return ok;
 }
 
@@ -1451,15 +1461,18 @@ static bool uring_submit_checked(cwist_reactor_t *reactor, struct io_uring_sqe *
 static void flush_deferred(cwist_reactor_t *reactor) {
     uint32_t n = reactor->deferred_n;
     if (n == 0) return;
-    bool stale = false;
-    if (uring_submit_batch_checked(reactor, reactor->deferred_sqes, reactor->deferred_ctxs, n,
-                                   &stale)) {
+    uint32_t kept_n = n;
+    bool ok = uring_submit_batch_checked(reactor, reactor->deferred_sqes, reactor->deferred_ctxs, n,
+                                         &kept_n);
+    for (uint32_t i = kept_n; i < n; i++) {
+        free_reactor_ctx(reactor, reactor->deferred_ctxs[i]);
+    }
+    if (ok) {
         reactor->deferred_n = 0;
         return;
     }
-    (void)stale;
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < n; i++) {
+    for (uint32_t i = 0; i < kept_n; i++) {
         reactor_event_ctx_t *ev_ctx = reactor->deferred_ctxs[i];
         bool entry_stale = false;
         if (uring_submit_checked(reactor, &reactor->deferred_sqes[i], ev_ctx, &entry_stale)) {
