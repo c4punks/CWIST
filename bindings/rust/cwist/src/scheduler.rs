@@ -30,7 +30,9 @@ fn accepted(ok: bool, arg: *mut c_void) -> bool {
 ///
 /// Dropping the scheduler cancels all delayed jobs that have not yet fired
 /// (their closures are dropped), then joins the workers so every started job
-/// runs to completion before `drop` returns.
+/// runs to completion before `drop` returns. Unstarted immediate jobs (and
+/// delayed jobs already moved into the C `io_queue` before cancellation) are
+/// freed by `cwist_io_queue_destroy` without running their Rust destructors.
 ///
 /// `Scheduler` is `Send` and `Sync`: the queue is mutex-protected and its
 /// running flag is atomic.
@@ -105,6 +107,10 @@ impl Drop for Scheduler {
         unsafe {
             sys::cwist_scheduler_cancel_pending(self.raw.as_ptr(), Some(drop_job_trampoline));
         }
+        // NOTE: unstarted immediate jobs (and delayed jobs already moved into
+        // the C io_queue before cancellation) are freed by
+        // cwist_io_queue_destroy without running Rust destructors (no C header
+        // change here).
         // SAFETY: the scheduler is live and owned by this struct; destroy
         // joins the workers, so no trampoline runs after this returns.
         unsafe { sys::cwist_scheduler_destroy(self.raw.as_ptr()) };
@@ -112,11 +118,13 @@ impl Drop for Scheduler {
 }
 
 /// Drop trampoline used by [`Drop`]: releases the boxed closure without
-/// running it.
+/// running it, catching any panic so it never unwinds into C.
 unsafe extern "C" fn drop_job_trampoline(arg: *mut std::ffi::c_void) {
     if !arg.is_null() {
-        // SAFETY: arg is a Job box placed by box_job and not yet consumed.
-        drop(unsafe { Box::from_raw(arg.cast::<Job>()) });
+        catch_leak(|| {
+            // SAFETY: arg is a Job box placed by box_job and not yet consumed.
+            drop(unsafe { Box::from_raw(arg.cast::<Job>()) });
+        });
     }
 }
 
@@ -132,4 +140,33 @@ unsafe extern "C" fn job_trampoline(arg: *mut c_void) {
         let job = unsafe { Box::from_raw(arg.cast::<Job>()) };
         job();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct PanicOnDrop;
+
+    impl Drop for PanicOnDrop {
+        fn drop(&mut self) {
+            panic!("boom during job drop");
+        }
+    }
+
+    #[test]
+    fn drop_job_trampoline_ignores_null() {
+        // SAFETY: NULL is explicitly handled as a no-op.
+        unsafe { drop_job_trampoline(std::ptr::null_mut()) };
+    }
+
+    #[test]
+    fn drop_job_trampoline_catches_drop_panic() {
+        let guard = PanicOnDrop;
+        let arg = box_job(move || {
+            let _ = &guard;
+        });
+        // SAFETY: arg was created by box_job and is consumed once here.
+        unsafe { drop_job_trampoline(arg) };
+    }
 }

@@ -692,21 +692,38 @@ impl BindSchema {
                 Kind::UInt => (sys::CWIST_BIND_UINT, 8),
                 Kind::Float => (sys::CWIST_BIND_DOUBLE, 8),
                 Kind::Text(0) => return Err(Error::Call("zero-capacity bind string")),
-                Kind::Text(max) => (
-                    sys::CWIST_BIND_STRING,
-                    max.checked_add(1)
-                        .ok_or(Error::Call("bind string too large"))?,
-                ),
+                Kind::Text(max) => {
+                    if max >= isize::MAX as usize {
+                        return Err(Error::Call("bind string too large"));
+                    }
+                    (
+                        sys::CWIST_BIND_STRING,
+                        max.checked_add(1)
+                            .ok_or(Error::Call("bind string too large"))?,
+                    )
+                }
                 Kind::Json => (
                     sys::CWIST_BIND_JSON_OBJECT,
                     std::mem::size_of::<*mut sys::cJSON>(),
                 ),
             };
-            let offset = schema.words * 8;
-            schema.words = schema
+            let offset = schema
                 .words
-                .checked_add((size + 7) / 8)
+                .checked_mul(8)
                 .ok_or(Error::Call("bind schema too large"))?;
+            let field_words = size
+                .checked_add(7)
+                .map(|n| n / 8)
+                .ok_or(Error::Call("bind schema too large"))?;
+            let next_words = schema
+                .words
+                .checked_add(field_words)
+                .ok_or(Error::Call("bind schema too large"))?;
+            match next_words.checked_mul(8) {
+                Some(bytes) if bytes <= isize::MAX as usize => {}
+                _ => return Err(Error::Call("bind schema too large")),
+            }
+            schema.words = next_words;
 
             let mut rules = Vec::with_capacity(field.rules.len() + 1);
             for (rule, message) in field.rules {
@@ -778,16 +795,37 @@ impl BindSchema {
         &self,
         call: impl FnOnce(*const sys::cwist_bind_schema_t, *mut c_void) -> bool,
     ) -> Option<Bound> {
+        let struct_size = self
+            .words
+            .checked_mul(8)
+            .expect("bind schema size exceeds usize");
         let raw = sys::cwist_bind_schema_t {
             fields: self.fields.as_ptr(),
             field_count: self.fields.len(),
-            struct_size: self.words * 8,
+            struct_size,
         };
         // u64 words: aligned for every target type; at least one word so
         // the pointer is never dangling.
         let mut buffer = vec![0u64; self.words.max(1)];
         let base = buffer.as_mut_ptr().cast::<u8>();
         let ok = call(&raw, base.cast());
+        if !ok {
+            // Drain/free any owned cJSON trees written before failure without
+            // constructing BoundValue::Text slices via from_raw_parts.
+            for (_, kind, offset) in &self.kinds {
+                if matches!(kind, Kind::Json) {
+                    // SAFETY: offset lies inside the buffer (checked in new);
+                    // the slot holds NULL or an owned cJSON tree.
+                    unsafe {
+                        let tree = base.add(*offset).cast::<*mut sys::cJSON>().read();
+                        if !tree.is_null() {
+                            sys::cJSON_Delete(tree);
+                        }
+                    }
+                }
+            }
+            return None;
+        }
         let mut values = Vec::with_capacity(self.kinds.len());
         for (key, kind, offset) in &self.kinds {
             // SAFETY: offset and the size of each kind lie inside the
@@ -806,14 +844,13 @@ impl BindSchema {
                         let end = bytes.iter().position(|&b| b == 0).unwrap_or(*max);
                         BoundValue::Text(String::from_utf8_lossy(&bytes[..end]).into_owned())
                     }
-                    // The tree is owned by the caller of the bind call:
-                    // print and delete it on success and on failure.
+                    // The tree is owned by the caller of the bind call.
                     Kind::Json => BoundValue::Json(take_json(at.cast::<*mut sys::cJSON>().read())),
                 }
             };
             values.push((key.clone(), value));
         }
-        ok.then_some(Bound { values })
+        Some(Bound { values })
     }
 }
 
@@ -1020,5 +1057,55 @@ impl Request<'_> {
     /// response and `None` is returned.
     pub fn bind_query_or_400(&self, res: &mut Response<'_>, schema: &BindSchema) -> Option<Bound> {
         self.bind_or_400(res, schema, sys::cwist_app_req_bind_query_or_400)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bind_schema_rejects_overflowing_string_sizes() {
+        for bad in [
+            usize::MAX,
+            usize::MAX - 1,
+            usize::MAX - 7,
+            isize::MAX as usize,
+            isize::MAX as usize - 1,
+        ] {
+            assert!(
+                BindSchema::new(vec![BindField::string("a", bad)]).is_err(),
+                "expected error for max_bytes = {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn bind_schema_rejects_cumulative_size_above_isize_max() {
+        let half = (isize::MAX as usize) / 2;
+        let fields = vec![
+            BindField::string("a", half),
+            BindField::string("b", half + 8),
+        ];
+        assert!(BindSchema::new(fields).is_err());
+    }
+
+    #[test]
+    fn bind_schema_accepts_normal_fields_and_returns_none_on_failure() {
+        let schema = BindSchema::new(vec![
+            BindField::bool("ok"),
+            BindField::string("name", 32),
+            BindField::int("count"),
+        ])
+        .expect("valid schema");
+        // bool: 1 word, string(32) -> 33 bytes -> 5 words, int: 1 word.
+        assert_eq!(schema.words, 7);
+        assert_eq!(schema.fields[0].target_offset, 0);
+        assert_eq!(schema.fields[1].target_offset, 8);
+        assert_eq!(schema.fields[2].target_offset, 48);
+        assert!(schema.run(|raw, _out| {
+            assert_eq!(unsafe { (*raw).struct_size }, 56);
+            false
+        }).is_none());
     }
 }
