@@ -411,6 +411,61 @@ int main(void) {
     cwist_shutdown_reset();
     test_udp_eviction_overlap();
     test_udp_burst_reactivation();
+
+    /* #1698: rapid burst of datagrams from > 1024 distinct source ports must
+     * flush/close retired sessions promptly instead of exhausting FDs. */
+    {
+        upstream_udp_fd = loopback_socket(SOCK_DGRAM, &upstream_udp_port);
+        proxy_udp_port = unused_port(SOCK_DGRAM);
+        assert(cwist_proxy_udp_forward(proxy_udp_port, "127.0.0.1", upstream_udp_port).error.err_i16 == 0);
+        cwist_shutdown_reset();
+        pthread_t flood_proxy;
+        assert(pthread_create(&flood_proxy, NULL, proxy_run, NULL) == 0);
+        usleep(50000);
+
+        struct sockaddr_in faddr = {
+            .sin_family = AF_INET,
+            .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+            .sin_port = htons(proxy_udp_port),
+        };
+        const int total_senders = 1200;
+        unsigned char byte = 0x42;
+        for (int i = 0; i < total_senders; i++) {
+            uint16_t p;
+            int s = loopback_socket(SOCK_DGRAM, &p);
+            (void)sendto(s, &byte, 1, MSG_NOSIGNAL, (struct sockaddr *)&faddr, sizeof(faddr));
+            close(s);
+        }
+        /* Wait briefly for listener to process batches and flush retired FDs. */
+        usleep(200000);
+
+        /* Verify the upstream still receives a datagram from a fresh client
+         * after the flood. */
+        uint16_t cp;
+        int probe = loopback_socket(SOCK_DGRAM, &cp);
+        unsigned char marker = 0x7e;
+        assert(sendto(probe, &marker, 1, MSG_NOSIGNAL, (struct sockaddr *)&faddr, sizeof(faddr)) == 1);
+        struct timeval tv = {.tv_sec = 2};
+        assert(setsockopt(upstream_udp_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+        bool saw_marker = false;
+        unsigned char rx;
+        while (recv(upstream_udp_fd, &rx, 1, 0) == 1) {
+            if (rx == marker) {
+                saw_marker = true;
+                break;
+            }
+        }
+        assert(saw_marker);
+        close(probe);
+        cwist_shutdown_request();
+        assert(pthread_join(flood_proxy, NULL) == 0);
+        assert(proxy_result == 0);
+        close(upstream_udp_fd);
+        cwist_proxy_reset();
+        cwist_shutdown_reset();
+        puts("test_proxy_transport: UDP retired-session flood bounded passed");
+    }
+
     puts("test_proxy_transport: TCP Redis/NATS/Memcached and UDP DNS/NTP passed");
     return 0;
 }
