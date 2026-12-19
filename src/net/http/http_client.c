@@ -19,6 +19,7 @@
 #include <curl/curl.h>
 #include <ctype.h>
 #include <limits.h>
+#include <stdint.h>
 #include <sys/stat.h>
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -575,6 +576,11 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
 
     /* Request body */
     if (body && body_len > 0) {
+        if (body_len > (size_t)INT64_MAX) {
+            curl_slist_free_all(curl_headers);
+            err.error.err_i16 = -1;
+            return err;
+        }
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body_len);
         curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, body);
     } else if (strcmp(method_str, "POST") == 0) {
