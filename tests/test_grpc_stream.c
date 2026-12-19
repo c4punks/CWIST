@@ -1030,6 +1030,46 @@ static void test_unregister_in_flight(cwist_app *app) {
     stop_server(cfd, &ctx, tid);
 }
 
+/* #1694: an oversized gRPC frame split across multiple DATA frames must not
+ * dereference NULL payload on subsequent DATA frames and must emit an error
+ * Trailers-Only response. */
+static void test_oversized_frame_split_data(cwist_app *app) {
+    printf("  oversized frame split across DATA frames...\n");
+    server_ctx ctx;
+    pthread_t tid;
+    int cfd = start_server(app, &ctx, &tid);
+
+    uint8_t block[4096];
+    size_t blen = build_request_block(block, "/cwist.test.Wire/Live", NULL, 0);
+    fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+    /* Declare a 64 MiB frame (> default 16 MiB max_message_size), then send
+     * a second DATA frame with more payload bytes. */
+    static const uint8_t huge_hdr[5] = {0, 0x04, 0x00, 0x00, 0x00};
+    static const uint8_t follow_up[16] = "0123456789abcdef";
+    static const uint8_t ping_data[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    fd_send_frame(cfd, 0x00, 0x00, 1, huge_hdr, sizeof(huge_hdr));
+    fd_send_frame(cfd, 0x00, 0x01, 1, follow_up, sizeof(follow_up));
+    fd_send_frame(cfd, 0x06, 0x00, 0, ping_data, sizeof(ping_data));
+
+    test_frame f;
+    int got_trailers = 0;
+    int got_ping_ack = 0;
+    while (!got_trailers || !got_ping_ack) {
+        assert(fd_read_frame(cfd, &f, 5000) == 0);
+        if (f.type == 0x01 && f.stream_id == 1) {
+            assert(f.flags & 0x01);
+            assert(frame_payload_contains(&f, "grpc-status"));
+            got_trailers = 1;
+        } else if (f.type == 0x06 && (f.flags & 0x01)) {
+            assert(f.len == 8 && memcmp(f.payload, ping_data, 8) == 0);
+            got_ping_ack = 1;
+        }
+    }
+
+    stop_server(cfd, &ctx, tid);
+}
+
 int main(void) {
     printf("Testing gRPC HTTP/2 streaming...\n");
 
@@ -1081,6 +1121,7 @@ int main(void) {
     atomic_store(&gzip_st.messages_seen, 0);
     test_response_gzip(app, &gzip_st);
     test_unsupported_encoding(app);
+    test_oversized_frame_split_data(app);
     test_stream_queue_bound(app);
     test_health_watch_extra_message(app);
     test_unregister_in_flight(app);
