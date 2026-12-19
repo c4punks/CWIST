@@ -100,20 +100,6 @@ static const char s_page_template[] =
     "</script>\n"
     "</body>\n</html>\n";
 
-/* Minimal ' -> '' escaping for the demo INSERT. Production code should use
- * bound parameters; cwist_db exposes exec-style entry points only. */
-static void sql_escape(char *dst, size_t dst_cap, const char *src) {
-    size_t o = 0;
-    for (const char *p = src; *p && o + 2 < dst_cap; p++) {
-        if (*p == '\'') {
-            dst[o++] = '\'';
-            dst[o++] = '\'';
-        } else
-            dst[o++] = *p;
-    }
-    dst[o] = '\0';
-}
-
 static void json_response(cwist_http_response *res, int status, const char *json) {
     res->status_code = status;
     cwist_http_header_add(&res->headers, "Content-Type", "application/json");
@@ -204,22 +190,34 @@ static void items_create_handler(cwist_http_request *req, cwist_http_response *r
 
     const cJSON *name = cJSON_GetObjectItem(parsed, "name");
     const cJSON *qty = cJSON_GetObjectItem(parsed, "qty");
-    char escaped[256];
-    sql_escape(escaped, sizeof(escaped), name->valuestring);
+    if (!cJSON_IsString(name) || !name->valuestring || !cJSON_IsNumber(qty)) {
+        cJSON_Delete(parsed);
+        json_response(res, CWIST_HTTP_BAD_REQUEST,
+                      "{\"ok\":false,\"error\":\"want {name:string, qty:number}\"}");
+        return;
+    }
 
-    char sql[384];
-    snprintf(sql, sizeof(sql), "INSERT INTO items (name, qty) VALUES ('%s', %d)", escaped,
-             qty->valueint);
-    if (cwist_db_exec(g_db, sql).error.err_i16 != 0) {
+    sqlite3_stmt *stmt = NULL;
+    if (!g_db->conn ||
+        sqlite3_prepare_v2(g_db->conn, "INSERT INTO items (name, qty) VALUES (?, ?)", -1, &stmt,
+                           NULL) != SQLITE_OK) {
         cJSON_Delete(parsed);
         json_response(res, CWIST_HTTP_INTERNAL_ERROR, "{\"ok\":false,\"error\":\"db insert\"}");
         return;
     }
-    long id = (long)sqlite3_last_insert_rowid(g_db->conn);
+    int rc = sqlite3_bind_text(stmt, 1, name->valuestring, -1, SQLITE_STATIC);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int(stmt, 2, qty->valueint);
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
+    int fin_rc = sqlite3_finalize(stmt);
     cJSON_Delete(parsed);
+    if (rc != SQLITE_DONE || fin_rc != SQLITE_OK) {
+        json_response(res, CWIST_HTTP_INTERNAL_ERROR, "{\"ok\":false,\"error\":\"db insert\"}");
+        return;
+    }
+    long long id = (long long)sqlite3_last_insert_rowid(g_db->conn);
 
     char out[128];
-    snprintf(out, sizeof(out), "{\"ok\":true,\"id\":%ld}", id);
+    snprintf(out, sizeof(out), "{\"ok\":true,\"id\":%lld}", id);
     json_response(res, CWIST_HTTP_CREATED, out);
 }
 

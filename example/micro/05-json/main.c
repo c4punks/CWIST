@@ -11,7 +11,7 @@ static void echo(cwist_http_request *req, cwist_http_response *res) {
     cwist_json_builder *jb = cwist_json_builder_create();
     cwist_json_begin_object(jb);
 
-    cJSON *in = cJSON_Parse(req->body->data);
+    cJSON *in = (req->body && req->body->data) ? cJSON_Parse(req->body->data) : NULL;
     if (in) {
         cJSON *name = cJSON_GetObjectItem(in, "name");
         cwist_json_add_string(jb, "received",

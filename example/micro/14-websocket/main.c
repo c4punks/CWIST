@@ -5,6 +5,7 @@
 
 #include <cwist/app.h>
 #include <cwist/net/websocket/websocket.h>
+#include <stdio.h>
 #include <string.h>
 
 static void ws_handler(cwist_websocket *ws) {
@@ -13,8 +14,17 @@ static void ws_handler(cwist_websocket *ws) {
         if (!frame) break;
         if (frame->opcode == CWIST_WS_FRAME_TEXT) {
             char echo[256];
-            snprintf(echo, sizeof(echo), "Echo: %s", frame->payload);
-            cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (uint8_t *)echo, strlen(echo));
+            const char *payload = (frame->payload && frame->payload_len > 0)
+                                      ? (const char *)frame->payload
+                                      : "";
+            size_t max_len = sizeof(echo) - sizeof("Echo: ");
+            size_t copy_len = frame->payload ? frame->payload_len : 0;
+            if (copy_len > max_len) copy_len = max_len;
+            int n = snprintf(echo, sizeof(echo), "Echo: %.*s", (int)copy_len, payload);
+            if (n > 0) {
+                size_t out_len = (size_t)n < sizeof(echo) ? (size_t)n : sizeof(echo) - 1;
+                cwist_websocket_send(ws, CWIST_WS_FRAME_TEXT, (uint8_t *)echo, out_len);
+            }
         }
         cwist_websocket_frame_destroy(frame);
     }

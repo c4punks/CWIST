@@ -40,7 +40,7 @@ static void create_user(cwist_http_request *req, cwist_http_response *res) {
     cwist_json_builder *jb = cwist_json_builder_create();
     cwist_json_begin_object(jb);
 
-    if (req->body && req->body->data[0] != '\0') {
+    if (req->body && req->body->data && req->body->data[0] != '\0') {
         cJSON *parsed = cJSON_Parse(req->body->data);
         if (parsed) {
             cJSON *name = cJSON_GetObjectItem(parsed, "name");
