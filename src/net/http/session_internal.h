@@ -6,6 +6,10 @@
 #include <stddef.h>
 
 struct cwist_app;
+struct cwist_session;
+
+/** Return the loaded session's stable ID (__cwist_jti), or NULL if none. */
+const char *cwist_session_internal_id(const struct cwist_session *session);
 
 /** Drop every revocation recorded for @p app (called by cwist_app_destroy). */
 void cwist_session_app_destroy(struct cwist_app *app);

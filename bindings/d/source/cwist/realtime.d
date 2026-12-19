@@ -971,6 +971,7 @@ struct RtcConn
 final class RtcConnRef
 {
     private cwist_webrtc_conn* raw;
+    private shared(uint) lock;
 
     private this(cwist_webrtc_conn* c) @trusted
     {
@@ -982,15 +983,31 @@ final class RtcConnRef
         release();
     }
 
+    private void lockState() @trusted nothrow @nogc
+    {
+        import core.atomic : cas;
+
+        while (!cas(&lock, 0u, 1u))
+        {
+        }
+    }
+
+    private void unlockState() @trusted nothrow @nogc
+    {
+        import core.atomic : atomicStore, MemoryOrder;
+
+        atomicStore!(MemoryOrder.rel)(lock, 0u);
+    }
+
     private cwist_webrtc_conn* retain() @trusted
     {
-        synchronized (this)
-        {
-            if (raw is null)
-                throw new CwistException("connection reference was released");
-            cwist_webrtc_conn_retain(raw);
-            return raw;
-        }
+        lockState();
+        scope (exit)
+            unlockState();
+        if (raw is null)
+            throw new CwistException("connection reference was released");
+        cwist_webrtc_conn_retain(raw);
+        return raw;
     }
 
     bool send(ushort channel, scope const(void)[] data, RtcDataType type = RtcDataType.binary) @trusted
@@ -1021,11 +1038,10 @@ final class RtcConnRef
     void release() @trusted nothrow
     {
         cwist_webrtc_conn* c;
-        synchronized (this)
-        {
-            c = raw;
-            raw = null;
-        }
+        lockState();
+        c = raw;
+        raw = null;
+        unlockState();
         if (c !is null)
         {
             try

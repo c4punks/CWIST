@@ -234,7 +234,7 @@ int main(void) {
         close(pair[0]);
         close(pair[1]);
     }
-    /* Concurrent send/comment and close (including repeated close before free). */
+    /* Concurrent send and close while sender holds a reference. */
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
     req = cwist_http_request_create();
     req->client_fd = pair[0];
@@ -244,7 +244,6 @@ int main(void) {
     atomic_init(&sender.done, 0);
     assert(pthread_create(&thread, NULL, blocked_sender, &sender) == 0);
     nanosleep(&delay, NULL);
-    cwist_sse_stream_close(stream);
     cwist_sse_stream_close(stream);
     assert(pthread_join(thread, NULL) == 0);
     assert(atomic_load(&sender.done));

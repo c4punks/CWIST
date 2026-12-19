@@ -520,7 +520,12 @@ unittest
     assert(client.cookie("cwist_session") !is null);
     r = client.post("/submit", "x=1");
     assert(r.status == 403, "a POST without the token must be refused");
-    r = client.request(Method.post, "/submit", TestRequest("x=1", "text/plain", [["X-CSRF-Token", token]]));
+    // CSRF tokens are bound to the session ID once a session cookie exists, so
+    // the pre-session token from /form rotates on the first request carrying
+    // cwist_session.
+    auto sessionToken = client.cookie("csrf_token").idup;
+    assert(sessionToken.length && sessionToken != token);
+    r = client.request(Method.post, "/submit", TestRequest("x=1", "text/plain", [["X-CSRF-Token", sessionToken]]));
     assert(r.status == 200 && cast(const(char)[]) r.body == "accepted");
     r = client.request(Method.get, "/big", TestRequest(null, null, [["Accept-Encoding", "gzip"]]));
     assert(r.header("Content-Encoding") == "gzip" && r.body.length < 4096);

@@ -2451,7 +2451,13 @@ cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, 
     cwist_http_header_node *new_node = NULL;
     cwist_error_t err = cwist_http_header_add(&new_node, "cookie", joined);
     cwist_free(joined);
-    if (!cwist_error_is_ok(&err)) return err;
+    if (!cwist_error_is_ok(&err) || !new_node) {
+        if (cwist_error_is_ok(&err)) {
+            err = make_error(CWIST_ERR_INT16);
+            err.error.err_i16 = -1;
+        }
+        return err;
+    }
     cwist_http_header_remove(head, "cookie");
     new_node->next = *head;
     *head = new_node;
