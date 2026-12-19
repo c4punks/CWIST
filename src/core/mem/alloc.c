@@ -319,21 +319,27 @@ void *cwist_realloc(void *ptr, size_t new_size) {
      * Untrack the old address up front and track whatever address the
      * (re)allocation actually returns; on failure the original block is
      * still valid per realloc()'s contract, so restore its tracking. */
+    cwist_gc_t *reg_owner = NULL;
+    bool was_registered = cwist_gc_reg_take(ptr, &reg_owner);
     bool was_tracked = cwist_full_gc_enabled() && cwist_gc_scope_untrack(ptr);
     if (!g_owner_enabled) {
         void *res = realloc(ptr, actual);
         if (!res) {
+            if (was_registered) cwist_reg_ptr(reg_owner, ptr);
             if (was_tracked) cwist_gc_scope_track(ptr);
             return NULL;
         }
+        if (was_registered) cwist_reg_ptr_sized(reg_owner, res, actual);
         if (was_tracked) cwist_gc_scope_track(res);
         return res;
     }
     cwist_owner_realloc_args_t args = {.ptr = ptr, .size = actual, .result = NULL};
     if (!cwist_owner_call(CWIST_OWNER_REALLOC_FUNC, &args) || !args.result) {
+        if (was_registered) cwist_reg_ptr(reg_owner, ptr);
         if (was_tracked) cwist_gc_scope_track(ptr);
         return NULL;
     }
+    if (was_registered) cwist_reg_ptr_sized(reg_owner, args.result, actual);
     if (was_tracked) cwist_gc_scope_track(args.result);
     return args.result;
 }
