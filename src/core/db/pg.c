@@ -116,6 +116,13 @@ static PGresult *pg_results(cwist_pg_t *pg, const char *sql, int n_params,
         }
         PGresult *next = PQgetResult(pg->conn);
         if (!next) return last;
+        ExecStatusType st = PQresultStatus(next);
+        if (st == PGRES_COPY_IN || st == PGRES_COPY_OUT || st == PGRES_COPY_BOTH) {
+            set_last_error(pg, "COPY protocol responses are not supported");
+            PQclear(next);
+            pg_abort_connection(pg);
+            goto fail;
+        }
         PQclear(last);
         last = next;
     }

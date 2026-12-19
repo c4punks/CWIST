@@ -90,6 +90,42 @@ static bool mysql_parse_kv_field(const char *conninfo, const char *key, char *ou
     return true;
 }
 
+static bool mysql_is_known_kv_key(const char *key, size_t len) {
+    static const char *const known[] = {
+        "host", "user", "password", "pass", "dbname", "database",
+        "port", "connect_timeout", "read_timeout", "write_timeout",
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (strlen(known[i]) == len && strncmp(known[i], key, len) == 0) return true;
+    }
+    return false;
+}
+
+static bool mysql_validate_kv_keys(const char *conninfo) {
+    const char *p = conninfo;
+    while (*p) {
+        while (*p == ' ' || *p == ';' || *p == '&') p++;
+        if (!*p) break;
+        const char *key_start = p;
+        while (*p && *p != ' ' && *p != '=' && *p != ';' && *p != '&') p++;
+        const char *key_end = p;
+        while (*p == ' ') p++;
+        if (*p != '=') return false;
+        size_t key_len = (size_t)(key_end - key_start);
+        if (key_len == 0 || !mysql_is_known_kv_key(key_start, key_len)) return false;
+        p++;
+        while (*p == ' ') p++;
+        char quote = (*p == '\'' || *p == '"') ? *p++ : 0;
+        while (*p && (quote ? *p != quote : (*p != ' ' && *p != ';' && *p != '&'))) p++;
+        if (quote) {
+            if (*p != quote) return false;
+            p++;
+        }
+        if (*p && *p != ' ' && *p != ';' && *p != '&') return false;
+    }
+    return true;
+}
+
 static int mysql_hex_digit(unsigned char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -190,12 +226,24 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
                 goto invalid;
             if (!mysql_uri_component(host, sizeof(host), p, (size_t)(host_end - p))) goto invalid;
         }
+        const char *query = NULL;
         if (slash && slash[1]) {
             const char *db_end = strchr(slash + 1, '?');
             size_t db_len = db_end ? (size_t)(db_end - slash - 1) : strlen(slash + 1);
             if (!mysql_uri_component(dbname, sizeof(dbname), slash + 1, db_len)) goto invalid;
+            if (db_end) query = db_end + 1;
+        } else if (*authority_end == '?') {
+            query = authority_end + 1;
+        }
+        if (query && *query != '\0') {
+            mysql_set_last_error(mysql, "unsupported MySQL URI query parameter");
+            goto invalid;
         }
     } else {
+        if (!mysql_validate_kv_keys(conninfo)) {
+            mysql_set_last_error(mysql, "unsupported MySQL connection option");
+            goto invalid;
+        }
         if (!mysql_parse_kv_field(conninfo, "host", host, sizeof(host), &present) ||
             !mysql_parse_kv_field(conninfo, "user", user, sizeof(user), &present) ||
             !mysql_parse_kv_field(conninfo, "password", password, sizeof(password), &present))

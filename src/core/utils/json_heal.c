@@ -51,7 +51,9 @@ static bool strbuf_init(strbuf_t *b, size_t init_cap) {
  * @retval false Reallocation failure; buffer contents remain valid but @p c was not appended.
  */
 static bool strbuf_push(strbuf_t *b, char c) {
+    if (b->len == SIZE_MAX) return false;
     if (b->len >= b->cap) {
+        if (b->cap > (SIZE_MAX - 65) / 2) return false;
         size_t new_cap = b->cap * 2 + 64;
         char *nd = (char *)cwist_realloc(b->data, new_cap + 1);
         if (!nd) return false;
@@ -169,13 +171,14 @@ static void remove_trailing_commas(strbuf_t *b) {
  * @param log_sz Size of @p log in bytes.
  */
 static bool balance_brackets(strbuf_t *b, char *log, size_t log_sz) {
+    if (b->len == SIZE_MAX) return false;
     cwist_scratch_t stack_s CWIST_SCRATCH_DEFER = {0};
     char *stack = (char *)cwist_scratch_alloc(&stack_s, b->len + 1);
     if (!stack) {
         log_append(log, log_sz, "[L1] bracket-balance skipped (alloc failure); ");
         return false;
     }
-    int top = 0;
+    size_t top = 0;
     bool in_string = false;
     bool escaped = false;
 
@@ -210,7 +213,7 @@ static bool balance_brackets(strbuf_t *b, char *log, size_t log_sz) {
 
     if (top > 0) {
         char msg[64];
-        snprintf(msg, sizeof(msg), "[L1] appended %d missing closer(s); ", top);
+        snprintf(msg, sizeof(msg), "[L1] appended %zu missing closer(s); ", top);
         log_append(log, log_sz, msg);
     }
 
@@ -292,7 +295,8 @@ static char *l1_heal(const char *input, char *log, size_t log_sz) {
     remove_trailing_commas(&b);
     if (b.len != old_len) log_append(log, log_sz, "[L1] removed trailing comma(s); ");
 
-    /* 5. Try to parse */
+    /* 5. Re-check for NUL escapes after comment stripping, then try to parse */
+    if (cwist_json_has_nul_escape(b.data)) goto oom;
     cJSON *test = cJSON_ParseWithOpts(b.data, NULL, true);
     if (!test) goto oom;
     cJSON_Delete(test);
@@ -573,7 +577,9 @@ cwist_heal_result_t cwist_json_heal(const char *input, const cwist_heal_config_t
     /* ---- L1: Syntax fix ---- */
     char *fixed = l1_heal(input, result.log, CWIST_HEAL_LOG_MAX);
     if (fixed) {
-        parsed = cJSON_ParseWithOpts(fixed, NULL, true);
+        parsed = cwist_json_has_nul_escape(fixed)
+                     ? NULL
+                     : cJSON_ParseWithOpts(fixed, NULL, true);
         cwist_free(fixed);
         if (parsed) {
             result.level = 1;
