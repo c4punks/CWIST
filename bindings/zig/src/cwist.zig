@@ -233,8 +233,10 @@ pub const middleware = struct {
     }
 
     /// Request ID middleware (sets X-Request-Id header).
+    /// An interior NUL in `header_name` yields a null middleware that
+    /// `App.useBuiltinMiddleware` refuses.
     pub fn requestId(header_name: ?[:0]const u8) BuiltinMiddleware {
-        const ptr: [*c]const u8 = if (header_name) |h| h.ptr else null;
+        const ptr = zOpt(header_name) catch return .{ .func = null };
         return .{ .func = c.cwist_mw_request_id(ptr) };
     }
 
@@ -287,7 +289,7 @@ pub const middleware = struct {
 
     /// CORS middleware with one exact allowed Origin, or "*" for public resources.
     pub fn corsAllowOrigin(origin: [:0]const u8) Error!BuiltinMiddleware {
-        const func = c.cwist_mw_cors_allow_origin(origin.ptr);
+        const func = c.cwist_mw_cors_allow_origin(try z(origin));
         if (func == null) return error.Middleware;
         return .{ .func = func };
     }
@@ -1000,11 +1002,12 @@ pub const AsyncResponse = struct {
     /// Completes the exchange with a status code, content-type and body.
     /// Returns true if this was the first completion call to win.
     pub fn respond(self: *AsyncResponse, status_code: u16, content_type: [:0]const u8, body_bytes: []const u8) bool {
+        const ct = z(content_type) catch return false;
         const raw = self.take() orelse return false;
         const ok = c.cwist_async_respond(
             raw,
             status_code,
-            content_type.ptr,
+            ct,
             body_bytes.ptr,
             body_bytes.len,
         );
@@ -1418,7 +1421,7 @@ pub const App = struct {
     ) Error!void {
         const Context = @TypeOf(context);
         // No destructor: the context is borrowed and stays the caller's.
-        const err = register(self.raw, path.ptr, &Trampoline(Context, handler).call, ctxPtr(context), null);
+        const err = register(self.raw, try z(path), &Trampoline(Context, handler).call, ctxPtr(context), null);
         if (!consume(err)) return error.Route;
     }
 
@@ -1443,11 +1446,19 @@ pub const App = struct {
             if (destroy) |d| d(ctxPtr(context));
             return error.Route;
         };
+        const p = z(path) catch |e| {
+            if (destroy) |d| d(ctxPtr(context));
+            return e;
+        };
+        const n = zOpt(options.name) catch |e| {
+            if (destroy) |d| d(ctxPtr(context));
+            return e;
+        };
         const err = c.cwist_app_route_ex(
             self.raw,
             c_method,
-            path.ptr,
-            if (options.name) |n| n.ptr else null,
+            p,
+            n,
             options.toC(),
             &Trampoline(Context, handler).call,
             ctxPtr(context),
@@ -1573,29 +1584,32 @@ pub const App = struct {
     pub fn wsAllowOrigins(self: *App, path: [:0]const u8, origins: []const [:0]const u8) Error!void {
         var ptrs: [32][*c]const u8 = undefined;
         if (origins.len > ptrs.len) return error.Config;
-        for (origins, 0..) |o, i| ptrs[i] = o.ptr;
+        const p = try z(path);
+        for (origins, 0..) |o, i| ptrs[i] = try z(o);
         const list: [*c]const [*c]const u8 = if (origins.len == 0) null else &ptrs;
-        if (!c.cwist_app_ws_allow_origins(self.raw, path.ptr, list, origins.len)) return error.Config;
+        if (!c.cwist_app_ws_allow_origins(self.raw, p, list, origins.len)) return error.Config;
     }
 
     /// Turns RFC 7692 permessage-deflate on or off for one WebSocket route.
     pub fn wsDeflate(self: *App, path: [:0]const u8, enabled: bool) Error!void {
-        if (!c.cwist_app_ws_set_deflate(self.raw, path.ptr, enabled)) return error.Config;
+        if (!c.cwist_app_ws_set_deflate(self.raw, try z(path), enabled)) return error.Config;
     }
 
     /// Serves the files under `directory` at `url_prefix`, with ETag,
     /// Last-Modified, 304 answers and an optional Cache-Control value.
     pub fn staticDir(self: *App, url_prefix: [:0]const u8, directory: [:0]const u8, cache_control: ?[:0]const u8) Error!void {
+        const prefix = try z(url_prefix);
+        const dir = try z(directory);
         const err = if (cache_control) |cc|
-            c.cwist_app_static_with_cache(self.raw, url_prefix.ptr, directory.ptr, cc.ptr)
+            c.cwist_app_static_with_cache(self.raw, prefix, dir, try z(cc))
         else
-            c.cwist_app_static(self.raw, url_prefix.ptr, directory.ptr);
+            c.cwist_app_static(self.raw, prefix, dir);
         if (!consume(err)) return error.Config;
     }
 
     /// Serves HTTPS (HTTP/1.1 over TLS) with the PEM certificate and key.
     pub fn useHttps(self: *App, cert_path: [:0]const u8, key_path: [:0]const u8) Error!void {
-        if (!consume(c.cwist_app_use_https(self.raw, cert_path.ptr, key_path.ptr))) return error.Config;
+        if (!consume(c.cwist_app_use_https(self.raw, try z(cert_path), try z(key_path)))) return error.Config;
     }
 
     /// Offers HTTP/2 over TLS (ALPN h2) on an HTTPS app.
@@ -1932,8 +1946,8 @@ pub const App = struct {
     /// Runs `req` through the router and middleware and fills `res`. Both
     /// stay owned by the caller.
     pub fn dispatchRequest(self: *App, req: OwnedRequest, res: *OwnedResponse) void {
-        in_memory_dispatch = true;
-        defer in_memory_dispatch = false;
+        const prev = enterInMemoryDispatch();
+        defer leaveInMemoryDispatch(prev);
         c.cwist_app_dispatch(self.raw, req.raw, res.raw);
     }
 
@@ -1948,8 +1962,8 @@ pub const App = struct {
         context: anytype,
         comptime sink: fn (@TypeOf(context), []const u8) bool,
     ) Error!void {
-        in_memory_dispatch = true;
-        defer in_memory_dispatch = false;
+        const prev = enterInMemoryDispatch();
+        defer leaveInMemoryDispatch(prev);
         const rc = c.cwist_app_dispatch_stream(self.raw, request.ptr, request.len, &SinkTrampoline(@TypeOf(context), sink).call, ctxPtr(context));
         if (rc == -2) return error.Closed;
         if (rc != 0) return error.Dispatch;
@@ -2010,8 +2024,8 @@ pub const App = struct {
     pub fn dispatch(self: *App, allocator: std.mem.Allocator, request: []const u8) (Error || std.mem.Allocator.Error)![]u8 {
         var out: [*c]u8 = null;
         var out_len: usize = 0;
-        in_memory_dispatch = true;
-        defer in_memory_dispatch = false;
+        const prev = enterInMemoryDispatch();
+        defer leaveInMemoryDispatch(prev);
         const rc = c.cwist_app_dispatch_memory(self.raw, request.ptr, request.len, &out, &out_len);
         defer c.cwist_free(out);
         if (rc != 0 or out == null) return error.Dispatch;
@@ -2215,6 +2229,7 @@ test "builtin middleware cors requires an explicit allowed origin" {
     try testing.expect(std.mem.startsWith(u8, allowed, "HTTP/1.1 200"));
     try testing.expect(std.mem.indexOf(u8, allowed, "Access-Control-Allow-Origin: http://example.com\r\n") != null);
     try testing.expectEqualStrings("handler body", bodyOf(allowed));
+    try testing.expectError(error.InteriorNul, middleware.corsAllowOrigin("http://a\x00b"));
 }
 
 test "builtin middleware compress compresses response body" {
@@ -2297,6 +2312,7 @@ test "AsyncResponse completion consumes the handle" {
     const async = maybe_async.?;
     // A copy of the handle pointer shares the state: only one completion wins.
     const copy = async;
+    try testing.expect(!async.respond(200, "text/\x00plain", "bad"));
     try testing.expect(async.respond(200, "text/plain", "ok"));
     try testing.expect(!copy.respond(200, "text/plain", "again"));
     try testing.expect(!copy.abort(500));
@@ -2360,6 +2376,42 @@ test "routeWith owns its context, error handlers and !void handlers" {
     defer app.deinit();
     try testing.expectError(error.Route, app.routeWith(.unknown, "/x", .{}, &owned, ownedHandler, Owned.deinit));
     try testing.expectEqual(@as(u32, 2), freed);
+    try testing.expectError(error.InteriorNul, app.routeWith(.get, "/x\x00y", .{}, &owned, ownedHandler, Owned.deinit));
+    try testing.expectEqual(@as(u32, 3), freed);
+    try testing.expectError(error.InteriorNul, app.routeWith(.get, "/xy", .{ .name = "a\x00b" }, &owned, ownedHandler, Owned.deinit));
+    try testing.expectEqual(@as(u32, 4), freed);
+    try testing.expectError(error.InteriorNul, app.get("/a\x00b", {}, testRouteHandler));
+    try testing.expectError(error.InteriorNul, app.wsAllowOrigins("/w\x00", &.{"https://a.example"}));
+    try testing.expectError(error.InteriorNul, app.wsAllowOrigins("/w", &.{"https://a\x00.example"}));
+    try testing.expectError(error.InteriorNul, app.wsDeflate("/w\x00", false));
+    try testing.expectError(error.InteriorNul, app.staticDir("/f\x00", ".", null));
+    try testing.expectError(error.InteriorNul, app.staticDir("/f", ".\x00", null));
+    try testing.expectError(error.InteriorNul, app.staticDir("/f", ".", "max-age=\x0060"));
+    try testing.expectError(error.InteriorNul, app.useHttps("c\x00", "k"));
+    try testing.expectError(error.InteriorNul, app.useHttps("c", "k\x00"));
+}
+
+test "nested in-memory dispatch preserves in_memory_dispatch flag" {
+    var inner = try App.init();
+    defer inner.deinit();
+    try inner.get("/inner", {}, testRouteHandler);
+    const Nested = struct {
+        fn handle(sub: *App, req: Request, res: Response) void {
+            const out = sub.dispatch(testing.allocator, testRequest("GET /inner", "", "")) catch {
+                res.setStatus(500);
+                return;
+            };
+            testing.allocator.free(out);
+            deferAttemptHandler({}, req, res);
+        }
+    };
+    var outer = try App.init();
+    defer outer.deinit();
+    try outer.get("/outer", &inner, Nested.handle);
+    const out = try outer.dispatch(testing.allocator, testRequest("GET /outer", "", ""));
+    defer testing.allocator.free(out);
+    try testing.expect(std.mem.startsWith(u8, out, "HTTP/1.1 200"));
+    try testing.expectEqualStrings("in-memory dispatch refused defer", bodyOf(out));
 }
 
 fn headerCounter(count: *usize, name: []const u8, _: []const u8) bool {
