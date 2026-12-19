@@ -8,7 +8,8 @@ var searchData=
   ['proxy_5ftcp_5fconn_5',['proxy_tcp_conn',['../d2/d62/transport_8c.html#ae4a791647c4192ee864e8e818bca6eec',1,'transport.c']]],
   ['proxy_5ftransport_5frule_6',['proxy_transport_rule',['../d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19',1,'transport.c']]],
   ['proxy_5ftunnel_7',['proxy_tunnel',['../dc/da0/proxy_8c.html#a18bbce491fb59ab489d2c8542695b98f',1,'proxy.c']]],
-  ['proxy_5fudp_5fsession_8',['proxy_udp_session',['../d2/d62/transport_8c.html#aa82ce75088aaa26e381d90c473a993ef',1,'transport.c']]],
-  ['proxy_5fup_5freader_9',['proxy_up_reader',['../dc/da0/proxy_8c.html#a4b31e4e0e297dbd90b0fee784c3b7e61',1,'proxy.c']]],
-  ['proxy_5fupstream_5fres_10',['proxy_upstream_res',['../dc/da0/proxy_8c.html#af92dedd1c3ebe73f3ef1848470e4c73f',1,'proxy.c']]]
+  ['proxy_5ftunnel_5fjob_8',['proxy_tunnel_job',['../dc/da0/proxy_8c.html#a3c90b0c7df1e7afbc75ca16e8711f05e',1,'proxy.c']]],
+  ['proxy_5fudp_5fsession_9',['proxy_udp_session',['../d2/d62/transport_8c.html#aa82ce75088aaa26e381d90c473a993ef',1,'transport.c']]],
+  ['proxy_5fup_5freader_10',['proxy_up_reader',['../dc/da0/proxy_8c.html#a4b31e4e0e297dbd90b0fee784c3b7e61',1,'proxy.c']]],
+  ['proxy_5fupstream_5fres_11',['proxy_upstream_res',['../dc/da0/proxy_8c.html#af92dedd1c3ebe73f3ef1848470e4c73f',1,'proxy.c']]]
 ];

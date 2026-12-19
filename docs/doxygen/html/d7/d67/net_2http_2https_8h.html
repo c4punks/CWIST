@@ -670,7 +670,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Perform SSL handshake on an accepted socket. Returns a new <a class="el" href="../../db/d95/structcwist__https__connection.html">cwist_https_connection</a> wrapper. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01997">1997</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02043">2043</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -691,7 +691,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Close and free the HTTPS connection. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02126">2126</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02172">2172</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00476">https_pool_destroy()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l00405">https_pool_submit_conn()</a>.</p>
 
@@ -715,11 +715,11 @@ Functions</h2></td></tr>
 
 <p>True when <code>conn</code> has no buffered TLS bytes and nothing readable. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00847">847</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00848">848</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00042">cwist_https_connection::buf_len</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00173">SSL_pending</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -740,7 +740,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Returns the protocol selected by ALPN, or HTTP/1.1 when no higher protocol matched. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02070">2070</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02116">2116</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00020">CWIST_HTTPS_PROTOCOL_NONE</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00044">cwist_https_connection::negotiated_protocol</a>.</p>
 
@@ -771,7 +771,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02066">2066</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02112">2112</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00022">CWIST_HTTPS_PROTOCOL_HTTP2</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00044">cwist_https_connection::negotiated_protocol</a>.</p>
 
@@ -802,7 +802,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01783">1783</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01829">1829</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -846,11 +846,11 @@ Functions</h2></td></tr>
 
 <p>Accept a TLS connection without parking a worker on the handshake. Completes the handshake inline when the ClientHello is already pending, otherwise parks the connection with the handshake shepherd thread and returns immediately. Established sessions are submitted to the HTTPS worker pool. Safe to call from reactor callbacks. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01365">1365</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01401">1401</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d2/db2/https_8c_source.html#l00355">https_pool_submit()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l02761">cwist_https_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l02807">cwist_https_server_loop()</a>.</p>
 
 </div>
 </div>
@@ -872,7 +872,7 @@ Functions</h2></td></tr>
 
 <p>Idle keep-alive budget for parked HTTP/1.1 TLS connections, in ms. CWIST_HTTPS_IDLE_TIMEOUT_MS overrides the default (CWIST_HTTP_TIMEOUT_MS, the same 30 s the blocking header read waited). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00875">875</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00876">876</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00043">CWIST_HTTP_TIMEOUT_MS</a>.</p>
 
@@ -911,7 +911,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Initialize the OpenSSL library and create an SSL context. Loads certificate and private key. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01595">1595</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01635">1635</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -960,11 +960,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Initialize an HTTPS context with explicit transport options. The HTTP/2 option only applies the standard TLS/ALPN profile today. Application request handling remains HTTP/1.1 unless a frame engine is added. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01676">1676</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01716">1716</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00066">cwist_https_options::enable_http2</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00067">cwist_https_options::enable_http3</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00099">SSL_CTX_free</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00118">SSL_CTX_set_alpn_select_cb</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l01595">cwist_https_init_context()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l01635">cwist_https_init_context()</a>.</p>
 
 </div>
 </div>
@@ -1009,9 +1009,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00798">798</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00799">799</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -1033,7 +1033,7 @@ Functions</h2></td></tr>
 
 <p>Number of TLS handshakes currently parked in the shepherd. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01360">1360</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01396">1396</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1063,7 +1063,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Parsed HTTP request, or NULL on timeout, parse failure, or IO failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02415">2415</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02461">2461</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1117,25 +1117,13 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>err.error.err_i16 == 0 on success; on failure the old certificate keeps serving.</dd></dl>
-<p>Hot-reload the certificate chain and key of a live HTTPS context.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">ctx</td><td>Live HTTPS context whose SSL_CTX is replaced. </td></tr>
-    <tr><td class="paramname">cert_path</td><td>Path to the new PEM certificate chain. </td></tr>
-    <tr><td class="paramname">key_path</td><td>Path to the new PEM private key. </td></tr>
-    <tr><td class="paramname">app</td><td>Application context for the PQC layer (may be NULL). </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or failure. On failure the previous certificate keeps serving.</dd></dl>
-<p>The new SSL_CTX is fully built and validated before the swap. Connections established (or handshaking) on the old SSL_CTX keep it alive through BoringSSL's reference counting and finish on the old certificate; new handshakes use the new one. The shared session-ticket key is carried over unchanged, so tickets issued before the reload still resume afterwards (see docs/decisions/0002-tls-hot-reload.md). </p>
+<dl class="section return"><dt>Returns</dt><dd>err.error.err_i16 == 0 on success; on failure the old certificate keeps serving. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01733">1733</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01775">1775</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/https_8h_source.html#l00017">cwist_https_context::ctx</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00035">cwist_https_context::ctx_lock</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00066">cwist_https_options::enable_http2</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00028">cwist_https_context::http2_enabled</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00029">cwist_https_context::http3_enabled</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00099">SSL_CTX_free</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00118">SSL_CTX_set_alpn_select_cb</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00122">SSL_CTX_set_ex_data</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00120">SSL_CTX_set_tlsext_ticket_key_cb</a>, and <a class="el" href="../../d7/d95/https_8h_source.html#l00018">cwist_https_context::ticket_key</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02441">cwist_app_reload_tls()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02470">cwist_app_reload_tls()</a>.</p>
 
 </div>
 </div>
@@ -1177,7 +1165,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02538">2538</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02584">2584</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1207,11 +1195,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02621">2621</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02667">2667</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02326">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02400">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03409">cwist_http_serialize_headers_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00045">cwist_https_connection::http3_enabled</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02387">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02467">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00040">CWIST_HTTP_MAX_HEADER_SIZE</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03476">cwist_http_serialize_headers_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00045">cwist_https_connection::http3_enabled</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00604">cwist_async_stream_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00635">cwist_async_stream_start()</a>.</p>
 
 </div>
 </div>
@@ -1274,7 +1262,7 @@ Functions</h2></td></tr>
 
 <p>Handshakes negotiated with TLS_AES_128_GCM_SHA256. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01851">1851</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01897">1897</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1296,7 +1284,7 @@ Functions</h2></td></tr>
 
 <p>Handshakes negotiated with TLS_AES_256_GCM_SHA384. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01855">1855</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01901">1901</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1318,7 +1306,7 @@ Functions</h2></td></tr>
 
 <p>Handshakes negotiated with TLS_CHACHA20_POLY1305_SHA256. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01859">1859</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01905">1905</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1340,7 +1328,7 @@ Functions</h2></td></tr>
 
 <p>Handshakes negotiated with any other cipher. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01863">1863</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01909">1909</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1362,7 +1350,7 @@ Functions</h2></td></tr>
 
 <p>Currently established TLS connections (wrap minus teardown). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01867">1867</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01913">1913</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1384,7 +1372,7 @@ Functions</h2></td></tr>
 
 <p>TLS handshakes completed via session resumption/ticket. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01839">1839</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01885">1885</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1406,7 +1394,7 @@ Functions</h2></td></tr>
 
 <p>Handshakes that negotiated TLS 1.2. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01843">1843</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01889">1889</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1428,7 +1416,7 @@ Functions</h2></td></tr>
 
 <p>Handshakes that negotiated TLS 1.3. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01847">1847</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01893">1893</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1450,7 +1438,7 @@ Functions</h2></td></tr>
 
 <p>Total TLS handshakes that completed (full + resumed). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01835">1835</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l01881">1881</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 </div>
 </div>
@@ -1474,9 +1462,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00476">476</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02126">cwist_https_close_connection()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01358">https_hs_shepherd_stop()</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00167">SSL_free</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02172">cwist_https_close_connection()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l01394">https_hs_shepherd_stop()</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00167">SSL_free</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00288">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02761">cwist_https_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02807">cwist_https_server_loop()</a>.</p>
 
 </div>
 </div>
@@ -1499,9 +1487,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00315">315</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l00171">get_optimal_thread_count()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00755">nthreads</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l00171">get_optimal_thread_count()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00756">nthreads</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00288">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02761">cwist_https_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02807">cwist_https_server_loop()</a>.</p>
 
 </div>
 </div>
@@ -1558,7 +1546,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d2/db2/https_8c_source.html#l00371">https_pool_submit_ready()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l01365">cwist_https_dispatch()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l01401">cwist_https_dispatch()</a>.</p>
 
 </div>
 </div>
@@ -1613,9 +1601,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00405">405</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l01041">cwist_conn_registry_disown()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02126">cwist_https_close_connection()</a>, and <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l01045">cwist_conn_registry_disown()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02172">cwist_https_close_connection()</a>, and <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00438">cwist_https_serve_cleartext()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l00833">cwist_https_yield()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00438">cwist_https_serve_cleartext()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l00834">cwist_https_yield()</a>.</p>
 
 </div>
 </div>

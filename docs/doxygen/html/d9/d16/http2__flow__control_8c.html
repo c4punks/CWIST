@@ -215,9 +215,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00504">504</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00513">513</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00496">cwist_http2_flow_control_add_send_window_checked()</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00029">cwist_http2_flow_control::send_window</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00505">cwist_http2_flow_control_add_send_window_checked()</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00029">cwist_http2_flow_control::send_window</a>.</p>
 
 </div>
 </div>
@@ -257,11 +257,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>false when the increment would overflow the window. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00496">496</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00505">505</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00010">CWIST_HTTP2_MAX_WINDOW</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00029">cwist_http2_flow_control::send_window</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00504">cwist_http2_flow_control_add_send_window()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00513">cwist_http2_flow_control_add_send_window()</a>.</p>
 
 </div>
 </div>
@@ -301,11 +301,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00280">280</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00286">286</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00028">cwist_http2_flow_control::pending_update</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -423,7 +423,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>1 when a WINDOW_UPDATE frame was written, 0 when no update is due or <code>flow_control</code> is NULL, -1 when the frame could not be serialized. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00385">385</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00391">391</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00011">CWIST_HTTP2_MAX_RECEIVE_WINDOW</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00034">cwist_http2_flow_control::last_window_update_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00027">cwist_http2_flow_control::max_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00026">cwist_http2_flow_control::min_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00028">cwist_http2_flow_control::pending_update</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00024">cwist_http2_flow_control::receive_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00032">cwist_http2_flow_control::rtt_initialized</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00030">cwist_http2_flow_control::srtt_us</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00025">cwist_http2_flow_control::target_window</a>.</p>
 
@@ -480,11 +480,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Allowed byte count; 0 when either flow-control pointer is NULL or no credit of any kind is available. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00557">557</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00566">566</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00037">cwist_http2_flow_control::pacing_last_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00036">cwist_http2_flow_control::pacing_rate_bytes_per_sec</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00035">cwist_http2_flow_control::pacing_tokens</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00029">cwist_http2_flow_control::send_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00025">cwist_http2_flow_control::target_window</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00623">cwist_http2_flow_control_reserve_send()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00632">cwist_http2_flow_control_reserve_send()</a>.</p>
 
 </div>
 </div>
@@ -530,11 +530,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00246">246</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00252">252</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00024">cwist_http2_flow_control::receive_window</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -595,9 +595,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00623">623</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00632">632</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00557">cwist_http2_flow_control_pacing_allowance()</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00035">cwist_http2_flow_control::pacing_tokens</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00029">cwist_http2_flow_control::send_window</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00566">cwist_http2_flow_control_pacing_allowance()</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00035">cwist_http2_flow_control::pacing_tokens</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00029">cwist_http2_flow_control::send_window</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>.</p>
 
 </div>
 </div>
@@ -637,11 +637,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00219">219</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00225">225</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00032">cwist_http2_flow_control::rtt_initialized</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00031">cwist_http2_flow_control::rttvar_us</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00030">cwist_http2_flow_control::srtt_us</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -671,9 +671,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00524">524</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00533">533</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00515">cwist_http2_stream_flow_control_add_send_window_checked()</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00524">cwist_http2_stream_flow_control_add_send_window_checked()</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>.</p>
 
 </div>
 </div>
@@ -713,11 +713,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>false when the increment would overflow the window. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00515">515</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00524">524</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00010">CWIST_HTTP2_MAX_WINDOW</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00524">cwist_http2_stream_flow_control_add_send_window()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00533">cwist_http2_stream_flow_control_add_send_window()</a>.</p>
 
 </div>
 </div>
@@ -747,7 +747,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00531">531</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00540">540</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00010">CWIST_HTTP2_MAX_WINDOW</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>.</p>
 
@@ -789,11 +789,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00297">297</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00303">303</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00046">cwist_http2_stream_flow_control::pending_update</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>
@@ -847,7 +847,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00181">181</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00184">184</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00009">CWIST_HTTP2_INITIAL_STREAM_WINDOW</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00010">CWIST_HTTP2_MAX_WINDOW</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00045">cwist_http2_stream_flow_control::max_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00044">cwist_http2_stream_flow_control::min_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00042">cwist_http2_stream_flow_control::receive_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00047">cwist_http2_stream_flow_control::send_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00041">cwist_http2_stream_flow_control::stream_id</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00043">cwist_http2_stream_flow_control::target_window</a>.</p>
 
@@ -925,9 +925,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>1 when a WINDOW_UPDATE frame was written, 0 when the stream is ineligible or no update is due, -1 when <code>flow_control</code> arguments are NULL or the frame could not be serialized. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00443">443</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00451">451</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00011">CWIST_HTTP2_MAX_RECEIVE_WINDOW</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00034">cwist_http2_flow_control::last_window_update_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00048">cwist_http2_stream_flow_control::last_window_update_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00045">cwist_http2_stream_flow_control::max_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00044">cwist_http2_stream_flow_control::min_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00046">cwist_http2_stream_flow_control::pending_update</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00042">cwist_http2_stream_flow_control::receive_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00032">cwist_http2_flow_control::rtt_initialized</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00030">cwist_http2_flow_control::srtt_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00041">cwist_http2_stream_flow_control::stream_id</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00043">cwist_http2_stream_flow_control::target_window</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00011">CWIST_HTTP2_MAX_RECEIVE_WINDOW</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00048">cwist_http2_stream_flow_control::last_window_update_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00045">cwist_http2_stream_flow_control::max_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00044">cwist_http2_stream_flow_control::min_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00046">cwist_http2_stream_flow_control::pending_update</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00042">cwist_http2_stream_flow_control::receive_window</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00032">cwist_http2_flow_control::rtt_initialized</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00030">cwist_http2_flow_control::srtt_us</a>, <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00041">cwist_http2_stream_flow_control::stream_id</a>, and <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00043">cwist_http2_stream_flow_control::target_window</a>.</p>
 
 </div>
 </div>
@@ -973,11 +973,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00262">262</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html#l00268">268</a> of file <a class="el" href="../../d9/d16/http2__flow__control_8c_source.html">http2_flow_control.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/de9/http2__flow__control_8h_source.html#l00042">cwist_http2_stream_flow_control::receive_window</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>

@@ -227,6 +227,10 @@ Macros</h2></td></tr>
 <tr class="separator:ac1a2251d9b7a3d5ef88957bd0a5d1ce8"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a84156430fbd5da09674529bdb15d30d1" id="r_a84156430fbd5da09674529bdb15d30d1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d62/transport_8c.html#a84156430fbd5da09674529bdb15d30d1">PROXY_UDP_MAX_DGRAM</a>&#160;&#160;&#160;65535</td></tr>
 <tr class="separator:a84156430fbd5da09674529bdb15d30d1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aad58d2f4e1965b9b744df2ec3db79022" id="r_aad58d2f4e1965b9b744df2ec3db79022"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d62/transport_8c.html#aad58d2f4e1965b9b744df2ec3db79022">PROXY_UDP_MAX_BATCH</a>&#160;&#160;&#160;64</td></tr>
+<tr class="separator:aad58d2f4e1965b9b744df2ec3db79022"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a416dc53e0ff622ff60e149aa35ac2c9a" id="r_a416dc53e0ff622ff60e149aa35ac2c9a"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/d62/transport_8c.html#a416dc53e0ff622ff60e149aa35ac2c9a">PROXY_UDP_MAX_RETIRED</a>&#160;&#160;&#160;64</td></tr>
+<tr class="separator:a416dc53e0ff622ff60e149aa35ac2c9a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
@@ -331,6 +335,22 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="aad58d2f4e1965b9b744df2ec3db79022" name="aad58d2f4e1965b9b744df2ec3db79022"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aad58d2f4e1965b9b744df2ec3db79022">&#9670;&#160;</a></span>PROXY_UDP_MAX_BATCH</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define PROXY_UDP_MAX_BATCH&#160;&#160;&#160;64</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00030">30</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+
+</div>
+</div>
 <a id="a84156430fbd5da09674529bdb15d30d1" name="a84156430fbd5da09674529bdb15d30d1"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a84156430fbd5da09674529bdb15d30d1">&#9670;&#160;</a></span>PROXY_UDP_MAX_DGRAM</h2>
 
@@ -344,6 +364,22 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00029">29</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+
+</div>
+</div>
+<a id="a416dc53e0ff622ff60e149aa35ac2c9a" name="a416dc53e0ff622ff60e149aa35ac2c9a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a416dc53e0ff622ff60e149aa35ac2c9a">&#9670;&#160;</a></span>PROXY_UDP_MAX_RETIRED</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define PROXY_UDP_MAX_RETIRED&#160;&#160;&#160;64</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00031">31</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
 
 </div>
 </div>
@@ -445,7 +481,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00446">446</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00460">460</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d1/de2/transport__internal_8h_source.html#l00007">CWIST_PROXY_TRANSPORT_TCP</a>, <a class="el" href="../../d1/de2/transport__internal_8h_source.html#l00008">CWIST_PROXY_TRANSPORT_UDP</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -467,11 +503,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00491">491</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00505">505</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02249">cwist_proxy_listen()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02582">cwist_proxy_listen()</a>.</p>
 
 </div>
 </div>
@@ -491,11 +527,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00557">557</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00571">571</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00529">cwist_proxy_transport_stop()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00543">cwist_proxy_transport_stop()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02362">cwist_proxy_reset()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02695">cwist_proxy_reset()</a>.</p>
 
 </div>
 </div>
@@ -515,11 +551,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00498">498</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00512">512</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d76/proxy_8h_source.html#l00090">cwist_proxy_config::connect_timeout_ms</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00075">cwist_proxy</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00529">cwist_proxy_transport_stop()</a>, <a class="el" href="../../d1/de2/transport__internal_8h_source.html#l00007">CWIST_PROXY_TRANSPORT_TCP</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00024">PROXY_TRANSPORT_CONNECT_TIMEOUT_MS</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d76/proxy_8h_source.html#l00090">cwist_proxy_config::connect_timeout_ms</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00075">cwist_proxy</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00543">cwist_proxy_transport_stop()</a>, <a class="el" href="../../d1/de2/transport__internal_8h_source.html#l00007">CWIST_PROXY_TRANSPORT_TCP</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00024">PROXY_TRANSPORT_CONNECT_TIMEOUT_MS</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02249">cwist_proxy_listen()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02582">cwist_proxy_listen()</a>.</p>
 
 </div>
 </div>
@@ -539,9 +575,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00529">529</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d62/transport_8c_source.html#l00543">543</a> of file <a class="el" href="../../d2/d62/transport_8c_source.html">transport.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02249">cwist_proxy_listen()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00557">cwist_proxy_transport_reset()</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00498">cwist_proxy_transport_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da0/proxy_8c_source.html#l02582">cwist_proxy_listen()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00571">cwist_proxy_transport_reset()</a>, and <a class="el" href="../../d2/d62/transport_8c_source.html#l00512">cwist_proxy_transport_start()</a>.</p>
 
 </div>
 </div>

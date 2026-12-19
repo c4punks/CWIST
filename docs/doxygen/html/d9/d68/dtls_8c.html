@@ -255,7 +255,7 @@ Functions</h2></td></tr>
 
 <p>Datagram BIO for <code>conn:</code> reads return conn-&gt;dtls_in once, writes go to <a class="el" href="../../da/d89/webrtc__internal_8h.html#ab062f397eb30278a911974f1736ce2b2" title="Queue one datagram to the conn&#39;s peer (owner thread).">cwist_webrtc_conn_dtls_out()</a> one datagram per call. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00219">219</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00233">233</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
 
 </div>
 </div>
@@ -304,7 +304,7 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>New SSL_CTX on success, NULL on allocation failure or when certificate/key loading or validation fails. </dd></dl>
 <dl class="section note"><dt>Note</dt><dd>Certificate chains are accepted here so self-signed WebRTC certificates can be authenticated by their SDP fingerprint after the handshake. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00133">133</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00147">147</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../df/d6d/ssl_8h_source.html#l00113">SSL_CTX_check_private_key</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00099">SSL_CTX_free</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00098">SSL_CTX_new</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00106">SSL_CTX_set_min_proto_version</a>, <a class="el" href="../../df/d6d/ssl_8h_source.html#l00124">SSL_CTX_set_verify</a>, and <a class="el" href="../../df/d6d/ssl_8h_source.html#l00081">SSL_VERIFY_PEER</a>.</p>
 
@@ -366,7 +366,7 @@ Functions</h2></td></tr>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d5/d67/evp_8h_source.html#l00023">EVP_MAX_MD_SIZE</a>, and <a class="el" href="../../d5/d67/evp_8h_source.html#l00025">EVP_sha256</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/d68/dtls_8c_source.html#l00107">cwist_dtls_verify_fingerprint()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/d68/dtls_8c_source.html#l00121">cwist_dtls_verify_fingerprint()</a>.</p>
 
 </div>
 </div>
@@ -434,7 +434,7 @@ Functions</h2></td></tr>
 <p>DTLS link MTU (bytes per datagram) used for handshake fragmentation.</p>
 <dl class="section return"><dt>Returns</dt><dd>The value of CWIST_DTLS_MTU (1200). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00150">150</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00164">164</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d68/dtls_8c_source.html#l00023">CWIST_DTLS_MTU</a>.</p>
 
@@ -468,7 +468,7 @@ Functions</h2></td></tr>
 
 <p>Require the peer certificate to match an SDP SHA-256 fingerprint. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00107">107</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/d68/dtls_8c_source.html#l00121">121</a> of file <a class="el" href="../../d9/d68/dtls_8c_source.html">dtls.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d68/dtls_8c_source.html#l00091">cwist_dtls_fingerprint()</a>.</p>
 

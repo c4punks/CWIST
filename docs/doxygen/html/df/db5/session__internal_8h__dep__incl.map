@@ -1,7 +1,9 @@
 <map id="src/net/http/session_internal.h" name="src/net/http/session_internal.h">
-<area shape="rect" id="Node000001" title=" " alt="" coords="96,5,245,45"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="183,5,332,45"/>
 <area shape="rect" id="Node000002" href="$de/d67/session_8c.html" title="Signed client&#45;side session cookie implementation." alt="" coords="5,93,165,119"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="142,57,100,95,96,91,138,53"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="205,53,112,96,110,91,203,49"/>
 <area shape="rect" id="Node000003" href="$df/d7f/app_8c.html" title=" " alt="" coords="190,93,325,119"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="204,53,246,91,243,95,200,57"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="260,59,260,93,255,93,255,59"/>
+<area shape="rect" id="Node000004" href="$df/d33/csrf_8c.html" title="Signed double&#45;submit CSRF protection." alt="" coords="349,93,483,119"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="309,49,394,91,391,96,306,54"/>
 </map>

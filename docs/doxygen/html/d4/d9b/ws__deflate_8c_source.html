@@ -688,163 +688,167 @@ $(document).ready(function(){initNavTree('d4/d9b/ws__deflate_8c_source.html','..
 <div class="line"><a id="l00549" name="l00549"></a><span class="lineno">  549</span>    z_stream *z = &amp;n-&gt;z;</div>
 <div class="line"><a id="l00550" name="l00550"></a><span class="lineno">  550</span> </div>
 <div class="line"><a id="l00551" name="l00551"></a><span class="lineno">  551</span>    uLong bound = deflateBound(z, (uLong)len);</div>
-<div class="line"><a id="l00552" name="l00552"></a><span class="lineno">  552</span>    <span class="keywordtype">int</span> rc = -1;</div>
+<div class="line"><a id="l00552" name="l00552"></a><span class="lineno">  552</span>    <span class="keywordtype">int</span> rc = 0;</div>
 <div class="line"><a id="l00553" name="l00553"></a><span class="lineno">  553</span>    uint8_t *out = NULL;</div>
-<div class="line"><a id="l00554" name="l00554"></a><span class="lineno">  554</span>    <span class="keywordflow">if</span> (bound &lt;= SIZE_MAX - 16) {</div>
-<div class="line"><a id="l00555" name="l00555"></a><span class="lineno">  555</span>        <span class="keywordtype">size_t</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = (size_t)bound + 16;</div>
-<div class="line"><a id="l00556" name="l00556"></a><span class="lineno">  556</span>        out = (uint8_t *)<a class="code hl_function" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a>(<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> + 1); <span class="comment">/* +1 keeps a NUL terminator */</span></div>
-<div class="line"><a id="l00557" name="l00557"></a><span class="lineno">  557</span>        <span class="keywordflow">if</span> (out) {</div>
-<div class="line"><a id="l00558" name="l00558"></a><span class="lineno">  558</span>            z-&gt;next_in = (Bytef *)data;</div>
-<div class="line"><a id="l00559" name="l00559"></a><span class="lineno">  559</span>            z-&gt;avail_in = (uInt)len;</div>
-<div class="line"><a id="l00560" name="l00560"></a><span class="lineno">  560</span>            z-&gt;next_out = out;</div>
-<div class="line"><a id="l00561" name="l00561"></a><span class="lineno">  561</span>            z-&gt;avail_out = (uInt)<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>;</div>
-<div class="line"><a id="l00562" name="l00562"></a><span class="lineno">  562</span>            <span class="keywordflow">if</span> (deflate(z, Z_SYNC_FLUSH) == Z_OK) {</div>
-<div class="line"><a id="l00563" name="l00563"></a><span class="lineno">  563</span>                <span class="keywordtype">size_t</span> produced = <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> - z-&gt;avail_out;</div>
-<div class="line"><a id="l00564" name="l00564"></a><span class="lineno">  564</span>                <span class="keywordflow">if</span> (produced &gt;= 4 &amp;&amp; out[produced - 4] == 0x00 &amp;&amp; out[produced - 3] == 0x00 &amp;&amp;</div>
-<div class="line"><a id="l00565" name="l00565"></a><span class="lineno">  565</span>                    out[produced - 2] == 0xff &amp;&amp; out[produced - 1] == 0xff) {</div>
-<div class="line"><a id="l00566" name="l00566"></a><span class="lineno">  566</span>                    produced -= 4;</div>
-<div class="line"><a id="l00567" name="l00567"></a><span class="lineno">  567</span>                    <span class="keywordflow">if</span> (produced &gt;= len) {</div>
-<div class="line"><a id="l00568" name="l00568"></a><span class="lineno">  568</span>                        rc = 0; <span class="comment">/* no gain: send it as it is */</span></div>
-<div class="line"><a id="l00569" name="l00569"></a><span class="lineno">  569</span>                    } <span class="keywordflow">else</span> {</div>
-<div class="line"><a id="l00570" name="l00570"></a><span class="lineno">  570</span>                        out[produced] = 0x00;</div>
-<div class="line"><a id="l00571" name="l00571"></a><span class="lineno">  571</span>                        *out_buf = out;</div>
-<div class="line"><a id="l00572" name="l00572"></a><span class="lineno">  572</span>                        *out_len = produced;</div>
-<div class="line"><a id="l00573" name="l00573"></a><span class="lineno">  573</span>                        out = NULL;</div>
-<div class="line"><a id="l00574" name="l00574"></a><span class="lineno">  574</span>                        rc = 1;</div>
-<div class="line"><a id="l00575" name="l00575"></a><span class="lineno">  575</span>                    }</div>
-<div class="line"><a id="l00576" name="l00576"></a><span class="lineno">  576</span>                }</div>
-<div class="line"><a id="l00577" name="l00577"></a><span class="lineno">  577</span>            }</div>
-<div class="line"><a id="l00578" name="l00578"></a><span class="lineno">  578</span>        }</div>
-<div class="line"><a id="l00579" name="l00579"></a><span class="lineno">  579</span>    }</div>
-<div class="line"><a id="l00580" name="l00580"></a><span class="lineno">  580</span>    <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
-<div class="line"><a id="l00581" name="l00581"></a><span class="lineno">  581</span>    ws_zpool_put_deflate(d-&gt;server_window_bits, n);</div>
-<div class="line"><a id="l00582" name="l00582"></a><span class="lineno">  582</span>    <span class="keywordflow">return</span> rc;</div>
-<div class="line"><a id="l00583" name="l00583"></a><span class="lineno">  583</span>}</div>
+<div class="line"><a id="l00554" name="l00554"></a><span class="lineno">  554</span>    <span class="keywordflow">if</span> (bound &lt;= SIZE_MAX - 17 &amp;&amp; (<span class="keywordtype">size_t</span>)bound + 16 &lt;= (<span class="keywordtype">size_t</span>)UINT_MAX) {</div>
+<div class="line"><a id="l00555" name="l00555"></a><span class="lineno">  555</span>        rc = -1;</div>
+<div class="line"><a id="l00556" name="l00556"></a><span class="lineno">  556</span>        <span class="keywordtype">size_t</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = (size_t)bound + 16;</div>
+<div class="line"><a id="l00557" name="l00557"></a><span class="lineno">  557</span>        out = (uint8_t *)<a class="code hl_function" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a>(<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> + 1); <span class="comment">/* +1 keeps a NUL terminator */</span></div>
+<div class="line"><a id="l00558" name="l00558"></a><span class="lineno">  558</span>        <span class="keywordflow">if</span> (out) {</div>
+<div class="line"><a id="l00559" name="l00559"></a><span class="lineno">  559</span>            z-&gt;next_in = (Bytef *)data;</div>
+<div class="line"><a id="l00560" name="l00560"></a><span class="lineno">  560</span>            z-&gt;avail_in = (uInt)len;</div>
+<div class="line"><a id="l00561" name="l00561"></a><span class="lineno">  561</span>            z-&gt;next_out = out;</div>
+<div class="line"><a id="l00562" name="l00562"></a><span class="lineno">  562</span>            z-&gt;avail_out = (uInt)<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>;</div>
+<div class="line"><a id="l00563" name="l00563"></a><span class="lineno">  563</span>            <span class="keywordflow">if</span> (deflate(z, Z_SYNC_FLUSH) == Z_OK) {</div>
+<div class="line"><a id="l00564" name="l00564"></a><span class="lineno">  564</span>                <span class="keywordtype">size_t</span> produced = <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> - z-&gt;avail_out;</div>
+<div class="line"><a id="l00565" name="l00565"></a><span class="lineno">  565</span>                <span class="keywordflow">if</span> (produced &gt;= 4 &amp;&amp; out[produced - 4] == 0x00 &amp;&amp; out[produced - 3] == 0x00 &amp;&amp;</div>
+<div class="line"><a id="l00566" name="l00566"></a><span class="lineno">  566</span>                    out[produced - 2] == 0xff &amp;&amp; out[produced - 1] == 0xff) {</div>
+<div class="line"><a id="l00567" name="l00567"></a><span class="lineno">  567</span>                    produced -= 4;</div>
+<div class="line"><a id="l00568" name="l00568"></a><span class="lineno">  568</span>                    <span class="keywordflow">if</span> (produced &gt;= len) {</div>
+<div class="line"><a id="l00569" name="l00569"></a><span class="lineno">  569</span>                        rc = 0; <span class="comment">/* no gain: send it as it is */</span></div>
+<div class="line"><a id="l00570" name="l00570"></a><span class="lineno">  570</span>                    } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00571" name="l00571"></a><span class="lineno">  571</span>                        out[produced] = 0x00;</div>
+<div class="line"><a id="l00572" name="l00572"></a><span class="lineno">  572</span>                        *out_buf = out;</div>
+<div class="line"><a id="l00573" name="l00573"></a><span class="lineno">  573</span>                        *out_len = produced;</div>
+<div class="line"><a id="l00574" name="l00574"></a><span class="lineno">  574</span>                        out = NULL;</div>
+<div class="line"><a id="l00575" name="l00575"></a><span class="lineno">  575</span>                        rc = 1;</div>
+<div class="line"><a id="l00576" name="l00576"></a><span class="lineno">  576</span>                    }</div>
+<div class="line"><a id="l00577" name="l00577"></a><span class="lineno">  577</span>                }</div>
+<div class="line"><a id="l00578" name="l00578"></a><span class="lineno">  578</span>            }</div>
+<div class="line"><a id="l00579" name="l00579"></a><span class="lineno">  579</span>        }</div>
+<div class="line"><a id="l00580" name="l00580"></a><span class="lineno">  580</span>    }</div>
+<div class="line"><a id="l00581" name="l00581"></a><span class="lineno">  581</span>    <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
+<div class="line"><a id="l00582" name="l00582"></a><span class="lineno">  582</span>    ws_zpool_put_deflate(d-&gt;server_window_bits, n);</div>
+<div class="line"><a id="l00583" name="l00583"></a><span class="lineno">  583</span>    <span class="keywordflow">return</span> rc;</div>
+<div class="line"><a id="l00584" name="l00584"></a><span class="lineno">  584</span>}</div>
 </div>
-<div class="line"><a id="l00584" name="l00584"></a><span class="lineno">  584</span> </div>
-<div class="line"><a id="l00585" name="l00585"></a><span class="lineno">  585</span><span class="comment">/* Default cap on one inflated message (#1506). The uncompressed-message caps</span></div>
-<div class="line"><a id="l00586" name="l00586"></a><span class="lineno">  586</span><span class="comment"> * (64 MiB) are sized for bytes the peer actually sends; with deflate a 64 KiB</span></div>
-<div class="line"><a id="l00587" name="l00587"></a><span class="lineno">  587</span><span class="comment"> * frame can inflate to 64 MiB, so inflated output gets its own, much smaller</span></div>
-<div class="line"><a id="l00588" name="l00588"></a><span class="lineno">  588</span><span class="comment"> * default. CWIST_WS_MAX_INFLATED_BYTES raises or lowers it. */</span></div>
-<div class="line"><a id="l00589" name="l00589"></a><span class="lineno"><a class="line" href="../../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7">  589</a></span><span class="preprocessor">#define WS_DEFLATE_MAX_INFLATED_DEFAULT ((size_t)4u * 1024u * 1024u)</span></div>
-<div class="line"><a id="l00590" name="l00590"></a><span class="lineno">  590</span> </div>
-<div class="foldopen" id="foldopen00591" data-start="{" data-end="}">
-<div class="line"><a id="l00591" name="l00591"></a><span class="lineno"><a class="line" href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">  591</a></span><span class="keywordtype">size_t</span> <a class="code hl_function" href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">ws_deflate_max_inflated_bytes</a>(<span class="keywordtype">void</span>) {</div>
-<div class="line"><a id="l00592" name="l00592"></a><span class="lineno">  592</span>    <span class="keyword">static</span> _Atomic <span class="keywordtype">long</span> <span class="keywordtype">long</span> cached = -1;</div>
-<div class="line"><a id="l00593" name="l00593"></a><span class="lineno">  593</span>    <span class="keywordtype">long</span> <span class="keywordtype">long</span> v = atomic_load_explicit(&amp;cached, memory_order_relaxed);</div>
-<div class="line"><a id="l00594" name="l00594"></a><span class="lineno">  594</span>    <span class="keywordflow">if</span> (v &lt; 0) {</div>
-<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>        v = (<span class="keywordtype">long</span> long)<a class="code hl_define" href="../../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7">WS_DEFLATE_MAX_INFLATED_DEFAULT</a>;</div>
-<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span>        <span class="keyword">const</span> <span class="keywordtype">char</span> *env = getenv(<span class="stringliteral">&quot;CWIST_WS_MAX_INFLATED_BYTES&quot;</span>);</div>
-<div class="line"><a id="l00597" name="l00597"></a><span class="lineno">  597</span>        <span class="keywordflow">if</span> (env &amp;&amp; *env) {</div>
-<div class="line"><a id="l00598" name="l00598"></a><span class="lineno">  598</span>            <span class="keywordtype">char</span> *end = NULL;</div>
-<div class="line"><a id="l00599" name="l00599"></a><span class="lineno">  599</span>            <span class="keywordtype">long</span> <span class="keywordtype">long</span> parsed = strtoll(env, &amp;end, 10);</div>
-<div class="line"><a id="l00600" name="l00600"></a><span class="lineno">  600</span>            <span class="keywordflow">if</span> (end != env &amp;&amp; *end == <span class="charliteral">&#39;\0&#39;</span> &amp;&amp; parsed &gt; 0) v = parsed;</div>
-<div class="line"><a id="l00601" name="l00601"></a><span class="lineno">  601</span>        }</div>
-<div class="line"><a id="l00602" name="l00602"></a><span class="lineno">  602</span>        atomic_store_explicit(&amp;cached, v, memory_order_relaxed);</div>
-<div class="line"><a id="l00603" name="l00603"></a><span class="lineno">  603</span>    }</div>
-<div class="line"><a id="l00604" name="l00604"></a><span class="lineno">  604</span>    <span class="keywordflow">return</span> (<span class="keywordtype">size_t</span>)v;</div>
-<div class="line"><a id="l00605" name="l00605"></a><span class="lineno">  605</span>}</div>
+<div class="line"><a id="l00585" name="l00585"></a><span class="lineno">  585</span> </div>
+<div class="line"><a id="l00586" name="l00586"></a><span class="lineno">  586</span><span class="comment">/* Default cap on one inflated message (#1506). The uncompressed-message caps</span></div>
+<div class="line"><a id="l00587" name="l00587"></a><span class="lineno">  587</span><span class="comment"> * (64 MiB) are sized for bytes the peer actually sends; with deflate a 64 KiB</span></div>
+<div class="line"><a id="l00588" name="l00588"></a><span class="lineno">  588</span><span class="comment"> * frame can inflate to 64 MiB, so inflated output gets its own, much smaller</span></div>
+<div class="line"><a id="l00589" name="l00589"></a><span class="lineno">  589</span><span class="comment"> * default. CWIST_WS_MAX_INFLATED_BYTES raises or lowers it. */</span></div>
+<div class="line"><a id="l00590" name="l00590"></a><span class="lineno"><a class="line" href="../../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7">  590</a></span><span class="preprocessor">#define WS_DEFLATE_MAX_INFLATED_DEFAULT ((size_t)4u * 1024u * 1024u)</span></div>
+<div class="line"><a id="l00591" name="l00591"></a><span class="lineno">  591</span> </div>
+<div class="foldopen" id="foldopen00592" data-start="{" data-end="}">
+<div class="line"><a id="l00592" name="l00592"></a><span class="lineno"><a class="line" href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">  592</a></span><span class="keywordtype">size_t</span> <a class="code hl_function" href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">ws_deflate_max_inflated_bytes</a>(<span class="keywordtype">void</span>) {</div>
+<div class="line"><a id="l00593" name="l00593"></a><span class="lineno">  593</span>    <span class="keyword">static</span> _Atomic <span class="keywordtype">long</span> <span class="keywordtype">long</span> cached = -1;</div>
+<div class="line"><a id="l00594" name="l00594"></a><span class="lineno">  594</span>    <span class="keywordtype">long</span> <span class="keywordtype">long</span> v = atomic_load_explicit(&amp;cached, memory_order_relaxed);</div>
+<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>    <span class="keywordflow">if</span> (v &lt; 0) {</div>
+<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span>        v = (<span class="keywordtype">long</span> long)<a class="code hl_define" href="../../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7">WS_DEFLATE_MAX_INFLATED_DEFAULT</a>;</div>
+<div class="line"><a id="l00597" name="l00597"></a><span class="lineno">  597</span>        <span class="keyword">const</span> <span class="keywordtype">char</span> *env = getenv(<span class="stringliteral">&quot;CWIST_WS_MAX_INFLATED_BYTES&quot;</span>);</div>
+<div class="line"><a id="l00598" name="l00598"></a><span class="lineno">  598</span>        <span class="keywordflow">if</span> (env &amp;&amp; *env) {</div>
+<div class="line"><a id="l00599" name="l00599"></a><span class="lineno">  599</span>            <span class="keywordtype">char</span> *end = NULL;</div>
+<div class="line"><a id="l00600" name="l00600"></a><span class="lineno">  600</span>            <span class="keywordtype">long</span> <span class="keywordtype">long</span> parsed = strtoll(env, &amp;end, 10);</div>
+<div class="line"><a id="l00601" name="l00601"></a><span class="lineno">  601</span>            <span class="keywordflow">if</span> (end != env &amp;&amp; *end == <span class="charliteral">&#39;\0&#39;</span> &amp;&amp; parsed &gt; 0) v = parsed;</div>
+<div class="line"><a id="l00602" name="l00602"></a><span class="lineno">  602</span>        }</div>
+<div class="line"><a id="l00603" name="l00603"></a><span class="lineno">  603</span>        <span class="comment">/* Keep cap + 2 representable in size_t on 32-bit and 64-bit targets. */</span></div>
+<div class="line"><a id="l00604" name="l00604"></a><span class="lineno">  604</span>        <span class="keywordflow">if</span> ((<span class="keywordtype">unsigned</span> <span class="keywordtype">long</span> <span class="keywordtype">long</span>)v &gt; (<span class="keywordtype">unsigned</span> <span class="keywordtype">long</span> <span class="keywordtype">long</span>)(SIZE_MAX - 2))</div>
+<div class="line"><a id="l00605" name="l00605"></a><span class="lineno">  605</span>            v = (<span class="keywordtype">long</span> long)(SIZE_MAX - 2);</div>
+<div class="line"><a id="l00606" name="l00606"></a><span class="lineno">  606</span>        atomic_store_explicit(&amp;cached, v, memory_order_relaxed);</div>
+<div class="line"><a id="l00607" name="l00607"></a><span class="lineno">  607</span>    }</div>
+<div class="line"><a id="l00608" name="l00608"></a><span class="lineno">  608</span>    <span class="keywordflow">return</span> (<span class="keywordtype">size_t</span>)v;</div>
+<div class="line"><a id="l00609" name="l00609"></a><span class="lineno">  609</span>}</div>
 </div>
-<div class="line"><a id="l00606" name="l00606"></a><span class="lineno">  606</span> </div>
-<div class="line"><a id="l00607" name="l00607"></a><span class="lineno">  607</span><span class="keyword">static</span> uint8_t *ws_deflate_inflate_with(z_stream *zs, <span class="keyword">const</span> uint8_t *data, <span class="keywordtype">size_t</span> len,</div>
-<div class="line"><a id="l00608" name="l00608"></a><span class="lineno">  608</span>                                        <span class="keywordtype">size_t</span> max_out, <span class="keywordtype">size_t</span> *out_len, <span class="keywordtype">bool</span> *too_big);</div>
-<div class="line"><a id="l00609" name="l00609"></a><span class="lineno">  609</span> </div>
-<div class="foldopen" id="foldopen00610" data-start="{" data-end="}">
-<div class="line"><a id="l00610" name="l00610"></a><span class="lineno"><a class="line" href="../../d4/d9b/ws__deflate_8c.html#abd4f4e6c39ecf197821d245ecc502d45">  610</a></span>uint8_t *<a class="code hl_function" href="../../d4/d9b/ws__deflate_8c.html#abd4f4e6c39ecf197821d245ecc502d45">ws_deflate_decompress</a>(ws_deflate *d, <span class="keyword">const</span> uint8_t *data, <span class="keywordtype">size_t</span> len, <span class="keywordtype">size_t</span> max_out,</div>
-<div class="line"><a id="l00611" name="l00611"></a><span class="lineno">  611</span>                               <span class="keywordtype">size_t</span> *out_len, <span class="keywordtype">bool</span> *too_big) {</div>
-<div class="line"><a id="l00612" name="l00612"></a><span class="lineno">  612</span>    <span class="keywordflow">if</span> (too_big) *too_big = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00613" name="l00613"></a><span class="lineno">  613</span>    <span class="keywordflow">if</span> (!d || !out_len || (len &gt; 0 &amp;&amp; !data)) <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00614" name="l00614"></a><span class="lineno">  614</span>    *out_len = 0;</div>
-<div class="line"><a id="l00615" name="l00615"></a><span class="lineno">  615</span>    <span class="keywordtype">size_t</span> limit = <a class="code hl_function" href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">ws_deflate_max_inflated_bytes</a>();</div>
-<div class="line"><a id="l00616" name="l00616"></a><span class="lineno">  616</span>    <span class="keywordflow">if</span> (max_out == 0 || max_out &gt; limit) max_out = limit;</div>
-<div class="line"><a id="l00617" name="l00617"></a><span class="lineno">  617</span> </div>
-<div class="line"><a id="l00618" name="l00618"></a><span class="lineno">  618</span>    <a class="code hl_typedef" href="../../d4/d9b/ws__deflate_8c.html#a122a5b0236095e1308c4d8ed1cf41b55">ws_zpool_node</a> *zn = ws_zpool_get_inflate(d-&gt;client_window_bits);</div>
-<div class="line"><a id="l00619" name="l00619"></a><span class="lineno">  619</span>    <span class="keywordflow">if</span> (!zn) <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00620" name="l00620"></a><span class="lineno">  620</span>    uint8_t *res = ws_deflate_inflate_with(&amp;zn-&gt;z, data, len, max_out, out_len, too_big);</div>
-<div class="line"><a id="l00621" name="l00621"></a><span class="lineno">  621</span>    ws_zpool_put_inflate(d-&gt;client_window_bits, zn);</div>
-<div class="line"><a id="l00622" name="l00622"></a><span class="lineno">  622</span>    <span class="keywordflow">return</span> res;</div>
-<div class="line"><a id="l00623" name="l00623"></a><span class="lineno">  623</span>}</div>
+<div class="line"><a id="l00610" name="l00610"></a><span class="lineno">  610</span> </div>
+<div class="line"><a id="l00611" name="l00611"></a><span class="lineno">  611</span><span class="keyword">static</span> uint8_t *ws_deflate_inflate_with(z_stream *zs, <span class="keyword">const</span> uint8_t *data, <span class="keywordtype">size_t</span> len,</div>
+<div class="line"><a id="l00612" name="l00612"></a><span class="lineno">  612</span>                                        <span class="keywordtype">size_t</span> max_out, <span class="keywordtype">size_t</span> *out_len, <span class="keywordtype">bool</span> *too_big);</div>
+<div class="line"><a id="l00613" name="l00613"></a><span class="lineno">  613</span> </div>
+<div class="foldopen" id="foldopen00614" data-start="{" data-end="}">
+<div class="line"><a id="l00614" name="l00614"></a><span class="lineno"><a class="line" href="../../d4/d9b/ws__deflate_8c.html#abd4f4e6c39ecf197821d245ecc502d45">  614</a></span>uint8_t *<a class="code hl_function" href="../../d4/d9b/ws__deflate_8c.html#abd4f4e6c39ecf197821d245ecc502d45">ws_deflate_decompress</a>(ws_deflate *d, <span class="keyword">const</span> uint8_t *data, <span class="keywordtype">size_t</span> len, <span class="keywordtype">size_t</span> max_out,</div>
+<div class="line"><a id="l00615" name="l00615"></a><span class="lineno">  615</span>                               <span class="keywordtype">size_t</span> *out_len, <span class="keywordtype">bool</span> *too_big) {</div>
+<div class="line"><a id="l00616" name="l00616"></a><span class="lineno">  616</span>    <span class="keywordflow">if</span> (too_big) *too_big = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00617" name="l00617"></a><span class="lineno">  617</span>    <span class="keywordflow">if</span> (!d || !out_len || (len &gt; 0 &amp;&amp; !data)) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00618" name="l00618"></a><span class="lineno">  618</span>    *out_len = 0;</div>
+<div class="line"><a id="l00619" name="l00619"></a><span class="lineno">  619</span>    <span class="keywordtype">size_t</span> limit = <a class="code hl_function" href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">ws_deflate_max_inflated_bytes</a>();</div>
+<div class="line"><a id="l00620" name="l00620"></a><span class="lineno">  620</span>    <span class="keywordflow">if</span> (max_out == 0 || max_out &gt; limit) max_out = limit;</div>
+<div class="line"><a id="l00621" name="l00621"></a><span class="lineno">  621</span> </div>
+<div class="line"><a id="l00622" name="l00622"></a><span class="lineno">  622</span>    <a class="code hl_typedef" href="../../d4/d9b/ws__deflate_8c.html#a122a5b0236095e1308c4d8ed1cf41b55">ws_zpool_node</a> *zn = ws_zpool_get_inflate(d-&gt;client_window_bits);</div>
+<div class="line"><a id="l00623" name="l00623"></a><span class="lineno">  623</span>    <span class="keywordflow">if</span> (!zn) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00624" name="l00624"></a><span class="lineno">  624</span>    uint8_t *res = ws_deflate_inflate_with(&amp;zn-&gt;z, data, len, max_out, out_len, too_big);</div>
+<div class="line"><a id="l00625" name="l00625"></a><span class="lineno">  625</span>    ws_zpool_put_inflate(d-&gt;client_window_bits, zn);</div>
+<div class="line"><a id="l00626" name="l00626"></a><span class="lineno">  626</span>    <span class="keywordflow">return</span> res;</div>
+<div class="line"><a id="l00627" name="l00627"></a><span class="lineno">  627</span>}</div>
 </div>
-<div class="line"><a id="l00624" name="l00624"></a><span class="lineno">  624</span> </div>
-<div class="line"><a id="l00625" name="l00625"></a><span class="lineno">  625</span><span class="keyword">static</span> uint8_t *ws_deflate_inflate_with(z_stream *zs, <span class="keyword">const</span> uint8_t *data, <span class="keywordtype">size_t</span> len,</div>
-<div class="line"><a id="l00626" name="l00626"></a><span class="lineno">  626</span>                                        <span class="keywordtype">size_t</span> max_out, <span class="keywordtype">size_t</span> *out_len, <span class="keywordtype">bool</span> *too_big) {</div>
-<div class="line"><a id="l00627" name="l00627"></a><span class="lineno">  627</span>    <span class="comment">/* RFC 7692 section 7.2.2: append 0x00 0x00 0xff 0xff to the payload.</span></div>
-<div class="line"><a id="l00628" name="l00628"></a><span class="lineno">  628</span><span class="comment">     * The input is fed in place and the tail afterwards, so the compressed</span></div>
-<div class="line"><a id="l00629" name="l00629"></a><span class="lineno">  629</span><span class="comment">     * message is not copied (#1506). */</span></div>
-<div class="line"><a id="l00630" name="l00630"></a><span class="lineno">  630</span>    <span class="keyword">static</span> <span class="keyword">const</span> uint8_t <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a>[4] = {0x00, 0x00, 0xff, 0xff};</div>
-<div class="line"><a id="l00631" name="l00631"></a><span class="lineno">  631</span>    <span class="keyword">const</span> uint8_t *in = data;</div>
-<div class="line"><a id="l00632" name="l00632"></a><span class="lineno">  632</span>    <span class="keywordtype">size_t</span> in_left = len;</div>
-<div class="line"><a id="l00633" name="l00633"></a><span class="lineno">  633</span>    <span class="keywordtype">bool</span> tail_fed = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00634" name="l00634"></a><span class="lineno">  634</span> </div>
-<div class="line"><a id="l00635" name="l00635"></a><span class="lineno">  635</span>    <span class="keywordtype">size_t</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = len &gt; (SIZE_MAX - 64) / 2 ? max_out : len * 2 + 64;</div>
-<div class="line"><a id="l00636" name="l00636"></a><span class="lineno">  636</span>    <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &lt; 256) <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = 256;</div>
-<div class="line"><a id="l00637" name="l00637"></a><span class="lineno">  637</span>    <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &gt; max_out) <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = max_out;</div>
-<div class="line"><a id="l00638" name="l00638"></a><span class="lineno">  638</span>    <span class="comment">/* Room for cap + 1 inflated bytes (one past the cap tells &quot;exactly at</span></div>
-<div class="line"><a id="l00639" name="l00639"></a><span class="lineno">  639</span><span class="comment">     * the cap&quot; from &quot;over it&quot;) plus the NUL terminator. */</span></div>
-<div class="line"><a id="l00640" name="l00640"></a><span class="lineno">  640</span>    uint8_t *out = (uint8_t *)<a class="code hl_function" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a>(<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> + 2);</div>
-<div class="line"><a id="l00641" name="l00641"></a><span class="lineno">  641</span>    <span class="keywordflow">if</span> (!out) <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00642" name="l00642"></a><span class="lineno">  642</span> </div>
-<div class="line"><a id="l00643" name="l00643"></a><span class="lineno">  643</span>    <span class="keywordtype">size_t</span> used = 0;</div>
-<div class="line"><a id="l00644" name="l00644"></a><span class="lineno">  644</span>    <span class="keywordflow">for</span> (;;) {</div>
-<div class="line"><a id="l00645" name="l00645"></a><span class="lineno">  645</span>        <span class="keywordflow">if</span> (in_left == 0 &amp;&amp; !tail_fed) {</div>
-<div class="line"><a id="l00646" name="l00646"></a><span class="lineno">  646</span>            in = <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a>;</div>
-<div class="line"><a id="l00647" name="l00647"></a><span class="lineno">  647</span>            in_left = <span class="keyword">sizeof</span>(<a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a>);</div>
-<div class="line"><a id="l00648" name="l00648"></a><span class="lineno">  648</span>            tail_fed = <span class="keyword">true</span>;</div>
-<div class="line"><a id="l00649" name="l00649"></a><span class="lineno">  649</span>        }</div>
-<div class="line"><a id="l00650" name="l00650"></a><span class="lineno">  650</span>        <span class="keywordtype">size_t</span> room = <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> + 1 - used;</div>
-<div class="line"><a id="l00651" name="l00651"></a><span class="lineno">  651</span>        uInt chunk_in = in_left &gt; (size_t)UINT_MAX ? UINT_MAX : (uInt)in_left;</div>
-<div class="line"><a id="l00652" name="l00652"></a><span class="lineno">  652</span>        uInt chunk_out = room &gt; (size_t)UINT_MAX ? UINT_MAX : (uInt)room;</div>
-<div class="line"><a id="l00653" name="l00653"></a><span class="lineno">  653</span>        zs-&gt;next_in = (Bytef *)in;</div>
-<div class="line"><a id="l00654" name="l00654"></a><span class="lineno">  654</span>        zs-&gt;avail_in = chunk_in;</div>
-<div class="line"><a id="l00655" name="l00655"></a><span class="lineno">  655</span>        zs-&gt;next_out = out + used;</div>
-<div class="line"><a id="l00656" name="l00656"></a><span class="lineno">  656</span>        zs-&gt;avail_out = chunk_out;</div>
-<div class="line"><a id="l00657" name="l00657"></a><span class="lineno">  657</span>        <span class="keywordtype">int</span> rc = inflate(zs, Z_SYNC_FLUSH);</div>
-<div class="line"><a id="l00658" name="l00658"></a><span class="lineno">  658</span>        <span class="keywordtype">size_t</span> consumed = chunk_in - zs-&gt;avail_in;</div>
-<div class="line"><a id="l00659" name="l00659"></a><span class="lineno">  659</span>        in += consumed;</div>
-<div class="line"><a id="l00660" name="l00660"></a><span class="lineno">  660</span>        in_left -= consumed;</div>
-<div class="line"><a id="l00661" name="l00661"></a><span class="lineno">  661</span>        used += chunk_out - zs-&gt;avail_out;</div>
-<div class="line"><a id="l00662" name="l00662"></a><span class="lineno">  662</span>        <span class="keywordflow">if</span> (rc != Z_OK &amp;&amp; rc != Z_BUF_ERROR &amp;&amp; rc != Z_STREAM_END) {</div>
-<div class="line"><a id="l00663" name="l00663"></a><span class="lineno">  663</span>            <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
-<div class="line"><a id="l00664" name="l00664"></a><span class="lineno">  664</span>            <span class="keywordflow">return</span> NULL; <span class="comment">/* invalid DEFLATE data */</span></div>
-<div class="line"><a id="l00665" name="l00665"></a><span class="lineno">  665</span>        }</div>
-<div class="line"><a id="l00666" name="l00666"></a><span class="lineno">  666</span>        <span class="keywordflow">if</span> (used &gt; <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>) {</div>
-<div class="line"><a id="l00667" name="l00667"></a><span class="lineno">  667</span>            <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &gt;= max_out) {</div>
-<div class="line"><a id="l00668" name="l00668"></a><span class="lineno">  668</span>                <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
-<div class="line"><a id="l00669" name="l00669"></a><span class="lineno">  669</span>                <span class="keywordflow">if</span> (too_big) *too_big = <span class="keyword">true</span>;</div>
-<div class="line"><a id="l00670" name="l00670"></a><span class="lineno">  670</span>                <span class="keywordflow">return</span> NULL; <span class="comment">/* zip bomb / over the inflated-message cap */</span></div>
-<div class="line"><a id="l00671" name="l00671"></a><span class="lineno">  671</span>            }</div>
-<div class="line"><a id="l00672" name="l00672"></a><span class="lineno">  672</span>            <span class="keywordtype">size_t</span> ncap = <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &gt; max_out / 2 ? max_out : <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> * 2;</div>
-<div class="line"><a id="l00673" name="l00673"></a><span class="lineno">  673</span>            uint8_t *nb = (uint8_t *)<a class="code hl_function" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a>(ncap + 2);</div>
-<div class="line"><a id="l00674" name="l00674"></a><span class="lineno">  674</span>            <span class="keywordflow">if</span> (!nb) {</div>
-<div class="line"><a id="l00675" name="l00675"></a><span class="lineno">  675</span>                <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
-<div class="line"><a id="l00676" name="l00676"></a><span class="lineno">  676</span>                <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00677" name="l00677"></a><span class="lineno">  677</span>            }</div>
-<div class="line"><a id="l00678" name="l00678"></a><span class="lineno">  678</span>            memcpy(nb, out, used);</div>
-<div class="line"><a id="l00679" name="l00679"></a><span class="lineno">  679</span>            <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
-<div class="line"><a id="l00680" name="l00680"></a><span class="lineno">  680</span>            out = nb;</div>
-<div class="line"><a id="l00681" name="l00681"></a><span class="lineno">  681</span>            <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = ncap;</div>
-<div class="line"><a id="l00682" name="l00682"></a><span class="lineno">  682</span>            <span class="keywordflow">continue</span>;</div>
-<div class="line"><a id="l00683" name="l00683"></a><span class="lineno">  683</span>        }</div>
-<div class="line"><a id="l00684" name="l00684"></a><span class="lineno">  684</span>        <span class="keywordflow">if</span> (rc == Z_STREAM_END) <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00685" name="l00685"></a><span class="lineno">  685</span>        <span class="keywordflow">if</span> (zs-&gt;avail_out != 0) {</div>
-<div class="line"><a id="l00686" name="l00686"></a><span class="lineno">  686</span>            <span class="comment">/* Stopped for lack of input. */</span></div>
-<div class="line"><a id="l00687" name="l00687"></a><span class="lineno">  687</span>            <span class="keywordflow">if</span> (tail_fed &amp;&amp; in_left == 0) <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00688" name="l00688"></a><span class="lineno">  688</span>            <span class="keywordflow">if</span> (rc == Z_BUF_ERROR &amp;&amp; in_left != 0) {</div>
-<div class="line"><a id="l00689" name="l00689"></a><span class="lineno">  689</span>                <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
-<div class="line"><a id="l00690" name="l00690"></a><span class="lineno">  690</span>                <span class="keywordflow">return</span> NULL;</div>
-<div class="line"><a id="l00691" name="l00691"></a><span class="lineno">  691</span>            }</div>
-<div class="line"><a id="l00692" name="l00692"></a><span class="lineno">  692</span>        }</div>
-<div class="line"><a id="l00693" name="l00693"></a><span class="lineno">  693</span>    }</div>
-<div class="line"><a id="l00694" name="l00694"></a><span class="lineno">  694</span> </div>
-<div class="line"><a id="l00695" name="l00695"></a><span class="lineno">  695</span>    out[used] = 0x00;</div>
-<div class="line"><a id="l00696" name="l00696"></a><span class="lineno">  696</span>    *out_len = used;</div>
-<div class="line"><a id="l00697" name="l00697"></a><span class="lineno">  697</span>    <span class="keywordflow">return</span> out;</div>
-<div class="line"><a id="l00698" name="l00698"></a><span class="lineno">  698</span>}</div>
+<div class="line"><a id="l00628" name="l00628"></a><span class="lineno">  628</span> </div>
+<div class="line"><a id="l00629" name="l00629"></a><span class="lineno">  629</span><span class="keyword">static</span> uint8_t *ws_deflate_inflate_with(z_stream *zs, <span class="keyword">const</span> uint8_t *data, <span class="keywordtype">size_t</span> len,</div>
+<div class="line"><a id="l00630" name="l00630"></a><span class="lineno">  630</span>                                        <span class="keywordtype">size_t</span> max_out, <span class="keywordtype">size_t</span> *out_len, <span class="keywordtype">bool</span> *too_big) {</div>
+<div class="line"><a id="l00631" name="l00631"></a><span class="lineno">  631</span>    <span class="comment">/* RFC 7692 section 7.2.2: append 0x00 0x00 0xff 0xff to the payload.</span></div>
+<div class="line"><a id="l00632" name="l00632"></a><span class="lineno">  632</span><span class="comment">     * The input is fed in place and the tail afterwards, so the compressed</span></div>
+<div class="line"><a id="l00633" name="l00633"></a><span class="lineno">  633</span><span class="comment">     * message is not copied (#1506). */</span></div>
+<div class="line"><a id="l00634" name="l00634"></a><span class="lineno">  634</span>    <span class="keyword">static</span> <span class="keyword">const</span> uint8_t <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a>[4] = {0x00, 0x00, 0xff, 0xff};</div>
+<div class="line"><a id="l00635" name="l00635"></a><span class="lineno">  635</span>    <span class="keyword">const</span> uint8_t *in = data;</div>
+<div class="line"><a id="l00636" name="l00636"></a><span class="lineno">  636</span>    <span class="keywordtype">size_t</span> in_left = len;</div>
+<div class="line"><a id="l00637" name="l00637"></a><span class="lineno">  637</span>    <span class="keywordtype">bool</span> tail_fed = <span class="keyword">false</span>;</div>
+<div class="line"><a id="l00638" name="l00638"></a><span class="lineno">  638</span> </div>
+<div class="line"><a id="l00639" name="l00639"></a><span class="lineno">  639</span>    <span class="keywordtype">size_t</span> <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = len &gt; (SIZE_MAX - 64) / 2 ? max_out : len * 2 + 64;</div>
+<div class="line"><a id="l00640" name="l00640"></a><span class="lineno">  640</span>    <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &lt; 256) <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = 256;</div>
+<div class="line"><a id="l00641" name="l00641"></a><span class="lineno">  641</span>    <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &gt; max_out) <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = max_out;</div>
+<div class="line"><a id="l00642" name="l00642"></a><span class="lineno">  642</span>    <span class="comment">/* Room for cap + 1 inflated bytes (one past the cap tells &quot;exactly at</span></div>
+<div class="line"><a id="l00643" name="l00643"></a><span class="lineno">  643</span><span class="comment">     * the cap&quot; from &quot;over it&quot;) plus the NUL terminator. */</span></div>
+<div class="line"><a id="l00644" name="l00644"></a><span class="lineno">  644</span>    uint8_t *out = (uint8_t *)<a class="code hl_function" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a>(<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> + 2);</div>
+<div class="line"><a id="l00645" name="l00645"></a><span class="lineno">  645</span>    <span class="keywordflow">if</span> (!out) <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00646" name="l00646"></a><span class="lineno">  646</span> </div>
+<div class="line"><a id="l00647" name="l00647"></a><span class="lineno">  647</span>    <span class="keywordtype">size_t</span> used = 0;</div>
+<div class="line"><a id="l00648" name="l00648"></a><span class="lineno">  648</span>    <span class="keywordflow">for</span> (;;) {</div>
+<div class="line"><a id="l00649" name="l00649"></a><span class="lineno">  649</span>        <span class="keywordflow">if</span> (in_left == 0 &amp;&amp; !tail_fed) {</div>
+<div class="line"><a id="l00650" name="l00650"></a><span class="lineno">  650</span>            in = <a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a>;</div>
+<div class="line"><a id="l00651" name="l00651"></a><span class="lineno">  651</span>            in_left = <span class="keyword">sizeof</span>(<a class="code hl_variable" href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a>);</div>
+<div class="line"><a id="l00652" name="l00652"></a><span class="lineno">  652</span>            tail_fed = <span class="keyword">true</span>;</div>
+<div class="line"><a id="l00653" name="l00653"></a><span class="lineno">  653</span>        }</div>
+<div class="line"><a id="l00654" name="l00654"></a><span class="lineno">  654</span>        <span class="keywordtype">size_t</span> room = <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> + 1 - used;</div>
+<div class="line"><a id="l00655" name="l00655"></a><span class="lineno">  655</span>        uInt chunk_in = in_left &gt; (size_t)UINT_MAX ? UINT_MAX : (uInt)in_left;</div>
+<div class="line"><a id="l00656" name="l00656"></a><span class="lineno">  656</span>        uInt chunk_out = room &gt; (size_t)UINT_MAX ? UINT_MAX : (uInt)room;</div>
+<div class="line"><a id="l00657" name="l00657"></a><span class="lineno">  657</span>        zs-&gt;next_in = (Bytef *)in;</div>
+<div class="line"><a id="l00658" name="l00658"></a><span class="lineno">  658</span>        zs-&gt;avail_in = chunk_in;</div>
+<div class="line"><a id="l00659" name="l00659"></a><span class="lineno">  659</span>        zs-&gt;next_out = out + used;</div>
+<div class="line"><a id="l00660" name="l00660"></a><span class="lineno">  660</span>        zs-&gt;avail_out = chunk_out;</div>
+<div class="line"><a id="l00661" name="l00661"></a><span class="lineno">  661</span>        <span class="keywordtype">int</span> rc = inflate(zs, Z_SYNC_FLUSH);</div>
+<div class="line"><a id="l00662" name="l00662"></a><span class="lineno">  662</span>        <span class="keywordtype">size_t</span> consumed = chunk_in - zs-&gt;avail_in;</div>
+<div class="line"><a id="l00663" name="l00663"></a><span class="lineno">  663</span>        in += consumed;</div>
+<div class="line"><a id="l00664" name="l00664"></a><span class="lineno">  664</span>        in_left -= consumed;</div>
+<div class="line"><a id="l00665" name="l00665"></a><span class="lineno">  665</span>        used += chunk_out - zs-&gt;avail_out;</div>
+<div class="line"><a id="l00666" name="l00666"></a><span class="lineno">  666</span>        <span class="keywordflow">if</span> (rc != Z_OK &amp;&amp; rc != Z_BUF_ERROR &amp;&amp; rc != Z_STREAM_END) {</div>
+<div class="line"><a id="l00667" name="l00667"></a><span class="lineno">  667</span>            <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
+<div class="line"><a id="l00668" name="l00668"></a><span class="lineno">  668</span>            <span class="keywordflow">return</span> NULL; <span class="comment">/* invalid DEFLATE data */</span></div>
+<div class="line"><a id="l00669" name="l00669"></a><span class="lineno">  669</span>        }</div>
+<div class="line"><a id="l00670" name="l00670"></a><span class="lineno">  670</span>        <span class="keywordflow">if</span> (used &gt; <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a>) {</div>
+<div class="line"><a id="l00671" name="l00671"></a><span class="lineno">  671</span>            <span class="keywordflow">if</span> (<a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &gt;= max_out) {</div>
+<div class="line"><a id="l00672" name="l00672"></a><span class="lineno">  672</span>                <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
+<div class="line"><a id="l00673" name="l00673"></a><span class="lineno">  673</span>                <span class="keywordflow">if</span> (too_big) *too_big = <span class="keyword">true</span>;</div>
+<div class="line"><a id="l00674" name="l00674"></a><span class="lineno">  674</span>                <span class="keywordflow">return</span> NULL; <span class="comment">/* zip bomb / over the inflated-message cap */</span></div>
+<div class="line"><a id="l00675" name="l00675"></a><span class="lineno">  675</span>            }</div>
+<div class="line"><a id="l00676" name="l00676"></a><span class="lineno">  676</span>            <span class="keywordtype">size_t</span> ncap = <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> &gt; max_out / 2 ? max_out : <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> * 2;</div>
+<div class="line"><a id="l00677" name="l00677"></a><span class="lineno">  677</span>            uint8_t *nb = (uint8_t *)<a class="code hl_function" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a>(ncap + 2);</div>
+<div class="line"><a id="l00678" name="l00678"></a><span class="lineno">  678</span>            <span class="keywordflow">if</span> (!nb) {</div>
+<div class="line"><a id="l00679" name="l00679"></a><span class="lineno">  679</span>                <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
+<div class="line"><a id="l00680" name="l00680"></a><span class="lineno">  680</span>                <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00681" name="l00681"></a><span class="lineno">  681</span>            }</div>
+<div class="line"><a id="l00682" name="l00682"></a><span class="lineno">  682</span>            memcpy(nb, out, used);</div>
+<div class="line"><a id="l00683" name="l00683"></a><span class="lineno">  683</span>            <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
+<div class="line"><a id="l00684" name="l00684"></a><span class="lineno">  684</span>            out = nb;</div>
+<div class="line"><a id="l00685" name="l00685"></a><span class="lineno">  685</span>            <a class="code hl_variable" href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a> = ncap;</div>
+<div class="line"><a id="l00686" name="l00686"></a><span class="lineno">  686</span>            <span class="keywordflow">continue</span>;</div>
+<div class="line"><a id="l00687" name="l00687"></a><span class="lineno">  687</span>        }</div>
+<div class="line"><a id="l00688" name="l00688"></a><span class="lineno">  688</span>        <span class="keywordflow">if</span> (rc == Z_STREAM_END) <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00689" name="l00689"></a><span class="lineno">  689</span>        <span class="keywordflow">if</span> (zs-&gt;avail_out != 0) {</div>
+<div class="line"><a id="l00690" name="l00690"></a><span class="lineno">  690</span>            <span class="comment">/* Stopped for lack of input. */</span></div>
+<div class="line"><a id="l00691" name="l00691"></a><span class="lineno">  691</span>            <span class="keywordflow">if</span> (tail_fed &amp;&amp; in_left == 0) <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00692" name="l00692"></a><span class="lineno">  692</span>            <span class="keywordflow">if</span> (rc == Z_BUF_ERROR &amp;&amp; in_left != 0) {</div>
+<div class="line"><a id="l00693" name="l00693"></a><span class="lineno">  693</span>                <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>(out);</div>
+<div class="line"><a id="l00694" name="l00694"></a><span class="lineno">  694</span>                <span class="keywordflow">return</span> NULL;</div>
+<div class="line"><a id="l00695" name="l00695"></a><span class="lineno">  695</span>            }</div>
+<div class="line"><a id="l00696" name="l00696"></a><span class="lineno">  696</span>        }</div>
+<div class="line"><a id="l00697" name="l00697"></a><span class="lineno">  697</span>    }</div>
+<div class="line"><a id="l00698" name="l00698"></a><span class="lineno">  698</span> </div>
+<div class="line"><a id="l00699" name="l00699"></a><span class="lineno">  699</span>    out[used] = 0x00;</div>
+<div class="line"><a id="l00700" name="l00700"></a><span class="lineno">  700</span>    *out_len = used;</div>
+<div class="line"><a id="l00701" name="l00701"></a><span class="lineno">  701</span>    <span class="keywordflow">return</span> out;</div>
+<div class="line"><a id="l00702" name="l00702"></a><span class="lineno">  702</span>}</div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
 <div class="ttc" id="aalloc_8h_html_a220abeebe2823e72511d1690fc561306"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a></div><div class="ttdeci">void cwist_free(void *ptr)</div><div class="ttdoc">Free memory obtained via cwist_alloc/cwist_strdup/etc.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00052">alloc.c:52</a></div></div>
 <div class="ttc" id="aalloc_8h_html_aeba69949fe17751318e6b5fc84a74096"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096">cwist_alloc</a></div><div class="ttdeci">void * cwist_alloc(size_t size)</div><div class="ttdoc">Allocate zeroed memory tracked by libttak.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00017">alloc.c:17</a></div></div>
-<div class="ttc" id="ahttp2_8c_html_a49006eba638a52946ded9f99e14e0030"><div class="ttname"><a href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a></div><div class="ttdeci">h2_job * tail</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00752">http2.c:752</a></div></div>
-<div class="ttc" id="ahttp2_8c_html_ad232c732d8925d57e1aba34a430486fb"><div class="ttname"><a href="../../d2/db0/http2_8c.html#ad232c732d8925d57e1aba34a430486fb">head</a></div><div class="ttdeci">h2_job * head</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00751">http2.c:751</a></div></div>
+<div class="ttc" id="ahttp2_8c_html_a49006eba638a52946ded9f99e14e0030"><div class="ttname"><a href="../../d2/db0/http2_8c.html#a49006eba638a52946ded9f99e14e0030">tail</a></div><div class="ttdeci">h2_job * tail</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00753">http2.c:753</a></div></div>
+<div class="ttc" id="ahttp2_8c_html_ad232c732d8925d57e1aba34a430486fb"><div class="ttname"><a href="../../d2/db0/http2_8c.html#ad232c732d8925d57e1aba34a430486fb">head</a></div><div class="ttdeci">h2_job * head</div><div class="ttdef"><b>Definition</b> <a href="../../d2/db0/http2_8c_source.html#l00752">http2.c:752</a></div></div>
 <div class="ttc" id="anet_2http_2http_8h_html"><div class="ttname"><a href="../../d9/dab/net_2http_2http_8h.html">http.h</a></div><div class="ttdoc">HTTP Protocol Definitions and Helpers.</div></div>
 <div class="ttc" id="aotel_8c_html_a76d971a3c552bc58ba9f0d5fceae9806"><div class="ttname"><a href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a></div><div class="ttdeci">size_t count</div><div class="ttdef"><b>Definition</b> <a href="../../d3/db2/otel_8c_source.html#l00062">otel.c:62</a></div></div>
 <div class="ttc" id="aotel_8c_html_a856fa22aef923b4a345805d81580aebe"><div class="ttname"><a href="../../d3/db2/otel_8c.html#a856fa22aef923b4a345805d81580aebe">cap</a></div><div class="ttdeci">size_t cap</div><div class="ttdef"><b>Definition</b> <a href="../../d3/db2/otel_8c_source.html#l00060">otel.c:60</a></div></div>
@@ -862,7 +866,7 @@ $(document).ready(function(){initNavTree('d4/d9b/ws__deflate_8c_source.html','..
 <div class="ttc" id="aws__deflate_8c_html_a0b68234b913728a6333b2956428a67c0"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a0b68234b913728a6333b2956428a67c0">ws_deflate_get</a></div><div class="ttdeci">ws_deflate * ws_deflate_get(const cwist_websocket *ws)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00493">ws_deflate.c:493</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_a122a5b0236095e1308c4d8ed1cf41b55"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a122a5b0236095e1308c4d8ed1cf41b55">ws_zpool_node</a></div><div class="ttdeci">struct ws_zpool_node ws_zpool_node</div></div>
 <div class="ttc" id="aws__deflate_8c_html_a1b9bd3c988c3b35bee6e347c83afd8e5"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a1b9bd3c988c3b35bee6e347c83afd8e5">ws_deflate_pool_streams</a></div><div class="ttdeci">size_t ws_deflate_pool_streams(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00456">ws_deflate.c:456</a></div></div>
-<div class="ttc" id="aws__deflate_8c_html_a23c24cf33741175070b2044f01b6c2ce"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">ws_deflate_max_inflated_bytes</a></div><div class="ttdeci">size_t ws_deflate_max_inflated_bytes(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00591">ws_deflate.c:591</a></div></div>
+<div class="ttc" id="aws__deflate_8c_html_a23c24cf33741175070b2044f01b6c2ce"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a23c24cf33741175070b2044f01b6c2ce">ws_deflate_max_inflated_bytes</a></div><div class="ttdeci">size_t ws_deflate_max_inflated_bytes(void)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00592">ws_deflate.c:592</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_a241257ffd125b90a97fc6ab7a9087571"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a241257ffd125b90a97fc6ab7a9087571">ws_deflate_negotiate_request</a></div><div class="ttdeci">void ws_deflate_negotiate_request(const cwist_http_request *req, ws_deflate_negotiation *out)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00202">ws_deflate.c:202</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_a317bd6970c453106b0aef9acc6897048"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a317bd6970c453106b0aef9acc6897048">ws_deflate_pending_set</a></div><div class="ttdeci">bool ws_deflate_pending_set(int fd, const ws_deflate_negotiation *neg)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00265">ws_deflate.c:265</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_a3f9c0994e7abfa1555e35d22f00f0ddd"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a3f9c0994e7abfa1555e35d22f00f0ddd">ws_deflate_create</a></div><div class="ttdeci">ws_deflate * ws_deflate_create(const ws_deflate_negotiation *neg)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00337">ws_deflate.c:337</a></div></div>
@@ -882,8 +886,8 @@ $(document).ready(function(){initNavTree('d4/d9b/ws__deflate_8c_source.html','..
 <div class="ttc" id="aws__deflate_8c_html_a896312229b57424cfa7770d396bfbd93"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a896312229b57424cfa7770d396bfbd93">WS_ZPOOL_IDLE_MAX</a></div><div class="ttdeci">#define WS_ZPOOL_IDLE_MAX</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00359">ws_deflate.c:359</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_a96c55b6d366dbc325f5a04cc4cd9551f"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a96c55b6d366dbc325f5a04cc4cd9551f">ws_deflate_destroy</a></div><div class="ttdeci">void ws_deflate_destroy(ws_deflate *d)</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00350">ws_deflate.c:350</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_a97dbb36f3889183d6adac33f3ea4c8e4"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#a97dbb36f3889183d6adac33f3ea4c8e4">WS_DEFLATE_BUCKETS</a></div><div class="ttdeci">#define WS_DEFLATE_BUCKETS</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00462">ws_deflate.c:462</a></div></div>
-<div class="ttc" id="aws__deflate_8c_html_abd4f4e6c39ecf197821d245ecc502d45"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#abd4f4e6c39ecf197821d245ecc502d45">ws_deflate_decompress</a></div><div class="ttdeci">uint8_t * ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out, size_t *out_len, bool *too_big)</div><div class="ttdoc">Decompress one whole data message (RFC 7692 section 7.2.2).</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00610">ws_deflate.c:610</a></div></div>
-<div class="ttc" id="aws__deflate_8c_html_acc3d43ea7ac795f1dc4c55cf41b4b5b7"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7">WS_DEFLATE_MAX_INFLATED_DEFAULT</a></div><div class="ttdeci">#define WS_DEFLATE_MAX_INFLATED_DEFAULT</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00589">ws_deflate.c:589</a></div></div>
+<div class="ttc" id="aws__deflate_8c_html_abd4f4e6c39ecf197821d245ecc502d45"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#abd4f4e6c39ecf197821d245ecc502d45">ws_deflate_decompress</a></div><div class="ttdeci">uint8_t * ws_deflate_decompress(ws_deflate *d, const uint8_t *data, size_t len, size_t max_out, size_t *out_len, bool *too_big)</div><div class="ttdoc">Decompress one whole data message (RFC 7692 section 7.2.2).</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00614">ws_deflate.c:614</a></div></div>
+<div class="ttc" id="aws__deflate_8c_html_acc3d43ea7ac795f1dc4c55cf41b4b5b7"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#acc3d43ea7ac795f1dc4c55cf41b4b5b7">WS_DEFLATE_MAX_INFLATED_DEFAULT</a></div><div class="ttdeci">#define WS_DEFLATE_MAX_INFLATED_DEFAULT</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00590">ws_deflate.c:590</a></div></div>
 <div class="ttc" id="aws__deflate_8c_html_af5174422e3c0127f60f5fef9c2b0a630"><div class="ttname"><a href="../../d4/d9b/ws__deflate_8c.html#af5174422e3c0127f60f5fef9c2b0a630">ws_deflate_compress_message</a></div><div class="ttdeci">int ws_deflate_compress_message(ws_deflate *d, const uint8_t *data, size_t len, uint8_t **out_buf, size_t *out_len)</div><div class="ttdoc">Compress one whole data message (RFC 7692 section 7.2.1), or decide to send it uncompressed.</div><div class="ttdef"><b>Definition</b> <a href="../../d4/d9b/ws__deflate_8c_source.html#l00537">ws_deflate.c:537</a></div></div>
 <div class="ttc" id="aws__deflate_8h_html"><div class="ttname"><a href="../../d7/dd3/ws__deflate_8h.html">ws_deflate.h</a></div><div class="ttdoc">Internal RFC 7692 permessage-deflate support for CWIST WebSockets.</div></div>
 <div class="ttc" id="aws__deflate_8h_html_a767bc7e93d1d4ece49caf63ad60c93fa"><div class="ttname"><a href="../../d7/dd3/ws__deflate_8h.html#a767bc7e93d1d4ece49caf63ad60c93fa">ws_deflate</a></div><div class="ttdeci">struct ws_deflate ws_deflate</div><div class="ttdef"><b>Definition</b> <a href="../../d7/dd3/ws__deflate_8h_source.html#l00019">ws_deflate.h:19</a></div></div>

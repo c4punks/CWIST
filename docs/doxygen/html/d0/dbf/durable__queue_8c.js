@@ -4,6 +4,7 @@ var durable__queue_8c =
     [ "CWIST_JQ_DEFAULT_MAX_RETRIES", "d0/dbf/durable__queue_8c.html#af3b83c681939e1fcbf57c5d2e23a3d95", null ],
     [ "CWIST_JQ_DEFAULT_VISIBILITY_MS", "d0/dbf/durable__queue_8c.html#afab2ce8eeac943bb1d4aab50f9c6ec5c", null ],
     [ "CWIST_JQ_GROUP", "d0/dbf/durable__queue_8c.html#a3df45d37cbea58574a2373a7ba9cfe31", null ],
+    [ "CWIST_JQ_MAX_AUTOCLAIM_PAGES", "d0/dbf/durable__queue_8c.html#a23e3cc3a33bcf480ff3d3c53d5645bf0", null ],
     [ "CWIST_JQ_MAX_POLL_SLICE_MS", "d0/dbf/durable__queue_8c.html#a1b22d6ca47e8df886f25e54781d8396f", null ],
     [ "jq_dead_count_fn", "d0/dbf/durable__queue_8c.html#abd00118bfaf83a4e406d91c1ed818979", null ],
     [ "cwist_job_attempts", "d0/dbf/durable__queue_8c.html#a82a4d762c0345882dcd00561308030d8", null ],

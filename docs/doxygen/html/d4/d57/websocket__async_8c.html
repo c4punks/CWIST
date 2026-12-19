@@ -300,10 +300,16 @@ Macros</h2></td></tr>
 <tr class="separator:aea06fcb2cd6d147b08071ae4f7d66675"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a165d9025b8d5feacc0653f12fff43ba3" id="r_a165d9025b8d5feacc0653f12fff43ba3"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#a165d9025b8d5feacc0653f12fff43ba3">WS_ASYNC_MAX_MESSAGE_BYTES</a>&#160;&#160;&#160;((size_t)(64u * 1024u * 1024u))</td></tr>
 <tr class="separator:a165d9025b8d5feacc0653f12fff43ba3"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae8ed850d2d776a3d3c92ad67b3a274b3" id="r_ae8ed850d2d776a3d3c92ad67b3a274b3"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#ae8ed850d2d776a3d3c92ad67b3a274b3">WS_ASYNC_MAX_FRAME_HEADER_BYTES</a>&#160;&#160;&#160;((size_t)14u)</td></tr>
+<tr class="separator:ae8ed850d2d776a3d3c92ad67b3a274b3"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a8caf2c77242e9934043f54ed614eff81" id="r_a8caf2c77242e9934043f54ed614eff81"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#a8caf2c77242e9934043f54ed614eff81">WS_ASYNC_MAX_STASH_BYTES</a>&#160;&#160;&#160;((size_t)<a class="el" href="../../d4/d57/websocket__async_8c.html#aea06fcb2cd6d147b08071ae4f7d66675">WS_ASYNC_MAX_PAYLOAD_BYTES</a> + <a class="el" href="../../d4/d57/websocket__async_8c.html#ae8ed850d2d776a3d3c92ad67b3a274b3">WS_ASYNC_MAX_FRAME_HEADER_BYTES</a>)</td></tr>
+<tr class="separator:a8caf2c77242e9934043f54ed614eff81"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aea47dc15a41ca2b941e768194f61be9d" id="r_aea47dc15a41ca2b941e768194f61be9d"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#aea47dc15a41ca2b941e768194f61be9d">WS_ASYNC_PARK_DEADLINE_SEC</a>&#160;&#160;&#160;30u</td></tr>
 <tr class="separator:aea47dc15a41ca2b941e768194f61be9d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5cf032d4c28bb50870c5883e674c052e" id="r_a5cf032d4c28bb50870c5883e674c052e"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#a5cf032d4c28bb50870c5883e674c052e">WS_ASYNC_READ_CHUNK</a>&#160;&#160;&#160;16384u</td></tr>
 <tr class="separator:a5cf032d4c28bb50870c5883e674c052e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3f59c500363c8a1b4b13a6232741ae43" id="r_a3f59c500363c8a1b4b13a6232741ae43"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#a3f59c500363c8a1b4b13a6232741ae43">WS_ASYNC_READ_BUDGET</a>&#160;&#160;&#160;((size_t)(256u * 1024u))</td></tr>
+<tr class="separator:a3f59c500363c8a1b4b13a6232741ae43"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a584c148e06670448d9198be0f413f1d1" id="r_a584c148e06670448d9198be0f413f1d1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#a584c148e06670448d9198be0f413f1d1">WS_ASYNC_MAX_PARKED_BYTES_DEFAULT</a>&#160;&#160;&#160;(16 * 1024 * 1024 + 10)</td></tr>
 <tr class="separator:a584c148e06670448d9198be0f413f1d1"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa28675a91478dc851ce867eb04a5eda1" id="r_aa28675a91478dc851ce867eb04a5eda1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/d57/websocket__async_8c.html#aa28675a91478dc851ce867eb04a5eda1">WS_ASYNC_SWEEP_SLICE_MS</a>&#160;&#160;&#160;100u</td></tr>
@@ -376,6 +382,22 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="ae8ed850d2d776a3d3c92ad67b3a274b3" name="ae8ed850d2d776a3d3c92ad67b3a274b3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae8ed850d2d776a3d3c92ad67b3a274b3">&#9670;&#160;</a></span>WS_ASYNC_MAX_FRAME_HEADER_BYTES</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WS_ASYNC_MAX_FRAME_HEADER_BYTES&#160;&#160;&#160;((size_t)14u)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00044">44</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+
+</div>
+</div>
 <a id="a165d9025b8d5feacc0653f12fff43ba3" name="a165d9025b8d5feacc0653f12fff43ba3"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a165d9025b8d5feacc0653f12fff43ba3">&#9670;&#160;</a></span>WS_ASYNC_MAX_MESSAGE_BYTES</h2>
 
@@ -404,7 +426,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00311">311</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00318">318</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -424,6 +446,22 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a8caf2c77242e9934043f54ed614eff81" name="a8caf2c77242e9934043f54ed614eff81"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8caf2c77242e9934043f54ed614eff81">&#9670;&#160;</a></span>WS_ASYNC_MAX_STASH_BYTES</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WS_ASYNC_MAX_STASH_BYTES&#160;&#160;&#160;((size_t)<a class="el" href="../../d4/d57/websocket__async_8c.html#aea06fcb2cd6d147b08071ae4f7d66675">WS_ASYNC_MAX_PAYLOAD_BYTES</a> + <a class="el" href="../../d4/d57/websocket__async_8c.html#ae8ed850d2d776a3d3c92ad67b3a274b3">WS_ASYNC_MAX_FRAME_HEADER_BYTES</a>)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00045">45</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+
+</div>
+</div>
 <a id="aea47dc15a41ca2b941e768194f61be9d" name="aea47dc15a41ca2b941e768194f61be9d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aea47dc15a41ca2b941e768194f61be9d">&#9670;&#160;</a></span>WS_ASYNC_PARK_DEADLINE_SEC</h2>
 
@@ -436,7 +474,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00047">47</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00049">49</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+
+</div>
+</div>
+<a id="a3f59c500363c8a1b4b13a6232741ae43" name="a3f59c500363c8a1b4b13a6232741ae43"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3f59c500363c8a1b4b13a6232741ae43">&#9670;&#160;</a></span>WS_ASYNC_READ_BUDGET</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WS_ASYNC_READ_BUDGET&#160;&#160;&#160;((size_t)(256u * 1024u))</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00053">53</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -452,7 +506,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00049">49</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00051">51</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -468,7 +522,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00605">605</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00612">612</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -499,7 +553,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00059">59</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00063">63</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -596,9 +650,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01705">1705</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01762">1762</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01659">cwist_websocket_async_attach_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01716">cwist_websocket_async_attach_ex()</a>.</p>
 
 </div>
 </div>
@@ -662,11 +716,11 @@ Functions</h2></td></tr>
 <p>Identical to <a class="el" href="../../db/dec/ws__async__internal_8h.html#a73e36956d0653cb9ca562cadaaa53851" title="Take ownership of a connected, upgraded fd and drive it reactively.">cwist_websocket_async_attach()</a> plus an optional on_close hook invoked exactly once on the reactor thread at final teardown (before the connection state is freed), and a return value exposing the handle to the caller.</p>
 <dl class="section return"><dt>Returns</dt><dd>Connection handle on success, NULL on failure (fd closed and all state freed before returning). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01659">1659</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01716">1716</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01637">cwist_websocket_async_attach_full()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01694">cwist_websocket_async_attach_full()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00970">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01705">cwist_websocket_async_attach()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00972">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01762">cwist_websocket_async_attach()</a>.</p>
 
 </div>
 </div>
@@ -745,9 +799,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Attach with open notification and a lower per-message receive limit. <code>req</code>, when not NULL, is copied and served by <a class="el" href="../../d6/dad/websocket__async_8h.html#adfbc1ceb4569b1c6a32ccddad123ad12" title="The upgrade request this async connection was created from.">cwist_websocket_async_request()</a> for the connection's lifetime. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01637">1637</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01694">1694</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01659">cwist_websocket_async_attach_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01716">cwist_websocket_async_attach_ex()</a>.</p>
 
 </div>
 </div>
@@ -837,7 +891,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01646">1646</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01703">1703</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -858,7 +912,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Bytes queued for a non-blocking send on the owning reactor thread. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01686">1686</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01743">1743</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -887,7 +941,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00980">980</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00987">987</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>.</p>
 
@@ -920,11 +974,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Close with a specific status code (e.g. graphql-ws 4400-4429 range) on the wire, mirroring <a class="el" href="../../d6/dad/websocket__async_8h.html#a58cd0931439fe5825a93da77fc25542e" title="Initiate the close handshake without blocking.">cwist_websocket_async_close()</a> teardown semantics. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01022">1022</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01029">1029</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00017">CWIST_WS_FRAME_CLOSE</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00970">cwist_graphql_ws_attach_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00972">cwist_graphql_ws_attach_ex()</a>.</p>
 
 </div>
 </div>
@@ -945,9 +999,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Test diagnostics: write the state of every idle sweep (dead flag, queued posts, linked connections, oldest activity and the current second) to <code>out</code>, one line per sweep. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01668">1668</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01725">1725</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d5/d23/writer__fast_8c_source.html#l00200">cwist_fast_monotonic_sec()</a>.</p>
+<p class="reference">References <a class="el" href="../../d5/d23/writer__fast_8c_source.html#l00212">cwist_fast_monotonic_sec()</a>.</p>
 
 </div>
 </div>
@@ -977,7 +1031,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The request, or NULL when <code>ws</code> is NULL or was attached without one (for example by <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a4bd821fd1b3e33b5c8d4e03a7ac1c12b">cwist_graphql_ws_attach()</a>). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01655">1655</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01712">1712</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -1040,7 +1094,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00925">925</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l00932">932</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -1060,7 +1114,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01018">1018</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01025">1025</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -1090,7 +1144,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01010">1010</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01017">1017</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>
@@ -1121,7 +1175,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Per-connection pointer for an in-tree protocol layered on an app route, whose callbacks all receive the route's one user_data. Set it in on_open and read it in on_message and on_close, on the reactor thread. NULL until set. The connection does not own it. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01014">1014</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01021">1021</a> of file <a class="el" href="../../d4/d57/websocket__async_8c_source.html">websocket_async.c</a>.</p>
 
 </div>
 </div>

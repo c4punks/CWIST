@@ -341,7 +341,7 @@ Typedefs</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
 <tr class="memitem:a9f8fd9c6e980714514acd87f9cf82e0c" id="r_a9f8fd9c6e980714514acd87f9cf82e0c"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/d67/session_8c.html#a9f8fd9c6e980714514acd87f9cf82e0c">cwist_app_use_session</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app, const char *secret)</td></tr>
-<tr class="memdesc:a9f8fd9c6e980714514acd87f9cf82e0c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Enable signed session cookies for an app. Installs or replaces the app's session secret. If secret is NULL or empty, a random secret is generated. Also applies the default cookie name and max age when they have not been set.  <br /></td></tr>
+<tr class="memdesc:a9f8fd9c6e980714514acd87f9cf82e0c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set the signing secret for the app's sessions.  <br /></td></tr>
 <tr class="separator:a9f8fd9c6e980714514acd87f9cf82e0c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8cb9f009c3a94543ba2572f3a51018f3" id="r_a8cb9f009c3a94543ba2572f3a51018f3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/d67/session_8c.html#a8cb9f009c3a94543ba2572f3a51018f3">cwist_app_set_session_name</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app, const char *name)</td></tr>
 <tr class="memdesc:a8cb9f009c3a94543ba2572f3a51018f3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set the session cookie name for an app. Replaces any previously set name. No-op if app or name is NULL.  <br /></td></tr>
@@ -382,8 +382,10 @@ Functions</h2></td></tr>
 <tr class="memdesc:aec4cfd2c6d88d909fa13822880cc6574"><td class="mdescLeft">&#160;</td><td class="mdescRight">Persist the session to the response cookie.  <br /></td></tr>
 <tr class="separator:aec4cfd2c6d88d909fa13822880cc6574"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab4fd33e60fddf092c58740c9f8b7ff81" id="r_ab4fd33e60fddf092c58740c9f8b7ff81"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ab61e763134014868b93ec963af056f91">cwist_middleware_func</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/d67/session_8c.html#ab4fd33e60fddf092c58740c9f8b7ff81">cwist_mw_session</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *app)</td></tr>
-<tr class="memdesc:ab4fd33e60fddf092c58740c9f8b7ff81"><td class="mdescLeft">&#160;</td><td class="mdescRight">Create the session middleware for an app. Ensures the app has a session secret, generating a random one if needed, so the middleware works without a prior <a class="el" href="../../de/d67/session_8c.html#a9f8fd9c6e980714514acd87f9cf82e0c" title="Enable signed session cookies for an app. Installs or replaces the app&#39;s session secret....">cwist_app_use_session()</a> call.  <br /></td></tr>
+<tr class="memdesc:ab4fd33e60fddf092c58740c9f8b7ff81"><td class="mdescLeft">&#160;</td><td class="mdescRight">Create the session middleware for an app. Ensures the app has a session secret, generating a random one if needed, so the middleware works without a prior <a class="el" href="../../de/d67/session_8c.html#a9f8fd9c6e980714514acd87f9cf82e0c" title="Set the signing secret for the app&#39;s sessions.">cwist_app_use_session()</a> call.  <br /></td></tr>
 <tr class="separator:ab4fd33e60fddf092c58740c9f8b7ff81"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1a0f15e6f6d19dd387ec3e065dd00bcc" id="r_a1a0f15e6f6d19dd387ec3e065dd00bcc"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../de/d67/session_8c.html#a1a0f15e6f6d19dd387ec3e065dd00bcc">cwist_session_internal_id</a> (const <a class="el" href="../../da/d46/session_8h.html#a578ec805a8d2da4a130e5a795ee052fa">cwist_session_t</a> *session)</td></tr>
+<tr class="separator:a1a0f15e6f6d19dd387ec3e065dd00bcc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Signed client-side session cookie implementation. </p>
@@ -522,7 +524,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00366">366</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00383">383</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00240">cwist_app::session_max_age</a>.</p>
 
@@ -564,9 +566,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00351">351</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00362">362</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00238">cwist_app::session_name</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00238">cwist_app::session_name</a>.</p>
 
 </div>
 </div>
@@ -596,28 +598,24 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Enable signed session cookies for an app. Installs or replaces the app's session secret. If secret is NULL or empty, a random secret is generated. Also applies the default cookie name and max age when they have not been set. </p>
-<p>Set the signing secret for the app's sessions.</p>
+<p>Set the signing secret for the app's sessions. </p>
+<p>If secret is NULL, a random secret is generated. The secret is copied.</p>
+<p>This only configures sessions. Requests get req-&gt;session, and the cookie is written, once the session middleware is in the chain: </p><div class="fragment"><div class="line"><a class="code hl_function" href="../../da/d46/session_8h.html#a9f8fd9c6e980714514acd87f9cf82e0c">cwist_app_use_session</a>(app, secret);</div>
+<div class="line"><a class="code hl_function" href="../../d0/d77/sys_2app_2app_8h.html#a88046a9e7f5c0f069c94aefd233dd815">cwist_app_use</a>(app, <a class="code hl_function" href="../../da/d46/session_8h.html#ab4fd33e60fddf092c58740c9f8b7ff81">cwist_mw_session</a>(app));</div>
+<div class="ttc" id="asession_8h_html_a9f8fd9c6e980714514acd87f9cf82e0c"><div class="ttname"><a href="../../da/d46/session_8h.html#a9f8fd9c6e980714514acd87f9cf82e0c">cwist_app_use_session</a></div><div class="ttdeci">int cwist_app_use_session(cwist_app *app, const char *secret)</div><div class="ttdoc">Set the signing secret for the app's sessions.</div><div class="ttdef"><b>Definition</b> <a href="../../de/d67/session_8c_source.html#l00348">session.c:348</a></div></div>
+<div class="ttc" id="asession_8h_html_ab4fd33e60fddf092c58740c9f8b7ff81"><div class="ttname"><a href="../../da/d46/session_8h.html#ab4fd33e60fddf092c58740c9f8b7ff81">cwist_mw_session</a></div><div class="ttdeci">cwist_middleware_func cwist_mw_session(cwist_app *app)</div><div class="ttdoc">Session middleware factory.</div><div class="ttdef"><b>Definition</b> <a href="../../de/d67/session_8c_source.html#l01188">session.c:1188</a></div></div>
+<div class="ttc" id="asys_2app_2app_8h_html_a88046a9e7f5c0f069c94aefd233dd815"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a88046a9e7f5c0f069c94aefd233dd815">cwist_app_use</a></div><div class="ttdeci">void cwist_app_use(cwist_app *app, cwist_middleware_func mw)</div><div class="ttdoc">Append mw to the middleware chain.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02082">app.c:2082</a></div></div>
+</div><!-- fragment --><p> Register the middleware before middleware that reads the session.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">app</td><td>Application to configure; must not be NULL. </td></tr>
-    <tr><td class="paramname">secret</td><td>HMAC secret, or NULL/empty to generate one. </td></tr>
+    <tr><td class="paramname">app</td><td>Application context. </td></tr>
+    <tr><td class="paramname">secret</td><td>HMAC-SHA256 secret (at least 32 bytes recommended). </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>0 on success. </dd></dl>
-<dl class="retval"><dt>Return values</dt><dd>
-  <table class="retval">
-    <tr><td class="paramname">-1</td><td>if app is NULL or the secret could not be set. </td></tr>
-  </table>
-  </dd>
-</dl>
+<dl class="section return"><dt>Returns</dt><dd>0 on success, -1 on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00305">305</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
-
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00046">CWIST_SESSION_DEFAULT_MAX_AGE</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00045">CWIST_SESSION_DEFAULT_NAME</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00240">cwist_app::session_max_age</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00238">cwist_app::session_name</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00236">cwist_app::session_secret</a>.</p>
-
-<p class="reference">Referenced by <a class="el" href="../../de/d67/session_8c_source.html#l01107">cwist_mw_session()</a>, and <a class="el" href="../../de/d67/session_8c_source.html#l00757">cwist_session_start()</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00348">348</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 </div>
 </div>
@@ -637,11 +635,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00908">908</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00953">953</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00518">cwist_full_gc_enabled()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00522">cwist_full_gc_enabled()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../de/d67/session_8c_source.html#l00915">cwist_session_detach()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../de/d67/session_8c_source.html#l00960">cwist_session_detach()</a>.</p>
 
 </div>
 </div>
@@ -661,7 +659,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Create the session middleware for an app. Ensures the app has a session secret, generating a random one if needed, so the middleware works without a prior <a class="el" href="../../de/d67/session_8c.html#a9f8fd9c6e980714514acd87f9cf82e0c" title="Enable signed session cookies for an app. Installs or replaces the app&#39;s session secret....">cwist_app_use_session()</a> call. </p>
+<p>Create the session middleware for an app. Ensures the app has a session secret, generating a random one if needed, so the middleware works without a prior <a class="el" href="../../de/d67/session_8c.html#a9f8fd9c6e980714514acd87f9cf82e0c" title="Set the signing secret for the app&#39;s sessions.">cwist_app_use_session()</a> call. </p>
 <p>Session middleware factory.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
@@ -671,9 +669,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function that starts and commits sessions per request. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l01107">1107</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l01188">1188</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../de/d67/session_8c_source.html#l00305">cwist_app_use_session()</a>, <a class="el" href="../../da/dec/core_2macros_8h_source.html#l00023">CWIST_UNUSED</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00236">cwist_app::session_secret</a>.</p>
+<p class="reference">References <a class="el" href="../../da/dec/core_2macros_8h_source.html#l00023">CWIST_UNUSED</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00236">cwist_app::session_secret</a>.</p>
 
 </div>
 </div>
@@ -694,9 +692,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Drop every revocation recorded for <code>app</code> (called by cwist_app_destroy). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00702">702</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00725">725</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02211">cwist_app_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02240">cwist_app_destroy()</a>.</p>
 
 </div>
 </div>
@@ -729,9 +727,9 @@ Functions</h2></td></tr>
 <p>Persist the session to the response cookie. </p>
 <p>The session middleware calls this automatically after the handler. If you are not using the middleware, call it before sending the response. A session that was not modified (no set, delete or invalidate) writes no Set-Cookie. An invalidated session's cookie is removed with the same Path, HttpOnly, Secure and SameSite attributes it was issued with. Returns -1 without setting a cookie when the signed session would make the cookie's name and value exceed 4096 bytes, which browsers silently drop; keep large data server-side and store only a reference in the session. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00930">930</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00975">975</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00234">cwist_cookie_delete_ex()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00198">cwist_cookie_set()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00256">cwist_query_map_foreach()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00040">CWIST_SESSION_MAX_COOKIE_BYTES</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00050">cwist_cookie_options::http_only</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00049">cwist_cookie_options::max_age_seconds</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00047">cwist_cookie_options::path</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00052">cwist_cookie_options::same_site</a>, and <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00051">cwist_cookie_options::secure</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00234">cwist_cookie_delete_ex()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00198">cwist_cookie_set()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00256">cwist_query_map_foreach()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00040">CWIST_SESSION_MAX_COOKIE_BYTES</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00050">cwist_cookie_options::http_only</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00049">cwist_cookie_options::max_age_seconds</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00047">cwist_cookie_options::path</a>, <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00052">cwist_cookie_options::same_site</a>, and <a class="el" href="../../d5/dfd/cookie_8h_source.html#l00051">cwist_cookie_options::secure</a>.</p>
 
 </div>
 </div>
@@ -771,7 +769,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00873">873</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00918">918</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d7f/query_8c_source.html#l00224">cwist_query_map_delete()</a>.</p>
 
@@ -804,11 +802,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00900">900</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00945">945</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l02766">cwist_http_request_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l02833">cwist_http_request_destroy()</a>.</p>
 
 </div>
 </div>
@@ -842,9 +840,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The session, or NULL when <code>req</code> is NULL or has no session. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00915">915</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00960">960</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00518">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00908">cwist_http_async_disown_session()</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00191">cwist_http_request::session</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00522">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00953">cwist_http_async_disown_session()</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00191">cwist_http_request::session</a>.</p>
 
 </div>
 </div>
@@ -884,9 +882,29 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Value string, or NULL if session/key is NULL or the key is not set. The returned pointer is owned by the session. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00840">840</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00885">885</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d7f/query_8c_source.html#l00200">cwist_query_map_get()</a>.</p>
+
+</div>
+</div>
+<a id="a1a0f15e6f6d19dd387ec3e065dd00bcc" name="a1a0f15e6f6d19dd387ec3e065dd00bcc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1a0f15e6f6d19dd387ec3e065dd00bcc">&#9670;&#160;</a></span>cwist_session_internal_id()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const char * cwist_session_internal_id </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="../../da/d46/session_8h.html#a578ec805a8d2da4a130e5a795ee052fa">cwist_session_t</a> *&#160;</td>
+          <td class="paramname"><em>session</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l01200">1200</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 </div>
 </div>
@@ -915,7 +933,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00884">884</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00929">929</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 </div>
 </div>
@@ -936,7 +954,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Number of revocations currently held, expired ones included until pruned. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00731">731</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00754">754</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 </div>
 </div>
@@ -957,7 +975,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Set the revocation-set cap; 0 restores the built-in default (CWIST_SESSION_REVOCATION_MAX). Returns the previous cap. Used by tests. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00738">738</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00761">761</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../de/d67/session_8c_source.html#l00095">CWIST_SESSION_REVOCATION_MAX</a>.</p>
 
@@ -1013,7 +1031,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00854">854</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00899">899</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d7f/query_8c_source.html#l00200">cwist_query_map_get()</a>, and <a class="el" href="../../dd/d7f/query_8c_source.html#l00190">cwist_query_map_set()</a>.</p>
 
@@ -1063,9 +1081,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New empty or loaded session on success, NULL on invalid arguments or allocation failure. Caller must free with <a class="el" href="../../da/d46/session_8h.html#add2f4b7d3f0e2b4cce6e0042951f43a3" title="Destroy a session handle and its data.">cwist_session_destroy()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00757">757</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../de/d67/session_8c_source.html#l00780">780</a> of file <a class="el" href="../../de/d67/session_8c_source.html">session.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l00305">cwist_app_use_session()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00129">cwist_cookie_get()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00082">cwist_cookie_parse()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02400">cwist_http_header_get()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00054">cwist_query_map_create()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00191">cwist_http_request::session</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00238">cwist_app::session_name</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00236">cwist_app::session_secret</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00129">cwist_cookie_get()</a>, <a class="el" href="../../de/d49/cookie_8c_source.html#l00082">cwist_cookie_parse()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02467">cwist_http_header_get()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00054">cwist_query_map_create()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00191">cwist_http_request::session</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00238">cwist_app::session_name</a>, <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00236">cwist_app::session_secret</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00190">cwist_app::use_ssl</a>.</p>
 
 </div>
 </div>

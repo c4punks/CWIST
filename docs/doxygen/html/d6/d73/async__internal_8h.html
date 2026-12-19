@@ -379,7 +379,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Classic pool handler that first serves a <a class="el" href="../../d1/d6f/structcwist__http__carry.html">cwist_http_carry</a> (<a class="el" href="../../df/d7f/app_8c.html">app.c</a>); takes ownership of <code>ctx</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05365">5365</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d7f/app_8c_source.html#l05473">5473</a> of file <a class="el" href="../../df/d7f/app_8c_source.html">app.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00088">cwist_http_carry::app</a>, <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00090">cwist_http_carry::bytes</a>, and <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00089">cwist_http_carry::len</a>.</p>
 
@@ -521,7 +521,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d0/dbc/async__tls_8c_source.html#l00050">50</a> of file <a class="el" href="../../d0/dbc/async__tls_8c_source.html">async_tls.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l02902">cwist_http_response_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l02969">cwist_http_response_destroy()</a>.</p>
 
 </div>
 </div>
@@ -766,9 +766,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Emit the terminating chunk (when <code>ok</code> &amp;&amp; <code>chunked</code>) and finish/release <code>a</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00669">669</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00700">700</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03843">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02664">cwist_https_write_raw()</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03919">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02710">cwist_https_write_raw()</a>.</p>
 
 </div>
 </div>
@@ -805,9 +805,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Claim <code>a</code> and send the status line and headers of <code>res</code> immediately. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00604">604</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00635">635</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00592">cwist_async_can_stream()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00307">cwist_async_wait_dispatched()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03808">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02621">cwist_https_send_response_head()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00024">g_cwist_running</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00623">cwist_async_can_stream()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00307">cwist_async_wait_dispatched()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03884">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02667">cwist_https_send_response_head()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>.</p>
 
 </div>
 </div>
@@ -850,9 +850,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Write one body chunk (chunk-framed when <code>chunked</code> is true, raw otherwise). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00632">632</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00663">663</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03858">cwist_http_write_chunk()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03843">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02664">cwist_https_write_raw()</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03934">cwist_http_write_chunk()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03919">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02710">cwist_https_write_raw()</a>.</p>
 
 </div>
 </div>
@@ -882,7 +882,7 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>false when the host has no wall clock (time() fails, e.g. a board without an RTC); the caller then omits Date, as RFC 9110 section 6.6.1 requires of servers without a clock. </dd></dl>
 <dl class="section note"><dt>Note</dt><dd>Each thread caches its own (second, string) pair, so the once-per-second recompute needs no lock: at a second boundary every worker recomputes its own copy once and concurrent one-time recomputes yield the same value. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02550">2550</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02617">2617</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -961,7 +961,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l00692">692</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../de/daf/http3_8c_source.html#l00633">cwist_h3_pending_release()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02766">cwist_http_request_destroy()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l02902">cwist_http_response_destroy()</a>.</p>
+<p class="reference">References <a class="el" href="../../de/daf/http3_8c_source.html#l00633">cwist_h3_pending_release()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02833">cwist_http_request_destroy()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l02969">cwist_http_response_destroy()</a>.</p>
 
 </div>
 </div>
@@ -983,7 +983,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../de/daf/http3_8c_source.html#l00678">678</a> of file <a class="el" href="../../de/daf/http3_8c_source.html">http3.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00254">cwist_async_release()</a>, and <a class="el" href="../../de/daf/http3_8c_source.html#l04676">cwist_http3_server_loop()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00254">cwist_async_release()</a>, and <a class="el" href="../../de/daf/http3_8c_source.html#l04738">cwist_http3_server_loop()</a>.</p>
 
 </div>
 </div>
@@ -1061,7 +1061,7 @@ Functions</h2></td></tr>
 <p>Close a deferred connection whose worker reactor is gone: close <code>client_fd</code> and release <code>conn</code> without touching the worker load counters.</p>
 <p>Marks the load slot index invalid so the teardown does not touch load counters that may belong to a later pool generation. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l01869">1869</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l01917">1917</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00660">cwist_http_async_conn::worker_id</a>.</p>
 
@@ -1105,9 +1105,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03880">3880</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03956">3956</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l01782">cwist_http_async_rearm()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00024">g_cwist_running</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l01830">cwist_http_async_rearm()</a>, and <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>.</p>
 
 </div>
 </div>
@@ -1143,11 +1143,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l01974">1974</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02035">2035</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, and <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00809">cwist_https_reactor_handoff()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db2/https_8c_source.html#l00810">cwist_https_reactor_handoff()</a>.</p>
 
 </div>
 </div>
@@ -1257,11 +1257,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03858">3858</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03934">3934</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../de/daf/http3_8c_source.html#l00091">MSG_DONTWAIT</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l00030">MSG_NOSIGNAL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00632">cwist_async_stream_write()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00663">cwist_async_stream_write()</a>.</p>
 
 </div>
 </div>
@@ -1297,11 +1297,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03843">3843</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03919">3919</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../de/daf/http3_8c_source.html#l00091">MSG_DONTWAIT</a>, and <a class="el" href="../../d8/d03/orm_8c_source.html#l00030">MSG_NOSIGNAL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00669">cwist_async_stream_finish()</a>, and <a class="el" href="../../db/d84/async_8c_source.html#l00632">cwist_async_stream_write()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00700">cwist_async_stream_finish()</a>, and <a class="el" href="../../db/d84/async_8c_source.html#l00663">cwist_async_stream_write()</a>.</p>
 
 </div>
 </div>
@@ -1337,9 +1337,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00809">809</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00810">810</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00042">cwist_https_connection::buf_len</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01030">cwist_conn_registry_adopt()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01041">cwist_conn_registry_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l01974">cwist_http_pool_submit_https_async()</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00021">CWIST_HTTPS_PROTOCOL_HTTP11</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00044">cwist_https_connection::negotiated_protocol</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00041">cwist_https_connection::read_buf</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00042">cwist_https_connection::buf_len</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01034">cwist_conn_registry_adopt()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l01045">cwist_conn_registry_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02035">cwist_http_pool_submit_https_async()</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00021">CWIST_HTTPS_PROTOCOL_HTTP11</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00044">cwist_https_connection::negotiated_protocol</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00041">cwist_https_connection::read_buf</a>.</p>
 
 </div>
 </div>
@@ -1390,7 +1390,7 @@ Functions</h2></td></tr>
 <p>Serve a cleartext HTTP/2 (h2c) connection on the HTTPS pool (#1584). </p>
 <p>The pool serves it as it serves TLS HTTP/2: a pool thread runs <code>handler</code> while the session is busy, and an idle session parks and costs no thread. <code>replay</code> holds bytes already read from <code>fd</code> (the connection preface and whatever followed it); they are copied. </p><dl class="section return"><dt>Returns</dt><dd>true when the pool took <code>fd</code> (it closes it); false when the pool is not running or memory ran out, and the caller still owns <code>fd</code>. </dd></dl>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05239">cwist_app_http_handler_async()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l05321">cwist_app_http_handler_async()</a>.</p>
 
 </div>
 </div>
@@ -1426,11 +1426,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02664">2664</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l02710">2710</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00669">cwist_async_stream_finish()</a>, and <a class="el" href="../../db/d84/async_8c_source.html#l00632">cwist_async_stream_write()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00700">cwist_async_stream_finish()</a>, and <a class="el" href="../../db/d84/async_8c_source.html#l00663">cwist_async_stream_write()</a>.</p>
 
 </div>
 </div>
@@ -1450,11 +1450,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00833">833</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db2/https_8c_source.html#l00834">834</a> of file <a class="el" href="../../d2/db2/https_8c_source.html">https.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00024">g_cwist_running</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00405">https_pool_submit_conn()</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00052">cwist_https_connection::pool_ctx</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00053">cwist_https_connection::pool_handler</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00054">cwist_https_connection::pool_user_ctx</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l00405">https_pool_submit_conn()</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00052">cwist_https_connection::pool_ctx</a>, <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00053">cwist_https_connection::pool_handler</a>, and <a class="el" href="../../d7/d67/net_2http_2https_8h_source.html#l00054">cwist_https_connection::pool_user_ctx</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05151">cwist_http2_serve_connection_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d2/db0/http2_8c_source.html#l05175">cwist_http2_serve_connection_ex()</a>.</p>
 
 </div>
 </div>

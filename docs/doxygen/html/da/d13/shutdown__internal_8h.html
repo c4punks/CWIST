@@ -158,7 +158,7 @@ Functions</h2></td></tr>
 <p>Descriptor that becomes readable once a graceful shutdown was requested (<a class="el" href="../../da/d39/shutdown_8h.html#a187fec9efab22d0e0dbdaf44442b5b80" title="Request a graceful shutdown, as SIGTERM/SIGINT do: clear the running flag and shut down the listening...">cwist_shutdown_request()</a>, SIGTERM, SIGINT). </p>
 <p>Blocking loops add it to their poll set so they notice the request at once instead of at their next timeout. It stays readable until <a class="el" href="../../da/d39/shutdown_8h.html#af05218e1b1db6bfc291221dc7ba551b9" title="Reset shutdown state (useful in test suites).">cwist_shutdown_reset()</a>; a loop that has acted on it must stop polling it. Created on first use and kept for the life of the process. </p><dl class="section return"><dt>Returns</dt><dd>The read side, or -1 when it cannot be created (or on platforms without processes); callers then rely on their own timeouts. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00092">92</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00093">93</a> of file <a class="el" href="../../d3/db2/shutdown_8c_source.html">shutdown.c</a>.</p>
 
 </div>
 </div>

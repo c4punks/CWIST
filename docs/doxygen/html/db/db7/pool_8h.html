@@ -358,9 +358,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Leased connection to pass to <a class="el" href="../../db/db7/pool_8h.html#a64f8b2613447724d5d3c25ce06c58d28" title="Return a connection to the pool.">cwist_db_pool_release()</a>, or NULL if the pool is NULL or closing. Thread-safe; the caller must not use the connection after releasing it. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00169">169</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00173">173</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00285">cwist_db_pool_exec()</a>, and <a class="el" href="../../d4/de5/pool_8c_source.html#l00299">cwist_db_pool_query()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00289">cwist_db_pool_exec()</a>, and <a class="el" href="../../d4/de5/pool_8c_source.html#l00303">cwist_db_pool_query()</a>.</p>
 
 </div>
 </div>
@@ -401,7 +401,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Leased connection to pass to <a class="el" href="../../d4/de5/pool_8c.html#a64f8b2613447724d5d3c25ce06c58d28" title="Return a leased connection to the pool and wake one waiting acquirer.">cwist_db_pool_release()</a>, or NULL on invalid arguments, on timeout, or if the pool is closing. Thread-safe. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00185">185</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00189">189</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
 </div>
 </div>
@@ -452,9 +452,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00096">96</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d2/db5/db_8c_source.html#l00208">cwist_db_close()</a>, <a class="el" href="../../d2/db5/db_8c_source.html#l00048">cwist_db_open()</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00518">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d2/db5/db_8c_source.html#l00208">cwist_db_close()</a>, <a class="el" href="../../d2/db5/db_8c_source.html#l00048">cwist_db_open()</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00522">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00773">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02715">cwist_app_use_db_pool()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02744">cwist_app_use_db_pool()</a>.</p>
 
 </div>
 </div>
@@ -483,11 +483,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00276">276</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00280">280</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de5/pool_8c_source.html#l00238">cwist_db_pool_destroy_timeout()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de5/pool_8c_source.html#l00242">cwist_db_pool_destroy_timeout()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02211">cwist_app_destroy()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l02715">cwist_app_use_db_pool()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02240">cwist_app_destroy()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l02744">cwist_app_use_db_pool()</a>.</p>
 
 </div>
 </div>
@@ -543,11 +543,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00238">238</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00242">242</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d2/db5/db_8c_source.html#l00208">cwist_db_close()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00276">cwist_db_pool_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00280">cwist_db_pool_destroy()</a>.</p>
 
 </div>
 </div>
@@ -588,9 +588,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Execution result, or an INT16 error with code -1 if no connection could be acquired. The caller owns the result. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00285">285</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00289">289</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d2/db5/db_8c_source.html#l00225">cwist_db_exec()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00169">cwist_db_pool_acquire()</a>, and <a class="el" href="../../d4/de5/pool_8c_source.html#l00205">cwist_db_pool_release()</a>.</p>
+<p class="reference">References <a class="el" href="../../d2/db5/db_8c_source.html#l00225">cwist_db_exec()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00173">cwist_db_pool_acquire()</a>, and <a class="el" href="../../d4/de5/pool_8c_source.html#l00209">cwist_db_pool_release()</a>.</p>
 
 </div>
 </div>
@@ -620,7 +620,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Number of connections in use, or 0 if <em>pool</em> is NULL. Thread-safe. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00222">222</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00226">226</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>.</p>
 
@@ -670,9 +670,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Query result, or an INT16 error with code -1 if no connection could be acquired. The connection is released back to the pool before returning. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00299">299</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00303">303</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/de5/pool_8c_source.html#l00169">cwist_db_pool_acquire()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00205">cwist_db_pool_release()</a>, and <a class="el" href="../../d2/db5/db_8c_source.html#l00293">cwist_db_query()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/de5/pool_8c_source.html#l00173">cwist_db_pool_acquire()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00209">cwist_db_pool_release()</a>, and <a class="el" href="../../d2/db5/db_8c_source.html#l00293">cwist_db_query()</a>.</p>
 
 </div>
 </div>
@@ -712,11 +712,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00205">205</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/de5/pool_8c_source.html#l00209">209</a> of file <a class="el" href="../../d4/de5/pool_8c_source.html">pool.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/dae/core_2db_2sql_8h_source.html#l00023">cwist_db::pool_slot</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00285">cwist_db_pool_exec()</a>, and <a class="el" href="../../d4/de5/pool_8c_source.html#l00299">cwist_db_pool_query()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00289">cwist_db_pool_exec()</a>, and <a class="el" href="../../d4/de5/pool_8c_source.html#l00303">cwist_db_pool_query()</a>.</p>
 
 </div>
 </div>

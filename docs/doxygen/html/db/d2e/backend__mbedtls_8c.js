@@ -1,6 +1,7 @@
 var backend__mbedtls_8c =
 [
     [ "CWIST_MTLS_EX_DATA_MAX", "db/d2e/backend__mbedtls_8c.html#a42c08837c96fd86d590a900beb6fc63a", null ],
+    [ "OPENSSL_NPN_NO_OVERLAP", "db/d2e/backend__mbedtls_8c.html#a4a01f8eee8693cc900a7b38943a9eb7e", null ],
     [ "cwist_mtls_CRYPTO_memcmp", "db/d2e/backend__mbedtls_8c.html#afd363e108dd7338e218f98f9807b3070", null ],
     [ "cwist_mtls_ERR_clear_error", "db/d2e/backend__mbedtls_8c.html#ab13dc965203934408138e337cb9938d6", null ],
     [ "cwist_mtls_ERR_error_string_n", "db/d2e/backend__mbedtls_8c.html#aef93bf76fcc7dc11e4366416478306fe", null ],
@@ -23,6 +24,7 @@ var backend__mbedtls_8c =
     [ "cwist_mtls_HMAC_Update", "db/d2e/backend__mbedtls_8c.html#af1b7866d367a5e9511ce34b0f5e680f7", null ],
     [ "cwist_mtls_OPENSSL_cleanse", "db/d2e/backend__mbedtls_8c.html#a57c37fa2752d40702699ef7d7acb7b1e", null ],
     [ "cwist_mtls_RAND_bytes", "db/d2e/backend__mbedtls_8c.html#aacf6d52200312886799e29bfd1dc480a", null ],
+    [ "cwist_mtls_set_ticket_key_ex_index", "db/d2e/backend__mbedtls_8c.html#a9d7462c210dfd1d110f2ffec6ae66f18", null ],
     [ "cwist_mtls_SSL_accept", "db/d2e/backend__mbedtls_8c.html#af100926c6449b034204ade2f6b2f4d2d", null ],
     [ "cwist_mtls_SSL_connect", "db/d2e/backend__mbedtls_8c.html#ae04a6263605c68c28634404c3c46781f", null ],
     [ "cwist_mtls_SSL_CTX_check_private_key", "db/d2e/backend__mbedtls_8c.html#a266a656c488fbc27cc95ae308594e098", null ],

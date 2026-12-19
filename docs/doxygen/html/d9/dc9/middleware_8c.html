@@ -329,10 +329,6 @@ Macros</h2></td></tr>
 <tr class="separator:a7e7e2cdaf79a541f93fbeaf6026a83a5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:afab03948cc93e496f7212921f92ae4a1" id="r_afab03948cc93e496f7212921f92ae4a1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dc9/middleware_8c.html#afab03948cc93e496f7212921f92ae4a1">MAX_IP_BUCKETS</a>&#160;&#160;&#160;1024</td></tr>
 <tr class="separator:afab03948cc93e496f7212921f92ae4a1"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a5acba74d5e68533254dd508997c2ff24" id="r_a5acba74d5e68533254dd508997c2ff24"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dc9/middleware_8c.html#a5acba74d5e68533254dd508997c2ff24">ip_buckets</a>&#160;&#160;&#160;(ip_table-&gt;buckets)</td></tr>
-<tr class="separator:a5acba74d5e68533254dd508997c2ff24"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a428d8ee6ec6890ff6b4c99d0b512b868" id="r_a428d8ee6ec6890ff6b4c99d0b512b868"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dc9/middleware_8c.html#a428d8ee6ec6890ff6b4c99d0b512b868">ip_bucket_count</a>&#160;&#160;&#160;(ip_table-&gt;<a class="el" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a>)</td></tr>
-<tr class="separator:a428d8ee6ec6890ff6b4c99d0b512b868"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aaa145c8dd649048698cdf6e086f6d9f9" id="r_aaa145c8dd649048698cdf6e086f6d9f9"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dc9/middleware_8c.html#aaa145c8dd649048698cdf6e086f6d9f9">CWIST_RATE_LIMIT_MAX_CFGS</a>&#160;&#160;&#160;8</td></tr>
 <tr class="separator:aaa145c8dd649048698cdf6e086f6d9f9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a48d6e1ee5e0431412e7421e08d29750e" id="r_a48d6e1ee5e0431412e7421e08d29750e"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dc9/middleware_8c.html#a48d6e1ee5e0431412e7421e08d29750e">CWIST_RATE_LIMIT_DEFINE_WRAPPER</a>(N)</td></tr>
@@ -429,7 +425,7 @@ Functions</h2></td></tr>
 <div class="ttc" id="astructcwist__http__response_html"><div class="ttname"><a href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a></div><div class="ttdoc">HTTP Response Object. Supports standard string body or Zero-Copy pointer body.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00082">http.h:82</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_a2a3910c6b268a4a04e17075671a4c28c"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a2a3910c6b268a4a04e17075671a4c28c">cwist_handler_func</a></div><div class="ttdeci">void(* cwist_handler_func)(cwist_http_request *req, cwist_http_response *res)</div><div class="ttdoc">Function pointer type for HTTP route handlers.</div><div class="ttdef"><b>Definition</b> <a href="../../d0/d77/sys_2app_2app_8h_source.html#l00032">app.h:32</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00737">737</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00765">765</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -445,7 +441,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00732">732</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00760">760</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -469,7 +465,7 @@ Functions</h2></td></tr>
 <div class="line">        cwist_mw_rate_limit_ip_handler(req, res, next, N, s_rate_cfgs[N].rpm);                  \</div>
 <div class="line">    }</div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00632">632</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00660">660</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -485,23 +481,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00622">622</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
-
-</div>
-</div>
-<a id="a428d8ee6ec6890ff6b4c99d0b512b868" name="a428d8ee6ec6890ff6b4c99d0b512b868"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a428d8ee6ec6890ff6b4c99d0b512b868">&#9670;&#160;</a></span>ip_bucket_count</h2>
-
-<div class="memitem">
-<div class="memproto">
-      <table class="memname">
-        <tr>
-          <td class="memname">#define ip_bucket_count&#160;&#160;&#160;(ip_table-&gt;<a class="el" href="../../d3/db2/otel_8c.html#a76d971a3c552bc58ba9f0d5fceae9806">count</a>)</td>
-        </tr>
-      </table>
-</div><div class="memdoc">
-
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00479">479</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00463">463</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -518,22 +498,6 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00452">452</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
-
-</div>
-</div>
-<a id="a5acba74d5e68533254dd508997c2ff24" name="a5acba74d5e68533254dd508997c2ff24"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a5acba74d5e68533254dd508997c2ff24">&#9670;&#160;</a></span>ip_buckets</h2>
-
-<div class="memitem">
-<div class="memproto">
-      <table class="memname">
-        <tr>
-          <td class="memname">#define ip_buckets&#160;&#160;&#160;(ip_table-&gt;buckets)</td>
-        </tr>
-      </table>
-</div><div class="memdoc">
-
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00478">478</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -620,9 +584,9 @@ Functions</h2></td></tr>
 <p>Same-origin-only middleware with no cross-origin access by default. </p>
 <p>This compatibility entry point emits no Access-Control-Allow-Origin header. Use <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aa29700344d0115bb9b1f817bd41ec763" title="Allow one exact Origin, or every origin when allowed_origin is &quot;*&quot;.">cwist_mw_cors_allow_origin()</a> to opt in to a specific origin or "*". </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00784">784</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00812">812</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00727">cwist_mw_cors_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00755">cwist_mw_cors_handler()</a>.</p>
 
 </div>
 </div>
@@ -645,9 +609,9 @@ Functions</h2></td></tr>
 <p>Allow one exact Origin, or every origin when <code>allowed_origin</code> is "*". </p>
 <p>Matching requests receive CORS headers and valid preflights return 204. Disallowed origins receive no CORS headers and continue through the chain. The origin string is copied. Eight distinct configurations are supported. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00756">756</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00784">784</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00732">CWIST_CORS_MAX_CFGS</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00760">CWIST_CORS_MAX_CFGS</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -683,9 +647,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00727">727</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00755">755</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00784">cwist_mw_cors()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00812">cwist_mw_cors()</a>.</p>
 
 </div>
 </div>
@@ -715,7 +679,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware wrapper bound to the supplied secret, or NULL on overflow, allocation failure, or when the JWT module is compiled out (CWIST_JWT=0). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00920">920</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00948">948</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
@@ -747,7 +711,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Active decoded claims, or NULL when the request is not inside JWT auth on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00978">978</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l01006">1006</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -855,9 +819,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for per-IP rate limiting, or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00672">672</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00700">700</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00622">CWIST_RATE_LIMIT_MAX_CFGS</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00463">CWIST_RATE_LIMIT_MAX_CFGS</a>.</p>
 
 </div>
 </div>
@@ -880,9 +844,7 @@ Functions</h2></td></tr>
 <p>Reset all per-IP rate-limiter buckets, clearing tracked clients. </p>
 <p>Reset the process-local IP table; Redis configs and keys are unchanged. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00656">656</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
-
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00479">ip_bucket_count</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00684">684</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -963,7 +925,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00104">104</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l02326">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02400">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l02387">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02467">cwist_http_header_get()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00128">cwist_mw_request_id()</a>.</p>
 
