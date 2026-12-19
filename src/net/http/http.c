@@ -762,6 +762,10 @@ int cwist_http_pool_init_mode(bool use_c1m) {
             g_workers = NULL;
             return -1;
         }
+        if (cwist_full_gc_enabled()) {
+            cwist_gc_scope_disown(g_workers);
+            cwist_gc_scope_disown(g_worker_loads);
+        }
         for (int i = 0; i < g_http_thread_count; i++) atomic_init(&g_worker_loads[i], 0);
         g_rr_index = 0;
         memset(g_workers, 0, g_http_thread_count * sizeof(http_thread_worker_t));
@@ -880,6 +884,7 @@ static bool http_pool_submit_impl(int client_fd, void (*handler)(int, void *), v
         http_pool_drop_task_ctx(handler, ctx);
         return false;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
     node->client_fd = client_fd;
     node->handler_func = handler;
     node->ctx = ctx;
@@ -1330,7 +1335,8 @@ typedef struct http_nb_state {
     cwist_sstring *assembled;
     size_t rem; /* Data bytes left in the current chunk. */
     bool need_crlf;
-    bool in_trailers; /* Bytes after the 0-size line are trailers, not framing. */
+    bool in_trailers;     /* Bytes after the 0-size line are trailers, not framing. */
+    size_t trailer_bytes; /* Validated trailer bytes already compacted out. */
 } http_nb_state_t;
 
 #define HTTP_NB_STATE_BUCKETS 1024u
@@ -1390,6 +1396,7 @@ static http_nb_state_t *http_nb_state_new(const cwist_http_async_conn_t *conn, u
     http_nb_state_t *st = (http_nb_state_t *)cwist_alloc(sizeof(*st));
     if (!st) return NULL;
     memset(st, 0, sizeof(*st));
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(st);
     st->conn = conn;
     st->start_sec = now_sec;
     return st;
@@ -1857,6 +1864,7 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
             http_async_close(client_fd, conn);
             return false;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(continuation);
         continuation->next = next;
         continuation->post = (cwist_reactor_post_t){
             .cb = http_async_continue,
@@ -3537,18 +3545,20 @@ size_t cwist_http_serialize_headers(cwist_http_response *res, char *buf, size_t 
  *         false on other platforms.
  */
 bool cwist_tcp_cork_enabled(void) {
-    static int enabled = -1; /* benign idempotent race on first use */
-    if (enabled < 0) {
+    static _Atomic int enabled = -1;
+    int cached = atomic_load_explicit(&enabled, memory_order_relaxed);
+    if (cached < 0) {
         const char *env = getenv("CWIST_USE_TCP_CORK");
         if (env && *env) {
             char *end = NULL;
             long v = strtol(env, &end, 10);
-            enabled = (end != env && *end == '\0' && v > 0) ? 1 : 0;
+            cached = (end != env && *end == '\0' && v > 0) ? 1 : 0;
         } else {
-            enabled = 0;
+            cached = 0;
         }
+        atomic_store_explicit(&enabled, cached, memory_order_relaxed);
     }
-    return enabled == 1;
+    return cached == 1;
 }
 
 /**
@@ -3556,8 +3566,9 @@ bool cwist_tcp_cork_enabled(void) {
  * @return The CWIST_TCP_CORK_BURST env value (minimum 16 KiB) or the default.
  */
 static size_t cwist_tcp_cork_burst(void) {
-    static size_t burst = 0;
-    if (burst == 0) {
+    static _Atomic size_t burst = 0;
+    size_t cached = atomic_load_explicit(&burst, memory_order_relaxed);
+    if (cached == 0) {
         const char *env = getenv("CWIST_TCP_CORK_BURST");
         long v = 0;
         if (env && *env) {
@@ -3565,9 +3576,10 @@ static size_t cwist_tcp_cork_burst(void) {
             long tmp = strtol(env, &end, 10);
             if (end != env && *end == '\0') v = tmp;
         }
-        burst = (v >= 16384) ? (size_t)v : (size_t)CWIST_TCP_CORK_DEFAULT_BURST;
+        cached = (v >= 16384) ? (size_t)v : (size_t)CWIST_TCP_CORK_DEFAULT_BURST;
+        atomic_store_explicit(&burst, cached, memory_order_relaxed);
     }
-    return burst;
+    return cached;
 }
 
 /**
@@ -4121,6 +4133,10 @@ static void http_parked_write_cb(int fd, void *ctx);
  */
 static bool http_parked_rearm(int fd, http_parked_write_t *w) {
     if (cwist_fast_monotonic_sec() > w->deadline_sec) return false;
+    if (cwist_full_gc_enabled()) {
+        if (w->buf) cwist_gc_scope_disown(w->buf);
+        if (w->state) cwist_gc_scope_disown(w->state);
+    }
     /* Idle-sweep ownership while parked (#1521): reap_waiting marks the armed
      * POLLOUT slot so http_reap_sweep_cb may kick it, and the first park
      * stamps last_active. Progress refreshes last_active where the write
@@ -5461,7 +5477,7 @@ static bool http_host_is_valid(const char *host, size_t len) {
         if (!isdigit(c) || port > 65535) return false;
         port = port * 10 + (unsigned long)(c - '0');
     }
-    return port <= 65535;
+    return port >= 1 && port <= 65535;
 }
 
 bool cwist_http_host_is_valid(const char *host, size_t len) {
@@ -6007,11 +6023,13 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
     const char *body_start = header_end + 4;
     size_t available = raw_len - (size_t)(body_start - raw_request);
     if (available > 0) {
-        size_t to_take = (req->content_length > 0 && req->content_length < available)
-                             ? req->content_length
+        size_t to_take = cl_seen
+                             ? (req->content_length < available ? req->content_length : available)
                              : available;
-        cwist_http_sstring_assign_arena(req->body, (cwist_arena_t *)req->arena, body_start,
-                                        to_take);
+        if (to_take > 0) {
+            cwist_http_sstring_assign_arena(req->body, (cwist_arena_t *)req->arena, body_start,
+                                            to_take);
+        }
     }
 
     if (err_out) *err_out = CWIST_HTTP_PARSE_OK;
@@ -7158,9 +7176,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             }
             if (st->in_trailers) {
                 /* #1516: the trailer section is held to the request header
-                 * limit.  The 0-size line is not rewound: trailers stay at
-                 * the stash head (compaction below slides them there), so a
-                 * later turn resumes past the bytes already validated. */
+                 * limit.  Advance pos past each validated line so compaction
+                 * drops it and later turns validate in O(n) total time. */
                 size_t entry_pos = pos;
                 size_t tpos = entry_pos;
                 bool done = false;
@@ -7179,13 +7196,34 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                         break;
                     }
                     tpos = (size_t)(tcrlf - conn->rbuf) + 2;
+                    size_t step = tpos - entry_pos;
+                    if (step > CWIST_HTTP_READ_BUFFER_SIZE ||
+                        st->trailer_bytes > CWIST_HTTP_READ_BUFFER_SIZE - step) {
+                        scan = -2;
+                        break;
+                    }
                 }
                 if (scan < 0) break;
                 if (done) {
-                    scan = ((size_t)(pos - entry_pos) > CWIST_HTTP_READ_BUFFER_SIZE) ? -2 : 1;
+                    size_t step = pos - entry_pos;
+                    if (step > CWIST_HTTP_READ_BUFFER_SIZE ||
+                        st->trailer_bytes > CWIST_HTTP_READ_BUFFER_SIZE - step) {
+                        scan = -2;
+                    } else {
+                        st->trailer_bytes += step;
+                        scan = 1;
+                    }
                     break;
                 }
-                if (conn->len - entry_pos > CWIST_HTTP_READ_BUFFER_SIZE) {
+                size_t step = tpos - entry_pos;
+                if (step > CWIST_HTTP_READ_BUFFER_SIZE ||
+                    st->trailer_bytes > CWIST_HTTP_READ_BUFFER_SIZE - step) {
+                    scan = -2;
+                    break;
+                }
+                st->trailer_bytes += step;
+                pos = tpos;
+                if (conn->len - pos > CWIST_HTTP_READ_BUFFER_SIZE - st->trailer_bytes) {
                     scan = -2;
                     break;
                 }
@@ -7686,20 +7724,47 @@ static void cwist_accept_error_backoff(int err) {
     }
 }
 
+#if !defined(CWIST_PLATFORM_NO_PROC)
+#if defined(__linux__)
+/**
+ * @brief Return the current process thread count from /proc/self/status, or -1 if unavailable.
+ */
+static long http_process_thread_count(void) {
+    FILE *fp = fopen("/proc/self/status", "r");
+    if (!fp) return -1;
+    char line[128];
+    long threads = -1;
+    while (fgets(line, sizeof(line), fp)) {
+        if (strncmp(line, "Threads:", 8) == 0) {
+            char *end = NULL;
+            long v = strtol(line + 8, &end, 10);
+            if (end != line + 8 && v > 0) threads = v;
+            break;
+        }
+    }
+    fclose(fp);
+    return threads;
+}
+#endif
+
 /**
  * @brief Service one accepted client in a forked child process.
+ * @note Callers must ensure the parent process is single-threaded and has
+ *       child reaping configured (e.g. SIGCHLD with SA_NOCLDWAIT).
+ * @param server_fd Listening socket descriptor to close in the child.
  * @param client_fd Accepted client socket descriptor.
  * @param handler_func Request handler callback.
  * @param ctx Opaque callback context.
  */
-#if !defined(CWIST_PLATFORM_NO_PROC)
-static void handle_client_forking(int client_fd, void (*handler_func)(int, void *), void *ctx) {
+static void handle_client_forking(int server_fd, int client_fd,
+                                  void (*handler_func)(int, void *), void *ctx) {
     pid_t pid = fork();
     if (pid == 0) {
+        if (server_fd >= 0) close(server_fd);
         handler_func(client_fd, ctx);
         close(client_fd);
         _exit(0);
-    } else if (pid > 0) {
+    } else {
         close(client_fd);
     }
 }
@@ -7832,6 +7897,28 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
 
 #if !defined(CWIST_PLATFORM_NO_PROC)
     if (config->use_forking) {
+        if (!atomic_load(&g_cwist_running)) {
+            err.error.err_i16 = 0;
+            return err;
+        }
+#if defined(__linux__)
+        if (http_process_thread_count() > 1) {
+            fprintf(stderr,
+                    "[CWIST] use_forking requires a single-threaded parent process\n");
+            err.error.err_i16 = -1;
+            return err;
+        }
+#endif
+        struct sigaction old_sa;
+        if (sigaction(SIGCHLD, NULL, &old_sa) == 0 && old_sa.sa_handler == SIG_DFL &&
+            !(old_sa.sa_flags & SA_NOCLDWAIT)) {
+            struct sigaction sa;
+            memset(&sa, 0, sizeof(sa));
+            sa.sa_handler = SIG_DFL;
+            sa.sa_flags = SA_NOCLDWAIT | SA_RESTART;
+            sigemptyset(&sa.sa_mask);
+            (void)sigaction(SIGCHLD, &sa, NULL);
+        }
         while (atomic_load(&g_cwist_running)) {
             int client_fd = http_accept_blocking(server_fd);
             if (client_fd < 0) {
@@ -7847,7 +7934,7 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
             }
             int nodelay = 1;
             setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-            handle_client_forking(client_fd, handler, ctx);
+            handle_client_forking(server_fd, client_fd, handler, ctx);
         }
         err.error.err_i16 = 0;
         return err;
