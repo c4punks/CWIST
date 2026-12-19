@@ -10,9 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: "pages"
@@ -31,14 +29,17 @@ jobs:
       - id: list
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            tags=$(printf '%s\n' "$GITHUB_REF_NAME" | jq -R -s -c 'split("\n")[:-1]')
+            tags=$(printf '%s\n' "$GITHUB_REF_NAME" | grep -E '^v[0-9A-Za-z._-]+$' || true)
           else
-            tags=$(git tag -l 'v*' | sort -V | tail -n 3 | jq -R -s -c 'split("\n")[:-1]')
+            tags=$(git tag -l 'v*' | grep -E '^v[0-9A-Za-z._-]+$' | sort -V | tail -n 3 || true)
           fi
+          tags=$(printf '%s\n' "$tags" | jq -R -s -c 'split("\n") | map(select(length > 0))')
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
   main-docs:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -65,6 +66,8 @@ jobs:
           github.event_name == 'push' &&
           !startsWith(github.ref, 'refs/tags/') &&
           !startsWith(github.event.head_commit.message, 'docs(doxygen):')
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -75,8 +78,8 @@ jobs:
           fi
           git commit -m "docs(doxygen): regenerate docs"
           for i in 1 2 3; do
-            git pull --rebase origin "${{ github.ref_name }}" && \
-              git push origin "HEAD:${{ github.ref_name }}" && exit 0
+            git pull --rebase origin "$REF_NAME" && \
+              git push origin "HEAD:$REF_NAME" && exit 0
           done
           exit 1
 
@@ -102,15 +105,28 @@ jobs:
         run: (sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete || true) && sudo apt-get update && sudo apt-get install -y doxygen graphviz
 
       - name: Generate Documentation for ${{ matrix.tag }}
+        env:
+          TAG: ${{ matrix.tag }}
         run: |
+          if ! [[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid tag name: $TAG"
+            exit 1
+          fi
           (cat Doxyfile; \
-           echo "PROJECT_NUMBER = ${{ matrix.tag }}"; \
-           echo "OUTPUT_DIRECTORY = doxygen-out") | doxygen -
+           printf 'PROJECT_NUMBER = %s\n' "$TAG"; \
+           printf 'OUTPUT_DIRECTORY = doxygen-out\n') | doxygen -
           if [ ! -f doxygen-out/html/index.html ]; then
-            echo "::warning::Doxygen produced no index.html for ${{ matrix.tag }}"
+            echo "::warning::Doxygen produced no index.html for $TAG"
             mkdir -p doxygen-out/html
-            printf '<!DOCTYPE html><title>%s</title><p>Documentation unavailable for %s.</p>\n' \
-              "${{ matrix.tag }}" "${{ matrix.tag }}" > doxygen-out/html/index.html
+            python3 - <<'PY'
+          import html, os
+          from pathlib import Path
+          tag = html.escape(os.environ["TAG"], quote=True)
+          Path("doxygen-out/html/index.html").write_text(
+              f"<!DOCTYPE html><title>{tag}</title><p>Documentation unavailable for {tag}.</p>\n",
+              encoding="utf-8",
+          )
+          PY
           fi
 
       - name: Upload tag site artifact
@@ -127,6 +143,10 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' ||
       github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -154,9 +174,21 @@ jobs:
           done
 
       - name: Render versions index
-        run: >
-          python3 scripts/ci/render_docs_versions.py site
-          ${{ join(fromJSON(needs.tags.outputs.list), ' ') }}
+        env:
+          TAGS_JSON: ${{ needs.tags.outputs.list }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          tags = json.loads(os.environ.get("TAGS_JSON") or "[]")
+          valid_tag = re.compile(r"^v[0-9A-Za-z._-]+$")
+          for tag in tags:
+              if not isinstance(tag, str) or not valid_tag.match(tag):
+                  raise SystemExit(f"Invalid tag name: {tag!r}")
+          subprocess.run(
+              ["python3", "scripts/ci/render_docs_versions.py", "site", *tags],
+              check=True,
+          )
+          PY
 
       - name: Generate SEO Sitemap & robots.txt
         run: python3 scripts/ci/generate_sitemap.py site

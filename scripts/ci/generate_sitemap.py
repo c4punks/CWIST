@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape as xml_escape
 
 BASE_URL = "https://c4punks.github.io/CWIST"
 
@@ -42,12 +43,12 @@ def generate_sitemap(html_dir: Path):
             priority = "0.6"
             changefreq = "monthly"
 
-        sitemap_lines.append(f"  <url>")
-        sitemap_lines.append(f"    <loc>{url}</loc>")
-        sitemap_lines.append(f"    <lastmod>{now}</lastmod>")
-        sitemap_lines.append(f"    <changefreq>{changefreq}</changefreq>")
-        sitemap_lines.append(f"    <priority>{priority}</priority>")
-        sitemap_lines.append(f"  </url>")
+        sitemap_lines.append("  <url>")
+        sitemap_lines.append(f"    <loc>{xml_escape(url)}</loc>")
+        sitemap_lines.append(f"    <lastmod>{xml_escape(now)}</lastmod>")
+        sitemap_lines.append(f"    <changefreq>{xml_escape(changefreq)}</changefreq>")
+        sitemap_lines.append(f"    <priority>{xml_escape(priority)}</priority>")
+        sitemap_lines.append("  </url>")
 
     sitemap_lines.append('</urlset>')
 

@@ -130,21 +130,26 @@ print(errs)' <<<"$out")
 # --- server startup --------------------------------------------------------
 
 pid=""
-if [ -n "$SERVER_BIN" ]; then
-    setsid "$SERVER_BIN" >/tmp/cwist-soak-server.log 2>&1 &
-    pid=$!
-fi
-pgid=$pid
+pgid=""
+LOGDIR="$(mktemp -d)"
+SERVER_LOG="$LOGDIR/server.log"
 
 cleanup() {
     [ -n "$pid" ] && kill -KILL -- "-$pgid" 2>/dev/null || true
+    rm -rf "$LOGDIR"
 }
 trap cleanup EXIT
+
+if [ -n "$SERVER_BIN" ]; then
+    setsid "$SERVER_BIN" >"$SERVER_LOG" 2>&1 &
+    pid=$!
+    pgid=$pid
+fi
 
 if [ -n "$pid" ]; then
     for i in $(seq 1 30); do
         curl -sf "$BASE/health" >/dev/null 2>&1 && break
-        alive "$pid" || { echo "soak: server exited during startup:" >&2; cat /tmp/cwist-soak-server.log >&2; exit 1; }
+        alive "$pid" || { echo "soak: server exited during startup:" >&2; cat "$SERVER_LOG" >&2; exit 1; }
         sleep 1
     done
     curl -sf "$BASE/health" >/dev/null || { echo "soak: server did not become healthy" >&2; exit 1; }
@@ -188,7 +193,7 @@ while [ $i -lt "$slices" ]; do
     fi
     if [ -n "$pid" ] && ! alive "$pid"; then
         echo "soak: FAIL — server exited mid-run" >&2
-        cat /tmp/cwist-soak-server.log >&2 || true
+        cat "$SERVER_LOG" >&2 || true
         exit 1
     fi
     [ -n "$WRK_ERRORS" ] && errors_total=$((errors_total + WRK_ERRORS))

@@ -5,9 +5,11 @@ Scans the assembled Pages site root for v* directories that contain a
 Doxygen index.html, sorts them by version, and writes versions.html linking
 each. Tags whose docs failed to generate are listed as unavailable.
 """
+import html
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 
 def version_key(tag: str):
@@ -25,14 +27,16 @@ def main() -> int:
 
     rows = []
     for tag in reversed(expected):
+        escaped_tag = html.escape(tag, quote=True)
         if tag in available:
-            label = f"{tag} (latest)" if tag == latest else tag
-            rows.append(f'      <li><a href="{tag}/">{label}</a></li>')
+            href = quote(tag, safe=".-_+")
+            label = f"{escaped_tag} (latest)" if tag == latest else escaped_tag
+            rows.append(f'      <li><a href="{href}/">{label}</a></li>')
         else:
-            rows.append(f"      <li>{tag} (unavailable)</li>")
+            rows.append(f"      <li>{escaped_tag} (unavailable)</li>")
     items = "\n".join(rows)
 
-    html = f"""<!DOCTYPE html>
+    doc = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -48,7 +52,7 @@ def main() -> int:
 </body>
 </html>
 """
-    (site / "versions.html").write_text(html, encoding="utf-8")
+    (site / "versions.html").write_text(doc, encoding="utf-8")
     print(f"versions.html: {len(available)}/{len(expected)} tags available")
     return 0
 

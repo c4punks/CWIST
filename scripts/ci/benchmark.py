@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run reproducible CWIST microbenchmarks and render tracked SVG trends."""
 from __future__ import annotations
-import json, math, platform, re, resource, subprocess, sys, time
+import html, json, math, platform, re, resource, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -172,8 +172,9 @@ def render_latency_kde_svg(ws_latest: dict) -> str:
         span = math.log1p(max_ms_overall)
         return plot_x0 + (math.log1p(max(ms, 0.0)) / span) * (plot_x1 - plot_x0)
 
+    wrk_profile = html.escape(str(ws_latest.get("wrk_profile", "wrk 12t 400c")), quote=True)
     blocks = [
-        f'<text x="30" y="30" class="title">Latency Distribution (density, log scale) - {ws_latest.get("wrk_profile", "wrk 12t 400c")}</text>',
+        f'<text x="30" y="30" class="title">Latency Distribution (density, log scale) - {wrk_profile}</text>',
         f'<rect x="{plot_x0}" y="{plot_y0}" width="{plot_x1-plot_x0}" height="{plot_y1-plot_y0}" fill="#1f2937" rx="6" stroke="#374151"/>',
     ]
 
@@ -302,8 +303,8 @@ def render_webserver_svg(history: list[dict]) -> str:
             footer2 += f" | Runner: {runner}"
         if go_env:
             footer2 += f" | {go_env.get('go_version', 'Go')} + {go_env.get('framework', 'Gin')}"
-        blocks.append(f'<text x="30" y="542" class="footer">{footer1}</text>')
-        blocks.append(f'<text x="30" y="558" class="footer">{footer2}</text>')
+        blocks.append(f'<text x="30" y="542" class="footer">{html.escape(footer1, quote=True)}</text>')
+        blocks.append(f'<text x="30" y="558" class="footer">{html.escape(footer2, quote=True)}</text>')
 
     svg_style = (
         '<style>'
