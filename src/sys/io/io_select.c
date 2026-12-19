@@ -205,6 +205,8 @@ void cwist_io_queue_run(cwist_io_queue *q) {
 
         atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         if (func) func(arg);
+
+        if (cwist_full_gc_enabled()) cwist_gc_scope_flush();
     }
 }
 

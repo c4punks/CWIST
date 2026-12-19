@@ -23,6 +23,8 @@
  * @param ptr Block being freed; a no-op when NULL.
  * @return true when @p ptr was registered and has been detached.
  */
+struct cwist_gc;
+bool cwist_gc_reg_take(void *ptr, struct cwist_gc **out_owner);
 bool cwist_gc_reg_untrack(void *ptr);
 bool cwist_conn_registry_disown(void *handle);
 

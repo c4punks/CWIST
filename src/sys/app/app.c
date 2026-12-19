@@ -1620,6 +1620,11 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         cwist_sstring_assign(res->body, "Directory traversal blocked");
         return;
     }
+    if (canonical[root_len] == '/' && cwist_static_path_hidden(canonical + root_len)) {
+        res->status_code = CWIST_HTTP_NOT_FOUND;
+        cwist_sstring_assign(res->body, "Not Found");
+        return;
+    }
 
     /* #1680: a subdirectory serves its index.html; without the trailing
      * slash it redirects first, so relative links in the page resolve. */
@@ -1628,6 +1633,10 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         const char *req_path = req->path && req->path->data ? req->path->data : "";
         size_t req_len = strlen(req_path);
         if (req_len == 0 || req_path[req_len - 1] != '/') {
+            while (req_len > 1 && req_path[0] == '/' && req_path[1] == '/') {
+                req_path++;
+                req_len--;
+            }
             const char *query = req->query && req->query->data ? req->query->data : "";
             size_t loc_len = req_len + 2 + strlen(query) + 1;
             char *location = (char *)cwist_alloc(loc_len);
@@ -1660,6 +1669,12 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             (index_canonical[root_len] != '/' && index_canonical[root_len] != '\0')) {
             res->status_code = CWIST_HTTP_FORBIDDEN;
             cwist_sstring_assign(res->body, "Directory traversal blocked");
+            return;
+        }
+        if (index_canonical[root_len] == '/' &&
+            cwist_static_path_hidden(index_canonical + root_len)) {
+            res->status_code = CWIST_HTTP_NOT_FOUND;
+            cwist_sstring_assign(res->body, "Not Found");
             return;
         }
         snprintf(canonical, sizeof(canonical), "%s", index_canonical);
