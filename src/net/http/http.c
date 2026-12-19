@@ -465,13 +465,11 @@ static __thread http_live_conn_t *t_live_conn;
 
 #ifndef CWIST_PLATFORM_NO_PROC
 static void http_live_dec(void) {
-    long prev = atomic_fetch_sub_explicit(&g_live_count, 1, memory_order_acq_rel);
-    if (atomic_load_explicit(&g_draining, memory_order_acquire)) {
-        if (prev == 1) {
-            pthread_mutex_lock(&g_drain_lock);
-            pthread_cond_broadcast(&g_drain_cond);
-            pthread_mutex_unlock(&g_drain_lock);
-        }
+    long prev = atomic_fetch_sub_explicit(&g_live_count, 1, memory_order_seq_cst);
+    if (prev == 1 && atomic_load_explicit(&g_draining, memory_order_seq_cst)) {
+        pthread_mutex_lock(&g_drain_lock);
+        pthread_cond_broadcast(&g_drain_cond);
+        pthread_mutex_unlock(&g_drain_lock);
     }
 }
 #endif
@@ -544,25 +542,25 @@ static void http_live_drain(void) {
 #ifdef CWIST_PLATFORM_NO_PROC
     return;
 #else
-    if (atomic_load_explicit(&g_live_count, memory_order_acquire) == 0) return;
+    if (atomic_load_explicit(&g_live_count, memory_order_seq_cst) == 0) return;
     pthread_once(&g_drain_cond_once, http_drain_cond_init);
 
     pthread_mutex_lock(&g_drain_lock);
-    atomic_store_explicit(&g_draining, true, memory_order_release);
+    atomic_store_explicit(&g_draining, true, memory_order_seq_cst);
     http_live_kick(SHUT_RD, true);
 
     struct timespec ts;
     clock_gettime(cwist_cond_clockid(), &ts);
     ts.tv_sec += g_cwist_drain_timeout_sec;
 
-    while (atomic_load_explicit(&g_live_count, memory_order_acquire) > 0) {
+    while (atomic_load_explicit(&g_live_count, memory_order_seq_cst) > 0) {
         int rc = pthread_cond_timedwait(&g_drain_cond, &g_drain_lock, &ts);
         if (rc == ETIMEDOUT) break;
     }
 
-    long left = atomic_load_explicit(&g_live_count, memory_order_acquire);
+    long left = atomic_load_explicit(&g_live_count, memory_order_seq_cst);
     if (left == 0) {
-        atomic_store_explicit(&g_draining, false, memory_order_release);
+        atomic_store_explicit(&g_draining, false, memory_order_seq_cst);
         pthread_mutex_unlock(&g_drain_lock);
         return;
     }
@@ -574,18 +572,18 @@ static void http_live_drain(void) {
 
     /* Wait for handlers stuck in route code before tearing down the app. */
     long waited_sec = 0;
-    while ((left = atomic_load_explicit(&g_live_count, memory_order_acquire)) > 0) {
+    while ((left = atomic_load_explicit(&g_live_count, memory_order_seq_cst)) > 0) {
         clock_gettime(cwist_cond_clockid(), &ts);
         ts.tv_sec += 5;
         int rc = pthread_cond_timedwait(&g_drain_cond, &g_drain_lock, &ts);
         if (rc == ETIMEDOUT &&
-            (left = atomic_load_explicit(&g_live_count, memory_order_acquire)) > 0) {
+            (left = atomic_load_explicit(&g_live_count, memory_order_seq_cst)) > 0) {
             waited_sec += 5;
             CWIST_LOG_WARN("[http] still waiting for %ld classic handler(s) to return (%ld s)",
                            left, waited_sec);
         }
     }
-    atomic_store_explicit(&g_draining, false, memory_order_release);
+    atomic_store_explicit(&g_draining, false, memory_order_seq_cst);
     pthread_mutex_unlock(&g_drain_lock);
 #endif
 }
@@ -813,7 +811,6 @@ int cwist_http_pool_init_mode(bool use_c1m) {
         atomic_init(&g_dyn_pool.active_workers, 0);
         atomic_init(&g_dyn_pool.idle_workers, 0);
         atomic_init(&g_dyn_pool.max_workers, 65536);
-        atomic_init(&g_dyn_pool.running, true);
 
         /* A previous destroy that gave up waiting for its workers left
          * lock/cond alive for them; keep using those. */
@@ -822,6 +819,7 @@ int cwist_http_pool_init_mode(bool use_c1m) {
             cwist_cond_init_clock(&g_dyn_pool.cond);
             g_dyn_pool.primitives_live = true;
         }
+        atomic_store_explicit(&g_dyn_pool.running, true, memory_order_release);
 
         /* Pre-warm worker threads. CWIST_POOL_PREWARM extends the spawn count
          * beyond the base pool when the expected concurrency is known, so the
@@ -839,6 +837,10 @@ int cwist_http_pool_init_mode(bool use_c1m) {
         if (prewarm > max_w) prewarm = max_w;
         for (long i = 0; i < prewarm; i++) {
             if (!http_spawn_worker()) {
+                atomic_store_explicit(&g_dyn_pool.running, false, memory_order_release);
+                pthread_mutex_lock(&g_dyn_pool.lock);
+                pthread_cond_broadcast(&g_dyn_pool.cond);
+                pthread_mutex_unlock(&g_dyn_pool.lock);
                 return -1;
             }
         }
@@ -846,13 +848,11 @@ int cwist_http_pool_init_mode(bool use_c1m) {
     return 0;
 }
 
-/**
- * @brief Queue a connection for handling on the classic dynamic pool.
- *
- * Enforces the inflight limit (over-limit connections get a bare 503 and are
- * closed) and spawns an extra worker when queued demand exceeds idle capacity.
- */
-void cwist_http_pool_submit(int client_fd, void (*handler)(int, void *), void *ctx) {
+static void http_pool_drop_task_ctx(void (*handler)(int, void *), void *ctx) {
+    if (handler == cwist_app_http_handler_resume) free(ctx);
+}
+
+static bool http_pool_submit_impl(int client_fd, void (*handler)(int, void *), void *ctx) {
     long limit = cwist_http_inflight_limit();
     long inflight = atomic_fetch_add_explicit(&g_http_inflight, 1, memory_order_acq_rel) + 1;
     if (inflight > limit) {
@@ -861,14 +861,24 @@ void cwist_http_pool_submit(int client_fd, void (*handler)(int, void *), void *c
         send(client_fd, CWIST_HTTP_503, sizeof(CWIST_HTTP_503) - 1, MSG_NOSIGNAL | MSG_DONTWAIT);
 #endif
         close(client_fd);
-        return;
+        http_pool_drop_task_ctx(handler, ctx);
+        return false;
+    }
+
+    if (!atomic_load_explicit(&g_dyn_pool.running, memory_order_acquire) ||
+        !g_dyn_pool.primitives_live) {
+        atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
+        close(client_fd);
+        http_pool_drop_task_ctx(handler, ctx);
+        return false;
     }
 
     http_pool_task_t *node = cwist_alloc(sizeof(*node));
     if (!node) {
         atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
         close(client_fd);
-        return;
+        http_pool_drop_task_ctx(handler, ctx);
+        return false;
     }
     node->client_fd = client_fd;
     node->handler_func = handler;
@@ -876,6 +886,14 @@ void cwist_http_pool_submit(int client_fd, void (*handler)(int, void *), void *c
     node->next = NULL;
 
     pthread_mutex_lock(&g_dyn_pool.lock);
+    if (!atomic_load_explicit(&g_dyn_pool.running, memory_order_acquire)) {
+        pthread_mutex_unlock(&g_dyn_pool.lock);
+        atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
+        close(client_fd);
+        http_pool_drop_task_ctx(handler, ctx);
+        cwist_free(node);
+        return false;
+    }
     if (!g_dyn_pool.tail) {
         g_dyn_pool.head = node;
         g_dyn_pool.tail = node;
@@ -898,16 +916,27 @@ void cwist_http_pool_submit(int client_fd, void (*handler)(int, void *), void *c
     }
     pthread_cond_signal(&g_dyn_pool.cond);
     pthread_mutex_unlock(&g_dyn_pool.lock);
+    return true;
+}
+
+/**
+ * @brief Queue a connection for handling on the classic dynamic pool.
+ *
+ * Enforces the inflight limit (over-limit connections get a bare 503 and are
+ * closed) and spawns an extra worker when queued demand exceeds idle capacity.
+ */
+void cwist_http_pool_submit(int client_fd, void (*handler)(int, void *), void *ctx) {
+    (void)http_pool_submit_impl(client_fd, handler, ctx);
 }
 
 /**
  * @brief Requeue the current connection's next handler turn on the pool.
- * @return false for invalid arguments (fd < 0 or NULL handler).
+ * @return false for invalid arguments (fd < 0 or NULL handler) or when the pool
+ *         rejected/dropped the task (fd closed and carry freed).
  */
 bool cwist_http_pool_rearm_current(int client_fd, void (*handler)(int, void *), void *ctx) {
     if (client_fd < 0 || !handler) return false;
-    cwist_http_pool_submit(client_fd, handler, ctx);
-    return true;
+    return http_pool_submit_impl(client_fd, handler, ctx);
 }
 
 /**
@@ -936,7 +965,10 @@ void cwist_http_pool_destroy(void) {
         while (node) {
             http_pool_task_t *next = node->next;
             if (node->client_fd >= 0) close(node->client_fd);
+            http_pool_drop_task_ctx(node->handler_func, node->ctx);
             cwist_free(node);
+            atomic_fetch_sub_explicit(&g_dyn_pool.pending_tasks, 1, memory_order_release);
+            atomic_fetch_sub_explicit(&g_http_inflight, 1, memory_order_release);
             node = next;
         }
         pthread_mutex_unlock(&g_dyn_pool.lock);
@@ -1201,6 +1233,10 @@ static void http_reap_sweep_cb(void *ctx) {
     while (c) {
         cwist_http_async_conn_t *next = c->reap_next;
         if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
+            if (!c->https_conn && c->fd >= 0) {
+                close(c->fd);
+                c->fd = -1;
+            }
             http_async_conn_release(c);
             c = next;
             continue;
@@ -1211,6 +1247,11 @@ static void http_reap_sweep_cb(void *ctx) {
             uint32_t timeout_sec = http_async_idle_timeout_sec(c);
             bool expired = now - last_active > timeout_sec;
             if (expired || (draining && c->len == 0)) {
+                int fd = __atomic_load_n(&c->fd, __ATOMIC_ACQUIRE);
+                if (fd < 0 || __atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
+                    c = next;
+                    continue;
+                }
                 if (!expired) {
                     /* Backdate the deadline so the completing event takes the
                      * existing idle-reap branch and closes the connection;
@@ -1221,7 +1262,7 @@ static void http_reap_sweep_cb(void *ctx) {
                 /* Completes the armed wait; http_async_event_cb (POLL) sees the
                  * idle deadline and closes, a RECV completes with EOF. */
                 __atomic_store_n(&c->reap_kicked, true, __ATOMIC_RELEASE);
-                shutdown(c->fd, SHUT_RDWR);
+                shutdown(fd, SHUT_RDWR);
                 cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_IDLE_REAPED);
             }
         }
@@ -1244,6 +1285,10 @@ static void http_reap_teardown(http_thread_worker_t *w) {
     while (c) {
         cwist_http_async_conn_t *next = c->reap_next;
         if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
+            if (!c->https_conn && c->fd >= 0) {
+                close(c->fd);
+                c->fd = -1;
+            }
             http_async_conn_release(c);
         } else {
             c->reap_prev = c->reap_next = NULL;
@@ -1686,15 +1731,16 @@ static void http_rx_recv_cb(void *conn_ptr, int res) {
      * path again. */
     conn->rx_data_ready = true;
     conn->rx_prefers_poll = false;
-    http_async_dispatch(conn->fd, conn, conn->handler, conn->user_ctx, conn->reactor);
+    cwist_reactor_t *reactor = conn->reactor;
+    http_async_dispatch(conn->fd, conn, conn->handler, conn->user_ctx, reactor);
 
     if (armed_ns) {
         uint64_t queue_us = (t0 - armed_ns) / 1000;
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t t1 = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
-        cwist_reactor_probe_record(conn->reactor, true, queue_us);
-        cwist_reactor_probe_record(conn->reactor, false, (t1 - t0) / 1000);
+        cwist_reactor_probe_record(reactor, true, queue_us);
+        cwist_reactor_probe_record(reactor, false, (t1 - t0) / 1000);
     }
 }
 
@@ -1883,7 +1929,10 @@ void cwist_http_async_close_orphan(int client_fd, cwist_http_async_conn_t *conn)
  */
 static bool http_pool_submit_async_common(int client_fd, cwist_https_connection *https,
                                           cwist_async_handler_t handler, void *ctx) {
-    if (!g_workers || g_http_thread_count <= 0 || atomic_load(&g_http_pool_stopping)) return false;
+    if (!g_workers || g_http_thread_count <= 0 || atomic_load(&g_http_pool_stopping)) {
+        if (!https && client_fd >= 0) close(client_fd);
+        return false;
+    }
     long limit = cwist_http_inflight_limit();
     long inflight = atomic_fetch_add_explicit(&g_http_inflight, 1, memory_order_acq_rel) + 1;
     if (inflight > limit) {
@@ -1900,6 +1949,8 @@ static bool http_pool_submit_async_common(int client_fd, cwist_https_connection 
 
     int fl = fcntl(client_fd, F_GETFL, 0);
     if (fl >= 0) fcntl(client_fd, F_SETFL, fl | O_NONBLOCK);
+    int fd_fl = fcntl(client_fd, F_GETFD, 0);
+    if (fd_fl >= 0) fcntl(client_fd, F_SETFD, fd_fl | FD_CLOEXEC);
 
     cwist_http_async_conn_t *conn = cwist_alloc(sizeof(*conn));
     if (!conn) {
@@ -1961,9 +2012,17 @@ static bool http_pool_submit_async_common(int client_fd, cwist_https_connection 
         return true;
     }
 
-    conn->fd = -1;
+    __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
+    if (https) {
+        /* Caller owns and closes the HTTPS connection on false return. */
+        __atomic_store_n(&conn->fd, -1, __ATOMIC_RELEASE);
+    } else if (client_fd >= 0) {
+        /* Shutdown now so the peer observes disconnect; leave closing conn->fd
+         * to the worker owner thread on reap_dead so http_reap_sweep_cb() can
+         * never shutdown() a closed or reused fd. */
+        shutdown(client_fd, SHUT_RDWR);
+    }
     __atomic_store_n(&conn->reap_dead, true, __ATOMIC_RELEASE);
-    if (!https) close(client_fd);
     return false;
 }
 
@@ -3538,13 +3597,22 @@ static int cwist_http_sendmsg_all(int fd, struct iovec *iov, int iovcnt, int fla
      * buffer and drive plain send(). Response iovs are small (headers + one
      * body segment), so the copy is cheap. */
     size_t total = 0;
-    for (int i = 0; i < iovcnt; i++) total += iov[i].iov_len;
+    for (int i = 0; i < iovcnt; i++) {
+        if (iov[i].iov_len > SIZE_MAX - total) return -1;
+        total += iov[i].iov_len;
+    }
     char *buf = cwist_alloc(total ? total : 1);
     if (!buf) return -1;
     size_t off = 0;
     for (int i = 0; i < iovcnt; i++) {
-        memcpy(buf + off, iov[i].iov_base, iov[i].iov_len);
-        off += iov[i].iov_len;
+        if (iov[i].iov_len > 0) {
+            if (!iov[i].iov_base) {
+                cwist_free(buf);
+                return -1;
+            }
+            memcpy(buf + off, iov[i].iov_base, iov[i].iov_len);
+            off += iov[i].iov_len;
+        }
     }
     size_t sent = 0;
     int rc = -1;
@@ -4070,6 +4138,7 @@ static bool http_parked_rearm(int fd, http_parked_write_t *w) {
 static void http_parked_write_finish(int fd, http_parked_write_t *w, bool drained) {
     cwist_reactor_t *reactor = w->reactor;
     cwist_http_async_conn_t *conn = w->conn;
+    if (conn) __atomic_store_n(&conn->reap_waiting, false, __ATOMIC_RELEASE);
     bool keep = w->keep_alive && drained && atomic_load(&g_cwist_running);
     cwist_free(w->buf);
     if (w->state) {
@@ -4504,6 +4573,7 @@ void cwist_http_async_send_response(int client_fd, cwist_http_response *res,
         http_async_close(client_fd, conn);
         return;
     }
+    keep_alive = keep_alive && res->keep_alive;
 
     const void *body_ptr = NULL;
     size_t body_len = 0;
@@ -4615,6 +4685,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
         cwist_http_response_release_file_stream(res);
         return CWIST_ASYNC_SEND_CLOSE;
     }
+    keep_alive = keep_alive && res->keep_alive;
 
     const void *body_ptr = NULL;
     size_t body_len = 0;
@@ -4709,7 +4780,7 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
  */
 int cwist_http_coalesce_append(cwist_http_async_conn_t *conn, const void *data, size_t len) {
     if (len == 0) return 0;
-    if (conn->olen + len > CWIST_HTTP_COALESCE_MAX) return -1;
+    if (conn->olen > CWIST_HTTP_COALESCE_MAX || len > CWIST_HTTP_COALESCE_MAX - conn->olen) return -1;
     if (conn->olen + len > conn->ocap) {
         size_t ncap = conn->ocap ? conn->ocap : 16384;
         while (ncap < conn->olen + len) ncap *= 2;
@@ -4854,19 +4925,39 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
             fst = http_async_write_speculative(conn, &iov, 1, flags, &sent);
         }
         if (fst == CWIST_WRITE_PENDING) {
-            /* The obuf remainder becomes the park's prefix; the file body
-             * resumes behind it, preserving byte order. */
-            if (http_park_streamed_body(client_fd, conn->reactor, conn, res, conn->obuf, conn->olen,
-                                        sent, NULL, 0, keep_alive, true)) {
+            /* The obuf remainder plus this response's serialized headers form
+             * the park's prefix; the file body resumes behind them, preserving
+             * byte order and HTTP/1.1 framing. */
+            char header_buf[CWIST_HTTP_MAX_HEADER_SIZE];
+            size_t header_len = http_serialize_headers_or_500(res, header_buf, sizeof(header_buf));
+            if (header_len == 0) {
                 conn->olen = 0;
                 cwist_http_response_release_file_stream(res);
-                return CWIST_ASYNC_SEND_DEFERRED;
+                return CWIST_ASYNC_SEND_CLOSE;
+            }
+            keep_alive = keep_alive && res->keep_alive;
+            size_t obuf_left = sent < conn->olen ? conn->olen - sent : 0;
+            bool parked = false;
+            if (obuf_left <= SIZE_MAX - header_len) {
+                size_t prefix_len = obuf_left + header_len;
+                char *prefix = cwist_alloc(prefix_len);
+                if (prefix) {
+                    if (obuf_left > 0) memcpy(prefix, conn->obuf + sent, obuf_left);
+                    memcpy(prefix + obuf_left, header_buf, header_len);
+                    parked = http_park_streamed_body(client_fd, conn->reactor, conn, res, prefix,
+                                                     prefix_len, 0, NULL, 0, keep_alive, true);
+                    cwist_free(prefix);
+                }
             }
             conn->olen = 0;
-            return CWIST_ASYNC_SEND_CLOSE;
+            cwist_http_response_release_file_stream(res);
+            return parked ? CWIST_ASYNC_SEND_DEFERRED : CWIST_ASYNC_SEND_CLOSE;
         }
         conn->olen = 0;
-        if (fst == CWIST_WRITE_ERR) return CWIST_ASYNC_SEND_CLOSE;
+        if (fst == CWIST_WRITE_ERR) {
+            cwist_http_response_release_file_stream(res);
+            return CWIST_ASYNC_SEND_CLOSE;
+        }
         cwist_async_send_status_t fstatus = CWIST_ASYNC_SEND_CLOSE;
         if (cwist_http_file_begin(client_fd, res, conn->reactor, conn, keep_alive, true,
                                   &fstatus) == CWIST_FILE_BEGIN_HANDLED) {
@@ -4891,7 +4982,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
     size_t upper = (body_len > SIZE_MAX - CWIST_HTTP_MAX_HEADER_SIZE)
                        ? SIZE_MAX
                        : (CWIST_HTTP_MAX_HEADER_SIZE + body_len);
-    if (upper > CWIST_HTTP_COALESCE_MAX || conn->olen + upper > CWIST_HTTP_COALESCE_MAX) {
+    if (upper > CWIST_HTTP_COALESCE_MAX || conn->olen > CWIST_HTTP_COALESCE_MAX - upper) {
         if (cwist_http_coalesce_flush_blocking(client_fd, conn) != 0) {
             cwist_http_response_release_ptr_body(res);
             cwist_http_response_release_file_stream(res);
@@ -4910,6 +5001,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
             cwist_http_response_release_file_stream(res);
             return CWIST_ASYNC_SEND_CLOSE;
         }
+        keep_alive = keep_alive && res->keep_alive;
         size_t total = header_len + body_len;
         struct iovec iov[2];
         int iov_cnt = 1;
@@ -6093,12 +6185,22 @@ int cwist_http_response_stream_begin(cwist_http_response *res) {
 int cwist_http_response_stream_write(cwist_http_response *res, const char *data, size_t len) {
     if (!res || !res->stream_mode || res->stream_ended) return -1;
     if (!data) return -1;
-    if (CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) return cwist_response_stream_flush(res);
+    if (CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
+        if (cwist_response_stream_flush(res) != 0) {
+            res->stream_failed = true;
+            return -1;
+        }
+        return 0;
+    }
     if (len == 0) return 0; /* an empty chunk is the terminator; never emit one mid-stream */
     if (!res->stream_buf) {
         res->stream_buf = cwist_http_sstring_create(res->arena);
-        if (!res->stream_buf) return -1;
+        if (!res->stream_buf) {
+            res->stream_failed = true;
+            return -1;
+        }
     }
+    size_t saved_size = res->stream_buf->size;
     bool http10 = res->version && res->version->data && res->version->size == 8 &&
                   memcmp(res->version->data, "HTTP/1.0", 8) == 0;
     cwist_error_t append_err;
@@ -6107,14 +6209,28 @@ int cwist_http_response_stream_write(cwist_http_response *res, const char *data,
     } else {
         char frame_hdr[24];
         int frame_hdr_len = snprintf(frame_hdr, sizeof(frame_hdr), "%zx\r\n", len);
-        if (frame_hdr_len <= 0) return -1;
+        if (frame_hdr_len <= 0) {
+            res->stream_failed = true;
+            return -1;
+        }
         append_err = cwist_sstring_append_len(res->stream_buf, frame_hdr, (size_t)frame_hdr_len);
-        if (cwist_error_is_ok(&append_err))
+        if (cwist_error_is_ok(&append_err)) {
+            cwist_error_dispose(&append_err);
             append_err = cwist_sstring_append_len(res->stream_buf, data, len);
-        if (cwist_error_is_ok(&append_err))
+        }
+        if (cwist_error_is_ok(&append_err)) {
+            cwist_error_dispose(&append_err);
             append_err = cwist_sstring_append_len(res->stream_buf, "\r\n", 2);
+        }
     }
-    if (!cwist_error_is_ok(&append_err)) return -1;
+    if (!cwist_error_is_ok(&append_err)) {
+        cwist_error_dispose(&append_err);
+        res->stream_buf->size = saved_size;
+        if (res->stream_buf->data) res->stream_buf->data[saved_size] = '\0';
+        res->stream_failed = true;
+        return -1;
+    }
+    cwist_error_dispose(&append_err);
     if (cwist_response_stream_flush(res) != 0) {
         res->stream_failed = true;
         return -1;
@@ -6132,17 +6248,32 @@ int cwist_http_response_stream_end(cwist_http_response *res) {
     if (!res || !res->stream_mode || res->stream_ended) return -1;
     if (CWIST_HTTP_STATUS_FORBIDS_BODY(res->status_code)) {
         res->stream_ended = true;
-        return cwist_response_stream_flush(res);
+        if (cwist_response_stream_flush(res) != 0) {
+            res->stream_failed = true;
+            return -1;
+        }
+        return 0;
     }
     bool http10 = res->version && res->version->data && res->version->size == 8 &&
                   memcmp(res->version->data, "HTTP/1.0", 8) == 0;
     if (!http10) {
         if (!res->stream_buf) {
             res->stream_buf = cwist_http_sstring_create(res->arena);
-            if (!res->stream_buf) return -1;
+            if (!res->stream_buf) {
+                res->stream_failed = true;
+                return -1;
+            }
         }
+        size_t saved_size = res->stream_buf->size;
         cwist_error_t end_err = cwist_sstring_append_len(res->stream_buf, "0\r\n\r\n", 5);
-        if (!cwist_error_is_ok(&end_err)) return -1;
+        if (!cwist_error_is_ok(&end_err)) {
+            cwist_error_dispose(&end_err);
+            res->stream_buf->size = saved_size;
+            if (res->stream_buf->data) res->stream_buf->data[saved_size] = '\0';
+            res->stream_failed = true;
+            return -1;
+        }
+        cwist_error_dispose(&end_err);
     }
     if (cwist_response_stream_flush(res) != 0) {
         res->stream_failed = true;
@@ -6260,10 +6391,40 @@ static long http_monotonic_elapsed_ms(const struct timespec *since) {
     return (now.tv_sec - since->tv_sec) * 1000L + (now.tv_nsec - since->tv_nsec) / 1000000L;
 }
 
+#define HTTP_BODY_PROGRESS_MIN 4096u
+
+#if defined(MSG_DONTWAIT)
+#define HTTP_RECV_NB_FLAG MSG_DONTWAIT
+#else
+#define HTTP_RECV_NB_FLAG 0
+#endif
+
+typedef struct {
+    struct timespec window_start;
+    size_t window_bytes;
+} http_body_progress_t;
+
+static void http_body_progress_init(http_body_progress_t *p) {
+    clock_gettime(CLOCK_MONOTONIC, &p->window_start);
+    p->window_bytes = 0;
+}
+
+static long http_body_progress_remaining_ms(const http_body_progress_t *p) {
+    return (long)CWIST_HTTP_BODY_IDLE_TIMEOUT_MS - http_monotonic_elapsed_ms(&p->window_start);
+}
+
+static void http_body_progress_note(http_body_progress_t *p, size_t bytes) {
+    p->window_bytes += bytes;
+    if (p->window_bytes >= HTTP_BODY_PROGRESS_MIN) {
+        clock_gettime(CLOCK_MONOTONIC, &p->window_start);
+        p->window_bytes = 0;
+    }
+}
+
 static ssize_t http_chunked_fd_read(void *ctx, char *dst, size_t cap, int timeout_ms) {
     int client_fd = *(const int *)ctx;
     for (;;) {
-        ssize_t bytes = recv(client_fd, dst, cap, 0);
+        ssize_t bytes = recv(client_fd, dst, cap, HTTP_RECV_NB_FLAG);
         if (bytes < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
@@ -6280,7 +6441,7 @@ static ssize_t http_chunked_fd_read(void *ctx, char *dst, size_t cap, int timeou
 
 static int http_chunked_fill_buf(cwist_http_chunk_read_fn read_fn, void *ctx, char *buf,
                                  size_t *avail, size_t buf_cap, size_t *offset,
-                                 struct timespec *idle_start) {
+                                 http_body_progress_t *progress) {
     if (*offset > 0) {
         size_t left = *avail - *offset;
         if (left > 0) memmove(buf, buf + *offset, left);
@@ -6289,15 +6450,14 @@ static int http_chunked_fill_buf(cwist_http_chunk_read_fn read_fn, void *ctx, ch
         buf[*avail] = '\0';
     }
     if (*avail >= buf_cap - 1) return -1;
-    long elapsed_ms = http_monotonic_elapsed_ms(idle_start);
-    long idle_left = (long)CWIST_HTTP_BODY_IDLE_TIMEOUT_MS - elapsed_ms;
+    long idle_left = http_body_progress_remaining_ms(progress);
     if (idle_left <= 0) return -1;
     int wait_ms = idle_left < (long)CWIST_HTTP_TIMEOUT_MS ? (int)idle_left : CWIST_HTTP_TIMEOUT_MS;
     ssize_t bytes = read_fn(ctx, buf + *avail, buf_cap - 1 - *avail, wait_ms);
     if (bytes <= 0) return -1;
     *avail += (size_t)bytes;
     buf[*avail] = '\0';
-    clock_gettime(CLOCK_MONOTONIC, idle_start);
+    http_body_progress_note(progress, (size_t)bytes);
     return 0;
 }
 
@@ -6305,13 +6465,13 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
                                       size_t *avail, size_t buf_cap, cwist_sstring *out) {
     if (!read_fn || !buf || !avail || buf_cap < 4 || !out) return -1;
     size_t offset = 0;
-    struct timespec idle_start;
-    clock_gettime(CLOCK_MONOTONIC, &idle_start);
+    http_body_progress_t progress;
+    http_body_progress_init(&progress);
 
     while (1) {
         char *crlf = memmem(buf + offset, *avail - offset, "\r\n", 2);
         while (!crlf) {
-            if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &idle_start) != 0)
+            if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &progress) != 0)
                 return -1;
             crlf = memmem(buf + offset, *avail - offset, "\r\n", 2);
         }
@@ -6339,7 +6499,7 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
                 }
                 if (!trailer_crlf) {
                     if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset,
-                                              &idle_start) != 0)
+                                              &progress) != 0)
                         return -1;
                     continue;
                 }
@@ -6361,7 +6521,7 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
         while (rem > 0) {
             size_t have = *avail - offset;
             if (have == 0) {
-                if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &idle_start) !=
+                if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &progress) !=
                     0)
                     return -1;
                 have = *avail - offset;
@@ -6373,7 +6533,7 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
         }
 
         while (*avail - offset < 2) {
-            if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &idle_start) != 0)
+            if (http_chunked_fill_buf(read_fn, ctx, buf, avail, buf_cap, &offset, &progress) != 0)
                 return -1;
         }
         if (buf[offset] != '\r' || buf[offset + 1] != '\n') return -1;
@@ -6509,21 +6669,20 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
         memcpy(body, header_end + 4, to_copy);
         size_t current_body_len = to_copy;
 
-        struct timespec body_idle_start;
-        clock_gettime(CLOCK_MONOTONIC, &body_idle_start);
+        http_body_progress_t progress;
+        http_body_progress_init(&progress);
 
         while (current_body_len < (size_t)req->content_length) {
+            long idle_left = http_body_progress_remaining_ms(&progress);
+            if (idle_left <= 0) {
+                cwist_free(body);
+                cwist_http_request_destroy(req);
+                return NULL;
+            }
             ssize_t bytes = recv(client_fd, body + current_body_len,
-                                 (size_t)req->content_length - current_body_len, 0);
+                                 (size_t)req->content_length - current_body_len, HTTP_RECV_NB_FLAG);
             if (bytes < 0) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    long idle_left = (long)CWIST_HTTP_BODY_IDLE_TIMEOUT_MS -
-                                     http_monotonic_elapsed_ms(&body_idle_start);
-                    if (idle_left <= 0) {
-                        cwist_free(body);
-                        cwist_http_request_destroy(req);
-                        return NULL;
-                    }
                     int wait_ms = idle_left < (long)CWIST_HTTP_TIMEOUT_MS ? (int)idle_left
                                                                           : CWIST_HTTP_TIMEOUT_MS;
                     struct pollfd pfd = {.fd = client_fd, .events = POLLIN};
@@ -6546,7 +6705,7 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
                 return NULL;
             }
             current_body_len += (size_t)bytes;
-            clock_gettime(CLOCK_MONOTONIC, &body_idle_start);
+            http_body_progress_note(&progress, (size_t)bytes);
         }
         body[req->content_length] = '\0';
         /* Adopt the filled buffer: one allocation, zero copies. The partial
@@ -7173,7 +7332,11 @@ cwist_error_t cwist_http_response_send_file(cwist_http_response *res, const char
     cwist_http_response_release_file_stream(res);
     cwist_http_response_release_ptr_body(res);
 
+#ifdef O_CLOEXEC
+    int fd = open(file_path, O_RDONLY | O_CLOEXEC);
+#else
     int fd = open(file_path, O_RDONLY);
+#endif
     if (fd < 0) {
         err.error.err_i16 = -errno;
         return err;
@@ -7259,7 +7422,14 @@ cwist_error_t cwist_http_response_send_file(cwist_http_response *res, const char
 
     const char *mime = content_type_hint ? content_type_hint : cwist_guess_mime(file_path);
     if (mime && !cwist_http_header_get(res->headers, "Content-Type")) {
-        cwist_http_header_add(&res->headers, "Content-Type", mime);
+        cwist_error_t hdr_err = cwist_http_header_add(&res->headers, "Content-Type", mime);
+        if (!cwist_error_is_ok(&hdr_err)) {
+            cwist_error_dispose(&hdr_err);
+            cwist_http_response_release_file_stream(res);
+            err.error.err_i16 = -ENOMEM;
+            return err;
+        }
+        cwist_error_dispose(&hdr_err);
     }
 
     if (out_size) {
@@ -7562,7 +7732,16 @@ static int http_accept_blocking(int server_fd) {
         return -1;
     }
 #endif
-    return accept(server_fd, NULL, NULL);
+#if defined(__linux__) && defined(SOCK_CLOEXEC)
+    return accept4(server_fd, NULL, NULL, SOCK_CLOEXEC);
+#else
+    int client_fd = accept(server_fd, NULL, NULL);
+    if (client_fd >= 0) {
+        int fd_fl = fcntl(client_fd, F_GETFD, 0);
+        if (fd_fl >= 0) fcntl(client_fd, F_SETFD, fd_fl | FD_CLOEXEC);
+    }
+    return client_fd;
+#endif
 }
 
 /**
@@ -7579,21 +7758,39 @@ cwist_error_t cwist_accept_socket(int server_fd, struct sockaddr *sockv4,
     /* A dual-stack listener reports sockaddr_in6 peers.  accept(2) writes the
      * real address length back, so the length is reset for every call. */
     struct sockaddr_storage peer_addr;
+    bool fatal = false;
 
-    while (true) {
+    while (atomic_load(&g_cwist_running)) {
         socklen_t addrlen = sizeof(peer_addr);
-        if ((client_fd = accept(server_fd, (struct sockaddr *)&peer_addr, &addrlen)) < 0) {
+#if defined(__linux__) && defined(SOCK_CLOEXEC)
+        client_fd = accept4(server_fd, (struct sockaddr *)&peer_addr, &addrlen, SOCK_CLOEXEC);
+#else
+        client_fd = accept(server_fd, (struct sockaddr *)&peer_addr, &addrlen);
+#endif
+        if (client_fd < 0) {
             if (errno == EINTR) continue;
             // ... (error handling)
             if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK) {
                 fprintf(stderr, "Fatal socket error %d. Exiting accept loop.\n", errno);
+                fatal = true;
                 break;
             }
             continue;
         }
+#if !defined(__linux__) || !defined(SOCK_CLOEXEC)
+        {
+            int fd_fl = fcntl(client_fd, F_GETFD, 0);
+            if (fd_fl >= 0) fcntl(client_fd, F_SETFD, fd_fl | FD_CLOEXEC);
+        }
+#endif
 
         if (sockv4) {
-            memcpy(sockv4, &peer_addr, sizeof(struct sockaddr_in));
+            memset(sockv4, 0, sizeof(struct sockaddr_in));
+            if (addrlen <= sizeof(struct sockaddr_in)) {
+                memcpy(sockv4, &peer_addr, (size_t)addrlen);
+            } else {
+                sockv4->sa_family = AF_UNSPEC;
+            }
         }
 
         int nodelay = 1;
@@ -7603,7 +7800,7 @@ cwist_error_t cwist_accept_socket(int server_fd, struct sockaddr *sockv4,
     }
 
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    err.error.err_i16 = -1;
+    err.error.err_i16 = fatal ? -1 : 0;
     return err;
 }
 
@@ -7629,7 +7826,8 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
             int client_fd = http_accept_blocking(server_fd);
             if (client_fd < 0) {
                 int accept_err = errno;
-                if (accept_err == EBADF || accept_err == EINVAL) break;
+                if (accept_err == EINTR) continue;
+                if (accept_err == EBADF || accept_err == EINVAL || accept_err == ENOTSOCK) break;
                 if (cwist_accept_error_should_retry(accept_err)) {
                     cwist_accept_error_backoff(accept_err);
                     continue;
@@ -7641,6 +7839,8 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
             setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
             handle_client_forking(client_fd, handler, ctx);
         }
+        err.error.err_i16 = 0;
+        return err;
     }
 #endif /* __wasi__ (no fork) */
 
@@ -7678,7 +7878,7 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
         int flags = fcntl(server_fd, F_GETFL, 0);
         if (flags >= 0) fcntl(server_fd, F_SETFL, flags | O_NONBLOCK);
 
-        int epoll_fd = epoll_create1(0);
+        int epoll_fd = epoll_create1(EPOLL_CLOEXEC);
         if (epoll_fd < 0) {
             err.error.err_i16 = -1;
             return err;
@@ -7705,7 +7905,11 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
             for (int i = 0; i < count; i++) {
                 if (events[i].data.fd == server_fd) {
                     while (1) {
+#if defined(SOCK_CLOEXEC)
+                        int client_fd = accept4(server_fd, NULL, NULL, SOCK_CLOEXEC);
+#else
                         int client_fd = accept(server_fd, NULL, NULL);
+#endif
                         if (client_fd >= 0) {
                             int nodelay = 1;
                             setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay,
@@ -7714,7 +7918,9 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
                         } else {
                             int accept_err = errno;
                             if (accept_err == EAGAIN || accept_err == EWOULDBLOCK) break;
-                            if (accept_err == EBADF || accept_err == EINVAL) goto epoll_exit;
+                            if (accept_err == EBADF || accept_err == EINVAL ||
+                                accept_err == ENOTSOCK)
+                                goto epoll_exit;
                             if (accept_err == EINTR) continue;
                             if (cwist_accept_error_should_retry(accept_err)) {
                                 cwist_accept_error_backoff(accept_err);
@@ -7730,6 +7936,8 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
         }
     epoll_exit:
         close(epoll_fd);
+        err.error.err_i16 = 0;
+        return err;
     }
 #endif
 
@@ -7742,6 +7950,10 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
         if (kqueue_fd < 0) {
             err.error.err_i16 = -1;
             return err;
+        }
+        {
+            int kq_fl = fcntl(kqueue_fd, F_GETFD, 0);
+            if (kq_fl >= 0) fcntl(kqueue_fd, F_SETFD, kq_fl | FD_CLOEXEC);
         }
         struct kevent change;
         EV_SET(&change, server_fd, EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, NULL);
@@ -7764,6 +7976,8 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
                     while (1) {
                         int client_fd = accept(server_fd, NULL, NULL);
                         if (client_fd >= 0) {
+                            int fd_fl = fcntl(client_fd, F_GETFD, 0);
+                            if (fd_fl >= 0) fcntl(client_fd, F_SETFD, fd_fl | FD_CLOEXEC);
                             int nodelay = 1;
                             setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay,
                                        sizeof(nodelay));
@@ -7771,7 +7985,9 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
                         } else {
                             int accept_err = errno;
                             if (accept_err == EAGAIN || accept_err == EWOULDBLOCK) break;
-                            if (accept_err == EBADF || accept_err == EINVAL) goto kq_exit;
+                            if (accept_err == EBADF || accept_err == EINVAL ||
+                                accept_err == ENOTSOCK)
+                                goto kq_exit;
                             if (accept_err == EINTR) continue;
                             if (cwist_accept_error_should_retry(accept_err)) {
                                 cwist_accept_error_backoff(accept_err);
@@ -7787,6 +8003,8 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
         }
     kq_exit:
         close(kqueue_fd);
+        err.error.err_i16 = 0;
+        return err;
     }
 #endif
 

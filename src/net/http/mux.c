@@ -204,7 +204,14 @@ static bool mux_add_route(cwist_mux_router *router, cwist_http_method_t method, 
         cwist_free(ex);
         return false;
     }
-    cwist_sstring_assign(route->path, (char *)path);
+    cwist_error_t assign_err = cwist_sstring_assign(route->path, (char *)path);
+    if (!cwist_error_is_ok(&assign_err)) {
+        cwist_error_dispose(&assign_err);
+        cwist_sstring_destroy(route->path);
+        cwist_free(ex);
+        return false;
+    }
+    cwist_error_dispose(&assign_err);
     route->handler = handler;
     route->signature_hi = 0;
     route->signature_lo = 0;
@@ -295,7 +302,7 @@ static bool match_parametric_route(const char *route_tmpl, const char *req_path,
     cwist_query_map *params = NULL;
 
     while (*t && *p) {
-        if (*t == ':') {
+        if (*t == ':' && (t == route_tmpl || t[-1] == '/')) {
             t++;
             const char *t_next = strchr(t, '/');
             size_t t_len = t_next ? (size_t)(t_next - t) : strlen(t);
