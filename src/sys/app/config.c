@@ -42,7 +42,10 @@ cwist_config *cwist_config_create(void) {
         cwist_free(cfg);
         return NULL;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(cfg->buckets);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(cfg);
+        cwist_gc_scope_disown(cfg->buckets);
+    }
     return cfg;
 }
 
@@ -79,6 +82,7 @@ void cwist_config_set(cwist_config *cfg, const char *key, const char *value) {
             /* Keep the old value if the copy fails, so get() never sees NULL. */
             char *copy = cwist_strdup(value ? value : "");
             if (!copy) return;
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
             cwist_free(curr->value);
             curr->value = copy;
             return;
@@ -94,6 +98,11 @@ void cwist_config_set(cwist_config *cfg, const char *key, const char *value) {
         cwist_free(bucket->value);
         cwist_free(bucket);
         return;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(bucket);
+        cwist_gc_scope_disown(bucket->key);
+        cwist_gc_scope_disown(bucket->value);
     }
     bucket->next = cfg->buckets[idx];
     cfg->buckets[idx] = bucket;

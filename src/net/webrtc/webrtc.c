@@ -1290,6 +1290,7 @@ cwist_webrtc_ctx *cwist_webrtc_ctx_new_on(cwist_reactor_t *reactor, uint16_t por
  *        the fd; otherwise the fd is closed here.
  */
 static void ctx_teardown_on_reactor(cwist_webrtc_ctx *ctx) {
+    bool drop_slot = false;
     ctx_teardown_owner(ctx);
     if (ctx->udp_armed && ctx->udp_fd >= 0) {
         struct sockaddr_in self;
@@ -1302,9 +1303,10 @@ static void ctx_teardown_on_reactor(cwist_webrtc_ctx *ctx) {
         /* Could not wake it: cancel the slot and close here. */
         cwist_reactor_del(ctx->reactor, ctx->udp_fd);
         ctx->udp_armed = false;
-        ctx_release(ctx); /* the slot's reference */
+        drop_slot = true;
     }
     ctx_close_fd(ctx);
+    if (drop_slot) ctx_release(ctx); /* the slot's reference */
 }
 
 /** @brief Posted teardown for a caller-run reactor. */

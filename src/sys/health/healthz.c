@@ -7,6 +7,7 @@
 #include <cwist/core/utils/json_builder.h>
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <string.h>
 #include <stdio.h>
 #include <pthread.h>
@@ -130,6 +131,10 @@ bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void 
     hold->ctx = ctx;
     hold->destroy = destroy;
     hold->refs = 1;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(hold);
+        cwist_gc_scope_disown(copy);
+    }
     if (!healthz_install(name, fn, ctx, hold)) {
         healthz_hold_finish(hold); /* runs destroy */
         return false;

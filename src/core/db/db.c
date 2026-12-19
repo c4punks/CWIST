@@ -3,6 +3,7 @@
 #include <cwist/core/utils/zod.h>
 #include <cwist/sys/err/cwist_err.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,6 +75,7 @@ cwist_error_t cwist_db_open(cwist_db **db, const char *path) {
         return sql_err;
     }
     sqlite3_busy_timeout((*db)->conn, CWIST_DB_BUSY_TIMEOUT_MS);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(*db);
 
     err.error.err_i16 = 0;
     return err;
@@ -148,6 +150,8 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
         *db = NULL;
         return sql_err;
     }
+
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(*db);
 
     err.error.err_i16 = 0;
     return err;

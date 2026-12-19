@@ -370,8 +370,8 @@ static void *proxy_udp_listener(void *arg) {
             count++;
         }
         int rc = poll(fds, count + 1, PROXY_TRANSPORT_POLL_MS);
-        uint64_t now = proxy_transport_now_ms();
         if (rc < 0 && errno != EINTR) break;
+        uint64_t now = proxy_transport_now_ms();
         if (rc > 0) {
             for (size_t i = 0; i < count; i++) {
                 if (!(fds[i + 1].revents & (POLLIN | POLLERR))) continue;
@@ -512,6 +512,10 @@ cwist_error_t cwist_proxy_transport_add(int transport, unsigned short origin_por
             cwist_free(rule);
             return err;
         }
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(rule);
+        cwist_gc_scope_disown(rule->target_host);
     }
     rule->next = g_transport_rules;
     g_transport_rules = rule;

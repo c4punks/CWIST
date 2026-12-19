@@ -13,6 +13,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/openapi.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cjson/cJSON.h>
 #include <pthread.h>
 #include <string.h>
@@ -315,6 +316,14 @@ void cwist_app_enable_openapi(cwist_app *app, const char *json_path,
         cwist_free(doc);
         return;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(doc);
+        cwist_gc_scope_disown(doc->json_path);
+        cwist_gc_scope_disown(doc->title);
+        cwist_gc_scope_disown(doc->version);
+        cwist_gc_scope_disown(doc->description);
+        cwist_gc_scope_disown(doc->server_url);
+    }
     doc->next = g_docs;
     g_docs = doc;
     pthread_mutex_unlock(&g_docs_mu);
@@ -340,6 +349,10 @@ void cwist_openapi_annotate(cwist_app *app, const char *method, const char *path
             cwist_free(note);
             note = NULL;
         } else {
+            if (cwist_full_gc_enabled()) {
+                cwist_gc_scope_disown(note);
+                cwist_gc_scope_disown(note->path);
+            }
             note->next = doc->notes;
             doc->notes = note;
         }
@@ -349,6 +362,10 @@ void cwist_openapi_annotate(cwist_app *app, const char *method, const char *path
         cwist_free(note->tags);
         note->summary = dup_or_null(summary);
         note->tags = dup_or_null(tags);
+        if (cwist_full_gc_enabled()) {
+            cwist_gc_scope_disown(note->summary);
+            cwist_gc_scope_disown(note->tags);
+        }
     }
     pthread_mutex_unlock(&g_docs_mu);
 }

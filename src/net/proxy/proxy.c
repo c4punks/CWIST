@@ -995,8 +995,30 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
 static pthread_mutex_t g_proxy_sched_mu = PTHREAD_MUTEX_INITIALIZER;
 static cwist_scheduler_t *g_proxy_sched;
 static pid_t g_proxy_sched_pid;
+static pthread_once_t g_proxy_sched_atfork_once = PTHREAD_ONCE_INIT;
+
+static void proxy_sched_atfork_prepare(void) {
+    pthread_mutex_lock(&g_proxy_sched_mu);
+}
+
+static void proxy_sched_atfork_parent(void) {
+    pthread_mutex_unlock(&g_proxy_sched_mu);
+}
+
+static void proxy_sched_atfork_child(void) {
+    /* Child inherits no scheduler threads; reset mutex and pointer state. */
+    (void)pthread_mutex_init(&g_proxy_sched_mu, NULL);
+    g_proxy_sched = NULL;
+    g_proxy_sched_pid = 0;
+}
+
+static void proxy_sched_atfork_register(void) {
+    (void)pthread_atfork(proxy_sched_atfork_prepare, proxy_sched_atfork_parent,
+                         proxy_sched_atfork_child);
+}
 
 static cwist_scheduler_t *proxy_scheduler(void) {
+    pthread_once(&g_proxy_sched_atfork_once, proxy_sched_atfork_register);
     pid_t pid = getpid();
     pthread_mutex_lock(&g_proxy_sched_mu);
     if (!g_proxy_sched || g_proxy_sched_pid != pid) {
@@ -1498,12 +1520,29 @@ static void proxy_tunnel_start(cwist_http_request *req, cwist_http_response *res
     req->ws_async_handoff = true;
 }
 
+/* True when any header named @p key contains @p wanted as a comma-separated token. */
+static bool proxy_header_has_token(const cwist_http_header_node *head, const char *key,
+                                   const char *wanted) {
+    size_t want_len = strlen(wanted);
+    for (const cwist_http_header_node *h = head; h; h = h->next) {
+        if (!h->key || !h->key->data || strcasecmp(h->key->data, key) != 0) continue;
+        const char *v = (h->value && h->value->data) ? h->value->data : "";
+        while (*v) {
+            while (*v == ' ' || *v == '\t' || *v == ',') v++;
+            const char *s = v;
+            while (*v && *v != ',') v++;
+            const char *e = v;
+            while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
+            if ((size_t)(e - s) == want_len && strncasecmp(s, wanted, want_len) == 0) return true;
+        }
+    }
+    return false;
+}
+
 /* True when @p req arrived as a WebSocket upgrade. */
 static bool proxy_req_is_ws_upgrade(cwist_http_request *req) {
-    const char *up = cwist_http_header_get(req->headers, "upgrade");
-    if (!up || !strcasestr(up, "websocket")) return false;
-    const char *conn = cwist_http_header_get(req->headers, "connection");
-    return conn && strcasestr(conn, "upgrade");
+    return proxy_header_has_token(req->headers, "upgrade", "websocket") &&
+           proxy_header_has_token(req->headers, "connection", "upgrade");
 }
 
 /* True when the front connection is a cleartext HTTP/1.1 byte stream, i.e.
@@ -2280,9 +2319,22 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
         return;
     }
     /* RFC 6455 section 4.1: the upstream's 101 is checked against this key,
-     * so an upgrade without one cannot be passed through. */
-    const char *client_key = cwist_http_header_get(req->headers, "sec-websocket-key");
-    if (!client_key || !client_key[0] || strlen(client_key) > 64) {
+     * so an upgrade without one (or with duplicates) cannot be passed through. */
+    const char *client_key = NULL;
+    for (cwist_http_header_node *h = req->headers; h; h = h->next) {
+        if (!h->key || !h->key->data || strcasecmp(h->key->data, "sec-websocket-key") != 0)
+            continue;
+        if (client_key) {
+            proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+            return;
+        }
+        client_key = (h->value && h->value->data) ? h->value->data : NULL;
+        if (!client_key || !client_key[0] || strlen(client_key) > 64) {
+            proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
+            return;
+        }
+    }
+    if (!client_key) {
         proxy_set_text(res, CWIST_HTTP_BAD_REQUEST, "400 Bad Request");
         return;
     }
