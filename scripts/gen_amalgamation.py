@@ -161,7 +161,17 @@ def main():
     ap.add_argument("--srcs", required=True, help="space-separated source list")
     ap.add_argument("--defines", default="", help="space-separated -D flags")
     ap.add_argument("--knobs", default="", help="human-readable knob summary")
+    ap.add_argument("--tls", choices=("boringssl", "mbedtls"), default="boringssl",
+                    help="TLS backend header set to stage")
     args = ap.parse_args()
+
+    global FALLBACK_INCLUDE_DIRS
+    if args.tls == "mbedtls":
+        FALLBACK_INCLUDE_DIRS = [
+            "src/security/tls/shim" if d == "lib/boringssl/include" else d
+            for d in FALLBACK_INCLUDE_DIRS
+        ]
+        FALLBACK_INCLUDE_DIRS.append("lib/mbedtls/include")
 
     root = os.path.abspath(args.root)
     out = os.path.abspath(args.out)
@@ -183,7 +193,12 @@ def main():
     os.makedirs(os.path.join(inc, "cjson"))
     copy_file(root, "lib/cjson/cJSON.h", os.path.join(inc, "cjson"))
     copy_tree(root, "lib/libttak/include/ttak", os.path.join(inc, "ttak"))
-    copy_tree(root, "lib/boringssl/include/openssl", os.path.join(inc, "openssl"))
+    if args.tls == "mbedtls":
+        copy_tree(root, "src/security/tls/shim/openssl", os.path.join(inc, "openssl"))
+        copy_tree(root, "lib/mbedtls/include/mbedtls", os.path.join(inc, "mbedtls"))
+        copy_tree(root, "lib/mbedtls/include/psa", os.path.join(inc, "psa"))
+    else:
+        copy_tree(root, "lib/boringssl/include/openssl", os.path.join(inc, "openssl"))
     copy_file(root, "lib/sqlite3/sqlite3.h", inc)
     copy_file(root, "lib/sqlite3/sqlite3ext.h", inc)
 

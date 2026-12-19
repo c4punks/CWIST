@@ -61,6 +61,10 @@ fi
 # --- Network namespace setup -----------------------------------------------
 
 NETNS_CREATED=0
+ADDED_ADDRS=()
+WORK=""
+MASTER=""
+CLIENT=""
 
 ns_exec() {
     if [ -n "$NETNS" ]; then
@@ -79,13 +83,18 @@ setup_netns() {
         fi
     fi
 
-    # Add C1M_ADDR_COUNT loopback addresses (127.1.0.1 .. 127.1.49.1) unless
-    # the first one is already present.
-    if ! ns_exec ip addr show lo 2>/dev/null | grep -qF "${ADDR_BASE}.0.1"; then
-        for i in $(seq 0 $((ADDR_COUNT - 1))); do
-            ns_exec ip addr add "${ADDR_BASE}.${i}.1/16" dev lo 2>/dev/null || true
-        done
-    fi
+    # Add C1M_ADDR_COUNT loopback addresses (127.1.0.1 .. 127.1.49.1) that are
+    # not already present, tracking only the ones we added for cleanup.
+    local existing i addr
+    existing="$(ns_exec ip -4 addr show lo 2>/dev/null || true)"
+    for i in $(seq 0 $((ADDR_COUNT - 1))); do
+        addr="${ADDR_BASE}.${i}.1"
+        if ! printf '%s\n' "$existing" | grep -qE "inet ${addr//./\\.}(/|$| )"; then
+            if ns_exec ip addr add "${addr}/16" dev lo 2>/dev/null; then
+                ADDED_ADDRS+=("${addr}/16")
+            fi
+        fi
+    done
 
     # Widen the ephemeral port range; each address now covers ~55K ports.
     ns_exec sysctl -qw net.ipv4.ip_local_port_range="1024 65535" 2>/dev/null || true
@@ -94,13 +103,23 @@ setup_netns() {
 cleanup_netns() {
     if [ "$NETNS_CREATED" = 1 ] && [ -n "$NETNS" ]; then
         ip netns del "$NETNS" 2>/dev/null || true
-    else
-        # Remove the addresses we added (if any).
-        for i in $(seq 0 $((ADDR_COUNT - 1))); do
-            ns_exec ip addr del "${ADDR_BASE}.${i}.1/16" dev lo 2>/dev/null || true
+    elif [ "${#ADDED_ADDRS[@]}" -gt 0 ]; then
+        # Remove only the addresses this script added.
+        local cidr
+        for cidr in "${ADDED_ADDRS[@]}"; do
+            ns_exec ip addr del "$cidr" dev lo 2>/dev/null || true
         done
     fi
 }
+
+cleanup() {
+    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null || true
+    [ -n "$MASTER" ] && kill -TERM "$MASTER" 2>/dev/null || true
+    [ -n "$MASTER" ] && wait "$MASTER" 2>/dev/null || true
+    [ -n "$WORK" ] && rm -rf "$WORK"
+    cleanup_netns
+}
+trap cleanup EXIT
 
 setup_netns
 
@@ -113,24 +132,12 @@ read -r port_lo port_hi < <(ns_exec sysctl -n net.ipv4.ip_local_port_range 2>/de
 nhosts=$(echo "$HOSTS_LIST" | tr ',' '\n' | grep -c .)
 if [ $(((port_hi - port_lo + 1) * nhosts)) -lt "$CONNS" ]; then
     echo "c1m: port range $port_lo-$port_hi x $nhosts hosts < $CONNS connections" >&2
-    cleanup_netns
     exit 2
 fi
 
 # --- Server -----------------------------------------------------------------
 
 WORK="$(mktemp -d)"
-MASTER=""
-CLIENT=""
-
-cleanup() {
-    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null || true
-    [ -n "$MASTER" ] && kill -TERM "$MASTER" 2>/dev/null || true
-    [ -n "$MASTER" ] && wait "$MASTER" 2>/dev/null || true
-    rm -rf "$WORK"
-    cleanup_netns
-}
-trap cleanup EXIT
 
 ns_exec openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
     -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 \
