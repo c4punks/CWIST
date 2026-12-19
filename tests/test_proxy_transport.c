@@ -439,19 +439,32 @@ int main(void) {
         /* Wait briefly for listener to process batches and flush retired FDs. */
         usleep(200000);
 
-        /* Verify the upstream still receives a datagram from a fresh client
-         * after the flood. */
+        /* Drain any flood datagrams already queued on upstream_udp_fd and
+         * retry the marker on receive timeout: a 1200-datagram burst can fill
+         * the kernel's default UDP receive buffer on either the proxy listener
+         * or upstream_udp_fd and silently drop the first marker probe. */
+        unsigned char rx;
+        while (recv(upstream_udp_fd, &rx, 1, MSG_DONTWAIT) == 1) {
+        }
         uint16_t cp;
         int probe = loopback_socket(SOCK_DGRAM, &cp);
         unsigned char marker = 0x7e;
-        assert(sendto(probe, &marker, 1, MSG_NOSIGNAL, (struct sockaddr *)&faddr, sizeof(faddr)) == 1);
-        struct timeval tv = {.tv_sec = 2};
+        struct timeval tv = {.tv_sec = 0, .tv_usec = 100000};
         assert(setsockopt(upstream_udp_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
         bool saw_marker = false;
-        unsigned char rx;
-        while (recv(upstream_udp_fd, &rx, 1, 0) == 1) {
-            if (rx == marker) {
-                saw_marker = true;
+        for (int attempt = 0; attempt < 50 && !saw_marker; attempt++) {
+            assert(sendto(probe, &marker, 1, MSG_NOSIGNAL, (struct sockaddr *)&faddr,
+                          sizeof(faddr)) == 1);
+            for (;;) {
+                ssize_t n = recv(upstream_udp_fd, &rx, 1, 0);
+                if (n == 1) {
+                    if (rx == marker) {
+                        saw_marker = true;
+                        break;
+                    }
+                    continue;
+                }
+                if (n < 0 && errno == EINTR) continue;
                 break;
             }
         }

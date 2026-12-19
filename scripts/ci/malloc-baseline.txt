@@ -30,7 +30,6 @@
 1	src/core/orm/orm.c:char *final = (char *)realloc(sql, len + 2);
 1	src/core/orm/orm.c:char *nb = (char *)realloc(b->data, new_cap);
 1	src/core/orm/orm.c:char *out = (char *)malloc(len * 2 + 4);
-1	src/core/orm/orm.c:char *out = (char *)malloc(len + 3);
 1	src/core/orm/orm.c:char *out = (char *)malloc(len + extra + 3);
 1	src/core/orm/orm.c:char *payload = (char *)malloc(payload_len + 1);
 5	src/core/orm/orm.c:char *sql = (char *)malloc(sql_len);
@@ -41,7 +40,6 @@
 3	src/core/orm/orm.c:free(base);
 1	src/core/orm/orm.c:free(commit_payload);
 1	src/core/orm/orm.c:free(dummy);
-2	src/core/orm/orm.c:free(escaped);
 1	src/core/orm/orm.c:free(final);
 4	src/core/orm/orm.c:free(literal);
 1	src/core/orm/orm.c:free(orm);
@@ -163,9 +161,6 @@
 2	src/net/http/tls_chain.c:free(out->data);
 2	src/net/http/tls_chain.c:free(url);
 1	src/net/http/tls_chain.c:uint8_t *tmp = (uint8_t *)realloc(buf->data, new_cap);
-1	src/net/webrtc/webrtc.c:free(e);
-1	src/net/webrtc/webrtc.c:free(victim);
-1	src/net/webrtc/webrtc.c:webrtc_offer_creds_t *e = calloc(1, sizeof(*e));
 1	src/security/db_crypt/db_crypt.c:blob = (unsigned char *)malloc(total + CWIST_DB_CRYPT_AUTH_TAG_LEN);
 1	src/security/db_crypt/db_crypt.c:free(blob);
 1	src/security/db_crypt/db_crypt.c:free(pt);

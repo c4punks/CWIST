@@ -662,8 +662,11 @@ static void revocation_insert(session_revocation *entry, time_t now) {
     if (g_revocations.seed == 0) {
         /* Keys are not attacker-chosen (see revocation_bucket), so the seed
          * only needs to differ between processes, not be unpredictable. */
+        struct timespec ts = {0};
+        (void)clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t seed = (uint64_t)now ^ ((uint64_t)(uintptr_t)&g_revocations << 16) ^
-                        ((uint64_t)(uintptr_t)entry << 32) ^ (uint64_t)clock();
+                        ((uint64_t)(uintptr_t)entry << 32) ^
+                        ((uint64_t)ts.tv_sec ^ (uint64_t)ts.tv_nsec);
         g_revocations.seed = seed | 1;
     }
     while (g_revocations.max_entries > 0 && g_revocations.count >= g_revocations.max_entries) {
