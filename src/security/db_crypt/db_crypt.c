@@ -235,6 +235,7 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
     int pt_len = aes256_decrypt(dek, dek_iv, blob + off, ct_len, pt);
     OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
     if (pt_len < 0 || (size_t)pt_len != expected_pt_len) {
+        OPENSSL_cleanse(pt, ct_len);
         free(pt);
         return NULL;
     }
