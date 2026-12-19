@@ -4,7 +4,9 @@
 #include <cwist/net/websocket/websocket.h>
 #include <cwist/net/http/http.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/seq/seq.h>
+#include "../http/async_gc.h"
 #include "ws_utils.h"
 #include "ws_frame_validation.h"
 #include "ws_tls.h"
@@ -189,6 +191,7 @@ static void ws_env_origins_load(void) {
      * falling back to a looser default. */
     g_ws_env_origins_set = true;
     if (!list) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(list);
     size_t n = 0;
     const char *p = env;
     while (*p) {
@@ -203,6 +206,7 @@ static void ws_env_origins_load(void) {
             if (item) {
                 memcpy(item, b, (size_t)(t - b));
                 item[t - b] = '\0';
+                if (cwist_full_gc_enabled()) cwist_gc_scope_disown(item);
                 list[n++] = item;
             }
         }
@@ -414,6 +418,7 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
     b->ws = ws;
     b->tls = tls;
     b->ops = ops;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(b);
     unsigned i = ws_tls_bucket(ws);
     pthread_mutex_lock(&g_ws_tls_lock);
     b->next = g_ws_tls[i];
@@ -479,6 +484,7 @@ bool cwist_ws_internal_bind_request(const cwist_websocket *ws, cwist_http_reques
     }
     b->ws = ws;
     b->req = req;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(b);
     unsigned i = ws_tls_bucket(ws);
     pthread_mutex_lock(&g_ws_req_lock);
     b->next = g_ws_req[i];
@@ -568,6 +574,16 @@ cwist_http_request *cwist_ws_internal_request_copy(const cwist_http_request *req
     if (!ok) {
         cwist_http_request_destroy(c);
         return NULL;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_http_async_disown_string(c->path);
+        cwist_http_async_disown_string(c->query);
+        cwist_http_async_disown_string(c->version);
+        cwist_http_async_disown_string(c->body);
+        cwist_http_async_disown_map(c->query_params);
+        cwist_http_async_disown_map(c->path_params);
+        cwist_http_async_disown_headers(c->headers);
+        cwist_gc_scope_disown(c);
     }
     return c;
 }
@@ -714,6 +730,7 @@ cwist_websocket *cwist_ws_internal_new(int fd, const ws_deflate_negotiation *neg
             return NULL;
         }
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ws);
     return ws;
 }
 
