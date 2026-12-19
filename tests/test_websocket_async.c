@@ -75,6 +75,15 @@ static void on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *u
     cwist_websocket_frame_destroy(frame);
 }
 
+static atomic_size_t g_burst_seen;
+
+static void discard_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_fetch_add(&g_burst_seen, 1);
+    cwist_websocket_frame_destroy(frame);
+}
+
 /* Number of messages delivered so far. Take it before sending the frames
  * whose delivery wait_for_seen() then waits for. */
 static int messages_seen(void) {
@@ -1400,6 +1409,50 @@ int main(void) {
     assert(read(conn_invalid[3][1], payload, sizeof(payload)) == 0);
     close(conn_invalid[3][1]);
     puts("non-minimal lengths and invalid text UTF-8 rejected: ok");
+
+    /* #1697: oversized 64-bit frame header must fail fast with 1009 before
+     * draining past the first chunk. */
+    int conn_huge[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, conn_huge) == 0);
+    assert(cwist_websocket_async_attach(conn_huge[0], reactor, on_message, NULL, NULL, 0));
+    uint8_t huge_hdr[14] = {0x82, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x02,
+                            0x00, 0x00, 0x00, 0x11, 0x22, 0x33, 0x44};
+    assert(send(conn_huge[1], huge_hdr, sizeof(huge_hdr), MSG_NOSIGNAL) == (ssize_t)sizeof(huge_hdr));
+    read_server_frame(conn_huge[1], &opcode, payload, &len);
+    assert(opcode == CWIST_WS_FRAME_CLOSE && len == 2);
+    assert(payload[0] == 0x03 && payload[1] == 0xF1); /* 1009 */
+    pfd.fd = conn_huge[1];
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    assert(read(conn_huge[1], payload, sizeof(payload)) == 0);
+    close(conn_huge[1]);
+    puts("oversized frame header rejected immediately with 1009: ok");
+
+    /* #1697: burst exceeding WS_ASYNC_READ_BUDGET (256 KiB) re-arms cleanly
+     * and delivers all frames without stalling the reactor. */
+    atomic_store(&g_burst_seen, 0);
+    int conn_burst[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, conn_burst) == 0);
+    int rcvbuf = 1024 * 1024;
+    (void)setsockopt(conn_burst[0], SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    (void)setsockopt(conn_burst[1], SOL_SOCKET, SO_SNDBUF, &rcvbuf, sizeof(rcvbuf));
+    assert(cwist_websocket_async_attach(conn_burst[0], reactor, discard_on_message, NULL, NULL, 0));
+    const size_t burst_frames = 2500; /* 2500 * 120 bytes ~= 300 KiB > 256 KiB */
+    uint8_t burst_payload[114];
+    memset(burst_payload, 'p', sizeof(burst_payload));
+    for (size_t i = 0; i < burst_frames; i++) {
+        write_masked(conn_burst[1], 0x82, burst_payload, sizeof(burst_payload));
+    }
+    struct timespec burst_deadline;
+    wait_deadline(&burst_deadline);
+    while (atomic_load(&g_burst_seen) < burst_frames) {
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        assert(now.tv_sec < burst_deadline.tv_sec ||
+               (now.tv_sec == burst_deadline.tv_sec && now.tv_nsec < burst_deadline.tv_nsec));
+        usleep(1000);
+    }
+    close(conn_burst[1]);
+    puts("read budget re-arm delivers full burst: ok");
 
     /* Stop the reactor thread via a posted callback (wakes the poller). */
     cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};

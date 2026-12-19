@@ -27,6 +27,8 @@
 #define PROXY_TCP_MAX_CONNECTIONS 256
 #define PROXY_UDP_MAX_SESSIONS 1024
 #define PROXY_UDP_MAX_DGRAM 65535
+#define PROXY_UDP_MAX_BATCH 64
+#define PROXY_UDP_MAX_RETIRED 64
 
 typedef struct proxy_transport_rule {
     int transport;
@@ -340,6 +342,7 @@ static void *proxy_udp_listener(void *arg) {
     proxy_udp_session *sessions = NULL;
     proxy_udp_session *retired = NULL;
     size_t session_count = 0;
+    size_t retired_count = 0;
     unsigned char buf[PROXY_UDP_MAX_DGRAM];
     while (proxy_transport_active()) {
         struct pollfd fds[PROXY_UDP_MAX_SESSIONS + 1];
@@ -355,7 +358,7 @@ static void *proxy_udp_listener(void *arg) {
         uint64_t now = proxy_transport_now_ms();
         if (rc < 0 && errno != EINTR) break;
         if (rc > 0 && (fds[0].revents & (POLLIN | POLLERR))) {
-            for (;;) {
+            for (size_t batch = 0; batch < PROXY_UDP_MAX_BATCH; batch++) {
                 struct sockaddr_storage client;
                 socklen_t client_len = sizeof(client);
                 ssize_t n = recvfrom(rule->listen_fd, buf, sizeof(buf), 0,
@@ -383,6 +386,7 @@ static void *proxy_udp_listener(void *arg) {
                         if (proxy_udp_same_client(*retired_link, &client, client_len)) {
                             session = *retired_link;
                             *retired_link = session->next;
+                            retired_count--;
                             session->next = sessions;
                             sessions = session;
                             session_count++;
@@ -397,6 +401,7 @@ static void *proxy_udp_listener(void *arg) {
                         *oldest = NULL;
                         victim->next = retired;
                         retired = victim;
+                        retired_count++;
                         session_count--;
                     }
                     if (!session) session = proxy_udp_session_new(rule, &client, client_len, now);
@@ -410,6 +415,12 @@ static void *proxy_udp_listener(void *arg) {
                     session->last_active_ms = now;
                     (void)send(session->fd, buf, (size_t)n, MSG_NOSIGNAL);
                 }
+                if (retired_count >= PROXY_UDP_MAX_RETIRED) {
+                    proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
+                    proxy_udp_close_sessions(retired);
+                    retired = NULL;
+                    retired_count = 0;
+                }
             }
         }
         for (size_t i = 0; i < count; i++) {
@@ -422,9 +433,12 @@ static void *proxy_udp_listener(void *arg) {
                              (struct sockaddr *)&session->client, session->client_len);
             }
         }
-        proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
-        proxy_udp_close_sessions(retired);
-        retired = NULL;
+        if (retired) {
+            proxy_udp_flush_retired(rule, retired, buf, sizeof(buf));
+            proxy_udp_close_sessions(retired);
+            retired = NULL;
+            retired_count = 0;
+        }
         proxy_udp_session **link = &sessions;
         while (*link) {
             proxy_udp_session *session = *link;
