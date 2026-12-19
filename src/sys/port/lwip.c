@@ -106,6 +106,8 @@ struct cwist_lwip_conn {
     char *rx;       /* into the pool slot */
     size_t rx_len;
     size_t rx_cap;  /* fixed: cfg.rx_buffer_bytes */
+    struct pbuf *rx_pend; /* unconsumed tail of a segment > limit + 1 */
+    size_t rx_pend_off;
 
     char *tx_store;      /* into the pool slot */
     size_t tx_cap;       /* fixed: cfg.tx_buffer_bytes */
@@ -301,6 +303,11 @@ static void conn_free(cwist_lwip_conn *c) {
     cwist_free(c->tin);
     c->tin = NULL;
 #endif
+    if (c->rx_pend) {
+        pbuf_free(c->rx_pend);
+        c->rx_pend = NULL;
+        c->rx_pend_off = 0;
+    }
     /* Back to the static pool: rx/tx/conn storage is not heap-owned. */
     c->pcb = NULL;
     c->in_use = false;
@@ -428,6 +435,11 @@ static err_t conn_send(cwist_lwip_conn *c, const char *buf, size_t len, bool clo
 /* Serialize a bodyless-by-default error reply and close after it is sent. */
 static err_t conn_send_error(cwist_lwip_conn *c, int status) {
     c->rx_len = 0; /* the stream position is unknown past a framing error */
+    if (c->rx_pend) {
+        pbuf_free(c->rx_pend);
+        c->rx_pend = NULL;
+        c->rx_pend_off = 0;
+    }
     cwist_http_response *res = cwist_http_response_create();
     if (!res) {
         conn_abort(c);
@@ -461,12 +473,35 @@ static err_t conn_send_error(cwist_lwip_conn *c, int status) {
     return conn_send(c, c->tx_store, total, true);
 }
 
+static void conn_drain_pending(cwist_lwip_conn *c) {
+    if (!c->rx_pend || !c->pcb) return;
+    size_t cap = conn_rx_limit(c) + 1;
+    if (c->rx_len < cap) {
+        size_t avail = cap - c->rx_len;
+        size_t rem = c->rx_pend->tot_len - c->rx_pend_off;
+        size_t take = rem < avail ? rem : avail;
+        if (take > 0) {
+            pbuf_copy_partial(c->rx_pend, c->rx + c->rx_len, (u16_t)take,
+                              (u16_t)c->rx_pend_off);
+            c->rx_len += take;
+            c->rx_pend_off += take;
+            tcp_recved(c->pcb, (u16_t)take);
+        }
+    }
+    if (c->rx_pend_off >= c->rx_pend->tot_len) {
+        pbuf_free(c->rx_pend);
+        c->rx_pend = NULL;
+        c->rx_pend_off = 0;
+    }
+}
+
 /* --- request processing ------------------------------------------------------- */
 
 /* Answer the next complete request in rx, if any and if idle.
  * @return ERR_OK, or ERR_ABRT when the connection was aborted. */
 static err_t conn_process(cwist_lwip_conn *c) {
     if (c->tx || !c->pcb) return ERR_OK;
+    conn_drain_pending(c);
     if (c->rx_len == 0) {
         if (c->peer_closed) return conn_close(c);
         return ERR_OK;
@@ -774,6 +809,7 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
         pbuf_free(p);
         return ERR_OK;
     }
+    if (c->rx_pend) return ERR_MEM;
 
     /* One request is at most header cap + body cap, and never more than the
      * pooled buffer; keep one spare request worth of pipelined bytes while a
@@ -800,6 +836,19 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
             tcp_recved(pcb, p->tot_len);
             pbuf_free(p);
             return conn_send_error(c, status);
+        }
+        if (fr == FRAME_COMPLETE) {
+            size_t from_p = req_len > saved_rx_len ? req_len - saved_rx_len : 0;
+            c->rx_len = req_len;
+            c->last_active_ms = sys_now();
+            if (from_p > 0) tcp_recved(pcb, (u16_t)from_p);
+            if (from_p < p->tot_len) {
+                c->rx_pend = p;
+                c->rx_pend_off = from_p;
+            } else {
+                pbuf_free(p);
+            }
+            return conn_process(c);
         }
         c->rx_len = saved_rx_len;
         return ERR_MEM;

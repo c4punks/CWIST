@@ -608,6 +608,7 @@ static void gql_ws_post_flush(gql_ws_conn_t *conn) {
         pthread_mutex_unlock(&g_broker_lock);
         return;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(flush);
     flush->conn = conn;
     flush->node.cb = gql_ws_flush_cb;
     flush->node.ctx = flush;
@@ -899,6 +900,7 @@ static void gql_ws_arm_init_timeout(void *ctx) {
 static gql_ws_conn_t *gql_ws_conn_create(cwist_graphql_ws_t *gws, cwist_reactor_t *reactor) {
     gql_ws_conn_t *conn = (gql_ws_conn_t *)cwist_alloc(sizeof(*conn));
     if (!conn) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(conn);
     gql_ws_endpoint_ref(gws);
     conn->gws = gws;
     conn->ws = NULL;

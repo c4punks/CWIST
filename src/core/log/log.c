@@ -62,9 +62,14 @@ void cwist_log_write(cwist_macro_log_level_t level, const char *fmt, ...) {
 
     time_t now = time(NULL);
     struct tm tm_info;
-    localtime_r(&now, &tm_info);
     char time_buf[32];
-    strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", &tm_info);
+    if (localtime_r(&now, &tm_info)) {
+        if (strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", &tm_info) == 0) {
+            snprintf(time_buf, sizeof(time_buf), "unknown");
+        }
+    } else {
+        snprintf(time_buf, sizeof(time_buf), "unknown");
+    }
 
     fprintf(stderr, "[%s] [%s] ", level_str, time_buf);
 

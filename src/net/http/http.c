@@ -1234,6 +1234,7 @@ static void http_reap_sweep_cb(void *ctx) {
         cwist_http_async_conn_t *next = c->reap_next;
         if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
             if (!c->https_conn && c->fd >= 0) {
+                if (c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
                 close(c->fd);
                 c->fd = -1;
             }
@@ -1286,6 +1287,7 @@ static void http_reap_teardown(http_thread_worker_t *w) {
         cwist_http_async_conn_t *next = c->reap_next;
         if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
             if (!c->https_conn && c->fd >= 0) {
+                if (c->reactor) cwist_reactor_rx_release(c->reactor, c->fd);
                 close(c->fd);
                 c->fd = -1;
             }

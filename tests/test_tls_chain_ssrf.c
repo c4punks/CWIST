@@ -49,6 +49,10 @@ int main(void) {
     assert_v6_blocked("::ffff:127.0.0.1", true);
     assert_v6_blocked("::ffff:169.254.169.254", true);
     assert_v6_blocked("64:ff9b::10.0.0.1", true);
+    assert_v6_blocked("64:ff9b:1::1", true);
+    assert_v6_blocked("2002:c000:0201::1", true);
+    assert_v6_blocked("2001:0000:4136:e378::1", true);
+    assert_v6_blocked("fec0::1", true);
     /* Public IPv6 allowed */
     assert_v6_blocked("2606:2800:220:1:248:1893:25c8:1946", false);
     assert_v6_blocked("::ffff:1.1.1.1", false);

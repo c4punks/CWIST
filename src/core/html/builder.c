@@ -3,6 +3,8 @@
 #include <cwist/core/mem/alloc.h>
 #include <cjson/cJSON.h>
 #include <stdlib.h>
+#include <limits.h>
+#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -153,10 +155,19 @@ void cwist_html_element_set_text(cwist_html_element_t *el, const char *text) {
     if (!el) return;
     const char *actual_text = text ? text : "";
     if (el->inner_text) {
-        cwist_sstring_assign(el->inner_text, actual_text);
+        cwist_error_t err = cwist_sstring_assign(el->inner_text, actual_text);
+        cwist_error_dispose(&err);
     } else {
-        el->inner_text = cwist_sstring_create();
-        cwist_sstring_assign(el->inner_text, actual_text);
+        cwist_sstring *s = cwist_sstring_create();
+        if (!s) return;
+        cwist_error_t err = cwist_sstring_assign(s, actual_text);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        if (!ok) {
+            cwist_sstring_destroy(s);
+            return;
+        }
+        el->inner_text = s;
     }
 }
 
@@ -167,16 +178,24 @@ void cwist_html_element_set_text(cwist_html_element_t *el, const char *text) {
  */
 void cwist_html_element_add_child(cwist_html_element_t *el, cwist_html_element_t *child) {
     if (!el || !child) return;
+    if (el->child_count < 0 || el->child_count == INT_MAX) return;
 
-    el->child_count++;
-    cwist_html_element_t **new_children = (cwist_html_element_t **)cwist_realloc(
-        el->children, sizeof(cwist_html_element_t *) * el->child_count);
-    if (!new_children) {
-        el->child_count--;
-        return;
+    int old_count = el->child_count;
+    size_t need = 0;
+    if (old_count == 0) {
+        need = 4;
+    } else if (old_count >= 4 && (old_count & (old_count - 1)) == 0) {
+        if ((size_t)old_count > SIZE_MAX / 2 / sizeof(cwist_html_element_t *)) return;
+        need = (size_t)old_count * 2;
     }
-    el->children = new_children;
-    el->children[el->child_count - 1] = child;
+    if (need > 0) {
+        cwist_html_element_t **new_children = (cwist_html_element_t **)cwist_realloc(
+            el->children, sizeof(cwist_html_element_t *) * need);
+        if (!new_children) return;
+        el->children = new_children;
+    }
+    el->children[old_count] = child;
+    el->child_count = old_count + 1;
 }
 
 /**

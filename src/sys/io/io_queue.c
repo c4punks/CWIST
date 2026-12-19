@@ -131,9 +131,8 @@ static void cwist_queue_reclaim(cwist_io_queue *q) {
  * @param q Queue that receives the node.
  * @param node Node to append.
  */
-static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
+static void cwist_queue_push(cwist_io_queue *q, job_node_t *node, size_t prev) {
     atomic_store_explicit(&node->next, NULL, memory_order_relaxed);
-    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
     ttak_epoch_enter();
     while (1) {
         job_node_t *tail = atomic_load_explicit(&q->tail, memory_order_acquire);
@@ -276,13 +275,20 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
  */
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
     if (!q || !func) return false;
+    /* Count the job before checking running, so a runner that sees
+     * running == false and pending_jobs == 0 knows no submit is in flight. */
+    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;
     }
 
     job_node_t *node = cwist_job_node_create(func, arg);
-    if (!node) return false;
-    cwist_queue_push(q, node);
+    if (!node) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+        return false;
+    }
+    cwist_queue_push(q, node, prev);
     return true;
 }
 

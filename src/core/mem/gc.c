@@ -173,6 +173,8 @@ static bool cwist_reg_drain(cwist_gc_t *gc) {
  * @brief Lazily initialize and optionally configure manual rotation mode.
  * @param gc GC context owned by the caller.
  * @param manual_rotation When true, keep epoch advancement under explicit caller control.
+ * @note Callers must coordinate cwist_gc() and cwist_gc_shutdown() on a single
+ *       lifecycle owner thread (no concurrent init/shutdown on the same @p gc).
  */
 void cwist_gc(cwist_gc_t *gc, bool manual_rotation) {
     if (!gc) return;
@@ -194,6 +196,8 @@ void cwist_gc(cwist_gc_t *gc, bool manual_rotation) {
  * ttak_epoch_gc_destroy() to release with ttak_mem_free().
  *
  * @param gc GC context to shut down.
+ * @note Must not run concurrently with cwist_gc() or active allocations on the
+ *       same @p gc; callers must ensure single-threaded lifecycle teardown.
  */
 void cwist_gc_shutdown(cwist_gc_t *gc) {
     if (!gc) return;

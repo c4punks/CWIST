@@ -232,7 +232,8 @@ int cwist_migrate_down(sqlite3 *db, const cwist_migration_t *migrations, int cou
     if (migrate_ensure_table(db) != CWIST_MIGRATE_OK) return CWIST_MIGRATE_ERR_SQL;
 
     int current = cwist_migrate_version(db);
-    if (current <= 0) return CWIST_MIGRATE_OK; /* nothing to roll back */
+    if (current < 0) return CWIST_MIGRATE_ERR_SQL;
+    if (current == 0) return CWIST_MIGRATE_OK; /* nothing to roll back */
 
     /* Sort descending so we undo in reverse order. */
     cwist_migration_t *sorted =
