@@ -625,7 +625,8 @@ static char *jwt_sign_common(jwt_alg_t alg, const char *payload_json, const char
 
     if (exp_seconds > 0) {
         time_t now = time(NULL);
-        if (now == (time_t)-1 || (uintmax_t)exp_seconds > jwt_time_max() - (uintmax_t)now) {
+        if (now == (time_t)-1 || now < 0 ||
+            (uintmax_t)exp_seconds > jwt_time_max() - (uintmax_t)now) {
             cJSON_Delete(payload);
             cJSON_free(header_json);
             return NULL;
@@ -862,7 +863,7 @@ static cwist_jwt_claims *jwt_verify_common(jwt_alg_t alg, const char *token, con
         return NULL;
     }
     if (nbf_item) {
-        if (nbf_time > now && (nbf_time - now) > leeway) {
+        if (nbf_time > now && ((uintmax_t)nbf_time - (uintmax_t)now) > (uintmax_t)leeway) {
             cJSON_Delete(json);
             return NULL; /* token not yet valid */
         }

@@ -11,6 +11,12 @@ struct cwist_session;
 /** Return the loaded session's stable ID (__cwist_jti), or NULL if none. */
 const char *cwist_session_internal_id(const struct cwist_session *session);
 
+/** Return a cwist_strdup() copy of @p app->session_secret, or NULL if unset. */
+char *cwist_session_internal_dup_secret(const struct cwist_app *app);
+
+/** Return a cwist_strdup() copy of @p app->session_name, or NULL if unset. */
+char *cwist_session_internal_dup_name(const struct cwist_app *app);
+
 /** Drop every revocation recorded for @p app (called by cwist_app_destroy). */
 void cwist_session_app_destroy(struct cwist_app *app);
 

@@ -10,6 +10,7 @@
 #include <pthread.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -75,9 +76,15 @@ static void csrf_fallback_init(void) {
     }
 }
 
-static const char *csrf_secret(const cwist_http_request *req) {
-    if (req && req->app && req->app->session_secret && req->app->session_secret[0])
-        return req->app->session_secret;
+static const char *csrf_secret(const cwist_http_request *req, char **owned_secret) {
+    *owned_secret = NULL;
+    if (req && req->app) {
+        char *dup = cwist_session_internal_dup_secret(req->app);
+        if (dup) {
+            *owned_secret = dup;
+            return dup;
+        }
+    }
     pthread_once(&csrf_fallback_once, csrf_fallback_init);
     return csrf_fallback_secret[0] ? csrf_fallback_secret : NULL;
 }
@@ -85,10 +92,8 @@ static const char *csrf_secret(const cwist_http_request *req) {
 static const char *csrf_session_cookie_value(const cwist_http_request *req,
                                              cwist_query_map *cookies) {
     if (!cookies) return NULL;
-    const char *session_name =
-        (req && req->app && req->app->session_name && req->app->session_name[0])
-            ? req->app->session_name
-            : "cwist_session";
+    char *name_copy = (req && req->app) ? cwist_session_internal_dup_name(req->app) : NULL;
+    const char *session_name = name_copy ? name_copy : "cwist_session";
     const char *val = NULL;
     bool selected_host = false;
     if (req && req->app && req->app->use_ssl && strncmp(session_name, "__Host-", 7) != 0) {
@@ -102,6 +107,7 @@ static const char *csrf_session_cookie_value(const cwist_http_request *req,
     if (!selected_host) {
         val = cwist_cookie_get(cookies, session_name);
     }
+    cwist_free(name_copy);
     /* When session middleware ran before CSRF using the same preferred cookie,
      * bind to the stable session ID (__cwist_jti) so flash/session mutations
      * do not rotate the CSRF token. */
@@ -114,15 +120,30 @@ static const char *csrf_session_cookie_value(const cwist_http_request *req,
 
 static bool csrf_sign(const cwist_http_request *req, const char *nonce,
                       const char *session_binding, char signature[65]) {
-    const char *secret = csrf_secret(req);
+    char *owned_secret = NULL;
+    const char *secret = csrf_secret(req, &owned_secret);
     if (!secret) return false;
+
+    size_t secret_len = strlen(secret);
+    if (secret_len > (size_t)INT_MAX) {
+        if (owned_secret) {
+            OPENSSL_cleanse(owned_secret, secret_len);
+            cwist_free(owned_secret);
+        }
+        return false;
+    }
 
     static const unsigned char domain[] = "cwist-csrf-v1";
     unsigned char key[32];
     unsigned int key_len = 0;
-    if (!HMAC(EVP_sha256(), secret, (int)strlen(secret), domain, sizeof(domain) - 1, key,
-              &key_len) ||
-        key_len != sizeof(key)) {
+    unsigned char *mac = HMAC(EVP_sha256(), secret, (int)secret_len, domain, sizeof(domain) - 1,
+                              key, &key_len);
+    if (owned_secret) {
+        OPENSSL_cleanse(owned_secret, secret_len);
+        cwist_free(owned_secret);
+    }
+    if (!mac || key_len != sizeof(key)) {
+        OPENSSL_cleanse(key, sizeof(key));
         return false;
     }
 
