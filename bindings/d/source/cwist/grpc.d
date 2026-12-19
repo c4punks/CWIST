@@ -792,7 +792,11 @@ struct GrpcChannel
             policy.max_backoff_ms = options.retry.maxBackoffMs;
             policy.backoff_multiplier = options.retry.backoffMultiplier;
             foreach (s; options.retry.retryableStatuses)
+            {
+                enforceCwist(cast(uint) s <= cast(uint) GrpcStatus.unauthenticated,
+                        "invalid gRPC retry status code");
                 policy.retryable_status_mask |= 1u << cast(uint) s;
+            }
             o.retry_policy = &policy;
         }
         auto throttle = zeroed!cwist_grpc_retry_throttle;

@@ -19,11 +19,13 @@ if [ -n "$incdir" ] && [ -f "$incdir/cwist/sys/app/app.h" ] &&
 fi
 # ImportC runs the C preprocessor: hand it the CWIST include paths and
 # defines. _GNU_SOURCE matches how libcwist itself is compiled.
-{
-    for f in $(pkg-config --cflags cwist) -D_GNU_SOURCE; do
+cflags="$(pkg-config --cflags cwist)"
+(
+    set -f
+    for f in $cflags -D_GNU_SOURCE; do
         printf '%s\n' "-P$f"
     done
-} > "$out/cwist-dflags.rsp"
+) > "$out/cwist-dflags.rsp"
 # Static link line. dub hands the file to the linker itself (ldc passes
 # -L@file through), so it holds raw linker arguments.
 # cwist.pc names curl and nghttp2 as plain -l flags. Their own pkg-config
@@ -33,14 +35,18 @@ fi
 deps_l=""
 for dep in libzstd libbrotlienc libbrotlicommon libbrotlidec libcurl libnghttp2; do
     if pkg-config --exists "$dep"; then
-        deps_l="$deps_l $(pkg-config --libs-only-L "$dep")"
+        dep_l="$(pkg-config --libs-only-L "$dep")"
+        deps_l="$deps_l $dep_l"
     fi
 done
-{
-    for f in $(pkg-config --static --libs-only-L cwist) $deps_l $(pkg-config --static --libs-only-l --libs-only-other cwist); do
+libs_L="$(pkg-config --static --libs-only-L cwist)"
+libs_other="$(pkg-config --static --libs-only-l --libs-only-other cwist)"
+(
+    set -f
+    for f in $libs_L $deps_l $libs_other; do
         case "$f" in
             -pthread) printf '%s\n' -lpthread ;;
             *) printf '%s\n' "$f" ;;
         esac
     done
-} > "$out/cwist-lflags.rsp"
+) > "$out/cwist-lflags.rsp"
