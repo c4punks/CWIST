@@ -309,6 +309,7 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
     }
     if (head_only ? sse_send_all(req->client_fd, head_headers, sizeof(head_headers) - 1)
                   : sse_send_all(req->client_fd, headers, sizeof(headers) - 1)) {
+        req->keep_alive = false;
         cwist_free(stream);
         return NULL;
     }

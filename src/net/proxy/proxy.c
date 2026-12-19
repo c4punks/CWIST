@@ -772,9 +772,11 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
     } else {
         if (strcasecmp(name, "content-length") == 0) {
             size_t clen = 0;
+            bool skip_body_limit = (u->job && u->job->head) ||
+                                   CWIST_HTTP_STATUS_FORBIDS_BODY(u->status);
             if (!proxy_parse_clen(value, &clen) || (u->has_clen && u->clen != clen)) {
                 u->bad_header = true;
-            } else if (clen > u->max) {
+            } else if (!skip_body_limit && clen > u->max) {
                 u->too_big = true;
                 cwist_free(value);
                 return 0;
@@ -1154,8 +1156,8 @@ static int proxy_build_job(cwist_http_request *req, proxy_job *job) {
         if (!cwist_proxy_header_name_ok(k) || !cwist_proxy_header_value_ok(v)) {
             return CWIST_HTTP_BAD_REQUEST;
         }
-        if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_list(k_proxy_req_drop, k) ||
-            proxy_in_tokens(&tokens, k))
+        if (strncasecmp(k, "x-forwarded-", 12) == 0 || proxy_in_list(k_proxy_hop_by_hop, k) ||
+            proxy_in_list(k_proxy_req_drop, k) || proxy_in_tokens(&tokens, k))
             continue;
         if (!proxy_append_header(&job->headers, k, v)) return CWIST_HTTP_INTERNAL_ERROR;
     }
@@ -1240,6 +1242,7 @@ static bool proxy_tunnel_up_send(CURL *curl, curl_socket_t fd, const char *buf, 
         size_t n = 0;
         CURLcode cc = curl_easy_send(curl, buf + off, len - off, &n);
         if (cc == CURLE_OK) {
+            if (n == 0) return false;
             off += n;
         } else if (cc == CURLE_AGAIN) {
             struct pollfd p = {.fd = fd, .events = POLLOUT};
@@ -1531,7 +1534,8 @@ static bool proxy_url_split(const char *url, const char **authority_begin, size_
  * the X-Forwarded-* set. Returns the length, or 0 on overflow/error. */
 static size_t proxy_ws_build_request(cwist_http_request *req, const char *target,
                                      const char *authority_begin, size_t authority_len,
-                                     const char *xff, bool front_tls, char *out, size_t cap) {
+                                     const char *client_host, const char *xff, bool front_tls,
+                                     char *out, size_t cap) {
     if (authority_len > INT_MAX) return 0;
     int w = snprintf(out, cap, "GET %s HTTP/1.1\r\nHost: %.*s\r\n", target, (int)authority_len,
                      authority_begin);
@@ -1565,8 +1569,13 @@ static size_t proxy_ws_build_request(cwist_http_request *req, const char *target
         if (w < 0 || (size_t)w >= cap - len) return 0;
         len += (size_t)w;
     }
-    w = snprintf(out + len, cap - len, "X-Forwarded-Host: %.*s\r\nX-Forwarded-Proto: %s\r\n\r\n",
-                 (int)authority_len, authority_begin, front_tls ? "https" : "http");
+    if (client_host && client_host[0]) {
+        w = snprintf(out + len, cap - len, "X-Forwarded-Host: %s\r\n", client_host);
+        if (w < 0 || (size_t)w >= cap - len) return 0;
+        len += (size_t)w;
+    }
+    w = snprintf(out + len, cap - len, "X-Forwarded-Proto: %s\r\n\r\n",
+                 front_tls ? "https" : "http");
     if (w < 0 || (size_t)w >= cap - len) return 0;
     len += (size_t)w;
     return len;
@@ -1804,6 +1813,7 @@ static int proxy_ws_read_body(proxy_up_reader *r, size_t off, int status,
                     return 0;
                 }
                 if (size > limit - (out - off)) return PROXY_UP_ERROR;
+                if (line_end > SIZE_MAX - 2 || size > SIZE_MAX - line_end - 2) return PROXY_UP_ERROR;
                 while (r->len < line_end + size + 2) {
                     long n = proxy_up_read_more(r, max);
                     if (n <= 0) return n == PROXY_UP_TIMEOUT ? PROXY_UP_TIMEOUT : PROXY_UP_ERROR;
@@ -2298,7 +2308,7 @@ static void proxy_ws_passthrough(cwist_http_request *req, cwist_http_response *r
     if (!proxy_peer_ip(req->client_fd, xff, sizeof(xff))) xff[0] = '\0';
 
     char reqbuf[16384];
-    size_t reqlen = proxy_ws_build_request(req, target, authority_begin, authority_len, xff,
+    size_t reqlen = proxy_ws_build_request(req, target, authority_begin, authority_len, host, xff,
                                            req->app->use_ssl, reqbuf, sizeof(reqbuf));
     if (reqlen == 0) {
         cwist_free(url);
@@ -2579,6 +2589,12 @@ static void proxy_snapshot_config(void) {
     }
 }
 
+static void proxy_clear_started(void) {
+    pthread_mutex_lock(&g_proxy_rules_mu);
+    g_proxy_started = false;
+    pthread_mutex_unlock(&g_proxy_rules_mu);
+}
+
 int cwist_proxy_listen(void) {
     unsigned short ports[CWIST_MULTIPORT_MAX_PORTS];
     size_t port_count = 0;
@@ -2622,22 +2638,22 @@ int cwist_proxy_listen(void) {
     if (has_http && has_https) {
         fprintf(stderr,
                 "cwist_proxy: http:// and https:// origins cannot be served together yet\n");
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     if (has_https && !have_cert) {
         fprintf(stderr, "cwist_proxy: https:// origins need cwist_proxy.cert_path/key_path\n");
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     if (has_http && have_cert) {
         fprintf(stderr, "cwist_proxy: certificate configured but every origin is http://\n");
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     bool tls = has_https || (!has_http && have_cert);
     if (cwist_proxy_transport_start() != 0) {
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     if (port_count == 0) {
@@ -2645,14 +2661,14 @@ int cwist_proxy_listen(void) {
         while (atomic_load(&g_cwist_running)) usleep(100000);
         cwist_proxy_transport_stop();
         cwist_shutdown_restore_handlers();
-        g_proxy_started = false;
+        proxy_clear_started();
         return 0;
     }
 
     cwist_app *root = proxy_build_front_app(tls);
     if (!root) {
         cwist_proxy_transport_stop();
-        g_proxy_started = false;
+        proxy_clear_started();
         return -1;
     }
     root->port = ports[0];
@@ -2664,7 +2680,7 @@ int cwist_proxy_listen(void) {
             cwist_app_destroy(root);
             cwist_proxy_transport_stop();
             g_proxy_front_app_count = 0;
-            g_proxy_started = false;
+            proxy_clear_started();
             return -1;
         }
         g_proxy_front_apps[g_proxy_front_app_count++] = sub;
@@ -2684,9 +2700,7 @@ int cwist_proxy_listen(void) {
     cwist_proxy_transport_stop();
     cwist_app_internal_set_fallback(NULL, NULL);
     g_proxy_front_app_count = 0;
-    pthread_mutex_lock(&g_proxy_rules_mu);
-    g_proxy_started = false;
-    pthread_mutex_unlock(&g_proxy_rules_mu);
+    proxy_clear_started();
     cwist_app_destroy(root); /* also releases detached multiport sub-apps */
     cwist_curl_global_release();
     return rc;
