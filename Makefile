@@ -1484,6 +1484,7 @@ TEST_TARGETS = test_worker_affinity \
                test_sse \
                test_graphql \
                test_graphql_subscriptions \
+               test_graphql_ws_full_gc \
                test_core_hardening \
                test_https_full_gc \
                test_cwist \
@@ -2882,9 +2883,16 @@ ifeq ($(CWIST_WS),1)
 test_graphql_subscriptions: $(LIB_NAME) tests/test_graphql_subscriptions.c
 	$(CC) $(CFLAGS) $(TEST_WRAP_CFLAGS) -fno-lto $(call wrap_flag,cJSON_AddItemToObject) $(call wrap_flag,cJSON_AddStringToObject) $(call wrap_flag,cwist_http_header_add) -o test_graphql_subscriptions tests/test_graphql_subscriptions.c $(LIB_NAME) $(LIBS)
 	./test_graphql_subscriptions
+
+test_graphql_ws_full_gc: $(LIB_NAME) tests/test_graphql_ws_full_gc.c
+	$(CC) $(CFLAGS) -o test_graphql_ws_full_gc tests/test_graphql_ws_full_gc.c $(LIB_NAME) $(LIBS)
+	./test_graphql_ws_full_gc
 else
 # CWIST_WS=0: graphql_ws.c rides on websocket_async, so its test is compiled out.
 test_graphql_subscriptions:
+	@echo "CWIST_WS=0: skipping $@"
+
+test_graphql_ws_full_gc:
 	@echo "CWIST_WS=0: skipping $@"
 endif
 
