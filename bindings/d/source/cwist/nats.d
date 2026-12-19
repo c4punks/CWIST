@@ -65,8 +65,10 @@ struct Nats
      */
     void subscribe(scope const(char)[] subject, NatsMessageHandler handler) @trusted
     {
+        auto n = live();
+        auto subj = cz(subject);
         auto b = rootBox(handler);
-        auto err = cwist_nats_subscribe(live(), cz(subject), &natsTrampoline, b);
+        auto err = cwist_nats_subscribe(n, subj, &natsTrampoline, b);
         if (!succeeded(err))
         {
             unrootBox(b);

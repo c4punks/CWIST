@@ -85,8 +85,9 @@ struct Scheduler
     /// Runs `job` as soon as a worker is free. False when the scheduler is stopping.
     bool submit(void delegate() job) @trusted
     {
+        auto s = live();
         auto box = rootBox(job);
-        if (cwist_scheduler_submit(live(), &jobTrampoline, box))
+        if (cwist_scheduler_submit(s, &jobTrampoline, box))
             return true;
         unrootBox(box);
         return false;
@@ -95,8 +96,9 @@ struct Scheduler
     /// Runs `job` after `delayMs` milliseconds. False on failure.
     bool schedule(void delegate() job, ulong delayMs) @trusted
     {
+        auto s = live();
         auto box = rootBox(job);
-        if (cwist_scheduler_schedule(live(), &jobTrampoline, box, delayMs))
+        if (cwist_scheduler_schedule(s, &jobTrampoline, box, delayMs))
             return true;
         unrootBox(box);
         return false;
@@ -291,13 +293,14 @@ struct JobQueue
     {
         cwist_job_t* j;
         auto err = cwist_job_queue_claim(live(), timeoutMs, &j);
-        if (succeeded(err) && j !is null)
+        scope (exit)
+            cwist_error_dispose(&err);
+        if (cwist_error_is_ok_extern(&err) && j !is null)
         {
             job.raw = j;
             return true;
         }
         const timedOut = err.errtype == CWIST_ERR_INT16 && err.error.err_i16 == CWIST_ERROR_TIMEOUT;
-        cwist_error_dispose(&err);
         if (!timedOut)
             throw new CwistException("cannot claim a job");
         return false;
