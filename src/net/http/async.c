@@ -341,6 +341,28 @@ static void cwist_async_apply_result(cwist_async *a) {
     if (!a->r_apply) return;
     a->r_apply = false;
     cwist_http_response *res = a->res;
+    if (res->use_file_stream) {
+        if (res->file_stream_auto_close && res->file_stream_fd >= 0) {
+            close(res->file_stream_fd);
+        }
+        res->use_file_stream = false;
+        res->file_stream_fd = -1;
+        res->file_stream_len = 0;
+        res->file_stream_offset = 0;
+        res->file_stream_auto_close = false;
+    }
+    if (res->is_ptr_body) {
+        if (res->ptr_body_cleanup && res->ptr_body) {
+            res->ptr_body_cleanup(res->ptr_body, res->ptr_body_len, res->ptr_body_cleanup_ctx);
+        }
+        res->is_ptr_body = false;
+        res->ptr_body = NULL;
+        res->ptr_body_len = 0;
+        res->ptr_body_cleanup = NULL;
+        res->ptr_body_cleanup_ctx = NULL;
+    }
+    cwist_http_header_remove(&res->headers, "Content-Length");
+    cwist_http_header_remove(&res->headers, "Content-Type");
     res->status_code = a->r_status;
     bool ok = true;
     cwist_error_t status_err = cwist_sstring_assign(res->status_text, (char *)cwist_async_reason(a->r_status));
@@ -348,6 +370,10 @@ static void cwist_async_apply_result(cwist_async *a) {
     cwist_error_dispose(&status_err);
     if (a->r_body && a->r_len > 0) {
         cwist_error_t body_err = cwist_sstring_assign_len(res->body, a->r_body, a->r_len);
+        ok = ok && cwist_error_is_ok(&body_err);
+        cwist_error_dispose(&body_err);
+    } else if (res->body) {
+        cwist_error_t body_err = cwist_sstring_borrow(res->body, "", 0);
         ok = ok && cwist_error_is_ok(&body_err);
         cwist_error_dispose(&body_err);
     }
@@ -457,12 +483,17 @@ static void cwist_async_complete(cwist_async *a) {
                 /* Pipelined requests read before the defer resume first. */
                 cwist_http_carry *carry = a->carry;
                 a->carry = NULL;
-                cwist_http_pool_rearm_current(a->client_fd, cwist_app_http_handler_resume, carry);
+                if (!cwist_http_pool_rearm_current(a->client_fd, cwist_app_http_handler_resume,
+                                                   carry)) {
+                    if (a->client_fd < 0) free(carry);
+                }
             } else {
-                cwist_http_pool_rearm_current(a->client_fd, cwist_app_http_handler, a->app);
+                (void)cwist_http_pool_rearm_current(a->client_fd, cwist_app_http_handler, a->app);
             }
         } else {
-            close(a->client_fd);
+            free(a->carry);
+            a->carry = NULL;
+            if (a->client_fd >= 0) close(a->client_fd);
         }
     }
 
