@@ -124,7 +124,8 @@ typedef struct {
 } https_thread_pool_t;
 
 static https_thread_pool_t g_https_pool;
-static bool g_https_pool_initialized = false;
+static _Atomic bool g_https_pool_initialized = false;
+static pthread_mutex_t g_https_pool_lifecycle_mu = PTHREAD_MUTEX_INITIALIZER;
 /* Counts https_pool_destroy() calls; a response write compares the value it
  * started with to tell that the pool stopped while it was running. */
 static atomic_uint g_https_pool_stop_epoch;
@@ -313,7 +314,11 @@ static void https_pool_grow_locked(void) {
 }
 
 int https_pool_init(void) {
-    if (g_https_pool_initialized) return 0;
+    pthread_mutex_lock(&g_https_pool_lifecycle_mu);
+    if (atomic_load_explicit(&g_https_pool_initialized, memory_order_relaxed)) {
+        pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
+        return 0;
+    }
     https_park_reopen();
     memset(&g_https_pool, 0, sizeof(g_https_pool));
     pthread_mutex_init(&g_https_pool.mutex, NULL);
@@ -335,11 +340,13 @@ int https_pool_init(void) {
             pthread_mutex_destroy(&g_https_pool.mutex);
             pthread_cond_destroy(&g_https_pool.cond_not_empty);
             pthread_cond_destroy(&g_https_pool.cond_not_full);
+            pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
             return -1;
         }
         g_https_pool.nthreads++;
     }
-    g_https_pool_initialized = true;
+    atomic_store_explicit(&g_https_pool_initialized, true, memory_order_release);
+    pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
     return 0;
 }
 
@@ -437,7 +444,9 @@ static cwist_https_context g_https_cleartext_ctx;
 bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
                                  void (*handler)(cwist_https_connection *, void *),
                                  void *user_ctx) {
-    if (fd < 0 || !handler || !g_https_pool_initialized) return false;
+    if (fd < 0 || !handler ||
+        !atomic_load_explicit(&g_https_pool_initialized, memory_order_acquire))
+        return false;
     cwist_https_connection *conn = (cwist_https_connection *)cwist_alloc(sizeof(*conn));
     if (!conn) return false;
     memset(conn, 0, sizeof(*conn));
@@ -473,7 +482,11 @@ bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
  *        pool's mutex and condition variables. No-op if never initialized.
  */
 void https_pool_destroy(void) {
-    if (!g_https_pool_initialized) return;
+    pthread_mutex_lock(&g_https_pool_lifecycle_mu);
+    if (!atomic_exchange_explicit(&g_https_pool_initialized, false, memory_order_acq_rel)) {
+        pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
+        return;
+    }
     https_hs_shepherd_stop();
     https_park_stop();
     pthread_mutex_lock(&g_https_pool.mutex);
@@ -514,7 +527,7 @@ void https_pool_destroy(void) {
      * work, as it does before any app has run. */
     atomic_fetch_add(&g_https_pool_stop_epoch, 1);
     g_https_pool.shutdown = 0;
-    g_https_pool_initialized = false;
+    pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
 }
 /* --- End Thread Pool --- */
 
@@ -833,7 +846,9 @@ bool cwist_https_reactor_handoff(cwist_https_connection *conn, cwist_async_handl
 }
 
 bool cwist_https_yield(cwist_https_connection *conn) {
-    if (!conn || conn->fd < 0 || !conn->pool_handler || !g_https_pool_initialized) return false;
+    if (!conn || conn->fd < 0 || !conn->pool_handler ||
+        !atomic_load_explicit(&g_https_pool_initialized, memory_order_acquire))
+        return false;
     if (!atomic_load(&g_cwist_running)) return false;
     pthread_mutex_lock(&g_https_pool.mutex);
     bool waiting = g_https_pool.count > 0 && !g_https_pool.shutdown;
