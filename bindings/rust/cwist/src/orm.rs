@@ -140,7 +140,10 @@ impl OrmResult {
                 if value.blob_len == 0 {
                     return Some(OrmValue::Blob(&[]));
                 }
-                // SAFETY: non-empty BLOBs have a valid pointer owned by result.
+                if value.blob.is_null() {
+                    return None;
+                }
+                // SAFETY: non-empty BLOBs have a valid non-null pointer owned by result.
                 let bytes = unsafe { slice::from_raw_parts(value.blob, value.blob_len) };
                 Some(OrmValue::Blob(bytes))
             }

@@ -27,10 +27,12 @@ struct RedisReply
     }
 }
 
-private RedisReply copyReply(const(cwist_redis_reply_t)* r) @system
+private enum size_t maxRedisReplyDepth = 64;
+
+private RedisReply copyReply(const(cwist_redis_reply_t)* r, size_t depth = 0) @system
 {
     RedisReply out_;
-    if (r is null)
+    if (r is null || depth >= maxRedisReplyDepth)
     {
         out_.isNull = true;
         return out_;
@@ -44,9 +46,16 @@ private RedisReply copyReply(const(cwist_redis_reply_t)* r) @system
     if (r.type == '*')
     {
         out_.isNull = r.elements == 0 && r.integer == -1;
-        out_.elements = new RedisReply[r.elements];
-        foreach (i; 0 .. r.elements)
-            out_.elements[i] = copyReply(r.element[i]);
+        if (r.elements > 0 && r.element !is null)
+        {
+            out_.elements = new RedisReply[r.elements];
+            foreach (i; 0 .. r.elements)
+                out_.elements[i] = copyReply(r.element[i], depth + 1);
+        }
+        else if (r.elements > 0)
+        {
+            out_.isNull = true;
+        }
     }
     return out_;
 }

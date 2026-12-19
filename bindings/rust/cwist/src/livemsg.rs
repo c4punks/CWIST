@@ -229,9 +229,12 @@ unsafe extern "C" fn process_tramp(
         // Park the reply in the message arena: it lives until respond
         // returns and is released with the arena on every path.
         let header = std::mem::size_of::<Parked>();
+        let Some(total) = header.checked_add(bytes.len()) else {
+            return;
+        };
         // SAFETY: the peer is inside its message callback, where the arena
         // exists; NULL (reply too large for it) drops the reply.
-        let slot = unsafe { sys::cwist_livemsg_alloc(peer.as_ptr(), header + bytes.len()) };
+        let slot = unsafe { sys::cwist_livemsg_alloc(peer.as_ptr(), total) };
         if slot.is_null() {
             return;
         }
