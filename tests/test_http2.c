@@ -2776,6 +2776,54 @@ static void test_http2_request_validation(void) {
     pthread_join(tid, NULL);
 }
 
+static void test_http2_nul_query_rejected(void) {
+    /* #1701: HTTP/2 must reject %00 in :path query with RST_STREAM
+     * (PROTOCOL_ERROR), matching HTTP/1.1 and HTTP/3. */
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    static const char bad_path[] = "/items?role=user%00admin";
+    unsigned char headers[64];
+    size_t off = 0;
+    headers[off++] = 0x82; /* :method GET */
+    headers[off++] = 0x87; /* :scheme https */
+    headers[off++] = 0x04; /* :path literal without indexing */
+    headers[off++] = (unsigned char)strlen(bad_path);
+    memcpy(headers + off, bad_path, strlen(bad_path));
+    off += strlen(bad_path);
+    headers[off++] = 0x01; /* :authority h */
+    headers[off++] = 0x01;
+    headers[off++] = 'h';
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    http2_request_count = 0;
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_counting_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, NULL, 0);
+    test_http2_write_frame(client, 0x1, 0x5, 1, headers, off);
+
+    bool got_rst = false;
+    for (int i = 0; i < 20 && !got_rst; i++) {
+        unsigned char hdr[9];
+        assert(ssl_read_exact(client, hdr, sizeof(hdr)) == 0);
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint32_t stream_id = ((uint32_t)(hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                             ((uint32_t)hdr[7] << 8) | hdr[8];
+        unsigned char payload[4096];
+        assert(len <= sizeof(payload));
+        if (len) assert(ssl_read_exact(client, payload, len) == 0);
+        if (hdr[3] == 0x03 && stream_id == 1) {
+            assert(len == 4 && payload[3] == 0x01); /* H2_ERR_PROTOCOL_ERROR */
+            got_rst = true;
+        }
+    }
+    assert(got_rst);
+    assert(http2_request_count == 0);
+    test_http2_stop_client(client, sv[1], tid);
+}
+
 static void test_http2_closed_stream_reuse(bool after_higher_stream) {
     printf("Testing HTTP/2 closed stream ID reuse rejection...\n");
     int sv[2];
@@ -4244,6 +4292,7 @@ int main(void) {
     test_http2_async_defer_rst_drops();
     test_http2_missing_pseudo_header();
     test_http2_request_validation();
+    test_http2_nul_query_rejected();
     test_http2_malformed_headers_padding();
     test_http2_max_concurrent_streams();
     test_http2_refused_stream_keeps_hpack_state();

@@ -2617,23 +2617,42 @@ static int h2_hpack_set_capacity(h2_conn *hc, uint32_t new_size) {
  * reparsed from it.  Without a query the whole target becomes the path.
  * @param req Request whose path/query/query_params are updated.
  * @param path Raw :path pseudo-header value; must not be NULL.
+ * @return 0 on success, -1 on allocation failure or malformed query.
  */
-static void h2_parse_path(cwist_http_request *req, const char *path) {
+static int h2_parse_path(cwist_http_request *req, const char *path) {
     const char *q = strchr(path, '?');
     if (q) {
-        cwist_sstring_assign_len(req->path, (char *)path, (size_t)(q - path));
-        cwist_sstring_assign(req->query, (char *)(q + 1));
+        cwist_error_t err = cwist_sstring_assign_len(req->path, (char *)path, (size_t)(q - path));
+        if (!cwist_error_is_ok(&err)) {
+            cwist_error_dispose(&err);
+            return -1;
+        }
+        cwist_error_dispose(&err);
+        err = cwist_sstring_assign(req->query, (char *)(q + 1));
+        if (!cwist_error_is_ok(&err)) {
+            cwist_error_dispose(&err);
+            return -1;
+        }
+        cwist_error_dispose(&err);
         if (req->query_params) {
             cwist_query_map_clear(req->query_params);
         } else {
             req->query_params = cwist_query_map_create_in_arena(req->arena);
         }
-        if (req->query_params && req->query->size > 0) {
-            cwist_query_map_parse(req->query_params, req->query->data);
+        if (!req->query_params) return -1;
+        if (req->query->size > 0 &&
+            cwist_query_map_parse_checked(req->query_params, req->query->data) != 0) {
+            return -1;
         }
     } else {
-        cwist_sstring_assign(req->path, (char *)path);
+        cwist_error_t err = cwist_sstring_assign(req->path, (char *)path);
+        if (!cwist_error_is_ok(&err)) {
+            cwist_error_dispose(&err);
+            return -1;
+        }
+        cwist_error_dispose(&err);
     }
+    return 0;
 }
 
 typedef struct h2_header_state {
@@ -2785,7 +2804,7 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
                 st->default_port = 80;
         } else if (strcmp(name, ":path") == 0) {
             if (!cwist_http_origin_target_is_valid(value, value_len)) st->invalid_path = true;
-            h2_parse_path(req, value);
+            if (h2_parse_path(req, value) != 0) return -1;
         } else if (strcmp(name, ":authority") == 0) {
             if (!cwist_http_host_is_valid(value, value_len)) return -1;
             cwist_error_t herr = cwist_http_header_add(&req->headers, "host", value);

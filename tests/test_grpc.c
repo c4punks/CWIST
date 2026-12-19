@@ -566,6 +566,30 @@ int main(void) {
     assert(cwist_grpc_decoder_feed(&decoder, frame + 2, frame_len - 2, decoder_count,
                                    &decoded_count) == 0);
     assert(decoded_count == 1);
+
+    /* #1694: after an oversized header or invalid compression flag, feeding
+     * more bytes must not dereference NULL payload, and decoder state resets
+     * cleanly for subsequent valid frames. */
+    static const unsigned char oversized_hdr[5] = {0, 0, 0, 0x08, 0x00}; /* 2048 > 1024 */
+    static const unsigned char trailing_bytes[4] = {'a', 'b', 'c', 'd'};
+    assert(cwist_grpc_decoder_feed(&decoder, oversized_hdr, sizeof(oversized_hdr), decoder_count,
+                                   &decoded_count) == -1);
+    assert(decoder.header_len == 0 && decoder.payload_len == 0 && decoder.payload_used == 0 &&
+           decoder.payload == NULL);
+    assert(cwist_grpc_decoder_feed(&decoder, trailing_bytes, sizeof(trailing_bytes), decoder_count,
+                                   &decoded_count) == 0);
+    /* Reset partial header bytes collected from trailing_bytes before next valid frame. */
+    cwist_grpc_decoder_destroy(&decoder);
+
+    cwist_grpc_decoder_init(&decoder, 1024);
+    static const unsigned char bad_comp_hdr[5] = {2, 0, 0, 0, 4};
+    assert(cwist_grpc_decoder_feed(&decoder, bad_comp_hdr, sizeof(bad_comp_hdr), decoder_count,
+                                   &decoded_count) == -1);
+    assert(decoder.header_len == 0 && decoder.payload_len == 0 && decoder.payload_used == 0 &&
+           decoder.compressed == 0 && decoder.payload == NULL);
+    decoded_count = 0;
+    assert(cwist_grpc_decoder_feed(&decoder, frame, frame_len, decoder_count, &decoded_count) == 0);
+    assert(decoded_count == 1);
     cwist_grpc_decoder_destroy(&decoder);
 
     cwist_app *app = cwist_app_create();

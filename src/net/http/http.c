@@ -1202,6 +1202,7 @@ static void http_reap_sweep_cb(void *ctx) {
         cwist_http_async_conn_t *next = c->reap_next;
         if (__atomic_load_n(&c->reap_dead, __ATOMIC_ACQUIRE)) {
             http_async_conn_release(c);
+            c = next;
             continue;
         }
         uint32_t last_active = __atomic_load_n(&c->last_active_sec, __ATOMIC_ACQUIRE);
@@ -2357,13 +2358,14 @@ cwist_error_t cwist_http_response_header_add(cwist_http_response *res, const cha
 }
 
 /**
- * @brief Find a header value using case-insensitive header-name comparison.
- * @param head Head of the header linked list.
- * @param key Header name to search for.
- * @return Raw header value string, or NULL when absent.
+ * @brief Append a Cookie field value, joining multiple Cookie headers with "; ".
+ * @param head Header-list head pointer to update.
+ * @param value Cookie field value to append.
+ * @return Tagged CWIST error: INT16 0 on success, or error without dropping
+ *         existing cookie values on invalid input, overflow, or allocation failure.
  */
 cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value) {
-    if (!head || !value) {
+    if (!head || !value || !cwist_http_header_text_is_safe(value)) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
@@ -2371,6 +2373,11 @@ cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, 
     const char *existing = cwist_http_header_get(*head, "cookie");
     if (!existing) return cwist_http_header_add(head, "cookie", value);
     size_t a = strlen(existing), b = strlen(value);
+    if (a > SIZE_MAX - 3 || b > SIZE_MAX - 3 - a) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
     char *joined = cwist_alloc(a + 2 + b + 1);
     if (!joined) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
@@ -2380,9 +2387,13 @@ cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, 
     memcpy(joined, existing, a);
     memcpy(joined + a, "; ", 2);
     memcpy(joined + a + 2, value, b + 1);
-    cwist_http_header_remove(head, "cookie");
-    cwist_error_t err = cwist_http_header_add(head, "cookie", joined);
+    cwist_http_header_node *new_node = NULL;
+    cwist_error_t err = cwist_http_header_add(&new_node, "cookie", joined);
     cwist_free(joined);
+    if (!cwist_error_is_ok(&err)) return err;
+    cwist_http_header_remove(head, "cookie");
+    new_node->next = *head;
+    *head = new_node;
     return err;
 }
 

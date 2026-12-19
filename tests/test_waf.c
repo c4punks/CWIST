@@ -116,6 +116,44 @@ static void test_bypass_variants(void) {
     check_body("application/octet-stream", "<script>", true);
     check_body("image/png", "<script>", true);
     check_body("application/vnd.api+json", "{\"q\":\"<script>\"}", false);
+    /* #1700: unclosed and closed SQL block comments must not hide payloads
+     * or control bytes from scanning. */
+    const char *comment_bad[] = {
+        "/* <script>alert(1)</script>",
+        "/* <script>alert(1)</script> */",
+        "/* comment union select password",
+        "/* safe */ <script>alert(1)</script>",
+    };
+    for (size_t i = 0; i < sizeof(comment_bad) / sizeof(comment_bad[0]); ++i) {
+        if (cwist_waf_is_safe(comment_bad[i], strlen(comment_bad[i]))) {
+            fprintf(stderr, "comment bypass not rejected: %s\n", comment_bad[i]);
+            assert(0);
+        }
+    }
+    static const char comment_ctrl[] = "/* \x01 */";
+    assert(!cwist_waf_is_safe(comment_ctrl, sizeof(comment_ctrl) - 1));
+    assert(cwist_waf_is_safe("/* just a comment */", 20));
+    assert(cwist_waf_is_safe("*/*", 3));
+
+    /* #1700: multipart field with empty filename must still be scanned when
+     * its content type is text or omitted. */
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"\"\r\n"
+               "Content-Type: text/plain\r\n\r\n"
+               "<script>alert(1)</script>\r\n--B--\r\n",
+               false);
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"\"\r\n\r\n"
+               "1 union select password\r\n--B--\r\n",
+               false);
+    check_body("multipart/form-data; boundary=B",
+               "--B\r\n"
+               "Content-Disposition: form-data; name=\"q\"; filename=\"\"\r\n"
+               "Content-Type: text/plain\r\n\r\n"
+               "ordinary field value\r\n--B--\r\n",
+               true);
 }
 
 static void test_html_escape(void) {

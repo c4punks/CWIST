@@ -990,15 +990,33 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
             decoder->payload_len = ((size_t)decoder->header[1] << 24) |
                                    ((size_t)decoder->header[2] << 16) |
                                    ((size_t)decoder->header[3] << 8) | (size_t)decoder->header[4];
-            if (decoder->compressed > 1 || decoder->payload_len > decoder->max_message_size)
+            if (decoder->compressed > 1 || decoder->payload_len > decoder->max_message_size) {
+                decoder->header_len = 0;
+                decoder->payload_len = 0;
+                decoder->payload_used = 0;
+                decoder->compressed = 0;
                 return -1;
+            }
             if (decoder->payload_len) {
                 decoder->payload = cwist_alloc(decoder->payload_len);
-                if (!decoder->payload) return -1;
+                if (!decoder->payload) {
+                    decoder->header_len = 0;
+                    decoder->payload_len = 0;
+                    decoder->payload_used = 0;
+                    decoder->compressed = 0;
+                    return -1;
+                }
             }
         }
         size_t take = decoder->payload_len - decoder->payload_used;
         if (take > len) take = len;
+        if (take && !decoder->payload) {
+            decoder->header_len = 0;
+            decoder->payload_len = 0;
+            decoder->payload_used = 0;
+            decoder->compressed = 0;
+            return -1;
+        }
         if (take) memcpy(decoder->payload + decoder->payload_used, input, take);
         decoder->payload_used += take;
         input += take;
@@ -1009,6 +1027,7 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
         cwist_free(decoder->payload);
         decoder->payload = NULL;
         decoder->payload_len = decoder->payload_used = decoder->header_len = 0;
+        decoder->compressed = 0;
         if (cb_rc != 0) return -1;
     }
     return 0;
@@ -2483,10 +2502,16 @@ static int grpc_h2_on_data(void *conn_ctx, void *stream_ctx, const unsigned char
     cwist_grpc_session *session = stream_ctx;
     if (!session) return 1;
 
+    pthread_mutex_lock(&session->mu);
+    int decode_failed = session->decode_failed;
+    pthread_mutex_unlock(&session->mu);
+    if (decode_failed) return 0;
+
     if (data && len > 0) {
         if (cwist_grpc_decoder_feed(&session->decoder, data, len, grpc_session_decoded, session) !=
             0) {
             pthread_mutex_lock(&session->mu);
+            session->decode_failed = 1;
             cwist_grpc_status_t push_status = session->push_status;
             const char *push_message = session->push_message;
             pthread_mutex_unlock(&session->mu);

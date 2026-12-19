@@ -111,49 +111,40 @@ static void waf_build(void) {
     }
 }
 
-/** @brief Check whether a byte string is free of hostile signatures.
+/** @brief Run one Aho-Corasick pass over @p input.
  *
- * Scans @p input once (O(length)) through the case-insensitive Aho-Corasick
- * automaton, which is built lazily on first call. Matching is ASCII-only:
- * bytes at or above 0x80 reset the automaton state, and control bytes other
- * than tab, newline, and carriage return are rejected outright.
- *
- * The automaton sees a normalized stream (#1509): every run of whitespace
- * (space, tab, CR, LF) and every SQL block comment counts as a single space,
- * and the MySQL executable-comment opener (slash star bang, optional version
- * digits) counts as a space while its contents are still scanned.
- *
- * @param input Byte string to scan; may be NULL.
- * @param length Number of bytes to scan.
- * @return true if the input is safe, false if a signature or disallowed
- *         control byte is found. NULL input is considered safe. */
-bool cwist_waf_is_safe(const char *input, size_t length) {
-    if (!input) return true;
-    pthread_once(&waf_once, waf_build);
+ * When @p strip_comments is false, SQL block comments are scanned verbatim so
+ * unclosed or closed comments cannot hide hostile signatures or control bytes.
+ * When @p strip_comments is true, SQL block comments collapse to a single space
+ * (while MySQL executable comments still have their body scanned). */
+static bool waf_scan(const char *input, size_t length, bool strip_comments) {
     uint16_t s = 0;
     bool in_comment = false;
     bool last_space = false;
     for (size_t i = 0; i < length; ++i) {
         unsigned char c = (unsigned char)input[i];
         if (c == 0 || (c < 0x20U && c != '\t' && c != '\n' && c != '\r')) return false;
-        if (in_comment) {
-            if (c == '*' && i + 1 < length && input[i + 1] == '/') {
-                in_comment = false;
-                ++i;
+        if (strip_comments) {
+            if (in_comment) {
+                if (c == '*' && i + 1 < length && input[i + 1] == '/') {
+                    in_comment = false;
+                    ++i;
+                }
+                continue;
             }
-            continue;
+            if (c == '/' && i + 1 < length && input[i + 1] == '*') {
+                ++i;
+                if (i + 1 < length && input[i + 1] == '!') {
+                    /* MySQL runs the body of a version comment: scan it. */
+                    ++i;
+                    while (i + 1 < length && input[i + 1] >= '0' && input[i + 1] <= '9') ++i;
+                } else {
+                    in_comment = true;
+                }
+                c = ' ';
+            }
         }
-        if (c == '/' && i + 1 < length && input[i + 1] == '*') {
-            ++i;
-            if (i + 1 < length && input[i + 1] == '!') {
-                /* MySQL runs the body of a version comment: scan it. */
-                ++i;
-                while (i + 1 < length && input[i + 1] >= '0' && input[i + 1] <= '9') ++i;
-            } else {
-                in_comment = true;
-            }
-            c = ' ';
-        } else if (c == '\t' || c == '\n' || c == '\r') {
+        if (c == '\t' || c == '\n' || c == '\r') {
             c = ' ';
         }
         if (c == ' ') {
@@ -172,6 +163,28 @@ bool cwist_waf_is_safe(const char *input, size_t length) {
         if (waf_out[s]) return false;
     }
     return true;
+}
+
+/** @brief Check whether a byte string is free of hostile signatures.
+ *
+ * Scans @p input twice (O(length)) through the case-insensitive Aho-Corasick
+ * automaton, which is built lazily on first call. Matching is ASCII-only:
+ * bytes at or above 0x80 reset the automaton state, and control bytes other
+ * than tab, newline, and carriage return are rejected outright.
+ *
+ * The first pass scans the raw whitespace-normalized stream so neither closed
+ * nor unclosed SQL block comments can hide content. The second pass collapses
+ * SQL block comments to a single space (#1509), while scanning the body of
+ * MySQL executable comments (slash star bang, optional version digits).
+ *
+ * @param input Byte string to scan; may be NULL.
+ * @param length Number of bytes to scan.
+ * @return true if the input is safe in both passes, false if a signature or
+ *         disallowed control byte is found. NULL input is considered safe. */
+bool cwist_waf_is_safe(const char *input, size_t length) {
+    if (!input) return true;
+    pthread_once(&waf_once, waf_build);
+    return waf_scan(input, length, false) && waf_scan(input, length, true);
 }
 
 /** @brief Escape HTML-special characters in a NUL-terminated string.
@@ -379,8 +392,9 @@ static bool waf_text_safe(const char *data, size_t len) {
 /** @brief Screen a multipart/form-data body part by part.
  *
  * Part names and file names are always scanned. Part contents are scanned
- * only for form fields (no filename) whose own Content-Type is text, so file
- * uploads pass unchanged. A body that does not parse as multipart is rejected.
+ * only for form fields (no filename or empty filename) whose own Content-Type
+ * is text, so file uploads pass unchanged. A body that does not parse as
+ * multipart is rejected.
  *
  * @param body Request body.
  * @param ct Content-Type header value carrying the boundary.
@@ -397,7 +411,7 @@ static bool waf_multipart_safe(const cwist_sstring *body, const char *ct) {
         if (f->name && !cwist_waf_is_safe(f->name, strlen(f->name))) safe = false;
         if (safe && f->filename && !cwist_waf_is_safe(f->filename, strlen(f->filename)))
             safe = false;
-        if (safe && !f->filename && waf_body_is_text(f->content_type) &&
+        if (safe && (!f->filename || f->filename[0] == '\0') && waf_body_is_text(f->content_type) &&
             !waf_text_safe(f->data, f->data_len))
             safe = false;
     }
