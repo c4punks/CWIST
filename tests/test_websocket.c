@@ -1369,6 +1369,11 @@ static void test_deflate_per_message_choice(void) {
     read_exact_fd(sv[1], f, 4);
     assert(f[0] == 0x80 && f[1] == 2 && f[2] == 'c' && f[3] == 'd');
 
+    /* Fragment length sum overflowing SIZE_MAX must fail before allocating (#1727). */
+    cwist_ws_fragment overflow_frags[2] = {{(const uint8_t *)"a", SIZE_MAX - 1},
+                                           {(const uint8_t *)"b", 2}};
+    assert(cwist_websocket_send_fragments(ws, CWIST_WS_FRAME_BINARY, overflow_frags, 2) == -1);
+
     cwist_websocket_destroy(ws);
     cwist_http_request_destroy(req);
     close(sv[0]);
