@@ -29,6 +29,12 @@ static void get_handler(cwist_http_request *req, cwist_http_response *res) {
     cwist_sstring_assign(res->body, "get");
 }
 
+static void echo_id_handler(cwist_http_request *req, cwist_http_response *res) {
+    const char *id = cwist_query_map_get(req->path_params, "id");
+    assert(id != NULL);
+    cwist_sstring_assign(res->body, id);
+}
+
 static void head_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
     cwist_sstring_assign(res->body, "head");
@@ -100,6 +106,19 @@ int main(void) {
     const char *allow = cwist_http_header_get(res->headers, "Allow");
     assert(allow != NULL && strcmp(allow, "GET, HEAD") == 0);
     cwist_http_response_destroy(res);
+
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/users/:id/items:batch", echo_id_handler);
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/v1/items:batch", get_handler);
+
+    res = serve(router, CWIST_HTTP_GET, "/users/42/items:batch");
+    assert(res != NULL && strcmp(res->body->data, "42") == 0);
+    cwist_http_response_destroy(res);
+    assert(serve(router, CWIST_HTTP_GET, "/users/42/itemsOTHER") == NULL);
+
+    res = serve(router, CWIST_HTTP_GET, "/v1/items:batch");
+    assert(res != NULL && strcmp(res->body->data, "get") == 0);
+    cwist_http_response_destroy(res);
+    assert(serve(router, CWIST_HTTP_GET, "/v1/itemsOTHER") == NULL);
 
     cwist_mux_router_destroy(router);
     printf("All Mux tests passed!\n");
