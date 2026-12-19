@@ -84,27 +84,30 @@ static const char *csrf_secret(const cwist_http_request *req) {
 
 static const char *csrf_session_cookie_value(const cwist_http_request *req,
                                              cwist_query_map *cookies) {
-    /* When session middleware ran before CSRF, bind to the stable session ID
-     * (__cwist_jti) so flash/session mutations do not rotate the CSRF token. */
-    if (req && req->session) {
-        const char *sid = cwist_session_internal_id(req->session);
-        if (sid) return sid;
-    }
     if (!cookies) return NULL;
     const char *session_name =
         (req && req->app && req->app->session_name && req->app->session_name[0])
             ? req->app->session_name
             : "cwist_session";
     const char *val = NULL;
-    if (req && req->app && req->app->use_ssl) {
+    bool selected_host = false;
+    if (req && req->app && req->app->use_ssl && strncmp(session_name, "__Host-", 7) != 0) {
         char host_name[128];
         int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
         if (n > 0 && (size_t)n < sizeof(host_name)) {
             val = cwist_cookie_get(cookies, host_name);
+            if (val) selected_host = true;
         }
     }
-    if (!val) {
+    if (!selected_host) {
         val = cwist_cookie_get(cookies, session_name);
+    }
+    /* When session middleware ran before CSRF using the same preferred cookie,
+     * bind to the stable session ID (__cwist_jti) so flash/session mutations
+     * do not rotate the CSRF token. */
+    if (val && val[0] && req && req->session) {
+        const char *sid = cwist_session_internal_id(req->session);
+        if (sid) return sid;
     }
     return val;
 }
