@@ -129,6 +129,18 @@ static bool cwist_cert_ip_is_blocked(const struct sockaddr *sa) {
             return cwist_ipv4_is_blocked(v4);
         }
 
+        /* Local-use NAT64 prefix 64:ff9b:1::/48 (RFC 8215) */
+        if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B &&
+            b[4] == 0x00 && b[5] == 0x01) {
+            return true;
+        }
+
+        /* 6to4 prefix 2002::/16 (RFC 3056) */
+        if (b[0] == 0x20 && b[1] == 0x02) return true;
+
+        /* Teredo prefix 2001::/32 (RFC 4380) */
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return true;
+
         /* Deprecated IPv4-compatible ::a.b.c.d */
         if (v4_mapped && b[10] == 0 && b[11] == 0) {
             return true;
@@ -136,6 +148,7 @@ static bool cwist_cert_ip_is_blocked(const struct sockaddr *sa) {
 
         if ((b[0] & 0xFE) == 0xFC) return true; /* fc00::/7 unique local */
         if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true; /* fe80::/10 link-local */
+        if (b[0] == 0xFE && (b[1] & 0xC0) == 0xC0) return true; /* fec0::/10 site-local */
         if (b[0] == 0xFF) return true; /* ff00::/8 multicast */
         if (b[0] == 0x01 && b[1] == 0x00 && b[2] == 0 && b[3] == 0 &&
             b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0) {

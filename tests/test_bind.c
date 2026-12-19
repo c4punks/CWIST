@@ -791,12 +791,30 @@ static void test_bind_wave10_hardening(void) {
     printf("  test_bind_wave10_hardening OK\n");
 }
 
+static void test_bind_zero_struct_size(void) {
+    printf("test_bind_zero_struct_size...\n");
+    const cwist_bind_field_t fields[] = {
+        {.json_key = "x", .target_type = CWIST_BIND_INT, .target_offset = 0, .target_size = sizeof(int)},
+    };
+    const cwist_bind_schema_t zero_schema = {fields, 1, 0};
+    int out = 0;
+    cwist_bind_result_t result;
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"x\":1}");
+    assert(!cwist_app_req_bind_json(req, &zero_schema, &out, &result));
+    assert(result.error_count > 0);
+    assert(out == 0);
+    cwist_http_request_destroy(req);
+    printf("  test_bind_zero_struct_size OK\n");
+}
+
 int main(void) {
     test_bind_or_400_missing_arguments();
     test_bind_small_integers();
     test_bind_nul_and_precision();
     test_bind_rejects_invalid_numbers_and_shapes();
     test_bind_wave10_hardening();
+    test_bind_zero_struct_size();
     test_bind_success();
     test_bind_missing_required();
     test_bind_invalid_email();

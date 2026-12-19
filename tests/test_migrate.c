@@ -420,6 +420,20 @@ static void test_db_crypt_rejects_v2(void) {
     printf("  Passed.\n");
 }
 
+static void test_migrate_down_version_error(void) {
+    printf("Testing migrate down propagates version query failure...\n");
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    /* Create an incompatible _cwist_migrations table so ensure_table succeeds
+     * (IF NOT EXISTS) while cwist_migrate_version() fails with -1. */
+    assert(sqlite3_exec(db, "CREATE TABLE _cwist_migrations (bad_col INTEGER);", NULL, NULL, NULL) ==
+           SQLITE_OK);
+    int rc = cwist_migrate_down(db, migrations, N_MIGRATIONS, 1);
+    assert(rc == CWIST_MIGRATE_ERR_SQL);
+    sqlite3_close(db);
+    printf("  Passed.\n");
+}
+
 int main(void) {
     printf("=== Migration tests ===\n");
     test_migrate_up_and_version();
@@ -430,6 +444,7 @@ int main(void) {
     test_migrate_history_failure_rolls_back();
     test_migrate_extreme_versions();
     test_migrate_out_of_order();
+    test_migrate_down_version_error();
 
     printf("=== DB Crypt tests ===\n");
     test_db_crypt_roundtrip();

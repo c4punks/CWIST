@@ -97,10 +97,12 @@ static int sctp_global_output(void *addr, void *buffer, size_t length, uint8_t t
 
 /** @brief Initialise usrsctp once: no threads, no UDP encapsulation. */
 static void sctp_init_once(void) {
+    pthread_mutex_lock(&g_sctp_lock);
     usrsctp_init_nothreads(0, &sctp_global_output, NULL);
     /* RFC 8831: SCTP runs directly over DTLS, never over UDP tunneling. */
     usrsctp_sysctl_set_sctp_udp_tunneling_port(0);
     g_sctp_clock_ms = sctp_now_ms();
+    pthread_mutex_unlock(&g_sctp_lock);
 }
 
 int cwist_sctp_global_init(void) {
@@ -185,10 +187,18 @@ static int dcep_send(struct cwist_webrtc_conn *conn, uint16_t channel, uint8_t t
     memset(&info, 0, sizeof(info));
     info.snd_sid = channel;
     info.snd_ppid = htonl(PPID_DCEP);
-    ssize_t rc = usrsctp_sendv(sctp_data_sock(conn), msg, len, NULL, 0, &info, sizeof(info),
+    pthread_mutex_lock(&g_sctp_lock);
+    struct socket *sock = sctp_data_sock(conn);
+    if (!sock) {
+        pthread_mutex_unlock(&g_sctp_lock);
+        return -1;
+    }
+    ssize_t rc = usrsctp_sendv(sock, msg, len, NULL, 0, &info, sizeof(info),
                                SCTP_SENDV_SNDINFO, 0);
+    int saved_errno = errno;
+    pthread_mutex_unlock(&g_sctp_lock);
     if (rc >= 0) return 0;
-    return (errno == EWOULDBLOCK || errno == EAGAIN) ? 1 : -1;
+    return (saved_errno == EWOULDBLOCK || saved_errno == EAGAIN) ? 1 : -1;
 }
 
 /** @brief Route one complete inbound message: DCEP control or user data. */
@@ -222,7 +232,8 @@ static void dispatch_message(struct cwist_webrtc_conn *conn, uint16_t sid, uint3
     }
 }
 
-/** @brief Socket options shared by the listening, connecting and accepted sockets. */
+/** @brief Socket options shared by the listening, connecting and accepted sockets.
+ *  @note Caller must hold g_sctp_lock. */
 static void sctp_apply_sockopts(struct socket *sock) {
     int on = 1;
     usrsctp_set_non_blocking(sock, 1);
@@ -272,8 +283,12 @@ static void sctp_apply_sockopts(struct socket *sock) {
 
 int cwist_sctp_conn_open(struct cwist_webrtc_conn *conn) {
     cwist_sctp_global_init();
+    pthread_mutex_lock(&g_sctp_lock);
     conn->sctp_sock = usrsctp_socket(AF_CONN, SOCK_STREAM, IPPROTO_SCTP, NULL, NULL, 0, NULL);
-    if (!conn->sctp_sock) return -1;
+    if (!conn->sctp_sock) {
+        pthread_mutex_unlock(&g_sctp_lock);
+        return -1;
+    }
     sctp_apply_sockopts(conn->sctp_sock);
     usrsctp_register_address(conn);
 
@@ -294,9 +309,11 @@ int cwist_sctp_conn_open(struct cwist_webrtc_conn *conn) {
             errno != EINPROGRESS)
             goto fail;
     }
+    pthread_mutex_unlock(&g_sctp_lock);
     return 0;
 
 fail:
+    pthread_mutex_unlock(&g_sctp_lock);
     cwist_sctp_conn_close(conn);
     return -1;
 }
@@ -324,7 +341,9 @@ void cwist_sctp_conn_close(struct cwist_webrtc_conn *conn) {
 }
 
 void cwist_sctp_conn_input(struct cwist_webrtc_conn *conn, const uint8_t *data, size_t len) {
+    pthread_mutex_lock(&g_sctp_lock);
     if (conn->sctp_sock || conn->sctp_acc) usrsctp_conninput(conn, data, len, 0);
+    pthread_mutex_unlock(&g_sctp_lock);
 }
 
 int cwist_sctp_rx_partial_append(struct cwist_webrtc_conn *conn, uint16_t sid, uint32_t ppid,
@@ -356,11 +375,18 @@ int cwist_sctp_rx_partial_append(struct cwist_webrtc_conn *conn, uint16_t sid, u
 int cwist_sctp_conn_drain(struct cwist_webrtc_conn *conn) {
     if (!conn->sctp_sock && !conn->sctp_acc) return 0;
     if (conn->is_server_role && !conn->sctp_acc) {
+        pthread_mutex_lock(&g_sctp_lock);
+        if (!conn->sctp_sock) {
+            pthread_mutex_unlock(&g_sctp_lock);
+            return 0;
+        }
         conn->sctp_acc = usrsctp_accept(conn->sctp_sock, NULL, NULL);
-        if (!conn->sctp_acc) return 0;
+        if (!conn->sctp_acc) {
+            pthread_mutex_unlock(&g_sctp_lock);
+            return 0;
+        }
         sctp_apply_sockopts(conn->sctp_acc);
         /* One association per conn: the listener has done its job. */
-        pthread_mutex_lock(&g_sctp_lock);
         usrsctp_close(conn->sctp_sock);
         conn->sctp_sock = NULL;
         pthread_mutex_unlock(&g_sctp_lock);
@@ -375,9 +401,17 @@ int cwist_sctp_conn_drain(struct cwist_webrtc_conn *conn) {
         int msg_flags = 0;
         struct sockaddr_conn from;
         socklen_t fromlen = sizeof(from);
+        pthread_mutex_lock(&g_sctp_lock);
+        sock = sctp_data_sock(conn);
+        if (!sock) {
+            pthread_mutex_unlock(&g_sctp_lock);
+            return 0;
+        }
         ssize_t n = usrsctp_recvv(sock, buf, CWIST_WEBRTC_MAX_MESSAGE, (struct sockaddr *)&from,
                                   &fromlen, &rcv, &infolen, &infotype, &msg_flags);
-        if (n < 0) return (errno == EWOULDBLOCK || errno == EAGAIN) ? 0 : -1;
+        int saved_errno = errno;
+        pthread_mutex_unlock(&g_sctp_lock);
+        if (n < 0) return (saved_errno == EWOULDBLOCK || saved_errno == EAGAIN) ? 0 : -1;
         if (n == 0) return -1; /* peer shut the association down */
         if (msg_flags & MSG_NOTIFICATION) {
             const union sctp_notification *note = (const union sctp_notification *)buf;
@@ -416,12 +450,17 @@ int cwist_sctp_conn_drain(struct cwist_webrtc_conn *conn) {
 
 bool cwist_sctp_assoc_established(struct cwist_webrtc_conn *conn) {
     if (conn->is_server_role) return conn->sctp_acc != NULL;
-    if (!conn->sctp_sock) return false;
     struct sctp_status status;
     socklen_t slen = sizeof(status);
     memset(&status, 0, sizeof(status));
-    if (usrsctp_getsockopt(conn->sctp_sock, IPPROTO_SCTP, SCTP_STATUS, &status, &slen) < 0)
+    pthread_mutex_lock(&g_sctp_lock);
+    if (!conn->sctp_sock) {
+        pthread_mutex_unlock(&g_sctp_lock);
         return false;
+    }
+    int rc = usrsctp_getsockopt(conn->sctp_sock, IPPROTO_SCTP, SCTP_STATUS, &status, &slen);
+    pthread_mutex_unlock(&g_sctp_lock);
+    if (rc < 0) return false;
     return status.sstat_state == SCTP_ESTABLISHED;
 }
 
@@ -450,8 +489,16 @@ int cwist_sctp_send(struct cwist_webrtc_conn *conn, uint16_t channel, const uint
     } else {
         info.snd_ppid = htonl(is_string ? PPID_STRING : PPID_BINARY);
     }
+    pthread_mutex_lock(&g_sctp_lock);
+    sock = sctp_data_sock(conn);
+    if (!sock) {
+        pthread_mutex_unlock(&g_sctp_lock);
+        return -1;
+    }
     ssize_t rc =
         usrsctp_sendv(sock, data, len, NULL, 0, &info, sizeof(info), SCTP_SENDV_SNDINFO, 0);
+    int saved_errno = errno;
+    pthread_mutex_unlock(&g_sctp_lock);
     if (rc >= 0) return 0;
-    return (errno == EWOULDBLOCK || errno == EAGAIN) ? 1 : -1;
+    return (saved_errno == EWOULDBLOCK || saved_errno == EAGAIN) ? 1 : -1;
 }
