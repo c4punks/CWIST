@@ -1,8 +1,8 @@
 prefix=@PREFIX@
 exec_prefix=${prefix}
-libdir=${exec_prefix}/lib
-includedir=${prefix}/include
-depsdir=${libdir}/cwist
+libdir=@LIBDIR@
+includedir=@INCLUDEDIR@
+depsdir=@DEPSDIR@
 
 Name: cwist
 Description: C17 web framework and application server (HTTP/1.1, HTTP/2, HTTP/3, WebSocket, PQC TLS)
@@ -12,6 +12,6 @@ Version: @VERSION@
 # pkg-config --static expands Ubuntu's libcurl.pc Libs.private into
 # uninstalled static-only transitive deps (-lidn2, -lrtmp, -lssh, ...).
 Requires: libzstd libbrotlienc libbrotlicommon libbrotlidec
-Libs: -L${libdir} -L${depsdir} -lcwist @WEBRTC_LIBS@ @NATS_LIBS@ -lttak -lcjson -luriparser @HTTP3_LIBS@ @TLS_LIBS@ -lz -ldl -lpthread -lm -lstdc++ -lcurl -lnghttp2 @DB_LIBS@
-Libs.private:
+Libs: -L${libdir} -L${depsdir} @EXTRA_LIBDIRS@ -lcwist @WEBRTC_LIBS@ @NATS_LIBS@ -lttak -lcjson -luriparser @HTTP3_LIBS@ @TLS_LIBS@ -lz -ldl -lpthread -lm -lstdc++ -lcurl -lnghttp2 @DB_LIBS@
+Libs.private: @LIBS_PRIVATE@
 Cflags: -I${includedir} -I${includedir}/cwist/vendor -D_POSIX_C_SOURCE=200809L
