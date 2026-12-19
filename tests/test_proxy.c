@@ -43,6 +43,8 @@
 #define UP_CLASSIC_PORT 19972  /* https upstream with classical groups only */
 #define TLS_MIRROR_PORT 19974  /* https origin, TLS level mirrored upstream */
 #define TLS_PROMOTE_PORT 19975 /* https origin, tls_auto_promote */
+#define SLOW_WS_UP_PORT 19976  /* upstream that accepts and stalls WS upgrade (#1699) */
+#define DEFER_PROXY_PORT 19977 /* single-worker, single-thread proxy for #1699 */
 
 static char g_cert[256];
 static char g_key[256];
@@ -554,6 +556,43 @@ static void run_limit_proxy(void) {
     setenv("CWIST_WORKERS", "1", 1);
     setenv("CWIST_PROXY_CONNECT_MAX_TUNNELS", "1", 1);
     cwist_proxy_route("http://lim.test:19968", "/", "http://127.0.0.1:19966", "/");
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+static void run_slow_ws_upstream(void) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) _exit(3);
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(SLOW_WS_UP_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 8) != 0) _exit(3);
+    for (;;) {
+        int c = accept(s, NULL, NULL);
+        if (c < 0) break;
+        if (fork() == 0) {
+            close(s);
+            char req[1024];
+            (void)read(c, req, sizeof(req));
+            usleep(1500000);
+            close(c);
+            _exit(0);
+        }
+        close(c);
+    }
+    _exit(0);
+}
+
+static void run_defer_proxy(void) {
+    setenv("CWIST_WORKERS", "1", 1);
+    setenv("CWIST_WORKER_THREADS", "1", 1);
+    cwist_proxy_route("http://slow.test:19977", "/", "http://127.0.0.1:19976", "/");
+    cwist_proxy_route("http://fast.test:19977", "/api", "http://127.0.0.1:19961", "/v1");
+    cwist_proxy.timeout_ms = 3000;
+    cwist_proxy.workers = 2;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
 
@@ -1276,6 +1315,48 @@ static void test_connect_tunnel_limit(void) {
     close(fd1);
 }
 
+static void test_ws_upgrade_does_not_block_reactor(void) {
+    printf("deferred WS upgrade does not block reactor (#1699)\n");
+    int slow_fd = connect_port(DEFER_PROXY_PORT);
+    CHECK(slow_fd >= 0, "connect for stalling WS upgrade");
+    if (slow_fd < 0) return;
+
+    static const char ws_req[] =
+        "GET / HTTP/1.1\r\n"
+        "Host: slow.test:19977\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n";
+    CHECK(write(slow_fd, ws_req, sizeof(ws_req) - 1) == (ssize_t)(sizeof(ws_req) - 1),
+          "send stalling WS upgrade");
+    usleep(100000);
+
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    int fast_fd = connect_port(DEFER_PROXY_PORT);
+    CHECK(fast_fd >= 0, "connect for concurrent GET");
+    if (fast_fd >= 0) {
+        static const char get_req[] =
+            "GET /api/echo HTTP/1.1\r\nHost: fast.test:19977\r\nConnection: close\r\n\r\n";
+        CHECK(write(fast_fd, get_req, sizeof(get_req) - 1) == (ssize_t)(sizeof(get_req) - 1),
+              "send concurrent GET");
+        char buf[1024];
+        read_head(fast_fd, buf, sizeof(buf));
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        long ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+        CHECK(strncmp(buf, "HTTP/1.1 200 ", 13) == 0, "concurrent GET returns 200");
+        CHECK(ms < 1000, "concurrent GET completes while WS upgrade stalls");
+        close(fast_fd);
+    }
+
+    char sbuf[512];
+    read_head(slow_fd, sbuf, sizeof(sbuf));
+    CHECK(strncmp(sbuf, "HTTP/1.1 502 ", 13) == 0 || strncmp(sbuf, "HTTP/1.1 504 ", 13) == 0,
+          "stalled WS upgrade returns 502/504 after upstream closes");
+    close(slow_fd);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1297,6 +1378,8 @@ int main(void) {
     pid_t wss = spawn(run_ws_strict_upstream);
     pid_t wsp = spawn(run_ws_proxy);
     pid_t lim = spawn(run_limit_proxy);
+    pid_t slowu = spawn(run_slow_ws_upstream);
+    pid_t defpx = spawn(run_defer_proxy);
     pid_t upq = spawn(run_up_pq);
     pid_t ucl = spawn(run_up_classic);
     pid_t tm = spawn(run_tls_mirror_proxy);
@@ -1306,7 +1389,8 @@ int main(void) {
         wait_port(UP_CLASSIC_PORT) != 0 || wait_port(TLS_MIRROR_PORT) != 0 ||
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
         wait_port(WS_PROXY_PORT) != 0 || wait_port(LIMIT_PROXY_PORT) != 0 ||
-        wait_port(WS_STRICT_UP_PORT) != 0) {
+        wait_port(WS_STRICT_UP_PORT) != 0 || wait_port(SLOW_WS_UP_PORT) != 0 ||
+        wait_port(DEFER_PROXY_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
@@ -1317,7 +1401,10 @@ int main(void) {
         test_connect_scope();
         test_ws_upgrade_checked();
         test_connect_tunnel_limit();
+        test_ws_upgrade_does_not_block_reactor();
     }
+    stop_group(defpx);
+    stop_group(slowu);
     stop_group(lim);
     stop_group(tp);
     stop_group(tm);
