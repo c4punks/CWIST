@@ -327,6 +327,56 @@ static void test_output_allocation_failures(void) {
 }
 #endif
 
+static cJSON *gql_nested_resolver(const cJSON *args, const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    cJSON *obj = cJSON_CreateObject();
+    cJSON_AddNumberToObject(obj, "a", 1);
+    cJSON_AddNumberToObject(obj, "b", 2);
+    return obj;
+}
+
+static void test_graphql_budgets(void) {
+    cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+    assert(schema != NULL);
+    assert(cwist_graphql_add_query(schema, "item", gql_nested_resolver, NULL));
+
+    /* Per-field argument count limit (> 64). */
+    char arg_query[2048];
+    size_t pos = (size_t)snprintf(arg_query, sizeof(arg_query), "{\"query\":\"{ item(");
+    for (int i = 0; i < 66; i++) {
+        pos += (size_t)snprintf(arg_query + pos, sizeof(arg_query) - pos, "%sa%d:%d",
+                                i ? "," : "", i, i);
+    }
+    snprintf(arg_query + pos, sizeof(arg_query) - pos, ") { a } }\"}");
+    cwist_sstring *out = NULL;
+    assert(cwist_graphql_execute(schema, arg_query, &out).error.err_i16 == 0);
+    assert(out && strstr(out->data, "Argument count limit exceeded"));
+    cwist_sstring_destroy(out);
+
+    /* Query-wide total field budget (> 256 across 4 aliases x 70 inner fields). */
+    char *field_query = malloc(8192);
+    assert(field_query != NULL);
+    pos = (size_t)snprintf(field_query, 8192, "{\"query\":\"{ ");
+    for (int g = 0; g < 4; g++) {
+        pos += (size_t)snprintf(field_query + pos, 8192 - pos, "g%d: item { ", g);
+        for (int i = 0; i < 70; i++) {
+            pos += (size_t)snprintf(field_query + pos, 8192 - pos, "f%d: a ", i);
+        }
+        pos += (size_t)snprintf(field_query + pos, 8192 - pos, "} ");
+    }
+    snprintf(field_query + pos, 8192 - pos, "}\"}");
+    out = NULL;
+    assert(cwist_graphql_execute(schema, field_query, &out).error.err_i16 == 0);
+    assert(out && strstr(out->data, "Total field count limit exceeded"));
+    cwist_sstring_destroy(out);
+    free(field_query);
+
+    cwist_graphql_schema_destroy(schema);
+    puts("GraphQL budget limits: OK");
+}
+
 int main(void) {
     cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
     assert(schema);
@@ -522,6 +572,7 @@ int main(void) {
     test_nested_selection();
     test_number_arguments();
     test_request_validation_and_operation_selection();
+    test_graphql_budgets();
 #ifdef CWIST_TEST_WRAP
     test_graphql_allocation_failures();
     test_output_allocation_failures();

@@ -2,6 +2,7 @@
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/csrf.h>
 #include <cwist/net/http/http.h>
+#include <openssl/hmac.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
@@ -210,6 +211,134 @@ static void test_csrf_rejects_unsigned_cookie(void) {
     printf("[csrf] unsigned cookie rejected OK\n");
 }
 
+static void test_csrf_session_binding_and_origin_checks(void) {
+    cwist_app *app = cwist_app_create();
+    app->session_secret = strdup("test-shared-secret");
+    cwist_middleware_func mw = cwist_mw_csrf(app);
+
+    /* Mint token bound to session A. */
+    cwist_http_request *req_a = cwist_http_request_create();
+    cwist_http_response *res_a = cwist_http_response_create();
+    req_a->method = CWIST_HTTP_GET;
+    cwist_http_header_add(&req_a->headers, "Cookie", "cwist_session=sessionA");
+    mw(req_a, res_a, test_next);
+    const char *tok_a = cwist_csrf_token(req_a);
+    assert(tok_a && strlen(tok_a) == 129);
+
+    /* Matching session A + matching Origin + same-origin Sec-Fetch-Site passes. */
+    cwist_http_request *ok_req = cwist_http_request_create();
+    cwist_http_response *ok_res = cwist_http_response_create();
+    ok_req->method = CWIST_HTTP_POST;
+    char cookie_a[256];
+    snprintf(cookie_a, sizeof(cookie_a), "cwist_session=sessionA; csrf_token=%s", tok_a);
+    cwist_http_header_add(&ok_req->headers, "Cookie", cookie_a);
+    cwist_http_header_add(&ok_req->headers, "X-CSRF-Token", tok_a);
+    cwist_http_header_add(&ok_req->headers, "Host", "example.com");
+    cwist_http_header_add(&ok_req->headers, "Origin", "https://example.com");
+    cwist_http_header_add(&ok_req->headers, "Sec-Fetch-Site", "same-origin");
+    next_called = 0;
+    mw(ok_req, ok_res, test_next);
+    assert(next_called == 1 && ok_res->status_code == CWIST_HTTP_OK);
+    cwist_http_response_destroy(ok_res);
+    cwist_http_request_destroy(ok_req);
+
+    /* Replaying session A's token under session B is rejected. */
+    cwist_http_request *req_b = cwist_http_request_create();
+    cwist_http_response *res_b = cwist_http_response_create();
+    req_b->method = CWIST_HTTP_POST;
+    char cookie_b[256];
+    snprintf(cookie_b, sizeof(cookie_b), "cwist_session=sessionB; csrf_token=%s", tok_a);
+    cwist_http_header_add(&req_b->headers, "Cookie", cookie_b);
+    cwist_http_header_add(&req_b->headers, "X-CSRF-Token", tok_a);
+    next_called = 0;
+    mw(req_b, res_b, test_next);
+    assert(next_called == 0 && res_b->status_code == CWIST_HTTP_FORBIDDEN);
+    cwist_http_response_destroy(res_b);
+    cwist_http_request_destroy(req_b);
+
+    /* Replaying session A's token without a session cookie is rejected. */
+    cwist_http_request *req_nosess = cwist_http_request_create();
+    cwist_http_response *res_nosess = cwist_http_response_create();
+    req_nosess->method = CWIST_HTTP_POST;
+    char cookie_only[256];
+    snprintf(cookie_only, sizeof(cookie_only), "csrf_token=%s", tok_a);
+    cwist_http_header_add(&req_nosess->headers, "Cookie", cookie_only);
+    cwist_http_header_add(&req_nosess->headers, "X-CSRF-Token", tok_a);
+    next_called = 0;
+    mw(req_nosess, res_nosess, test_next);
+    assert(next_called == 0 && res_nosess->status_code == CWIST_HTTP_FORBIDDEN);
+    cwist_http_response_destroy(res_nosess);
+    cwist_http_request_destroy(req_nosess);
+
+    /* Sec-Fetch-Site: cross-site rejected. */
+    cwist_http_request *sfs_req = cwist_http_request_create();
+    cwist_http_response *sfs_res = cwist_http_response_create();
+    sfs_req->method = CWIST_HTTP_POST;
+    cwist_http_header_add(&sfs_req->headers, "Cookie", cookie_a);
+    cwist_http_header_add(&sfs_req->headers, "X-CSRF-Token", tok_a);
+    cwist_http_header_add(&sfs_req->headers, "Sec-Fetch-Site", "cross-site");
+    next_called = 0;
+    mw(sfs_req, sfs_res, test_next);
+    assert(next_called == 0 && sfs_res->status_code == CWIST_HTTP_FORBIDDEN);
+    cwist_http_response_destroy(sfs_res);
+    cwist_http_request_destroy(sfs_req);
+
+    /* Origin mismatch and Origin: null rejected. */
+    const char *bad_origins[] = {"https://evil.example", "null", "javascript://example.com"};
+    for (size_t i = 0; i < sizeof(bad_origins) / sizeof(bad_origins[0]); i++) {
+        cwist_http_request *orig_req = cwist_http_request_create();
+        cwist_http_response *orig_res = cwist_http_response_create();
+        orig_req->method = CWIST_HTTP_POST;
+        cwist_http_header_add(&orig_req->headers, "Cookie", cookie_a);
+        cwist_http_header_add(&orig_req->headers, "X-CSRF-Token", tok_a);
+        cwist_http_header_add(&orig_req->headers, "Host", "example.com");
+        cwist_http_header_add(&orig_req->headers, "Origin", bad_origins[i]);
+        next_called = 0;
+        mw(orig_req, orig_res, test_next);
+        assert(next_called == 0 && orig_res->status_code == CWIST_HTTP_FORBIDDEN);
+        cwist_http_response_destroy(orig_res);
+        cwist_http_request_destroy(orig_req);
+    }
+
+    /* Token signed with raw session_secret (no domain separation) is rejected. */
+    {
+        char nonce[65];
+        memset(nonce, 'a', 64);
+        nonce[64] = '\0';
+        unsigned char raw_dig[32];
+        unsigned int raw_len = 0;
+        assert(HMAC(EVP_sha256(), app->session_secret, (int)strlen(app->session_secret),
+                    (const unsigned char *)nonce, 64, raw_dig, &raw_len) &&
+               raw_len == 32);
+        static const char hex[] = "0123456789abcdef";
+        char raw_tok[130];
+        memcpy(raw_tok, nonce, 64);
+        raw_tok[64] = '.';
+        for (size_t i = 0; i < 32; i++) {
+            raw_tok[65 + 2 * i] = hex[raw_dig[i] >> 4];
+            raw_tok[65 + 2 * i + 1] = hex[raw_dig[i] & 15U];
+        }
+        raw_tok[129] = '\0';
+        cwist_http_request *raw_req = cwist_http_request_create();
+        cwist_http_response *raw_res = cwist_http_response_create();
+        raw_req->method = CWIST_HTTP_POST;
+        char raw_cookie[256];
+        snprintf(raw_cookie, sizeof(raw_cookie), "csrf_token=%s", raw_tok);
+        cwist_http_header_add(&raw_req->headers, "Cookie", raw_cookie);
+        cwist_http_header_add(&raw_req->headers, "X-CSRF-Token", raw_tok);
+        next_called = 0;
+        mw(raw_req, raw_res, test_next);
+        assert(next_called == 0 && raw_res->status_code == CWIST_HTTP_FORBIDDEN);
+        cwist_http_response_destroy(raw_res);
+        cwist_http_request_destroy(raw_req);
+    }
+
+    cwist_http_response_destroy(res_a);
+    cwist_http_request_destroy(req_a);
+    cwist_app_destroy(app);
+    printf("[csrf] session binding and origin checks OK\n");
+}
+
 int main(void) {
     test_csrf_safe_issues_cookie();
     test_csrf_unsafe_missing_rejected();
@@ -217,6 +346,7 @@ int main(void) {
     test_csrf_multipart_form_token();
     test_csrf_url_encoded_header_and_rejection();
     test_csrf_rejects_unsigned_cookie();
+    test_csrf_session_binding_and_origin_checks();
     printf("All CSRF tests passed.\n");
     return 0;
 }

@@ -521,7 +521,7 @@ static char *cwist_orm_json_to_sql_literal(const cwist_orm_t *orm, const cJSON *
     }
     if (cJSON_IsNumber(node)) {
         double value = node->valuedouble;
-        if (!isfinite(value)) return NULL;
+        if (!cwist_number_double_is_finite(value)) return NULL;
         if (trunc(value) == value && (value > 9007199254740991.0 || value < -9007199254740991.0))
             return NULL;
         char buf[64];
@@ -545,6 +545,46 @@ static char *cwist_orm_json_to_sql_literal(const cwist_orm_t *orm, const cJSON *
     return literal;
 }
 
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+} orm_buf_t;
+
+static bool orm_buf_append_len(orm_buf_t *b, const char *s, size_t slen) {
+    if (slen > SIZE_MAX - b->len - 1) return false;
+    size_t need = b->len + slen + 1;
+    if (need > b->cap) {
+        size_t new_cap = b->cap ? b->cap : 128;
+        while (new_cap < need) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = need;
+                break;
+            }
+            new_cap *= 2;
+        }
+        char *nb = (char *)realloc(b->data, new_cap);
+        if (!nb) return false;
+        b->data = nb;
+        b->cap = new_cap;
+    }
+    if (slen > 0) memcpy(b->data + b->len, s, slen);
+    b->len += slen;
+    b->data[b->len] = '\0';
+    return true;
+}
+
+static bool orm_buf_append(orm_buf_t *b, const char *s) {
+    return orm_buf_append_len(b, s, strlen(s));
+}
+
+static void orm_buf_free(orm_buf_t *b) {
+    free(b->data);
+    b->data = NULL;
+    b->len = 0;
+    b->cap = 0;
+}
+
 /* ------------------------------------------------------------------------- */
 /* High-level helpers                                                        */
 /* ------------------------------------------------------------------------- */
@@ -565,22 +605,10 @@ static char *orm_build_insert_sql(const cwist_orm_t *orm, const char *table, con
     cJSON_ArrayForEach(item, (cJSON *)data) col_count++;
     if (col_count == 0) return NULL;
 
-    char *columns = (char *)malloc(1);
-    char *values = (char *)malloc(1);
-    if (!columns || !values) {
-        free(columns);
-        free(values);
-        return NULL;
-    }
-    columns[0] = '\0';
-    values[0] = '\0';
-
+    orm_buf_t columns = {0};
+    orm_buf_t values = {0};
     char *qtable = cwist_orm_quote_identifier(orm, table);
-    if (!qtable) {
-        free(columns);
-        free(values);
-        return NULL;
-    }
+    if (!qtable) return NULL;
 
     int idx = 0;
     cJSON_ArrayForEach(item, (cJSON *)data) {
@@ -590,58 +618,47 @@ static char *orm_build_insert_sql(const cwist_orm_t *orm, const char *table, con
             free(literal);
             free(qid);
             free(qtable);
-            free(columns);
-            free(values);
+            orm_buf_free(&columns);
+            orm_buf_free(&values);
             return NULL;
         }
 
-        size_t need_col = strlen(columns) + strlen(qid) + 2;
-        char *new_col = (char *)realloc(columns, need_col);
-        if (!new_col) {
-            free(literal);
-            free(qid);
-            free(qtable);
-            free(columns);
-            free(values);
-            return NULL;
-        }
-        columns = new_col;
-
-        size_t need_val = strlen(values) + strlen(literal) + 2;
-        char *new_val = (char *)realloc(values, need_val);
-        if (!new_val) {
-            free(literal);
-            free(qid);
-            free(qtable);
-            free(columns);
-            free(values);
-            return NULL;
-        }
-        values = new_val;
-
-        if (idx > 0) {
-            strcat(columns, ",");
-            strcat(values, ",");
-        }
-        strcat(columns, qid);
-        strcat(values, literal);
+        bool ok = (idx == 0 || (orm_buf_append_len(&columns, ",", 1) &&
+                                orm_buf_append_len(&values, ",", 1))) &&
+                  orm_buf_append(&columns, qid) && orm_buf_append(&values, literal);
         free(literal);
         free(qid);
+        if (!ok) {
+            free(qtable);
+            orm_buf_free(&columns);
+            orm_buf_free(&values);
+            return NULL;
+        }
         idx++;
     }
 
-    size_t sql_len = strlen(qtable) + strlen(columns) + strlen(values) + 32;
+    size_t qtable_len = strlen(qtable);
+    if (qtable_len > SIZE_MAX - columns.len ||
+        qtable_len + columns.len > SIZE_MAX - values.len ||
+        qtable_len + columns.len + values.len > SIZE_MAX - 32) {
+        free(qtable);
+        orm_buf_free(&columns);
+        orm_buf_free(&values);
+        return NULL;
+    }
+    size_t sql_len = qtable_len + columns.len + values.len + 32;
     char *sql = (char *)malloc(sql_len);
     if (!sql) {
         free(qtable);
-        free(columns);
-        free(values);
+        orm_buf_free(&columns);
+        orm_buf_free(&values);
         return NULL;
     }
-    snprintf(sql, sql_len, "INSERT INTO %s (%s) VALUES (%s)", qtable, columns, values);
+    snprintf(sql, sql_len, "INSERT INTO %s (%s) VALUES (%s)", qtable,
+             columns.data ? columns.data : "", values.data ? values.data : "");
     free(qtable);
-    free(columns);
-    free(values);
+    orm_buf_free(&columns);
+    orm_buf_free(&values);
     return sql;
 }
 
@@ -834,16 +851,9 @@ cwist_error_t cwist_orm_update(cwist_orm_t *orm, const char *table, const cJSON 
         return err;
     }
 
-    char *set_clause = (char *)malloc(1);
-    if (!set_clause) {
-        err.error.err_i16 = CWIST_ERROR_NOMEM;
-        return err;
-    }
-    set_clause[0] = '\0';
-
+    orm_buf_t set_clause = {0};
     char *qtable = cwist_orm_quote_identifier(orm, table);
     if (!qtable) {
-        free(set_clause);
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
@@ -857,54 +867,60 @@ cwist_error_t cwist_orm_update(cwist_orm_t *orm, const char *table, const cJSON 
             free(literal);
             free(qid);
             free(qtable);
-            free(set_clause);
+            orm_buf_free(&set_clause);
             err.error.err_i16 = CWIST_ERROR_NOMEM;
             return err;
         }
-        size_t need = strlen(set_clause) + strlen(qid) + strlen(literal) + 4;
-        char *new_set = (char *)realloc(set_clause, need);
-        if (!new_set) {
-            free(literal);
-            free(qid);
-            free(qtable);
-            free(set_clause);
-            err.error.err_i16 = CWIST_ERROR_NOMEM;
-            return err;
-        }
-        set_clause = new_set;
-        if (idx > 0) strcat(set_clause, ",");
-        strcat(set_clause, qid);
-        strcat(set_clause, "=");
-        strcat(set_clause, literal);
+        bool ok = (idx == 0 || orm_buf_append_len(&set_clause, ",", 1)) &&
+                  orm_buf_append(&set_clause, qid) &&
+                  orm_buf_append_len(&set_clause, "=", 1) &&
+                  orm_buf_append(&set_clause, literal);
         free(literal);
         free(qid);
+        if (!ok) {
+            free(qtable);
+            orm_buf_free(&set_clause);
+            err.error.err_i16 = CWIST_ERROR_NOMEM;
+            return err;
+        }
         idx++;
     }
 
     if (idx == 0) {
         free(qtable);
-        free(set_clause);
+        orm_buf_free(&set_clause);
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
 
-    size_t sql_len =
-        strlen(qtable) + strlen(set_clause) + 32 + (where_clause ? strlen(where_clause) : 0);
+    size_t qtable_len = strlen(qtable);
+    size_t where_len = where_clause ? strlen(where_clause) : 0;
+    if (qtable_len > SIZE_MAX - set_clause.len ||
+        qtable_len + set_clause.len > SIZE_MAX - where_len ||
+        qtable_len + set_clause.len + where_len > SIZE_MAX - 32) {
+        free(qtable);
+        orm_buf_free(&set_clause);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
+    size_t sql_len = qtable_len + set_clause.len + 32 + where_len;
     char *sql = (char *)malloc(sql_len);
     if (!sql) {
         free(qtable);
-        free(set_clause);
+        orm_buf_free(&set_clause);
         err.error.err_i16 = CWIST_ERROR_NOMEM;
         return err;
     }
 
     if (where_clause && *where_clause) {
-        snprintf(sql, sql_len, "UPDATE %s SET %s WHERE %s;", qtable, set_clause, where_clause);
+        snprintf(sql, sql_len, "UPDATE %s SET %s WHERE %s;", qtable,
+                 set_clause.data ? set_clause.data : "", where_clause);
     } else {
-        snprintf(sql, sql_len, "UPDATE %s SET %s;", qtable, set_clause);
+        snprintf(sql, sql_len, "UPDATE %s SET %s;", qtable,
+                 set_clause.data ? set_clause.data : "");
     }
     free(qtable);
-    free(set_clause);
+    orm_buf_free(&set_clause);
 
     err = cwist_orm_exec(orm, sql);
     free(sql);
