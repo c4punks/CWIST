@@ -456,12 +456,26 @@ static void unit_checks(void) {
         static const char no_final_crlf[] =
             "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
             "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+            "a=fingerprint:sha-256 AA\r\n"
             "a=ice-ufrag:ufrag\r\na=ice-pwd:password\r\na=setup:active\r\na=sctp-port:5000";
         char input[sizeof(no_final_crlf) - 1];
         memcpy(input, no_final_crlf, sizeof(input));
         assert(cwist_sdp_parse(input, sizeof(input), &info) == 0);
         assert(strcmp(info.ice_ufrag, "ufrag") == 0);
         assert(strcmp(info.ice_pwd, "password") == 0);
+
+        static const char missing_fp[] =
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+            "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+            "a=ice-ufrag:ufrag\r\na=ice-pwd:password\r\na=setup:active\r\na=sctp-port:5000\r\n";
+        assert(cwist_sdp_parse(missing_fp, sizeof(missing_fp) - 1, &info) == -1);
+
+        static const char zero_port[] =
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
+            "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+            "a=fingerprint:sha-256 AA\r\n"
+            "a=ice-ufrag:ufrag\r\na=ice-pwd:password\r\na=setup:active\r\na=sctp-port:5000\r\n";
+        assert(cwist_sdp_parse(zero_port, sizeof(zero_port) - 1, &info) == -1);
 
         static const char ufrag_line[] = "a=ice-ufrag:ufrag\r\n";
         char long_line[640];
@@ -480,6 +494,7 @@ static void unit_checks(void) {
         int sdp_len = snprintf(max_sdp, sizeof(max_sdp),
                                "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
                                "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                               "a=fingerprint:sha-256 AA\r\n"
                                "a=ice-ufrag:%s\r\na=ice-pwd:%s\r\na=setup:active\r\na=sctp-port:5000\r\n",
                                max_ufrag, max_pwd);
         assert(sdp_len > 0 && (size_t)sdp_len < sizeof(max_sdp));
@@ -493,6 +508,7 @@ static void unit_checks(void) {
         sdp_len = snprintf(max_sdp, sizeof(max_sdp),
                            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
                            "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                           "a=fingerprint:sha-256 AA\r\n"
                            "a=ice-ufrag:ufrag\r\na=ice-pwd:%s\r\na=setup:active\r\na=sctp-port:5000\r\n",
                            over_pwd);
         assert(sdp_len > 0 && (size_t)sdp_len < sizeof(max_sdp));

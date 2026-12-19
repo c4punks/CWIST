@@ -573,6 +573,11 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
         return false;
     }
 
+    if (schema->field_count > 0 && schema->struct_size == 0) {
+        bind_add_error(result, "(schema)", "invalid schema: struct_size is required");
+        return false;
+    }
+
     cJSON *root = NULL;
     cwist_query_map *form = NULL;
     if (is_json) {
@@ -600,13 +605,11 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
             bind_add_error(result, "(schema)", "schema field key is missing");
             continue;
         }
-        if (schema->struct_size > 0) {
-            if (f->target_offset >= schema->struct_size ||
-                f->target_size > schema->struct_size - f->target_offset) {
-                bind_add_error(result, f->json_key,
-                               "field target offset/size exceeds struct bounds");
-                continue;
-            }
+        if (f->target_offset >= schema->struct_size ||
+            f->target_size > schema->struct_size - f->target_offset) {
+            bind_add_error(result, f->json_key,
+                           "field target offset/size exceeds struct bounds");
+            continue;
         }
         const char *raw_value = NULL;
         char *allocated_json = NULL;

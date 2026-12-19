@@ -4131,12 +4131,18 @@ static bool app_ws_async_upgrade_response(cwist_http_request *req, cwist_http_re
 }
 #endif
 
+#if defined(CWIST_PLATFORM_HOSTED)
+static _Thread_local bool g_app_ws_send_deferred = false;
+#endif
+
 static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                             cwist_route_entry *route) {
     cwist_ws_upgrade_policy policy;
     app_ws_policy_for(route, &policy);
 #if !defined(CWIST_PLATFORM_HOSTED)
     (void)policy;
+#else
+    g_app_ws_send_deferred = false;
 #endif
     if (route->ws_async_on_message && req->async_conn) {
 #if defined(CWIST_PLATFORM_HOSTED)
@@ -4147,13 +4153,19 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
          * reactor-driven callback-shaped WebSocket path. */
         if (app_ws_async_upgrade_response(req, res, route, &policy)) {
             cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
-            res->keep_alive = true;
+            /* res->keep_alive = false ensures a deferred parked write does not
+             * re-arm as HTTP/1.1 after 101, while keep_alive = true keeps
+             * CWIST_ASYNC_SEND_KEEPALIVE distinct from errors on the common
+             * coalesced path. */
+            res->keep_alive = false;
             cwist_async_send_status_t send_st =
                 cwist_http_send_response_coalesced(req->client_fd, res, aconn, true, false);
             if (send_st != CWIST_ASYNC_SEND_KEEPALIVE ||
                 cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
                 cwist_ws_internal_forget_upgrade(req->client_fd);
-                if (send_st != CWIST_ASYNC_SEND_DEFERRED) {
+                if (send_st == CWIST_ASYNC_SEND_DEFERRED) {
+                    g_app_ws_send_deferred = true;
+                } else {
                     cwist_https_connection *tls = (cwist_https_connection *)aconn->https_conn;
                     aconn->https_conn = NULL;
                     req->https_conn = NULL;
@@ -5055,11 +5067,19 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
 
     /* WebSocket async handoff (issue #181): the 101 was sent and the fd was
      * handed to the reactor-driven WS path inside internal_route_handler.
-     * The HTTP layer must neither close nor re-arm it. */
+     * The HTTP layer must neither close nor re-arm it. When the 101 send was
+     * deferred to a parked writer, return APP_SERVE_DEFERRED so aconn remains
+     * owned by the parked write until completion. */
     if (req->ws_async_handoff) {
+#if defined(CWIST_PLATFORM_HOSTED)
+        bool send_deferred = g_app_ws_send_deferred;
+        g_app_ws_send_deferred = false;
+#else
+        bool send_deferred = false;
+#endif
         cwist_http_response_destroy(res);
         cwist_http_request_destroy(req);
-        return APP_SERVE_DETACH;
+        return send_deferred ? APP_SERVE_DEFERRED : APP_SERVE_DETACH;
     }
 
     /* A producer stream went out through the sink while the handler ran:

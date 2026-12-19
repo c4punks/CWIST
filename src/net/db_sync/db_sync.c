@@ -374,6 +374,10 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
             break;
         }
 
+        if (watch_srv && (pfds[0].revents & (POLLERR | POLLNVAL))) {
+            break;
+        }
+
         /* Accept new pending clients up to global and per-IP caps. */
         if (watch_srv && (pfds[0].revents & POLLIN)) {
             while (pending_count < CWIST_DB_SYNC_MAX_PENDING) {
