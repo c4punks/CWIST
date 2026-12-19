@@ -1,5 +1,17 @@
 var NAVTREEINDEX12 =
 {
+"d7/da1/sys_2err_2cwist__err_8h.html#abfe12f19aa6b9893e39fd7bb87c81edc":[110,0,1,0,4,1,0,9],
+"d7/da1/sys_2err_2cwist__err_8h.html#acafffea2368d859053b87d99f7e77aaf":[110,0,1,0,4,1,0,13],
+"d7/da1/sys_2err_2cwist__err_8h.html#acebd12423b82bb0e4580503397972ac0":[110,0,1,0,4,1,0,15],
+"d7/da1/sys_2err_2cwist__err_8h_source.html":[110,0,1,0,4,1,0],
+"d7/da3/structcwist__color__hsl.html":[109,0,12],
+"d7/da3/structcwist__color__hsl.html#a586abf3db88d6d7c64738dba5cd02de4":[109,0,12,2],
+"d7/da3/structcwist__color__hsl.html#aab09e9a19dee8b811c32421de383c9a3":[109,0,12,0],
+"d7/da3/structcwist__color__hsl.html#af8167f7ecc005a2403d9eb6db951556f":[109,0,12,1],
+"d7/da4/migrate_8c.html":[110,0,2,0,0,1],
+"d7/da4/migrate_8c.html#a5e45b1344a4eb09c71d7f9134421348b":[110,0,2,0,0,1,2],
+"d7/da4/migrate_8c.html#a957d7d98526c394c4ad08ab0b033be2e":[110,0,2,0,0,1,1],
+"d7/da4/migrate_8c.html#af5c87cb7d1082d86ca69620c38ed180f":[110,0,2,0,0,1,0],
 "d7/da4/migrate_8c_source.html":[110,0,2,0,0,1],
 "d7/dab/md_docs_2ko_2fixed-cache-status.html":[66],
 "d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md726":[66,0],
@@ -237,17 +249,5 @@ var NAVTREEINDEX12 =
 "d8/d7c/grpc__status__message_8h.html":[110,0,2,2,2,3],
 "d8/d7c/grpc__status__message_8h_source.html":[110,0,2,2,2,3],
 "d8/d7e/md_docs_2ko_2webserver-benchmark.html":[87],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md890":[87,0],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md891":[87,0,0],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md892":[87,0,1],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md893":[87,1],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md894":[87,2],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md895":[87,3],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md896":[87,4],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md897":[87,5],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md898":[87,6],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md899":[87,7],
-"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md900":[87,8],
-"d8/d80/jwt_8c.html":[110,0,2,3,1,0],
-"d8/d80/jwt_8c.html#a05776c1f6f45fbb9499e8b8788fbc64e":[110,0,2,3,1,0,3]
+"d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md890":[87,0]
 };

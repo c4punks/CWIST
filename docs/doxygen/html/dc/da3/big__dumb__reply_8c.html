@@ -233,8 +233,10 @@ Macros</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
+<tr class="memitem:a1ecd65b032f05d046c636670475f76f9" id="r_a1ecd65b032f05d046c636670475f76f9"><td class="memItemLeft" align="right" valign="top">typedef struct bdr_revalidate_hook&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/da3/big__dumb__reply_8c.html#a1ecd65b032f05d046c636670475f76f9">bdr_revalidate_hook_t</a></td></tr>
+<tr class="memdesc:a1ecd65b032f05d046c636670475f76f9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Entry plus its key and the janitor's bookkeeping.  <br /></td></tr>
+<tr class="separator:a1ecd65b032f05d046c636670475f76f9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6846268d4a059990f60a7fbec30306eb" id="r_a6846268d4a059990f60a7fbec30306eb"><td class="memItemLeft" align="right" valign="top">typedef struct bdr_keyed_entry&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../dc/da3/big__dumb__reply_8c.html#a6846268d4a059990f60a7fbec30306eb">bdr_keyed_entry_t</a></td></tr>
-<tr class="memdesc:a6846268d4a059990f60a7fbec30306eb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Entry plus its key and the janitor's bookkeeping.  <br /></td></tr>
 <tr class="separator:a6846268d4a059990f60a7fbec30306eb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
@@ -437,6 +439,20 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
+</div>
+</div>
+<a id="a1ecd65b032f05d046c636670475f76f9" name="a1ecd65b032f05d046c636670475f76f9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1ecd65b032f05d046c636670475f76f9">&#9670;&#160;</a></span>bdr_revalidate_hook_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct bdr_revalidate_hook <a class="el" href="../../dc/da3/big__dumb__reply_8c.html#a1ecd65b032f05d046c636670475f76f9">bdr_revalidate_hook_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
 <p>Entry plus its key and the janitor's bookkeeping. </p>
 <p>The public <a class="el" href="../../d5/d26/structbdr__entry__t.html" title="Big Dumb Reply Entry. Holds an atomically swappable cached response blob.">bdr_entry_t</a> comes first, so an entry pointer and its keyed wrapper share an address. </p>
 
@@ -495,9 +511,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated copy of the reply, or NULL on miss/invalid input/allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00916">916</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00935">935</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00814">cwist_bdr_get_pinned()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00879">cwist_bdr_unpin()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00833">cwist_bdr_get_pinned()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00898">cwist_bdr_unpin()</a>.</p>
 
 </div>
 </div>
@@ -522,9 +538,9 @@ Functions</h2></td></tr>
 <p>Initializes the mutex, the bucket table, and the default tuning values (32 MiB byte budget, 300 s entry TTL, 100000 revalidate hits).</p>
 <dl class="section return"><dt>Returns</dt><dd>New cache instance on success, NULL on allocation or mutex failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00653">653</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00664">664</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00048">BDR_BUCKETS</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00052">BDR_DEFAULT_ENTRY_TTL</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00051">BDR_DEFAULT_MAX_BYTES</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00053">BDR_DEFAULT_REVALIDATE_HITS</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00055">BDR_MAX_CANDIDATES</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00100">cwist_bdr_t::bucket_count</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00106">cwist_bdr_t::current_bytes</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00512">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00763">cwist_gc_scope_disown()</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00116">cwist_bdr_t::disk_db</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00110">cwist_bdr_t::gc_cursor</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00117">cwist_bdr_t::is_disk_mode</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00104">cwist_bdr_t::latency_threshold_ms</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00098">cwist_bdr_t::lock</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00107">cwist_bdr_t::max_bytes</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00108">cwist_bdr_t::max_entry_age_sec</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00112">cwist_bdr_t::put_count</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00113">cwist_bdr_t::retired_entries</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00109">cwist_bdr_t::revalidate_hits</a>.</p>
+<p class="reference">References <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00048">BDR_BUCKETS</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00052">BDR_DEFAULT_ENTRY_TTL</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00051">BDR_DEFAULT_MAX_BYTES</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00053">BDR_DEFAULT_REVALIDATE_HITS</a>, <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00055">BDR_MAX_CANDIDATES</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00100">cwist_bdr_t::bucket_count</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00106">cwist_bdr_t::current_bytes</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00518">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00116">cwist_bdr_t::disk_db</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00110">cwist_bdr_t::gc_cursor</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00117">cwist_bdr_t::is_disk_mode</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00104">cwist_bdr_t::latency_threshold_ms</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00098">cwist_bdr_t::lock</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00107">cwist_bdr_t::max_bytes</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00108">cwist_bdr_t::max_entry_age_sec</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00112">cwist_bdr_t::put_count</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00113">cwist_bdr_t::retired_entries</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00109">cwist_bdr_t::revalidate_hits</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l01946">cwist_app_create()</a>.</p>
 
@@ -556,7 +572,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00699">699</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00711">711</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00100">cwist_bdr_t::bucket_count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00116">cwist_bdr_t::disk_db</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00098">cwist_bdr_t::lock</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00066">bdr_entry_t::retire_next</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00113">cwist_bdr_t::retired_entries</a>.</p>
 
@@ -616,9 +632,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Reply bytes (unpinned), or NULL on miss/invalid input. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00897">897</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00916">916</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00814">cwist_bdr_get_pinned()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00879">cwist_bdr_unpin()</a>.</p>
+<p class="reference">References <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00833">cwist_bdr_get_pinned()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00898">cwist_bdr_unpin()</a>.</p>
 
 </div>
 </div>
@@ -681,11 +697,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Reply bytes pinned for the caller, or NULL on miss/invalid input. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00814">814</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00833">833</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00117">cwist_bdr_t::is_disk_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00916">cwist_bdr_copy_get()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00897">cwist_bdr_get()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00935">cwist_bdr_copy_get()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00916">cwist_bdr_get()</a>.</p>
 
 </div>
 </div>
@@ -762,7 +778,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Reply bytes pinned for the caller, or NULL on miss/invalid input. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00841">841</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00860">860</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00084">CWIST_BDR_CURSOR_PATH_MAX</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00086">cwist_bdr_cursor::entry</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00117">cwist_bdr_t::is_disk_mode</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00089">cwist_bdr_cursor::path</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00088">cwist_bdr_cursor::path_len</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00087">cwist_bdr_cursor::req_hash</a>.</p>
 
@@ -826,7 +842,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00949">949</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00968">968</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00060">bdr_entry_t::created_at</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00059">bdr_entry_t::hits</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00054">bdr_entry_t::is_stable</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00053">bdr_entry_t::response_hash</a>.</p>
 
@@ -890,7 +906,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01014">1014</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01033">1033</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00060">bdr_entry_t::created_at</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00059">bdr_entry_t::hits</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00054">bdr_entry_t::is_stable</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00053">bdr_entry_t::response_hash</a>.</p>
 
@@ -968,9 +984,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01060">1060</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01079">1079</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00060">bdr_entry_t::created_at</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00059">bdr_entry_t::hits</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00054">bdr_entry_t::is_stable</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00053">bdr_entry_t::response_hash</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00062">bdr_entry_t::revalidate</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00063">bdr_entry_t::revalidate_arg</a>.</p>
+<p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00060">bdr_entry_t::created_at</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00518">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00769">cwist_gc_scope_disown()</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00059">bdr_entry_t::hits</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00054">bdr_entry_t::is_stable</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00053">bdr_entry_t::response_hash</a>.</p>
 
 </div>
 </div>
@@ -1025,7 +1041,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01109">1109</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l01136">1136</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00098">cwist_bdr_t::lock</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00107">cwist_bdr_t::max_bytes</a>, <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00108">cwist_bdr_t::max_entry_age_sec</a>, and <a class="el" href="../../da/d2c/big__dumb__reply_8h_source.html#l00109">cwist_bdr_t::revalidate_hits</a>.</p>
 
@@ -1059,9 +1075,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00879">879</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00898">898</a> of file <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html">big_dumb_reply.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00916">cwist_bdr_copy_get()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00897">cwist_bdr_get()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00935">cwist_bdr_copy_get()</a>, and <a class="el" href="../../dc/da3/big__dumb__reply_8c_source.html#l00916">cwist_bdr_get()</a>.</p>
 
 </div>
 </div>

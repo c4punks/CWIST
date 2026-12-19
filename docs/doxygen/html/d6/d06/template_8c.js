@@ -4,6 +4,7 @@ var template_8c =
     [ "TAG_DELIMS", "d6/d06/template_8c.html#a2390e87d3f317fa0ed10c808482c107a", null ],
     [ "TEMPLATE_NOINLINE", "d6/d06/template_8c.html#acab5ace3405dbbb905ad2c10565f5eb7", null ],
     [ "template_block_entry", "d6/d06/template_8c.html#a89eae9250c0c1b231739e32e64b88baa", null ],
+    [ "template_scope", "d6/d06/template_8c.html#a28b854f92cc26883d7fe7c771b8e39ef", null ],
     [ "template_tag_kind", "d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1", [
       [ "TAG_NONE", "d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1af37541d095d0b1e80fe89c1290d55dc5", null ],
       [ "TAG_IF", "d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a74f97132401f0bad654341f535eaa489", null ],

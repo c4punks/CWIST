@@ -11,6 +11,8 @@ var webrtc_8c =
     [ "STUN_RTO_INITIAL_MS", "d3/d90/webrtc_8c.html#a1959587fceddbc55a3cf88486afa74b9", null ],
     [ "STUN_RTO_MAX_MS", "d3/d90/webrtc_8c.html#afefd232f31a26dc599c0b18cd20165e9", null ],
     [ "UDP_SOCKBUF", "d3/d90/webrtc_8c.html#a42a7349257ad10380bcc9144b3fa2889", null ],
+    [ "WEBRTC_MAX_PARKED", "d3/d90/webrtc_8c.html#a47402c59682dcd1bec47a9dcbb27ae1b", null ],
+    [ "webrtc_offer_creds_t", "d3/d90/webrtc_8c.html#a4dd7fb68db4260f912329cb7d3ff3456", null ],
     [ "cwist_webrtc_conn_buffered_amount", "d3/d90/webrtc_8c.html#a3e8eeec3ceae262b6993fe77f585c277", null ],
     [ "cwist_webrtc_conn_close", "d3/d90/webrtc_8c.html#a1ebc38dcb3ff4fc59ed6a8f06451e7c2", null ],
     [ "cwist_webrtc_conn_dtls_out", "d3/d90/webrtc_8c.html#ab062f397eb30278a911974f1736ce2b2", null ],
