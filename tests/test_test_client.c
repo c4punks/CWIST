@@ -326,6 +326,45 @@ int main(void) {
     CWIST_ASSERT_STATUS(res, 500);
     cwist_http_response_destroy(res);
 #endif
+    /* Per-app swagger path isolation and PATH_MAX rejection (#1732). */
+    char swagger_path2[] = "/tmp/cwist-swagger2-XXXXXX";
+    int swagger_fd2 = mkstemp(swagger_path2);
+    assert(swagger_fd2 >= 0);
+    const char swagger_json2[] = "{\"openapi\":\"3.1.1\"}";
+    assert(write(swagger_fd2, swagger_json2, sizeof(swagger_json2) - 1) ==
+           (ssize_t)(sizeof(swagger_json2) - 1));
+    close(swagger_fd2);
+    cwist_app *app2 = cwist_app_create();
+    assert(app2 != NULL);
+    cwist_app_enable_swagger(app2, "/docs", swagger_path2);
+    cwist_test_client *client2 = cwist_test_client_create(app2);
+    assert(client2 != NULL);
+    res = cwist_test_client_get(client, "/openapi.json");
+    CWIST_ASSERT_STATUS(res, 200);
+    CWIST_ASSERT_BODY_CONTAINS(res, "3.0.0");
+    cwist_http_response_destroy(res);
+    res = cwist_test_client_get(client2, "/openapi.json");
+    CWIST_ASSERT_STATUS(res, 200);
+    CWIST_ASSERT_BODY_CONTAINS(res, "3.1.1");
+    cwist_http_response_destroy(res);
+    cwist_test_client_destroy(client2);
+    cwist_app_destroy(app2);
+    unlink(swagger_path2);
+
+    char too_long_swagger[5000];
+    memset(too_long_swagger, 'a', sizeof(too_long_swagger) - 1);
+    too_long_swagger[sizeof(too_long_swagger) - 1] = '\0';
+    cwist_app *app3 = cwist_app_create();
+    assert(app3 != NULL);
+    cwist_app_enable_swagger(app3, "/docs", too_long_swagger);
+    cwist_test_client *client3 = cwist_test_client_create(app3);
+    assert(client3 != NULL);
+    res = cwist_test_client_get(client3, "/openapi.json");
+    CWIST_ASSERT_STATUS(res, 404);
+    cwist_http_response_destroy(res);
+    cwist_test_client_destroy(client3);
+    cwist_app_destroy(app3);
+
     unlink(swagger_path);
 
     cwist_test_client_destroy(client);

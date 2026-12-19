@@ -92,8 +92,8 @@ static void redis_rate_handler(size_t slot, cwist_http_request *req, cwist_http_
     cwist_error_t err = cwist_redis_pool_command_argv_reply_timeout(cfg->pool, 4, args, lengths,
                                                                     cfg->timeout_ms, &reply);
     if (!cwist_error_is_ok(&err) || !reply || reply->type != '*' || reply->elements != 2 ||
-        !reply->element[0] || reply->element[0]->type != ':' || reply->element[0]->integer <= 0 ||
-        !reply->element[1] || reply->element[1]->type != ':') {
+        !reply->element || !reply->element[0] || reply->element[0]->type != ':' ||
+        reply->element[0]->integer <= 0 || !reply->element[1] || reply->element[1]->type != ':') {
         int code = cwist_error_is_ok(&err) ? -EPROTO : err.error.err_i16;
         cwist_error_dispose(&err);
         cwist_redis_reply_free(reply);
@@ -110,8 +110,10 @@ static void redis_rate_handler(size_t slot, cwist_http_request *req, cwist_http_
     res->status_code = 429;
     cwist_sstring_assign(res->body, "Too Many Requests");
     /* Seconds until the window ends, rounded up (RFC 9110 section 10.2.3). */
-    long long retry = ttl_ms > 0 ? (ttl_ms + 999) / 1000 : 1;
-    if (retry > 60) retry = 60;
+    long long retry = 1;
+    if (ttl_ms > 0) {
+        retry = ttl_ms >= 60000 ? 60 : (ttl_ms + 999) / 1000;
+    }
     char retry_buf[24];
     snprintf(retry_buf, sizeof(retry_buf), "%lld", retry);
     cwist_http_header_add(&res->headers, "Retry-After", retry_buf);
