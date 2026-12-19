@@ -1409,9 +1409,10 @@ void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
  * is reconnected (to the cached peer, within CWIST_REDIS_CONNECT_TIMEOUT_MS)
  * before it is handed out; if
  * that fails the command fails on the closed handle as before.
- * @return A connection marked in-use; NULL only when @p pool is NULL. */
+ * @return A connection marked in-use; NULL when @p pool is NULL or inherited
+ *         across fork. */
 static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
-    if (!pool) return NULL;
+    if (!pool || pool->owner_pid != getpid()) return NULL;
     pthread_mutex_lock(&pool->mtx);
     while (1) {
         for (size_t i = 0; i < pool->max_conns; i++) {

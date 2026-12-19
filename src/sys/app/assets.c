@@ -383,9 +383,10 @@ cwist_error_t cwist_app_asset_add_file(cwist_app *app, const char *name, const c
             buf = grown;
             cap *= 2;
         }
-        size_t n = fread(buf + len, 1, cap - len, f);
+        size_t want = cap - len;
+        size_t n = fread(buf + len, 1, want, f);
         len += n;
-        if (n == 0) {
+        if (n < want) {
             ok = !ferror(f);
             break;
         }
