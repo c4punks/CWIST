@@ -628,13 +628,15 @@ static void test_db_query_strict(void) {
     assert(cJSON_GetArraySize(rows) == 2);
     cJSON_Delete(rows);
 
-    /* With strict schema (user_id must be INT) the sqlite exec callback
-     * returns user_id as a STRING, so both rows are filtered out. */
+    /* With strict schema (user_id must be INT), query_strict preserves SQLite
+     * storage classes via sqlite3_prepare_v2()/sqlite3_column_type(), so both
+     * rows pass validation with numeric user_id values. */
     cJSON *strict_rows = NULL;
     err = cwist_db_query_strict(db, "SELECT user_id, name FROM users;", &strict_rows, &qschema);
     assert(err.error.err_i16 == 0);
-    /* exec callback gives all values as strings → user_id type mismatch */
-    assert(cJSON_GetArraySize(strict_rows) == 0);
+    assert(cJSON_GetArraySize(strict_rows) == 2);
+    cJSON *first = cJSON_GetArrayItem(strict_rows, 0);
+    assert(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(first, "user_id")));
     cJSON_Delete(strict_rows);
 
     cwist_db_close(db);
