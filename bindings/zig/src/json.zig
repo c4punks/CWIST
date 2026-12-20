@@ -51,8 +51,19 @@ pub const Value = struct {
     /// A number node as an integer, when it holds one that fits `T`.
     pub fn int(self: Value, comptime T: type) ?T {
         const n = self.number() orelse return null;
-        if (n != @trunc(n)) return null;
-        if (n < @as(f64, @floatFromInt(std.math.minInt(T))) or n > @as(f64, @floatFromInt(std.math.maxInt(T)))) return null;
+        if (!std.math.isFinite(n) or n != @trunc(n)) return null;
+        const info = @typeInfo(T).int;
+        if (info.bits == 0) return if (n == 0) 0 else null;
+        // Exclusive power-of-two upper bound avoids f64 rounding maxInt(T)
+        // up to 2^63 / 2^64 for i64 / u64.
+        const upper_excl: f64 = comptime blk: {
+            const exp: usize = if (info.signedness == .signed) info.bits - 1 else info.bits;
+            var v: f64 = 1.0;
+            for (0..exp) |_| v *= 2.0;
+            break :blk v;
+        };
+        const min_incl: f64 = if (info.signedness == .signed) -upper_excl else 0.0;
+        if (n < min_incl or n >= upper_excl) return null;
         return @intFromFloat(n);
     }
 

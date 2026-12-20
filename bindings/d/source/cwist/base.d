@@ -41,6 +41,8 @@ bool succeeded(cwist_error_t err) @trusted nothrow
  */
 void check(cwist_error_t err, lazy string what) @trusted
 {
+    scope (exit)
+        cwist_error_dispose(&err);
     const ok = cwist_error_is_ok_extern(&err);
     string detail;
     if (!ok && err.errtype == CWIST_ERR_JSON && err.error.err_json !is null)
@@ -49,7 +51,6 @@ void check(cwist_error_t err, lazy string what) @trusted
         if (item !is null && item.valuestring !is null)
             detail = cstr(item.valuestring).idup;
     }
-    cwist_error_dispose(&err);
     if (!ok)
         throw new CwistException(detail.length ? what ~ ": " ~ detail : what);
 }
@@ -210,15 +211,25 @@ package struct BoxList
 {
     private void** items;
     private size_t count;
+    private size_t cap;
 
     void add(void* box) nothrow @trusted
     {
         import core.stdc.stdlib : realloc;
 
-        auto grown = cast(void**) realloc(items, (count + 1) * (void*).sizeof);
-        if (grown is null)
-            return; // the box stays rooted for the life of the process
-        items = grown;
+        if (count == cap)
+        {
+            if (cap > size_t.max / 2)
+                return; // the box stays rooted for the life of the process
+            const newCap = cap == 0 ? 4 : cap * 2;
+            if (newCap > size_t.max / (void*).sizeof)
+                return;
+            auto grown = cast(void**) realloc(items, newCap * (void*).sizeof);
+            if (grown is null)
+                return; // the box stays rooted for the life of the process
+            items = grown;
+            cap = newCap;
+        }
         items[count++] = box;
     }
 
@@ -232,6 +243,7 @@ package struct BoxList
         free(items);
         items = null;
         count = 0;
+        cap = 0;
     }
 }
 

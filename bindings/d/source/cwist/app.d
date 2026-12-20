@@ -39,7 +39,7 @@ package extern (C) void routeTrampoline(void* ctx, cwist_http_request* req, cwis
 }
 
 private extern (C) void middlewareTrampoline(cwist_http_request* req, cwist_http_response* res,
-        cwist_handler_func next, void* ctx)
+        cwist_handler_func next, void* ctx) nothrow
 {
     auto ts = ThreadScope.enter();
     scope (exit)
@@ -51,7 +51,7 @@ private extern (C) void middlewareTrampoline(cwist_http_request* req, cwist_http
 }
 
 private extern (C) void errorTrampoline(void* ctx, cwist_http_request* req, cwist_http_response* res,
-        cwist_http_status_t status)
+        cwist_http_status_t status) nothrow
 {
     auto ts = ThreadScope.enter();
     scope (exit)
