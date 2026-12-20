@@ -42,35 +42,61 @@ CLIENT_BIN="${C1M_CLIENT_BIN:-./c100k_https_client}"
 ulimit -n 1050000 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 echo "ulimit -n = $(ulimit -n)"
 
+WORK=""
+MASTER=""
+CLIENT_PIDS=""
+OLD_PORT_RANGE=""
+OLD_SOMAXCONN=""
+OLD_CONNTRACK_MAX=""
+
+cleanup() {
+    for c in ${CLIENT_PIDS:-}; do
+        kill -TERM -- "-$c" 2>/dev/null || kill -TERM "$c" 2>/dev/null || true
+    done
+    for c in ${CLIENT_PIDS:-}; do
+        wait "$c" 2>/dev/null || true
+    done
+    if [ -n "$MASTER" ]; then
+        kill -TERM "$MASTER" 2>/dev/null || true
+        wait "$MASTER" 2>/dev/null || true
+    fi
+    [ -n "$OLD_PORT_RANGE" ] && echo "$OLD_PORT_RANGE" > /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || true
+    [ -n "$OLD_SOMAXCONN" ] && echo "$OLD_SOMAXCONN" > /proc/sys/net/core/somaxconn 2>/dev/null || true
+    [ -n "$OLD_CONNTRACK_MAX" ] && echo "$OLD_CONNTRACK_MAX" > /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || true
+    [ -n "$WORK" ] && rm -rf "$WORK"
+}
+trap cleanup EXIT
+
 # A fresh user+network namespace (unshare -Urn) starts from kernel defaults:
 # ip_local_port_range is 32768-60999, which caps each client at
 # HOSTS_PER_CLIENT x 28232 connections (3 hosts -> 84696, observed exactly),
 # and somaxconn is small. On the host these writes need root and fail
 # silently; inside the namespace we have it. Written via /proc/sys because
 # sysctl(8) lives in /usr/sbin, which is not on a bare unshare PATH.
-echo "1024 65535" > /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null
-echo 1048576 > /proc/sys/net/core/somaxconn 2>/dev/null
-echo 2097152 > /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null
+prev_port_range="$(tr '\t' ' ' < /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || true)"
+if echo "1024 65535" > /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null; then
+    OLD_PORT_RANGE="$prev_port_range"
+fi
+prev_somaxconn="$(cat /proc/sys/net/core/somaxconn 2>/dev/null || true)"
+if echo 1048576 > /proc/sys/net/core/somaxconn 2>/dev/null; then
+    OLD_SOMAXCONN="$prev_somaxconn"
+fi
+prev_conntrack="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || true)"
+if echo 2097152 > /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null; then
+    OLD_CONNTRACK_MAX="$prev_conntrack"
+fi
 echo "port_range=$(cat /proc/sys/net/ipv4/ip_local_port_range)"
 
 cd "$(dirname "$0")/../.."
 
 WORK="$(mktemp -d)"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-    -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1
+    -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 \
+    || { echo "c1m: certificate generation failed" >&2; exit 2; }
 
 CWIST_WORKERS="$WORKERS" CWIST_HTTPS_IDLE_TIMEOUT_MS=600000 \
     ./rss_gate_server "$PORT" "$WORK/cert.pem" "$WORK/key.pem" >c1m_server.log 2>&1 &
 MASTER=$!
-CLIENT_PIDS=""
-
-cleanup() {
-    for c in ${CLIENT_PIDS:-}; do kill "$c" 2>/dev/null; done
-    kill -TERM "$MASTER" 2>/dev/null
-    wait "$MASTER" 2>/dev/null
-    rm -rf "$WORK"
-}
-trap cleanup EXIT
 
 URL="https://127.0.0.1:${PORT}/"
 for _ in $(seq 1 100); do
@@ -102,7 +128,7 @@ while [ "$i" -lt "$CLIENTS" ]; do
     C100K_READY_FILE="$WORK/ready.$i" C100K_DONE_FILE="$WORK/done.$i" \
         C100K_LINGER_S="$LINGER_S" CLIENT_BIN="$CLIENT_BIN" \
         MALLOC_ARENA_MAX=4 MALLOC_MMAP_THRESHOLD_=16384 MALLOC_TRIM_THRESHOLD_=4194304 \
-        sh -c '"$CLIENT_BIN" --hosts "$1" --port "$2" \
+        setsid sh -c '"$CLIENT_BIN" --hosts "$1" --port "$2" \
         --conns "$3" --threads "$4" --inflight "$5" \
         --hold "$6" --rounds "$7" --timeout "$8" \
         >"$9" 2>&1; echo "client_exit=$?" >>"$9"' \

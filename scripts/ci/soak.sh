@@ -60,6 +60,10 @@ fi
 # keyed off /proc like scripts/ci/benchmark_workload.sh does (prefork workers
 # may live in child processes).
 pg_stat() {
+    if [ -z "${1:-}" ]; then
+        echo "0 0"
+        return
+    fi
     python3 - "$1" <<'EOF'
 import os, sys
 pgid = int(sys.argv[1])

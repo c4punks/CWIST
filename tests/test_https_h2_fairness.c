@@ -14,6 +14,7 @@
 #include <cwist/app.h>
 #include <curl/curl.h>
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -24,12 +25,14 @@
 #include <time.h>
 #include <unistd.h>
 
-#define TEST_PORT 19971
+#define TEST_PORT 19991
 #define BUSY_SECONDS 2
 #define MAX_WAIT_MS 300
 
-static const char *g_cert = "/tmp/cwist_h2_fairness_cert.pem";
-static const char *g_key = "/tmp/cwist_h2_fairness_key.pem";
+static char g_tmpdir[] = "/tmp/cwist_h2_fairness.XXXXXX";
+static int g_tmpdir_created;
+static char g_cert[sizeof(g_tmpdir) + 16];
+static char g_key[sizeof(g_tmpdir) + 16];
 static char g_url[64];
 static char g_slow_url[64];
 
@@ -112,24 +115,73 @@ static void *busy_thread(void *arg) {
     return NULL;
 }
 
+static void cleanup_certs(void) {
+    if (g_cert[0]) {
+        unlink(g_cert);
+        g_cert[0] = '\0';
+    }
+    if (g_key[0]) {
+        unlink(g_key);
+        g_key[0] = '\0';
+    }
+    if (g_tmpdir_created) {
+        rmdir(g_tmpdir);
+        g_tmpdir_created = 0;
+    }
+}
+
 static int make_cert(void) {
-    char cmd[512];
-    snprintf(cmd, sizeof(cmd),
-             "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes "
-             "-keyout %s -out %s -days 1 -subj /CN=localhost >/dev/null 2>&1",
-             g_key, g_cert);
-    return system(cmd);
+    if (!mkdtemp(g_tmpdir)) {
+        perror("mkdtemp");
+        return -1;
+    }
+    g_tmpdir_created = 1;
+    snprintf(g_cert, sizeof(g_cert), "%s/cert.pem", g_tmpdir);
+    snprintf(g_key, sizeof(g_key), "%s/key.pem", g_tmpdir);
+    pid_t cpid = fork();
+    if (cpid < 0) {
+        perror("fork");
+        return -1;
+    }
+    if (cpid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        execlp("openssl", "openssl", "req", "-x509", "-newkey", "ec",
+               "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+               "-keyout", g_key, "-out", g_cert,
+               "-days", "1", "-subj", "/CN=localhost", (char *)NULL);
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(cpid, &status, 0) != cpid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        return -1;
+    }
+    return 0;
 }
 
 int main(void) {
+    int failures = 0;
+    int curl_inited = 0;
+    pid_t pid = -1;
+
     if (make_cert() != 0) {
+        cleanup_certs();
         printf("openssl not available: skipping\n");
         return 0;
     }
     snprintf(g_url, sizeof(g_url), "https://127.0.0.1:%d/", TEST_PORT);
     snprintf(g_slow_url, sizeof(g_slow_url), "https://127.0.0.1:%d/slow", TEST_PORT);
 
-    pid_t pid = fork();
+    pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        failures++;
+        goto out;
+    }
     if (pid == 0) {
         setenv("CWIST_WORKERS", "1", 1);
         setenv("CWIST_WORKER_THREADS", "1", 1);
@@ -142,6 +194,7 @@ int main(void) {
     }
 
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    curl_inited = 1;
     int up = 0;
     for (int i = 0; i < 50 && !up; i++) {
         usleep(100000);
@@ -149,7 +202,6 @@ int main(void) {
         up = curl_easy_perform(e) == CURLE_OK;
         curl_easy_cleanup(e);
     }
-    int failures = 0;
     if (!up) {
         fprintf(stderr, "FAIL: server did not come up\n");
         failures++;
@@ -193,11 +245,12 @@ int main(void) {
     }
 
 out:
-    kill(pid, SIGTERM);
-    waitpid(pid, NULL, 0);
-    curl_global_cleanup();
-    unlink(g_cert);
-    unlink(g_key);
+    if (pid > 0) {
+        kill(pid, SIGTERM);
+        waitpid(pid, NULL, 0);
+    }
+    if (curl_inited) curl_global_cleanup();
+    cleanup_certs();
     if (failures) return 1;
     printf("HTTPS HTTP/2 fairness test passed\n");
     return 0;

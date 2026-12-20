@@ -28,7 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define TEST_PORT 19977
+#define TEST_PORT 19992
 #define IDLE_CONNS 100
 
 static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
@@ -133,7 +133,12 @@ static bool request_ok(uint64_t deadline) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    int failures = 0;
     pid_t pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        return 1;
+    }
     if (pid == 0) {
         setenv("CWIST_WORKERS", "1", 1);
         cwist_app *app = cwist_app_create();
@@ -142,7 +147,6 @@ int main(void) {
         _exit(cwist_app_listen(app, TEST_PORT) == 0 ? 0 : 1);
     }
 
-    int failures = 0;
     bool up = false;
     for (int i = 0; i < 50 && !up; i++) {
         usleep(100000);
@@ -179,8 +183,10 @@ int main(void) {
         if (idle[i] >= 0) close(idle[i]);
 
 out:
-    kill(pid, SIGTERM);
-    waitpid(pid, NULL, 0);
+    if (pid > 0) {
+        kill(pid, SIGTERM);
+        waitpid(pid, NULL, 0);
+    }
     if (failures) return 1;
     printf("h2c pool test passed\n");
     return 0;

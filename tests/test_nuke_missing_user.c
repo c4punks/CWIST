@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <cwist/core/db/nuke_db.h>
 #include <cwist/core/db/sql.h>
@@ -5,8 +6,29 @@
 #include <signal.h>
 #include <sqlite3.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+static char g_tmpdir[64];
+static char g_db_path[80];
+static int g_tmpdir_created;
+
+static void cleanup_tmpdir(void) {
+    if (g_db_path[0]) {
+        char aux[96];
+        unlink(g_db_path);
+        snprintf(aux, sizeof(aux), "%s-wal", g_db_path);
+        unlink(aux);
+        snprintf(aux, sizeof(aux), "%s-shm", g_db_path);
+        unlink(aux);
+        g_db_path[0] = '\0';
+    }
+    if (g_tmpdir_created) {
+        rmdir(g_tmpdir);
+        g_tmpdir_created = 0;
+    }
+}
 
 static void test_missing_user_lookup(cwist_db *db) {
     cJSON *result = NULL;
@@ -50,7 +72,15 @@ static void test_integrity_check(cwist_db *db) {
 }
 
 int main(void) {
-    const char *db_path = "/tmp/nuke_test.db";
+    snprintf(g_tmpdir, sizeof(g_tmpdir), "/tmp/cwist_nuke_test.XXXXXX");
+    if (!mkdtemp(g_tmpdir)) {
+        perror("mkdtemp");
+        return 1;
+    }
+    g_tmpdir_created = 1;
+    snprintf(g_db_path, sizeof(g_db_path), "%s/nuke_test.db", g_tmpdir);
+    atexit(cleanup_tmpdir);
+    const char *db_path = g_db_path;
 
     sqlite3 *setup = NULL;
     if (sqlite3_open(db_path, &setup) == SQLITE_OK) {

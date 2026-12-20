@@ -72,9 +72,14 @@ WORK="$(mktemp -d)"
 MASTER=""
 CLIENT=""
 cleanup() {
-    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null || true
-    [ -n "$MASTER" ] && kill -TERM "$MASTER" 2>/dev/null || true
-    [ -n "$MASTER" ] && wait "$MASTER" 2>/dev/null || true
+    if [ -n "$CLIENT" ]; then
+        kill "$CLIENT" 2>/dev/null || true
+        wait "$CLIENT" 2>/dev/null || true
+    fi
+    if [ -n "$MASTER" ]; then
+        kill -TERM "$MASTER" 2>/dev/null || true
+        wait "$MASTER" 2>/dev/null || true
+    fi
     rm -rf "$WORK"
 }
 trap cleanup EXIT
