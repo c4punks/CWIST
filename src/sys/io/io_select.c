@@ -71,7 +71,6 @@ static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     pthread_mutex_lock(&q->tail_lock);
     /* next is atomic because a consumer may read the sentinel's next under
      * head_lock while it is also the tail being linked here. */
-    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
     atomic_store_explicit(&q->tail->next, node, memory_order_release);
     q->tail = node;
     pthread_mutex_unlock(&q->tail_lock);
@@ -180,12 +179,19 @@ fail_head:
  */
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
     if (!q || !func) return false;
+    /* Count the job before checking running, so a runner that sees
+     * running == false and pending_jobs == 0 knows no submit is in flight. */
+    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;
     }
 
     job_node_t *node = cwist_job_node_create(func, arg);
-    if (!node) return false;
+    if (!node) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+        return false;
+    }
     cwist_queue_push(q, node);
     return true;
 }

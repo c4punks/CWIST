@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/compress.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/http/http.h>
 #include <zlib.h>
 #include <brotli/encode.h>
@@ -1091,6 +1092,7 @@ cwist_middleware_func_ex cwist_mw_compress_ex(size_t min_body_size, void **user_
     register_default_backends();
     cwist_compress_config_t *cfg = cwist_alloc(sizeof(*cfg));
     if (!cfg) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(cfg);
     cfg->min_body_size = min_body_size;
     *user_ctx = cfg;
     *destroy = cwist_free;

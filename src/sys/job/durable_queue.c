@@ -26,6 +26,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/job/durable_queue.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #ifdef CWIST_NATS
 #include <cwist/net/nats/cwist_nats.h>
 #endif
@@ -277,7 +278,10 @@ uint32_t cwist_job_attempts(const cwist_job_t *job) {
 static char *jq_key(const char *name, const char *suffix) {
     size_t n = strlen(name) + strlen(suffix) + 16;
     char *key = cwist_alloc(n);
-    if (key) snprintf(key, n, "cwist:jq:%s:%s", name, suffix);
+    if (key) {
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(key);
+        snprintf(key, n, "cwist:jq:%s:%s", name, suffix);
+    }
     return key;
 }
 
@@ -386,6 +390,7 @@ static cwist_job_t *jq_job_from_entry(cwist_job_queue_t *q, const cwist_redis_re
 
     cwist_job_t *job = cwist_alloc(sizeof(*job));
     if (!job) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(job);
     memset(job, 0, sizeof(*job));
     job->q = q;
     job->id = cwist_strndup(id->str, id->len);
@@ -393,7 +398,10 @@ static cwist_job_t *jq_job_from_entry(cwist_job_queue_t *q, const cwist_redis_re
     job->payload_len = payload && payload->str ? payload->len : 0;
     if (job->payload_len) {
         job->payload = cwist_alloc(job->payload_len);
-        if (job->payload) memcpy(job->payload, payload->str, job->payload_len);
+        if (job->payload) {
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(job->payload);
+            memcpy(job->payload, payload->str, job->payload_len);
+        }
     }
     if (!job->id || (type && type->str && type->len && !job->type) ||
         (job->payload_len && !job->payload)) {
@@ -700,6 +708,7 @@ cwist_job_queue_t *cwist_job_queue_create_redis(cwist_redis_t *conn,
     if (!conn) return NULL;
     cwist_job_queue_t *q = cwist_alloc(sizeof(*q));
     if (!q) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
     memset(q, 0, sizeof(*q));
     if (!jq_opts_init(q, opts)) goto fail;
     q->backend = 0;
@@ -810,6 +819,7 @@ cwist_job_queue_t *cwist_job_queue_create_nats(cwist_nats_t *nats,
     if (!nc) return NULL;
     cwist_job_queue_t *q = cwist_alloc(sizeof(*q));
     if (!q) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
     memset(q, 0, sizeof(*q));
     if (!jq_opts_init(q, opts)) goto fail;
     q->backend = 1;
@@ -831,6 +841,11 @@ cwist_job_queue_t *cwist_job_queue_create_nats(cwist_nats_t *nats,
         cwist_free(base);
         cwist_free(consumer);
         goto fail;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(ns->subject);
+        cwist_gc_scope_disown(ns->dead_subject);
+        cwist_gc_scope_disown(ns->dead_stream);
     }
     snprintf(ns->subject, n + 6, "%s.jobs", base);
     snprintf(ns->dead_subject, n + 6, "%s.dead", base);
@@ -1044,6 +1059,7 @@ static cwist_error_t jq_nats_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cw
                 natsMsgList_Destroy(&list);
                 return jq_err(CWIST_ERROR_NOMEM);
             }
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(j);
             memset(j, 0, sizeof(*j));
             j->q = q;
             j->backend = msg; /* ownership moves to the job */
@@ -1054,7 +1070,10 @@ static cwist_error_t jq_nats_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cw
             j->payload_len = dlen > 0 ? (size_t)dlen : 0;
             if (j->payload_len) {
                 j->payload = cwist_alloc(j->payload_len);
-                if (j->payload) memcpy(j->payload, natsMsg_GetData(msg), j->payload_len);
+                if (j->payload) {
+                    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(j->payload);
+                    memcpy(j->payload, natsMsg_GetData(msg), j->payload_len);
+                }
             }
             const char *type = NULL;
             if (natsMsgHeader_Get(msg, "Cwist-Type", &type) == NATS_OK && type && *type)
