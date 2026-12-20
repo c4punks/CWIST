@@ -5,6 +5,7 @@
 
 #include <cwist/core/db/mysql.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -286,6 +287,7 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
     }
 
     mysql_set_last_error(mysql, NULL);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(mysql);
     return mysql;
 
 invalid:

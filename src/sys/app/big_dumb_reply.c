@@ -229,8 +229,8 @@ static void bdr_bytes_sub(cwist_bdr_t *bdr, size_t len) {
  * step, and retire the predecessor through EBR.
  */
 static void bdr_entry_swap(cwist_bdr_t *bdr, bdr_entry_t *entry, bdr_blob_t *blob) {
-    bdr_blob_t *old = atomic_exchange_explicit(&entry->blob, blob, memory_order_seq_cst);
     if (blob) bdr_bytes_add(bdr, blob->len);
+    bdr_blob_t *old = atomic_exchange_explicit(&entry->blob, blob, memory_order_seq_cst);
     if (old) {
         bdr_bytes_sub(bdr, old->len);
         bdr_blob_retire(old);
@@ -800,8 +800,8 @@ static const void *bdr_serve_hit(cwist_bdr_t *bdr, uint64_t req_h, const char *m
             bdr_blob_t *nb = bdr_blob_wrap(fresh, fresh_len, fresh_free);
             if (nb) {
                 bdr_entry_publish(bdr, entry, nb);
-            } else if (fresh_free) {
-                fresh_free(fresh);
+            } else {
+                (fresh_free ? fresh_free : cwist_free)(fresh);
             }
         }
     }
