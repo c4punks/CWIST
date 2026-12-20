@@ -30,6 +30,8 @@ typedef struct {
     char *root_dir;
     cwist_http_method_t method;
     cwist_http_response *response;
+    struct timespec deadline;
+    bool has_deadline;
     bool done;
     bool detached;
 } file_job;
@@ -48,18 +50,36 @@ static int file_cond_init(pthread_cond_t *cond) {
     return rc;
 }
 
-static void file_deadline(struct timespec *deadline, int timeout_ms) {
+static void file_now(struct timespec *ts) {
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
-    clock_gettime(CLOCK_MONOTONIC, deadline);
+    clock_gettime(CLOCK_MONOTONIC, ts);
 #else
-    clock_gettime(CLOCK_REALTIME, deadline);
+    clock_gettime(CLOCK_REALTIME, ts);
 #endif
+}
+
+static void file_deadline(struct timespec *deadline, int timeout_ms) {
+    file_now(deadline);
     deadline->tv_sec += timeout_ms / 1000;
     deadline->tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
     if (deadline->tv_nsec >= 1000000000L) {
         deadline->tv_sec++;
         deadline->tv_nsec -= 1000000000L;
     }
+}
+
+static bool file_deadline_reached(const struct timespec *deadline) {
+    struct timespec now;
+    file_now(&now);
+    return now.tv_sec > deadline->tv_sec ||
+           (now.tv_sec == deadline->tv_sec && now.tv_nsec >= deadline->tv_nsec);
+}
+
+static bool file_job_detached(file_job *job) {
+    pthread_mutex_lock(&job->lock);
+    bool detached = job->detached;
+    pthread_mutex_unlock(&job->lock);
+    return detached;
 }
 
 static int file_hex(unsigned char c) {
@@ -184,7 +204,10 @@ static cwist_http_response *file_read_response(file_job *job) {
             return NULL;
         }
         size_t done = 0;
+        bool has_eagain_deadline = false;
+        struct timespec eagain_deadline = {0};
         while (done < len) {
+            if (file_job_detached(job)) break;
             ssize_t n = read(fd, data + done, len - done);
             if (n > 0) {
                 done += (size_t)n;
@@ -192,6 +215,17 @@ static cwist_http_response *file_read_response(file_job *job) {
             }
             if (n < 0 && errno == EINTR) continue;
             if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                if (file_job_detached(job)) break;
+                if (job->has_deadline) {
+                    if (file_deadline_reached(&job->deadline)) break;
+                } else {
+                    if (!has_eagain_deadline) {
+                        file_deadline(&eagain_deadline, 30000);
+                        has_eagain_deadline = true;
+                    } else if (file_deadline_reached(&eagain_deadline)) {
+                        break;
+                    }
+                }
                 struct timespec pause = {.tv_nsec = 1000000L};
                 nanosleep(&pause, NULL);
                 continue;
@@ -290,7 +324,10 @@ int cwist_http_client_file_request(const char *url, cwist_http_method_t method, 
     }
     job->path = path;
     job->root_dir = cwist_strdup(root_dir);
+    if (job->root_dir && cwist_full_gc_enabled()) cwist_gc_scope_disown(job->root_dir);
     job->method = method;
+    job->has_deadline = (timeout_ms > 0);
+    if (job->has_deadline) file_deadline(&job->deadline, timeout_ms);
     job->queue = cwist_io_queue_create(1);
     if (!job->root_dir) {
         cwist_io_queue_destroy(job->queue);
@@ -331,11 +368,9 @@ int cwist_http_client_file_request(const char *url, cwist_http_method_t method, 
         return -1;
     }
     pthread_mutex_lock(&job->lock);
-    if (timeout_ms > 0) {
-        struct timespec deadline;
-        file_deadline(&deadline, timeout_ms);
+    if (job->has_deadline) {
         while (!job->done) {
-            int rc = pthread_cond_timedwait(&job->cond, &job->lock, &deadline);
+            int rc = pthread_cond_timedwait(&job->cond, &job->lock, &job->deadline);
             if (rc == ETIMEDOUT) {
                 job->detached = true;
                 break;
