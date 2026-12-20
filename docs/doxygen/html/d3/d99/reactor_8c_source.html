@@ -1643,7 +1643,7 @@ $(document).ready(function(){initNavTree('d3/d99/reactor_8c_source.html','../../
 <div class="line"><a id="l01606" name="l01606"></a><span class="lineno"> 1606</span>}</div>
 <div class="line"><a id="l01607" name="l01607"></a><span class="lineno"> 1607</span> </div>
 <div class="foldopen" id="foldopen01608" data-start="{" data-end="}">
-<div class="line"><a id="l01608" name="l01608"></a><span class="lineno"><a class="line" href="../../d4/d57/websocket__async_8c.html#aef2e17becc9d214cb102652e008181dc"> 1608</a></span><span class="keywordtype">bool</span> <a class="code hl_function" href="../../d3/d99/reactor_8c.html#aef2e17becc9d214cb102652e008181dc">cwist_reactor_is_single_slot</a>(<span class="keyword">const</span> <a class="code hl_typedef" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor) {</div>
+<div class="line"><a id="l01608" name="l01608"></a><span class="lineno"><a class="line" href="../../d3/d90/webrtc_8c.html#aef2e17becc9d214cb102652e008181dc"> 1608</a></span><span class="keywordtype">bool</span> <a class="code hl_function" href="../../d3/d99/reactor_8c.html#aef2e17becc9d214cb102652e008181dc">cwist_reactor_is_single_slot</a>(<span class="keyword">const</span> <a class="code hl_typedef" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor) {</div>
 <div class="line"><a id="l01609" name="l01609"></a><span class="lineno"> 1609</span><span class="preprocessor">#ifdef __linux__</span></div>
 <div class="line"><a id="l01610" name="l01610"></a><span class="lineno"> 1610</span>    <span class="keywordflow">return</span> reactor &amp;&amp; reactor-&gt;impl.use_epoll;</div>
 <div class="line"><a id="l01611" name="l01611"></a><span class="lineno"> 1611</span><span class="preprocessor">#else</span></div>
@@ -1934,7 +1934,7 @@ $(document).ready(function(){initNavTree('d3/d99/reactor_8c_source.html','../../
 <div class="line"><a id="l01889" name="l01889"></a><span class="lineno"> 1889</span>        reactor-&gt;deferred_ctxs[slot] = ev_ctx;</div>
 <div class="line"><a id="l01890" name="l01890"></a><span class="lineno"> 1890</span>        <span class="keywordflow">return</span> <span class="keyword">true</span>;</div>
 <div class="line"><a id="l01891" name="l01891"></a><span class="lineno"> 1891</span>    }</div>
-<div class="line"><a id="l01892" name="l01892"></a><span class="lineno"> 1892</span>    <span class="keywordflow">return</span> uring_submit(reactor, &amp;sqe);</div>
+<div class="line"><a id="l01892" name="l01892"></a><span class="lineno"> 1892</span>    <span class="keywordflow">return</span> uring_submit_checked(reactor, &amp;sqe, ev_ctx, NULL);</div>
 <div class="line"><a id="l01893" name="l01893"></a><span class="lineno"> 1893</span>}</div>
 <div class="line"><a id="l01894" name="l01894"></a><span class="lineno"> 1894</span><span class="preprocessor">#endif</span></div>
 <div class="line"><a id="l01895" name="l01895"></a><span class="lineno"> 1895</span> </div>

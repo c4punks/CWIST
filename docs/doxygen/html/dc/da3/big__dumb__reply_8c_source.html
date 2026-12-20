@@ -274,8 +274,8 @@ $(document).ready(function(){initNavTree('dc/da3/big__dumb__reply_8c_source.html
 <div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>}</div>
 <div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span> </div>
 <div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span><span class="keyword">static</span> <span class="keywordtype">void</span> bdr_entry_swap(<a class="code hl_struct" href="../../d9/d90/structcwist__bdr__t.html">cwist_bdr_t</a> *bdr, <a class="code hl_struct" href="../../d5/d26/structbdr__entry__t.html">bdr_entry_t</a> *entry, <a class="code hl_struct" href="../../d3/dac/structbdr__blob__t.html">bdr_blob_t</a> *blob) {</div>
-<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>    <a class="code hl_struct" href="../../d3/dac/structbdr__blob__t.html">bdr_blob_t</a> *old = atomic_exchange_explicit(&amp;entry-&gt;blob, blob, memory_order_seq_cst);</div>
-<div class="line"><a id="l00233" name="l00233"></a><span class="lineno">  233</span>    <span class="keywordflow">if</span> (blob) bdr_bytes_add(bdr, blob-&gt;<a class="code hl_variable" href="../../d3/dac/structbdr__blob__t.html#aeed82e34cc03f2c2d0c9246d553526e6">len</a>);</div>
+<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>    <span class="keywordflow">if</span> (blob) bdr_bytes_add(bdr, blob-&gt;<a class="code hl_variable" href="../../d3/dac/structbdr__blob__t.html#aeed82e34cc03f2c2d0c9246d553526e6">len</a>);</div>
+<div class="line"><a id="l00233" name="l00233"></a><span class="lineno">  233</span>    <a class="code hl_struct" href="../../d3/dac/structbdr__blob__t.html">bdr_blob_t</a> *old = atomic_exchange_explicit(&amp;entry-&gt;blob, blob, memory_order_seq_cst);</div>
 <div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>    <span class="keywordflow">if</span> (old) {</div>
 <div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span>        bdr_bytes_sub(bdr, old-&gt;<a class="code hl_variable" href="../../d3/dac/structbdr__blob__t.html#aeed82e34cc03f2c2d0c9246d553526e6">len</a>);</div>
 <div class="line"><a id="l00236" name="l00236"></a><span class="lineno">  236</span>        bdr_blob_retire(old);</div>
@@ -697,8 +697,8 @@ $(document).ready(function(){initNavTree('dc/da3/big__dumb__reply_8c_source.html
 <div class="line"><a id="l00800" name="l00800"></a><span class="lineno">  800</span>            <a class="code hl_struct" href="../../d3/dac/structbdr__blob__t.html">bdr_blob_t</a> *nb = bdr_blob_wrap(fresh, fresh_len, fresh_free);</div>
 <div class="line"><a id="l00801" name="l00801"></a><span class="lineno">  801</span>            <span class="keywordflow">if</span> (nb) {</div>
 <div class="line"><a id="l00802" name="l00802"></a><span class="lineno">  802</span>                bdr_entry_publish(bdr, entry, nb);</div>
-<div class="line"><a id="l00803" name="l00803"></a><span class="lineno">  803</span>            } <span class="keywordflow">else</span> <span class="keywordflow">if</span> (fresh_free) {</div>
-<div class="line"><a id="l00804" name="l00804"></a><span class="lineno">  804</span>                fresh_free(fresh);</div>
+<div class="line"><a id="l00803" name="l00803"></a><span class="lineno">  803</span>            } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00804" name="l00804"></a><span class="lineno">  804</span>                (fresh_free ? fresh_free : <a class="code hl_function" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a>)(fresh);</div>
 <div class="line"><a id="l00805" name="l00805"></a><span class="lineno">  805</span>            }</div>
 <div class="line"><a id="l00806" name="l00806"></a><span class="lineno">  806</span>        }</div>
 <div class="line"><a id="l00807" name="l00807"></a><span class="lineno">  807</span>    }</div>

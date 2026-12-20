@@ -115,6 +115,7 @@ $(document).ready(function(){initNavTree('da/dd4/mysql_8c.html','../../'); initR
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../de/d53/mysql_8h_source.html">cwist/core/db/mysql.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d2/dfe/alloc_8h_source.html">cwist/core/mem/alloc.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d0/daa/gc_8h_source.html">cwist/core/mem/gc.h</a>&gt;</code><br />
 <code>#include &lt;stdio.h&gt;</code><br />
 <code>#include &lt;stdlib.h&gt;</code><br />
 <code>#include &lt;string.h&gt;</code><br />
@@ -124,37 +125,45 @@ Include dependency graph for mysql.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d8/d8d/mysql_8c__incl.png" border="0" usemap="#asrc_2core_2db_2mysql_8c" alt=""/></div>
 <map name="asrc_2core_2db_2mysql_8c" id="asrc_2core_2db_2mysql_8c">
-<area shape="rect" title="MySQL and MariaDB client integration." alt="" coords="484,5,632,31"/>
-<area shape="rect" href="../../de/d53/mysql_8h.html" title="MySQL and MariaDB client integration." alt="" coords="211,79,375,104"/>
-<area shape="poly" title=" " alt="" coords="516,33,350,78,348,72,515,28"/>
+<area shape="rect" title="MySQL and MariaDB client integration." alt="" coords="589,5,737,31"/>
+<area shape="rect" href="../../de/d53/mysql_8h.html" title="MySQL and MariaDB client integration." alt="" coords="209,79,373,104"/>
+<area shape="poly" title=" " alt="" coords="604,33,366,79,365,73,603,28"/>
 <area shape="rect" title=" " alt="" coords="5,240,76,265"/>
-<area shape="poly" title=" " alt="" coords="484,24,421,30,349,40,272,56,199,81,167,96,144,110,99,154,72,192,53,229,48,226,67,189,95,150,140,106,164,91,197,76,271,51,348,35,421,24,484,19"/>
-<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="399,79,573,104"/>
-<area shape="poly" title=" " alt="" coords="548,33,509,71,506,67,544,29"/>
-<area shape="rect" title=" " alt="" coords="597,79,663,104"/>
-<area shape="poly" title=" " alt="" coords="572,29,610,67,607,71,568,33"/>
-<area shape="rect" title=" " alt="" coords="688,79,759,104"/>
-<area shape="poly" title=" " alt="" coords="586,28,685,71,683,76,584,33"/>
-<area shape="rect" title=" " alt="" coords="783,79,853,104"/>
-<area shape="poly" title=" " alt="" coords="600,28,770,74,769,79,599,33"/>
-<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="120,152,263,192"/>
-<area shape="poly" title=" " alt="" coords="279,106,228,146,225,141,276,102"/>
+<area shape="poly" title=" " alt="" coords="589,21,507,24,407,33,301,51,198,81,163,95,136,108,113,126,88,154,65,191,50,228,45,226,60,188,84,150,110,123,134,104,160,90,196,76,300,46,407,28,506,19,589,16"/>
+<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="453,79,626,104"/>
+<area shape="poly" title=" " alt="" coords="645,33,573,74,570,69,642,28"/>
+<area shape="rect" href="../../d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="798,159,955,185"/>
+<area shape="poly" title=" " alt="" coords="666,30,672,66,679,85,691,102,711,116,742,130,817,153,816,158,740,135,708,121,687,106,674,88,667,67,661,31"/>
+<area shape="rect" title=" " alt="" coords="701,79,767,104"/>
+<area shape="poly" title=" " alt="" coords="677,29,715,67,711,71,673,33"/>
+<area shape="rect" title=" " alt="" coords="792,79,863,104"/>
+<area shape="poly" title=" " alt="" coords="691,28,789,71,787,76,689,33"/>
+<area shape="rect" title=" " alt="" coords="887,79,957,104"/>
+<area shape="poly" title=" " alt="" coords="706,28,874,74,873,79,704,33"/>
+<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="111,152,253,192"/>
+<area shape="poly" title=" " alt="" coords="277,106,221,146,218,142,274,102"/>
 <area shape="rect" title=" " alt="" coords="259,240,342,265"/>
-<area shape="poly" title=" " alt="" coords="296,104,302,226,297,226,291,104"/>
+<area shape="poly" title=" " alt="" coords="295,104,302,226,297,226,289,104"/>
 <area shape="rect" title=" " alt="" coords="116,240,227,265"/>
-<area shape="poly" title=" " alt="" coords="211,100,183,107,155,118,130,133,110,153,103,171,110,191,124,212,143,230,139,234,120,216,105,193,98,171,105,151,126,129,152,113,181,102,210,95"/>
-<area shape="rect" title=" " alt="" coords="441,240,515,265"/>
-<area shape="poly" title=" " alt="" coords="303,103,334,144,378,190,410,213,443,232,440,236,408,217,375,194,329,147,298,106"/>
-<area shape="poly" title=" " alt="" coords="156,194,77,236,74,231,154,190"/>
-<area shape="poly" title=" " alt="" coords="219,190,275,230,272,234,216,194"/>
-<area shape="poly" title=" " alt="" coords="189,193,180,227,175,226,184,192"/>
-<area shape="poly" title=" " alt="" coords="556,101,674,125,721,137,747,150,756,172,747,194,732,206,711,216,654,232,589,243,529,250,529,245,588,238,652,227,709,211,729,201,743,190,750,172,743,154,719,142,672,130,555,107"/>
-<area shape="rect" title=" " alt="" coords="591,159,733,185"/>
-<area shape="poly" title=" " alt="" coords="513,102,625,151,623,156,511,106"/>
-<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="389,159,567,185"/>
-<area shape="poly" title=" " alt="" coords="487,104,483,146,478,145,482,104"/>
-<area shape="poly" title=" " alt="" coords="453,187,340,237,338,232,451,182"/>
-<area shape="poly" title=" " alt="" coords="481,185,481,226,475,226,475,185"/>
+<area shape="poly" title=" " alt="" coords="210,99,179,105,149,116,122,132,100,153,94,171,100,191,117,213,138,231,135,235,113,217,96,193,88,171,96,151,119,127,147,111,178,100,209,93"/>
+<area shape="rect" title=" " alt="" coords="459,240,534,265"/>
+<area shape="poly" title=" " alt="" coords="300,103,327,145,347,169,369,190,408,215,448,233,446,238,405,219,366,194,343,172,323,148,296,106"/>
+<area shape="poly" title=" " alt="" coords="149,194,75,235,73,231,147,190"/>
+<area shape="poly" title=" " alt="" coords="212,190,273,230,270,235,209,194"/>
+<area shape="poly" title=" " alt="" coords="182,193,177,226,172,226,177,192"/>
+<area shape="poly" title=" " alt="" coords="551,103,572,143,577,168,572,193,555,217,533,235,530,231,551,213,568,191,572,168,567,145,546,105"/>
+<area shape="rect" title=" " alt="" coords="633,159,774,185"/>
+<area shape="poly" title=" " alt="" coords="564,102,668,151,666,156,562,106"/>
+<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="379,159,558,185"/>
+<area shape="poly" title=" " alt="" coords="531,106,490,151,486,147,527,102"/>
+<area shape="poly" title=" " alt="" coords="445,187,338,237,336,232,443,182"/>
+<area shape="poly" title=" " alt="" coords="475,184,490,226,485,228,470,186"/>
+<area shape="poly" title=" " alt="" coords="826,187,786,195,547,228,356,249,356,243,546,223,786,189,825,182"/>
+<area shape="poly" title=" " alt="" coords="822,187,787,195,548,244,547,238,785,189,821,182"/>
+<area shape="rect" title=" " alt="" coords="687,240,869,265"/>
+<area shape="poly" title=" " alt="" coords="864,187,805,233,802,229,860,183"/>
+<area shape="rect" title=" " alt="" coords="894,240,1057,265"/>
+<area shape="poly" title=" " alt="" coords="893,183,952,229,948,233,890,187"/>
 </map>
 </div>
 </div>
@@ -213,7 +222,7 @@ Functions</h2></td></tr>
 
 <p>Begin a transaction. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00572">572</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00574">574</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -237,7 +246,7 @@ Functions</h2></td></tr>
 
 <p>Commit the current transaction. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00579">579</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00581">581</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -268,7 +277,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Opaque connection handle, or NULL on allocation/connection failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00538">538</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00540">540</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 </div>
 </div>
@@ -296,7 +305,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00543">543</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00545">545</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 </div>
 </div>
@@ -336,7 +345,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, error code on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00552">552</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00554">554</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -400,7 +409,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, error code on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00560">560</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00562">562</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -431,7 +440,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true if connected and ready; false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00547">547</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00549">549</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 </div>
 </div>
@@ -460,7 +469,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error message string, or empty string if no error. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00593">593</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00595">595</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 </div>
 </div>
@@ -482,7 +491,7 @@ Functions</h2></td></tr>
 
 <p>Roll back the current transaction. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00586">586</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/dd4/mysql_8c_source.html#l00588">588</a> of file <a class="el" href="../../da/dd4/mysql_8c_source.html">mysql.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 

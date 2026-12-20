@@ -116,6 +116,7 @@ $(document).ready(function(){initNavTree('d6/d32/http__client_8c.html','../../')
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../d9/df2/http__client_8h_source.html">cwist/net/http/http_client.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d2/dfe/alloc_8h_source.html">cwist/core/mem/alloc.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d0/daa/gc_8h_source.html">cwist/core/mem/gc.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html">cwist/sys/err/cwist_err.h</a>&gt;</code><br />
 <code>#include &quot;<a class="el" href="../../de/ded/curl__global_8h_source.html">curl_global.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="../../dd/de9/http__client__file_8h_source.html">http_client_file.h</a>&quot;</code><br />
@@ -134,115 +135,123 @@ Include dependency graph for http_client.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d4/d67/http__client_8c__incl.png" border="0" usemap="#asrc_2net_2http_2http__client_8c" alt=""/></div>
 <map name="asrc_2net_2http_2http__client_8c" id="asrc_2net_2http_2http__client_8c">
-<area shape="rect" title="libcurl&#45;based HTTP/1.1 and HTTP/2 client for CWIST." alt="" coords="1771,5,1951,31"/>
-<area shape="rect" href="../../d9/df2/http__client_8h.html" title="Unified HTTP/1.1 and HTTP/2 client using libcurl." alt="" coords="1420,79,1561,119"/>
-<area shape="poly" title=" " alt="" coords="1808,33,1575,82,1574,77,1807,28"/>
-<area shape="rect" title=" " alt="" coords="522,423,593,449"/>
-<area shape="poly" title=" " alt="" coords="1771,22,1419,28,1191,36,957,49,739,69,642,82,556,97,485,114,432,133,398,155,389,166,387,178,387,261,388,318,395,341,411,366,433,386,457,402,510,422,508,427,455,407,429,390,407,370,390,343,382,319,381,261,381,178,385,164,394,151,429,129,484,109,555,92,641,77,738,64,957,44,1191,31,1419,23,1771,17"/>
-<area shape="rect" title=" " alt="" coords="1798,423,1869,449"/>
-<area shape="poly" title=" " alt="" coords="1864,31,1864,178,1864,261,1856,343,1843,410,1837,409,1851,343,1859,261,1859,178,1859,31"/>
-<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="785,416,927,456"/>
-<area shape="poly" title=" " alt="" coords="1771,24,1600,29,1392,39,1193,56,1111,67,1050,81,957,107,883,130,851,147,822,170,794,200,766,241,762,259,767,279,779,314,797,348,834,403,829,406,792,351,774,317,761,281,756,259,762,239,790,197,818,166,848,143,881,126,955,101,1049,76,1111,62,1192,51,1392,34,1600,23,1771,18"/>
-<area shape="rect" title=" " alt="" coords="266,504,337,529"/>
-<area shape="poly" title=" " alt="" coords="1771,24,1110,42,734,59,578,70,459,81,380,85,301,79,155,64,95,66,70,71,49,81,32,96,19,117,11,144,8,178,8,349,12,384,23,410,43,431,72,454,116,479,164,495,211,505,253,511,252,516,210,511,162,501,114,484,69,458,40,435,19,413,7,386,3,349,3,178,6,143,14,115,28,93,46,77,68,66,94,60,155,58,302,74,380,79,458,76,577,64,734,54,1110,37,1771,18"/>
-<area shape="rect" title=" " alt="" coords="945,335,1029,361"/>
-<area shape="poly" title=" " alt="" coords="1845,33,1713,118,1530,242,1504,264,1493,274,1476,282,1414,303,1360,314,1311,319,1265,319,1169,317,1113,320,1049,331,1034,334,1032,329,1047,325,1112,315,1169,311,1265,313,1311,313,1359,309,1412,298,1474,278,1490,269,1501,260,1526,238,1710,114,1842,28"/>
-<area shape="rect" title=" " alt="" coords="1757,247,1824,273"/>
-<area shape="poly" title=" " alt="" coords="1860,31,1845,79,1800,235,1795,233,1840,78,1855,30"/>
-<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="2011,335,2184,361"/>
-<area shape="poly" title=" " alt="" coords="1872,29,2083,322,2079,326,1868,33"/>
-<area shape="rect" href="../../de/ded/curl__global_8h.html" title=" " alt="" coords="1950,86,2055,111"/>
-<area shape="poly" title=" " alt="" coords="1883,29,1971,77,1968,82,1881,33"/>
-<area shape="rect" href="../../dd/de9/http__client__file_8h.html" title=" " alt="" coords="1061,86,1192,111"/>
-<area shape="poly" title=" " alt="" coords="1772,32,1206,92,1205,86,1771,26"/>
-<area shape="rect" title=" " alt="" coords="2079,86,2158,111"/>
-<area shape="poly" title=" " alt="" coords="1905,28,2069,76,2077,79,2075,84,2067,81,1904,33"/>
-<area shape="rect" title=" " alt="" coords="2182,86,2269,111"/>
-<area shape="poly" title=" " alt="" coords="1937,28,2048,48,2171,76,2182,79,2181,84,2170,81,2047,53,1936,33"/>
-<area shape="rect" title=" " alt="" coords="2293,86,2363,111"/>
-<area shape="poly" title=" " alt="" coords="1952,23,2107,41,2195,56,2282,76,2291,79,2289,84,2281,81,2194,62,2106,47,1951,28"/>
-<area shape="rect" title=" " alt="" coords="2387,86,2458,111"/>
-<area shape="poly" title=" " alt="" coords="1952,20,2148,36,2263,52,2377,76,2386,79,2384,84,2375,81,2262,58,2148,41,1951,25"/>
-<area shape="rect" title=" " alt="" coords="2483,86,2568,111"/>
-<area shape="poly" title=" " alt="" coords="1952,19,2058,24,2188,34,2330,51,2471,76,2484,79,2482,84,2470,81,2329,56,2188,40,2058,30,1952,24"/>
-<area shape="rect" href="../../d9/dab/net_2http_2http_8h.html" title="HTTP Protocol Definitions and Helpers." alt="" coords="1029,167,1182,192"/>
-<area shape="poly" title=" " alt="" coords="1421,117,1176,166,1175,161,1419,112"/>
-<area shape="poly" title=" " alt="" coords="1462,121,1328,198,1238,243,1145,283,1113,292,1084,297,1034,299,987,305,962,314,934,330,914,346,898,365,873,405,868,402,893,362,911,342,930,326,959,310,986,300,1034,294,1084,291,1112,287,1143,277,1236,238,1325,194,1459,117"/>
-<area shape="rect" title=" " alt="" coords="1723,504,1797,529"/>
-<area shape="poly" title=" " alt="" coords="1562,107,1628,122,1703,147,1740,164,1776,185,1809,210,1838,238,1880,292,1895,318,1905,344,1910,370,1908,398,1899,427,1884,457,1869,475,1851,488,1812,506,1810,502,1849,484,1866,471,1879,455,1894,425,1903,397,1904,371,1900,345,1890,320,1875,295,1834,242,1805,214,1773,190,1737,169,1701,152,1627,127,1561,112"/>
-<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="632,328,768,368"/>
-<area shape="poly" title=" " alt="" coords="1029,186,948,192,861,202,784,219,754,229,734,242,721,257,712,276,704,315,698,314,707,274,716,255,730,238,752,225,782,213,860,197,948,186,1028,181"/>
-<area shape="poly" title=" " alt="" coords="1183,178,1310,181,1459,190,1599,207,1655,221,1696,238,1721,255,1743,276,1781,323,1808,370,1827,410,1822,412,1804,373,1776,326,1739,279,1717,259,1693,242,1653,226,1598,213,1459,195,1309,186,1182,183"/>
-<area shape="poly" title=" " alt="" coords="1029,186,957,192,882,202,817,218,794,229,778,242,773,251,772,259,778,279,788,294,800,303,813,311,826,327,843,365,853,402,848,403,838,366,822,329,810,315,797,307,784,297,774,281,767,259,768,249,774,238,791,225,816,213,881,197,956,186,1028,181"/>
-<area shape="poly" title=" " alt="" coords="1028,184,868,189,669,198,478,215,400,228,342,243,255,272,188,301,159,320,133,345,108,376,84,417,78,439,84,458,101,473,126,485,189,502,252,510,252,515,188,507,124,490,98,477,80,461,72,440,79,415,104,373,129,341,156,316,185,297,253,267,341,237,399,222,478,210,669,193,868,183,1028,179"/>
-<area shape="rect" href="../../d1/d7a/net_2http_2query_8h.html" title="Query string parser and map." alt="" coords="1135,423,1297,449"/>
-<area shape="poly" title=" " alt="" coords="1123,190,1146,211,1168,239,1182,273,1187,302,1189,331,1196,367,1210,410,1204,411,1191,369,1184,332,1181,302,1177,274,1163,241,1142,214,1119,194"/>
-<area shape="rect" href="../../d0/dae/core_2db_2sql_8h.html" title="Database operations wrapper (SQLite3)." alt="" coords="1539,247,1682,273"/>
-<area shape="poly" title=" " alt="" coords="1179,189,1526,243,1525,248,1178,195"/>
-<area shape="rect" href="../../de/d66/endpoint__opts_8h.html" title="Endpoint&#45;level behavior flags for CWIST apps." alt="" coords="93,416,264,456"/>
-<area shape="poly" title=" " alt="" coords="1028,185,884,191,708,201,541,218,473,229,422,243,388,257,355,276,294,320,243,367,205,407,201,403,239,363,290,316,352,271,385,252,420,237,472,224,541,213,708,196,884,185,1028,180"/>
-<area shape="rect" href="../../da/d2c/big__dumb__reply_8h.html" title="Auto&#45;Caching Layer for repetitive requests." alt="" coords="433,240,612,280"/>
-<area shape="poly" title=" " alt="" coords="1029,194,626,248,625,242,1028,188"/>
-<area shape="rect" href="../../dc/d85/reactor_8h.html" title=" " alt="" coords="951,423,1110,449"/>
-<area shape="poly" title=" " alt="" coords="1118,191,1134,212,1147,239,1151,260,1147,281,1128,321,1104,359,1055,415,1051,412,1100,355,1124,319,1141,279,1145,260,1141,241,1129,215,1114,194"/>
-<area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="1308,247,1463,273"/>
-<area shape="poly" title=" " alt="" coords="1147,189,1332,241,1331,246,1145,195"/>
-<area shape="rect" title=" " alt="" coords="788,247,884,273"/>
-<area shape="poly" title=" " alt="" coords="1065,195,897,243,886,246,884,241,895,237,1063,190"/>
-<area shape="rect" title=" " alt="" coords="909,247,1011,273"/>
-<area shape="poly" title=" " alt="" coords="1085,195,995,243,992,238,1083,190"/>
-<area shape="rect" title=" " alt="" coords="1036,247,1132,273"/>
-<area shape="poly" title=" " alt="" coords="1105,193,1093,235,1088,233,1100,191"/>
-<area shape="poly" title=" " alt="" coords="1182,179,1292,183,1432,193,1586,210,1739,237,1751,240,1749,246,1738,243,1585,215,1431,198,1292,189,1182,184"/>
-<area shape="poly" title=" " alt="" coords="670,370,589,419,586,414,667,366"/>
-<area shape="poly" title=" " alt="" coords="769,353,932,365,1158,377,1334,382,1510,391,1735,413,1785,422,1784,427,1734,419,1510,396,1334,388,1158,383,932,371,768,358"/>
-<area shape="rect" title=" " alt="" coords="901,504,984,529"/>
-<area shape="poly" title=" " alt="" coords="710,367,735,411,753,434,774,454,801,471,830,485,889,503,887,508,828,490,798,476,770,458,749,437,731,414,706,370"/>
-<area shape="poly" title=" " alt="" coords="736,366,811,407,808,412,733,370"/>
-<area shape="poly" title=" " alt="" coords="879,454,921,492,918,496,875,458"/>
-<area shape="poly" title=" " alt="" coords="785,450,351,511,350,506,784,445"/>
-<area shape="rect" title=" " alt="" coords="1427,504,1538,529"/>
-<area shape="poly" title=" " alt="" coords="928,451,939,453,1070,473,1201,488,1414,508,1414,513,1201,493,1070,478,938,459,927,457"/>
-<area shape="poly" title=" " alt="" coords="1165,451,1122,459,896,484,675,501,351,517,350,511,675,495,896,478,1121,453,1164,446"/>
-<area shape="poly" title=" " alt="" coords="1295,446,1709,505,1708,511,1295,451"/>
-<area shape="poly" title=" " alt="" coords="1559,275,1520,283,1428,296,1356,304,1285,313,1194,331,1046,372,920,414,919,409,1044,366,1193,325,1284,308,1356,299,1428,291,1520,277,1558,270"/>
-<area shape="poly" title=" " alt="" coords="1578,275,1537,296,1519,311,1504,329,1486,370,1479,414,1478,456,1481,490,1476,490,1473,456,1474,413,1481,368,1499,327,1515,307,1534,292,1575,270"/>
-<area shape="poly" title=" " alt="" coords="1636,270,1672,293,1706,326,1730,368,1746,412,1761,489,1755,490,1741,414,1725,370,1702,330,1668,297,1633,275"/>
-<area shape="rect" title=" " alt="" coords="1358,335,1437,361"/>
-<area shape="poly" title=" " alt="" coords="1583,275,1440,333,1438,328,1581,270"/>
-<area shape="rect" href="../../db/dd3/json__heal_8h.html" title="Self&#45;Healing JSON Recovery Layer (CWIST)" alt="" coords="1571,416,1722,456"/>
-<area shape="poly" title=" " alt="" coords="1632,271,1662,293,1676,309,1686,327,1691,347,1688,368,1672,406,1667,404,1683,367,1686,348,1682,329,1671,312,1658,297,1629,275"/>
-<area shape="rect" href="../../dc/d6e/zod_8h.html" title="Strict JSON schema validation (Zod&#45;style) for CWIST." alt="" coords="1513,335,1671,361"/>
-<area shape="poly" title=" " alt="" coords="1611,273,1600,322,1595,321,1606,272"/>
-<area shape="poly" title=" " alt="" coords="1572,450,1502,459,998,513,997,507,1501,453,1571,445"/>
-<area shape="poly" title=" " alt="" coords="1609,458,1520,500,1518,496,1606,454"/>
-<area shape="poly" title=" " alt="" coords="1676,454,1733,494,1730,498,1673,458"/>
-<area shape="poly" title=" " alt="" coords="1568,363,1457,409,1385,436,1310,459,1226,478,1141,493,999,513,998,507,1140,488,1225,473,1309,453,1383,431,1456,404,1566,358"/>
-<area shape="poly" title=" " alt="" coords="1587,362,1500,494,1495,491,1582,359"/>
-<area shape="poly" title=" " alt="" coords="1602,359,1629,403,1625,406,1597,362"/>
-<area shape="poly" title=" " alt="" coords="264,445,334,453,888,508,887,513,333,459,264,451"/>
-<area shape="poly" title=" " alt="" coords="210,454,273,494,270,499,207,458"/>
-<area shape="poly" title=" " alt="" coords="563,278,650,320,648,324,560,282"/>
-<area shape="poly" title=" " alt="" coords="468,282,436,302,412,329,403,351,403,370,410,387,423,402,462,430,510,454,541,464,583,474,686,490,888,509,887,514,685,495,582,479,540,469,508,458,460,434,419,406,406,389,398,371,398,350,407,327,433,298,466,278"/>
-<area shape="poly" title=" " alt="" coords="434,270,401,278,370,290,341,307,317,330,305,348,297,368,291,412,292,455,298,490,292,491,287,455,285,412,292,367,300,346,313,326,337,302,367,285,400,273,433,265"/>
-<area shape="rect" title=" " alt="" coords="509,335,608,361"/>
-<area shape="poly" title=" " alt="" coords="533,279,551,321,546,323,528,281"/>
-<area shape="rect" title=" " alt="" coords="421,335,485,361"/>
-<area shape="poly" title=" " alt="" coords="509,282,473,326,469,323,505,279"/>
-<area shape="poly" title=" " alt="" coords="613,275,931,334,930,339,612,280"/>
-<area shape="poly" title=" " alt="" coords="1019,451,967,497,964,493,1016,447"/>
-<area shape="poly" title=" " alt="" coords="980,451,939,459,770,480,603,497,350,515,350,510,602,491,769,475,938,453,979,446"/>
-<area shape="poly" title=" " alt="" coords="1082,446,1123,453,1291,475,1457,491,1709,510,1709,515,1456,496,1290,480,1122,459,1081,451"/>
-<area shape="rect" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources." alt="" coords="1205,335,1333,361"/>
-<area shape="poly" title=" " alt="" coords="1371,275,1298,329,1294,325,1368,271"/>
-<area shape="poly" title=" " alt="" coords="2110,359,2126,379,2140,405,2146,432,2144,446,2137,458,2114,475,2081,488,1993,506,1895,515,1811,518,1811,512,1895,509,1992,500,2079,483,2112,470,2133,454,2139,444,2141,432,2135,407,2121,382,2106,363"/>
-<area shape="rect" title=" " alt="" coords="2197,423,2339,449"/>
-<area shape="poly" title=" " alt="" coords="2122,358,2234,415,2232,419,2119,363"/>
-<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="1944,423,2123,449"/>
-<area shape="poly" title=" " alt="" coords="2091,362,2053,413,2048,410,2087,359"/>
-<area shape="poly" title=" " alt="" coords="1949,451,1882,459,1623,480,1369,496,998,516,998,510,1368,491,1622,474,1881,453,1948,446"/>
-<area shape="poly" title=" " alt="" coords="1994,451,1811,503,1810,498,1993,446"/>
-<area shape="poly" title=" " alt="" coords="1126,112,1115,154,1110,153,1121,111"/>
+<area shape="rect" title="libcurl&#45;based HTTP/1.1 and HTTP/2 client for CWIST." alt="" coords="1789,5,1969,31"/>
+<area shape="rect" href="../../d9/df2/http__client_8h.html" title="Unified HTTP/1.1 and HTTP/2 client using libcurl." alt="" coords="1584,79,1725,119"/>
+<area shape="poly" title=" " alt="" coords="1847,33,1722,77,1721,72,1845,28"/>
+<area shape="rect" title=" " alt="" coords="526,423,597,449"/>
+<area shape="poly" title=" " alt="" coords="1789,23,1511,28,1139,38,770,56,618,67,502,81,442,86,381,85,271,81,225,86,207,92,191,101,178,114,168,130,162,151,160,178,160,261,159,320,166,343,184,366,211,381,248,391,342,401,439,405,481,408,514,413,523,416,522,421,513,419,480,413,439,410,341,406,247,397,209,386,181,370,161,346,154,321,155,261,155,178,157,150,163,128,174,110,187,97,204,87,224,81,270,76,381,80,441,81,501,76,617,62,770,50,1139,33,1511,23,1789,18"/>
+<area shape="rect" title=" " alt="" coords="673,423,743,449"/>
+<area shape="poly" title=" " alt="" coords="1788,24,1486,35,1296,46,1101,61,921,82,771,108,713,123,669,140,641,159,634,168,632,178,632,261,638,305,654,346,673,382,693,411,688,414,669,385,649,348,633,306,627,262,627,178,629,166,637,155,666,136,711,118,769,103,920,76,1101,56,1295,41,1486,30,1788,19"/>
+<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="819,416,962,456"/>
+<area shape="poly" title=" " alt="" coords="1788,26,1470,45,1307,61,1190,81,1080,105,991,125,952,140,916,163,881,196,848,241,843,251,843,259,848,279,857,303,868,327,887,402,882,403,863,329,852,305,843,281,838,259,838,250,843,239,877,192,913,159,950,135,989,120,1079,100,1189,76,1307,56,1470,40,1788,21"/>
+<area shape="rect" title=" " alt="" coords="381,504,451,529"/>
+<area shape="poly" title=" " alt="" coords="1788,22,1418,26,913,35,441,53,270,66,210,73,170,81,110,95,58,108,37,118,22,132,12,151,8,178,8,349,11,363,18,376,48,401,92,425,147,446,266,481,368,504,367,509,264,486,145,451,90,430,45,406,14,379,6,365,3,350,3,178,6,149,17,128,34,113,56,103,109,90,169,76,209,68,270,60,441,48,913,30,1418,21,1788,17"/>
+<area shape="rect" title=" " alt="" coords="195,335,279,361"/>
+<area shape="poly" title=" " alt="" coords="1789,24,1140,42,804,59,683,70,611,81,527,111,465,143,408,185,338,242,292,285,257,326,253,323,288,281,334,238,405,181,462,139,525,106,610,76,682,64,804,54,1140,37,1789,18"/>
+<area shape="rect" title=" " alt="" coords="1817,247,1884,273"/>
+<area shape="poly" title=" " alt="" coords="1880,31,1856,234,1851,233,1875,31"/>
+<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="1972,335,2145,361"/>
+<area shape="poly" title=" " alt="" coords="1887,30,2048,322,2043,324,1883,32"/>
+<area shape="rect" href="../../d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="2204,423,2361,449"/>
+<area shape="poly" title=" " alt="" coords="1959,28,2017,46,2045,60,2071,77,2113,115,2150,159,2182,206,2210,253,2253,343,2277,409,2272,411,2248,345,2206,256,2178,208,2146,162,2109,119,2068,81,2042,64,2015,51,1958,33"/>
+<area shape="rect" href="../../de/ded/curl__global_8h.html" title=" " alt="" coords="1951,86,2057,111"/>
+<area shape="poly" title=" " alt="" coords="1899,29,1975,76,1972,81,1896,33"/>
+<area shape="rect" href="../../dd/de9/http__client__file_8h.html" title=" " alt="" coords="1201,86,1332,111"/>
+<area shape="poly" title=" " alt="" coords="1790,33,1346,90,1345,85,1789,28"/>
+<area shape="rect" title=" " alt="" coords="2133,86,2211,111"/>
+<area shape="poly" title=" " alt="" coords="1928,28,2114,76,2125,79,2124,85,2113,81,1927,33"/>
+<area shape="rect" title=" " alt="" coords="2235,86,2322,111"/>
+<area shape="poly" title=" " alt="" coords="1968,28,2091,48,2225,76,2235,79,2234,84,2223,81,2090,53,1967,33"/>
+<area shape="rect" title=" " alt="" coords="2346,86,2417,111"/>
+<area shape="poly" title=" " alt="" coords="1969,22,2140,39,2239,55,2335,76,2344,79,2343,84,2334,81,2238,60,2140,45,1969,27"/>
+<area shape="rect" title=" " alt="" coords="2441,86,2511,111"/>
+<area shape="poly" title=" " alt="" coords="1969,19,2065,24,2181,34,2306,51,2430,76,2439,79,2438,84,2429,81,2305,56,2180,40,2065,29,1969,24"/>
+<area shape="rect" title=" " alt="" coords="2536,86,2621,111"/>
+<area shape="poly" title=" " alt="" coords="1969,18,2081,23,2221,33,2373,50,2525,76,2537,79,2536,84,2523,81,2372,55,2220,38,2081,28,1969,24"/>
+<area shape="rect" href="../../d9/dab/net_2http_2http_8h.html" title="HTTP Protocol Definitions and Helpers." alt="" coords="1081,167,1234,192"/>
+<area shape="poly" title=" " alt="" coords="1584,114,1243,167,1243,162,1584,108"/>
+<area shape="poly" title=" " alt="" coords="1635,121,1540,198,1475,243,1405,282,1323,315,1209,351,976,415,975,410,1207,346,1322,310,1403,278,1472,238,1536,194,1632,117"/>
+<area shape="rect" title=" " alt="" coords="1799,504,1873,529"/>
+<area shape="poly" title=" " alt="" coords="1671,117,1728,190,1807,278,1824,291,1839,300,1854,310,1869,326,1891,359,1905,389,1908,420,1898,457,1885,479,1867,497,1863,493,1880,476,1894,455,1903,420,1900,390,1886,362,1865,330,1850,314,1836,305,1821,296,1804,282,1723,194,1666,121"/>
+<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="717,328,853,368"/>
+<area shape="poly" title=" " alt="" coords="1081,187,1007,193,928,204,859,220,833,230,815,242,803,258,795,276,788,315,782,314,790,274,798,255,812,238,831,225,858,215,927,199,1006,188,1080,182"/>
+<area shape="poly" title=" " alt="" coords="1081,190,918,209,841,224,788,242,758,260,738,277,722,298,708,329,703,349,701,370,705,409,699,410,696,370,697,348,703,327,717,296,734,273,755,255,786,238,840,219,917,204,1080,184"/>
+<area shape="poly" title=" " alt="" coords="1081,188,1016,194,950,205,894,221,873,230,859,242,854,251,853,259,860,279,871,294,885,302,899,310,912,327,917,346,917,367,908,404,903,403,912,366,912,347,907,329,896,314,882,306,867,298,855,281,848,259,849,249,855,238,870,226,892,216,949,200,1016,189,1080,182"/>
+<area shape="poly" title=" " alt="" coords="1080,183,897,183,663,191,546,198,438,209,346,223,278,243,228,265,187,292,173,308,165,325,165,345,173,367,191,393,212,416,264,454,319,482,368,500,367,505,317,486,261,459,209,420,186,396,168,369,160,345,160,324,168,305,183,288,225,260,276,237,345,218,437,203,546,193,663,185,897,178,1080,177"/>
+<area shape="rect" href="../../d1/d7a/net_2http_2query_8h.html" title="Query string parser and map." alt="" coords="1169,423,1332,449"/>
+<area shape="poly" title=" " alt="" coords="1234,184,1291,192,1349,203,1398,218,1416,227,1429,238,1442,265,1440,293,1427,319,1405,344,1347,387,1289,420,1287,415,1344,383,1401,340,1422,316,1435,291,1437,266,1425,242,1413,232,1395,223,1347,208,1290,197,1234,190"/>
+<area shape="rect" href="../../d0/dae/core_2db_2sql_8h.html" title="Database operations wrapper (SQLite3)." alt="" coords="1569,247,1711,273"/>
+<area shape="poly" title=" " alt="" coords="1228,189,1557,243,1556,248,1227,195"/>
+<area shape="rect" href="../../de/d66/endpoint__opts_8h.html" title="Endpoint&#45;level behavior flags for CWIST apps." alt="" coords="331,416,501,456"/>
+<area shape="poly" title=" " alt="" coords="1081,184,909,187,693,196,485,214,400,227,337,243,319,251,307,260,279,282,250,295,225,300,204,309,185,329,178,349,180,365,191,379,208,392,259,411,318,423,317,428,257,416,206,396,187,383,175,367,172,348,180,327,201,305,223,295,248,289,276,278,304,256,317,246,335,237,399,221,485,208,693,191,909,182,1081,178"/>
+<area shape="rect" href="../../da/d2c/big__dumb__reply_8h.html" title="Auto&#45;Caching Layer for repetitive requests." alt="" coords="348,240,527,280"/>
+<area shape="poly" title=" " alt="" coords="1081,192,540,250,540,245,1080,186"/>
+<area shape="rect" href="../../dc/d85/reactor_8h.html" title=" " alt="" coords="986,423,1145,449"/>
+<area shape="poly" title=" " alt="" coords="1235,182,1304,190,1369,207,1394,220,1410,237,1415,257,1406,281,1387,302,1358,322,1281,361,1193,395,1116,422,1115,417,1191,390,1278,356,1356,317,1384,298,1402,279,1410,257,1405,239,1391,224,1367,212,1303,195,1234,187"/>
+<area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="869,247,1024,273"/>
+<area shape="poly" title=" " alt="" coords="1128,195,991,245,989,240,1126,190"/>
+<area shape="rect" title=" " alt="" coords="1048,247,1144,273"/>
+<area shape="poly" title=" " alt="" coords="1150,194,1115,238,1111,235,1146,191"/>
+<area shape="rect" title=" " alt="" coords="1169,247,1271,273"/>
+<area shape="poly" title=" " alt="" coords="1169,191,1204,235,1200,238,1165,194"/>
+<area shape="rect" title=" " alt="" coords="1296,247,1392,273"/>
+<area shape="poly" title=" " alt="" coords="1186,190,1305,240,1303,245,1183,194"/>
+<area shape="poly" title=" " alt="" coords="1235,185,1455,207,1724,237,1804,249,1803,254,1724,243,1454,212,1234,190"/>
+<area shape="poly" title=" " alt="" coords="737,371,605,421,603,416,735,366"/>
+<area shape="poly" title=" " alt="" coords="770,370,730,415,726,411,766,366"/>
+<area shape="rect" title=" " alt="" coords="1024,504,1107,529"/>
+<area shape="poly" title=" " alt="" coords="786,368,789,412,796,435,809,454,822,464,842,473,894,488,1011,507,1010,512,893,493,840,478,819,468,805,458,791,437,783,413,781,368"/>
+<area shape="poly" title=" " alt="" coords="810,366,859,405,855,409,807,370"/>
+<area shape="poly" title=" " alt="" coords="934,454,1028,496,1026,501,931,458"/>
+<area shape="poly" title=" " alt="" coords="820,452,465,510,464,505,819,446"/>
+<area shape="rect" title=" " alt="" coords="1365,504,1475,529"/>
+<area shape="poly" title=" " alt="" coords="963,451,974,453,1179,485,1351,505,1351,511,1179,490,973,459,962,457"/>
+<area shape="poly" title=" " alt="" coords="1199,451,1156,459,956,482,758,499,465,516,465,511,758,493,955,477,1156,453,1198,446"/>
+<area shape="poly" title=" " alt="" coords="1332,446,1786,506,1785,511,1332,451"/>
+<area shape="poly" title=" " alt="" coords="1612,275,1472,330,1362,371,1256,391,1171,399,1085,405,976,418,976,413,1085,399,1171,394,1255,386,1361,365,1470,325,1610,270"/>
+<area shape="poly" title=" " alt="" coords="1638,274,1616,320,1598,347,1575,370,1558,381,1542,388,1511,393,1482,398,1468,406,1454,418,1442,434,1434,453,1425,491,1419,490,1429,452,1437,432,1450,414,1465,401,1481,393,1510,387,1540,383,1556,377,1572,366,1593,343,1611,317,1633,272"/>
+<area shape="poly" title=" " alt="" coords="1712,270,1774,290,1805,306,1832,326,1861,355,1879,384,1884,417,1877,457,1869,477,1857,494,1853,492,1864,474,1872,455,1879,417,1874,386,1857,358,1829,330,1802,311,1772,295,1711,275"/>
+<area shape="rect" title=" " alt="" coords="1482,335,1561,361"/>
+<area shape="poly" title=" " alt="" coords="1626,275,1550,329,1547,325,1622,271"/>
+<area shape="rect" href="../../db/dd3/json__heal_8h.html" title="Self&#45;Healing JSON Recovery Layer (CWIST)" alt="" coords="1509,416,1659,456"/>
+<area shape="poly" title=" " alt="" coords="1694,270,1743,285,1789,306,1806,319,1816,334,1818,351,1810,370,1793,380,1760,392,1674,416,1672,411,1758,387,1790,375,1806,366,1813,350,1811,336,1802,323,1786,311,1741,290,1693,275"/>
+<area shape="rect" href="../../dc/d6e/zod_8h.html" title="Strict JSON schema validation (Zod&#45;style) for CWIST." alt="" coords="1637,335,1795,361"/>
+<area shape="poly" title=" " alt="" coords="1652,271,1698,323,1694,326,1648,275"/>
+<area shape="poly" title=" " alt="" coords="1509,451,1121,510,1120,504,1508,446"/>
+<area shape="poly" title=" " alt="" coords="1546,458,1457,500,1455,496,1544,454"/>
+<area shape="poly" title=" " alt="" coords="1645,453,1787,497,1785,502,1644,459"/>
+<area shape="poly" title=" " alt="" coords="1665,363,1566,387,1453,419,1399,439,1345,459,1225,488,1121,509,1120,503,1224,483,1343,453,1397,434,1451,413,1564,382,1663,358"/>
+<area shape="poly" title=" " alt="" coords="1667,363,1572,389,1529,404,1499,418,1479,435,1461,454,1435,493,1430,490,1457,451,1475,431,1496,414,1527,399,1571,384,1666,358"/>
+<area shape="poly" title=" " alt="" coords="1700,363,1626,411,1623,406,1697,359"/>
+<area shape="poly" title=" " alt="" coords="502,451,514,453,793,488,1010,508,1010,514,792,493,513,459,501,457"/>
+<area shape="poly" title=" " alt="" coords="419,456,419,490,413,490,413,456"/>
+<area shape="poly" title=" " alt="" coords="514,277,704,324,703,329,513,283"/>
+<area shape="poly" title=" " alt="" coords="421,282,405,301,393,324,388,346,390,357,395,366,418,388,441,399,465,403,490,402,546,399,576,403,609,414,625,424,636,434,646,445,661,454,706,470,754,484,849,502,938,511,1010,513,1010,519,938,516,849,507,752,489,705,475,659,458,643,449,632,438,622,428,607,418,575,408,546,404,491,408,465,408,439,404,415,392,391,370,385,358,383,346,388,322,401,298,416,279"/>
+<area shape="poly" title=" " alt="" coords="405,282,377,303,351,330,338,351,330,370,321,417,317,437,321,455,342,479,370,496,367,501,339,483,316,457,312,437,316,415,325,368,333,349,347,326,373,299,402,278"/>
+<area shape="rect" title=" " alt="" coords="493,335,592,361"/>
+<area shape="poly" title=" " alt="" coords="462,278,519,324,516,329,459,282"/>
+<area shape="rect" title=" " alt="" coords="405,335,469,361"/>
+<area shape="poly" title=" " alt="" coords="440,280,440,321,435,321,435,280"/>
+<area shape="poly" title=" " alt="" coords="394,283,278,332,275,328,392,278"/>
+<area shape="poly" title=" " alt="" coords="1068,449,1068,490,1063,490,1063,449"/>
+<area shape="poly" title=" " alt="" coords="1014,451,974,459,829,478,686,494,465,514,465,509,685,489,828,473,973,453,1013,446"/>
+<area shape="poly" title=" " alt="" coords="1117,446,1158,453,1338,476,1516,492,1785,510,1784,515,1516,497,1337,481,1157,459,1116,451"/>
+<area shape="rect" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources." alt="" coords="979,335,1107,361"/>
+<area shape="poly" title=" " alt="" coords="961,271,1021,324,1017,328,958,275"/>
+<area shape="poly" title=" " alt="" coords="2080,359,2108,377,2135,401,2145,415,2151,429,2151,444,2143,458,2126,472,2100,483,2032,500,1955,510,1887,516,1887,510,1955,505,2031,495,2098,478,2123,467,2139,454,2145,442,2145,430,2140,417,2131,405,2105,381,2078,363"/>
+<area shape="rect" title=" " alt="" coords="1988,423,2129,449"/>
+<area shape="poly" title=" " alt="" coords="2061,361,2061,409,2056,409,2056,361"/>
+<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="1684,423,1863,449"/>
+<area shape="poly" title=" " alt="" coords="2021,363,1825,422,1824,417,2019,358"/>
+<area shape="poly" title=" " alt="" coords="1717,451,1672,459,1516,478,1360,494,1120,514,1120,509,1360,489,1515,473,1672,453,1716,446"/>
+<area shape="poly" title=" " alt="" coords="1785,447,1820,492,1816,495,1781,451"/>
+<area shape="poly" title=" " alt="" coords="2205,451,2142,459,1924,474,1627,491,1120,516,1120,510,1626,486,1923,469,2141,453,2205,446"/>
+<area shape="poly" title=" " alt="" coords="2225,451,2186,459,1887,510,1887,504,2185,453,2224,446"/>
+<area shape="rect" title=" " alt="" coords="2093,504,2275,529"/>
+<area shape="poly" title=" " alt="" coords="2270,451,2211,497,2208,493,2266,447"/>
+<area shape="rect" title=" " alt="" coords="2300,504,2463,529"/>
+<area shape="poly" title=" " alt="" coords="2299,447,2358,493,2354,497,2296,451"/>
+<area shape="poly" title=" " alt="" coords="1252,114,1186,161,1183,156,1249,109"/>
 </map>
 </div>
 </div>
@@ -318,7 +327,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00025">25</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00026">26</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -344,9 +353,9 @@ Functions</h2></td></tr>
 <p>Acquires the shared curl global state, then initializes an easy handle with defaults: redirect following (max 10 hops), 30 s timeout, TCP keepalive, automatic content decoding, and a CWIST user agent.</p>
 <dl class="section return"><dt>Returns</dt><dd>new client handle, or NULL on allocation/curl init failure (the curl global reference is released in that case). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00222">222</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00226">226</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00019">cwist_curl_global_acquire()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00019">cwist_curl_global_acquire()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>.</p>
 
 </div>
 </div>
@@ -376,7 +385,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00270">270</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00275">275</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -419,7 +428,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00386">386</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00391">391</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -495,7 +504,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST error, err_i16 == 0 on success. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00453">453</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00458">458</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -537,7 +546,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00412">412</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00417">417</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -576,7 +585,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00369">369</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00374">374</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -609,7 +618,7 @@ Functions</h2></td></tr>
 <p>Allow <a href="file://">file://</a> requests only below a configured directory. </p>
 <p>File URLs are rejected by default. The root is canonicalized when set, and each requested file must resolve inside it. Pass NULL to disable file URLs. </p><dl class="section return"><dt>Returns</dt><dd>0 on success, -1 for an invalid client, root, or unsupported host. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00343">343</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00348">348</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -649,7 +658,7 @@ Functions</h2></td></tr>
 </dl>
 <p>Redirects are not followed for requests with custom headers, preventing application credentials from being forwarded to another origin. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00295">295</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00300">300</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -688,7 +697,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00314">314</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00319">319</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>

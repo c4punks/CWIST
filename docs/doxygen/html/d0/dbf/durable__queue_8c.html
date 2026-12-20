@@ -117,6 +117,7 @@ $(document).ready(function(){initNavTree('d0/dbf/durable__queue_8c.html','../../
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../dd/d3c/durable__queue_8h_source.html">cwist/sys/job/durable_queue.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d2/dfe/alloc_8h_source.html">cwist/core/mem/alloc.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d0/daa/gc_8h_source.html">cwist/core/mem/gc.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d0/d39/cwist__redis_8h_source.html">cwist/net/redis/cwist_redis.h</a>&gt;</code><br />
 <code>#include &lt;stdio.h&gt;</code><br />
 <code>#include &lt;errno.h&gt;</code><br />
@@ -131,49 +132,57 @@ Include dependency graph for durable_queue.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../da/d7a/durable__queue_8c__incl.png" border="0" usemap="#asrc_2sys_2job_2durable__queue_8c" alt=""/></div>
 <map name="asrc_2sys_2job_2durable__queue_8c" id="asrc_2sys_2job_2durable__queue_8c">
-<area shape="rect" title="Durable job queue backends over Redis (streams) and NATS (JetStream)." alt="" coords="766,5,910,45"/>
-<area shape="rect" href="../../dd/d3c/durable__queue_8h.html" title="Durable (persistent) job queue backends over Redis and NATS." alt="" coords="60,93,219,133"/>
-<area shape="poly" title=" " alt="" coords="766,35,533,57,233,96,232,91,532,52,766,30"/>
-<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="422,101,595,126"/>
-<area shape="poly" title=" " alt="" coords="766,48,566,100,565,95,765,43"/>
-<area shape="rect" href="../../d0/d39/cwist__redis_8h.html" title="Minimal in&#45;tree Redis client (RESP2) with connection pooling." alt="" coords="243,93,398,133"/>
-<area shape="poly" title=" " alt="" coords="766,39,608,63,412,96,411,91,607,58,765,34"/>
-<area shape="rect" title=" " alt="" coords="619,101,686,126"/>
-<area shape="poly" title=" " alt="" coords="798,48,691,97,689,92,796,43"/>
-<area shape="rect" title=" " alt="" coords="711,101,779,126"/>
-<area shape="poly" title=" " alt="" coords="819,48,769,93,766,89,815,44"/>
-<area shape="rect" title=" " alt="" coords="803,101,873,126"/>
-<area shape="poly" title=" " alt="" coords="841,46,841,87,835,87,835,46"/>
-<area shape="rect" title=" " alt="" coords="898,101,997,126"/>
-<area shape="poly" title=" " alt="" coords="864,44,923,90,920,94,861,48"/>
-<area shape="rect" title=" " alt="" coords="1021,101,1092,126"/>
-<area shape="poly" title=" " alt="" coords="887,43,1016,93,1014,98,885,48"/>
-<area shape="rect" title=" " alt="" coords="1116,101,1187,126"/>
-<area shape="poly" title=" " alt="" coords="911,39,1004,62,1105,91,1112,93,1111,98,1104,96,1003,67,909,44"/>
-<area shape="rect" title=" " alt="" coords="1211,101,1275,126"/>
-<area shape="poly" title=" " alt="" coords="910,33,1046,54,1124,71,1200,91,1207,93,1205,98,1199,96,1122,76,1045,60,910,38"/>
-<area shape="rect" title=" " alt="" coords="1299,101,1374,126"/>
-<area shape="poly" title=" " alt="" coords="910,30,1084,51,1186,68,1288,91,1298,94,1297,99,1287,96,1185,73,1083,56,910,35"/>
-<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="79,181,221,221"/>
-<area shape="poly" title=" " alt="" coords="144,133,149,167,143,168,139,134"/>
-<area shape="rect" title=" " alt="" coords="5,269,76,295"/>
-<area shape="poly" title=" " alt="" coords="113,136,89,157,68,183,53,220,46,256,40,255,48,218,64,180,85,153,110,132"/>
-<area shape="rect" title=" " alt="" coords="385,269,459,295"/>
-<area shape="poly" title=" " alt="" coords="171,131,317,219,390,260,388,265,314,224,168,136"/>
-<area shape="poly" title=" " alt="" coords="125,224,69,263,66,259,122,219"/>
-<area shape="rect" title=" " alt="" coords="263,269,346,295"/>
-<area shape="poly" title=" " alt="" coords="188,219,271,261,269,265,186,224"/>
-<area shape="rect" title=" " alt="" coords="100,269,211,295"/>
-<area shape="poly" title=" " alt="" coords="154,221,156,255,151,256,149,222"/>
-<area shape="poly" title=" " alt="" coords="564,123,648,147,683,162,705,180,714,202,705,223,690,236,667,247,606,263,536,274,473,280,473,275,536,268,604,258,665,242,687,231,701,220,709,202,701,183,680,167,646,152,563,129"/>
-<area shape="rect" title=" " alt="" coords="550,189,691,214"/>
-<area shape="poly" title=" " alt="" coords="525,124,596,178,593,182,522,128"/>
-<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="347,189,526,214"/>
-<area shape="poly" title=" " alt="" coords="501,128,458,179,453,176,497,124"/>
-<area shape="poly" title=" " alt="" coords="419,216,337,265,334,260,416,212"/>
-<area shape="poly" title=" " alt="" coords="437,215,429,256,424,255,432,214"/>
-<area shape="poly" title=" " alt="" coords="284,136,201,178,198,173,282,131"/>
-<area shape="poly" title=" " alt="" coords="322,133,323,175,328,199,338,220,358,243,384,261,381,265,355,247,333,223,323,200,318,176,316,134"/>
+<area shape="rect" title="Durable job queue backends over Redis (streams) and NATS (JetStream)." alt="" coords="729,5,873,45"/>
+<area shape="rect" href="../../dd/d3c/durable__queue_8h.html" title="Durable (persistent) job queue backends over Redis and NATS." alt="" coords="5,93,164,133"/>
+<area shape="poly" title=" " alt="" coords="729,36,489,59,190,96,178,98,177,93,190,91,489,54,728,30"/>
+<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="381,101,554,126"/>
+<area shape="poly" title=" " alt="" coords="729,48,526,100,524,95,728,43"/>
+<area shape="rect" href="../../d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="746,189,903,214"/>
+<area shape="poly" title=" " alt="" coords="729,43,679,57,636,77,621,89,613,102,611,116,619,132,637,142,674,156,767,183,766,188,672,161,635,147,615,135,606,117,608,100,617,85,633,72,677,52,728,38"/>
+<area shape="rect" href="../../d0/d39/cwist__redis_8h.html" title="Minimal in&#45;tree Redis client (RESP2) with connection pooling." alt="" coords="202,93,357,133"/>
+<area shape="poly" title=" " alt="" coords="729,39,569,63,371,96,370,91,568,58,728,34"/>
+<area shape="rect" title=" " alt="" coords="629,101,695,126"/>
+<area shape="poly" title=" " alt="" coords="772,48,694,96,691,91,769,43"/>
+<area shape="rect" title=" " alt="" coords="720,101,788,126"/>
+<area shape="poly" title=" " alt="" coords="793,47,769,90,765,87,788,44"/>
+<area shape="rect" title=" " alt="" coords="812,101,883,126"/>
+<area shape="poly" title=" " alt="" coords="813,44,837,87,832,90,809,47"/>
+<area shape="rect" title=" " alt="" coords="907,101,1006,126"/>
+<area shape="poly" title=" " alt="" coords="836,43,925,92,923,96,834,48"/>
+<area shape="rect" title=" " alt="" coords="1031,101,1101,126"/>
+<area shape="poly" title=" " alt="" coords="867,43,1019,91,1026,93,1024,98,1017,96,865,48"/>
+<area shape="rect" title=" " alt="" coords="1125,101,1196,126"/>
+<area shape="poly" title=" " alt="" coords="874,36,988,58,1115,91,1122,93,1121,98,1113,96,987,63,873,41"/>
+<area shape="rect" title=" " alt="" coords="1221,101,1285,126"/>
+<area shape="poly" title=" " alt="" coords="873,31,1029,51,1120,69,1209,91,1216,93,1215,98,1208,96,1119,74,1028,57,873,36"/>
+<area shape="rect" title=" " alt="" coords="1309,101,1383,126"/>
+<area shape="poly" title=" " alt="" coords="873,29,1066,48,1182,66,1297,91,1307,94,1306,99,1296,96,1181,71,1065,54,872,34"/>
+<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="109,181,252,221"/>
+<area shape="poly" title=" " alt="" coords="108,132,151,170,147,174,104,136"/>
+<area shape="rect" title=" " alt="" coords="8,269,79,295"/>
+<area shape="poly" title=" " alt="" coords="76,135,55,182,48,220,46,255,41,255,43,219,50,181,71,133"/>
+<area shape="rect" title=" " alt="" coords="303,269,378,295"/>
+<area shape="poly" title=" " alt="" coords="84,133,82,177,87,200,99,220,111,229,129,238,179,253,290,272,289,278,178,258,127,243,108,234,95,223,82,202,77,177,78,133"/>
+<area shape="poly" title=" " alt="" coords="149,224,77,265,74,260,146,219"/>
+<area shape="rect" title=" " alt="" coords="426,269,509,295"/>
+<area shape="poly" title=" " alt="" coords="250,219,413,263,412,268,249,224"/>
+<area shape="rect" title=" " alt="" coords="125,269,236,295"/>
+<area shape="poly" title=" " alt="" coords="183,222,183,255,178,255,178,222"/>
+<area shape="poly" title=" " alt="" coords="441,128,403,150,384,165,368,183,352,219,345,256,339,255,346,218,364,180,380,161,400,146,438,124"/>
+<area shape="rect" title=" " alt="" coords="581,189,722,214"/>
+<area shape="poly" title=" " alt="" coords="493,124,615,180,613,185,491,129"/>
+<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="378,189,557,214"/>
+<area shape="poly" title=" " alt="" coords="470,126,470,174,465,174,465,126"/>
+<area shape="poly" title=" " alt="" coords="470,214,470,255,465,255,465,214"/>
+<area shape="poly" title=" " alt="" coords="450,216,373,264,370,260,447,212"/>
+<area shape="poly" title=" " alt="" coords="773,217,523,271,522,266,772,211"/>
+<area shape="poly" title=" " alt="" coords="773,217,734,224,575,249,414,272,392,275,391,270,414,267,574,244,734,219,772,211"/>
+<area shape="rect" title=" " alt="" coords="635,269,817,295"/>
+<area shape="poly" title=" " alt="" coords="812,216,753,263,750,259,808,212"/>
+<area shape="rect" title=" " alt="" coords="842,269,1005,295"/>
+<area shape="poly" title=" " alt="" coords="841,212,900,259,896,263,838,216"/>
+<area shape="poly" title=" " alt="" coords="259,136,214,174,211,170,256,132"/>
+<area shape="poly" title=" " alt="" coords="289,133,334,255,329,257,284,135"/>
 </map>
 </div>
 </div>
@@ -285,7 +294,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00047">47</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00048">48</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -301,7 +310,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00046">46</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00047">47</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -317,7 +326,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00045">45</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00046">46</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -333,7 +342,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00049">49</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00050">50</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -349,7 +358,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00048">48</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00049">49</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -365,7 +374,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00050">50</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00051">51</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -382,7 +391,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00121">121</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00122">122</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -406,7 +415,7 @@ Functions</h2></td></tr>
 <p>Return the delivery attempt count of the job (0 for a NULL job). </p>
 <p>Number of deliveries so far, including the current one. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00270">270</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00271">271</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -429,7 +438,7 @@ Functions</h2></td></tr>
 <p>Public alias of cwist_job_free(); releases a job returned by claim. </p>
 <p>Release a job handle without ack/nack (the job is reclaimed later). Always safe on NULL. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00245">245</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00246">246</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -452,7 +461,7 @@ Functions</h2></td></tr>
 <p>Return the backend entry id of the job, or NULL for a NULL job. </p>
 <p>Backend delivery token (Redis stream entry id / NATS sequence). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00265">265</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00266">266</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -485,7 +494,7 @@ Functions</h2></td></tr>
 <p>Return the job payload pointer and store its length in <em>len</em> (0 on NULL job). </p>
 <p>Job payload bytes (binary-safe); *<code>len</code> receives the length. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00250">250</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00251">251</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -523,7 +532,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01190">1190</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01209">1209</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -565,7 +574,7 @@ Functions</h2></td></tr>
 <p>Claim one job, waiting up to <code>timeout_ms</code>.</p>
 <dl class="section return"><dt>Returns</dt><dd>0 with *job set (NULL on parameter error); backend errors propagate. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01176">1176</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01195">1195</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -600,7 +609,7 @@ Functions</h2></td></tr>
 <p>Create a durable queue over an existing NATS connection. </p>
 <p>Requires a JetStream-enabled server. Ensures the job stream and a durable pull consumer exist. Characters outside [A-Za-z0-9_-] in the queue name become '_' in the stream name; the stream records the original name, and creation fails (NULL) when the stream already belongs to another queue, for example "orders.v1" after "orders_v1", or a queue named "x_DEAD" next to queue "x". Takes no ownership of <code>nats</code>; the connection must outlive the queue. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01116">1116</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01135">1135</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -640,9 +649,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New queue with consumer group ensured, or NULL on invalid opts, ENOMEM, or Redis error. Frees nothing on <em>conn</em>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00698">698</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00706">706</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00045">CWIST_JQ_GROUP</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00046">CWIST_JQ_GROUP</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -680,7 +689,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01221">1221</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01240">1240</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, and <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00150">CWIST_FAILURE</a>.</p>
 
@@ -705,7 +714,7 @@ Functions</h2></td></tr>
 <p>Destroy a queue and all backend resources it owns; NULL is a no-op. In-flight jobs are not touched. </p>
 <p>Destroy the queue handle. Claimed-but-unacked jobs are reclaimed by other workers once their visibility timeout expires. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01128">1128</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01147">1147</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -758,7 +767,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01155">1155</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01174">1174</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -799,7 +808,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01205">1205</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01224">1224</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -824,7 +833,7 @@ Functions</h2></td></tr>
 <p>Return the job type string, or NULL if none / NULL job. </p>
 <p>Job type/tag, or NULL when the job was enqueued without one. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00260">260</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00261">261</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>

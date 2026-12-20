@@ -462,7 +462,7 @@ $(document).ready(function(){initNavTree('d3/d65/tls__chain_8c_source.html','../
 <div class="line"><a id="l00380" name="l00380"></a><span class="lineno">  380</span>        curl_easy_setopt(curl, CURLOPT_USERAGENT, <span class="stringliteral">&quot;CWIST-TLS-AIA/1.0&quot;</span>);</div>
 <div class="line"><a id="l00381" name="l00381"></a><span class="lineno">  381</span>        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cwist_cert_fetch_write_cb);</div>
 <div class="line"><a id="l00382" name="l00382"></a><span class="lineno">  382</span>        curl_easy_setopt(curl, CURLOPT_WRITEDATA, out);</div>
-<div class="line"><a id="l00383" name="l00383"></a><span class="lineno">  383</span><span class="preprocessor">#if defined(CURLOPT_PROTOCOLS_STR)</span></div>
+<div class="line"><a id="l00383" name="l00383"></a><span class="lineno">  383</span><span class="preprocessor">#if LIBCURL_VERSION_NUM &gt;= 0x075500</span></div>
 <div class="line"><a id="l00384" name="l00384"></a><span class="lineno">  384</span>        curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, <span class="stringliteral">&quot;http,https&quot;</span>);</div>
 <div class="line"><a id="l00385" name="l00385"></a><span class="lineno">  385</span><span class="preprocessor">#elif defined(CURLOPT_PROTOCOLS)</span></div>
 <div class="line"><a id="l00386" name="l00386"></a><span class="lineno">  386</span>        curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);</div>

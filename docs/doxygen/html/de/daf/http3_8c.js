@@ -10,6 +10,7 @@ var http3_8c =
     [ "H3_DGRAM_QUEUE_BYTES", "de/daf/http3_8c.html#ad635f8adbeec2f0ee5a9258e7fe9a925", null ],
     [ "H3_DGRAM_QUEUE_MAX", "de/daf/http3_8c.html#a22e5743a2c7c943047d61f3047967f4e", null ],
     [ "H3_EARLY_DONE", "de/daf/http3_8c.html#a647360d650f10b9c748b382b07669adb", null ],
+    [ "H3_EARLY_FAIL_SLOTS", "de/daf/http3_8c.html#a9699d0555bf73314a0f221e975a1469b", null ],
     [ "H3_EARLY_MAX_REQUESTS", "de/daf/http3_8c.html#a2a2613159e8d21c14c5175f30ec3bcc1", null ],
     [ "H3_FILE_CHUNKS_PER_TICK", "de/daf/http3_8c.html#a803d6bcd034170278ec940df48c1c049", null ],
     [ "H3_INTERNAL_ERROR", "de/daf/http3_8c.html#acfeac8e4c492fe0238f384e20c430dbb", null ],
