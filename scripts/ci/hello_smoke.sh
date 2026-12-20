@@ -21,7 +21,11 @@ log="$work/server.log"
 hdr="$work/headers"
 body="$work/body"
 
-setsid "$bin" >"$log" 2>&1 &
+if command -v setsid >/dev/null 2>&1; then
+    setsid "$bin" >"$log" 2>&1 &
+else
+    "$bin" >"$log" 2>&1 &
+fi
 pid=$!
 
 cleanup() {
