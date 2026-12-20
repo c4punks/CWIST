@@ -773,6 +773,8 @@ pub const Bdr = struct {
                     blob.deinit();
                     return false;
                 }
+                // The cache frees the buffer later, possibly on another thread.
+                _ = c.cwist_gc_scope_disown(blob.ptr);
                 out_data.* = blob.ptr;
                 out_len.* = blob.len;
                 out_free.* = &c.cwist_free;

@@ -963,7 +963,8 @@ pub const OwnedResponse = struct {
 /// calls return false. Call `deinit` exactly once when done with the handle;
 /// it answers 500 if the exchange was never completed.
 pub const AsyncResponse = struct {
-    raw: std.atomic.Value(?*c.cwist_async),
+    raw: ?*c.cwist_async,
+    lock: std.atomic.Value(bool) = .init(false),
 
     const allocator = std.heap.c_allocator;
 
@@ -978,12 +979,33 @@ pub const AsyncResponse = struct {
             return null;
         }
         _ = c.cwist_async_retain(handle);
-        self.* = .{ .raw = .init(handle) };
+        self.* = .{ .raw = handle, .lock = .init(false) };
         return self;
     }
 
+    fn lockState(self: *AsyncResponse) void {
+        while (self.lock.cmpxchgWeak(false, true, .acquire, .monotonic) != null) {
+            std.atomic.spinLoopHint();
+        }
+    }
+
+    fn unlockState(self: *AsyncResponse) void {
+        self.lock.store(false, .release);
+    }
+
     fn take(self: *AsyncResponse) ?*c.cwist_async {
-        return self.raw.swap(null, .acq_rel);
+        self.lockState();
+        defer self.unlockState();
+        const raw = self.raw;
+        self.raw = null;
+        return raw;
+    }
+
+    fn retain(self: *AsyncResponse) ?*c.cwist_async {
+        self.lockState();
+        defer self.unlockState();
+        const raw = self.raw orelse return null;
+        return c.cwist_async_retain(raw);
     }
 
     /// Blocks until dispatch has handed the exchange over. `respond`,
@@ -991,12 +1013,16 @@ pub const AsyncResponse = struct {
     /// calls this only before doing other work that assumes the handler
     /// has returned. Returns at once on the handler's own thread.
     pub fn waitDispatched(self: *AsyncResponse) void {
-        if (self.raw.load(.acquire)) |raw| c.cwist_async_wait_dispatched(raw);
+        const raw = self.retain() orelse return;
+        defer c.cwist_async_release(raw);
+        c.cwist_async_wait_dispatched(raw);
     }
 
     /// Sets a timeout in milliseconds. If still pending upon expiry, answers with 504.
     pub fn setTimeout(self: *AsyncResponse, ms: u64) void {
-        if (self.raw.load(.acquire)) |raw| c.cwist_async_set_timeout(raw, ms);
+        const raw = self.retain() orelse return;
+        defer c.cwist_async_release(raw);
+        c.cwist_async_set_timeout(raw, ms);
     }
 
     /// Completes the exchange with a status code, content-type and body.
@@ -2302,7 +2328,7 @@ fn newTestAsync() ?*AsyncResponse {
     _ = c.cwist_async_retain(raw);
     c.cwist_async_dispatch_ack(raw);
     const self = AsyncResponse.allocator.create(AsyncResponse) catch return null;
-    self.* = .{ .raw = .init(raw) };
+    self.* = .{ .raw = raw, .lock = .init(false) };
     return self;
 }
 

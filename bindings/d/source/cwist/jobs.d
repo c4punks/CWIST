@@ -309,17 +309,19 @@ struct JobQueue
     /// Removes a claimed job for good; `job` is empty afterwards.
     void ack(ref Job job) @trusted
     {
+        auto q = live();
         auto j = job.live();
         job.raw = null;
-        check(cwist_job_queue_ack(live(), j), "cannot acknowledge the job");
+        check(cwist_job_queue_ack(q, j), "cannot acknowledge the job");
     }
 
     /// Returns a claimed job to the queue (or dead-letters it once retries are used up).
     void nack(ref Job job) @trusted
     {
+        auto q = live();
         auto j = job.live();
         job.raw = null;
-        check(cwist_job_queue_nack(live(), j), "cannot return the job");
+        check(cwist_job_queue_nack(q, j), "cannot return the job");
     }
 
     /// Jobs in the dead-letter store.

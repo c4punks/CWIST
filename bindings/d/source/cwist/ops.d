@@ -386,9 +386,9 @@ private extern (C) bool bdrRevalidate(void* arg, void** outData, size_t* outLen,
     try
     {
         auto fresh = (cast(Box!BdrRevalidator*) arg).fn();
-        if (fresh is null)
+        if (fresh.length == 0)
             return false;
-        auto block = cwist_alloc(fresh.length ? fresh.length : 1);
+        auto block = cwist_alloc(fresh.length);
         if (block is null)
             return false;
         // The cache frees the block later, possibly on another thread.
