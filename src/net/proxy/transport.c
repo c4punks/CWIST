@@ -414,6 +414,16 @@ static void *proxy_udp_listener(void *arg) {
                             session = *retired_link;
                             *retired_link = session->next;
                             retired_count--;
+                            if (session_count >= PROXY_UDP_MAX_SESSIONS && sessions) {
+                                proxy_udp_session **oldest = &sessions;
+                                while ((*oldest)->next) oldest = &(*oldest)->next;
+                                proxy_udp_session *victim = *oldest;
+                                *oldest = NULL;
+                                victim->next = retired;
+                                retired = victim;
+                                retired_count++;
+                                session_count--;
+                            }
                             session->next = sessions;
                             sessions = session;
                             session_count++;

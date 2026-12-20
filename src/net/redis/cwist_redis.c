@@ -61,7 +61,7 @@
 #endif
 
 struct cwist_redis {
-    int fd;
+    _Atomic int fd;
     char *host;
     int port;
     char recv_buf[CWIST_REDIS_BUF_SIZE];
@@ -106,6 +106,8 @@ struct cwist_redis_pool {
     int wake_rd;
     int wake_wr;
     size_t timed_waiters;
+    size_t waiters;
+    bool destroying;
 };
 
 /** Build a failed CWIST_ERR_INT16 result carrying @p code (a negative errno).
@@ -191,11 +193,20 @@ static int redis_open_socket(const char *host, int port) {
     return fd;
 }
 
-static int redis_send_deadline(int fd, const char *buf, size_t len, uint64_t deadline);
-
-/** Send a complete frame through the shared SIGPIPE-safe writer. */
+/** Send a complete frame on a blocking socket without defeating SO_SNDTIMEO. */
 static int redis_send_all(int fd, const char *buf, size_t len) {
-    return redis_send_deadline(fd, buf, len, UINT64_MAX);
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, buf + sent, len - sent, CWIST_REDIS_NOSIGNAL);
+        if (n > 0) {
+            sent += (size_t)n;
+            continue;
+        }
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return -ETIMEDOUT;
+        return -EIO;
+    }
+    return 0;
 }
 
 /** Read one CRLF-terminated RESP line from the connection's buffered stream,
@@ -888,8 +899,10 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
         close(fd);
         return NULL;
     }
-    r->fd = fd;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(r);
+    atomic_init(&r->fd, fd);
     r->host = cwist_strdup(host);
+    if (r->host && cwist_full_gc_enabled()) cwist_gc_scope_disown(r->host);
     r->port = port;
     r->recv_len = 0;
     atomic_init(&r->closing, 0);
@@ -902,15 +915,20 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
 }
 
 int cwist_redis_set_timeout_ms(cwist_redis_t *r, int timeout_ms) {
-    if (!r || r->fd < 0 || timeout_ms <= 0) return -1;
+    if (!r || timeout_ms <= 0) return -1;
     struct timeval timeout = {
         .tv_sec = timeout_ms / 1000,
         .tv_usec = (timeout_ms % 1000) * 1000,
     };
-    if (setsockopt(r->fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
-        setsockopt(r->fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0)
-        return -1;
-    return 0;
+    pthread_mutex_lock(&r->mtx);
+    int fd = atomic_load_explicit(&r->fd, memory_order_acquire);
+    int rc = 0;
+    if (fd < 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0)
+        rc = -1;
+    pthread_mutex_unlock(&r->mtx);
+    return rc;
 }
 
 /** Close a connection and free the handle. Shuts the socket down first to wake
@@ -919,9 +937,10 @@ int cwist_redis_set_timeout_ms(cwist_redis_t *r, int timeout_ms) {
 /* Close the socket and free the handle. The caller holds no lock. */
 static void redis_release(cwist_redis_t *r) {
     pthread_mutex_lock(&r->mtx);
-    if (r->fd >= 0) {
-        close(r->fd);
-        r->fd = -1;
+    int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+    if (fd >= 0) {
+        close(fd);
+        atomic_store_explicit(&r->fd, -1, memory_order_release);
     }
     pthread_mutex_unlock(&r->mtx);
     cwist_free(r->host);
@@ -931,7 +950,8 @@ static void redis_release(cwist_redis_t *r) {
 
 void cwist_redis_close(cwist_redis_t *r) {
     if (!r || atomic_exchange(&r->closing, 1)) return;
-    if (r->fd >= 0) (void)shutdown(r->fd, SHUT_RDWR);
+    int fd = atomic_load_explicit(&r->fd, memory_order_acquire);
+    if (fd >= 0) (void)shutdown(fd, SHUT_RDWR);
     /* Called from the subscribe callback of this handle: the message loop
      * still runs on this thread and holds the mutex. It frees the handle
      * when it exits. */
@@ -1032,7 +1052,8 @@ fail:
 static bool redis_peer_is_loopback(const cwist_redis_t *r) {
     struct sockaddr_storage peer;
     socklen_t peer_len = sizeof(peer);
-    if (getpeername(r->fd, (struct sockaddr *)&peer, &peer_len) != 0) return false;
+    int fd = atomic_load_explicit(&r->fd, memory_order_acquire);
+    if (fd < 0 || getpeername(fd, (struct sockaddr *)&peer, &peer_len) != 0) return false;
     if (peer.ss_family == AF_INET)
         return ntohl(((const struct sockaddr_in *)&peer)->sin_addr.s_addr) == INADDR_LOOPBACK;
     if (peer.ss_family == AF_INET6)
@@ -1236,9 +1257,12 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     r->sub_thread = pthread_self();
     atomic_store(&r->sub_active, 1);
 
-    if (redis_send_all(r->fd, cmd->data, strlen(cmd->data)) != 0) {
+    bool sub_failed = false;
+    if (redis_send_all(atomic_load_explicit(&r->fd, memory_order_relaxed), cmd->data,
+                       strlen(cmd->data)) != 0) {
         cwist_sstring_destroy(cmd);
         err = redis_fail(-EIO);
+        sub_failed = true;
         goto done;
     }
     cwist_sstring_destroy(cmd);
@@ -1249,7 +1273,10 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
         char *out = NULL;
         err = read_reply(r, &out, NULL, NULL);
         cwist_free(out);
-        if (err.error.err_i16 != 0) goto done;
+        if (err.error.err_i16 != 0) {
+            sub_failed = true;
+            goto done;
+        }
     }
 
     /* Blocking read loop for messages. The loop keeps holding the connection
@@ -1261,15 +1288,20 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     while (!atomic_load(&r->closing)) {
         char line[CWIST_REDIS_LINE_MAX];
         size_t line_len = 0;
-        if (redis_recv_line(r, line, sizeof(line), &line_len) != 0) break;
+        if (redis_recv_line(r, line, sizeof(line), &line_len) != 0) {
+            sub_failed = true;
+            break;
+        }
         if (line_len == 0 || line[0] != '*') {
             err = redis_fail(-EPROTO);
+            sub_failed = true;
             break;
         }
         long long arr_count = 0;
         if (!redis_parse_ll(line + 1, line_len - 1, &arr_count) || arr_count < 3 ||
             arr_count > CWIST_REDIS_MAX_REPLY_ELEMENTS) {
             err = redis_fail(-EPROTO);
+            sub_failed = true;
             break;
         }
 
@@ -1296,6 +1328,7 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
             cwist_free(type);
             cwist_free(channel);
             cwist_free(message);
+            sub_failed = true;
             break;
         }
 
@@ -1306,6 +1339,12 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     }
 
 done:
+    if (sub_failed || err.error.err_i16 != 0 || r->recv_len != 0) {
+        if (r->pooled)
+            redis_conn_discard(r);
+        else
+            r->poisoned = true;
+    }
     atomic_store(&r->sub_active, 0);
     bool release = r->sub_close_deferred;
     pthread_mutex_unlock(&r->mtx);
@@ -1326,9 +1365,14 @@ cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t m
 
     cwist_redis_pool_t *pool = cwist_alloc(sizeof(*pool));
     if (!pool) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pool);
     pool->wake_rd = -1;
     pool->wake_wr = -1;
+    pool->timed_waiters = 0;
+    pool->waiters = 0;
+    pool->destroying = false;
     pool->host = cwist_strdup(host);
+    if (pool->host && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->host);
     pool->port = port;
     pool->max_conns = max_conns;
     pool->conns = cwist_alloc_array(max_conns, sizeof(cwist_redis_t *));
@@ -1346,7 +1390,8 @@ cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t m
 
     /* Cache the resolved peer once so request-time reconnects need no DNS. */
     pool->peer_len = (socklen_t)sizeof(pool->peer);
-    if (getpeername(pool->conns[0]->fd, (struct sockaddr *)&pool->peer, &pool->peer_len) != 0)
+    if (getpeername(atomic_load_explicit(&pool->conns[0]->fd, memory_order_relaxed),
+                    (struct sockaddr *)&pool->peer, &pool->peer_len) != 0)
         pool->peer_len = 0;
     pool->owner_pid = getpid();
 
@@ -1390,6 +1435,29 @@ fail:
 void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
     if (!pool) return;
     pthread_mutex_lock(&pool->mtx);
+    pool->destroying = true;
+    pthread_cond_broadcast(&pool->cond);
+    if (pool->timed_waiters > 0 && pool->wake_wr >= 0) {
+        const char b = 1;
+        for (size_t w = 0; w < pool->timed_waiters; w++) {
+            ssize_t n = write(pool->wake_wr, &b, 1);
+            (void)n;
+        }
+    }
+    for (size_t i = 0; i < pool->max_conns; i++) {
+        if (!pool->available[i] && pool->conns[i]) {
+            int fd = atomic_load_explicit(&pool->conns[i]->fd, memory_order_acquire);
+            if (fd >= 0) (void)shutdown(fd, SHUT_RDWR);
+        }
+    }
+    for (;;) {
+        bool busy = (pool->timed_waiters > 0 || pool->waiters > 0);
+        for (size_t i = 0; i < pool->max_conns && !busy; i++) {
+            if (!pool->available[i]) busy = true;
+        }
+        if (!busy) break;
+        pthread_cond_wait(&pool->cond, &pool->mtx);
+    }
     for (size_t i = 0; i < pool->max_conns; i++) {
         if (pool->conns[i]) cwist_redis_close(pool->conns[i]);
     }
@@ -1409,20 +1477,22 @@ void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
  * is reconnected (to the cached peer, within CWIST_REDIS_CONNECT_TIMEOUT_MS)
  * before it is handed out; if
  * that fails the command fails on the closed handle as before.
- * @return A connection marked in-use; NULL when @p pool is NULL or inherited
- *         across fork. */
+ * @return A connection marked in-use; NULL when @p pool is NULL, destroying,
+ *         or inherited across fork. */
 static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
     if (!pool || pool->owner_pid != getpid()) return NULL;
     pthread_mutex_lock(&pool->mtx);
-    while (1) {
+    while (!pool->destroying) {
         for (size_t i = 0; i < pool->max_conns; i++) {
             if (pool->available[i]) {
                 pool->available[i] = false;
                 pthread_mutex_unlock(&pool->mtx);
                 cwist_redis_t *r = pool->conns[i];
                 pthread_mutex_lock(&r->mtx);
-                if (r->fd >= 0 && redis_conn_unclean(r)) redis_conn_discard(r);
-                if (r->fd < 0)
+                if (atomic_load_explicit(&r->fd, memory_order_relaxed) >= 0 &&
+                    redis_conn_unclean(r))
+                    redis_conn_discard(r);
+                if (atomic_load_explicit(&r->fd, memory_order_relaxed) < 0)
                     (void)redis_reconnect(
                         pool, r,
                         redis_now_ns() + (uint64_t)CWIST_REDIS_CONNECT_TIMEOUT_MS * 1000000ULL);
@@ -1432,6 +1502,8 @@ static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
         }
         pthread_cond_wait(&pool->cond, &pool->mtx);
     }
+    pthread_mutex_unlock(&pool->mtx);
+    return NULL;
 }
 
 /** Return a connection to the pool and signal a waiting acquirer (one
@@ -1442,7 +1514,10 @@ static void redis_pool_release(cwist_redis_pool_t *pool, cwist_redis_t *r) {
     for (size_t i = 0; i < pool->max_conns; i++) {
         if (pool->conns[i] == r) {
             pool->available[i] = true;
-            pthread_cond_signal(&pool->cond);
+            if (pool->destroying)
+                pthread_cond_broadcast(&pool->cond);
+            else
+                pthread_cond_signal(&pool->cond);
             if (pool->timed_waiters > 0 && pool->wake_wr >= 0) {
                 /* Non-blocking; a full pipe is already readable. */
                 const char b = 1;
@@ -1549,6 +1624,7 @@ static void redis_pool_wait_until(cwist_redis_pool_t *pool, uint64_t deadline) {
         if (pool->timed_waiters == 0) {
             while (read(pool->wake_rd, sink, sizeof(sink)) > 0) {
             }
+            if (pool->destroying) pthread_cond_broadcast(&pool->cond);
         } else {
             ssize_t n = read(pool->wake_rd, sink, 1);
             (void)n;
@@ -1558,9 +1634,12 @@ static void redis_pool_wait_until(cwist_redis_pool_t *pool, uint64_t deadline) {
     /* Pipe allocation failed: use short monotonic rechecks, not a
      * realtime condition timer that can jump backwards or be coalesced. */
     int ms = redis_remaining_ms(deadline);
+    pool->waiters++;
     pthread_mutex_unlock(&pool->mtx);
     if (ms > 0) (void)poll(NULL, 0, ms < 2 ? ms : 2);
     pthread_mutex_lock(&pool->mtx);
+    pool->waiters--;
+    if (pool->waiters == 0 && pool->destroying) pthread_cond_broadcast(&pool->cond);
 }
 
 /** Claim a free slot before @p deadline, preferring one whose socket is
@@ -1568,16 +1647,20 @@ static void redis_pool_wait_until(cwist_redis_pool_t *pool, uint64_t deadline) {
  * checked, so a release signal consumed here is never lost: either this
  * caller takes the slot (and later releases it, signalling again) or no
  * slot was free.
- * @return 0 with *@p out set, or -ETIMEDOUT. */
+ * @return 0 with *@p out set, -ECANCELED if destroying, or -ETIMEDOUT. */
 static int redis_pool_acquire_deadline(cwist_redis_pool_t *pool, uint64_t deadline,
                                        cwist_redis_t **out) {
     pthread_mutex_lock(&pool->mtx);
     for (;;) {
+        if (pool->destroying) {
+            pthread_mutex_unlock(&pool->mtx);
+            return -ECANCELED;
+        }
         size_t pick = pool->max_conns;
         for (size_t i = 0; i < pool->max_conns; i++) {
             if (!pool->available[i]) continue;
             if (pick == pool->max_conns) pick = i;
-            if (pool->conns[i]->fd >= 0) {
+            if (atomic_load_explicit(&pool->conns[i]->fd, memory_order_acquire) >= 0) {
                 pick = i;
                 break;
             }

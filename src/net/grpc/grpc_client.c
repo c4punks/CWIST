@@ -15,6 +15,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/grpc/grpc_client.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "grpc_status_message.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -424,6 +425,11 @@ static int grpc_client_hpack_insert(cwist_grpc_client *c, const char *name, cons
         cwist_free(e);
         return -1;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(e);
+        cwist_gc_scope_disown(e->name);
+        cwist_gc_scope_disown(e->value);
+    }
     strcpy(e->name, name);
     strcpy(e->value, value);
     e->size = size;
@@ -719,6 +725,7 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
     if (!host || !port) return NULL;
     cwist_grpc_client *c = cwist_alloc(sizeof(*c));
     if (!c) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c);
     memset(c, 0, sizeof(*c));
     c->fd = -1;
     pthread_mutex_init(&c->mu, NULL);
@@ -743,6 +750,7 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
         if (c->authority) strcpy(c->authority, buf);
     }
     if (!c->authority) goto fail;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c->authority);
 
     c->fd = grpc_client_tcp_connect(host, port);
     if (c->fd < 0) goto fail;
@@ -865,6 +873,10 @@ static int grpc_client_queue_msg(void *ctx, const cwist_grpc_message *message) {
         cwist_free(node);
         return -1;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(node);
+        cwist_gc_scope_disown(node->data);
+    }
     if (message->len) memcpy(node->data, message->data, message->len);
     node->len = message->len;
     node->next = NULL;
@@ -913,6 +925,8 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
     } else if (strcmp(name, "grpc-message") == 0) {
         cwist_free(hc->call->status_message);
         hc->call->status_message = cwist_grpc_status_message_decode(value);
+        if (hc->call->status_message && cwist_full_gc_enabled())
+            cwist_gc_scope_disown(hc->call->status_message);
     } else if (strcmp(name, "grpc-retry-pushback-ms") == 0) {
         /* gRFC A6 pushback: ASCII signed 32-bit; negative or unparseable
          * means the server asks the client not to retry at all. */
@@ -1247,6 +1261,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 call->status = CWIST_GRPC_UNAVAILABLE;
                 cwist_free(call->status_message);
                 call->status_message = cwist_alloc(32);
+                if (call->status_message && cwist_full_gc_enabled())
+                    cwist_gc_scope_disown(call->status_message);
                 if (call->status_message)
                     snprintf(call->status_message, 32, "HTTP status %d", hc.http_status);
                 rc = 1;
@@ -1313,6 +1329,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     call->status = CWIST_GRPC_INTERNAL;
                     cwist_free(call->status_message);
                     call->status_message = cwist_alloc(32);
+                    if (call->status_message && cwist_full_gc_enabled())
+                        cwist_gc_scope_disown(call->status_message);
                     if (call->status_message)
                         strcpy(call->status_message, "malformed gRPC message frame");
                     rc = 1;
@@ -1364,6 +1382,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
         call->status = CWIST_GRPC_UNAVAILABLE;
         cwist_free(call->status_message);
         call->status_message = cwist_alloc(32);
+        if (call->status_message && cwist_full_gc_enabled())
+            cwist_gc_scope_disown(call->status_message);
         if (call->status_message) strcpy(call->status_message, "connection error");
     }
     return rc;
@@ -1374,6 +1394,8 @@ deadline:
     call->status = CWIST_GRPC_DEADLINE_EXCEEDED;
     cwist_free(call->status_message);
     call->status_message = cwist_alloc(32);
+    if (call->status_message && cwist_full_gc_enabled())
+        cwist_gc_scope_disown(call->status_message);
     if (call->status_message) strcpy(call->status_message, "deadline exceeded");
     grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id, (uint8_t[]){0, 0, 0, 0x08},
                             4, grpc_client_now_ms() + 500);
@@ -1385,6 +1407,8 @@ transport_fail:
     call->status = CWIST_GRPC_UNAVAILABLE;
     cwist_free(call->status_message);
     call->status_message = cwist_alloc(32);
+    if (call->status_message && cwist_full_gc_enabled())
+        cwist_gc_scope_disown(call->status_message);
     if (call->status_message) strcpy(call->status_message, "transport error");
     return -1;
 }
@@ -1479,6 +1503,7 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
         pthread_mutex_unlock(&c->mu);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(call);
     memset(call, 0, sizeof(*call));
     call->client = c;
     call->stream_id = c->next_stream_id;

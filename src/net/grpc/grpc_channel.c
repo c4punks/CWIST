@@ -1202,15 +1202,17 @@ static int grpc_json_retry_policy(const cJSON *obj, cwist_grpc_retry_policy *out
     const cJSON *max = cJSON_GetObjectItemCaseSensitive(obj, "maxBackoff");
     const cJSON *mult = cJSON_GetObjectItemCaseSensitive(obj, "backoffMultiplier");
     const cJSON *codes = cJSON_GetObjectItemCaseSensitive(obj, "retryableStatusCodes");
-    if (!cJSON_IsNumber(max_attempts) || max_attempts->valuedouble < 2 ||
-        max_attempts->valuedouble > 1000 ||
+    if (!cJSON_IsNumber(max_attempts) || !cwist_number_double_is_finite(max_attempts->valuedouble) ||
+        max_attempts->valuedouble < 2 || max_attempts->valuedouble > 1000 ||
         max_attempts->valuedouble != (double)(int)max_attempts->valuedouble)
         return -1;
     uint64_t initial_ms, max_ms;
     if (grpc_json_duration_ms(initial, &initial_ms) != 0 ||
         grpc_json_duration_ms(max, &max_ms) != 0)
         return -1;
-    if (!cJSON_IsNumber(mult) || mult->valuedouble <= 0) return -1;
+    if (!cJSON_IsNumber(mult) || !cwist_number_double_is_finite(mult->valuedouble) ||
+        mult->valuedouble <= 0)
+        return -1;
     if (!cJSON_IsArray(codes) || cJSON_GetArraySize((cJSON *)codes) == 0) return -1;
     uint32_t mask = 0;
     const cJSON *code;
@@ -1303,9 +1305,10 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
     if (rt) {
         const cJSON *max_tokens = cJSON_GetObjectItemCaseSensitive(rt, "maxTokens");
         const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(rt, "tokenRatio");
-        if (!cJSON_IsNumber(max_tokens) || max_tokens->valuedouble <= 0 ||
-            max_tokens->valuedouble > 1000 || !cJSON_IsNumber(ratio) || ratio->valuedouble <= 0 ||
-            ratio->valuedouble > (double)INT_MAX / 1000.0)
+        if (!cJSON_IsNumber(max_tokens) || !cwist_number_double_is_finite(max_tokens->valuedouble) ||
+            max_tokens->valuedouble <= 0 || max_tokens->valuedouble > 1000 ||
+            !cJSON_IsNumber(ratio) || !cwist_number_double_is_finite(ratio->valuedouble) ||
+            ratio->valuedouble <= 0 || ratio->valuedouble > (double)INT_MAX / 1000.0)
             goto invalid;
         throttle.max_tokens = max_tokens->valuedouble;
         /* A6: decimal places beyond 3 are ignored */
