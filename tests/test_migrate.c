@@ -3,15 +3,18 @@
  * @brief Unit tests for the DB migration and db_crypt modules.
  */
 
+#define _POSIX_C_SOURCE 200809L
 #include <cwist/core/db/migrate.h>
 #include <cwist/security/db_crypt/db_crypt.h>
 #include <sqlite3.h>
 #include <openssl/hmac.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #define TEST_DB_CRYPT_AUTH_TAG_LEN 32
 
@@ -434,6 +437,90 @@ static void test_migrate_down_version_error(void) {
     printf("  Passed.\n");
 }
 
+static void test_migrate_down_missing_applied_version_fails(void) {
+    printf("Testing migrate down fails when latest applied version is missing...\n");
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+
+    const cwist_migration_t full[] = {
+        {1, "t1", "CREATE TABLE t1 (id INTEGER);", "DROP TABLE t1;"},
+        {2, "t2", "CREATE TABLE t2 (id INTEGER);", "DROP TABLE t2;"},
+        {3, "t3", "CREATE TABLE t3 (id INTEGER);", "DROP TABLE t3;"},
+    };
+    assert(cwist_migrate_up(db, full, 3) == CWIST_MIGRATE_OK);
+    assert(cwist_migrate_version(db) == 3);
+
+    /* Omit v3 from caller's list; rolling back 1 step must fail rather than skipping v3. */
+    assert(cwist_migrate_down(db, full, 2, 1) == CWIST_MIGRATE_ERR_GENERIC);
+    assert(cwist_migrate_version(db) == 3);
+
+    sqlite3_stmt *stmt = NULL;
+    assert(sqlite3_prepare_v2(db, "SELECT count(*) FROM sqlite_master WHERE name='t2';", -1, &stmt,
+                              NULL) == SQLITE_OK);
+    assert(sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0) == 1);
+    sqlite3_finalize(stmt);
+
+    sqlite3_close(db);
+    printf("  Passed.\n");
+}
+
+typedef struct {
+    const char *path;
+    const cwist_migration_t *migs;
+    int count;
+    int rc;
+} concurrent_migrate_ctx_t;
+
+static void *concurrent_migrate_worker(void *arg) {
+    concurrent_migrate_ctx_t *ctx = (concurrent_migrate_ctx_t *)arg;
+    sqlite3 *db = NULL;
+    if (sqlite3_open(ctx->path, &db) != SQLITE_OK) {
+        ctx->rc = CWIST_MIGRATE_ERR_SQL;
+        return NULL;
+    }
+    sqlite3_busy_timeout(db, 5000);
+    ctx->rc = cwist_migrate_up(db, ctx->migs, ctx->count);
+    sqlite3_close(db);
+    return NULL;
+}
+
+static void test_migrate_up_concurrent_immediate(void) {
+    printf("Testing concurrent migrate up serializes cleanly...\n");
+    char tmpl[] = "/tmp/cwist_migrate_conc.XXXXXX";
+    int fd = mkstemp(tmpl);
+    assert(fd >= 0);
+    close(fd);
+
+    const cwist_migration_t migs[] = {
+        {1, "c1", "CREATE TABLE c1 (id INTEGER PRIMARY KEY);", "DROP TABLE c1;"},
+        {2, "c2", "CREATE TABLE c2 (id INTEGER PRIMARY KEY);", "DROP TABLE c2;"},
+        {3, "c3", "CREATE TABLE c3 (id INTEGER PRIMARY KEY);", "DROP TABLE c3;"},
+        {4, "c4", "CREATE TABLE c4 (id INTEGER PRIMARY KEY);", "DROP TABLE c4;"},
+    };
+    /* Pre-create the history table so both connections race on BEGIN IMMEDIATE. */
+    sqlite3 *setup = NULL;
+    assert(sqlite3_open(tmpl, &setup) == SQLITE_OK);
+    assert(cwist_migrate_version(setup) == 0);
+    sqlite3_close(setup);
+
+    concurrent_migrate_ctx_t ctx1 = {tmpl, migs, 4, -1};
+    concurrent_migrate_ctx_t ctx2 = {tmpl, migs, 4, -1};
+    pthread_t t1, t2;
+    assert(pthread_create(&t1, NULL, concurrent_migrate_worker, &ctx1) == 0);
+    assert(pthread_create(&t2, NULL, concurrent_migrate_worker, &ctx2) == 0);
+    assert(pthread_join(t1, NULL) == 0);
+    assert(pthread_join(t2, NULL) == 0);
+    assert(ctx1.rc == CWIST_MIGRATE_OK);
+    assert(ctx2.rc == CWIST_MIGRATE_OK);
+
+    sqlite3 *verify = NULL;
+    assert(sqlite3_open(tmpl, &verify) == SQLITE_OK);
+    assert(cwist_migrate_version(verify) == 4);
+    sqlite3_close(verify);
+    unlink(tmpl);
+    printf("  Passed.\n");
+}
+
 int main(void) {
     printf("=== Migration tests ===\n");
     test_migrate_up_and_version();
@@ -445,6 +532,8 @@ int main(void) {
     test_migrate_extreme_versions();
     test_migrate_out_of_order();
     test_migrate_down_version_error();
+    test_migrate_down_missing_applied_version_fails();
+    test_migrate_up_concurrent_immediate();
 
     printf("=== DB Crypt tests ===\n");
     test_db_crypt_roundtrip();
