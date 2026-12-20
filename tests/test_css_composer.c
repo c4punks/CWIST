@@ -1,4 +1,5 @@
 #include <cwist/core/html/css_composer.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/sstring/sstring.h>
 #include <math.h>
 #include <stdio.h>
@@ -89,6 +90,30 @@ void test_css_generation(void) {
     assert(strstr(stylesheet->data, ".btn") != NULL);
 
     cwist_sstring_destroy(stylesheet);
+
+    /* Zero roundness/spacing is allowed. */
+    cfg.roundness_px = 0.0f;
+    cfg.spacing_base_px = 0.0f;
+    cwist_sstring *zero_vars = cwist_css_generate_variables(&cfg);
+    assert(zero_vars != NULL && zero_vars->data != NULL);
+    assert(strstr(zero_vars->data, "--radius-lg: 0.0px;") != NULL);
+    assert(strstr(zero_vars->data, "--space-8: 0.0px;") != NULL);
+    cwist_sstring_destroy(zero_vars);
+
+    /* Negative or float-overflowing inputs must be rejected (no negative sizes or infpx). */
+    cwist_css_config_init(&cfg);
+    cfg.roundness_px = -1.0f;
+    assert(cwist_css_generate_variables(&cfg) == NULL);
+    cwist_css_config_init(&cfg);
+    cfg.spacing_base_px = -0.5f;
+    assert(cwist_css_generate_variables(&cfg) == NULL);
+    cwist_css_config_init(&cfg);
+    cfg.roundness_px = 3e38f; /* * 1.5f overflows float to +inf */
+    assert(cwist_css_generate_variables(&cfg) == NULL);
+    cwist_css_config_init(&cfg);
+    cfg.spacing_base_px = 1e38f; /* * 8.0f overflows float to +inf */
+    assert(cwist_css_generate_variables(&cfg) == NULL);
+
     printf("Passed test_css_generation\n");
 }
 
@@ -203,10 +228,18 @@ void test_minify(void) {
     /* Strings are copied as written, structural characters included. */
     expect_minified("a::before { content: \"  ;  }  \" ; }", "a::before{content:\"  ;  }  \"}");
     expect_minified("q{quotes:'\\'' \"\\\"\"}", "q{quotes:'\\'' \"\\\"\"}");
-    /* An unquoted url() argument may contain ';' and ','. */
+    /* An unquoted url() argument may contain ';' and ',', or escaped '\)'. */
     expect_minified("a{background: url(data:image/png;base64,AA==) no-repeat;}",
                     "a{background:url(data:image/png;base64,AA==) no-repeat}");
     expect_minified("a{background:url( \"x y.png\" )}", "a{background:url(\"x y.png\")}");
+    expect_minified("a { background: url(foo\\(1\\).png) no-repeat; }",
+                    "a{background:url(foo\\(1\\).png) no-repeat}");
+    expect_minified("a{background:url(a\\\\) red;}", "a{background:url(a\\\\) red}");
+    /* Empty custom properties must keep their whitespace value. */
+    expect_minified(":root { --x: ; }", ":root{--x: }");
+    expect_minified(":root { --x: ; color: red; }", ":root{--x: ;color:red}");
+    expect_minified(":root { --a: 1; --b:   ; }", ":root{--a:1;--b: }");
+    expect_minified(":root { --x: }", ":root{--x: }");
     /* calc() needs the spaces around + and -. */
     expect_minified("a{width: calc(100% - 2 * 4px)}", "a{width:calc(100% - 2 * 4px)}");
     expect_minified("@media screen and (min-width: 600px) { a { b: c; } }",
@@ -268,6 +301,34 @@ void test_bundle(void) {
     printf("Passed test_bundle\n");
 }
 
+static void test_scope_full_gc_disown(void) {
+    cwist_full_gc(true);
+    size_t before = cwist_gc_scope_pending_count();
+
+    cwist_css_scope scope;
+    cwist_css_scope_init(&scope, "card");
+    char name[16];
+    for (int i = 0; i < 20; i++) {
+        snprintf(name, sizeof(name), "cls%d", i);
+        const char *scoped = cwist_css_scope_class(&scope, name);
+        assert(scoped != NULL);
+        assert(cwist_css_scope_add_rule(&scope, name, "color: blue;") == 0);
+    }
+
+    /* Long-lived scope allocations must be disowned from the thread's GC scope. */
+    assert(cwist_gc_scope_pending_count() == before);
+
+    /* Flushing the GC scope must not free or corrupt the live cwist_css_scope. */
+    cwist_gc_scope_flush(); /* cwist-ack: cwist_gc_scope_flush */
+    cwist_sstring *css = cwist_css_scope_generate_stylesheet(&scope);
+    assert(css != NULL && css->data != NULL);
+    assert(strstr(css->data, ".cls0-8827595f { color: blue; }\n") != NULL);
+    assert(strstr(css->data, ".cls19-8827595f { color: blue; }\n") != NULL);
+    cwist_sstring_destroy(css);
+    cwist_css_scope_destroy(&scope);
+    printf("Passed test_scope_full_gc_disown\n");
+}
+
 #ifdef CWIST_TEST_WRAP
 static void test_generation_allocation_failures(void) {
     cwist_css_config cfg;
@@ -302,6 +363,7 @@ int main(void) {
     test_scope_stylesheet();
     test_minify();
     test_bundle();
+    test_scope_full_gc_disown();
     printf("All CSS composer tests passed!\n");
     return 0;
 }

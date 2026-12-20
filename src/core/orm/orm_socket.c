@@ -156,7 +156,8 @@ static cJSON *socket_b64_string(const unsigned char *data, int n);
  *
  * @param ctype sqlite3_column_type() read before any text conversion.
  */
-static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ctype) {
+static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ctype,
+                                   bool *embedded_nul) {
     const char *colname = sqlite3_column_name(stmt, i);
     if (!colname) colname = "";
 
@@ -201,14 +202,20 @@ static bool socket_add_legacy_cell(cJSON *row, sqlite3_stmt *stmt, int i, int ct
         const char *ftxt = (const char *)sqlite3_column_text(stmt, i);
         if (!ftxt) return cJSON_AddNullToObject(row, colname) != NULL;
         int ftext_len = sqlite3_column_bytes(stmt, i);
-        if (ftext_len > 0 && memchr(ftxt, '\0', (size_t)ftext_len)) return false;
+        if (ftext_len > 0 && memchr(ftxt, '\0', (size_t)ftext_len)) {
+            if (embedded_nul) *embedded_nul = true;
+            return false;
+        }
         return cJSON_AddStringToObject(row, colname, ftxt) != NULL;
     }
 
     const char *txt = (const char *)sqlite3_column_text(stmt, i);
     if (!txt) return cJSON_AddNullToObject(row, colname) != NULL;
     int text_len = sqlite3_column_bytes(stmt, i);
-    if (text_len > 0 && memchr(txt, '\0', (size_t)text_len)) return false;
+    if (text_len > 0 && memchr(txt, '\0', (size_t)text_len)) {
+        if (embedded_nul) *embedded_nul = true;
+        return false;
+    }
 
     /* Attempt numeric conversion for cleaner JSON. */
     char *endptr = NULL;
@@ -283,7 +290,7 @@ static cJSON *socket_b64_string(const unsigned char *data, int n) {
  * "blob" a base64 string with its byte length in "n"; "null" has no
  * payload.  A TEXT value that only looks numeric keeps t=="text".
  */
-static cJSON *socket_typed_cell(sqlite3_stmt *stmt, int i, int ctype) {
+static cJSON *socket_typed_cell(sqlite3_stmt *stmt, int i, int ctype, bool *embedded_nul) {
     cJSON *cell = cJSON_CreateObject();
     if (!cell) return NULL;
 
@@ -298,10 +305,18 @@ static cJSON *socket_typed_cell(sqlite3_stmt *stmt, int i, int ctype) {
                  cJSON_AddStringToObject(cell, "v", digits);
             break;
         }
-        case SQLITE_FLOAT:
-            ok = cJSON_AddStringToObject(cell, "t", "real") &&
-                 cJSON_AddNumberToObject(cell, "v", sqlite3_column_double(stmt, i));
+        case SQLITE_FLOAT: {
+            double val = sqlite3_column_double(stmt, i);
+            if (isfinite(val)) {
+                ok = cJSON_AddStringToObject(cell, "t", "real") &&
+                     cJSON_AddNumberToObject(cell, "v", val);
+            } else {
+                const char *repr = isnan(val) ? "NaN" : (val < 0 ? "-Inf" : "Inf");
+                ok = cJSON_AddStringToObject(cell, "t", "real") &&
+                     cJSON_AddStringToObject(cell, "v", repr);
+            }
             break;
+        }
         case SQLITE_BLOB: {
             const unsigned char *blob = (const unsigned char *)sqlite3_column_blob(stmt, i);
             int n = sqlite3_column_bytes(stmt, i);
@@ -322,8 +337,12 @@ static cJSON *socket_typed_cell(sqlite3_stmt *stmt, int i, int ctype) {
         case SQLITE_TEXT: {
             const char *text = (const char *)sqlite3_column_text(stmt, i);
             int text_len = sqlite3_column_bytes(stmt, i);
-            ok = text && !(text_len > 0 && memchr(text, '\0', (size_t)text_len)) &&
-                 cJSON_AddStringToObject(cell, "t", "text") &&
+            if (text && text_len > 0 && memchr(text, '\0', (size_t)text_len)) {
+                if (embedded_nul) *embedded_nul = true;
+                ok = false;
+                break;
+            }
+            ok = text && cJSON_AddStringToObject(cell, "t", "text") &&
                  cJSON_AddStringToObject(cell, "v", text);
             break;
         }
@@ -360,6 +379,7 @@ typedef struct {
  */
 static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *acc, char **errmsg) {
     const char *tail = sql;
+    const char *custom_errmsg = NULL;
     int rc = SQLITE_OK;
 
     while (tail && *tail) {
@@ -377,6 +397,7 @@ static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *ac
                 cJSON_Delete(columns);
                 cJSON_Delete(trows);
                 rc = SQLITE_NOMEM;
+                custom_errmsg = "out of memory while serializing query result";
             } else {
                 cJSON_Delete(acc->columns);
                 cJSON_Delete(acc->trows);
@@ -388,6 +409,7 @@ static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *ac
                     if (!column || !cJSON_AddItemToArray(acc->columns, column)) {
                         cJSON_Delete(column);
                         rc = SQLITE_NOMEM;
+                        custom_errmsg = "out of memory while serializing query result";
                         break;
                     }
                 }
@@ -405,12 +427,14 @@ static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *ac
                 cJSON_Delete(row);
                 cJSON_Delete(trow);
                 rc = SQLITE_NOMEM;
+                custom_errmsg = "out of memory while serializing query result";
                 break;
             }
             bool row_ok = true;
+            bool embedded_nul = false;
             for (int i = 0; i < ncols; i++) {
                 int ctype = sqlite3_column_type(stmt, i);
-                cJSON *cell = socket_typed_cell(stmt, i, ctype);
+                cJSON *cell = socket_typed_cell(stmt, i, ctype, &embedded_nul);
                 if (!cell) {
                     row_ok = false;
                     break;
@@ -420,7 +444,7 @@ static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *ac
                     row_ok = false;
                     break;
                 }
-                if (!socket_add_legacy_cell(row, stmt, i, ctype)) {
+                if (!socket_add_legacy_cell(row, stmt, i, ctype, &embedded_nul)) {
                     row_ok = false;
                     break;
                 }
@@ -440,7 +464,13 @@ static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *ac
             if (!row_ok) {
                 cJSON_Delete(row);
                 cJSON_Delete(trow);
-                rc = SQLITE_NOMEM;
+                if (embedded_nul) {
+                    rc = SQLITE_ERROR;
+                    custom_errmsg = "text column contains embedded NUL byte";
+                } else {
+                    rc = SQLITE_NOMEM;
+                    custom_errmsg = "out of memory while serializing query result";
+                }
                 break;
             }
         }
@@ -451,7 +481,10 @@ static int socket_exec_all(sqlite3 *db, const char *sql, query_accumulator_t *ac
         rc = SQLITE_OK;
     }
 
-    if (rc != SQLITE_OK && errmsg) *errmsg = strdup(sqlite3_errmsg(db));
+    if (rc != SQLITE_OK && errmsg) {
+        const char *msg = custom_errmsg ? custom_errmsg : sqlite3_errmsg(db);
+        *errmsg = cwist_strdup(msg ? msg : "unknown sqlite error");
+    }
     return rc;
 }
 
@@ -479,6 +512,8 @@ static void *cwist_orm_socket_worker(void *arg) {
         return NULL;
     }
 
+    sqlite3_busy_timeout(db, 5000);
+
     /* Speed up concurrent access semantics for single-writer scenarios. */
     sqlite3_exec(db, "PRAGMA journal_mode=WAL;", NULL, NULL, NULL);
 
@@ -505,7 +540,7 @@ static void *cwist_orm_socket_worker(void *arg) {
         acc.rows = cJSON_CreateArray();
         acc.columns = cJSON_CreateArray();
         acc.trows = cJSON_CreateArray();
-        /* socket_exec_all() allocates this with strdup, so release it with free(). */
+        /* socket_exec_all() allocates this with cwist_strdup, so release it with cwist_free(). */
         char *errmsg = NULL;
 
         if (!acc.rows || !acc.columns || !acc.trows) {
@@ -521,7 +556,7 @@ static void *cwist_orm_socket_worker(void *arg) {
             cJSON_Delete(acc.rows);
             cJSON_Delete(acc.columns);
             cJSON_Delete(acc.trows);
-            free(errmsg);
+            cwist_free(errmsg);
             break;
         }
 
@@ -531,7 +566,7 @@ static void *cwist_orm_socket_worker(void *arg) {
         } else {
             metadata_ok = metadata_ok && cJSON_AddNullToObject(resp, "error") != NULL;
         }
-        free(errmsg);
+        cwist_free(errmsg);
         if (!metadata_ok) {
             cJSON_Delete(resp);
             cJSON_Delete(acc.rows);
