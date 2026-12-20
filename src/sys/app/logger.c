@@ -4,6 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/logger.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "log_async.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,10 @@ cwist_logger *cwist_logger_create(const char *name) {
      * overrides either way. */
     const char *no_color = getenv("NO_COLOR");
     log->use_colors = !(no_color && no_color[0]) && isatty(STDOUT_FILENO) && isatty(STDERR_FILENO);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(log->name);
+        cwist_gc_scope_disown(log);
+    }
     return log;
 }
 
@@ -61,7 +66,7 @@ void cwist_logger_destroy(cwist_logger *log) {
  * @param level New minimum level; messages below it are suppressed.
  */
 void cwist_logger_set_level(cwist_logger *log, cwist_log_level_t level) {
-    if (log) log->level = level;
+    if (log) __atomic_store_n(&log->level, level, __ATOMIC_RELAXED);
 }
 
 /** @brief Enables or disables ANSI color output in log lines.
@@ -81,7 +86,9 @@ void cwist_logger_set_colors(cwist_logger *log, bool enabled) {
  *       entry point formats the message the same way.
  */
 static void logger_vlog(cwist_logger *log, cwist_log_level_t level, const char *fmt, va_list args) {
-    if (!log || level < log->level || (unsigned)level > CWIST_LOG_ERROR) return;
+    if (!log || (unsigned)level > CWIST_LOG_ERROR ||
+        level < __atomic_load_n(&log->level, __ATOMIC_RELAXED))
+        return;
     FILE *out = level_file(level);
     /* localtime_r() takes glibc's timezone lock on every call, which is the
      * most expensive part of a log line once many threads log at once. The

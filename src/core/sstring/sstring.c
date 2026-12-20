@@ -767,6 +767,11 @@ static cwist_error_t sstring_append_escaped_len(cwist_sstring *str, const char *
     size_t new_size = current_len + (input_len * 6) + 1;
 
     if (str->is_fixed) {
+        if (!str->data) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_NULL_STRING;
+            return err;
+        }
         if (new_size > str->size) {
             cwist_error_t err = make_error(CWIST_ERR_JSON);
             err.error.err_json = cJSON_CreateObject();
@@ -819,7 +824,7 @@ static cwist_error_t sstring_append_escaped_len(cwist_sstring *str, const char *
     }
 
     *ptr = '\0';
-    str->size = (size_t)(ptr - str->data);
+    if (!str->is_fixed) str->size = (size_t)(ptr - str->data);
 
     cwist_error_t err = make_error(CWIST_ERR_INT8);
     err.error.err_i8 = ERR_SSTRING_OKAY;
