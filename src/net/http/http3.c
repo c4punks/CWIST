@@ -430,13 +430,19 @@ static void h3_dgram_kick(h3_conn_ctx_t *cc) {
 typedef struct h3_early_ssl {
     SSL *ssl;
     lsquic_engine_t *engine;
+    int done;
+    int tls_group;
     struct h3_early_ssl *prev, *next;
 } h3_early_ssl_t;
 
+#define H3_EARLY_FAIL_SLOTS 64
 static pthread_mutex_t g_h3_early_lock = PTHREAD_MUTEX_INITIALIZER;
 static h3_early_ssl_t *g_h3_early_head;
 static _Atomic size_t g_h3_early_count;
-static _Atomic int g_h3_early_fail;
+static lsquic_conn_t *g_h3_early_fail_conns[H3_EARLY_FAIL_SLOTS];
+static _Atomic size_t g_h3_early_fail_slots_used;
+static _Atomic unsigned int g_h3_early_fail_overflow;
+static _Atomic int g_h3_early_ex_fail;
 static int g_h3_early_ex_idx = -1;
 static pthread_once_t g_h3_early_once = PTHREAD_ONCE_INIT;
 /* Ex-data value of an SSL whose handshake completed before its connection
@@ -444,6 +450,68 @@ static pthread_once_t g_h3_early_once = PTHREAD_ONCE_INIT;
  * callbacks right after SSL_CB_HANDSHAKE_DONE, which must not park it. */
 static char g_h3_early_done_marker;
 #define H3_EARLY_DONE ((void *)&g_h3_early_done_marker)
+
+static void h3_early_note_fail(lsquic_conn_t *conn) {
+    if (!conn) {
+        atomic_fetch_add_explicit(&g_h3_early_fail_overflow, 1, memory_order_release);
+        return;
+    }
+    pthread_mutex_lock(&g_h3_early_lock);
+    size_t empty = H3_EARLY_FAIL_SLOTS;
+    for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
+        if (g_h3_early_fail_conns[i] == conn) {
+            pthread_mutex_unlock(&g_h3_early_lock);
+            return;
+        }
+        if (empty == H3_EARLY_FAIL_SLOTS && !g_h3_early_fail_conns[i]) empty = i;
+    }
+    if (empty < H3_EARLY_FAIL_SLOTS) {
+        g_h3_early_fail_conns[empty] = conn;
+        atomic_fetch_add_explicit(&g_h3_early_fail_slots_used, 1, memory_order_release);
+        pthread_mutex_unlock(&g_h3_early_lock);
+        return;
+    }
+    pthread_mutex_unlock(&g_h3_early_lock);
+    atomic_fetch_add_explicit(&g_h3_early_fail_overflow, 1, memory_order_release);
+}
+
+static void h3_early_clear_fail(lsquic_conn_t *conn) {
+    if (!conn || atomic_load_explicit(&g_h3_early_fail_slots_used, memory_order_acquire) == 0)
+        return;
+    pthread_mutex_lock(&g_h3_early_lock);
+    for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
+        if (g_h3_early_fail_conns[i] == conn) {
+            g_h3_early_fail_conns[i] = NULL;
+            atomic_fetch_sub_explicit(&g_h3_early_fail_slots_used, 1, memory_order_relaxed);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_h3_early_lock);
+}
+
+static bool h3_early_consume_fail(lsquic_conn_t *conn) {
+    if (conn && atomic_load_explicit(&g_h3_early_fail_slots_used, memory_order_acquire) > 0) {
+        bool found = false;
+        pthread_mutex_lock(&g_h3_early_lock);
+        for (size_t i = 0; i < H3_EARLY_FAIL_SLOTS; i++) {
+            if (g_h3_early_fail_conns[i] == conn) {
+                g_h3_early_fail_conns[i] = NULL;
+                atomic_fetch_sub_explicit(&g_h3_early_fail_slots_used, 1, memory_order_relaxed);
+                found = true;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&g_h3_early_lock);
+        if (found) return true;
+    }
+    unsigned int ovf = atomic_load_explicit(&g_h3_early_fail_overflow, memory_order_acquire);
+    while (ovf > 0) {
+        if (atomic_compare_exchange_weak_explicit(&g_h3_early_fail_overflow, &ovf, ovf - 1,
+                                                  memory_order_acq_rel, memory_order_acquire))
+            return true;
+    }
+    return false;
+}
 
 static void h3_early_unlink_locked(h3_early_ssl_t *e) {
     if (e->prev)
@@ -469,7 +537,7 @@ static void h3_early_ex_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad, int in
 static void h3_early_ex_init(void) {
     g_h3_early_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, h3_early_ex_free);
     if (g_h3_early_ex_idx < 0)
-        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
+        atomic_store_explicit(&g_h3_early_ex_fail, 1, memory_order_release);
 }
 
 /* Drop @p ssl's entry, if it has one; with @p done, also mark the SSL so
@@ -498,21 +566,23 @@ static void h3_early_note(SSL *ssl, lsquic_conn_t *conn) {
     }
     pthread_once(&g_h3_early_once, h3_early_ex_init);
     if (g_h3_early_ex_idx < 0) {
-        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
+        atomic_store_explicit(&g_h3_early_ex_fail, 1, memory_order_release);
         return;
     }
     if (SSL_get_ex_data(ssl, g_h3_early_ex_idx)) return;
     h3_early_ssl_t *e = (h3_early_ssl_t *)cwist_alloc(sizeof(*e));
     if (!e) {
-        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
-        return; /* h3_early_claim() fails closed while g_h3_early_fail is set */
+        h3_early_note_fail(conn);
+        return;
     }
     cwist_gc_scope_disown(e);
     e->ssl = ssl;
     e->engine = lsquic_conn_get_engine(conn);
+    e->done = 0;
+    e->tls_group = 0;
     e->prev = NULL;
     if (SSL_set_ex_data(ssl, g_h3_early_ex_idx, e) != 1) {
-        atomic_store_explicit(&g_h3_early_fail, 1, memory_order_release);
+        h3_early_note_fail(conn);
         cwist_free(e);
         return;
     }
@@ -525,23 +595,33 @@ static void h3_early_note(SSL *ssl, lsquic_conn_t *conn) {
 }
 
 /* on_new_conn, engine thread: whether @p conn's SSL was parked as being in
- * early data (and take it off the list). Fails closed if any earlier
- * tracking attempt failed. */
-static bool h3_early_claim(lsquic_conn_t *conn) {
-    if (atomic_load_explicit(&g_h3_early_fail, memory_order_acquire) != 0) return true;
+ * early data (and take it off the list). If SSL_CB_HANDSHAKE_DONE already
+ * fired for the parked entry, sets *out_done = true and *out_group to the
+ * negotiated key-exchange group. */
+static bool h3_early_claim(lsquic_conn_t *conn, bool *out_done, int *out_group) {
+    if (out_done) *out_done = false;
+    if (out_group) *out_group = 0;
+    if (atomic_load_explicit(&g_h3_early_ex_fail, memory_order_acquire) != 0) return true;
+    if (h3_early_consume_fail(conn)) return true;
     if (atomic_load_explicit(&g_h3_early_count, memory_order_relaxed) == 0) return false;
     lsquic_engine_t *engine = lsquic_conn_get_engine(conn);
     SSL *found = NULL;
+    bool done = false;
+    int group = 0;
     pthread_mutex_lock(&g_h3_early_lock);
     for (h3_early_ssl_t *e = g_h3_early_head; e; e = e->next) {
         if (e->engine == engine && lsquic_ssl_to_conn(e->ssl) == conn) {
             found = e->ssl;
+            done = (e->done != 0);
+            group = e->tls_group;
             break;
         }
     }
     pthread_mutex_unlock(&g_h3_early_lock);
     if (!found) return false;
-    h3_early_forget(found, false);
+    h3_early_forget(found, done);
+    if (out_done) *out_done = done;
+    if (out_group) *out_group = group;
     return true;
 }
 
@@ -1663,7 +1743,12 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
         return NULL;
     }
     cc->h3_ctx = h3_ctx;
-    cc->tls_early = h3_early_claim(conn) ? 1 : 0;
+    bool early_done = false;
+    int early_group = 0;
+    bool early = h3_early_claim(conn, &early_done, &early_group);
+    cc->tls_early = (early && !early_done) ? 1 : 0;
+    cc->tls_done = early_done ? 1 : 0;
+    if (early_done && early_group) cc->tls_group = early_group;
     pthread_mutex_init(&cc->dgram_lock, NULL);
     cc->conn = conn;
     cc->owner = pthread_self();
@@ -1682,6 +1767,7 @@ static lsquic_conn_ctx_t *cwist_h3_on_new_conn(void *stream_if_ctx, lsquic_conn_
  */
 static void cwist_h3_on_conn_closed(lsquic_conn_t *conn) {
     if (!conn) return;
+    h3_early_clear_fail(conn);
     char errbuf[256] = {0};
     enum LSQUIC_CONN_STATUS status = lsquic_conn_status(conn, errbuf, sizeof(errbuf));
     fprintf(stderr, "[HTTP/3] Conn close status=%d msg=%s\n", (int)status,
@@ -4200,13 +4286,27 @@ static void cwist_h3_tls_info_cb(const SSL *ssl, int where, int ret) {
             cc->tls_group = SSL_get_group_id(ssl);
             cc->tls_early = 0;
             cc->tls_done = 1;
-        } else if (SSL_in_early_data(ssl)) {
+        } else {
             /* Keep any already-parked early-data entry until
-             * h3_early_claim() transfers it to the new conn ctx; only mark
-             * H3_EARLY_DONE when no entry is parked. */
+             * h3_early_claim() transfers it to the new conn ctx; record that
+             * the handshake finished so post-handshake streams do not stay
+             * stuck in early state. Only mark H3_EARLY_DONE when no entry is
+             * parked and SSL_in_early_data() is still set. */
             pthread_once(&g_h3_early_once, h3_early_ex_init);
-            if (g_h3_early_ex_idx >= 0 && !SSL_get_ex_data(ssl, g_h3_early_ex_idx)) {
-                SSL_set_ex_data((SSL *)ssl, g_h3_early_ex_idx, H3_EARLY_DONE);
+            if (g_h3_early_ex_idx >= 0) {
+                void *v = SSL_get_ex_data(ssl, g_h3_early_ex_idx);
+                if (v && v != H3_EARLY_DONE) {
+                    h3_early_ssl_t *e = (h3_early_ssl_t *)v;
+                    int group = SSL_get_group_id(ssl);
+                    pthread_mutex_lock(&g_h3_early_lock);
+                    e->done = 1;
+                    e->tls_group = group;
+                    pthread_mutex_unlock(&g_h3_early_lock);
+                } else if (!v && SSL_in_early_data(ssl)) {
+                    if (SSL_set_ex_data((SSL *)ssl, g_h3_early_ex_idx, H3_EARLY_DONE) != 1) {
+                        h3_early_note_fail(conn);
+                    }
+                }
             }
         }
         return;

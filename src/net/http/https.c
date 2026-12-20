@@ -126,6 +126,33 @@ typedef struct {
 static https_thread_pool_t g_https_pool;
 static _Atomic bool g_https_pool_initialized = false;
 static pthread_mutex_t g_https_pool_lifecycle_mu = PTHREAD_MUTEX_INITIALIZER;
+/* Separate short-held gate protecting pool submitters from racing with
+ * https_pool_destroy() tearing down mutex/conds/queue. Never held across
+ * pthread_join() or blocking waits on the task queue. */
+static pthread_mutex_t g_https_pool_gate_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_https_pool_submitters_cond = PTHREAD_COND_INITIALIZER;
+static bool g_https_pool_accepting = false;
+static size_t g_https_pool_active_submitters = 0;
+
+static bool https_pool_submit_enter(void) {
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    if (!g_https_pool_accepting) {
+        pthread_mutex_unlock(&g_https_pool_gate_mu);
+        return false;
+    }
+    g_https_pool_active_submitters++;
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+    return true;
+}
+
+static void https_pool_submit_leave(void) {
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    g_https_pool_active_submitters--;
+    if (g_https_pool_active_submitters == 0)
+        pthread_cond_broadcast(&g_https_pool_submitters_cond);
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+}
+
 /* Counts https_pool_destroy() calls; a response write compares the value it
  * started with to tell that the pool stopped while it was running. */
 static atomic_uint g_https_pool_stop_epoch;
@@ -346,6 +373,9 @@ int https_pool_init(void) {
         }
         g_https_pool.nthreads++;
     }
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    g_https_pool_accepting = true;
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
     atomic_store_explicit(&g_https_pool_initialized, true, memory_order_release);
     pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
     return 0;
@@ -377,14 +407,20 @@ void https_pool_submit(int client_fd, cwist_https_context *ctx,
  */
 void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *ctx,
                              void (*handler)(cwist_https_connection *, void *), void *user_ctx) {
+    if (!https_pool_submit_enter()) {
+        if (pres_ssl) SSL_free(pres_ssl);
+        if (client_fd >= 0) close(client_fd);
+        return;
+    }
     pthread_mutex_lock(&g_https_pool.mutex);
     while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     }
     if (g_https_pool.shutdown) {
         pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
         if (pres_ssl) SSL_free(pres_ssl);
-        close(client_fd);
+        if (client_fd >= 0) close(client_fd);
         return;
     }
     g_https_pool.queue[g_https_pool.tail].client_fd = client_fd;
@@ -398,6 +434,7 @@ void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *
     pthread_cond_signal(&g_https_pool.cond_not_empty);
     https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
 }
 
 /**
@@ -412,12 +449,17 @@ void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *
 void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *ctx,
                             void (*handler)(cwist_https_connection *, void *), void *user_ctx) {
     if (!conn) return;
+    if (!https_pool_submit_enter()) {
+        cwist_https_close_connection(conn);
+        return;
+    }
     pthread_mutex_lock(&g_https_pool.mutex);
     while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     }
     if (g_https_pool.shutdown) {
         pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
         cwist_https_close_connection(conn);
         return;
     }
@@ -435,6 +477,7 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     pthread_cond_signal(&g_https_pool.cond_not_empty);
     https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
 }
 
 /* The pool context of the cleartext connections this pool serves (h2c,
@@ -445,11 +488,13 @@ static cwist_https_context g_https_cleartext_ctx;
 bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
                                  void (*handler)(cwist_https_connection *, void *),
                                  void *user_ctx) {
-    if (fd < 0 || !handler ||
-        !atomic_load_explicit(&g_https_pool_initialized, memory_order_acquire))
+    if (fd < 0 || !handler || !https_pool_submit_enter())
         return false;
     cwist_https_connection *conn = (cwist_https_connection *)cwist_alloc(sizeof(*conn));
-    if (!conn) return false;
+    if (!conn) {
+        https_pool_submit_leave();
+        return false;
+    }
     memset(conn, 0, sizeof(*conn));
     conn->fd = fd;
     conn->negotiated_http2 = true;
@@ -461,19 +506,41 @@ bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
         conn->read_buf = (char *)cwist_alloc(replay_len);
         if (!conn->read_buf) {
             cwist_free(conn);
+            https_pool_submit_leave();
             return false;
         }
         memcpy(conn->read_buf, replay, replay_len);
         conn->buf_len = replay_len;
     }
+    pthread_mutex_lock(&g_https_pool.mutex);
+    while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
+        pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
+    }
+    if (g_https_pool.shutdown) {
+        pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
+        /* Caller retains ownership of fd on false return. */
+        cwist_free(conn->read_buf);
+        cwist_free(conn);
+        return false;
+    }
     if (cwist_full_gc_enabled()) {
-        /* Same handoff as https_wrap_established: the registry, not this
-         * thread's sweep list, owns the connection from here. */
+        /* The queue owns the connection until a worker adopts it. */
         cwist_gc_scope_disown(conn);
         cwist_gc_scope_disown(conn->read_buf);
-        cwist_conn_registry_track(conn, https_close_conn_cb);
     }
-    https_pool_submit_conn(conn, &g_https_cleartext_ctx, handler, user_ctx);
+    g_https_pool.queue[g_https_pool.tail].client_fd = conn->fd;
+    g_https_pool.queue[g_https_pool.tail].ctx = &g_https_cleartext_ctx;
+    g_https_pool.queue[g_https_pool.tail].handler = handler;
+    g_https_pool.queue[g_https_pool.tail].user_ctx = user_ctx;
+    g_https_pool.queue[g_https_pool.tail].pres_ssl = NULL;
+    g_https_pool.queue[g_https_pool.tail].conn = conn;
+    g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
+    g_https_pool.count++;
+    pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
+    pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
     return true;
 }
 
@@ -488,18 +555,31 @@ void https_pool_destroy(void) {
         pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
         return;
     }
-    https_hs_shepherd_stop();
-    https_park_stop();
+    /* Close the external submitter gate before stopping helper threads so no
+     * new submitter can enter, and wake any submitter blocked on a full ring
+     * so helper joins cannot deadlock. */
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    g_https_pool_accepting = false;
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
     pthread_mutex_lock(&g_https_pool.mutex);
     g_https_pool.shutdown = 1;
     pthread_cond_broadcast(&g_https_pool.cond_not_empty);
-    /* Wake submitters blocked on a full ring so they see shutdown, and wait
-     * out a submitter that is growing the ring outside the mutex: the ring
-     * and the mutex are torn down below. */
     pthread_cond_broadcast(&g_https_pool.cond_not_full);
+    pthread_mutex_unlock(&g_https_pool.mutex);
+
+    https_hs_shepherd_stop();
+    https_park_stop();
+
+    /* Wait for any in-flight submitter resizing the ring or finishing submit. */
+    pthread_mutex_lock(&g_https_pool.mutex);
     while (g_https_pool.resizing)
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     pthread_mutex_unlock(&g_https_pool.mutex);
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    while (g_https_pool_active_submitters > 0)
+        pthread_cond_wait(&g_https_pool_submitters_cond, &g_https_pool_gate_mu);
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+
     for (size_t i = 0; i < g_https_pool.nthreads; i++) {
         pthread_join(g_https_pool.threads[i], NULL);
     }
@@ -847,18 +927,39 @@ bool cwist_https_reactor_handoff(cwist_https_connection *conn, cwist_async_handl
 }
 
 bool cwist_https_yield(cwist_https_connection *conn) {
-    if (!conn || conn->fd < 0 || !conn->pool_handler ||
-        !atomic_load_explicit(&g_https_pool_initialized, memory_order_acquire))
+    if (!conn || conn->fd < 0 || !conn->pool_handler || !atomic_load(&g_cwist_running))
         return false;
-    if (!atomic_load(&g_cwist_running)) return false;
+    if (!https_pool_submit_enter()) return false;
     pthread_mutex_lock(&g_https_pool.mutex);
-    bool waiting = g_https_pool.count > 0 && !g_https_pool.shutdown;
-    pthread_mutex_unlock(&g_https_pool.mutex);
-    if (!waiting) return false;
+    if (g_https_pool.shutdown || g_https_pool.count == 0) {
+        pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
+        return false;
+    }
+    while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
+        pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
+    }
+    if (g_https_pool.shutdown) {
+        pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
+        return false;
+    }
     /* Same hand-off contract as a park: the pool handler must not close the
      * connection when this thread returns. */
     t_https_parked = true;
-    https_pool_submit_conn(conn, conn->pool_ctx, conn->pool_handler, conn->pool_user_ctx);
+    cwist_conn_registry_disown(conn);
+    g_https_pool.queue[g_https_pool.tail].client_fd = conn->fd;
+    g_https_pool.queue[g_https_pool.tail].ctx = conn->pool_ctx;
+    g_https_pool.queue[g_https_pool.tail].handler = conn->pool_handler;
+    g_https_pool.queue[g_https_pool.tail].user_ctx = conn->pool_user_ctx;
+    g_https_pool.queue[g_https_pool.tail].pres_ssl = NULL;
+    g_https_pool.queue[g_https_pool.tail].conn = conn;
+    g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
+    g_https_pool.count++;
+    pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
+    pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
     return true;
 }
 

@@ -541,8 +541,13 @@ void cwist_http2_stream_flow_control_adjust_send_window(
     cwist_http2_stream_flow_control *flow_control, int32_t delta) {
     if (flow_control != NULL) {
         int64_t next = (int64_t)flow_control->send_window + delta;
-        flow_control->send_window =
-            next > (int64_t)CWIST_HTTP2_MAX_WINDOW ? (int32_t)CWIST_HTTP2_MAX_WINDOW : (int32_t)next;
+        if (next > (int64_t)CWIST_HTTP2_MAX_WINDOW) {
+            flow_control->send_window = (int32_t)CWIST_HTTP2_MAX_WINDOW;
+        } else if (next < (int64_t)INT32_MIN) {
+            flow_control->send_window = INT32_MIN;
+        } else {
+            flow_control->send_window = (int32_t)next;
+        }
     }
 }
 
