@@ -73,9 +73,13 @@ static void health_handler(cwist_http_request *req, cwist_http_response *res) {
 }
 
 static void echo_handler(cwist_http_request *req, cwist_http_response *res) {
-    char *ct = cwist_http_header_get(req->headers, "Content-Type");
-    if (ct) cwist_http_header_add(&res->headers, "Content-Type", ct);
-    cwist_sstring_assign(res->body, req->body->data);
+    cwist_http_header_add(&res->headers, "Content-Type", "text/plain; charset=utf-8");
+    cwist_http_header_add(&res->headers, "X-Content-Type-Options", "nosniff");
+    if (req->body && req->body->data) {
+        cwist_sstring_assign_len(res->body, req->body->data, req->body->size);
+    } else {
+        cwist_sstring_assign(res->body, "");
+    }
 }
 
 int main(void) {
