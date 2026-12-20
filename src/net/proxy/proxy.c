@@ -266,6 +266,13 @@ static cwist_error_t proxy_add_rule(proxy_rule r, const char *origin_route, cons
         if (!grown) {
             rc = -1;
         } else {
+            if (cwist_full_gc_enabled()) {
+                if (r.host) cwist_gc_scope_disown(r.host);
+                cwist_gc_scope_disown(r.prefix);
+                cwist_gc_scope_disown(r.target_base);
+                cwist_gc_scope_disown(r.target_prefix);
+                cwist_gc_scope_disown(grown);
+            }
             g_proxy_rules = grown;
             g_proxy_rules[g_proxy_rule_count++] = r;
         }
@@ -2027,12 +2034,17 @@ static void proxy_ws_finish_handshake(cwist_http_request *req, cwist_http_respon
 /* Deferred CONNECT / WebSocket passthrough job (#1699). All blocking upstream
  * dialing, handshake reads, and client response writes run on proxy_scheduler()
  * instead of the C1M reactor worker thread. */
+enum {
+    PROXY_TUNNEL_STATE_PENDING = 0,
+    PROXY_TUNNEL_STATE_COMMITTED = 1,
+    PROXY_TUNNEL_STATE_LOST = 2,
+};
+
 typedef struct proxy_tunnel_job {
     _Atomic size_t refs;
     cwist_async *async;
     bool is_ws;
-    _Atomic bool handoff_ready;
-    _Atomic bool claim_lost;
+    _Atomic int claim_state;
     _Atomic bool fd_detached;
     int orig_client_fd;
     int relay_fd;
@@ -2046,6 +2058,13 @@ typedef struct proxy_tunnel_job {
     char *client_preread;
     size_t client_preread_len;
 } proxy_tunnel_job;
+
+static bool proxy_tunnel_job_claim(proxy_tunnel_job *job) {
+    int expected = PROXY_TUNNEL_STATE_PENDING;
+    return atomic_compare_exchange_strong_explicit(&job->claim_state, &expected,
+                                                   PROXY_TUNNEL_STATE_COMMITTED,
+                                                   memory_order_acq_rel, memory_order_acquire);
+}
 
 static void proxy_tunnel_job_release(proxy_tunnel_job *job) {
     if (!job) return;
@@ -2065,12 +2084,17 @@ static void proxy_tunnel_job_release(proxy_tunnel_job *job) {
 static void proxy_tunnel_detach_hook(cwist_async *a, void *ctx) {
     (void)a;
     proxy_tunnel_job *job = (proxy_tunnel_job *)ctx;
-    if (!atomic_load(&job->handoff_ready)) {
-        atomic_store(&job->claim_lost, true);
+    int expected = PROXY_TUNNEL_STATE_PENDING;
+    if (atomic_compare_exchange_strong_explicit(&job->claim_state, &expected,
+                                                PROXY_TUNNEL_STATE_LOST, memory_order_acq_rel,
+                                                memory_order_acquire)) {
+        /* Won the CAS before the worker claimed relay_fd for 101/200 output. */
     } else {
         int dn = open("/dev/null", O_RDONLY | O_CLOEXEC);
         if (dn >= 0 && dup2(dn, job->orig_client_fd) >= 0) {
-            atomic_store(&job->fd_detached, true);
+            int fd_flags = fcntl(job->orig_client_fd, F_GETFD);
+            if (fd_flags >= 0) (void)fcntl(job->orig_client_fd, F_SETFD, fd_flags | FD_CLOEXEC);
+            atomic_store_explicit(&job->fd_detached, true, memory_order_release);
         } else if (job->relay_fd >= 0) {
             /* Prevent cwist_async_complete() from writing error bytes onto the
              * live socket after 200/101 was already sent. */
@@ -2093,11 +2117,10 @@ static void proxy_tunnel_respond_error(cwist_async *a, int status, const char *t
 }
 
 static void proxy_tunnel_job_finish_committed(proxy_tunnel_job *job, CURL *curl,
-                                              curl_socket_t up_fd, bool start_relay) {
+                                              curl_socket_t up_fd, bool claimed, bool start_relay) {
     cwist_async *a = job->async;
-    atomic_store(&job->handoff_ready, true);
-    bool won = cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR);
-    if (start_relay && won && atomic_load(&job->fd_detached)) {
+    bool won = claimed && cwist_async_abort(a, CWIST_HTTP_INTERNAL_ERROR);
+    if (start_relay && won && atomic_load_explicit(&job->fd_detached, memory_order_acquire)) {
         if (proxy_tunnel_start_fd(job->relay_fd, job->client_preread, job->client_preread_len,
                                   curl, up_fd, NULL)) {
             /* Relay thread now owns relay_fd, curl, and the tunnel slot. */
@@ -2117,7 +2140,7 @@ static void proxy_tunnel_job_run(void *arg) {
     /* Ensure app_serve_parsed_request() has flushed any coalesced pipelined
      * responses and released req/res before touching the socket or completing. */
     cwist_async_wait_dispatched(a);
-    if (atomic_load(&job->claim_lost)) {
+    if (atomic_load_explicit(&job->claim_state, memory_order_acquire) == PROXY_TUNNEL_STATE_LOST) {
         proxy_tunnel_unreserve();
         cwist_async_release(a);
         proxy_tunnel_job_release(job);
@@ -2154,10 +2177,10 @@ static void proxy_tunnel_job_run(void *arg) {
                                               &up_buf, &up_len, &fail_status);
         if (outcome == PROXY_WS_HS_101) {
             if (res) cwist_http_response_destroy(res);
-            bool sent = !atomic_load(&job->claim_lost) &&
-                        proxy_fd_write_all(job->relay_fd, up_buf, up_len);
+            bool claimed = proxy_tunnel_job_claim(job);
+            bool sent = claimed && proxy_fd_write_all(job->relay_fd, up_buf, up_len);
             cwist_free(up_buf);
-            proxy_tunnel_job_finish_committed(job, curl, up_fd, sent);
+            proxy_tunnel_job_finish_committed(job, curl, up_fd, claimed, sent);
         } else if (outcome == PROXY_WS_HS_RESPONSE) {
             if (res) {
                 if (!cwist_async_respond_with(a, res)) cwist_http_response_destroy(res);
@@ -2177,9 +2200,10 @@ static void proxy_tunnel_job_run(void *arg) {
     }
 
     static const char k_established[] = "HTTP/1.1 200 Connection Established\r\n\r\n";
-    bool sent = !atomic_load(&job->claim_lost) &&
-                proxy_fd_write_all(job->relay_fd, k_established, sizeof(k_established) - 1);
-    proxy_tunnel_job_finish_committed(job, curl, up_fd, sent);
+    bool claimed = proxy_tunnel_job_claim(job);
+    bool sent =
+        claimed && proxy_fd_write_all(job->relay_fd, k_established, sizeof(k_established) - 1);
+    proxy_tunnel_job_finish_committed(job, curl, up_fd, claimed, sent);
     cwist_async_release(a);
     proxy_tunnel_job_release(job);
 }
@@ -2274,6 +2298,7 @@ static bool proxy_tunnel_try_defer(cwist_http_request *req, cwist_http_response 
 
     job->url = url;
     job->async = cwist_async_retain(a);
+    atomic_init(&job->claim_state, PROXY_TUNNEL_STATE_PENDING);
     atomic_init(&job->refs, 2);
     if (!cwist_async_add_completion_hook(a, proxy_tunnel_detach_hook, job)) {
         proxy_tunnel_unreserve();

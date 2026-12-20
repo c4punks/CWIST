@@ -25,7 +25,9 @@ typedef struct {
 /** Append one field. Returns false, adding nothing, when out of slots or room. */
 static inline bool h3_hdr_out_add(h3_hdr_out *h, const char *name, size_t nlen, const char *val,
                                   size_t vlen) {
-    if (h->count >= h->max || h->off + nlen + 2 + vlen > h->cap) return false;
+    if (h->count >= h->max || h->off > h->cap || nlen > h->cap - h->off ||
+        2u > h->cap - h->off - nlen || vlen > h->cap - h->off - nlen - 2u)
+        return false;
     memcpy(h->buf + h->off, name, nlen);
     memcpy(h->buf + h->off + nlen + 2, val, vlen);
     lsxpack_header_set_offset2(&h->arr[h->count], h->buf + h->off, 0, nlen, nlen + 2, vlen);

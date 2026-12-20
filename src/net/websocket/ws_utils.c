@@ -183,15 +183,15 @@ static void SHA1Update(SHA1_CTX *context, const uint8_t *data, uint32_t len) {
     if ((context->count[0] += len << 3) < j) context->count[1]++;
     context->count[1] += (len >> 29);
     j = (j >> 3) & 63;
-    if ((j + len) > 63) {
-        memcpy(&context->buffer[j], data, (i = 64 - j));
+    if (len > 63u - j) {
+        memcpy(&context->buffer[j], data, (i = 64u - j));
         /* GCC's -Wstringop-overread fires on this classic buffered-SHA1
          * shape: the block buffer is provably full here (j + 64 - j bytes),
-         * and the loop below only runs while i + 63 < len. */
+         * and the loop below only runs while len - i >= 64. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wstringop-overread"
         SHA1Transform(context->state, context->buffer);
-        for (; i + 63 < len; i += 64) {
+        for (; len - i >= 64u; i += 64u) {
             SHA1Transform(context->state, &data[i]);
         }
 #pragma GCC diagnostic pop
@@ -235,10 +235,11 @@ static void SHA1Final(uint8_t digest[20], SHA1_CTX *context) {
 void sha1(const uint8_t *data, size_t len, uint8_t *hash) {
     SHA1_CTX ctx;
     SHA1Init(&ctx);
-    while (len > UINT32_MAX) {
-        SHA1Update(&ctx, data, UINT32_MAX);
-        data += UINT32_MAX;
-        len -= UINT32_MAX;
+    const size_t chunk = 0x40000000u; /* 1 GiB: avoids uint32_t wraps in SHA1Update() */
+    while (len > chunk) {
+        SHA1Update(&ctx, data, (uint32_t)chunk);
+        data += chunk;
+        len -= chunk;
     }
     SHA1Update(&ctx, data, (uint32_t)len);
     SHA1Final(hash, &ctx);
