@@ -418,7 +418,10 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
             }
             if (value) {
                 size_t copy = strlen(value);
-                if (copy >= f->target_size) copy = f->target_size - 1;
+                if (copy >= f->target_size) {
+                    bind_add_error(r, f->json_key, "string exceeds target buffer size");
+                    return false;
+                }
                 memcpy(dest, value, copy);
                 ((char *)dest)[copy] = '\0';
             } else {
@@ -457,6 +460,10 @@ static bool write_value(const cwist_bind_field_t *f, const char *value, void *ou
                 *pp = NULL;
             }
             if (value) {
+                if (cwist_json_has_nul_escape(value)) {
+                    bind_add_error(r, f->json_key, "embedded NUL is not allowed");
+                    return false;
+                }
                 *pp = cJSON_ParseWithOpts(value, NULL, true);
                 if (!*pp) {
                     bind_add_error(r, f->json_key, "invalid nested JSON");
@@ -566,6 +573,11 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
         return false;
     }
 
+    if (schema->field_count > 0 && schema->struct_size == 0) {
+        bind_add_error(result, "(schema)", "invalid schema: struct_size is required");
+        return false;
+    }
+
     cJSON *root = NULL;
     cwist_query_map *form = NULL;
     if (is_json) {
@@ -593,13 +605,11 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
             bind_add_error(result, "(schema)", "schema field key is missing");
             continue;
         }
-        if (schema->struct_size > 0) {
-            if (f->target_offset >= schema->struct_size || f->target_size > schema->struct_size ||
-                f->target_offset + f->target_size > schema->struct_size) {
-                bind_add_error(result, f->json_key,
-                               "field target offset/size exceeds struct bounds");
-                continue;
-            }
+        if (f->target_offset >= schema->struct_size ||
+            f->target_size > schema->struct_size - f->target_offset) {
+            bind_add_error(result, f->json_key,
+                           "field target offset/size exceeds struct bounds");
+            continue;
         }
         const char *raw_value = NULL;
         char *allocated_json = NULL;
@@ -631,6 +641,7 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
                     } else {
                         bind_add_error(result, f->json_key,
                                        "number is outside the supported range");
+                        continue;
                     }
                 } else if (cJSON_IsBool(item)) {
                     raw_value = cJSON_IsTrue(item) ? "true" : "false";
@@ -679,6 +690,10 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
  * Public implementation
  * ---------------------------------------------------------------------- */
 
+static bool bind_sstring_has_nul(const cwist_sstring *s) {
+    return s && s->data && s->size > 0 && memchr(s->data, '\0', s->size) != NULL;
+}
+
 /**
  * @brief Validate and bind a JSON request body into a struct per the schema.
  *
@@ -697,6 +712,12 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
  */
 bool cwist_app_req_bind_json(cwist_http_request *req, const cwist_bind_schema_t *schema, void *out,
                              cwist_bind_result_t *result) {
+    if (req && bind_sstring_has_nul(req->body)) {
+        if (!result) return false;
+        memset(result, 0, sizeof(*result));
+        bind_add_error(result, "(root)", "embedded NUL is not allowed");
+        return false;
+    }
     const char *payload = (req && req->body && req->body->data) ? req->body->data : NULL;
     return cwist_bind_generic(schema, payload, true, out, result);
 }
@@ -717,6 +738,12 @@ bool cwist_app_req_bind_json(cwist_http_request *req, const cwist_bind_schema_t 
  */
 bool cwist_app_req_bind_form(cwist_http_request *req, const cwist_bind_schema_t *schema, void *out,
                              cwist_bind_result_t *result) {
+    if (req && bind_sstring_has_nul(req->body)) {
+        if (!result) return false;
+        memset(result, 0, sizeof(*result));
+        bind_add_error(result, "(root)", "embedded NUL is not allowed");
+        return false;
+    }
     const char *payload = (req && req->body && req->body->data) ? req->body->data : NULL;
     return cwist_bind_generic(schema, payload, false, out, result);
 }

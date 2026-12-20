@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -115,6 +116,7 @@ typedef struct h3c_stream_ctx {
     int response_complete;
     int stream_closed;
     int request_waiting;
+    int headers_sent;
     int write_done;
 #ifdef CWIST_WEBTRANSPORT_CLIENT
     int is_webtransport_connect;
@@ -128,6 +130,7 @@ struct cwist_webtransport_client_session {
     struct cwist_http3_client *client;
     int open;
     int rejected;
+    struct cwist_webtransport_client_session *next;
 };
 #endif
 
@@ -204,7 +207,7 @@ static int h3c_packets_out(void *ctx, const struct lsquic_out_spec *specs, unsig
         ssize_t nw = sendmsg(client->udp_fd, &msg, MSG_DONTWAIT);
         if (nw < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-            return -1;
+            return (i > 0) ? (int)i : -1;
         }
     }
     return (int)i;
@@ -267,7 +270,15 @@ static struct lsxpack_header *h3c_hsi_prepare(void *hset_p, struct lsxpack_heade
     if (xhdr) {
         if (req_space > LSXPACK_MAX_STRLEN || xhdr->name_offset < 0 ||
             (size_t)xhdr->name_offset >= sizeof(hset->decode_buf) ||
-            req_space > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset) {
+            (size_t)xhdr->name_len > sizeof(hset->decode_buf) - (size_t)xhdr->name_offset ||
+            xhdr->val_offset < 0 || (size_t)xhdr->val_offset > sizeof(hset->decode_buf)) {
+            return NULL;
+        }
+        size_t val_start = (size_t)xhdr->name_offset + (size_t)xhdr->name_len;
+        if (xhdr->val_offset > 0 && (size_t)xhdr->val_offset > val_start) {
+            val_start = (size_t)xhdr->val_offset;
+        }
+        if (req_space > sizeof(hset->decode_buf) - val_start) {
             return NULL;
         }
         xhdr->val_len = (lsxpack_strlen_t)req_space;
@@ -497,6 +508,30 @@ static bool h3c_response_body_malformed(const h3c_stream_ctx_t *st, int status) 
 }
 
 /**
+ * @brief lsquic_stream_read() wrapper that drains trailing HEADERS frames
+ *        once the final response headers have been processed.
+ */
+static ssize_t h3c_read_body(lsquic_stream_t *stream, const h3c_stream_ctx_t *st,
+                             unsigned char *buf, size_t len) {
+    for (;;) {
+        errno = 0;
+        ssize_t n = lsquic_stream_read(stream, buf, len);
+        if (n >= 0 || !st->headers_done || errno == EAGAIN || errno == EWOULDBLOCK ||
+            errno == ECONNRESET) {
+            return n;
+        }
+        int saved = errno;
+        void *hset = lsquic_stream_get_hset(stream);
+        if (!hset) {
+            errno = saved;
+            return n;
+        }
+        /* Discard trailing header set so lsquic can proceed to FIN. */
+        h3c_hsi_discard(hset);
+    }
+}
+
+/**
  * @brief lsquic stream read callback: decode response headers and body.
  *
  * Informational header sets are consumed until a final response arrives. The
@@ -648,7 +683,7 @@ static void h3c_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         }
     }
 
-    while ((nread = lsquic_stream_read(stream, buf, sizeof(buf))) > 0) {
+    while ((nread = h3c_read_body(stream, st, buf, sizeof(buf))) > 0) {
         if (st->resp_body_len > CWIST_HTTP_MAX_BODY_SIZE ||
             (size_t)nread > CWIST_HTTP_MAX_BODY_SIZE - st->resp_body_len) {
             lsquic_stream_close(stream);
@@ -719,107 +754,133 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
     h3c_stream_ctx_t *st = (h3c_stream_ctx_t *)st_h;
     if (!st || st->write_done) return;
 
-    /* Send request headers */
-    struct lsxpack_header headers_arr[64];
-    char hbuf[8192];
-    h3_hdr_out hdrs = {.arr = headers_arr, .max = 64, .buf = hbuf, .cap = sizeof(hbuf)};
+    int has_body = (st->req_body && st->req_body_len > 0);
+    if (!st->headers_sent) {
+        /* Send request headers */
+        struct lsxpack_header headers_arr[64];
+        char hbuf[8192];
+        h3_hdr_out hdrs = {.arr = headers_arr, .max = 64, .buf = hbuf, .cap = sizeof(hbuf)};
 
-    const char *method_str = cwist_http_method_to_string(st->req_method);
-    h3_hdr_out_add_str(&hdrs, ":method", method_str && *method_str ? method_str : "GET");
-    h3_hdr_out_add_str(&hdrs, ":path", st->req_path ? st->req_path : "/");
-    cwist_http3_client *client =
-        (cwist_http3_client *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
-    char authority[300];
-    const char *ahost = client && client->host ? client->host : "localhost";
-    bool v6 = strchr(ahost, ':') != NULL && ahost[0] != '[';
-    if (client && client->port && client->port != 443) {
-        snprintf(authority, sizeof(authority), v6 ? "[%s]:%u" : "%s:%u", ahost,
-                 (unsigned)client->port);
-    } else {
-        snprintf(authority, sizeof(authority), v6 ? "[%s]" : "%s", ahost);
-    }
-    h3_hdr_out_add_str(&hdrs, ":authority", authority);
-    h3_hdr_out_add_str(&hdrs, ":scheme", "https");
-
-    cwist_http_header_node *node = st->req_headers;
-    while (node && hdrs.count < hdrs.max) {
-        if (!node->key || !node->key->data || !node->value || !node->value->data) {
-            node = node->next;
-            continue;
+        const char *method_str = cwist_http_method_to_string(st->req_method);
+        cwist_http3_client *client =
+            (cwist_http3_client *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
+        char authority[300];
+        const char *ahost = client && client->host ? client->host : "localhost";
+        bool v6 = strchr(ahost, ':') != NULL && ahost[0] != '[';
+        int an;
+        if (client && client->port && client->port != 443) {
+            an = snprintf(authority, sizeof(authority), v6 ? "[%s]:%u" : "%s:%u", ahost,
+                          (unsigned)client->port);
+        } else {
+            an = snprintf(authority, sizeof(authority), v6 ? "[%s]" : "%s", ahost);
         }
-        const char *name = node->key->data;
-        const char *value = node->value->data;
-        size_t nlen = node->key->size;
-        size_t vlen = node->value->size;
-        if ((nlen == 7 && strncasecmp(name, ":method", nlen) == 0) ||
-            (nlen == 5 && strncasecmp(name, ":path", nlen) == 0) ||
-            (nlen == 10 && strncasecmp(name, ":authority", nlen) == 0) ||
-            (nlen == 7 && strncasecmp(name, ":scheme", nlen) == 0)) {
-            node = node->next;
-            continue;
-        }
-        if (!h3c_field_value_valid(value, vlen)) {
+        const char *req_path = st->req_path ? st->req_path : "/";
+        size_t req_path_len = strlen(req_path);
+        if (an < 0 || (size_t)an >= sizeof(authority) ||
+            !h3c_field_value_valid(authority, (size_t)an) ||
+            memchr(authority, '\t', (size_t)an) != NULL ||
+            !h3c_field_value_valid(req_path, req_path_len) ||
+            memchr(req_path, '\t', req_path_len) != NULL ||
+            !h3_hdr_out_add_str(&hdrs, ":method", method_str && *method_str ? method_str : "GET") ||
+            !h3_hdr_out_add(&hdrs, ":path", 5, req_path, req_path_len) ||
+            !h3_hdr_out_add(&hdrs, ":authority", 10, authority, (size_t)an) ||
+            !h3_hdr_out_add_str(&hdrs, ":scheme", "https")) {
             lsquic_stream_close(stream);
             return;
         }
-        if (name[0] == ':') {
-            if (strcmp(name, ":protocol") != 0 || st->req_method != CWIST_HTTP_CONNECT) {
-                lsquic_stream_close(stream);
-                return;
-            }
-        } else {
-            if (!h3c_regular_name_valid(name, nlen) || h3c_connection_field(name) ||
-                (strcmp(name, "te") == 0 &&
-                 (vlen != 8 || memcmp(value, "trailers", 8) != 0))) {
-                lsquic_stream_close(stream);
-                return;
-            }
-            if (strcasecmp(name, "host") == 0 && strcmp(value, authority) != 0) {
-                lsquic_stream_close(stream);
-                return;
-            }
-            if (strcasecmp(name, "content-length") == 0) {
-                size_t content_length;
-                if (h3c_parse_content_length(value, vlen, &content_length) != 0 ||
-                    content_length != st->req_body_len) {
-                    lsquic_stream_close(stream);
-                    return;
-                }
-            }
-            if (strcasecmp(name, "host") == 0) {
+
+        cwist_http_header_node *node = st->req_headers;
+        while (node && hdrs.count < hdrs.max) {
+            if (!node->key || !node->key->data || !node->value || !node->value->data) {
                 node = node->next;
                 continue;
             }
+            const char *name = node->key->data;
+            const char *value = node->value->data;
+            size_t nlen = node->key->size;
+            size_t vlen = node->value->size;
+            if ((nlen == 7 && strncasecmp(name, ":method", nlen) == 0) ||
+                (nlen == 5 && strncasecmp(name, ":path", nlen) == 0) ||
+                (nlen == 10 && strncasecmp(name, ":authority", nlen) == 0) ||
+                (nlen == 7 && strncasecmp(name, ":scheme", nlen) == 0)) {
+                node = node->next;
+                continue;
+            }
+            if (!h3c_field_value_valid(value, vlen)) {
+                lsquic_stream_close(stream);
+                return;
+            }
+            if (name[0] == ':') {
+                if (strcmp(name, ":protocol") != 0 || st->req_method != CWIST_HTTP_CONNECT) {
+                    lsquic_stream_close(stream);
+                    return;
+                }
+            } else {
+                if (!h3c_regular_name_valid(name, nlen) || h3c_connection_field(name) ||
+                    (strcmp(name, "te") == 0 &&
+                     (vlen != 8 || memcmp(value, "trailers", 8) != 0))) {
+                    lsquic_stream_close(stream);
+                    return;
+                }
+                if (strcasecmp(name, "host") == 0 && strcmp(value, authority) != 0) {
+                    lsquic_stream_close(stream);
+                    return;
+                }
+                if (strcasecmp(name, "content-length") == 0) {
+                    size_t content_length;
+                    if (h3c_parse_content_length(value, vlen, &content_length) != 0 ||
+                        content_length != st->req_body_len) {
+                        lsquic_stream_close(stream);
+                        return;
+                    }
+                }
+                if (strcasecmp(name, "host") == 0) {
+                    node = node->next;
+                    continue;
+                }
+            }
+            if (!h3_hdr_out_add(&hdrs, name, nlen, value, vlen)) {
+                lsquic_stream_close(stream);
+                return;
+            }
+            node = node->next;
         }
-        h3_hdr_out_add(&hdrs, name, nlen, value, vlen);
-        node = node->next;
-    }
-
-    lsquic_http_headers_t headers = {
-        .count = (unsigned)hdrs.count,
-        .headers = headers_arr,
-    };
-
-    int has_body = (st->req_body && st->req_body_len > 0);
-    if (lsquic_stream_send_headers(stream, &headers, !has_body) != 0) {
-        lsquic_stream_close(stream);
-        return;
-    }
-
-    if (has_body) {
-        ssize_t n = lsquic_stream_write(stream, st->req_body + st->req_body_sent,
-                                        st->req_body_len - st->req_body_sent);
-        if (n < 0) {
+        if (node) {
             lsquic_stream_close(stream);
             return;
         }
-        st->req_body_sent += (size_t)n;
-        if (st->req_body_sent >= st->req_body_len) {
-            lsquic_stream_shutdown(stream, 1);
-            st->write_done = 1;
-            lsquic_stream_wantwrite(stream, 0);
-            lsquic_stream_wantread(stream, 1);
+
+        lsquic_http_headers_t headers = {
+            .count = (unsigned)hdrs.count,
+            .headers = headers_arr,
+        };
+
+        errno = 0;
+        if (lsquic_stream_send_headers(stream, &headers, !has_body) != 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+            lsquic_stream_close(stream);
+            return;
         }
+        st->headers_sent = 1;
+    }
+
+    if (has_body) {
+        while (st->req_body_sent < st->req_body_len) {
+            errno = 0;
+            ssize_t n = lsquic_stream_write(stream, st->req_body + st->req_body_sent,
+                                            st->req_body_len - st->req_body_sent);
+            if (n < 0) {
+                if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+                lsquic_stream_close(stream);
+                return;
+            }
+            if (n == 0) return;
+            st->req_body_sent += (size_t)n;
+        }
+        lsquic_stream_shutdown(stream, 1);
+        st->write_done = 1;
+        lsquic_stream_wantwrite(stream, 0);
+        lsquic_stream_wantread(stream, 1);
     } else {
         st->write_done = 1;
         /* lsquic ignores the eos argument of lsquic_stream_send_headers()
@@ -838,6 +899,7 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
 }
 
 static void h3c_stream_ctx_free(h3c_stream_ctx_t *st) {
+    if (st->res) cwist_http_response_destroy(st->res);
     free(st->req_path);
     free(st->req_body);
     free(st->resp_body);
@@ -1074,6 +1136,9 @@ cwist_http3_client *cwist_http3_client_create(void) {
     const SSL_METHOD *method = TLS_method();
     client->ssl_ctx = SSL_CTX_new(method);
     if (!client->ssl_ctx) {
+        pthread_mutex_destroy(&client->dgram_mtx);
+        pthread_mutex_destroy(&client->mtx);
+        pthread_cond_destroy(&client->cond);
         free(client);
         h3c_global_cleanup();
         return NULL;
@@ -1139,6 +1204,19 @@ cwist_http3_client *cwist_http3_client_create(void) {
     return client;
 }
 
+static void h3c_dgram_reset(cwist_http3_client *client) {
+    pthread_mutex_lock(&client->dgram_mtx);
+    free(client->out_dgram.data);
+    client->out_dgram.data = NULL;
+    client->out_dgram.len = 0;
+    client->out_dgram.pending = 0;
+    free(client->in_dgram.data);
+    client->in_dgram.data = NULL;
+    client->in_dgram.len = 0;
+    client->in_dgram.ready = 0;
+    pthread_mutex_unlock(&client->dgram_mtx);
+}
+
 void cwist_http3_client_destroy(cwist_http3_client *client) {
     if (!client) return;
     if (client->engine) {
@@ -1151,11 +1229,10 @@ void cwist_http3_client_destroy(cwist_http3_client *client) {
         close(client->udp_fd);
     }
     free(client->host);
-    free(client->out_dgram.data);
-    free(client->in_dgram.data);
 #ifdef CWIST_WEBTRANSPORT_CLIENT
     free(client->wt_connecting);
 #endif
+    h3c_dgram_reset(client);
     pthread_mutex_destroy(&client->dgram_mtx);
     pthread_mutex_destroy(&client->mtx);
     pthread_cond_destroy(&client->cond);
@@ -1171,6 +1248,7 @@ int cwist_http3_client_set_server(cwist_http3_client *client, const char *host, 
     if (!copy) return -1; /* keep the previous server */
 
     h3c_drop_conn(client);
+    h3c_dgram_reset(client);
     if (client->udp_fd >= 0) {
         close(client->udp_fd);
         client->udp_fd = -1;
@@ -1188,12 +1266,22 @@ int cwist_http3_client_set_server(cwist_http3_client *client, const char *host, 
 
 int cwist_http3_client_set_ca_bundle(cwist_http3_client *client, const char *ca_path) {
     if (!client || !client->ssl_ctx) return -1;
-    /* Verification stays on either way; this only selects the trust store. */
+    /* Replace the trust store instead of appending so previously trusted CAs
+     * do not stay valid after switching bundles or resetting to defaults. */
+    X509_STORE *store = X509_STORE_new();
+    if (!store) return -1;
     if (ca_path) {
-        if (SSL_CTX_load_verify_locations(client->ssl_ctx, ca_path, NULL) != 1) return -1;
+        if (X509_STORE_load_locations(store, ca_path, NULL) != 1) {
+            X509_STORE_free(store);
+            return -1;
+        }
     } else {
-        SSL_CTX_set_default_verify_paths(client->ssl_ctx);
+        if (X509_STORE_set_default_paths(store) != 1) {
+            X509_STORE_free(store);
+            return -1;
+        }
     }
+    SSL_CTX_set_cert_store(client->ssl_ctx, store);
     return 0;
 }
 
@@ -1203,7 +1291,7 @@ void cwist_http3_client_set_insecure(cwist_http3_client *client, int enabled) {
 }
 
 void cwist_http3_client_set_timeout_ms(cwist_http3_client *client, int timeout_ms) {
-    if (client) client->timeout_ms = timeout_ms;
+    if (client && timeout_ms >= 0) client->timeout_ms = timeout_ms;
 }
 
 void cwist_http3_client_enable_0rtt(cwist_http3_client *client, int enabled) {
@@ -1362,6 +1450,18 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
         st->req_path = strdup(path);
         if (!st->req_path) {
             err.error.err_i16 = -1;
+            pthread_mutex_lock(&client->mtx);
+            if (client->active_stream == st) {
+                client->active_stream = NULL;
+            }
+            st->request_waiting = 0;
+            int aborted = st->stream_closed;
+            pthread_mutex_unlock(&client->mtx);
+            if (aborted) {
+                h3c_stream_ctx_free(st);
+            } else {
+                lsquic_stream_close(st->stream);
+            }
             goto retry_backoff;
         }
         st->req_method = method;
@@ -1382,6 +1482,18 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
             st->req_body = malloc(body_len);
             if (!st->req_body) {
                 err.error.err_i16 = -1;
+                pthread_mutex_lock(&client->mtx);
+                if (client->active_stream == st) {
+                    client->active_stream = NULL;
+                }
+                st->request_waiting = 0;
+                int aborted = st->stream_closed;
+                pthread_mutex_unlock(&client->mtx);
+                if (aborted) {
+                    h3c_stream_ctx_free(st);
+                } else {
+                    lsquic_stream_close(st->stream);
+                }
                 goto retry_backoff;
             }
             memcpy(st->req_body, body, body_len);
@@ -1462,7 +1574,13 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
         attempt++;
         if (attempt < max_attempts && client->retry_delay_ms > 0) {
             int backoff = h3c_retry_backoff_ms(client->retry_delay_ms, attempt);
-            usleep((useconds_t)backoff * 1000);
+            if (backoff > 0) {
+                struct timespec ts = {
+                    .tv_sec = backoff / 1000,
+                    .tv_nsec = (long)(backoff % 1000) * 1000000L,
+                };
+                while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {}
+            }
         }
     }
 

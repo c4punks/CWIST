@@ -849,6 +849,7 @@ $(BORINGSSL_STAMP):
 	cmake -S $(BORINGSSL_DIR) -B $(BORINGSSL_BUILD_DIR) \
 		-DCMAKE_C_COMPILER=$(CC) \
 		-DCMAKE_CXX_COMPILER=$(CXX) \
+		-DCMAKE_CXX_FLAGS="-Wno-error=stringop-overflow" \
 		-DCMAKE_BUILD_TYPE=Release
 	cmake --build $(BORINGSSL_BUILD_DIR) --target ssl crypto
 	@touch $@

@@ -2,6 +2,7 @@
 #include <cwist/net/http/sse.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/sstring/sstring.h>
 #include <errno.h>
 #include <poll.h>
@@ -10,11 +11,16 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
+#define CWIST_SSE_SEND_TIMEOUT_MS 5000
+
 struct cwist_sse_stream {
-    int fd; /* Owned by the stream (closed in cwist_sse_stream_close); -1 for HEAD. */
+    atomic_int fd; /* Owned by the stream (closed when refs drops to 0); -1 for HEAD. */
     atomic_int closed;
+    atomic_int closing;
+    atomic_int refs;
     pthread_mutex_t mutex;
 };
 
@@ -191,12 +197,25 @@ cwist_error_t cwist_sse_response_write(cwist_http_response *res, const cwist_sse
  * @return 0 when all bytes were sent, -1 on send error or closed socket.
  */
 static int send_all(int fd, const char *data, size_t len) {
+    if (fd < 0) return -1;
+    struct timespec wait_start = {0, 0};
+    bool waiting = false;
     while (len) {
         ssize_t n = send(fd, data, len, MSG_NOSIGNAL);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            if (!waiting) {
+                wait_start = now;
+                waiting = true;
+            }
+            long elapsed_ms = (now.tv_sec - wait_start.tv_sec) * 1000L +
+                              (now.tv_nsec - wait_start.tv_nsec) / 1000000L;
+            long remaining_ms = (long)CWIST_SSE_SEND_TIMEOUT_MS - elapsed_ms;
+            if (remaining_ms <= 0) return -1;
             struct pollfd pfd = {.fd = fd, .events = POLLOUT};
-            int pr = poll(&pfd, 1, -1);
+            int pr = poll(&pfd, 1, (int)remaining_ms);
             if (pr < 0 && errno == EINTR) continue;
             if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
             continue;
@@ -204,8 +223,29 @@ static int send_all(int fd, const char *data, size_t len) {
         if (n <= 0) return -1;
         data += n;
         len -= (size_t)n;
+        waiting = false;
     }
     return 0;
+}
+
+static bool sse_stream_acquire(cwist_sse_stream_t *stream) {
+    int refs = atomic_load_explicit(&stream->refs, memory_order_acquire);
+    while (refs > 0) {
+        if (atomic_compare_exchange_weak_explicit(&stream->refs, &refs, refs + 1,
+                                                  memory_order_acq_rel, memory_order_acquire)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void sse_stream_release(cwist_sse_stream_t *stream) {
+    if (atomic_fetch_sub_explicit(&stream->refs, 1, memory_order_acq_rel) == 1) {
+        pthread_mutex_destroy(&stream->mutex);
+        int fd = atomic_exchange_explicit(&stream->fd, -1, memory_order_acq_rel);
+        if (fd >= 0) close(fd);
+        cwist_free(stream);
+    }
 }
 
 /* True when @p req arrived on a cleartext HTTP/1.x byte stream, the only
@@ -270,22 +310,26 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
     }
     if (head_only ? send_all(req->client_fd, head_headers, sizeof(head_headers) - 1)
                   : send_all(req->client_fd, headers, sizeof(headers) - 1)) {
+        req->keep_alive = false;
         cwist_free(stream);
         return NULL;
     }
     atomic_init(&stream->closed, head_only ? 1 : 0);
+    atomic_init(&stream->closing, 0);
+    atomic_init(&stream->refs, 1);
     pthread_mutex_init(&stream->mutex, NULL);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(stream);
     req->upgraded = true;
     if (head_only) {
         /* The server still owns the socket and closes it after the handler. */
-        stream->fd = -1;
+        atomic_init(&stream->fd, -1);
         req->keep_alive = false;
         return stream;
     }
     /* Ownership moves to the stream: the serve loops treat this like the
      * WebSocket and proxy-tunnel handoffs and release the connection without
      * closing the fd. */
-    stream->fd = req->client_fd;
+    atomic_init(&stream->fd, req->client_fd);
     req->ws_async_handoff = true;
     return stream;
 }
@@ -306,13 +350,25 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
 cwist_error_t cwist_sse_stream_send(cwist_sse_stream_t *stream, const char *event, const char *id,
                                     int retry_ms, const char *data) {
     if (!stream || retry_ms < -1) return sse_error(-1);
+    if (!sse_stream_acquire(stream)) return sse_error(-1);
+    if (atomic_load_explicit(&stream->closed, memory_order_acquire)) {
+        sse_stream_release(stream);
+        return sse_error(-1);
+    }
     cwist_sstring *frame = format_event(event, id, retry_ms, data, 0);
-    if (!frame) return sse_error(-1);
+    if (!frame) {
+        sse_stream_release(stream);
+        return sse_error(-1);
+    }
     pthread_mutex_lock(&stream->mutex);
-    int rc = atomic_load(&stream->closed) ? -1 : send_all(stream->fd, frame->data, frame->size);
-    if (rc) atomic_store(&stream->closed, 1);
+    int fd = atomic_load_explicit(&stream->fd, memory_order_acquire);
+    int rc = (atomic_load_explicit(&stream->closed, memory_order_acquire) || fd < 0)
+                 ? -1
+                 : send_all(fd, frame->data, frame->size);
+    if (rc) atomic_store_explicit(&stream->closed, 1, memory_order_release);
     pthread_mutex_unlock(&stream->mutex);
     cwist_sstring_destroy(frame);
+    sse_stream_release(stream);
     return sse_error(rc);
 }
 
@@ -328,13 +384,25 @@ cwist_error_t cwist_sse_stream_send(cwist_sse_stream_t *stream, const char *even
  */
 cwist_error_t cwist_sse_stream_comment(cwist_sse_stream_t *stream, const char *comment) {
     if (!stream) return sse_error(-1);
+    if (!sse_stream_acquire(stream)) return sse_error(-1);
+    if (atomic_load_explicit(&stream->closed, memory_order_acquire)) {
+        sse_stream_release(stream);
+        return sse_error(-1);
+    }
     cwist_sstring *frame = format_event(NULL, NULL, -1, comment, 1);
-    if (!frame) return sse_error(-1);
+    if (!frame) {
+        sse_stream_release(stream);
+        return sse_error(-1);
+    }
     pthread_mutex_lock(&stream->mutex);
-    int rc = atomic_load(&stream->closed) ? -1 : send_all(stream->fd, frame->data, frame->size);
-    if (rc) atomic_store(&stream->closed, 1);
+    int fd = atomic_load_explicit(&stream->fd, memory_order_acquire);
+    int rc = (atomic_load_explicit(&stream->closed, memory_order_acquire) || fd < 0)
+                 ? -1
+                 : send_all(fd, frame->data, frame->size);
+    if (rc) atomic_store_explicit(&stream->closed, 1, memory_order_release);
     pthread_mutex_unlock(&stream->mutex);
     cwist_sstring_destroy(frame);
+    sse_stream_release(stream);
     return sse_error(rc);
 }
 
@@ -351,19 +419,20 @@ cwist_error_t cwist_sse_stream_write(cwist_sse_stream_t *stream, const cwist_sse
 /** @brief Close a live SSE stream and release its resources.
  *
  * Shuts the socket down (which also ends a send blocked on a slow client in
- * another thread), then closes it and frees the stream. The stream owns the
- * socket from cwist_sse_stream_open() on, so this must be called exactly
- * once, after every other call on the stream has returned or started.
+ * another thread), waits for any active send to leave the mutex, and drops
+ * the owner reference so the socket and mutex are destroyed once all started
+ * calls finish. Must be called once; concurrent calls started before the
+ * stream is freed are ignored.
  *
  * @param stream Stream to close; NULL is silently ignored.
  */
 void cwist_sse_stream_close(cwist_sse_stream_t *stream) {
     if (!stream) return;
-    atomic_store(&stream->closed, 1);
-    if (stream->fd >= 0) (void)shutdown(stream->fd, SHUT_RDWR);
+    if (atomic_exchange_explicit(&stream->closing, 1, memory_order_acq_rel)) return;
+    atomic_store_explicit(&stream->closed, 1, memory_order_release);
+    int fd = atomic_load_explicit(&stream->fd, memory_order_acquire);
+    if (fd >= 0) (void)shutdown(fd, SHUT_RDWR);
     pthread_mutex_lock(&stream->mutex);
     pthread_mutex_unlock(&stream->mutex);
-    pthread_mutex_destroy(&stream->mutex);
-    if (stream->fd >= 0) close(stream->fd);
-    cwist_free(stream);
+    sse_stream_release(stream);
 }

@@ -123,7 +123,10 @@ cwist_mux_router *cwist_mux_router_create(void) {
         cwist_free(router);
         return NULL;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(router->buckets);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(router);
+        cwist_gc_scope_disown(router->buckets);
+    }
     memset(router->buckets, 0, router->bucket_count * sizeof(cwist_mux_route *));
     router->routes = NULL;
     router->param_routes = NULL;
@@ -170,12 +173,28 @@ void cwist_mux_handle(cwist_mux_router *router, cwist_http_method_t method, cons
 
     route->method = method;
     route->path = cwist_sstring_create();
-    cwist_sstring_assign(route->path, (char *)path);
+    if (!route->path) {
+        cwist_free(route);
+        return;
+    }
+    cwist_error_t assign_err = cwist_sstring_assign(route->path, (char *)path);
+    if (!cwist_error_is_ok(&assign_err)) {
+        cwist_error_dispose(&assign_err);
+        cwist_sstring_destroy(route->path);
+        cwist_free(route);
+        return;
+    }
+    cwist_error_dispose(&assign_err);
     route->handler = handler;
     route->bucket_next = NULL;
     route->param_next = NULL;
     route->middleware = NULL;
     route->is_wildcard = false;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(route);
+        if (!route->path->borrows_buffer) cwist_gc_scope_disown(route->path->data);
+        if (route->path->owns_storage) cwist_gc_scope_disown(route->path);
+    }
     route->next = router->routes;
     router->routes = route;
 
@@ -234,7 +253,7 @@ static bool match_parametric_route(const char *route_tmpl, const char *req_path,
     cwist_query_map *params = NULL;
 
     while (*t && *p) {
-        if (*t == ':') {
+        if (*t == ':' && (t == route_tmpl || t[-1] == '/')) {
             t++;
             const char *t_next = strchr(t, '/');
             size_t t_len = t_next ? (size_t)(t_next - t) : strlen(t);
@@ -418,6 +437,10 @@ cwist_mux_group *cwist_mux_group_create(cwist_mux_router *router, const char *pr
         return NULL;
     }
     strcpy(group->prefix, prefix);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(group);
+        cwist_gc_scope_disown(group->prefix);
+    }
     return group;
 }
 
@@ -480,6 +503,7 @@ void cwist_mux_route_use(cwist_mux_route *route, cwist_middleware_func mw) {
     cwist_mux_middleware_node *node =
         (cwist_mux_middleware_node *)cwist_alloc(sizeof(cwist_mux_middleware_node));
     if (!node) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
     node->func = mw;
     node->next = NULL;
     /* Append, so per-route middleware runs in registration order like

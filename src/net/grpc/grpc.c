@@ -3,14 +3,18 @@
  * @brief Unary gRPC over HTTP/2 support.
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/net/grpc/grpc.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "../../sys/app/app_route_internal.h"
 #include "grpc_status_message.h"
 #include "../http/cond_clock.h"
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -20,6 +24,8 @@
 #include <strings.h>
 #include <time.h>
 #include <zlib.h>
+
+extern void cwist_http2_stream_abort_send(cwist_h2_stream *stream);
 
 typedef struct cwist_grpc_route {
     char *path;
@@ -88,6 +94,7 @@ struct cwist_grpc_session {
     cwist_grpc_status_t fail_status;
     const char *fail_message;
     int trailers_sent;
+    atomic_int trailers_pending; /* dispatcher deferred trailers while handler holds wmu */
     int headers_sent;      /* response HEADERS are delayed until first DATA/trailers (gRFC A6) */
     int decode_failed;
     cwist_grpc_stream stream; /* public stream object (embeds req) */
@@ -287,12 +294,18 @@ static int grpc_client_accepts_gzip(cwist_http_request *req) {
  * @retval 0 Compression succeeded.
  * @retval -1 zlib initialization or compression failure. */
 static int grpc_gzip_deflate(const uint8_t *in, size_t in_len, uint8_t **out, size_t *out_len) {
+    if (in_len > UINT_MAX) return -1;
     z_stream zs;
     memset(&zs, 0, sizeof(zs));
     if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 16 + MAX_WBITS, 8,
                      Z_DEFAULT_STRATEGY) != Z_OK)
         return -1;
-    size_t cap = deflateBound(&zs, (uLong)in_len) + 32;
+    uLong bound = deflateBound(&zs, (uLong)in_len);
+    if (bound > SIZE_MAX - 32 || (size_t)bound + 32 > (size_t)UINT_MAX) {
+        deflateEnd(&zs);
+        return -1;
+    }
+    size_t cap = (size_t)bound + 32;
     if (cap < 64) cap = 64;
     uint8_t *buf = (uint8_t *)cwist_alloc(cap);
     if (!buf) {
@@ -865,15 +878,33 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
             decoder->payload_len = ((size_t)decoder->header[1] << 24) |
                                    ((size_t)decoder->header[2] << 16) |
                                    ((size_t)decoder->header[3] << 8) | (size_t)decoder->header[4];
-            if (decoder->compressed > 1 || decoder->payload_len > decoder->max_message_size)
+            if (decoder->compressed > 1 || decoder->payload_len > decoder->max_message_size) {
+                decoder->header_len = 0;
+                decoder->payload_len = 0;
+                decoder->payload_used = 0;
+                decoder->compressed = 0;
                 return -1;
+            }
             if (decoder->payload_len) {
                 decoder->payload = cwist_alloc(decoder->payload_len);
-                if (!decoder->payload) return -1;
+                if (!decoder->payload) {
+                    decoder->header_len = 0;
+                    decoder->payload_len = 0;
+                    decoder->payload_used = 0;
+                    decoder->compressed = 0;
+                    return -1;
+                }
             }
         }
         size_t take = decoder->payload_len - decoder->payload_used;
         if (take > len) take = len;
+        if (take && !decoder->payload) {
+            decoder->header_len = 0;
+            decoder->payload_len = 0;
+            decoder->payload_used = 0;
+            decoder->compressed = 0;
+            return -1;
+        }
         if (take) memcpy(decoder->payload + decoder->payload_used, input, take);
         decoder->payload_used += take;
         input += take;
@@ -884,6 +915,7 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
         cwist_free(decoder->payload);
         decoder->payload = NULL;
         decoder->payload_len = decoder->payload_used = decoder->header_len = 0;
+        decoder->compressed = 0;
     }
     return 0;
 }
@@ -1299,6 +1331,7 @@ int cwist_app_grpc_health(cwist_app *app) {
         return -1;
     cwist_grpc_health_registry *reg = cwist_alloc(sizeof(*reg));
     if (!reg) return -1;
+    cwist_gc_scope_disown(reg);
     memset(reg, 0, sizeof(*reg));
     pthread_mutex_init(&reg->mu, NULL);
     cwist_cond_init_clock(&reg->cond);
@@ -1360,6 +1393,8 @@ int cwist_app_grpc_health_set_status(cwist_app *app, const char *service, int se
         cwist_free(item);
         return -1;
     }
+    cwist_gc_scope_disown(item);
+    cwist_gc_scope_disown(item->service);
     strcpy(item->service, service);
     item->serving = !!serving;
     item->next = reg->states;
@@ -1513,6 +1548,8 @@ static int grpc_register_route(cwist_app *app, const char *service, const char *
         cwist_free(route);
         return -1;
     }
+    cwist_gc_scope_disown(route);
+    cwist_gc_scope_disown(path);
     route->next = (cwist_grpc_route *)app->grpc_routes;
     app->grpc_routes = route;
     return 0;
@@ -1759,6 +1796,8 @@ static int grpc_session_push(cwist_grpc_session *session, uint8_t *data, size_t 
         cwist_free(node);
         return -1;
     }
+    cwist_gc_scope_disown(node);
+    cwist_gc_scope_disown(data);
     if (session->qtail)
         session->qtail->next = node;
     else
@@ -1824,12 +1863,17 @@ static int grpc_session_decoded(void *ctx, const cwist_grpc_message *message) {
  * @param session Session to fail.
  * @param status gRPC status for the trailers and stream state.
  * @param message Status message; may be NULL. */
+static int grpc_session_send_trailers_impl(cwist_grpc_session *session, cwist_grpc_status_t status,
+                                           const char *message, int nonblocking);
+
 static void grpc_session_fail(cwist_grpc_session *session, cwist_grpc_status_t status,
                               const char *message) {
     pthread_mutex_lock(&session->mu);
     grpc_session_cancel_locked(session, status, message);
     pthread_mutex_unlock(&session->mu);
-    grpc_session_send_trailers(session, status, message);
+    if (session->h2s) cwist_http2_stream_abort_send(session->h2s);
+    if (grpc_session_send_trailers_impl(session, status, message, 1) != 0)
+        atomic_store_explicit(&session->trailers_pending, 1, memory_order_release);
 }
 
 /** @brief Send the delayed Response-Headers if they have not gone out yet.
@@ -1865,8 +1909,8 @@ static int grpc_session_send_headers_locked(cwist_grpc_session *session) {
  * @param session Session to terminate.
  * @param status Final gRPC status.
  * @param message Final status message; may be NULL. */
-static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_status_t status,
-                                       const char *message) {
+static int grpc_session_send_trailers_impl(cwist_grpc_session *session, cwist_grpc_status_t status,
+                                           const char *message, int nonblocking) {
     /* The transport (deadline, bad frame) and the handler (close) may both
      * end the call; only the first trailers go out. Once the transport has
      * recorded a failure, both send that status, so the outcome does not
@@ -1880,7 +1924,14 @@ static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_s
     char status_buf[16];
     snprintf(status_buf, sizeof(status_buf), "%d", (int)status);
     char *encoded_message = message ? cwist_grpc_status_message_encode(message) : NULL;
-    pthread_mutex_lock(&session->wmu);
+    if (nonblocking) {
+        if (pthread_mutex_trylock(&session->wmu) != 0) {
+            cwist_free(encoded_message);
+            return 1;
+        }
+    } else {
+        pthread_mutex_lock(&session->wmu);
+    }
     /* Written by the handler under wmu (cwist_grpc_stream_set_retry_pushback). */
     char pushback_buf[20];
     int pushback_set = session->stream.retry_pushback_set;
@@ -1926,8 +1977,15 @@ static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_s
             __atomic_store_n(&session->trailers_sent, 1, __ATOMIC_RELEASE);
         }
     }
+    atomic_store_explicit(&session->trailers_pending, 0, memory_order_release);
     pthread_mutex_unlock(&session->wmu);
     cwist_free(encoded_message);
+    return 0;
+}
+
+static void grpc_session_send_trailers(cwist_grpc_session *session, cwist_grpc_status_t status,
+                                       const char *message) {
+    (void)grpc_session_send_trailers_impl(session, status, message, 0);
 }
 
 /** @brief write_frame hook: emit a framed message as an HTTP/2 DATA frame.
@@ -2101,6 +2159,7 @@ uint64_t cwist_grpc_stream_deadline_remaining_ms(cwist_grpc_stream *stream) {
 static void *grpc_h2_on_conn_open(void *user_ctx) {
     cwist_grpc_h2_conn_ctx *ctx = (cwist_grpc_h2_conn_ctx *)cwist_alloc(sizeof(*ctx));
     if (!ctx) return NULL;
+    cwist_gc_scope_disown(ctx);
     ctx->app = (cwist_app *)user_ctx;
     ctx->refs = 1;
     ctx->sessions = NULL;
@@ -2187,6 +2246,7 @@ static void *grpc_h2_on_headers(void *conn_ctx, cwist_http_request *req, cwist_h
      * with the first DATA frame, or the call ends in Trailers-Only form so
      * conforming clients may retry the RPC. */
 
+    cwist_gc_scope_disown(session);
     pthread_mutex_lock(&ctx->mu);
     ctx->refs++;
     session->next = ctx->sessions;
@@ -2233,10 +2293,16 @@ static int grpc_h2_on_data(void *conn_ctx, void *stream_ctx, const unsigned char
     cwist_grpc_session *session = stream_ctx;
     if (!session) return 1;
 
+    pthread_mutex_lock(&session->mu);
+    int decode_failed = session->decode_failed;
+    pthread_mutex_unlock(&session->mu);
+    if (decode_failed) return 0;
+
     if (data && len > 0) {
         if (cwist_grpc_decoder_feed(&session->decoder, data, len, grpc_session_decoded, session) !=
             0) {
             pthread_mutex_lock(&session->mu);
+            session->decode_failed = 1;
             cwist_grpc_status_t push_status = session->push_status;
             const char *push_message = session->push_message;
             pthread_mutex_unlock(&session->mu);
@@ -2298,13 +2364,22 @@ static int grpc_h2_on_poll(void *conn_ctx, void *stream_ctx) {
 
     /* Deadline enforcement: cancel the handler and emit DEADLINE_EXCEEDED
      * trailers so the client learns the outcome. */
-    if (session->stream.deadline_ms &&
-        !__atomic_load_n(&session->trailers_sent, __ATOMIC_ACQUIRE) &&
-        grpc_now_ms() >= session->stream.deadline_ms) {
-        pthread_mutex_lock(&session->mu);
-        grpc_session_cancel_locked(session, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
-        pthread_mutex_unlock(&session->mu);
-        grpc_session_send_trailers(session, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
+    int pending = atomic_load_explicit(&session->trailers_pending, memory_order_acquire);
+    int deadline_expired = session->stream.deadline_ms &&
+                           !__atomic_load_n(&session->trailers_sent, __ATOMIC_ACQUIRE) &&
+                           grpc_now_ms() >= session->stream.deadline_ms;
+    if ((deadline_expired || pending) &&
+        !__atomic_load_n(&session->trailers_sent, __ATOMIC_ACQUIRE)) {
+        if (deadline_expired) {
+            pthread_mutex_lock(&session->mu);
+            grpc_session_cancel_locked(session, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
+            pthread_mutex_unlock(&session->mu);
+        }
+        if (session->h2s) cwist_http2_stream_abort_send(session->h2s);
+        if (grpc_session_send_trailers_impl(session, CWIST_GRPC_DEADLINE_EXCEEDED,
+                                            "deadline exceeded", 1) != 0) {
+            atomic_store_explicit(&session->trailers_pending, 1, memory_order_release);
+        }
     }
     return __atomic_load_n(&session->trailers_sent, __ATOMIC_ACQUIRE);
 }
@@ -2325,8 +2400,13 @@ static uint64_t grpc_h2_next_deadline_ms(void *conn_ctx) {
     uint64_t nearest = 0;
     pthread_mutex_lock(&ctx->mu);
     for (cwist_grpc_session *s = ctx->sessions; s; s = s->next) {
-        if (__atomic_load_n(&s->trailers_sent, __ATOMIC_ACQUIRE) ||
-            __atomic_load_n(&s->stream.cancelled, __ATOMIC_ACQUIRE) || !s->stream.deadline_ms)
+        if (__atomic_load_n(&s->trailers_sent, __ATOMIC_ACQUIRE)) continue;
+        if (atomic_load_explicit(&s->trailers_pending, memory_order_acquire)) {
+            uint64_t retry_at = grpc_now_ms() + 1;
+            if (!nearest || retry_at < nearest) nearest = retry_at;
+            continue;
+        }
+        if (__atomic_load_n(&s->stream.cancelled, __ATOMIC_ACQUIRE) || !s->stream.deadline_ms)
             continue;
         if (!nearest || s->stream.deadline_ms < nearest) nearest = s->stream.deadline_ms;
     }

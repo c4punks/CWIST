@@ -190,7 +190,7 @@ static void test_idle_goaway_grace(void) {
     assert(u32(f.payload) == 0 && u32(f.payload + 4) == 0); /* last 0, NO_ERROR */
 
     usleep(100 * 1000);
-    static const unsigned char ping[8] = "graceful";
+    static const unsigned char ping[8] = {'g', 'r', 'a', 'c', 'e', 'f', 'u', 'l'};
     send_frame(fd, 0x6, 0, 0, ping, 8);
     assert(wait_for(fd, 0x6, 0, &f, 500) == 1);
     assert((f.flags & 1) && memcmp(f.payload, ping, 8) == 0);
@@ -286,7 +286,7 @@ static void test_peer_goaway_keeps_streams(void) {
  * stream timeout while the connection stays usable; body progress pushes
  * the deadline out. */
 static void test_stream_progress_deadline(void) {
-    static const unsigned char ping[8] = "stalled!";
+    static const unsigned char ping[8] = {'s', 't', 'a', 'l', 'l', 'e', 'd', '!'};
     frame_t f;
     {
         server_t srv;
@@ -330,7 +330,7 @@ static void test_stream_progress_deadline(void) {
 /* #1527: PINGs alone do not reset the idle timer; the idle GOAWAY arrives on
  * time even while the client pings every 200 ms. */
 static void test_ping_is_not_activity(void) {
-    static const unsigned char ping[8] = "keepme!!";
+    static const unsigned char ping[8] = {'k', 'e', 'e', 'p', 'm', 'e', '!', '!'};
     server_t srv;
     int fd = start(&srv);
     frame_t f;

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/io/cwist_io.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -32,6 +33,7 @@ struct cwist_io_queue {
     atomic_bool running;
     pthread_mutex_t sleep_lock;
     pthread_cond_t sleep_cond;
+    size_t waiters; /* guarded by sleep_lock */
 };
 
 /**
@@ -43,6 +45,7 @@ struct cwist_io_queue {
 static job_node_t *cwist_job_node_create(cwist_job_func func, void *arg) {
     job_node_t *node = cwist_alloc(sizeof(*node));
     if (!node) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
     node->func = func;
     node->arg = arg;
     atomic_store_explicit(&node->next, NULL, memory_order_relaxed);
@@ -72,12 +75,11 @@ static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     q->tail = node;
     pthread_mutex_unlock(&q->tail_lock);
 
-    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
-    if (prev == 0) {
-        pthread_mutex_lock(&q->sleep_lock);
+    pthread_mutex_lock(&q->sleep_lock);
+    if (q->waiters > 0) {
         pthread_cond_signal(&q->sleep_cond);
-        pthread_mutex_unlock(&q->sleep_lock);
     }
+    pthread_mutex_unlock(&q->sleep_lock);
 }
 
 /**
@@ -115,10 +117,12 @@ static bool cwist_queue_pop(cwist_io_queue *q, cwist_job_func *func, void **arg)
  */
 static bool cwist_queue_wait(cwist_io_queue *q) {
     pthread_mutex_lock(&q->sleep_lock);
+    q->waiters++;
     while (atomic_load_explicit(&q->pending_jobs, memory_order_acquire) == 0 &&
            atomic_load_explicit(&q->running, memory_order_acquire)) {
         pthread_cond_wait(&q->sleep_cond, &q->sleep_lock);
     }
+    q->waiters--;
     bool should_continue = atomic_load_explicit(&q->running, memory_order_acquire) ||
                            atomic_load_explicit(&q->pending_jobs, memory_order_acquire) > 0;
     pthread_mutex_unlock(&q->sleep_lock);
@@ -134,6 +138,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
     (void)capacity;
     cwist_io_queue *q = cwist_alloc(sizeof(*q));
     if (!q) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(q);
 
     job_node_t *stub = cwist_job_node_create(NULL, NULL);
     if (!stub) {
@@ -145,6 +150,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
     q->tail = stub;
     atomic_init(&q->pending_jobs, 0);
     atomic_store_explicit(&q->running, true, memory_order_release);
+    q->waiters = 0;
 
     if (pthread_mutex_init(&q->head_lock, NULL) != 0) goto fail_head;
     if (pthread_mutex_init(&q->tail_lock, NULL) != 0) goto fail_tail;
@@ -173,12 +179,19 @@ fail_head:
  */
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
     if (!q || !func) return false;
+    /* Count the job before checking running, so a runner that sees
+     * running == false and pending_jobs == 0 knows no submit is in flight. */
+    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;
     }
 
     job_node_t *node = cwist_job_node_create(func, arg);
-    if (!node) return false;
+    if (!node) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+        return false;
+    }
     cwist_queue_push(q, node);
     return true;
 }
@@ -202,6 +215,8 @@ void cwist_io_queue_run(cwist_io_queue *q) {
 
         atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         if (func) func(arg);
+
+        if (cwist_full_gc_enabled()) cwist_gc_scope_flush();
     }
 }
 

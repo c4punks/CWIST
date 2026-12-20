@@ -139,10 +139,11 @@ static void test_stream_window_update(void) {
 
     cwist_http2_flow_control_init(&connection, 0, CWIST_HTTP2_INITIAL_CONNECTION_WINDOW * 2U);
     cwist_http2_flow_control_update_rtt(&connection, 100);
-    connection.last_window_update_us = 1000;
+    connection.last_window_update_us = 1049;
 
     cwist_http2_stream_flow_control_init(&stream, 7, CWIST_HTTP2_INITIAL_STREAM_WINDOW,
                                          CWIST_HTTP2_INITIAL_STREAM_WINDOW * 2U);
+    stream.last_window_update_us = 1000;
     half = stream.target_window / 2U;
     assert(cwist_http2_stream_flow_control_receive(&stream, half));
     assert(!cwist_http2_stream_flow_control_receive(&stream, half + 1U));

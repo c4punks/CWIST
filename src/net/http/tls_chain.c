@@ -14,16 +14,21 @@
 #include <openssl/pkcs7.h>
 #include <openssl/x509.h>
 
+#include <arpa/inet.h>
 #include <limits.h>
+#include <netdb.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
 
 #define CWIST_AIA_MAX_RESPONSE_BYTES (1024u * 1024u)
 #define CWIST_AIA_MAX_CHAIN_DEPTH 8
+#define CWIST_AIA_MAX_REDIRECTS 3
 #define CWIST_AIA_CONNECT_TIMEOUT_MS 2000L
 #define CWIST_AIA_TIMEOUT_MS 5000L
 
@@ -45,6 +50,229 @@ static bool cwist_url_has_http_scheme(const char *url) {
     return url && (strncasecmp(url, "http://", 7) == 0 || strncasecmp(url, "https://", 8) == 0);
 }
 
+static bool cwist_ipv4_is_blocked(uint32_t addr_host_order) {
+    if ((addr_host_order & 0xFF000000u) == 0x00000000u) return true; /* 0.0.0.0/8 */
+    if ((addr_host_order & 0xFF000000u) == 0x0A000000u) return true; /* 10.0.0.0/8 */
+    if ((addr_host_order & 0xFFC00000u) == 0x64400000u) return true; /* 100.64.0.0/10 */
+    if ((addr_host_order & 0xFF000000u) == 0x7F000000u) return true; /* 127.0.0.0/8 */
+    if ((addr_host_order & 0xFFFF0000u) == 0xA9FE0000u) return true; /* 169.254.0.0/16 */
+    if ((addr_host_order & 0xFFF00000u) == 0xAC100000u) return true; /* 172.16.0.0/12 */
+    if ((addr_host_order & 0xFFFFFF00u) == 0xC0000000u) return true; /* 192.0.0.0/24 */
+    if ((addr_host_order & 0xFFFF0000u) == 0xC0A80000u) return true; /* 192.168.0.0/16 */
+    if ((addr_host_order & 0xFFFE0000u) == 0xC6120000u) return true; /* 198.18.0.0/15 */
+    if ((addr_host_order & 0xF0000000u) == 0xE0000000u) return true; /* 224.0.0.0/4 multicast */
+    if ((addr_host_order & 0xF0000000u) == 0xF0000000u) return true; /* 240.0.0.0/4 reserved */
+    return false;
+}
+
+static bool cwist_cert_ip_is_blocked(const struct sockaddr *sa) {
+    if (!sa) return true;
+    if (sa->sa_family == AF_INET) {
+        const struct sockaddr_in *sin = (const struct sockaddr_in *)sa;
+        return cwist_ipv4_is_blocked(ntohl(sin->sin_addr.s_addr));
+    }
+    if (sa->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *sin6 = (const struct sockaddr_in6 *)sa;
+        const uint8_t *b = sin6->sin6_addr.s6_addr;
+
+        bool all_zero = true;
+        for (int i = 0; i < 16; i++) {
+            if (b[i] != 0) {
+                all_zero = false;
+                break;
+            }
+        }
+        if (all_zero) return true; /* :: unspecified */
+
+        bool is_loopback = true;
+        for (int i = 0; i < 15; i++) {
+            if (b[i] != 0) {
+                is_loopback = false;
+                break;
+            }
+        }
+        if (is_loopback && b[15] == 1) return true; /* ::1 loopback */
+
+        /* IPv4-mapped ::ffff:0:0/96 */
+        bool v4_mapped = true;
+        for (int i = 0; i < 10; i++) {
+            if (b[i] != 0) {
+                v4_mapped = false;
+                break;
+            }
+        }
+        if (v4_mapped && b[10] == 0xFF && b[11] == 0xFF) {
+            uint32_t v4 = ((uint32_t)b[12] << 24) | ((uint32_t)b[13] << 16) |
+                          ((uint32_t)b[14] << 8) | (uint32_t)b[15];
+            return cwist_ipv4_is_blocked(v4);
+        }
+
+        /* NAT64 well-known prefix 64:ff9b::/96 */
+        if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B &&
+            b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0 &&
+            b[8] == 0 && b[9] == 0 && b[10] == 0 && b[11] == 0) {
+            uint32_t v4 = ((uint32_t)b[12] << 24) | ((uint32_t)b[13] << 16) |
+                          ((uint32_t)b[14] << 8) | (uint32_t)b[15];
+            return cwist_ipv4_is_blocked(v4);
+        }
+
+        /* Local-use NAT64 prefix 64:ff9b:1::/48 (RFC 8215) */
+        if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B &&
+            b[4] == 0x00 && b[5] == 0x01) {
+            return true;
+        }
+
+        /* 6to4 prefix 2002::/16 (RFC 3056) */
+        if (b[0] == 0x20 && b[1] == 0x02) return true;
+
+        /* Teredo prefix 2001::/32 (RFC 4380) */
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return true;
+
+        /* Deprecated IPv4-compatible ::a.b.c.d */
+        if (v4_mapped && b[10] == 0 && b[11] == 0) {
+            return true;
+        }
+
+        if ((b[0] & 0xFE) == 0xFC) return true; /* fc00::/7 unique local */
+        if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true; /* fe80::/10 link-local */
+        if (b[0] == 0xFE && (b[1] & 0xC0) == 0xC0) return true; /* fec0::/10 site-local */
+        if (b[0] == 0xFF) return true; /* ff00::/8 multicast */
+        if (b[0] == 0x01 && b[1] == 0x00 && b[2] == 0 && b[3] == 0 &&
+            b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0) {
+            return true; /* 100::/64 discard */
+        }
+        return false;
+    }
+    return true;
+}
+
+static bool cwist_cert_url_parse_host_port(const char *url, char *host_out, size_t host_cap,
+                                           int *port_out) {
+    if (!url || !host_out || host_cap == 0 || !port_out) return false;
+    const char *p = NULL;
+    int default_port = 80;
+    if (strncasecmp(url, "https://", 8) == 0) {
+        p = url + 8;
+        default_port = 443;
+    } else if (strncasecmp(url, "http://", 7) == 0) {
+        p = url + 7;
+        default_port = 80;
+    } else {
+        return false;
+    }
+
+    const char *auth_end = p;
+    while (*auth_end && *auth_end != '/' && *auth_end != '?' && *auth_end != '#') {
+        unsigned char c = (unsigned char)*auth_end;
+        if (c <= ' ' || c == '\\' || c == '@') return false;
+        auth_end++;
+    }
+    if (auth_end == p) return false;
+
+    const char *host_start = p;
+    const char *host_end = auth_end;
+    int port = default_port;
+
+    if (*p == '[') {
+        host_start = p + 1;
+        const char *rb = memchr(host_start, ']', (size_t)(auth_end - host_start));
+        if (!rb || rb == host_start) return false;
+        host_end = rb;
+        if (rb + 1 < auth_end) {
+            if (rb[1] != ':' || rb + 2 >= auth_end) return false;
+            long parsed = 0;
+            for (const char *q = rb + 2; q < auth_end; q++) {
+                if (*q < '0' || *q > '9') return false;
+                parsed = parsed * 10 + (*q - '0');
+                if (parsed > 65535) return false;
+            }
+            if (parsed <= 0) return false;
+            port = (int)parsed;
+        }
+    } else {
+        const char *colon = memchr(p, ':', (size_t)(auth_end - p));
+        if (colon) {
+            host_end = colon;
+            if (colon + 1 >= auth_end) return false;
+            long parsed = 0;
+            for (const char *q = colon + 1; q < auth_end; q++) {
+                if (*q < '0' || *q > '9') return false;
+                parsed = parsed * 10 + (*q - '0');
+                if (parsed > 65535) return false;
+            }
+            if (parsed <= 0) return false;
+            port = (int)parsed;
+        }
+    }
+
+    size_t host_len = (size_t)(host_end - host_start);
+    if (host_len == 0 || host_len >= host_cap) return false;
+    memcpy(host_out, host_start, host_len);
+    host_out[host_len] = '\0';
+    *port_out = port;
+    return true;
+}
+
+static struct curl_slist *cwist_cert_resolve_and_pin(const char *url) {
+    char host[256];
+    int port = 0;
+    if (!cwist_cert_url_parse_host_port(url, host, sizeof(host), &port)) return NULL;
+
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%d", port);
+
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(host, port_str, &hints, &res) != 0 || !res) return NULL;
+
+    char pinned_ip[INET6_ADDRSTRLEN] = {0};
+    bool pinned_v6 = false;
+    bool ok = true;
+
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        if (cwist_cert_ip_is_blocked(ai->ai_addr)) {
+            ok = false;
+            break;
+        }
+        if (!pinned_ip[0]) {
+            if (ai->ai_family == AF_INET) {
+                const struct sockaddr_in *sin = (const struct sockaddr_in *)ai->ai_addr;
+                if (inet_ntop(AF_INET, &sin->sin_addr, pinned_ip, sizeof(pinned_ip))) {
+                    pinned_v6 = false;
+                }
+            } else if (ai->ai_family == AF_INET6) {
+                const struct sockaddr_in6 *sin6 = (const struct sockaddr_in6 *)ai->ai_addr;
+                if (inet_ntop(AF_INET6, &sin6->sin6_addr, pinned_ip, sizeof(pinned_ip))) {
+                    pinned_v6 = true;
+                }
+            }
+        }
+    }
+    freeaddrinfo(res);
+
+    if (!ok || !pinned_ip[0]) return NULL;
+
+    bool host_is_v6 = strchr(host, ':') != NULL;
+    char resolve_entry[512];
+    int n;
+    if (host_is_v6 && pinned_v6) {
+        n = snprintf(resolve_entry, sizeof(resolve_entry), "[%s]:%d:[%s]", host, port, pinned_ip);
+    } else if (host_is_v6) {
+        n = snprintf(resolve_entry, sizeof(resolve_entry), "[%s]:%d:%s", host, port, pinned_ip);
+    } else if (pinned_v6) {
+        n = snprintf(resolve_entry, sizeof(resolve_entry), "%s:%d:[%s]", host, port, pinned_ip);
+    } else {
+        n = snprintf(resolve_entry, sizeof(resolve_entry), "%s:%d:%s", host, port, pinned_ip);
+    }
+    if (n <= 0 || (size_t)n >= sizeof(resolve_entry)) return NULL;
+
+    return curl_slist_append(NULL, resolve_entry);
+}
+
 /**
  * @brief libcurl write callback that appends response bytes to a fetch buffer.
  *
@@ -62,6 +290,7 @@ static size_t cwist_cert_fetch_write_cb(void *ptr, size_t size, size_t nmemb, vo
     if (size != 0 && nmemb > SIZE_MAX / size) return 0;
 
     size_t total = size * nmemb;
+    if (total == 0) return 0;
     cwist_cert_fetch_buffer *buf = (cwist_cert_fetch_buffer *)userdata;
     if (total > CWIST_AIA_MAX_RESPONSE_BYTES || buf->len > CWIST_AIA_MAX_RESPONSE_BYTES - total) {
         return 0;
@@ -92,10 +321,10 @@ static size_t cwist_cert_fetch_write_cb(void *ptr, size_t size, size_t nmemb, vo
 /**
  * @brief Fetch a certificate (or certificate container) over HTTP(S).
  *
- * Only http/https URLs are accepted. The curl global state is acquired for
- * the duration of the request. Timeouts and redirect limits are bounded by
- * CWIST_AIA_* constants. On success @p out owns a malloc'd buffer that the
- * caller must free; on failure @p out is zeroed and holds nothing.
+ * Only http/https URLs whose resolved addresses are all public unicast are
+ * accepted. Automatic redirects are disabled and each redirect hop (up to
+ * CWIST_AIA_MAX_REDIRECTS) is re-validated and pinned via CURLOPT_RESOLVE to
+ * prevent SSRF and DNS rebinding (#1706).
  *
  * @param url http or https URL to fetch.
  * @param out fetch buffer to fill; must not be NULL.
@@ -103,44 +332,83 @@ static size_t cwist_cert_fetch_write_cb(void *ptr, size_t size, size_t nmemb, vo
  */
 static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) {
     if (!cwist_url_has_http_scheme(url) || !out) return false;
-
-    cwist_curl_global_acquire();
-    CURL *curl = curl_easy_init();
-    if (!curl) {
-        cwist_curl_global_release();
-        return false;
-    }
-
     memset(out, 0, sizeof(*out));
-    curl_easy_setopt(curl, CURLOPT_URL, url);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, CWIST_AIA_CONNECT_TIMEOUT_MS);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, CWIST_AIA_TIMEOUT_MS);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-TLS-AIA/1.0");
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cwist_cert_fetch_write_cb);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, out);
-#if defined(CURLOPT_PROTOCOLS_STR)
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+
+    char *current_url = strdup(url);
+    if (!current_url) return false;
+
+    bool ok = false;
+    cwist_curl_global_acquire();
+
+    for (int hop = 0; hop <= CWIST_AIA_MAX_REDIRECTS; hop++) {
+        if (!cwist_url_has_http_scheme(current_url)) break;
+
+        struct curl_slist *resolve = cwist_cert_resolve_and_pin(current_url);
+        if (!resolve) break;
+
+        CURL *curl = curl_easy_init();
+        if (!curl) {
+            curl_slist_free_all(resolve);
+            break;
+        }
+
+        free(out->data);
+        memset(out, 0, sizeof(*out));
+
+        curl_easy_setopt(curl, CURLOPT_URL, current_url);
+        curl_easy_setopt(curl, CURLOPT_PROXY, "");
+        curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
+        curl_easy_setopt(curl, CURLOPT_RESOLVE, resolve);
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, CWIST_AIA_CONNECT_TIMEOUT_MS);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, CWIST_AIA_TIMEOUT_MS);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-TLS-AIA/1.0");
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cwist_cert_fetch_write_cb);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, out);
+#if LIBCURL_VERSION_NUM >= 0x075500
+        curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
 #elif defined(CURLOPT_PROTOCOLS)
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+        curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
 #endif
 
-    CURLcode code = curl_easy_perform(curl);
-    curl_easy_cleanup(curl);
-    cwist_curl_global_release();
+        CURLcode code = curl_easy_perform(curl);
+        long status = 0;
+        char *redirect_url = NULL;
+        if (code == CURLE_OK) {
+            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirect_url);
+                if (redirect_url && redirect_url[0]) {
+                    char *next_url = strdup(redirect_url);
+                    curl_easy_cleanup(curl);
+                    curl_slist_free_all(resolve);
+                    free(current_url);
+                    current_url = next_url;
+                    if (!current_url) break;
+                    continue;
+                }
+            }
+        }
 
-    if (code != CURLE_OK || out->len == 0) {
+        curl_easy_cleanup(curl);
+        curl_slist_free_all(resolve);
+
+        if (code == CURLE_OK && status >= 200 && status < 300 && out->len > 0) {
+            ok = true;
+        }
+        break;
+    }
+
+    cwist_curl_global_release();
+    free(current_url);
+
+    if (!ok) {
         free(out->data);
         memset(out, 0, sizeof(*out));
         return false;
     }
-
     return true;
 }
 

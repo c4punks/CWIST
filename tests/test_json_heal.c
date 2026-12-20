@@ -617,8 +617,9 @@ static void test_db_query_strict(void) {
     cJSON *strict_rows = NULL;
     err = cwist_db_query_strict(db, "SELECT user_id, name FROM users;", &strict_rows, &qschema);
     assert(err.error.err_i16 == 0);
-    /* exec callback gives all values as strings → user_id type mismatch */
-    assert(cJSON_GetArraySize(strict_rows) == 0);
+    assert(cJSON_GetArraySize(strict_rows) == 2);
+    cJSON *first = cJSON_GetArrayItem(strict_rows, 0);
+    assert(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(first, "user_id")));
     cJSON_Delete(strict_rows);
 
     cwist_db_close(db);

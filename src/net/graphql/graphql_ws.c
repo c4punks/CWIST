@@ -60,7 +60,10 @@ struct cwist_graphql_event_source {
  *         caller; free with cwist_graphql_event_source_destroy().
  */
 cwist_graphql_event_source_t *cwist_graphql_event_source_create(void) {
-    return (cwist_graphql_event_source_t *)cwist_alloc(sizeof(cwist_graphql_event_source_t));
+    cwist_graphql_event_source_t *src =
+        (cwist_graphql_event_source_t *)cwist_alloc(sizeof(cwist_graphql_event_source_t));
+    if (src && cwist_full_gc_enabled()) cwist_gc_scope_disown(src);
+    return src;
 }
 
 /**
@@ -84,6 +87,7 @@ bool cwist_graphql_event_source_add_topic(cwist_graphql_event_source_t *src, con
         size_t new_cap = src->topic_cap ? src->topic_cap * 2 : 4;
         char **nt = (char **)cwist_alloc_array(new_cap, sizeof(char *));
         if (!nt) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nt);
         if (src->topic_count > 0) memcpy(nt, src->topics, src->topic_count * sizeof(char *));
         cwist_free(src->topics);
         src->topics = nt;
@@ -91,6 +95,7 @@ bool cwist_graphql_event_source_add_topic(cwist_graphql_event_source_t *src, con
     }
     char *copy = cwist_strdup(topic);
     if (!copy) return false;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     src->topics[src->topic_count++] = copy;
     return true;
 }
@@ -165,6 +170,7 @@ cwist_graphql_ws_t *cwist_graphql_ws_create(cwist_graphql_schema_t *schema) {
     if (!schema) return NULL;
     cwist_graphql_ws_t *gws = (cwist_graphql_ws_t *)cwist_alloc(sizeof(*gws));
     if (gws) {
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(gws);
         gws->schema = schema;
         gws->subs = NULL;
         atomic_init(&gws->refs, 1);
@@ -216,6 +222,10 @@ bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *fiel
     if (!f->name) {
         cwist_free(f);
         return false;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(f);
+        cwist_gc_scope_disown(f->name);
     }
     f->fn = subscribe_fn;
     f->ctx = ctx;
@@ -512,6 +522,9 @@ static void gql_ws_post_flush(gql_ws_conn_t *conn) {
         pthread_mutex_unlock(&g_broker_lock);
         return;
     }
+    /* Disown before handing off to the reactor thread so a publishing thread's
+     * full-GC exit sweep does not free @p flush before gql_ws_flush_cb() runs. */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(flush);
     flush->conn = conn;
     flush->node.cb = gql_ws_flush_cb;
     flush->node.ctx = flush;
@@ -676,6 +689,11 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
         gql_ws_send_error(ws, op_id, "Out of memory");
         return;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(op);
+        cwist_gc_scope_disown(op->id);
+        cwist_gc_scope_disown(op->field);
+    }
     op->src = src;
     op->conn = conn;
 
@@ -788,6 +806,9 @@ static void gql_ws_dispatch(cwist_websocket_async *ws, gql_ws_conn_t *conn, cJSO
 static gql_ws_conn_t *gql_ws_conn_create(cwist_graphql_ws_t *gws, cwist_reactor_t *reactor) {
     gql_ws_conn_t *conn = (gql_ws_conn_t *)cwist_alloc(sizeof(*conn));
     if (!conn) return NULL;
+    /* Connection state may be allocated on an attaching thread and outlive it
+     * on the reactor thread until gql_ws_conn_unref() drops the last ref. */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(conn);
     gql_ws_endpoint_ref(gws);
     conn->gws = gws;
     conn->ws = NULL;
@@ -864,6 +885,11 @@ bool cwist_graphql_ws_attach(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t *r
         return false;
     }
 
+    /* Hold an attach-side ref before the socket becomes visible to the
+     * reactor thread (which may immediately handle EOF/CLOSE and drop the
+     * protocol ref). */
+    gql_ws_conn_ref(conn);
+
     /* on_close releases the protocol state at teardown. */
     cwist_websocket_async *ws = cwist_websocket_async_attach_ex(
         fd, reactor, gql_ws_on_message, gql_ws_on_close, conn, initial, initial_len);
@@ -871,14 +897,17 @@ bool cwist_graphql_ws_attach(cwist_graphql_ws_t *gws, int fd, cwist_reactor_t *r
         /* Attach failed after any inline initial-bytes delivery; no on_close
          * will ever run, so clean up here. */
         gql_ws_conn_dispose(conn);
+        gql_ws_conn_unref(conn);
         return false;
     }
 
     pthread_mutex_lock(&g_broker_lock);
-    conn->ws = ws;
+    bool alive = !conn->dead;
+    if (alive) conn->ws = ws;
     pthread_mutex_unlock(&g_broker_lock);
 
     /* Drain anything queued by inline initial-bytes delivery. */
-    gql_ws_post_flush(conn);
+    if (alive) gql_ws_post_flush(conn);
+    gql_ws_conn_unref(conn);
     return true;
 }

@@ -135,7 +135,7 @@ static inline uint64_t rotl64(uint64_t v, unsigned int r) {
  */
 static void cwist_entropy_fill(uint8_t *buf, size_t len) {
     size_t filled = 0;
-    int fd = open("/dev/urandom", O_RDONLY);
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
         while (filled < len) {
             ssize_t n = read(fd, buf + filled, len - filled);

@@ -41,6 +41,7 @@ struct cwist_io_queue {
     atomic_bool running;
     pthread_mutex_t sleep_lock;
     pthread_cond_t sleep_cond;
+    size_t waiters; /* guarded by sleep_lock */
     /* Deferred reclamation staging (consumers only, see file banner). */
     pthread_mutex_t retire_lock;
     job_node_t *retire_new;
@@ -153,12 +154,11 @@ static void cwist_queue_push(cwist_io_queue *q, job_node_t *node) {
     }
     ttak_epoch_exit();
 
-    size_t prev = atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_release);
-    if (prev == 0) {
-        pthread_mutex_lock(&q->sleep_lock);
+    pthread_mutex_lock(&q->sleep_lock);
+    if (q->waiters > 0) {
         pthread_cond_signal(&q->sleep_cond);
-        pthread_mutex_unlock(&q->sleep_lock);
     }
+    pthread_mutex_unlock(&q->sleep_lock);
 }
 
 /**
@@ -210,10 +210,12 @@ static bool cwist_queue_pop(cwist_io_queue *q, cwist_job_func *func, void **arg)
  */
 static bool cwist_queue_wait(cwist_io_queue *q) {
     pthread_mutex_lock(&q->sleep_lock);
+    q->waiters++;
     while (atomic_load_explicit(&q->pending_jobs, memory_order_acquire) == 0 &&
            atomic_load_explicit(&q->running, memory_order_acquire)) {
         pthread_cond_wait(&q->sleep_cond, &q->sleep_lock);
     }
+    q->waiters--;
     bool should_continue = atomic_load_explicit(&q->running, memory_order_acquire) ||
                            atomic_load_explicit(&q->pending_jobs, memory_order_acquire) > 0;
     pthread_mutex_unlock(&q->sleep_lock);
@@ -242,6 +244,7 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
     atomic_store_explicit(&q->tail, stub, memory_order_relaxed);
     atomic_init(&q->pending_jobs, 0);
     atomic_store_explicit(&q->running, true, memory_order_release);
+    q->waiters = 0;
     q->retire_new = NULL;
     q->retire_old = NULL;
     q->last_epoch = atomic_load_explicit(&g_epoch_mgr.global_epoch, memory_order_acquire);
@@ -276,12 +279,19 @@ cwist_io_queue *cwist_io_queue_create(size_t capacity) {
  */
 bool cwist_io_queue_submit(cwist_io_queue *q, cwist_job_func func, void *arg) {
     if (!q || !func) return false;
+    /* Count the job before checking running, so a runner that sees
+     * running == false and pending_jobs == 0 knows no submit is in flight. */
+    atomic_fetch_add_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
     if (!atomic_load_explicit(&q->running, memory_order_acquire)) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
         return false;
     }
 
     job_node_t *node = cwist_job_node_create(func, arg);
-    if (!node) return false;
+    if (!node) {
+        atomic_fetch_sub_explicit(&q->pending_jobs, 1, memory_order_acq_rel);
+        return false;
+    }
     cwist_queue_push(q, node);
     return true;
 }

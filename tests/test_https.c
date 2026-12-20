@@ -377,21 +377,20 @@ static void test_https_autoloads_aia_intermediate(void) {
     cwist_error_t err = cwist_https_init_context(&ctx, leaf_cert, leaf_key);
     pthread_join(tid, NULL);
 
-    assert(server.served);
+    /* Loopback AIA URLs are blocked by SSRF hardening (#1706): context init
+     * still succeeds with the leaf cert, without connecting to 127.0.0.1. */
+    assert(!server.served);
     assert(err.errtype == CWIST_ERR_INT16);
     assert(err.error.err_i16 == 0);
     assert(ctx != NULL);
 
     STACK_OF(X509) *chain = NULL;
     assert(SSL_CTX_get0_chain_certs(ctx->ctx, &chain) == 1);
-    assert(chain != NULL);
-    assert(sk_X509_num(chain) >= 1);
-    assert(X509_check_issued(sk_X509_value(chain, 0), SSL_CTX_get0_certificate(ctx->ctx)) ==
-           X509_V_OK);
+    assert(chain == NULL || sk_X509_num(chain) == 0);
 
     cwist_https_destroy_context(ctx);
     remove_tree(tmp_dir);
-    printf("Passed HTTPS AIA intermediate autoload.\n");
+    printf("Passed HTTPS AIA loopback SSRF rejection.\n");
 }
 
 static void *async_https_worker_fn(void *arg) {
@@ -760,7 +759,7 @@ static void test_https_send_after_pool_stop(void) {
 
 static void test_internal_buffer_growth(void) {
     static const size_t targets[] = {1, 4096, 16384, 65536, 65537, 131073};
-    static const size_t capacities[] = {4096, 4096, 16384, 65536, 131072, 196608};
+    static const size_t capacities[] = {4096, 4096, 16384, 65536, 131072, 262144};
     char block[65536];
     memset(block, 'b', sizeof(block));
     cwist_buffer b;

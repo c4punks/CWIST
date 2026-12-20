@@ -3,6 +3,7 @@
 #include <cwist/core/utils/zod.h>
 #include <cwist/sys/err/cwist_err.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 #include <ctype.h>
 #include <stdbool.h>
 #include "../utils/number_internal.h"
+#include "../utils/zod_internal.h"
 
 /**
  * @file db.c
@@ -73,6 +75,7 @@ cwist_error_t cwist_db_open(cwist_db **db, const char *path) {
         return sql_err;
     }
     sqlite3_busy_timeout((*db)->conn, CWIST_DB_BUSY_TIMEOUT_MS);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(*db);
 
     err.error.err_i16 = 0;
     return err;
@@ -93,7 +96,7 @@ cwist_error_t cwist_db_open(cwist_db **db, const char *path) {
  */
 cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, int readonly) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!db || !buf || len == 0) {
+    if (!db || !buf || len == 0 || len > (size_t)INT64_MAX) {
         err.error.err_i16 = -1;
         return err;
     }
@@ -147,6 +150,8 @@ cwist_error_t cwist_db_open_memory(cwist_db **db, const void *buf, size_t len, i
         *db = NULL;
         return sql_err;
     }
+
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(*db);
 
     err.error.err_i16 = 0;
     return err;
@@ -344,48 +349,95 @@ cwist_error_t cwist_db_query(cwist_db *db, const char *sql, cJSON **result) {
  * @param obj JSON object whose fields become columns and values.
  * @return sqlite3_malloc-allocated SQL string, or NULL on failure.
  */
-static char *build_insert_sql(const char *table, const cJSON *obj) {
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+} sql_buf_t;
+
+static bool sql_buf_append_len(sql_buf_t *b, const char *s, size_t slen) {
+    if (slen > SIZE_MAX - b->len - 1) return false;
+    size_t need = b->len + slen + 1;
+    if (need > b->cap) {
+        size_t new_cap = b->cap ? b->cap : 128;
+        while (new_cap < need) {
+            if (new_cap > SIZE_MAX / 2) {
+                new_cap = need;
+                break;
+            }
+            new_cap *= 2;
+        }
+        char *nb = (char *)sqlite3_realloc64(b->data, (sqlite3_uint64)new_cap);
+        if (!nb) return false;
+        b->data = nb;
+        b->cap = new_cap;
+    }
+    if (slen > 0) memcpy(b->data + b->len, s, slen);
+    b->len += slen;
+    b->data[b->len] = '\0';
+    return true;
+}
+
+static bool sql_buf_append(sql_buf_t *b, const char *s) {
+    return sql_buf_append_len(b, s, strlen(s));
+}
+
+static void sql_buf_free(sql_buf_t *b) {
+    sqlite3_free(b->data);
+    b->data = NULL;
+    b->len = 0;
+    b->cap = 0;
+}
+
+static bool schema_allows_field(const cwist_schema_t *schema, const char *name) {
+    if (!schema) return true;
+    if (!name) return false;
+    for (int i = 0; i < schema->field_count; i++) {
+        if (schema->fields[i].name && strcmp(schema->fields[i].name, name) == 0) return true;
+    }
+    return false;
+}
+
+static char *build_insert_sql(const char *table, const cJSON *obj, const cwist_schema_t *schema) {
     /* Collect column/value fragments. */
     int count = cJSON_GetArraySize((cJSON *)obj);
     if (count <= 0) return NULL;
 
-    /* Initial capacities; each fragment grows its buffer to the actual length. */
-    char *cols_buf = (char *)sqlite3_malloc(count * 64 + 16);
-    char *vals_buf = (char *)sqlite3_malloc(count * 256 + 16);
-    if (!cols_buf || !vals_buf) {
-        sqlite3_free(cols_buf);
-        sqlite3_free(vals_buf);
-        return NULL;
-    }
-    cols_buf[0] = '\0';
-    vals_buf[0] = '\0';
+    sql_buf_t cols_buf = {0};
+    sql_buf_t vals_buf = {0};
 
     const cJSON *child = obj->child;
     bool first = true;
     while (child) {
-        /* Column name – double-quoted for safety */
+        if (!schema_allows_field(schema, child->string)) {
+            child = child->next;
+            continue;
+        }
+        /* Column name - double-quoted for safety */
         char *col_frag = sqlite3_mprintf(first ? "\"%w\"" : ",\"%w\"", child->string);
         if (!col_frag) {
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
             return NULL;
         }
-        char *new_cols = sqlite3_mprintf("%s%s", cols_buf, col_frag);
-        if (!new_cols) {
-            sqlite3_free(col_frag);
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
-            return NULL;
-        }
-        sqlite3_free(cols_buf);
-        cols_buf = new_cols;
+        bool col_ok = sql_buf_append(&cols_buf, col_frag);
         sqlite3_free(col_frag);
+        if (!col_ok) {
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
+            return NULL;
+        }
 
         /* Value */
         char *val_frag = NULL;
         if (cJSON_IsString(child)) {
             val_frag = sqlite3_mprintf(first ? "%Q" : ",%Q", child->valuestring);
         } else if (cJSON_IsNumber(child)) {
+            if (!cwist_number_double_is_finite(child->valuedouble)) {
+                sql_buf_free(&cols_buf);
+                sql_buf_free(&vals_buf);
+                return NULL;
+            }
             char num[64];
             cwist_number_format_double(num, sizeof(num), child->valuedouble);
             val_frag = sqlite3_mprintf(first ? "%s" : ",%s", num);
@@ -396,7 +448,7 @@ static char *build_insert_sql(const char *table, const cJSON *obj) {
         } else if (cJSON_IsNull(child)) {
             val_frag = sqlite3_mprintf(first ? "NULL" : ",NULL");
         } else {
-            /* Object / Array → store as JSON text */
+            /* Object / Array -> store as JSON text */
             char *serialised = cJSON_PrintUnformatted(child);
             if (serialised) {
                 val_frag = sqlite3_mprintf(first ? "%Q" : ",%Q", serialised);
@@ -405,28 +457,33 @@ static char *build_insert_sql(const char *table, const cJSON *obj) {
         }
 
         if (!val_frag) {
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
             return NULL;
         }
-        char *new_vals = sqlite3_mprintf("%s%s", vals_buf, val_frag);
-        if (!new_vals) {
-            sqlite3_free(val_frag);
-            sqlite3_free(cols_buf);
-            sqlite3_free(vals_buf);
-            return NULL;
-        }
-        sqlite3_free(vals_buf);
-        vals_buf = new_vals;
+        bool val_ok = sql_buf_append(&vals_buf, val_frag);
         sqlite3_free(val_frag);
+        if (!val_ok) {
+            sql_buf_free(&cols_buf);
+            sql_buf_free(&vals_buf);
+            return NULL;
+        }
 
         first = false;
         child = child->next;
     }
 
-    char *sql = sqlite3_mprintf("INSERT INTO \"%w\" (%s) VALUES (%s);", table, cols_buf, vals_buf);
-    sqlite3_free(cols_buf);
-    sqlite3_free(vals_buf);
+    if (first) {
+        sql_buf_free(&cols_buf);
+        sql_buf_free(&vals_buf);
+        return NULL;
+    }
+
+    char *sql = sqlite3_mprintf("INSERT INTO \"%w\" (%s) VALUES (%s);", table,
+                                cols_buf.data ? cols_buf.data : "",
+                                vals_buf.data ? vals_buf.data : "");
+    sql_buf_free(&cols_buf);
+    sql_buf_free(&vals_buf);
     return sql;
 }
 
@@ -466,28 +523,34 @@ cwist_error_t cwist_db_insert_healed(cwist_db *db, const char *table, const char
     }
 
     /* Step 2: strict Zod validation if a schema is provided. */
+    cJSON *obj = NULL;
     if (schema) {
         cJSON *validated = NULL;
         cwist_zod_result_t zod = cwist_zod_parse(healed.json, schema, &validated);
+        if (zod.valid) {
+            zod = cwist_zod_validate_strict(validated, schema);
+        }
         if (!zod.valid) {
             fprintf(stderr, "[CWIST-DB] insert_healed: Zod validation failed for table '%s':\n",
                     table);
             cwist_zod_print_errors(&zod);
+            if (validated) cJSON_Delete(validated);
             cwist_heal_result_free(&healed);
             return err;
         }
-        if (validated) cJSON_Delete(validated);
+        obj = validated;
+        cwist_heal_result_free(&healed);
+    } else {
+        /* Step 3: parse the healed JSON and build INSERT SQL. */
+        obj = cJSON_Parse(healed.json);
+        cwist_heal_result_free(&healed);
     }
-
-    /* Step 3: parse the healed JSON and build INSERT SQL. */
-    cJSON *obj = cJSON_Parse(healed.json);
-    cwist_heal_result_free(&healed);
     if (!obj || !cJSON_IsObject(obj)) {
         if (obj) cJSON_Delete(obj);
         return err;
     }
 
-    char *sql = build_insert_sql(table, obj);
+    char *sql = build_insert_sql(table, obj, schema);
     cJSON_Delete(obj);
     if (!sql) return err;
 
@@ -500,6 +563,92 @@ cwist_error_t cwist_db_insert_healed(cwist_db *db, const char *table, const char
 /* ==========================================================================
  * cwist_db_query_strict
  * ======================================================================== */
+
+static cwist_error_t query_typed_rows(cwist_db *db, const char *sql, cJSON **result) {
+    if (!db || !db->conn || !sql) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(db->conn, sql, -1, &stmt, NULL);
+    if (rc != SQLITE_OK) {
+        return make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+    }
+
+    cJSON *rows = cJSON_CreateArray();
+    if (!rows) {
+        sqlite3_finalize(stmt);
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return err;
+    }
+
+    if (stmt) {
+        int col_count = sqlite3_column_count(stmt);
+        while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+            cJSON *row = cJSON_CreateObject();
+            if (!row) goto oom;
+            for (int i = 0; i < col_count; i++) {
+                const char *col_name = sqlite3_column_name(stmt, i);
+                if (!col_name) {
+                    cJSON_Delete(row);
+                    goto oom;
+                }
+                cJSON *cell = NULL;
+                switch (sqlite3_column_type(stmt, i)) {
+                    case SQLITE_INTEGER:
+                        cell = cJSON_AddNumberToObject(row, col_name,
+                                                       (double)sqlite3_column_int64(stmt, i));
+                        break;
+                    case SQLITE_FLOAT:
+                        cell = cJSON_AddNumberToObject(row, col_name,
+                                                       sqlite3_column_double(stmt, i));
+                        break;
+                    case SQLITE_TEXT: {
+                        const unsigned char *text = sqlite3_column_text(stmt, i);
+                        cell = text ? cJSON_AddStringToObject(row, col_name, (const char *)text)
+                                    : cJSON_AddNullToObject(row, col_name);
+                        break;
+                    }
+                    case SQLITE_BLOB:
+                    case SQLITE_NULL:
+                    default:
+                        cell = cJSON_AddNullToObject(row, col_name);
+                        break;
+                }
+                if (!cell) {
+                    cJSON_Delete(row);
+                    goto oom;
+                }
+            }
+            if (!cJSON_AddItemToArray(rows, row)) {
+                cJSON_Delete(row);
+                goto oom;
+            }
+        }
+        if (rc != SQLITE_DONE) {
+            cwist_error_t err = make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+            sqlite3_finalize(stmt);
+            cJSON_Delete(rows);
+            return err;
+        }
+        sqlite3_finalize(stmt);
+    }
+
+    *result = rows;
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = 0;
+    return err;
+
+oom:
+    sqlite3_finalize(stmt);
+    cJSON_Delete(rows);
+    cwist_error_t err_oom = make_error(CWIST_ERR_INT16);
+    err_oom.error.err_i16 = CWIST_ERROR_NOMEM;
+    return err_oom;
+}
 
 /**
  * @brief Execute a query and require the result rows to satisfy a CWIST schema.
@@ -521,12 +670,16 @@ cwist_error_t cwist_db_query_strict(cwist_db *db, const char *sql, cJSON **resul
     if (!schema) return cwist_db_query(db, sql, result);
 
     cJSON *all = NULL;
-    cwist_error_t err = cwist_db_query(db, sql, &all);
-    if (err.errtype == CWIST_ERR_JSON || !all) return err;
+    cwist_error_t err = query_typed_rows(db, sql, &all);
+    if (!cwist_error_is_ok(&err) || !all) {
+        cJSON_Delete(all);
+        return err;
+    }
 
     cJSON *conforming = cJSON_CreateArray();
     if (!conforming) {
         cJSON_Delete(all);
+        err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
     }

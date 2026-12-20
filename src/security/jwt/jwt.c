@@ -181,8 +181,14 @@ static uintmax_t jwt_time_max(void) {
 static bool jwt_time_from_number(double value, time_t *out) {
     if (!cwist_number_double_is_finite(value)) return false;
     long double wide = (long double)value;
-    long double minimum = (time_t)-1 > 0 ? 0.0L : -(long double)jwt_time_max() - 1.0L;
-    if (wide < minimum || wide > (long double)jwt_time_max()) return false;
+    int bits = (int)(sizeof(time_t) * CHAR_BIT);
+    if ((time_t)-1 > 0) {
+        long double upper_excl = ldexpl(1.0L, bits);
+        if (wide < 0.0L || wide >= upper_excl) return false;
+    } else {
+        long double upper_excl = ldexpl(1.0L, bits - 1);
+        if (wide < -upper_excl || wide >= upper_excl) return false;
+    }
     *out = (time_t)value;
     return true;
 }
@@ -221,6 +227,13 @@ static bool jwt_json_names_unique(const cJSON *object) {
  * Public API
  * -------------------------------------------------------------------------- */
 
+static bool jwt_sstring_append_ok(cwist_sstring *s, const char *text) {
+    cwist_error_t err = cwist_sstring_append(s, text);
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    return ok;
+}
+
 /**
  * @brief Sign a JSON payload as an HS256 JWT and optionally inject exp/iat claims.
  * @param payload_json Raw payload JSON string to sign.
@@ -257,7 +270,8 @@ char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seco
 
     if (exp_seconds > 0) {
         time_t now = time(NULL);
-        if (now == (time_t)-1 || (uintmax_t)exp_seconds > jwt_time_max() - (uintmax_t)now) {
+        if (now == (time_t)-1 || now < 0 ||
+            (uintmax_t)exp_seconds > jwt_time_max() - (uintmax_t)now) {
             cJSON_Delete(payload);
             return NULL;
         }
@@ -294,9 +308,12 @@ char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seco
     if (!signing_input) {
         return NULL;
     }
-    cwist_sstring_append(signing_input, hdr_enc);
-    cwist_sstring_append(signing_input, ".");
-    cwist_sstring_append(signing_input, pay_enc);
+    if (!jwt_sstring_append_ok(signing_input, hdr_enc) ||
+        !jwt_sstring_append_ok(signing_input, ".") ||
+        !jwt_sstring_append_ok(signing_input, pay_enc)) {
+        cwist_sstring_destroy(signing_input);
+        return NULL;
+    }
 
     /* --- Compute HMAC-SHA256 signature ------------------------------------ */
     unsigned char sig_raw[32];
@@ -319,9 +336,13 @@ char *cwist_jwt_sign(const char *payload_json, const char *secret, long exp_seco
         cwist_sstring_destroy(signing_input);
         return NULL;
     }
-    cwist_sstring_append(token, signing_input->data);
-    cwist_sstring_append(token, ".");
-    cwist_sstring_append(token, sig_enc);
+    if (!jwt_sstring_append_ok(token, signing_input->data) ||
+        !jwt_sstring_append_ok(token, ".") ||
+        !jwt_sstring_append_ok(token, sig_enc)) {
+        cwist_sstring_destroy(token);
+        cwist_sstring_destroy(signing_input);
+        return NULL;
+    }
 
     char *result = cwist_strdup(token->data);
 
@@ -484,7 +505,7 @@ static cwist_jwt_claims *jwt_verify_hs256(const char *token, const char *secret,
         return NULL;
     }
     if (nbf_item) {
-        if (nbf_time > now && (nbf_time - now) > leeway) {
+        if (nbf_time > now && ((uintmax_t)nbf_time - (uintmax_t)now) > (uintmax_t)leeway) {
             cJSON_Delete(json);
             return NULL; /* token not yet valid */
         }
@@ -623,7 +644,7 @@ char *cwist_jwt_join_chunks(const cwist_jwt_chunk_t *chunks, size_t count) {
     size_t len = 0;
     bool ok = cwist_seq_assembler_get_data(a, &data, &len);
     char *token = NULL;
-    if (ok && len > 0) {
+    if (ok && len > 0 && memchr(data, '\0', len) == NULL) {
         token = (char *)cwist_alloc(len + 1);
         if (token) {
             memcpy(token, data, len);

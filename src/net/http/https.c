@@ -123,7 +123,35 @@ typedef struct {
 } https_thread_pool_t;
 
 static https_thread_pool_t g_https_pool;
-static bool g_https_pool_initialized = false;
+static _Atomic bool g_https_pool_initialized = false;
+static pthread_mutex_t g_https_pool_lifecycle_mu = PTHREAD_MUTEX_INITIALIZER;
+/* Separate short-held gate protecting pool submitters from racing with
+ * https_pool_destroy() tearing down mutex/conds/queue. Never held across
+ * pthread_join() or blocking waits on the task queue. */
+static pthread_mutex_t g_https_pool_gate_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_https_pool_submitters_cond = PTHREAD_COND_INITIALIZER;
+static bool g_https_pool_accepting = false;
+static size_t g_https_pool_active_submitters = 0;
+
+static bool https_pool_submit_enter(void) {
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    if (!g_https_pool_accepting) {
+        pthread_mutex_unlock(&g_https_pool_gate_mu);
+        return false;
+    }
+    g_https_pool_active_submitters++;
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+    return true;
+}
+
+static void https_pool_submit_leave(void) {
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    g_https_pool_active_submitters--;
+    if (g_https_pool_active_submitters == 0)
+        pthread_cond_broadcast(&g_https_pool_submitters_cond);
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+}
+
 /* Counts https_pool_destroy() calls; a response write compares the value it
  * started with to tell that the pool stopped while it was running. */
 static atomic_uint g_https_pool_stop_epoch;
@@ -266,7 +294,7 @@ static void *https_pool_worker(void *arg) {
                 cwist_https_close_connection(task.conn);
             } else {
                 if (task.pres_ssl) SSL_free(task.pres_ssl);
-                close(task.client_fd);
+                if (task.client_fd >= 0) close(task.client_fd);
             }
         }
     }
@@ -312,7 +340,11 @@ static void https_pool_grow_locked(void) {
 }
 
 int https_pool_init(void) {
-    if (g_https_pool_initialized) return 0;
+    pthread_mutex_lock(&g_https_pool_lifecycle_mu);
+    if (atomic_load_explicit(&g_https_pool_initialized, memory_order_relaxed)) {
+        pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
+        return 0;
+    }
     https_park_reopen();
     memset(&g_https_pool, 0, sizeof(g_https_pool));
     pthread_mutex_init(&g_https_pool.mutex, NULL);
@@ -323,11 +355,16 @@ int https_pool_init(void) {
     if ((size_t)initial > https_pool_max_threads()) initial = (long)https_pool_max_threads();
     for (long i = 0; i < initial; i++) {
         if (pthread_create(&g_https_pool.threads[i], NULL, https_pool_worker, NULL) != 0) {
+            pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
             return -1;
         }
         g_https_pool.nthreads++;
     }
-    g_https_pool_initialized = true;
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    g_https_pool_accepting = true;
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+    atomic_store_explicit(&g_https_pool_initialized, true, memory_order_release);
+    pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
     return 0;
 }
 
@@ -357,14 +394,20 @@ void https_pool_submit(int client_fd, cwist_https_context *ctx,
  */
 void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *ctx,
                              void (*handler)(cwist_https_connection *, void *), void *user_ctx) {
+    if (!https_pool_submit_enter()) {
+        if (pres_ssl) SSL_free(pres_ssl);
+        if (client_fd >= 0) close(client_fd);
+        return;
+    }
     pthread_mutex_lock(&g_https_pool.mutex);
     while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     }
     if (g_https_pool.shutdown) {
         pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
         if (pres_ssl) SSL_free(pres_ssl);
-        close(client_fd);
+        if (client_fd >= 0) close(client_fd);
         return;
     }
     g_https_pool.queue[g_https_pool.tail].client_fd = client_fd;
@@ -378,6 +421,7 @@ void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *
     pthread_cond_signal(&g_https_pool.cond_not_empty);
     https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
 }
 
 /**
@@ -392,12 +436,17 @@ void https_pool_submit_ready(int client_fd, SSL *pres_ssl, cwist_https_context *
 void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *ctx,
                             void (*handler)(cwist_https_connection *, void *), void *user_ctx) {
     if (!conn) return;
+    if (!https_pool_submit_enter()) {
+        cwist_https_close_connection(conn);
+        return;
+    }
     pthread_mutex_lock(&g_https_pool.mutex);
     while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     }
     if (g_https_pool.shutdown) {
         pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
         cwist_https_close_connection(conn);
         return;
     }
@@ -415,6 +464,7 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
     pthread_cond_signal(&g_https_pool.cond_not_empty);
     https_pool_grow_locked();
     pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
 }
 
 /**
@@ -423,19 +473,36 @@ void https_pool_submit_conn(cwist_https_connection *conn, cwist_https_context *c
  *        pool's mutex and condition variables. No-op if never initialized.
  */
 void https_pool_destroy(void) {
-    if (!g_https_pool_initialized) return;
-    https_hs_shepherd_stop();
-    https_park_stop();
+    pthread_mutex_lock(&g_https_pool_lifecycle_mu);
+    if (!atomic_exchange_explicit(&g_https_pool_initialized, false, memory_order_acq_rel)) {
+        pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
+        return;
+    }
+    /* Close the external submitter gate before stopping helper threads so no
+     * new submitter can enter, and wake any submitter blocked on a full ring
+     * so helper joins cannot deadlock. */
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    g_https_pool_accepting = false;
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
     pthread_mutex_lock(&g_https_pool.mutex);
     g_https_pool.shutdown = 1;
     pthread_cond_broadcast(&g_https_pool.cond_not_empty);
-    /* Wake submitters blocked on a full ring so they see shutdown, and wait
-     * out a submitter that is growing the ring outside the mutex: the ring
-     * and the mutex are torn down below. */
     pthread_cond_broadcast(&g_https_pool.cond_not_full);
+    pthread_mutex_unlock(&g_https_pool.mutex);
+
+    https_hs_shepherd_stop();
+    https_park_stop();
+
+    /* Wait for any in-flight submitter resizing the ring or finishing submit. */
+    pthread_mutex_lock(&g_https_pool.mutex);
     while (g_https_pool.resizing)
         pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
     pthread_mutex_unlock(&g_https_pool.mutex);
+    pthread_mutex_lock(&g_https_pool_gate_mu);
+    while (g_https_pool_active_submitters > 0)
+        pthread_cond_wait(&g_https_pool_submitters_cond, &g_https_pool_gate_mu);
+    pthread_mutex_unlock(&g_https_pool_gate_mu);
+
     for (size_t i = 0; i < g_https_pool.nthreads; i++) {
         pthread_join(g_https_pool.threads[i], NULL);
     }
@@ -464,7 +531,7 @@ void https_pool_destroy(void) {
      * work, as it does before any app has run. */
     atomic_fetch_add(&g_https_pool_stop_epoch, 1);
     g_https_pool.shutdown = 0;
-    g_https_pool_initialized = false;
+    pthread_mutex_unlock(&g_https_pool_lifecycle_mu);
 }
 /* --- End Thread Pool --- */
 
@@ -700,13 +767,14 @@ bool cwist_https_park(cwist_https_connection *conn, uint64_t idle_ms, cwist_http
     conn->park_expired = false;
     /* This thread stops serving the connection: if it exits while the
      * connection is parked or queued again, its sweep must not close it. */
-    cwist_conn_registry_disown(conn);
+    bool disowned = cwist_conn_registry_disown(conn);
     /* Register while holding the lock: once the fd is armed the park thread
      * may resubmit the connection, and it takes this lock first. */
     struct epoll_event ev = {.events = EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, .data.ptr = p};
     if (epoll_ctl(g_park.epoll_fd, EPOLL_CTL_ADD, conn->fd, &ev) != 0) {
         park_unlink_locked(p);
         pthread_mutex_unlock(&g_park.lock);
+        if (disowned) cwist_conn_registry_adopt(conn);
         cwist_free(p);
         return false;
     }
@@ -724,9 +792,11 @@ static void https_park_reopen(void) {
 
 static void https_park_stop(void) {
     pthread_mutex_lock(&g_park.lock);
-    bool running = g_park.running && g_park.owner == getpid();
+    pid_t pid = getpid();
+    bool running = g_park.running && g_park.owner == pid;
     g_park.running = false;
-    if (running) g_park.closed = true;
+    g_park.closed = true;
+    g_park.owner = pid;
     pthread_mutex_unlock(&g_park.lock);
     if (!running) return;
     pthread_join(g_park.thread, NULL);
@@ -756,16 +826,39 @@ static void https_park_reopen(void) {}
 #endif
 
 bool cwist_https_yield(cwist_https_connection *conn) {
-    if (!conn || conn->fd < 0 || !conn->pool_handler || !g_https_pool_initialized) return false;
-    if (!atomic_load(&g_cwist_running)) return false;
+    if (!conn || conn->fd < 0 || !conn->pool_handler || !atomic_load(&g_cwist_running))
+        return false;
+    if (!https_pool_submit_enter()) return false;
     pthread_mutex_lock(&g_https_pool.mutex);
-    bool waiting = g_https_pool.count > 0 && !g_https_pool.shutdown;
-    pthread_mutex_unlock(&g_https_pool.mutex);
-    if (!waiting) return false;
+    if (g_https_pool.shutdown || g_https_pool.count == 0) {
+        pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
+        return false;
+    }
+    while (!g_https_pool.shutdown && !https_pool_reserve_locked()) {
+        pthread_cond_wait(&g_https_pool.cond_not_full, &g_https_pool.mutex);
+    }
+    if (g_https_pool.shutdown) {
+        pthread_mutex_unlock(&g_https_pool.mutex);
+        https_pool_submit_leave();
+        return false;
+    }
     /* Same hand-off contract as a park: the pool handler must not close the
      * connection when this thread returns. */
     t_https_parked = true;
-    https_pool_submit_conn(conn, conn->pool_ctx, conn->pool_handler, conn->pool_user_ctx);
+    cwist_conn_registry_disown(conn);
+    g_https_pool.queue[g_https_pool.tail].client_fd = conn->fd;
+    g_https_pool.queue[g_https_pool.tail].ctx = conn->pool_ctx;
+    g_https_pool.queue[g_https_pool.tail].handler = conn->pool_handler;
+    g_https_pool.queue[g_https_pool.tail].user_ctx = conn->pool_user_ctx;
+    g_https_pool.queue[g_https_pool.tail].pres_ssl = NULL;
+    g_https_pool.queue[g_https_pool.tail].conn = conn;
+    g_https_pool.tail = (g_https_pool.tail + 1) % g_https_pool.queue_len;
+    g_https_pool.count++;
+    pthread_cond_signal(&g_https_pool.cond_not_empty);
+    https_pool_grow_locked();
+    pthread_mutex_unlock(&g_https_pool.mutex);
+    https_pool_submit_leave();
     return true;
 }
 
@@ -935,8 +1028,8 @@ static uint64_t https_hs_total_budget_ms(void) {
 }
 
 static https_hs_shard_t g_hs_shards[CWIST_HTTPS_HS_MAX_SHARDS];
-static long g_hs_shard_count = 0;
-static pthread_mutex_t g_hs_start_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic long g_hs_shard_count = 0;
+static pthread_rwlock_t g_hs_lifecycle_lock = PTHREAD_RWLOCK_INITIALIZER;
 
 /* Both called with sh->lock held; O(1), so the shepherd's per-event and
  * sweep costs no longer grow with the number of pending handshakes. */
@@ -1100,9 +1193,12 @@ static void https_hs_shard_stop(https_hs_shard_t *sh) {
 }
 
 int https_hs_shepherd_start(void) {
-    pthread_mutex_lock(&g_hs_start_lock);
-    if (g_hs_shard_count > 0) {
-        pthread_mutex_unlock(&g_hs_start_lock);
+    if (atomic_load_explicit(&g_hs_shard_count, memory_order_acquire) > 0) {
+        return 0;
+    }
+    pthread_rwlock_wrlock(&g_hs_lifecycle_lock);
+    if (atomic_load_explicit(&g_hs_shard_count, memory_order_relaxed) > 0) {
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
         return 0;
     }
     /* Spread handshakes across as many shepherd threads as this process has
@@ -1130,9 +1226,18 @@ int https_hs_shepherd_start(void) {
         pthread_mutex_init(&sh->lock, NULL);
         atomic_init(&sh->pending, 0);
 
-        sh->epoll_fd = epoll_create1(0);
+        sh->epoll_fd = epoll_create1(EPOLL_CLOEXEC);
         if (sh->epoll_fd < 0) break;
         int pfd[2];
+#if defined(_GNU_SOURCE)
+        if (pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0) {
+            close(sh->epoll_fd);
+            sh->epoll_fd = -1;
+            break;
+        }
+        sh->wakeup_rd = pfd[0];
+        sh->wakeup_wr = pfd[1];
+#else
         if (pipe(pfd) != 0) {
             close(sh->epoll_fd);
             sh->epoll_fd = -1;
@@ -1140,8 +1245,11 @@ int https_hs_shepherd_start(void) {
         }
         sh->wakeup_rd = pfd[0];
         sh->wakeup_wr = pfd[1];
+        fcntl(sh->wakeup_rd, F_SETFD, FD_CLOEXEC);
+        fcntl(sh->wakeup_wr, F_SETFD, FD_CLOEXEC);
         fcntl(sh->wakeup_rd, F_SETFL, O_NONBLOCK);
         fcntl(sh->wakeup_wr, F_SETFL, O_NONBLOCK);
+#endif
         struct epoll_event ev = {.events = EPOLLIN, .data.ptr = NULL};
         epoll_ctl(sh->epoll_fd, EPOLL_CTL_ADD, sh->wakeup_rd, &ev);
         sh->running = true;
@@ -1157,29 +1265,32 @@ int https_hs_shepherd_start(void) {
         started++;
     }
     if (started == 0) {
-        pthread_mutex_unlock(&g_hs_start_lock);
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
         return -1;
     }
-    g_hs_shard_count = started;
-    pthread_mutex_unlock(&g_hs_start_lock);
+    atomic_store_explicit(&g_hs_shard_count, started, memory_order_release);
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
     return 0;
 }
 
 void https_hs_shepherd_stop(void) {
-    pthread_mutex_lock(&g_hs_start_lock);
-    long count = g_hs_shard_count;
-    g_hs_shard_count = 0;
-    pthread_mutex_unlock(&g_hs_start_lock);
+    pthread_rwlock_wrlock(&g_hs_lifecycle_lock);
+    long count = atomic_load_explicit(&g_hs_shard_count, memory_order_relaxed);
+    atomic_store_explicit(&g_hs_shard_count, 0, memory_order_release);
     for (long i = 0; i < count; i++) {
         https_hs_shard_stop(&g_hs_shards[i]);
     }
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
 }
 
 long cwist_https_pending_handshakes(void) {
     long total = 0;
-    for (long i = 0; i < g_hs_shard_count; i++) {
+    pthread_rwlock_rdlock(&g_hs_lifecycle_lock);
+    long count = atomic_load_explicit(&g_hs_shard_count, memory_order_acquire);
+    for (long i = 0; i < count; i++) {
         total += atomic_load_explicit(&g_hs_shards[i].pending, memory_order_acquire);
     }
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
     return total;
 }
 
@@ -1204,7 +1315,8 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
      * facto timeout. */
     int nodelay = 1;
     (void)setsockopt(client_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-    if (https_hs_shepherd_start() != 0) {
+    if (atomic_load_explicit(&g_hs_shard_count, memory_order_acquire) <= 0 &&
+        https_hs_shepherd_start() != 0) {
         /* No shepherd, no dispatch: fall back to the blocking pool path. */
         https_pool_submit(client_fd, ctx, handler, user_ctx);
         return;
@@ -1226,6 +1338,8 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
         close(client_fd);
         return;
     }
+    memset(p, 0, sizeof(*p));
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
     p->fd = client_fd;
     p->ssl = ssl;
     p->ctx = ctx;
@@ -1236,17 +1350,30 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
     p->total_deadline_ms = dispatched_ms + https_hs_total_budget_ms();
     if (p->deadline_ms > p->total_deadline_ms) p->deadline_ms = p->total_deadline_ms;
 
+    /* Hold the lifecycle read lock across shard selection, linking,
+     * epoll_ctl(ADD), and the wakeup write so https_hs_shepherd_stop() cannot
+     * tear down or re-initialize shards concurrently. */
+    pthread_rwlock_rdlock(&g_hs_lifecycle_lock);
+    long shard_count = atomic_load_explicit(&g_hs_shard_count, memory_order_acquire);
+    if (shard_count <= 0) {
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
+        SSL_free(ssl);
+        cwist_free(p);
+        if (fl >= 0) fcntl(client_fd, F_SETFL, fl);
+        https_pool_submit(client_fd, ctx, handler, user_ctx);
+        return;
+    }
+
     /* P2C (Power of Two Choices) Shard Selection:
      * Samples two shepherd shards and assigns to the one with lower pending count. */
     unsigned shard_idx = 0;
-    if (g_hs_shard_count > 1) {
+    if (shard_count > 1) {
         _Atomic uint32_t pending_arr[CWIST_HTTPS_HS_MAX_SHARDS];
-        for (long i = 0; i < g_hs_shard_count; i++) {
+        for (long i = 0; i < shard_count; i++) {
             atomic_init(&pending_arr[i],
                         atomic_load_explicit(&g_hs_shards[i].pending, memory_order_relaxed));
         }
-        shard_idx =
-            (unsigned)cwist_sched_p2c_select_worker(pending_arr, (uint32_t)g_hs_shard_count);
+        shard_idx = (unsigned)cwist_sched_p2c_select_worker(pending_arr, (uint32_t)shard_count);
     }
 
     https_hs_shard_t *sh = &g_hs_shards[shard_idx];
@@ -1255,23 +1382,36 @@ void cwist_https_dispatch(int client_fd, cwist_https_context *ctx,
         .data.ptr = p,
     };
 
+    /* Register while holding sh->lock so the shepherd cannot sweep and free p
+     * before epoll_ctl(EPOLL_CTL_ADD) completes (matching cwist_https_park). */
     pthread_mutex_lock(&sh->lock);
+    if (!atomic_load_explicit(&sh->running, memory_order_acquire) || sh->epoll_fd < 0) {
+        pthread_mutex_unlock(&sh->lock);
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
+        SSL_free(ssl);
+        cwist_free(p);
+        if (fl >= 0) fcntl(client_fd, F_SETFL, fl);
+        https_pool_submit(client_fd, ctx, handler, user_ctx);
+        return;
+    }
     https_hs_link_locked(sh, p);
-    pthread_mutex_unlock(&sh->lock);
-
     if (epoll_ctl(sh->epoll_fd, EPOLL_CTL_ADD, client_fd, &ev) != 0) {
-        pthread_mutex_lock(&sh->lock);
         https_hs_unlink_locked(sh, p);
         pthread_mutex_unlock(&sh->lock);
+        pthread_rwlock_unlock(&g_hs_lifecycle_lock);
         SSL_free(ssl);
         close(client_fd);
         cwist_free(p);
         return;
     }
+    pthread_mutex_unlock(&sh->lock);
     /* Wake the shepherd so pending handshakes are processed promptly. */
-    char b = 1;
-    if (write(sh->wakeup_wr, &b, 1) < 0) { /* non-fatal */
+    if (sh->wakeup_wr >= 0) {
+        char b = 1;
+        if (write(sh->wakeup_wr, &b, 1) < 0) { /* non-fatal */
+        }
     }
+    pthread_rwlock_unlock(&g_hs_lifecycle_lock);
 }
 
 #else /* !__linux__ */
@@ -1463,6 +1603,10 @@ static pthread_once_t g_ticket_key_ex_data_once = PTHREAD_ONCE_INIT;
 
 static void cwist_tls_ticket_key_ex_data_init(void) {
     g_ticket_key_ex_data_idx = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, NULL);
+#ifdef CWIST_TLS_MBEDTLS
+    extern void cwist_mtls_set_ticket_key_ex_index(int idx);
+    cwist_mtls_set_ticket_key_ex_index(g_ticket_key_ex_data_idx);
+#endif
 }
 
 static int cwist_tls_ticket_key_cb(SSL *ssl, uint8_t *key_name, uint8_t *iv, EVP_CIPHER_CTX *ectx,
@@ -1630,6 +1774,8 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
     return err;
 }
 
+static pthread_mutex_t g_https_reload_lock = PTHREAD_MUTEX_INITIALIZER;
+
 cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *cert_path,
                                          const char *key_path, cwist_app *app) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
@@ -1638,15 +1784,19 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
         return err;
     }
 
+    pthread_mutex_lock(&g_https_reload_lock);
+
     cwist_https_options options = {.enable_http2 = ctx->http2_enabled,
                                    .enable_http3 = ctx->http3_enabled};
     SSL_CTX *new_ctx = NULL;
     err = cwist_https_build_ssl_ctx(&new_ctx, cert_path, key_path, &options, app);
     if (!cwist_error_is_ok(&err)) {
+        pthread_mutex_unlock(&g_https_reload_lock);
         return err;
     }
 
     pthread_once(&g_ticket_key_ex_data_once, cwist_tls_ticket_key_ex_data_init);
+    pthread_rwlock_wrlock(&g_https_ctx_lock);
     if (ctx->ticket_key && g_ticket_key_ex_data_idx >= 0) {
         SSL_CTX_set_ex_data(new_ctx, g_ticket_key_ex_data_idx, ctx->ticket_key);
         SSL_CTX_set_tlsext_ticket_key_cb(new_ctx, cwist_tls_ticket_key_cb);
@@ -1656,10 +1806,10 @@ cwist_error_t cwist_https_reload_context(cwist_https_context *ctx, const char *c
 
     SSL_CTX_set_alpn_select_cb(new_ctx, cwist_https_alpn_select_cb, (void *)ctx);
 
-    pthread_rwlock_wrlock(&g_https_ctx_lock);
     SSL_CTX *old_ctx = ctx->ctx;
     ctx->ctx = new_ctx;
     pthread_rwlock_unlock(&g_https_ctx_lock);
+    pthread_mutex_unlock(&g_https_reload_lock);
 
     if (old_ctx) SSL_CTX_free(old_ctx);
 

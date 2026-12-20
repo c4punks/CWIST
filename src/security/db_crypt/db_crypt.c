@@ -27,6 +27,7 @@ static const unsigned char VERSION = 0x02;
  */
 static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
                           const unsigned char *in, size_t in_len, unsigned char *out) {
+    if (in_len > (size_t)INT_MAX) return -1;
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return -1;
 
@@ -40,6 +41,7 @@ static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
     }
 
     EVP_CIPHER_CTX_free(ctx);
+    if (len1 < 0 || len2 < 0 || len1 > INT_MAX - len2) return -1;
     return len1 + len2;
 }
 
@@ -50,6 +52,7 @@ static int aes256_encrypt(const unsigned char *key, const unsigned char *iv,
  */
 static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
                           const unsigned char *in, size_t in_len, unsigned char *out) {
+    if (in_len > (size_t)INT_MAX) return -1;
     EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
     if (!ctx) return -1;
 
@@ -63,6 +66,7 @@ static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
     }
 
     EVP_CIPHER_CTX_free(ctx);
+    if (len1 < 0 || len2 < 0 || len1 > INT_MAX - len2) return -1;
     return len1 + len2;
 }
 
@@ -73,7 +77,7 @@ static int aes256_decrypt(const unsigned char *key, const unsigned char *iv,
 unsigned char *cwist_db_crypt_seal(const cwist_db_crypt_ctx_t *ctx,
                                    const unsigned char *sqlite_bytes, size_t sqlite_len,
                                    size_t *out_len) {
-    if (!ctx || !sqlite_bytes || !out_len || sqlite_len > INT_MAX || sqlite_len > SIZE_MAX - 17)
+    if (!ctx || !sqlite_bytes || !out_len || sqlite_len > (size_t)INT_MAX - 16)
         return NULL;
 
     /* 1. Generate random DEK and IVs. */
@@ -193,7 +197,10 @@ static unsigned char *db_crypt_open_decrypted(const cwist_db_crypt_ctx_t *ctx,
 
     unsigned char dek_plain[CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN + 16];
     int dek_plain_len = aes256_decrypt(ctx->kek, kek_iv, blob + off, enc_dek_len, dek_plain);
-    if (dek_plain_len < (int)(CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN)) return NULL;
+    if (dek_plain_len < (int)(CWIST_DB_CRYPT_IV_LEN + CWIST_DB_CRYPT_KEY_LEN)) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
     off += enc_dek_len;
 
     const unsigned char *dek_iv = dek_plain;
@@ -204,18 +211,28 @@ static unsigned char *db_crypt_open_decrypted(const cwist_db_crypt_ctx_t *ctx,
     uint64_t ptlen_le = 0;
     for (int i = 0; i < 8; i++) ptlen_le |= ((uint64_t)blob[off + i]) << (8 * i);
     off += 8;
-    if (ptlen_le > (uint64_t)SIZE_MAX) return NULL;
+    if (ptlen_le > (uint64_t)SIZE_MAX) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
     size_t expected_pt_len = (size_t)ptlen_le;
 
     size_t ct_len = blob_len - off;
-    if (ct_len == 0 || ct_len > INT_MAX || ct_len == SIZE_MAX) return NULL;
+    if (ct_len == 0 || ct_len > INT_MAX || ct_len == SIZE_MAX) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
 
     unsigned char *pt = (unsigned char *)malloc(ct_len + 1);
-    if (!pt) return NULL;
+    if (!pt) {
+        OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
+        return NULL;
+    }
 
     int pt_len = aes256_decrypt(dek, dek_iv, blob + off, ct_len, pt);
     OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
     if (pt_len < 0 || (size_t)pt_len != expected_pt_len) {
+        OPENSSL_cleanse(pt, ct_len);
         free(pt);
         return NULL;
     }

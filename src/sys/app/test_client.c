@@ -3,6 +3,7 @@
  */
 #include <cwist/sys/app/test_client.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/sstring/sstring.h>
 #include <string.h>
 #include <strings.h>
@@ -22,7 +23,10 @@ static char *clone_str(const char *s) {
     if (!s) return NULL;
     size_t n = strlen(s) + 1;
     char *p = (char *)cwist_alloc(n);
-    if (p) memcpy(p, s, n);
+    if (p) {
+        memcpy(p, s, n);
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
+    }
     return p;
 }
 
@@ -81,6 +85,7 @@ static char *cookie_default_path(const char *req_path) {
     if (!out) return NULL;
     memcpy(out, req_path, n);
     out[n] = '\0';
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(out);
     return out;
 }
 
@@ -190,7 +195,9 @@ static void cookie_jar_update(cwist_test_client *client, cwist_http_response *re
                               const char *req_path) {
     if (!client || !res) return;
     for (cwist_http_header_node *h = res->headers; h; h = h->next) {
-        if (!h->key || !h->value || strcasecmp(h->key->data, "Set-Cookie") != 0) continue;
+        if (!h->key || !h->key->data || !h->value || !h->value->data ||
+            strcasecmp(h->key->data, "Set-Cookie") != 0)
+            continue;
         char *buf = clone_str(h->value->data);
         if (!buf) continue;
         char *saveptr = NULL;
@@ -266,6 +273,7 @@ static void cookie_jar_update(cwist_test_client *client, cwist_http_response *re
         } else {
             c = (cwist_test_client_cookie *)cwist_alloc(sizeof(*c));
             if (c) {
+                if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c);
                 c->name = name;
                 c->value = value;
                 c->path = path;
@@ -292,6 +300,7 @@ cwist_test_client *cwist_test_client_create(cwist_app *app) {
     if (!client) return NULL;
     client->app = app;
     client->cookies = NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(client);
     return client;
 }
 
@@ -550,11 +559,18 @@ void cwist_test_client_set_cookie(cwist_test_client *client, const char *name, c
     if (!client || !name) return;
     cwist_test_client_cookie *c = find_cookie(client->cookies, name);
     if (c) {
+        char *new_value = value ? clone_str(value) : NULL;
+        char *new_path = path ? clone_str(path) : NULL;
+        if ((value && !new_value) || (path && !new_path)) {
+            cwist_free(new_value);
+            cwist_free(new_path);
+            return;
+        }
         cwist_free(c->value);
-        c->value = value ? clone_str(value) : NULL;
+        c->value = new_value;
         if (path) {
             cwist_free(c->path);
-            c->path = clone_str(path);
+            c->path = new_path;
         }
     } else {
         c = (cwist_test_client_cookie *)cwist_alloc(sizeof(*c));
@@ -562,6 +578,7 @@ void cwist_test_client_set_cookie(cwist_test_client *client, const char *name, c
         c->name = clone_str(name);
         c->value = value ? clone_str(value) : NULL;
         c->path = path ? clone_str(path) : NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c);
         c->next = client->cookies;
         client->cookies = c;
     }

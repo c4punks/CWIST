@@ -457,23 +457,38 @@ typedef struct {
 } ip_bucket_t;
 
 #define MAX_IP_BUCKETS 1024
+#define CWIST_RATE_LIMIT_MAX_CFGS 8
 
 /* #1671: the buckets live in a shared anonymous mapping made when the
  * library loads, so the limit holds across forked workers (CWIST_WORKERS)
  * instead of once per worker. The mutex is process-shared and, where the
  * platform has it, robust: a worker that dies holding it does not stop the
  * others. Without the mapping (WASM, or mmap failure) the table is per
- * process, as before. */
+ * process, as before.
+ *
+ * #1707: each limiter slot owns its own bucket array and an overflow bucket
+ * so rotating IPs on one route cannot evict or reset active buckets on the
+ * same route or another slot. */
+typedef struct {
+    int count;
+    ip_bucket_t overflow;
+    ip_bucket_t buckets[MAX_IP_BUCKETS];
+} ip_slot_table_t;
+
 typedef struct {
     pthread_mutex_t lock;
-    int count;
-    ip_bucket_t buckets[MAX_IP_BUCKETS];
+    ip_slot_table_t slots[CWIST_RATE_LIMIT_MAX_CFGS];
 } ip_bucket_table_t;
 
 static ip_bucket_table_t ip_table_local = {.lock = PTHREAD_MUTEX_INITIALIZER};
 static ip_bucket_table_t *ip_table = &ip_table_local;
-#define ip_buckets (ip_table->buckets)
-#define ip_bucket_count (ip_table->count)
+
+static void rate_table_clear_locked(void) {
+    for (int s = 0; s < CWIST_RATE_LIMIT_MAX_CFGS; s++) {
+        ip_table->slots[s].count = 0;
+        ip_table->slots[s].overflow.active = false;
+    }
+}
 
 #if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
 __attribute__((constructor)) static void rate_limit_table_share(void) {
@@ -501,7 +516,7 @@ static void rate_lock(void) {
 #if defined(__linux__) || defined(__FreeBSD__)
     if (rc == EOWNERDEAD) {
         /* The owner died mid-update: start the table over. */
-        ip_table->count = 0;
+        rate_table_clear_locked();
         pthread_mutex_consistent(&ip_table->lock);
     }
 #else
@@ -538,21 +553,27 @@ static void rate_limit_ip_key(const char *input, char output[46]) {
  */
 static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_response *res,
                                            cwist_handler_func next, int slot, int rpm) {
+    if (slot < 0 || slot >= CWIST_RATE_LIMIT_MAX_CFGS) {
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        return;
+    }
     if (rpm <= 0) rpm = 60;
 
     cwist_sstring *ip = cwist_get_client_ip_from_fd(req->client_fd);
-    if (!ip) {
-        next(req, res);
-        return;
-    }
     char key[46];
-    rate_limit_ip_key(ip->data, key);
+    if (ip && ip->data && ip->data[0]) {
+        rate_limit_ip_key(ip->data, key);
+    } else {
+        snprintf(key, sizeof(key), "%s", "unknown");
+    }
+    if (ip) cwist_sstring_destroy(ip);
 
     uint64_t now = ttak_get_tick_count();
     rate_lock();
-    ip_bucket_t *found = NULL, *free_slot = NULL, *oldest = NULL;
-    for (int i = 0; i < ip_bucket_count; i++) {
-        ip_bucket_t *entry = &ip_buckets[i];
+    ip_slot_table_t *st = &ip_table->slots[slot];
+    ip_bucket_t *found = NULL, *free_slot = NULL;
+    for (int i = 0; i < st->count; i++) {
+        ip_bucket_t *entry = &st->buckets[i];
         if (!entry->active) {
             if (!free_slot) free_slot = entry;
             continue;
@@ -562,31 +583,41 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
             if (!free_slot) free_slot = entry;
             continue;
         }
-        if (!oldest || entry->last_used_ms < oldest->last_used_ms) oldest = entry;
-        if (entry->slot == slot && strcmp(entry->ip, key) == 0) {
+        if (strcmp(entry->ip, key) == 0) {
             found = entry;
             break;
         }
     }
 
     if (!found) {
-        if (free_slot)
+        if (free_slot) {
             found = free_slot;
-        else if (ip_bucket_count < MAX_IP_BUCKETS)
-            found = &ip_buckets[ip_bucket_count++];
-        else
-            found = oldest;
+        } else if (st->count < MAX_IP_BUCKETS) {
+            found = &st->buckets[st->count++];
+        }
         if (found) {
             snprintf(found->ip, sizeof(found->ip), "%s", key);
             found->slot = slot;
             found->active = true;
             double rate = rpm / 60.0;
             ttak_token_bucket_init(&found->bucket, rate, (double)rpm);
+        } else {
+            /* Table is full of active (non-idle) entries: route unseen IPs to
+             * this slot's shared overflow bucket instead of evicting or
+             * resetting an active bucket. */
+            found = &st->overflow;
+            if (!found->active || now - found->last_used_ms > IP_BUCKET_IDLE_MS) {
+                snprintf(found->ip, sizeof(found->ip), "%s", "overflow");
+                found->slot = slot;
+                found->active = true;
+                double rate = rpm / 60.0;
+                ttak_token_bucket_init(&found->bucket, rate, (double)rpm);
+            }
         }
     }
-    if (found) found->last_used_ms = now;
+    found->last_used_ms = now;
 
-    bool allowed = !found || ttak_token_bucket_consume(&found->bucket, 1.0);
+    bool allowed = ttak_token_bucket_consume(&found->bucket, 1.0);
     /* Seconds until one token is back, from the bucket's own state and
      * rounded up: "60 / rpm" rounded down, so clients retried early (#989). */
     long retry_after = 1;
@@ -599,7 +630,6 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
         if ((double)retry_after < secs) retry_after++;
         if (retry_after < 1) retry_after = 1;
     }
-    cwist_sstring_destroy(ip);
     rate_unlock();
 
     if (!allowed) {
@@ -613,8 +643,6 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
 
     next(req, res);
 }
-
-#define CWIST_RATE_LIMIT_MAX_CFGS 8
 
 typedef struct {
     int rpm;
@@ -650,7 +678,7 @@ static cwist_middleware_func s_rate_wrappers[CWIST_RATE_LIMIT_MAX_CFGS] = {
  */
 void cwist_mw_rate_limit_reset(void) {
     rate_lock();
-    ip_bucket_count = 0;
+    rate_table_clear_locked();
     rate_unlock();
 }
 

@@ -244,9 +244,9 @@ static void cwist_async_complete(cwist_async *a) {
         bool ok = err.error.err_i16 == 0;
 
         if (keep && ok && a->app) {
-            cwist_http_pool_rearm_current(a->client_fd, cwist_app_http_handler, a->app);
+            (void)cwist_http_pool_rearm_current(a->client_fd, cwist_app_http_handler, a->app);
         } else {
-            close(a->client_fd);
+            if (a->client_fd >= 0) close(a->client_fd);
         }
     }
 

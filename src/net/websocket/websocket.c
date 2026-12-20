@@ -4,6 +4,7 @@
 #include <cwist/net/websocket/websocket.h>
 #include <cwist/net/http/http.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/seq/seq.h>
 #include "ws_utils.h"
 #include "ws_frame_validation.h"
@@ -322,6 +323,7 @@ bool cwist_ws_internal_bind_tls(const cwist_websocket *ws, void *tls,
     b->ws = ws;
     b->tls = tls;
     b->ops = ops;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(b);
     unsigned i = ws_tls_bucket(ws);
     pthread_mutex_lock(&g_ws_tls_lock);
     b->next = g_ws_tls[i];
@@ -434,17 +436,30 @@ static ssize_t ws_plain_recv(int fd, void *buf, size_t len, int wait_ms) {
  * error or idle timeout (EINTR already retried). While it waits it sends the
  * keepalive Ping; when the idle timeout passes it sends Close 1001 and marks
  * the connection closed. */
-static ssize_t ws_io_recv(cwist_websocket *ws, void *buf, size_t len) {
+static int64_t ws_frame_deadline(void) {
+    int64_t idle_ms = ws_idle_timeout_ms();
+    return idle_ms > 0 ? ws_now_ms() + idle_ms : 0;
+}
+
+static ssize_t ws_io_recv_until(cwist_websocket *ws, void *buf, size_t len, int64_t deadline) {
     void *tls = NULL;
     const cwist_ws_tls_ops *ops = ws_tls_of(ws, &tls);
     int64_t idle_ms = ws_idle_timeout_ms();
     int64_t ping_ms = ws_ping_interval_ms();
-    int64_t start = ws_now_ms();
-    int64_t next_ping = start + ping_ms;
+    int64_t now = ws_now_ms();
+    int64_t effective_deadline = idle_ms > 0 ? (deadline > 0 ? deadline : now + idle_ms) : 0;
+    int64_t next_ping = ping_ms > 0 ? now + ping_ms : 0;
     for (;;) {
-        int64_t now = ws_now_ms();
+        now = ws_now_ms();
+        if (effective_deadline > 0 && now >= effective_deadline) {
+            /* RFC 6455 section 7.4.1: 1001, the endpoint is going away. */
+            static const uint8_t going_away[2] = {0x03, 0xE9};
+            cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, going_away, sizeof(going_away));
+            ws->is_closed = true;
+            return -1;
+        }
         int wait = -1;
-        if (idle_ms > 0) wait = ws_clamp_wait(start + idle_ms - now);
+        if (effective_deadline > 0) wait = ws_clamp_wait(effective_deadline - now);
         if (ping_ms > 0) {
             int pw = ws_clamp_wait(next_ping - now);
             if (wait < 0 || pw < wait) wait = pw;
@@ -452,7 +467,7 @@ static ssize_t ws_io_recv(cwist_websocket *ws, void *buf, size_t len) {
         ssize_t n = ops ? ops->recv(tls, buf, len, wait) : ws_plain_recv(ws->fd, buf, len, wait);
         if (n != WS_RECV_TIMEOUT) return n;
         now = ws_now_ms();
-        if (idle_ms > 0 && now - start >= idle_ms) {
+        if (effective_deadline > 0 && now >= effective_deadline) {
             /* RFC 6455 section 7.4.1: 1001, the endpoint is going away. */
             static const uint8_t going_away[2] = {0x03, 0xE9};
             cwist_websocket_send(ws, CWIST_WS_FRAME_CLOSE, going_away, sizeof(going_away));
@@ -504,6 +519,7 @@ cwist_websocket *cwist_ws_internal_new(int fd) {
             return NULL;
         }
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ws);
     return ws;
 }
 
@@ -538,7 +554,9 @@ cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_f
 
     cwist_http_response_destroy(res);
 
-    if (err.error.err_i16 != 0) return NULL;
+    bool ok = cwist_error_is_ok(&err);
+    cwist_error_dispose(&err);
+    if (!ok) return NULL;
 
     req->upgraded = true;
     return cwist_ws_internal_new(client_fd);
@@ -550,16 +568,17 @@ cwist_websocket *cwist_ws_internal_upgrade(cwist_http_request *req, int client_f
  * @param ws Connection to read from (plain socket or TLS transport).
  * @param buf Destination buffer.
  * @param len Number of bytes required to complete the operation.
+ * @param deadline Monotonic deadline in ms (0 for no explicit frame deadline).
  * @return Number of bytes read, or -1 when the stream cannot satisfy the request.
  */
-static ssize_t read_exact(cwist_websocket *ws, void *buf, size_t len) {
+static ssize_t read_exact(cwist_websocket *ws, void *buf, size_t len, int64_t deadline) {
     size_t total = 0;
     while (total < len) {
-        ssize_t n = ws_io_recv(ws, (uint8_t *)buf + total, len - total);
+        ssize_t n = ws_io_recv_until(ws, (uint8_t *)buf + total, len - total, deadline);
         if (n <= 0) return -1;
-        total += n;
+        total += (size_t)n;
     }
-    return total;
+    return (ssize_t)total;
 }
 
 /**
@@ -641,8 +660,9 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
     if (!ws || ws->is_closed) return NULL;
 
     while (1) {
+        int64_t frame_deadline = ws_frame_deadline();
         uint8_t head[2];
-        if (read_exact(ws, head, 2) < 0) return NULL;
+        if (read_exact(ws, head, 2, frame_deadline) < 0) return NULL;
 
         bool fin = (head[0] & 0x80) != 0;
         cwist_ws_opcode_t opcode = head[0] & 0x0F;
@@ -669,12 +689,12 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
 
         if (payload_len == 126) {
             uint16_t len16;
-            if (read_exact(ws, &len16, 2) < 0) return NULL;
+            if (read_exact(ws, &len16, 2, frame_deadline) < 0) return NULL;
             payload_len = ntohs(len16);
             if (payload_len < 126) return ws_fail_protocol(ws);
         } else if (payload_len == 127) {
             uint64_t len64;
-            if (read_exact(ws, &len64, 8) < 0) return NULL;
+            if (read_exact(ws, &len64, 8, frame_deadline) < 0) return NULL;
             uint8_t *p = (uint8_t *)&len64;
             payload_len = ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) |
                           ((uint64_t)p[3] << 32) | ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
@@ -695,7 +715,7 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
         if (is_control_early && payload_len > 125) return ws_fail_protocol(ws);
 
         uint8_t masking_key[4];
-        if (read_exact(ws, masking_key, 4) < 0) return NULL;
+        if (read_exact(ws, masking_key, 4, frame_deadline) < 0) return NULL;
 
         uint8_t *payload = NULL;
         if (payload_len > 0) {
@@ -715,7 +735,8 @@ cwist_ws_frame *cwist_websocket_receive(cwist_websocket *ws) {
                 cwist_ws_internal_utf8_stream_seed(&utf8, ws->frag_buf, ws->frag_len);
             uint64_t got = 0;
             while (got < payload_len) {
-                ssize_t n = ws_io_recv(ws, payload + got, (size_t)(payload_len - got));
+                ssize_t n = ws_io_recv_until(ws, payload + got, (size_t)(payload_len - got),
+                                             frame_deadline);
                 if (n <= 0) {
                     cwist_free(payload);
                     return NULL;
@@ -1024,9 +1045,15 @@ uint8_t *cwist_websocket_receive_sequenced(cwist_websocket *ws, size_t *out_len)
     if (!a) return NULL;
 
     uint8_t *result = NULL;
+    size_t max_frames = (size_t)CWIST_SEQ_MAX_CHUNKS * 2u;
+    size_t frames = 0;
+    int64_t idle_ms = ws_idle_timeout_ms();
+    int64_t deadline = idle_ms > 0 ? ws_now_ms() + idle_ms : 0;
     while (!cwist_seq_assembler_is_complete(a)) {
+        if (frames >= max_frames || (deadline > 0 && ws_now_ms() >= deadline)) break;
         cwist_ws_frame *frame = cwist_websocket_receive(ws);
         if (!frame) break;
+        frames++;
 
         if (frame->opcode == CWIST_WS_FRAME_BINARY && frame->payload && frame->payload_len > 0) {
             cwist_seq_chunk_t chunk;

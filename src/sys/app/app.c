@@ -1,8 +1,12 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
+#ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
+#endif
 #include <sched.h>
 #if defined(__linux__) && defined(_GNU_SOURCE)
 #include "worker_affinity.h"
@@ -215,11 +219,13 @@ static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem, const char
         size_t new_cap = mem->files_capacity == 0 ? 16 : mem->files_capacity * 2;
         uint64_t *new_use = cwist_realloc(c->last_use, new_cap * sizeof(*new_use));
         if (!new_use) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(new_use);
         c->last_use = new_use;
         cwist_file_t *new_files = cwist_realloc(mem->files, new_cap * sizeof(cwist_file_t));
         if (!new_files) {
             return NULL;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(new_files);
         mem->files = new_files;
         mem->files_capacity = new_cap;
     }
@@ -654,6 +660,11 @@ static cwist_route_entry *cwist_route_entry_create(const char *path, const char 
     entry->opts = opts;
     entry->has_params = route_has_params(entry->path);
     entry->next = NULL;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(entry);
+        cwist_gc_scope_disown(entry->path);
+        cwist_gc_scope_disown(entry->name);
+    }
     return entry;
 }
 
@@ -691,7 +702,10 @@ static cwist_route_table *cwist_route_table_create(void) {
         cwist_free(table);
         return NULL;
     }
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(table->buckets);
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(table);
+        cwist_gc_scope_disown(table->buckets);
+    }
     table->param_routes = NULL;
     return table;
 }
@@ -875,8 +889,7 @@ static bool cwist_path_has_parent_ref(const char *path) {
         if (*cursor == '.') {
             char prev = (cursor == path) ? '/' : *(cursor - 1);
             char next = *(cursor + 1);
-            char next_next = *(cursor + 2);
-            if (prev == '/' && next == '.' && (next_next == '/' || next_next == '\0')) {
+            if (prev == '/' && next == '.' && (cursor[2] == '/' || cursor[2] == '\0')) {
                 return true;
             }
         }
@@ -1100,7 +1113,10 @@ static void cwist_mem_init(cwist_app *app) {
     if (!app || !app->static_dirs) return;
 
     cwist_static_cache_t *cache = cwist_alloc(sizeof(*cache));
-    if (cache) memset(cache, 0, sizeof(*cache));
+    if (cache) {
+        memset(cache, 0, sizeof(*cache));
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(cache);
+    }
     app->mem_manager = cache ? &cache->pub : NULL;
     if (!app->mem_manager) {
         /* The server keeps running (#341), but static files are only ever
@@ -1212,7 +1228,17 @@ static void *cwist_mem_watcher(void *arg) {
     /* watcher_running is a plain bool in the public layout; every access
      * goes through __atomic builtins instead of changing its type (#351). */
     while (__atomic_load_n(&mem->watcher_running, __ATOMIC_ACQUIRE)) {
-        usleep(mem->check_interval_ms * 1000);
+        unsigned int remaining_ms = mem->check_interval_ms;
+        while (remaining_ms > 0 && __atomic_load_n(&mem->watcher_running, __ATOMIC_ACQUIRE)) {
+            unsigned int slice_ms = remaining_ms > 100U ? 100U : remaining_ms;
+            struct timespec req_ts = {
+                .tv_sec = 0,
+                .tv_nsec = (long)slice_ms * 1000000L,
+            };
+            nanosleep(&req_ts, NULL);
+            remaining_ms -= slice_ms;
+        }
+        if (!__atomic_load_n(&mem->watcher_running, __ATOMIC_ACQUIRE)) break;
 
         /* One entry at a time: the stat and the re-read happen without
          * mem->lock, so a large reload does not stall static requests
@@ -1293,9 +1319,11 @@ static char *cwist_normalize_directory(const char *directory) {
     if (!directory || directory[0] == '\0') {
         directory = ".";
     }
-    char *resolved = realpath(directory, NULL);
-    if (resolved) {
-        return resolved;
+    char resolved[PATH_MAX];
+    if (realpath(directory, resolved)) {
+        char *copy = cwist_strdup(resolved);
+        if (copy && cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+        return copy;
     }
     /* Fallback when the path does not yet exist: strip trailing slashes */
     size_t len = strlen(directory);
@@ -1306,6 +1334,7 @@ static char *cwist_normalize_directory(const char *directory) {
     if (!copy) return NULL;
     memcpy(copy, directory, len);
     copy[len] = '\0';
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     return copy;
 }
 
@@ -1452,12 +1481,17 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
     }
 
     char relative_buf[PATH_MAX];
+    int rel_written;
     if (info->use_index || !info->relative_ptr || info->relative_ptr[0] == '\0') {
-        snprintf(relative_buf, sizeof(relative_buf), "index.html");
+        rel_written = snprintf(relative_buf, sizeof(relative_buf), "index.html");
     } else {
-        snprintf(relative_buf, sizeof(relative_buf), "%s", info->relative_ptr);
+        rel_written = snprintf(relative_buf, sizeof(relative_buf), "%s", info->relative_ptr);
     }
-    relative_buf[PATH_MAX - 1] = '\0';
+    if (rel_written < 0 || (size_t)rel_written >= sizeof(relative_buf)) {
+        res->status_code = CWIST_HTTP_BAD_REQUEST;
+        cwist_sstring_assign(res->body, "Static path too long");
+        return;
+    }
 
     char decoded_relative[PATH_MAX];
     if (cwist_url_decode_path(relative_buf, decoded_relative, sizeof(decoded_relative)) < 0) {
@@ -1486,13 +1520,38 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         return;
     }
 
+    /* Resolve and confine before stat() so symlink targets outside fs_root
+     * cannot be probed for directory existence via 301 redirects. */
+    char canonical[PATH_MAX];
+    if (!realpath(fs_path, canonical)) {
+        res->status_code = CWIST_HTTP_NOT_FOUND;
+        cwist_sstring_assign(res->body, "Not Found");
+        return;
+    }
+    size_t root_len = strlen(info->mapping->fs_root);
+    if (strncmp(canonical, info->mapping->fs_root, root_len) != 0 ||
+        (canonical[root_len] != '/' && canonical[root_len] != '\0')) {
+        res->status_code = CWIST_HTTP_FORBIDDEN;
+        cwist_sstring_assign(res->body, "Directory traversal blocked");
+        return;
+    }
+    if (canonical[root_len] == '/' && cwist_static_path_hidden(canonical + root_len)) {
+        res->status_code = CWIST_HTTP_NOT_FOUND;
+        cwist_sstring_assign(res->body, "Not Found");
+        return;
+    }
+
     /* #1680: a subdirectory serves its index.html; without the trailing
      * slash it redirects first, so relative links in the page resolve. */
     struct stat dir_st;
-    if (!info->use_index && stat(fs_path, &dir_st) == 0 && S_ISDIR(dir_st.st_mode)) {
+    if (!info->use_index && stat(canonical, &dir_st) == 0 && S_ISDIR(dir_st.st_mode)) {
         const char *req_path = req->path && req->path->data ? req->path->data : "";
         size_t req_len = strlen(req_path);
         if (req_len == 0 || req_path[req_len - 1] != '/') {
+            while (req_len > 1 && req_path[0] == '/' && req_path[1] == '/') {
+                req_path++;
+                req_len--;
+            }
             const char *query = req->query && req->query->data ? req->query->data : "";
             size_t loc_len = req_len + 2 + strlen(query) + 1;
             char *location = (char *)cwist_alloc(loc_len);
@@ -1507,14 +1566,33 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
             cwist_free(location);
             return;
         }
-        size_t fs_len = (size_t)written;
-        written = snprintf(fs_path + fs_len, sizeof(fs_path) - fs_len, "%sindex.html",
-                           fs_path[fs_len - 1] == '/' ? "" : "/");
-        if (written < 0 || (size_t)written >= sizeof(fs_path) - fs_len) {
+        size_t canon_len = strlen(canonical);
+        written = snprintf(canonical + canon_len, sizeof(canonical) - canon_len, "%sindex.html",
+                           canon_len > 0 && canonical[canon_len - 1] == '/' ? "" : "/");
+        if (written < 0 || (size_t)written >= sizeof(canonical) - canon_len) {
             res->status_code = CWIST_HTTP_BAD_REQUEST;
             cwist_sstring_assign(res->body, "Static path too long");
             return;
         }
+        char index_canonical[PATH_MAX];
+        if (!realpath(canonical, index_canonical)) {
+            res->status_code = CWIST_HTTP_NOT_FOUND;
+            cwist_sstring_assign(res->body, "Not Found");
+            return;
+        }
+        if (strncmp(index_canonical, info->mapping->fs_root, root_len) != 0 ||
+            (index_canonical[root_len] != '/' && index_canonical[root_len] != '\0')) {
+            res->status_code = CWIST_HTTP_FORBIDDEN;
+            cwist_sstring_assign(res->body, "Directory traversal blocked");
+            return;
+        }
+        if (index_canonical[root_len] == '/' &&
+            cwist_static_path_hidden(index_canonical + root_len)) {
+            res->status_code = CWIST_HTTP_NOT_FOUND;
+            cwist_sstring_assign(res->body, "Not Found");
+            return;
+        }
+        snprintf(canonical, sizeof(canonical), "%s", index_canonical);
     }
 
     cwist_app *app = req->app;
@@ -1527,14 +1605,12 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
     /* The cache is optional (#1576): without it (allocation failure at
      * startup) or for a file it does not hold, the file streams from disk. */
     cwist_fix_server_mem *mem = app->mem_manager;
-    char canonical[PATH_MAX];
     cwist_static_src_t src = {.fd = -1};
     bool found = false;
     if (mem) {
         pthread_mutex_lock(&mem->lock);
-        cwist_file_t *file = cwist_mem_get_file(mem, fs_path);
+        cwist_file_t *file = cwist_mem_get_file(mem, canonical);
         if (file) {
-            snprintf(canonical, sizeof(canonical), "%s", file->fs_path);
             cwist_mem_touch(mem, file);
             cwist_static_src_from_entry(&src, file);
             found = true;
@@ -1542,20 +1618,6 @@ static void cwist_static_handler(cwist_http_request *req, cwist_http_response *r
         pthread_mutex_unlock(&mem->lock);
     }
     if (!found) {
-        if (!realpath(fs_path, canonical)) {
-            res->status_code = CWIST_HTTP_NOT_FOUND;
-            cwist_sstring_assign(res->body, "Not Found");
-            return;
-        }
-
-        size_t root_len = strlen(info->mapping->fs_root);
-        if (strncmp(canonical, info->mapping->fs_root, root_len) != 0 ||
-            (canonical[root_len] != '/' && canonical[root_len] != '\0')) {
-            res->status_code = CWIST_HTTP_FORBIDDEN;
-            cwist_sstring_assign(res->body, "Directory traversal blocked");
-            return;
-        }
-
         /* Files added after startup, or not cached, open through a confined
          * descriptor; the cache may admit them from it. */
         int fd = cwist_file_open_confined(info->mapping->fs_root, canonical);
@@ -1862,6 +1924,7 @@ cwist_app *cwist_app_create(void) {
     cwist_app_refresh_https_request_handler(app);
 #endif
 
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(app);
     return app;
 }
 
@@ -1876,6 +1939,7 @@ static bool add_middleware(cwist_app *app, cwist_middleware_func mw, cwist_middl
         if (destroy) destroy(user_ctx);
         return false;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
     node->func = mw;
     node->func_ex = mw_ex;
     node->user_ctx = user_ctx;
@@ -1982,6 +2046,8 @@ void cwist_app_register_error_handler(cwist_app *app, cwist_http_status_t status
     }
     cwist_error_handler_entry *entry =
         (cwist_error_handler_entry *)cwist_alloc(sizeof(cwist_error_handler_entry));
+    if (!entry) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
     entry->status_code = status;
     entry->handler = handler;
     entry->next = app->error_handlers;
@@ -2596,6 +2662,10 @@ cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const cha
     entry->url_prefix = normalized;
     entry->fs_root = resolved;
     entry->cache_control = NULL;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(entry);
+        cwist_gc_scope_disown(normalized);
+    }
     entry->next = app->static_dirs;
     app->static_dirs = entry;
 
@@ -2649,6 +2719,11 @@ cwist_error_t cwist_app_static_with_cache(cwist_app *app, const char *url_prefix
         cwist_free(entry);
         err.error.err_i16 = -1;
         return err;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(entry);
+        cwist_gc_scope_disown(normalized);
+        cwist_gc_scope_disown(entry->cache_control);
     }
     entry->next = app->static_dirs;
     app->static_dirs = entry;
@@ -2949,6 +3024,7 @@ static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
     if (e->ws_policy && e->ws_policy_owned) return e->ws_policy;
     cwist_ws_route_policy *p = (cwist_ws_route_policy *)cwist_alloc(sizeof(*p));
     if (!p) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
     memset(p, 0, sizeof(*p));
     const cwist_ws_route_policy *shared = e->ws_policy;
     if (shared) {
@@ -2960,6 +3036,7 @@ static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
                 cwist_free(p);
                 return NULL;
             }
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p->origins);
             p->has_origins = true;
             for (size_t i = 0; i < shared->origin_count; i++) {
                 p->origins[i] = cwist_strdup(shared->origins[i]);
@@ -2988,6 +3065,7 @@ bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *co
     if (origins) {
         copy = (char **)cwist_alloc_array(count ? count : 1, sizeof(char *));
         if (!copy) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
         for (size_t i = 0; i < count; i++) {
             copy[i] = cwist_strdup(origins[i]);
             if (!copy[i]) {
@@ -3191,6 +3269,11 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
         res->keep_alive = false;
         return;
     }
+    if (aconn->olen > 0 && cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
+        res->status_code = CWIST_HTTP_INTERNAL_ERROR;
+        res->keep_alive = false;
+        return;
+    }
     app_ws_blocking_t *h = cwist_alloc(sizeof(*h));
     if (!h) {
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;
@@ -3217,6 +3300,10 @@ static void app_ws_blocking_handoff(cwist_http_request *req, cwist_http_response
     h->ws = ws;
     h->handler = handler;
     h->tls = tls;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(h);
+        cwist_gc_scope_disown(ws);
+    }
     pthread_t tid;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -3644,10 +3731,17 @@ static void app_ws_policy_for(const cwist_route_entry *route, cwist_ws_upgrade_p
 /* Upgrade one request on a WebSocket route. Runs as the final handler of
  * the middleware chain, so middleware sees (and can reject) the upgrade
  * request like any other request on the route (#1573). */
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+static _Thread_local bool g_app_ws_send_deferred = false;
+#endif
+
 static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
                             cwist_route_entry *route) {
     cwist_ws_upgrade_policy policy;
     app_ws_policy_for(route, &policy);
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+    g_app_ws_send_deferred = false;
+#endif
     if (route->ws_async_on_message && req->async_conn) {
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
         /* C1M path (issue #181): the route handler runs on the reactor
@@ -3658,10 +3752,27 @@ static void app_ws_dispatch(cwist_http_request *req, cwist_http_response *res,
         if (app_ws_handshake_ok(req, res, &policy) &&
             cwist_ws_internal_upgrade_response_parked(req, res, &policy)) {
             cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
+            /* res->keep_alive = false ensures a deferred parked write does not
+             * re-arm as HTTP/1.1 after 101, while keep_alive = true keeps
+             * CWIST_ASYNC_SEND_KEEPALIVE distinct from errors on the common
+             * coalesced path. */
+            res->keep_alive = false;
+            cwist_async_send_status_t send_st =
+                cwist_http_send_response_coalesced(req->client_fd, res, aconn, true, false);
+            if (send_st != CWIST_ASYNC_SEND_KEEPALIVE ||
+                cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
+                if (send_st == CWIST_ASYNC_SEND_DEFERRED) {
+                    g_app_ws_send_deferred = true;
+                } else {
+                    req->https_conn = NULL;
+                    app_ws_blocking_close(NULL, NULL, req->client_fd);
+                }
+                req->async_conn = NULL;
+                req->ws_async_handoff = true;
+                req->upgraded = true;
+                return;
+            }
             req->upgraded = true;
-            res->keep_alive = true;
-            cwist_http_send_response_coalesced(req->client_fd, res, aconn, false, false);
-            cwist_http_coalesce_flush_blocking(req->client_fd, aconn);
             if (cwist_websocket_async_attach(req->client_fd, aconn->reactor,
                                              route->ws_async_on_message,
                                              route->ws_async_user_data,
@@ -4336,6 +4447,11 @@ static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_en
         size_t rest = (size_t)(hdr_end - line);
         const char *eol = memchr(line, '\n', rest);
         const char *vend = eol ? eol : hdr_end;
+        const char *colon = memchr(line, ':', (size_t)(vend - line));
+        if (!colon || colon == line) return true;
+        for (const char *p = line; p < colon; p++) {
+            if (*p == ' ' || *p == '\t') return true;
+        }
         if ((rest >= 7 && strncasecmp(line, "Cookie:", 7) == 0) ||
             (rest >= 14 && strncasecmp(line, "Authorization:", 14) == 0) ||
             (rest >= 15 && strncasecmp(line, "Content-Length:", 15) == 0) ||
@@ -4482,11 +4598,19 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
 
     /* WebSocket async handoff (issue #181): the 101 was sent and the fd was
      * handed to the reactor-driven WS path inside internal_route_handler.
-     * The HTTP layer must neither close nor re-arm it. */
+     * The HTTP layer must neither close nor re-arm it. When the 101 send was
+     * deferred to a parked writer, return APP_SERVE_DEFERRED so aconn remains
+     * owned by the parked write until completion. */
     if (req->ws_async_handoff) {
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+        bool send_deferred = g_app_ws_send_deferred;
+        g_app_ws_send_deferred = false;
+#else
+        bool send_deferred = false;
+#endif
         cwist_http_response_destroy(res);
         cwist_http_request_destroy(req);
-        return APP_SERVE_DETACH;
+        return send_deferred ? APP_SERVE_DEFERRED : APP_SERVE_DETACH;
     }
 
     /* A producer stream went out through the sink while the handler ran:
@@ -4582,6 +4706,7 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
         // ------------------------------
     }
 
+    keep_alive = keep_alive && res->keep_alive;
     cwist_http_response_destroy(res);
     cwist_http_request_destroy(req);
 
@@ -4920,8 +5045,35 @@ cwist_async_action_t cwist_app_http_handler_async(int client_fd, cwist_http_asyn
 #endif /* CWIST_WASI_NO_SOCKETS */
 
 #ifndef CWIST_WASI_NO_SOCKETS
+static void app_tracked_fd_detach(_Atomic int *tracked_fd, pthread_mutex_t *tracked_fd_mu) {
+    if (!tracked_fd || !tracked_fd_mu) return;
+    pthread_mutex_lock(tracked_fd_mu);
+    atomic_exchange_explicit(tracked_fd, -1, memory_order_acq_rel);
+    pthread_mutex_unlock(tracked_fd_mu);
+}
+
+static bool app_tracked_fd_attach(_Atomic int *tracked_fd, pthread_mutex_t *tracked_fd_mu,
+                                  int client_fd) {
+    if (!atomic_load(&g_cwist_running)) return false;
+    if (!tracked_fd || !tracked_fd_mu) return true;
+    pthread_mutex_lock(tracked_fd_mu);
+    bool running = atomic_load(&g_cwist_running) != 0;
+    if (running) {
+        atomic_store_explicit(tracked_fd, client_fd, memory_order_release);
+    }
+    pthread_mutex_unlock(tracked_fd_mu);
+    return running;
+}
+
+static void app_http_handler_run_tracked(int client_fd, cwist_app *app, _Atomic int *tracked_fd,
+                                         pthread_mutex_t *tracked_fd_mu);
+
 void cwist_app_http_handler(int client_fd, void *ctx) {
-    cwist_app *app = (cwist_app *)ctx;
+    app_http_handler_run_tracked(client_fd, (cwist_app *)ctx, NULL, NULL);
+}
+
+static void app_http_handler_run_tracked(int client_fd, cwist_app *app, _Atomic int *tracked_fd,
+                                         pthread_mutex_t *tracked_fd_mu) {
 
     if (app->use_http2) {
         char peek_buf[64];
@@ -4933,6 +5085,7 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                                            .negotiated_protocol = CWIST_HTTPS_PROTOCOL_HTTP2};
             cwist_http2_serve_connection_ex(&conn, app, static_http2_route_bridge,
                                             cwist_grpc_http2_hooks());
+            app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
             close(client_fd);
             return;
         }
@@ -4952,6 +5105,7 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                     /* Keep-alive wait for the next request: a shutting-down
                      * classic pool closes idle connections (http_live.h). */
                     if (!cwist_http_live_idle_enter()) {
+                        app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
                         close(client_fd);
                         return;
                     }
@@ -4959,6 +5113,7 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                     cwist_http_live_idle_leave();
                     if (bytes <= 0) {
                         if (bytes < 0 && errno == EINTR) continue;
+                        app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
                         close(client_fd);
                         return;
                     }
@@ -5006,6 +5161,7 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
                                  * request that sent "Connection: close"
                                  * ends it (#1551). */
                                 if (sent < cached_len || raw_info.close) {
+                                    app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
                                     close(client_fd);
                                     return;
                                 }
@@ -5039,6 +5195,9 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
         req->app = app;
         req->db = app->db;
 
+        /* app_serve_parsed_request() may hand the fd off to an async or WS
+         * owner that closes it concurrently; stop exposing it to reap first. */
+        app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
         app_serve_result_t sr = app_serve_parsed_request(app, client_fd, req);
         if (sr == APP_SERVE_DEFERRED) {
             /* The async completion owns the fd now; it re-arms on the pool
@@ -5048,8 +5207,12 @@ void cwist_app_http_handler(int client_fd, void *ctx) {
         if (sr == APP_SERVE_CLOSE) {
             break;
         }
+        if (!app_tracked_fd_attach(tracked_fd, tracked_fd_mu, client_fd)) {
+            break;
+        }
     }
 
+    app_tracked_fd_detach(tracked_fd, tracked_fd_mu);
     close(client_fd);
 }
 #endif /* CWIST_WASI_NO_SOCKETS (socket serving machinery) */
@@ -5159,6 +5322,7 @@ static cwist_multiport_group *cwist_multiport_get_group(cwist_app *root) {
     if (!group) return NULL;
     memset(group, 0, sizeof(*group));
     group->root = root;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(group);
     group->next = g_cwist_multiport_groups;
     g_cwist_multiport_groups = group;
     return group;
@@ -5290,14 +5454,20 @@ static cwist_route_table *cwist_route_table_clone(cwist_route_table *src) {
     for (size_t i = 0; i < src->bucket_count; i++) {
         for (cwist_route_entry *entry = src->buckets[i]; entry; entry = entry->next) {
             cwist_route_target target = cwist_route_clone_target(entry);
-            cwist_route_table_insert(dst, entry->path, entry->name, entry->method, &target,
-                                     entry->opts);
+            if (!cwist_route_table_insert(dst, entry->path, entry->name, entry->method, &target,
+                                          entry->opts)) {
+                cwist_route_table_destroy(dst);
+                return NULL;
+            }
         }
     }
     for (cwist_route_entry *entry = src->param_routes; entry; entry = entry->next) {
         cwist_route_target target = cwist_route_clone_target(entry);
-        cwist_route_table_insert(dst, entry->path, entry->name, entry->method, &target,
-                                 entry->opts);
+        if (!cwist_route_table_insert(dst, entry->path, entry->name, entry->method, &target,
+                                      entry->opts)) {
+            cwist_route_table_destroy(dst);
+            return NULL;
+        }
     }
     return dst;
 }
@@ -5305,14 +5475,25 @@ static cwist_route_table *cwist_route_table_clone(cwist_route_table *src) {
 /**
  * @brief Clone middleware nodes while preserving callback order.
  * @param src Source middleware list.
- * @return Cloned list, or NULL for an empty source.
+ * @param ok Receives false on allocation failure.
+ * @return Cloned list, or NULL for an empty source or on OOM.
  */
-static cwist_middleware_node *cwist_middleware_clone(cwist_middleware_node *src) {
+static cwist_middleware_node *cwist_middleware_clone(cwist_middleware_node *src, bool *ok) {
+    if (ok) *ok = true;
     cwist_middleware_node *head = NULL;
     cwist_middleware_node **tail = &head;
     while (src) {
         cwist_middleware_node *node = (cwist_middleware_node *)cwist_alloc(sizeof(*node));
-        if (!node) break;
+        if (!node) {
+            while (head) {
+                cwist_middleware_node *next = head->next;
+                cwist_free(head);
+                head = next;
+            }
+            if (ok) *ok = false;
+            return NULL;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
         node->func = src->func;
         /* Like a cloned route, a cloned extended middleware shares the source's
          * context without owning it: the source app releases it once. */
@@ -5331,14 +5512,26 @@ static cwist_middleware_node *cwist_middleware_clone(cwist_middleware_node *src)
 /**
  * @brief Clone per-status error handlers.
  * @param src Source error-handler list.
- * @return Cloned list, or NULL for an empty source.
+ * @param ok Receives false on allocation failure.
+ * @return Cloned list, or NULL for an empty source or on OOM.
  */
-static cwist_error_handler_entry *cwist_error_handlers_clone(cwist_error_handler_entry *src) {
+static cwist_error_handler_entry *cwist_error_handlers_clone(cwist_error_handler_entry *src,
+                                                             bool *ok) {
+    if (ok) *ok = true;
     cwist_error_handler_entry *head = NULL;
     cwist_error_handler_entry **tail = &head;
     while (src) {
         cwist_error_handler_entry *entry = (cwist_error_handler_entry *)cwist_alloc(sizeof(*entry));
-        if (!entry) break;
+        if (!entry) {
+            while (head) {
+                cwist_error_handler_entry *next = head->next;
+                cwist_free(head);
+                head = next;
+            }
+            if (ok) *ok = false;
+            return NULL;
+        }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
         entry->status_code = src->status_code;
         entry->handler = src->handler;
         entry->next = NULL;
@@ -5352,14 +5545,16 @@ static cwist_error_handler_entry *cwist_error_handlers_clone(cwist_error_handler
 /**
  * @brief Clone static directory mappings into an independent list.
  * @param src Source static-dir list.
- * @return Cloned list, or NULL for an empty source.
+ * @param ok Receives false on allocation failure.
+ * @return Cloned list, or NULL for an empty source or on OOM.
  */
-static cwist_static_dir *cwist_static_dirs_clone(cwist_static_dir *src) {
+static cwist_static_dir *cwist_static_dirs_clone(cwist_static_dir *src, bool *ok) {
+    if (ok) *ok = true;
     cwist_static_dir *head = NULL;
     cwist_static_dir **tail = &head;
     while (src) {
         cwist_static_dir *entry = (cwist_static_dir *)cwist_alloc(sizeof(*entry));
-        if (!entry) break;
+        if (!entry) goto oom;
         entry->url_prefix = cwist_strdup(src->url_prefix);
         entry->fs_root = cwist_strdup(src->fs_root);
         entry->cache_control = src->cache_control ? cwist_strdup(src->cache_control) : NULL;
@@ -5370,13 +5565,31 @@ static cwist_static_dir *cwist_static_dirs_clone(cwist_static_dir *src) {
             cwist_free(entry->fs_root);
             cwist_free(entry->cache_control);
             cwist_free(entry);
-            break;
+            goto oom;
+        }
+        if (cwist_full_gc_enabled()) {
+            cwist_gc_scope_disown(entry);
+            cwist_gc_scope_disown(entry->url_prefix);
+            cwist_gc_scope_disown(entry->fs_root);
+            cwist_gc_scope_disown(entry->cache_control);
         }
         *tail = entry;
         tail = &entry->next;
         src = src->next;
     }
     return head;
+
+oom:
+    while (head) {
+        cwist_static_dir *next = head->next;
+        cwist_free(head->url_prefix);
+        cwist_free(head->fs_root);
+        cwist_free(head->cache_control);
+        cwist_free(head);
+        head = next;
+    }
+    if (ok) *ok = false;
+    return NULL;
 }
 
 /**
@@ -5407,12 +5620,29 @@ static cwist_app *cwist_app_clone_for_multiport(cwist_app *src) {
     dst->pqc_layer_enabled = src->pqc_layer_enabled;
     if (src->tls_groups) {
         dst->tls_groups = cwist_strdup(src->tls_groups);
+        if (!dst->tls_groups) {
+            cwist_app_destroy(dst);
+            return NULL;
+        }
     }
     dst->wt_handler = src->wt_handler;
 
-    dst->middlewares = cwist_middleware_clone(src->middlewares);
-    dst->error_handlers = cwist_error_handlers_clone(src->error_handlers);
-    dst->static_dirs = cwist_static_dirs_clone(src->static_dirs);
+    bool clone_ok = false;
+    dst->middlewares = cwist_middleware_clone(src->middlewares, &clone_ok);
+    if (!clone_ok) {
+        cwist_app_destroy(dst);
+        return NULL;
+    }
+    dst->error_handlers = cwist_error_handlers_clone(src->error_handlers, &clone_ok);
+    if (!clone_ok) {
+        cwist_app_destroy(dst);
+        return NULL;
+    }
+    dst->static_dirs = cwist_static_dirs_clone(src->static_dirs, &clone_ok);
+    if (!clone_ok) {
+        cwist_app_destroy(dst);
+        return NULL;
+    }
     if (cwist_assets_clone(&dst->assets, src->assets) != 0) {
         cwist_app_destroy(dst);
         return NULL;
@@ -5425,22 +5655,47 @@ static cwist_app *cwist_app_clone_for_multiport(cwist_app *src) {
     if (src->use_ssl && src->cert_path && src->key_path) {
         dst->use_https2 = src->use_https2;
         dst->use_https3 = src->use_https3;
-        cwist_app_use_https(dst, src->cert_path, src->key_path);
+        cwist_error_t err = cwist_app_use_https(dst, src->cert_path, src->key_path);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        if (!ok) {
+            cwist_app_destroy(dst);
+            return NULL;
+        }
     }
     if (src->use_http3) {
-        cwist_app_use_http3(dst, true);
+        cwist_error_t err = cwist_app_use_http3(dst, true);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+#ifdef CWIST_HTTP3
+        if (!ok) {
+            cwist_app_destroy(dst);
+            return NULL;
+        }
+#else
+        (void)ok;
+#endif
     }
     if (src->h3_ctx && dst->h3_ctx) {
         cwist_multiport_h3_copy_tunables(dst->h3_ctx, src->h3_ctx);
     }
     if (src->db_path && !src->nuke_enabled) {
-        cwist_app_use_db(dst, src->db_path);
+        cwist_error_t err = cwist_app_use_db(dst, src->db_path);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        if (!ok) {
+            cwist_app_destroy(dst);
+            return NULL;
+        }
     }
     /* The cloned session middleware reads its settings from req->app, so a
      * detached port needs the root's secret, cookie name and max age, or it
      * generates its own secret and rejects the root's sessions (#999). The
      * DB and Redis pools are reached through the root by the getters. */
-    if (src->session_secret) cwist_app_use_session(dst, src->session_secret);
+    if (src->session_secret && cwist_app_use_session(dst, src->session_secret) != 0) {
+        cwist_app_destroy(dst);
+        return NULL;
+    }
     if (src->session_name) cwist_app_set_session_name(dst, src->session_name);
     if (src->session_max_age > 0) cwist_app_set_session_max_age(dst, src->session_max_age);
     cwist_app_refresh_https_request_handler(dst);
@@ -5477,6 +5732,7 @@ cwist_app *cwist_multiport_get_app(cwist_app **app_ref, unsigned short port) {
     slot->port = port;
     slot->app = sub_app;
     slot->detached = true;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(slot);
     slot->next = group->slots;
     group->slots = slot;
     return sub_app;
@@ -5870,15 +6126,6 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
         return -1;
     }
 
-    if (!app->mem_manager) {
-        cwist_mem_init(app);
-    }
-    if (app->mem_manager &&
-        !__atomic_load_n(&app->mem_manager->watcher_running, __ATOMIC_ACQUIRE)) {
-        __atomic_store_n(&app->mem_manager->watcher_running, true, __ATOMIC_RELEASE);
-        pthread_create(&app->mem_manager->watcher_thread, NULL, cwist_mem_watcher, app);
-    }
-
     unsigned short bind_ports[CWIST_MULTIPORT_MAX_PORTS];
     size_t port_count = 0;
     if (cwist_multiport_add_port(bind_ports, &port_count, public_port) != 0) {
@@ -5936,6 +6183,18 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
         cwist_multiport_h3_stop_group(group);
         cwist_multiport_close_all(pfds, port_count);
         return -1;
+    }
+
+    if (!app->mem_manager) {
+        cwist_mem_init(app);
+    }
+    if (app->mem_manager &&
+        !__atomic_load_n(&app->mem_manager->watcher_running, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&app->mem_manager->watcher_running, true, __ATOMIC_RELEASE);
+        if (pthread_create(&app->mem_manager->watcher_thread, NULL, cwist_mem_watcher, app) != 0) {
+            __atomic_store_n(&app->mem_manager->watcher_running, false, __ATOMIC_RELEASE);
+            app->mem_manager->watcher_thread = 0;
+        }
     }
 
     __atomic_store_n(&g_cwist_listen_fd, pfds[0].fd, __ATOMIC_SEQ_CST);
@@ -6007,6 +6266,10 @@ int cwist_app_multiport(cwist_app **app_ref, unsigned short public_port, cwist_m
 
     if (app->mem_manager) {
         __atomic_store_n(&app->mem_manager->watcher_running, false, __ATOMIC_RELEASE);
+        if (app->mem_manager->watcher_thread) {
+            pthread_join(app->mem_manager->watcher_thread, NULL);
+            app->mem_manager->watcher_thread = 0;
+        }
     }
 
     printf("[CWIST] Multiport facade shutdown complete.\n");
@@ -6136,6 +6399,15 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
                     "Assertion failed: Cannot use cleartext HTTP/2 and HTTPS on the same port.\n");
             abort();
         }
+#ifdef __wasi__
+        fprintf(stderr, "TLS is not available on WASI (no BoringSSL); serve cleartext.\n");
+        return -1;
+#else
+        if (!app->ssl_ctx) {
+            fprintf(stderr, "SSL enabled but context not initialized.\n");
+            return -1;
+        }
+#endif
     } else {
         if (app->use_https2) {
             fprintf(
@@ -6304,11 +6576,18 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 #endif
 
     if (is_worker_child) {
+        __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
         close(server_fd);
         server_fd = cwist_make_socket_ipv4(&addr, "0.0.0.0", port, 32768);
-        if (server_fd >= 0) {
-            __atomic_store_n(&g_cwist_listen_fd, server_fd, __ATOMIC_SEQ_CST);
+        if (server_fd < 0) {
+            perror("Worker failed to bind port");
+            if (udp_fd >= 0) {
+                close(udp_fd);
+                udp_fd = -1;
+            }
+            return -1;
         }
+        __atomic_store_n(&g_cwist_listen_fd, server_fd, __ATOMIC_SEQ_CST);
         if (udp_fd >= 0) {
             close(udp_fd);
             udp_fd = -1;
@@ -6322,13 +6601,19 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
      * Initialize it only after all worker forks so no child inherits mutexes
      * or a pthread handle whose owning thread exists only in the parent. */
 #ifndef __wasi__
-    cwist_mem_init(app);
+    if (!app->mem_manager) {
+        cwist_mem_init(app);
+    }
 
     // Per-process threads start here.  Each worker gets its own watcher and
     // HTTP/3 thread, so fork-after-thread deadlock is avoided.
-    if (app->mem_manager) {
+    if (app->mem_manager &&
+        !__atomic_load_n(&app->mem_manager->watcher_running, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&app->mem_manager->watcher_running, true, __ATOMIC_RELEASE);
-        pthread_create(&app->mem_manager->watcher_thread, NULL, cwist_mem_watcher, app);
+        if (pthread_create(&app->mem_manager->watcher_thread, NULL, cwist_mem_watcher, app) != 0) {
+            __atomic_store_n(&app->mem_manager->watcher_running, false, __ATOMIC_RELEASE);
+            app->mem_manager->watcher_thread = 0;
+        }
     }
 
     if (udp_fd >= 0) {
@@ -6375,29 +6660,30 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 #else
     (void)c1m_override;
 #endif
+    bool serve_failed = false;
     if (use_c1m) {
         cwist_async_server_loop(server_fd, app);
     } else {
 #ifdef __wasi__
         if (app->use_ssl) {
             fprintf(stderr, "TLS is not available on WASI (no BoringSSL); serve cleartext.\n");
-            __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
-            return -1;
+            serve_failed = true;
+        } else {
+            /* Single-threaded host: no pool, no epoll - the blocking accept
+             * fallback in cwist_http_server_loop() handles one connection at a
+             * time, which is what a WASM socket grant can drive anyway. */
+            cwist_server_config config = {
+                .use_forking = false, .use_threading = false, .use_epoll = false};
+            cwist_http_server_loop(server_fd, &config, cwist_app_http_handler, app);
         }
-        /* Single-threaded host: no pool, no epoll - the blocking accept
-         * fallback in cwist_http_server_loop() handles one connection at a
-         * time, which is what a WASM socket grant can drive anyway. */
-        cwist_server_config config = {
-            .use_forking = false, .use_threading = false, .use_epoll = false};
-        cwist_http_server_loop(server_fd, &config, cwist_app_http_handler, app);
 #else
         if (app->use_ssl) {
             if (!app->ssl_ctx) {
                 fprintf(stderr, "SSL enabled but context not initialized.\n");
-                __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
-                return -1;
+                serve_failed = true;
+            } else {
+                cwist_https_server_loop(server_fd, app->ssl_ctx, static_ssl_handler, app);
             }
-            cwist_https_server_loop(server_fd, app->ssl_ctx, static_ssl_handler, app);
         } else {
             cwist_server_config config = {
                 .use_forking = false, .use_threading = true, .use_epoll = false};
@@ -6407,7 +6693,10 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
     }
 
     /* Graceful shutdown cleanup */
-    __atomic_store_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST);
+    if (__atomic_exchange_n(&g_cwist_listen_fd, -1, __ATOMIC_SEQ_CST) == server_fd &&
+        server_fd >= 0) {
+        close(server_fd);
+    }
     __atomic_store_n(&g_cwist_udp_fd, -1, __ATOMIC_SEQ_CST);
 
     if (app->h3_ctx) {
@@ -6416,6 +6705,12 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 
     if (app->mem_manager) {
         __atomic_store_n(&app->mem_manager->watcher_running, false, __ATOMIC_RELEASE);
+#ifndef __wasi__
+        if (app->mem_manager->watcher_thread) {
+            pthread_join(app->mem_manager->watcher_thread, NULL);
+            app->mem_manager->watcher_thread = 0;
+        }
+#endif
     }
 
     /* Safety net after the real drain (async_server_drain() waited while the
@@ -6430,7 +6725,7 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
         }
     }
 
-    int worker_result = 0;
+    int worker_result = serve_failed ? -1 : 0;
     /* Parent process reaps worker children so they do not become zombies. */
 #ifndef __wasi__
     if (!is_worker_child && workers > 1) {
@@ -6467,7 +6762,16 @@ static int app_listen_serve(cwist_app *app, int port, int workers_override, int 
 }
 #endif
 
-static char cwist_swagger_json_path[512] = "openapi.json";
+typedef struct {
+    char *json_path;
+} cwist_swagger_ctx_t;
+
+static void cwist_swagger_ctx_destroy(void *ctx) {
+    cwist_swagger_ctx_t *sctx = (cwist_swagger_ctx_t *)ctx;
+    if (!sctx) return;
+    cwist_free(sctx->json_path);
+    cwist_free(sctx);
+}
 
 static void cwist_swagger_html_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
@@ -6505,9 +6809,12 @@ static void cwist_swagger_html_handler(cwist_http_request *req, cwist_http_respo
     res->status_code = CWIST_HTTP_OK;
 }
 
-static void cwist_swagger_json_handler(cwist_http_request *req, cwist_http_response *res) {
+static void cwist_swagger_json_handler(void *user_ctx, cwist_http_request *req,
+                                       cwist_http_response *res) {
     (void)req;
-    FILE *f = fopen(cwist_swagger_json_path, "rb");
+    const cwist_swagger_ctx_t *sctx = (const cwist_swagger_ctx_t *)user_ctx;
+    const char *path = (sctx && sctx->json_path) ? sctx->json_path : "openapi.json";
+    FILE *f = fopen(path, "rb");
     if (!f) {
         res->status_code = 404;
         cwist_sstring_assign(res->body, (char *)"{\"error\":\"openapi.json not found\"}");
@@ -6558,10 +6865,26 @@ server_error:
 void cwist_app_enable_swagger(cwist_app *app, const char *mount_path,
                               const char *openapi_json_path) {
     if (!app) return;
-    if (openapi_json_path) {
-        snprintf(cwist_swagger_json_path, sizeof(cwist_swagger_json_path), "%s", openapi_json_path);
+    const char *src_path = openapi_json_path ? openapi_json_path : "openapi.json";
+    if (strnlen(src_path, PATH_MAX) >= PATH_MAX) {
+        fprintf(stderr, "[CWIST] Swagger openapi_json_path exceeds PATH_MAX.\n");
+        return;
+    }
+    cwist_swagger_ctx_t *sctx = (cwist_swagger_ctx_t *)cwist_alloc(sizeof(*sctx));
+    if (!sctx) return;
+    sctx->json_path = cwist_strdup(src_path);
+    if (!sctx->json_path) {
+        cwist_free(sctx);
+        return;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(sctx);
+        cwist_gc_scope_disown(sctx->json_path);
     }
     const char *mp = mount_path ? mount_path : "/docs";
     cwist_app_get(app, mp, cwist_swagger_html_handler);
-    cwist_app_get(app, "/openapi.json", cwist_swagger_json_handler);
+    /* cwist_app_get_ex() invokes cwist_swagger_ctx_destroy() on failure. */
+    cwist_error_t err = cwist_app_get_ex(app, "/openapi.json", cwist_swagger_json_handler, sctx,
+                                         cwist_swagger_ctx_destroy);
+    cwist_error_dispose(&err);
 }

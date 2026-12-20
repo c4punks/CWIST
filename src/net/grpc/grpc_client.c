@@ -15,10 +15,12 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/grpc/grpc_client.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "grpc_status_message.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
@@ -172,7 +174,8 @@ static ssize_t grpc_client_read_some(cwist_grpc_client *c, void *buf, size_t len
     for (;;) {
         ssize_t n;
         if (c->ssl) {
-            n = SSL_read(c->ssl, buf, (int)len);
+            int chunk = len > (size_t)INT_MAX ? INT_MAX : (int)len;
+            n = SSL_read(c->ssl, buf, chunk);
             if (n <= 0) {
                 int err = SSL_get_error(c->ssl, (int)n);
                 if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
@@ -264,7 +267,8 @@ static int grpc_client_write_all(cwist_grpc_client *c, const void *buf, size_t l
     while (len) {
         ssize_t n;
         if (c->ssl) {
-            n = grpc_client_ssl_write(c->ssl, p, (int)len);
+            int chunk = len > (size_t)INT_MAX ? INT_MAX : (int)len;
+            n = grpc_client_ssl_write(c->ssl, p, chunk);
             if (n <= 0) {
                 int err = SSL_get_error(c->ssl, (int)n);
                 if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
@@ -418,6 +422,11 @@ static int grpc_client_hpack_insert(cwist_grpc_client *c, const char *name, cons
         cwist_free(e);
         return -1;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(e);
+        cwist_gc_scope_disown(e->name);
+        cwist_gc_scope_disown(e->value);
+    }
     strcpy(e->name, name);
     strcpy(e->value, value);
     e->size = size;
@@ -440,6 +449,7 @@ static int grpc_client_hpack_insert(cwist_grpc_client *c, const char *name, cons
  */
 static int grpc_client_hpack_get(cwist_grpc_client *c, uint32_t index, const char **name,
                                  const char **value) {
+    if (index == 0) return -1;
     const cwist_http2_static_header *st = h2_static_header(index);
     if (st) {
         *name = st->name;
@@ -625,7 +635,7 @@ static int grpc_client_tls_setup(cwist_grpc_client *c, const char *host, int ver
     c->ssl = SSL_new(c->ssl_ctx);
     if (!c->ssl) return -1;
     SSL_set_fd(c->ssl, c->fd);
-    SSL_set_tlsext_host_name(c->ssl, host);
+    if (SSL_set_tlsext_host_name(c->ssl, host) != 1) return -1;
     for (;;) {
         int rc = SSL_connect(c->ssl);
         if (rc == 1) break;
@@ -699,6 +709,7 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
     if (!host || !port) return NULL;
     cwist_grpc_client *c = cwist_alloc(sizeof(*c));
     if (!c) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c);
     memset(c, 0, sizeof(*c));
     c->fd = -1;
     pthread_mutex_init(&c->mu, NULL);
@@ -723,6 +734,7 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
         if (c->authority) strcpy(c->authority, buf);
     }
     if (!c->authority) goto fail;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c->authority);
 
     c->fd = grpc_client_tcp_connect(host, port);
     if (c->fd < 0) goto fail;
@@ -845,6 +857,10 @@ static int grpc_client_queue_msg(void *ctx, const cwist_grpc_message *message) {
         cwist_free(node);
         return -1;
     }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(node);
+        cwist_gc_scope_disown(node->data);
+    }
     if (message->len) memcpy(node->data, message->data, message->len);
     node->len = message->len;
     node->next = NULL;
@@ -893,6 +909,8 @@ static void grpc_client_on_header(void *ctx, const char *name, const char *value
     } else if (strcmp(name, "grpc-message") == 0) {
         cwist_free(hc->call->status_message);
         hc->call->status_message = cwist_grpc_status_message_decode(value);
+        if (hc->call->status_message && cwist_full_gc_enabled())
+            cwist_gc_scope_disown(hc->call->status_message);
     } else if (strcmp(name, "grpc-retry-pushback-ms") == 0) {
         /* gRFC A6 pushback: ASCII signed 32-bit; negative or unparseable
          * means the server asks the client not to retry at all. */
@@ -1169,6 +1187,13 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     call->status = CWIST_GRPC_UNAVAILABLE;
                 }
                 rc = 1;
+            } else if (!grpc_client_stream_is_stale(call, f.stream_id)) {
+                uint8_t goaway[8] = {0};
+                goaway[7] = 0x01; /* PROTOCOL_ERROR */
+                grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
+                                        call->deadline_ms);
+                c->dead = 1;
+                rc = -1;
             }
             break;
         case H2_FRAME_HEADERS: {
@@ -1220,6 +1245,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                 call->status = CWIST_GRPC_UNAVAILABLE;
                 cwist_free(call->status_message);
                 call->status_message = cwist_alloc(32);
+                if (call->status_message && cwist_full_gc_enabled())
+                    cwist_gc_scope_disown(call->status_message);
                 if (call->status_message)
                     snprintf(call->status_message, 32, "HTTP status %d", hc.http_status);
                 rc = 1;
@@ -1243,12 +1270,20 @@ static int grpc_client_pump(cwist_grpc_call *call) {
         }
         case H2_FRAME_DATA: {
             if (f.stream_id != call->stream_id) {
+                if (!grpc_client_stream_is_stale(call, f.stream_id)) {
+                    uint8_t goaway[8] = {0};
+                    goaway[7] = 0x01; /* PROTOCOL_ERROR */
+                    grpc_client_write_frame(c, H2_FRAME_GOAWAY, 0, 0, goaway, sizeof(goaway),
+                                            call->deadline_ms);
+                    c->dead = 1;
+                    rc = -1;
+                    break;
+                }
                 /* DATA of a call this client already gave up is dropped, but
                  * it used connection flow-control window (RFC 7540 section
                  * 6.9): give that back, or the connection stalls once the
                  * dropped bytes add up to the window. */
-                if (grpc_client_stream_is_stale(call, f.stream_id) &&
-                    grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
+                if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
                                               call->deadline_ms) != 0)
                     rc = -1;
                 break;
@@ -1278,6 +1313,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
                     call->status = CWIST_GRPC_INTERNAL;
                     cwist_free(call->status_message);
                     call->status_message = cwist_alloc(32);
+                    if (call->status_message && cwist_full_gc_enabled())
+                        cwist_gc_scope_disown(call->status_message);
                     if (call->status_message)
                         strcpy(call->status_message, "malformed gRPC message frame");
                     rc = 1;
@@ -1329,6 +1366,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
         call->status = CWIST_GRPC_UNAVAILABLE;
         cwist_free(call->status_message);
         call->status_message = cwist_alloc(32);
+        if (call->status_message && cwist_full_gc_enabled())
+            cwist_gc_scope_disown(call->status_message);
         if (call->status_message) strcpy(call->status_message, "connection error");
     }
     return rc;
@@ -1339,6 +1378,8 @@ deadline:
     call->status = CWIST_GRPC_DEADLINE_EXCEEDED;
     cwist_free(call->status_message);
     call->status_message = cwist_alloc(32);
+    if (call->status_message && cwist_full_gc_enabled())
+        cwist_gc_scope_disown(call->status_message);
     if (call->status_message) strcpy(call->status_message, "deadline exceeded");
     grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id, (uint8_t[]){0, 0, 0, 0x08},
                             4, grpc_client_now_ms() + 500);
@@ -1350,6 +1391,8 @@ transport_fail:
     call->status = CWIST_GRPC_UNAVAILABLE;
     cwist_free(call->status_message);
     call->status_message = cwist_alloc(32);
+    if (call->status_message && cwist_full_gc_enabled())
+        cwist_gc_scope_disown(call->status_message);
     if (call->status_message) strcpy(call->status_message, "transport error");
     return -1;
 }
@@ -1426,12 +1469,10 @@ cwist_grpc_call *cwist_grpc_call_start(cwist_grpc_client *c, const char *method,
 cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *method,
                                           const void *request, size_t request_len,
                                           uint64_t timeout_ms, uint32_t previous_attempts) {
-    if (!c || !method || (request_len && !request) || c->dead || c->goaway ||
-        c->peer_max_streams == 0)
-        return NULL;
+    if (!c || !method || (request_len && !request)) return NULL;
 
     pthread_mutex_lock(&c->mu);
-    if (c->active) {
+    if (c->dead || c->goaway || c->peer_max_streams == 0 || c->active) {
         pthread_mutex_unlock(&c->mu);
         return NULL;
     }
@@ -1446,6 +1487,7 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
         pthread_mutex_unlock(&c->mu);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(call);
     memset(call, 0, sizeof(*call));
     call->client = c;
     call->stream_id = c->next_stream_id;
@@ -1454,6 +1496,8 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
     call->send_window = c->peer_initial_window;
     call->status = CWIST_GRPC_OK;
     cwist_grpc_decoder_init(&call->decoder, 0);
+
+    int headers_attempted = 0;
 
     /* HEADERS: :method POST, :scheme, :path, :authority, content-type, te. */
     uint8_t block[4096];
@@ -1490,6 +1534,7 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
         if (n == 0) goto fail;
         pos += n;
     }
+    headers_attempted = 1;
     if (grpc_client_write_frame(c, H2_FRAME_HEADERS, H2_FLAG_END_HEADERS, call->stream_id, block,
                                 (uint32_t)pos, call->deadline_ms) != 0)
         goto fail;
@@ -1506,6 +1551,7 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
     return call;
 
 fail:
+    if (headers_attempted) c->dead = 1;
     cwist_grpc_decoder_destroy(&call->decoder);
     cwist_free(call);
     pthread_mutex_unlock(&c->mu);

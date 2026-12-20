@@ -1,4 +1,6 @@
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/io/reactor.h>
 #include <cwist/net/http/http.h>
@@ -147,6 +149,8 @@ static void async_accept_cb(int fd, void *ctx) {
      * to sizeof(struct sockaddr_in6), and the next accept() of the same
      * burst wrote that many bytes into a struct sockaddr_in. */
     while ((client_fd = accept(fd, NULL, NULL)) >= 0) {
+        int fd_fl = fcntl(client_fd, F_GETFD, 0);
+        if (fd_fl >= 0) fcntl(client_fd, F_SETFD, fd_fl | FD_CLOEXEC);
 #endif
         g_accept_backoff_logged = false;
         /* The fd number may have been a closed socket's: reset its epoll
@@ -162,7 +166,9 @@ static void async_accept_cb(int fd, void *ctx) {
         if (app_use_https(app)) {
             cwist_https_dispatch(client_fd, app->ssl_ctx, app->https_request_handler, app);
         } else if (app && !app->use_ssl) {
-            cwist_http_pool_submit_async(client_fd, cwist_app_http_handler_async, app);
+            if (!cwist_http_pool_submit_async(client_fd, cwist_app_http_handler_async, app)) {
+                /* http_pool_submit_async_common() closes client_fd or schedules reap on failure. */
+            }
         } else {
             fprintf(
                 stderr,

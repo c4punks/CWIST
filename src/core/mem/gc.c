@@ -41,6 +41,7 @@
 typedef struct {
     void *ptr;         /* NULL marks an empty slot */
     cwist_gc_t *owner; /* context responsible for releasing the block */
+    size_t size;       /* size hint passed to cwist_reg_ptr_sized() */
 } cwist_reg_entry_t;
 
 static pthread_mutex_t g_reg_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -109,7 +110,9 @@ static bool cwist_reg_reserve_locked(void) {
  * @param ptr Block to detach; a no-op when NULL.
  * @return true when @p ptr was registered and has been detached.
  */
-bool cwist_gc_reg_untrack(void *ptr) {
+bool cwist_gc_reg_take(void *ptr, cwist_gc_t **out_owner, size_t *out_size) {
+    if (out_owner) *out_owner = NULL;
+    if (out_size) *out_size = 0;
     if (!ptr) return false;
     pthread_mutex_lock(&g_reg_lock);
     cwist_reg_entry_t *e = cwist_reg_find_locked(ptr);
@@ -118,14 +121,20 @@ bool cwist_gc_reg_untrack(void *ptr) {
         return false;
     }
     cwist_gc_t *owner = e->owner;
+    size_t size = e->size;
     cwist_reg_remove_locked(e);
-    pthread_mutex_unlock(&g_reg_lock);
-
     if (owner && owner->initialized) {
         ttak_mem_node_t *node = ttak_mem_tree_find_node(&owner->impl.tree, ptr);
         if (node) ttak_mem_tree_remove(&owner->impl.tree, node);
     }
+    pthread_mutex_unlock(&g_reg_lock);
+    if (out_owner) *out_owner = owner;
+    if (out_size) *out_size = size;
     return true;
+}
+
+bool cwist_gc_reg_untrack(void *ptr) {
+    return cwist_gc_reg_take(ptr, NULL, NULL);
 }
 
 /**
@@ -140,9 +149,13 @@ bool cwist_gc_reg_untrack(void *ptr) {
  *
  * @param gc Context being shut down.
  */
-static void cwist_reg_drain(cwist_gc_t *gc) {
+static bool cwist_reg_drain(cwist_gc_t *gc) {
     for (;;) {
         pthread_mutex_lock(&g_reg_lock);
+        if (!gc->initialized) {
+            pthread_mutex_unlock(&g_reg_lock);
+            return false;
+        }
         cwist_reg_entry_t *e = NULL;
         for (size_t i = 0; i < g_reg_cap; i++) {
             if (g_reg_slots[i].ptr && g_reg_slots[i].owner == gc) {
@@ -151,15 +164,16 @@ static void cwist_reg_drain(cwist_gc_t *gc) {
             }
         }
         if (!e) {
+            gc->initialized = false;
             pthread_mutex_unlock(&g_reg_lock);
-            return;
+            return true;
         }
         void *ptr = e->ptr;
         cwist_reg_remove_locked(e);
-        pthread_mutex_unlock(&g_reg_lock);
-
         ttak_mem_node_t *node = ttak_mem_tree_find_node(&gc->impl.tree, ptr);
         if (node) ttak_mem_tree_remove(&gc->impl.tree, node);
+        pthread_mutex_unlock(&g_reg_lock);
+
         cwist_free(ptr);
     }
 }
@@ -168,13 +182,17 @@ static void cwist_reg_drain(cwist_gc_t *gc) {
  * @brief Lazily initialize and optionally configure manual rotation mode.
  * @param gc GC context owned by the caller.
  * @param manual_rotation When true, keep epoch advancement under explicit caller control.
+ * @note Callers must coordinate cwist_gc() and cwist_gc_shutdown() on a single
+ *       lifecycle owner thread (no concurrent init/shutdown on the same @p gc).
  */
 void cwist_gc(cwist_gc_t *gc, bool manual_rotation) {
     if (!gc) return;
+    pthread_mutex_lock(&g_reg_lock);
     if (!gc->initialized) {
         ttak_epoch_gc_init(&gc->impl);
         gc->initialized = true;
     }
+    pthread_mutex_unlock(&g_reg_lock);
     ttak_epoch_gc_manual_rotate(&gc->impl, manual_rotation);
 }
 
@@ -187,12 +205,13 @@ void cwist_gc(cwist_gc_t *gc, bool manual_rotation) {
  * ttak_epoch_gc_destroy() to release with ttak_mem_free().
  *
  * @param gc GC context to shut down.
+ * @note Must not run concurrently with cwist_gc() or active allocations on the
+ *       same @p gc; callers must ensure single-threaded lifecycle teardown.
  */
 void cwist_gc_shutdown(cwist_gc_t *gc) {
-    if (!gc || !gc->initialized) return;
-    cwist_reg_drain(gc);
+    if (!gc) return;
+    if (!cwist_reg_drain(gc)) return;
     ttak_epoch_gc_destroy(&gc->impl);
-    gc->initialized = false;
 }
 
 /**
@@ -219,6 +238,7 @@ void cwist_gc_auto_rotate(cwist_gc_t *gc, bool enabled) {
  * @ param gc GC context to get status.
  */
 bool cwist_gc_auto_rotated(cwist_gc_t *gc) {
+    if (!gc) return false;
     return atomic_load(&gc->auto_rotated);
 }
 
@@ -258,9 +278,13 @@ void cwist_reg_ptr(cwist_gc_t *gc, void *ptr) {
  * @param size Optional size hint associated with @p ptr.
  */
 void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
-    if (!gc || !gc->initialized || !ptr) return;
+    if (!gc || !ptr) return;
 
     pthread_mutex_lock(&g_reg_lock);
+    if (!gc->initialized) {
+        pthread_mutex_unlock(&g_reg_lock);
+        return;
+    }
     cwist_reg_entry_t *e = cwist_reg_find_locked(ptr);
     if (e) {
         if (e->owner == gc) {
@@ -287,22 +311,19 @@ void cwist_reg_ptr_sized(cwist_gc_t *gc, void *ptr, size_t size) {
             return;
         }
     }
-    bool tracked = cwist_reg_reserve_locked();
-    if (tracked) {
-        size_t mask = g_reg_cap - 1;
-        size_t i = cwist_reg_slot(ptr, mask);
-        while (g_reg_slots[i].ptr) i = (i + 1) & mask;
-        g_reg_slots[i] = (cwist_reg_entry_t){.ptr = ptr, .owner = gc};
-        g_reg_count++;
-    }
-    pthread_mutex_unlock(&g_reg_lock);
-
     /* Best-effort, matching cwist_gc_scope_track(): when the registry
      * itself cannot record the pointer, leave it untracked rather than
      * register it with ttak, whose destroy-time free would abort on a
      * headerless cwist_alloc block. */
-    if (!tracked) return;
-    ttak_epoch_gc_register(&gc->impl, ptr, size);
+    if (cwist_reg_reserve_locked()) {
+        size_t mask = g_reg_cap - 1;
+        size_t i = cwist_reg_slot(ptr, mask);
+        while (g_reg_slots[i].ptr) i = (i + 1) & mask;
+        g_reg_slots[i] = (cwist_reg_entry_t){.ptr = ptr, .owner = gc, .size = size};
+        g_reg_count++;
+        ttak_epoch_gc_register(&gc->impl, ptr, size);
+    }
+    pthread_mutex_unlock(&g_reg_lock);
 }
 
 /**

@@ -371,9 +371,9 @@ static void test_oversized_pipelined_segment(void) {
     cfg.idle_timeout_ms = 1000;
     start(&cfg);
 
-    /* One segment larger than limit + 1 (321) starting with a valid complete
-     * request plus pipelined bytes: must not silently drop trailing bytes, and
-     * refused-data redeliveries must not keep the idle timer alive forever. */
+    /* Case 1: segment > limit + 1 (321) carrying two valid requests followed
+     * by trailing garbage: both valid requests must be dispatched (no stall)
+     * and the trailing garbage must be rejected. */
     char burst[400];
     size_t off = sizeof GET_HELLO - 1;
     memcpy(burst, GET_HELLO, off);
@@ -381,7 +381,7 @@ static void test_oversized_pipelined_segment(void) {
                      "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 40\r\n\r\n");
     assert(n > 0);
     off += (size_t)n;
-    size_t pad = 380 - off;
+    size_t pad = 384 - off;
     memset(burst + off, 'z', pad);
     off += pad;
     assert(off > 321);
@@ -389,9 +389,52 @@ static void test_oversized_pipelined_segment(void) {
     loop_client c;
     assert(loop_connect(&c, 80));
     loop_send(&c, burst, off);
-    loop_run(300);
-    assert(loop_response_count(&c) == 0);
+    assert(loop_wait_responses(&c, 3, 2500));
+    char *r1 = strstr(c.rx, "HTTP/1.1 200 OK");
+    assert(r1 != NULL);
+    assert(strstr(r1, "\r\n\r\nhello") != NULL);
+    char *r2 = strstr(r1 + 1, "HTTP/1.1 200 OK");
+    assert(r2 != NULL);
+    assert(strstr(r2, "\r\n\r\nlen=40") != NULL);
     assert(loop_wait_closed(&c, 2500));
+    loop_close(&c);
+    stop();
+
+    /* Case 2: two valid pipelined requests (no trailing garbage) whose combined
+     * size exceeds limit + 1 must both return 200 OK and keep the connection open. */
+    cwist_lwip_config_init(&cfg);
+    cfg.max_header_bytes = 64;
+    cfg.max_body_bytes = 64;
+    cfg.idle_timeout_ms = 2000;
+    start(&cfg);
+
+    char pipe_buf[256];
+    size_t plen = 0;
+    int m = snprintf(pipe_buf + plen, sizeof pipe_buf - plen,
+                     "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 40\r\n\r\n");
+    assert(m > 0);
+    plen += (size_t)m;
+    memset(pipe_buf + plen, 'a', 40);
+    plen += 40;
+    m = snprintf(pipe_buf + plen, sizeof pipe_buf - plen,
+                 "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 40\r\n\r\n");
+    assert(m > 0);
+    plen += (size_t)m;
+    memset(pipe_buf + plen, 'b', 40);
+    plen += 40;
+    assert(plen > 129);
+
+    assert(loop_connect(&c, 80));
+    loop_send(&c, pipe_buf, plen);
+    assert(loop_wait_responses(&c, 2, 2500));
+    char *p1 = strstr(c.rx, "\r\n\r\nlen=40");
+    assert(p1 != NULL);
+    char *p2 = strstr(p1 + 10, "\r\n\r\nlen=40");
+    assert(p2 != NULL);
+    /* Connection remains open for a third request. */
+    loop_send(&c, GET_HELLO, sizeof GET_HELLO - 1);
+    assert(loop_wait_responses(&c, 3, 2500));
+    assert(strstr(p2, "\r\n\r\nhello") != NULL);
     loop_close(&c);
     stop();
 }

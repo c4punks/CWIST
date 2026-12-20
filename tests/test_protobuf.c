@@ -236,11 +236,11 @@ static void test_reader_malformed(void) {
         cwist_pb_reader_init(&r, bad[i].b, bad[i].n);
         assert(cwist_pb_read_field(&r, &f) == -1);
     }
-    /* End of input and invalid arguments report "no field". */
+    /* End of input reports 0; invalid arguments report -1. */
     cwist_pb_reader_init(&r, NULL, 0);
     assert(cwist_pb_read_field(&r, &f) == 0);
-    assert(cwist_pb_read_field(NULL, &f) == 0);
-    assert(cwist_pb_read_field(&r, NULL) == 0);
+    assert(cwist_pb_read_field(NULL, &f) == -1);
+    assert(cwist_pb_read_field(&r, NULL) == -1);
 }
 
 static void test_writer_source_alias(void) {
