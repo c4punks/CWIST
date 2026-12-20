@@ -113,13 +113,15 @@ static void waf_build(void) {
 
 /** @brief Run one Aho-Corasick pass over @p input.
  *
- * When @p strip_comments is false, SQL comments are scanned verbatim so
+ * When @p strip_block_comments is false, SQL comments are scanned verbatim so
  * unclosed or closed comments cannot hide hostile signatures or control bytes.
- * When @p strip_comments is true, nested SQL block comments and single-line
- * comments ('--' and '#') collapse to a single space, while MySQL executable
- * comments still have their body scanned and their matching closing delimiter
- * collapsed to a space. */
-static bool waf_scan(const char *input, size_t length, bool strip_comments) {
+ * When @p strip_block_comments is true, SQL block comments collapse to a single
+ * space (either nesting or non-nesting per @p nested_block_comments), while
+ * MySQL executable comments still have their body scanned and their matching
+ * closing delimiter collapsed to a space. When @p strip_line_comments is also
+ * true, single-line comments ('--' and '#') collapse to a single space. */
+static bool waf_scan(const char *input, size_t length, bool strip_block_comments,
+                     bool nested_block_comments, bool strip_line_comments) {
     uint16_t s = 0;
     size_t comment_depth = 0;
     size_t exec_comment_depth = 0;
@@ -128,7 +130,7 @@ static bool waf_scan(const char *input, size_t length, bool strip_comments) {
     for (size_t i = 0; i < length; ++i) {
         unsigned char c = (unsigned char)input[i];
         if (c == 0 || (c < 0x20U && c != '\t' && c != '\n' && c != '\r')) return false;
-        if (strip_comments) {
+        if (strip_block_comments || strip_line_comments) {
             if (in_line_comment) {
                 if (c == '\n' || c == '\r') {
                     in_line_comment = false;
@@ -137,7 +139,7 @@ static bool waf_scan(const char *input, size_t length, bool strip_comments) {
                     continue;
                 }
             } else if (comment_depth > 0) {
-                if (c == '/' && i + 1 < length && input[i + 1] == '*') {
+                if (nested_block_comments && c == '/' && i + 1 < length && input[i + 1] == '*') {
                     ++comment_depth;
                     ++i;
                 } else if (c == '*' && i + 1 < length && input[i + 1] == '/') {
@@ -145,7 +147,7 @@ static bool waf_scan(const char *input, size_t length, bool strip_comments) {
                     ++i;
                 }
                 continue;
-            } else if (c == '/' && i + 1 < length && input[i + 1] == '*') {
+            } else if (strip_block_comments && c == '/' && i + 1 < length && input[i + 1] == '*') {
                 ++i;
                 if (i + 1 < length && input[i + 1] == '!') {
                     /* MySQL runs the body of a version comment: scan it. */
@@ -156,16 +158,16 @@ static bool waf_scan(const char *input, size_t length, bool strip_comments) {
                     comment_depth = 1;
                 }
                 c = ' ';
-            } else if (exec_comment_depth > 0 && c == '*' && i + 1 < length &&
-                       input[i + 1] == '/') {
+            } else if (strip_block_comments && exec_comment_depth > 0 && c == '*' &&
+                       i + 1 < length && input[i + 1] == '/') {
                 --exec_comment_depth;
                 ++i;
                 c = ' ';
-            } else if (c == '-' && i + 1 < length && input[i + 1] == '-') {
+            } else if (strip_line_comments && c == '-' && i + 1 < length && input[i + 1] == '-') {
                 in_line_comment = true;
                 ++i;
                 c = ' ';
-            } else if (c == '#') {
+            } else if (strip_line_comments && c == '#') {
                 in_line_comment = true;
                 c = ' ';
             }
@@ -193,24 +195,29 @@ static bool waf_scan(const char *input, size_t length, bool strip_comments) {
 
 /** @brief Check whether a byte string is free of hostile signatures.
  *
- * Scans @p input twice (O(length)) through the case-insensitive Aho-Corasick
+ * Scans @p input (O(length) per pass) through the case-insensitive Aho-Corasick
  * automaton, which is built lazily on first call. Matching is ASCII-only:
  * bytes at or above 0x80 reset the automaton state, and control bytes other
  * than tab, newline, and carriage return are rejected outright.
  *
  * The first pass scans the raw whitespace-normalized stream so neither closed
- * nor unclosed SQL block comments can hide content. The second pass collapses
- * SQL block comments to a single space (#1509), while scanning the body of
- * MySQL executable comments (slash star bang, optional version digits).
+ * nor unclosed SQL block comments can hide content. Subsequent passes collapse
+ * SQL block comments (both nesting and non-nesting) with and without '--'/'#'
+ * line-comment skipping (#1509, #1834), while scanning the body of MySQL
+ * executable comments (slash star bang, optional version digits).
  *
  * @param input Byte string to scan; may be NULL.
  * @param length Number of bytes to scan.
- * @return true if the input is safe in both passes, false if a signature or
+ * @return true if the input is safe in all passes, false if a signature or
  *         disallowed control byte is found. NULL input is considered safe. */
 bool cwist_waf_is_safe(const char *input, size_t length) {
     if (!input) return true;
     pthread_once(&waf_once, waf_build);
-    return waf_scan(input, length, false) && waf_scan(input, length, true);
+    return waf_scan(input, length, false, false, false) &&
+           waf_scan(input, length, true, true, true) &&
+           waf_scan(input, length, true, false, true) &&
+           waf_scan(input, length, true, true, false) &&
+           waf_scan(input, length, true, false, false);
 }
 
 /** @brief Escape HTML-special characters in a NUL-terminated string.

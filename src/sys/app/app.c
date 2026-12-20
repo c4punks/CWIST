@@ -228,11 +228,13 @@ static cwist_file_t *cwist_mem_claim_entry(cwist_fix_server_mem *mem, const char
         size_t new_cap = mem->files_capacity == 0 ? 16 : mem->files_capacity * 2;
         uint64_t *new_use = cwist_realloc(c->last_use, new_cap * sizeof(*new_use));
         if (!new_use) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(new_use);
         c->last_use = new_use;
         cwist_file_t *new_files = cwist_realloc(mem->files, new_cap * sizeof(cwist_file_t));
         if (!new_files) {
             return NULL;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(new_files);
         mem->files = new_files;
         mem->files_capacity = new_cap;
     }
@@ -2063,6 +2065,7 @@ static bool add_middleware(cwist_app *app, cwist_middleware_func mw, cwist_middl
         if (destroy) destroy(user_ctx);
         return false;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
     node->func = mw;
     node->func_ex = mw_ex;
     node->user_ctx = user_ctx;
@@ -2195,6 +2198,7 @@ void cwist_app_register_error_handler(cwist_app *app, cwist_http_status_t status
     cwist_error_handler_entry *entry =
         (cwist_error_handler_entry *)cwist_alloc(sizeof(cwist_error_handler_entry));
     if (!entry) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
     error_ex_remove(app->router, false, status);
     entry->status_code = status;
     entry->handler = handler;
@@ -3430,6 +3434,7 @@ static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
     if (e->ws_policy && e->ws_policy_owned) return e->ws_policy;
     cwist_ws_route_policy *p = (cwist_ws_route_policy *)cwist_alloc(sizeof(*p));
     if (!p) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p);
     memset(p, 0, sizeof(*p));
     const cwist_ws_route_policy *shared = e->ws_policy;
     if (shared) {
@@ -3441,6 +3446,7 @@ static cwist_ws_route_policy *app_ws_route_policy(cwist_route_entry *e) {
                 cwist_free(p);
                 return NULL;
             }
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(p->origins);
             p->has_origins = true;
             for (size_t i = 0; i < shared->origin_count; i++) {
                 p->origins[i] = cwist_strdup(shared->origins[i]);
@@ -3471,6 +3477,7 @@ bool cwist_app_ws_allow_origins(cwist_app *app, const char *path, const char *co
     if (origins) {
         copy = (char **)cwist_alloc_array(count ? count : 1, sizeof(char *));
         if (!copy) return false;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
         for (size_t i = 0; i < count; i++) {
             copy[i] = cwist_strdup(origins[i]);
             if (!copy[i]) {
@@ -6017,6 +6024,7 @@ static cwist_middleware_node *cwist_middleware_clone(cwist_middleware_node *src,
             if (ok) *ok = false;
             return NULL;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(node);
         node->func = src->func;
         /* Like a cloned route, a cloned extended middleware shares the source's
          * context without owning it: the source app releases it once. */
@@ -6054,6 +6062,7 @@ static cwist_error_handler_entry *cwist_error_handlers_clone(cwist_error_handler
             if (ok) *ok = false;
             return NULL;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(entry);
         entry->status_code = src->status_code;
         entry->handler = src->handler;
         entry->next = NULL;

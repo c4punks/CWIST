@@ -23,9 +23,9 @@ static inline bool cwist_number_double_is_finite(double value) {
 static inline bool cwist_number_long_double_is_finite(long double value) {
     char text[64];
     snprintf(text, sizeof(text), "%Lf", value);
-    return strcasecmp(text, "nan") != 0 && strcasecmp(text, "inf") != 0 &&
-           strcasecmp(text, "-inf") != 0 && strcasecmp(text, "infinity") != 0 &&
-           strcasecmp(text, "-infinity") != 0;
+    const char *p = text;
+    if (*p == '+' || *p == '-') p++;
+    return strncasecmp(p, "nan", 3) != 0 && strncasecmp(p, "inf", 3) != 0;
 }
 
 /**
