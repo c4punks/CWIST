@@ -333,7 +333,7 @@ Functions</h2></td></tr>
 <p>Signature-based request screening middleware.</p>
 <dl class="section return"><dt>Returns</dt><dd>A middleware function that screens each request with the signature-based WAF checks before invoking the next handler. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00448">448</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00500">500</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -363,7 +363,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated, NUL-terminated escaped string that the caller owns and must free with cwist_free, or NULL if <code>input</code> is NULL, on allocation failure, or on size overflow. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00186">186</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00232">232</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
@@ -396,8 +396,8 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Check whether a byte string is free of hostile signatures. </p>
-<p>Scans <code>input</code> once (O(length)) through the case-insensitive Aho-Corasick automaton, which is built lazily on first call. Matching is ASCII-only: bytes at or above 0x80 reset the automaton state, and control bytes other than tab, newline, and carriage return are rejected outright.</p>
-<p>The automaton sees a normalized stream (#1509): every run of whitespace (space, tab, CR, LF) and every SQL block comment counts as a single space, and the MySQL executable-comment opener (slash star bang, optional version digits) counts as a space while its contents are still scanned.</p>
+<p>Scans <code>input</code> (O(length) per pass) through the case-insensitive Aho-Corasick automaton, which is built lazily on first call. Matching is ASCII-only: bytes at or above 0x80 reset the automaton state, and control bytes other than tab, newline, and carriage return are rejected outright.</p>
+<p>The first pass scans the raw whitespace-normalized stream so neither closed nor unclosed SQL block comments can hide content. Subsequent passes collapse SQL block comments (both nesting and non-nesting) with and without '&ndash;'/'#' line-comment skipping (#1509, #1834), while scanning the body of MySQL executable comments (slash star bang, optional version digits).</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">input</td><td>Byte string to scan; may be NULL. </td></tr>
@@ -405,11 +405,9 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true if the input is safe, false if a signature or disallowed control byte is found. NULL input is considered safe. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>true if the input is safe in all passes, false if a signature or disallowed control byte is found. NULL input is considered safe. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00130">130</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
-
-<p class="reference">References <a class="el" href="../../db/d6e/waf_8c_source.html#l00056">WAF_ALPHABET</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00213">213</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>

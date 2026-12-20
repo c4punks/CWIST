@@ -10,6 +10,7 @@ var big__dumb__reply_8c =
     [ "BDR_MAX_CANDIDATES", "dc/da3/big__dumb__reply_8c.html#a29dc369e9fcb7974a4d46a61533bab6d", null ],
     [ "BDR_TRIM_SECOND_CHANCES", "dc/da3/big__dumb__reply_8c.html#ad7eda4c12388ee1fe0bd785a19149bbb", null ],
     [ "bdr_keyed_entry_t", "dc/da3/big__dumb__reply_8c.html#a6846268d4a059990f60a7fbec30306eb", null ],
+    [ "bdr_revalidate_hook_t", "dc/da3/big__dumb__reply_8c.html#a1ecd65b032f05d046c636670475f76f9", null ],
     [ "cwist_bdr_copy_get", "dc/da3/big__dumb__reply_8c.html#a74e301658bcec467ca2f9fd113c16ac8", null ],
     [ "cwist_bdr_create", "dc/da3/big__dumb__reply_8c.html#aeb4a0da6967188b7aaf796cd4b9136bd", null ],
     [ "cwist_bdr_destroy", "dc/da3/big__dumb__reply_8c.html#a9b5182e106a97b9f0f181e9f0fd7b8f9", null ],

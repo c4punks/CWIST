@@ -327,11 +327,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05204">5204</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05333">5333</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00079">cwist_http_request::content_length</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02389">cwist_http_header_get()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00180">cwist_http_request::expect_100_seen</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00179">cwist_http_request::te_chunked_seen</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00079">cwist_http_request::content_length</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02475">cwist_http_header_get()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00180">cwist_http_request::expect_100_seen</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00072">cwist_http_request::headers</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00179">cwist_http_request::te_chunked_seen</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l06396">cwist_http_receive_request()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06737">cwist_http_receive_request_nb()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l06589">cwist_http_receive_request()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06929">cwist_http_receive_request_nb()</a>.</p>
 
 </div>
 </div>
@@ -374,16 +374,16 @@ Functions</h2></td></tr>
 <p>Add one "cookie" field of an HTTP/2 or HTTP/3 request.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">head</td><td>Head of the header linked list. </td></tr>
-    <tr><td class="paramname">key</td><td>Header name to search for. </td></tr>
+    <tr><td class="paramname">head</td><td>Header-list head pointer to update. </td></tr>
+    <tr><td class="paramname">value</td><td>Cookie field value to append. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Raw header value string, or NULL when absent. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error: INT16 0 on success, or error without dropping existing cookie values on invalid input, overflow, or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02365">2365</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02436">2436</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02325">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02389">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02416">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00751">head</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02395">cwist_http_header_add()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02475">cwist_http_header_get()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02502">cwist_http_header_remove()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">head</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00062">cwist_http_header_node::next</a>.</p>
 
 </div>
 </div>
@@ -415,7 +415,7 @@ Functions</h2></td></tr>
 
 <p>Validate a Host / :authority value per RFC 9110 (rejects empty and userinfo). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05354">5354</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05483">5483</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -448,11 +448,11 @@ Functions</h2></td></tr>
 <p>Whether a request head that has not been fully received already starts with a method longer than any CWIST implements. </p>
 <p>Leading empty lines are skipped (RFC 9112 section 2.2). True when the first HTTP_MAX_METHOD_LEN + 1 octets of the request-line are all tchar: no implemented method fits, so RFC 9112 section 3 has the server answer 501 instead of reading on until the header limit (431). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05225">5225</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05354">5354</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l05223">HTTP_MAX_METHOD_LEN</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l05352">HTTP_MAX_METHOD_LEN</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l06396">cwist_http_receive_request()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06737">cwist_http_receive_request_nb()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l06589">cwist_http_receive_request()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06929">cwist_http_receive_request_nb()</a>.</p>
 
 </div>
 </div>
@@ -491,11 +491,11 @@ Functions</h2></td></tr>
 <p>Which error a request head over the read-buffer limit gets. </p>
 <p>RFC 9112 section 3: when the request line itself has no end within the first <code>limit</code> octets (after leading empty lines), the request-target is too long and the answer is 414; otherwise the header fields are, and the answer is 431 (#1674). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05236">5236</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05365">5365</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00050">CWIST_HTTP_PARSE_HEADER_OVERFLOW</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00142">CWIST_HTTP_PARSE_URI_TOO_LONG</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l06396">cwist_http_receive_request()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06737">cwist_http_receive_request_nb()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l06589">cwist_http_receive_request()</a>, and <a class="el" href="../../dd/d43/http_8c_source.html#l06929">cwist_http_receive_request_nb()</a>.</p>
 
 </div>
 </div>
@@ -548,7 +548,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05936">5936</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06061">6061</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 </div>
 </div>
@@ -604,7 +604,7 @@ Functions</h2></td></tr>
 
 <p>Read and decode a Transfer-Encoding: chunked body using <code>read_fn</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06293">6293</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06486">6486</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00041">CWIST_HTTP_MAX_BODY_SIZE</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00042">CWIST_HTTP_READ_BUFFER_SIZE</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
 
@@ -646,11 +646,11 @@ Functions</h2></td></tr>
 <p>Body bytes to write after the head: the unsent part of a producer stream's framed stream_buf, else the pointer body, else body.</p>
 <p>A producer stream (#1552) has its framed chunks in stream_buf, not in body (stream_begin() emptied that): the view is whatever stream_buf holds past stream_flushed. Otherwise it is the pointer body or body. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l05989">5989</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06114">6114</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00216">cwist_http_response::is_ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00217">cwist_http_response::ptr_body</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00218">cwist_http_response::ptr_body_len</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00235">cwist_http_response::stream_buf</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00236">cwist_http_response::stream_flushed</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04458">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05950">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03708">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04580">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04818">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02531">cwist_https_send_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04562">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06075">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03807">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04685">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04924">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02713">cwist_https_send_response()</a>.</p>
 
 </div>
 </div>
@@ -698,7 +698,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error: success, -1 for invalid input, or an allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02338">2338</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l02408">2408</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00246">cwist_http_response::arena</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -725,11 +725,11 @@ Functions</h2></td></tr>
 <p>Append the terminating chunk to a producer stream the handler did not end, so a socket or TLS send path can write it as one buffered chunked body (#1552). Turns keep-alive off when that fails.</p>
 <p>The socket and TLS servers send a stream as one buffered chunked body, so the terminating chunk must be in stream_buf first. When it cannot be appended, keep-alive is turned off so the truncated body is delimited by the close instead of desynchronizing the next response. </p><dl class="section return"><dt>Returns</dt><dd>false when the terminator could not be appended. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06018">6018</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l06143">6143</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l06120">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00233">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l06269">cwist_http_response_stream_end()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00233">cwist_http_response::stream_ended</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04458">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l05950">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03708">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04580">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04818">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02531">cwist_https_send_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l04562">cwist_http_async_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l06075">cwist_http_response_serialize()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03807">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04685">cwist_http_send_response_async()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04924">cwist_http_send_response_coalesced()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02713">cwist_https_send_response()</a>.</p>
 
 </div>
 </div>
@@ -775,11 +775,11 @@ Functions</h2></td></tr>
 <p>Writes into <code>buf</code> when the block fits; otherwise builds it in a heap buffer returned through <code>heap_out</code> (the caller frees it with cwist_free) and returns its length. A block larger than 256 KiB, or one that cannot be serialized at all, is replaced by a 500 header block with Connection: close written into <code>buf</code>, framed for the body the response still carries.</p>
 <dl class="section return"><dt>Returns</dt><dd>Header length; the bytes are at *heap_out when it is non-NULL, else at <code>buf</code>. 0 only when even the 500 block does not fit. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03398">3398</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d43/http_8c_source.html#l03484">3484</a> of file <a class="el" href="../../dd/d43/http_8c_source.html">http.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00244">cwist_http_response::alt_svc</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00059">CWIST_LOG_WARN</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03347">HTTP_RESPONSE_HEADER_HEAP_MAX</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00244">cwist_http_response::alt_svc</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d7/d7f/log_8h_source.html#l00059">CWIST_LOG_WARN</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03433">HTTP_RESPONSE_HEADER_HEAP_MAX</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00085">cwist_http_response::status_text</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l03708">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04818">cwist_http_send_response_coalesced()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03797">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02531">cwist_https_send_response()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02614">cwist_https_send_response_head()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l03807">cwist_http_send_response()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l04924">cwist_http_send_response_coalesced()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03896">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02713">cwist_https_send_response()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02796">cwist_https_send_response_head()</a>.</p>
 
 </div>
 </div>

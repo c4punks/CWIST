@@ -115,43 +115,52 @@ $(document).ready(function(){initNavTree('d2/d3e/component_8c.html','../../'); i
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../d6/dcf/component_8h_source.html">cwist/core/html/component.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d2/dfe/alloc_8h_source.html">cwist/core/mem/alloc.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d0/daa/gc_8h_source.html">cwist/core/mem/gc.h</a>&gt;</code><br />
 </div><div class="textblock"><div class="dynheader">
 Include dependency graph for component.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../de/d5d/component_8c__incl.png" border="0" usemap="#asrc_2core_2html_2component_8c" alt=""/></div>
 <map name="asrc_2core_2html_2component_8c" id="asrc_2core_2html_2component_8c">
-<area shape="rect" title="Named render functions that produce cwist_html_element_t trees." alt="" coords="232,5,427,31"/>
-<area shape="rect" href="../../d6/dcf/component_8h.html" title="Reusable render units composed on top of the HTML element builder." alt="" coords="332,79,543,104"/>
-<area shape="poly" title=" " alt="" coords="348,28,410,69,407,73,345,33"/>
-<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="135,79,308,104"/>
-<area shape="poly" title=" " alt="" coords="313,33,252,73,249,69,311,28"/>
-<area shape="rect" href="../../d5/d78/builder_8h.html" title="HTML element builder and renderer." alt="" coords="475,152,658,177"/>
-<area shape="poly" title=" " alt="" coords="459,102,534,143,532,147,457,106"/>
-<area shape="rect" title=" " alt="" coords="177,233,252,258"/>
-<area shape="poly" title=" " alt="" coords="440,105,434,141,426,161,414,179,396,195,379,205,345,214,308,218,265,228,258,230,256,225,263,223,307,212,344,209,377,200,393,190,410,176,422,159,429,139,434,104"/>
-<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="276,225,412,265"/>
-<area shape="poly" title=" " alt="" coords="535,180,411,223,410,218,533,175"/>
-<area shape="rect" title=" " alt="" coords="523,401,634,427"/>
-<area shape="poly" title=" " alt="" coords="570,178,580,387,575,388,565,178"/>
-<area shape="rect" title=" " alt="" coords="209,321,279,346"/>
-<area shape="poly" title=" " alt="" coords="324,268,270,313,266,309,320,264"/>
-<area shape="rect" title=" " alt="" coords="303,321,374,346"/>
-<area shape="poly" title=" " alt="" coords="345,266,343,307,338,307,340,265"/>
-<area shape="rect" title=" " alt="" coords="129,401,212,427"/>
-<area shape="poly" title=" " alt="" coords="277,266,235,286,216,299,199,315,189,332,181,351,174,388,169,387,176,349,184,329,195,312,212,295,232,281,275,261"/>
-<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="398,313,541,353"/>
-<area shape="poly" title=" " alt="" coords="373,263,432,303,429,308,370,268"/>
-<area shape="poly" title=" " alt="" coords="398,356,226,401,225,396,397,351"/>
-<area shape="rect" title=" " alt="" coords="429,401,499,427"/>
-<area shape="poly" title=" " alt="" coords="471,354,468,388,463,387,465,353"/>
-<area shape="poly" title=" " alt="" coords="497,351,553,391,550,395,494,356"/>
-<area shape="poly" title=" " alt="" coords="223,104,218,219,213,219,218,104"/>
-<area shape="rect" title=" " alt="" coords="259,152,400,177"/>
-<area shape="poly" title=" " alt="" coords="240,102,302,142,299,147,237,106"/>
-<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="5,152,184,177"/>
-<area shape="poly" title=" " alt="" coords="202,106,129,147,126,143,200,102"/>
-<area shape="poly" title=" " alt="" coords="101,177,166,387,161,389,96,179"/>
-<area shape="poly" title=" " alt="" coords="114,175,187,223,184,227,111,180"/>
+<area shape="rect" title="Named render functions that produce cwist_html_element_t trees." alt="" coords="504,5,699,31"/>
+<area shape="rect" href="../../d6/dcf/component_8h.html" title="Reusable render units composed on top of the HTML element builder." alt="" coords="712,79,923,104"/>
+<area shape="poly" title=" " alt="" coords="637,28,770,72,769,77,635,33"/>
+<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="515,79,688,104"/>
+<area shape="poly" title=" " alt="" coords="604,31,604,65,599,65,599,31"/>
+<area shape="rect" href="../../d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="204,152,361,177"/>
+<area shape="poly" title=" " alt="" coords="577,33,321,149,319,144,575,28"/>
+<area shape="rect" href="../../d5/d78/builder_8h.html" title="HTML element builder and renderer." alt="" coords="855,152,1038,177"/>
+<area shape="poly" title=" " alt="" coords="839,102,914,143,912,147,837,106"/>
+<area shape="rect" title=" " alt="" coords="525,233,600,258"/>
+<area shape="poly" title=" " alt="" coords="820,105,814,141,807,161,794,179,773,197,753,208,714,216,671,219,621,228,611,231,609,226,619,223,671,213,713,211,751,203,770,192,790,176,802,159,809,140,815,104"/>
+<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="632,225,768,265"/>
+<area shape="poly" title=" " alt="" coords="912,180,773,224,772,219,910,175"/>
+<area shape="rect" title=" " alt="" coords="890,401,1001,427"/>
+<area shape="poly" title=" " alt="" coords="949,178,948,387,943,387,944,178"/>
+<area shape="rect" title=" " alt="" coords="665,321,735,346"/>
+<area shape="poly" title=" " alt="" coords="703,266,703,307,697,307,697,266"/>
+<area shape="rect" title=" " alt="" coords="518,321,589,346"/>
+<area shape="poly" title=" " alt="" coords="669,268,586,316,583,311,666,263"/>
+<area shape="rect" title=" " alt="" coords="511,401,593,427"/>
+<area shape="poly" title=" " alt="" coords="685,267,573,393,569,389,681,264"/>
+<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="759,313,902,353"/>
+<area shape="poly" title=" " alt="" coords="730,263,792,304,789,308,728,268"/>
+<area shape="poly" title=" " alt="" coords="765,356,607,400,605,395,763,351"/>
+<area shape="rect" title=" " alt="" coords="795,401,866,427"/>
+<area shape="poly" title=" " alt="" coords="833,354,833,387,828,387,828,354"/>
+<area shape="poly" title=" " alt="" coords="860,351,919,391,916,396,857,356"/>
+<area shape="poly" title=" " alt="" coords="601,105,572,220,566,218,596,103"/>
+<area shape="rect" title=" " alt="" coords="639,152,780,177"/>
+<area shape="poly" title=" " alt="" coords="620,102,682,142,679,147,617,106"/>
+<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="385,152,564,177"/>
+<area shape="poly" title=" " alt="" coords="582,106,509,147,506,143,580,102"/>
+<area shape="poly" title=" " alt="" coords="477,177,483,253,493,303,509,352,533,389,529,392,504,354,488,304,478,254,472,178"/>
+<area shape="poly" title=" " alt="" coords="489,176,541,222,538,226,486,180"/>
+<area shape="poly" title=" " alt="" coords="310,175,349,195,388,223,420,256,441,286,460,316,489,352,529,390,526,394,485,355,456,319,436,289,416,260,385,227,346,200,308,180"/>
+<area shape="poly" title=" " alt="" coords="324,175,513,227,511,232,323,180"/>
+<area shape="rect" title=" " alt="" coords="193,233,375,258"/>
+<area shape="poly" title=" " alt="" coords="286,177,286,219,281,219,280,178"/>
+<area shape="rect" title=" " alt="" coords="5,233,168,258"/>
+<area shape="poly" title=" " alt="" coords="255,180,129,230,127,225,253,175"/>
 </map>
 </div>
 </div>
@@ -214,9 +223,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New component on success, NULL if arguments are invalid or allocation fails. Caller owns the returned component and must release it with <a class="el" href="../../d6/dcf/component_8h.html#a3f108f0a594c2c2197a32d04929a7752" title="Destroy a component. Elements it already produced are unaffected.">cwist_html_component_destroy()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00022">22</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00023">23</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -245,7 +254,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00044">44</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00049">49</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -302,9 +311,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered element tree, or NULL if arguments are invalid or the render function fails. Ownership follows the render function's contract. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00071">71</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00076">76</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d43/builder_8c_source.html#l00071">cwist_html_element_destroy()</a>.</p>
+<p class="reference">References <a class="el" href="../../d1/d43/builder_8c_source.html#l00093">cwist_html_element_destroy()</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../df/d64/html__response_8c_source.html#l00181">cwist_http_response_set_view()</a>.</p>
 
@@ -336,7 +345,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The component's name, or NULL if <code>comp</code> is NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00055">55</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/d3e/component_8c_source.html#l00060">60</a> of file <a class="el" href="../../d2/d3e/component_8c_source.html">component.c</a>.</p>
 
 </div>
 </div>

@@ -39,5 +39,6 @@ var grpc_8c =
     [ "cwist_grpc_stream_recv", "d9/dba/grpc_8c.html#a5549b1d690dd333ec8ab0dbb6ff6ddfe", null ],
     [ "cwist_grpc_stream_send", "d9/dba/grpc_8c.html#aa71be03d3c03362db44c1c27c0d38902", null ],
     [ "cwist_grpc_stream_set_retry_pushback", "d9/dba/grpc_8c.html#aaf60f4c428094d61e993de5516fb0ac7", null ],
-    [ "cwist_grpc_stream_set_writer", "d9/dba/grpc_8c.html#ab2be59fbbff6602bc573223d3d114615", null ]
+    [ "cwist_grpc_stream_set_writer", "d9/dba/grpc_8c.html#ab2be59fbbff6602bc573223d3d114615", null ],
+    [ "cwist_http2_stream_abort_send", "d9/dba/grpc_8c.html#ac4ec4e9c829dfb7928285ba003cd0fc8", null ]
 ];

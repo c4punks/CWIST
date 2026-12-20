@@ -1,9 +1,13 @@
 var template_8c =
 [
     [ "CWIST_TEMPLATE_MAX_DEPTH", "d6/d06/template_8c.html#af968837622b7205110fe9c5de074a885", null ],
+    [ "CWIST_TEMPLATE_MAX_FILE_BYTES", "d6/d06/template_8c.html#a89d91d70be8b0594b0c4e09cff116981", null ],
+    [ "CWIST_TEMPLATE_MAX_OUTPUT_BYTES", "d6/d06/template_8c.html#a0925e9758db720648fac2c793d524b58", null ],
+    [ "CWIST_TEMPLATE_MAX_STEPS", "d6/d06/template_8c.html#a309433167ca1445d86ff4d1feefdc68d", null ],
     [ "TAG_DELIMS", "d6/d06/template_8c.html#a2390e87d3f317fa0ed10c808482c107a", null ],
     [ "TEMPLATE_NOINLINE", "d6/d06/template_8c.html#acab5ace3405dbbb905ad2c10565f5eb7", null ],
     [ "template_block_entry", "d6/d06/template_8c.html#a89eae9250c0c1b231739e32e64b88baa", null ],
+    [ "template_scope", "d6/d06/template_8c.html#a28b854f92cc26883d7fe7c771b8e39ef", null ],
     [ "template_tag_kind", "d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1", [
       [ "TAG_NONE", "d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1af37541d095d0b1e80fe89c1290d55dc5", null ],
       [ "TAG_IF", "d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a74f97132401f0bad654341f535eaa489", null ],

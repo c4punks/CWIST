@@ -9,6 +9,8 @@ var cwist__redis_8c =
     [ "CWIST_REDIS_MAX_BULK_BYTES", "d4/dca/cwist__redis_8c.html#a7a17ed24ebb683020a56fc98def994f6", null ],
     [ "CWIST_REDIS_MAX_REPLY_DEPTH", "d4/dca/cwist__redis_8c.html#a545889941e3a467559c6d17c6cf32d04", null ],
     [ "CWIST_REDIS_MAX_REPLY_ELEMENTS", "d4/dca/cwist__redis_8c.html#a546bbd65a2dcb23b20b04e355ab6c110", null ],
+    [ "CWIST_REDIS_MAX_REPLY_NODES", "d4/dca/cwist__redis_8c.html#af424ed9bfac1caa653373d9892cb1ffe", null ],
+    [ "CWIST_REDIS_MAX_REPLY_PAYLOAD", "d4/dca/cwist__redis_8c.html#a36bc94e4aca327083f0dcb21d6207dd7", null ],
     [ "CWIST_REDIS_NOSIGNAL", "d4/dca/cwist__redis_8c.html#a2760bc44b1ea98d21a6091f2e02da495", null ],
     [ "CWIST_REDIS_TIMED_MAX_ARGC", "d4/dca/cwist__redis_8c.html#ad12e7330374924bea2eb522b8e36c2b1", null ],
     [ "CWIST_REDIS_TIMED_MAX_BULK", "d4/dca/cwist__redis_8c.html#ae0727d1997be0732251d2e3f2671cf78", null ],

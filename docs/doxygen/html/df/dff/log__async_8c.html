@@ -117,6 +117,7 @@ $(document).ready(function(){initNavTree('df/dff/log__async_8c.html','../../'); 
 <div class="textblock"><code>#include &quot;<a class="el" href="../../de/da3/log__async_8h_source.html">log_async.h</a>&quot;</code><br />
 <code>#include &lt;<a class="el" href="../../d1/d8c/logger_8h_source.html">cwist/sys/app/logger.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d2/dfe/alloc_8h_source.html">cwist/core/mem/alloc.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d0/daa/gc_8h_source.html">cwist/core/mem/gc.h</a>&gt;</code><br />
 <code>#include &lt;errno.h&gt;</code><br />
 <code>#include &lt;pthread.h&gt;</code><br />
 <code>#include &lt;stdbool.h&gt;</code><br />
@@ -129,43 +130,51 @@ Include dependency graph for log_async.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d6/dba/log__async_8c__incl.png" border="0" usemap="#asrc_2sys_2app_2log__async_8c" alt=""/></div>
 <map name="asrc_2sys_2app_2log__async_8c" id="asrc_2sys_2app_2log__async_8c">
-<area shape="rect" title="Opt&#45;in background writer for log lines (cwist_log_async_start())." alt="" coords="510,5,684,31"/>
+<area shape="rect" title="Opt&#45;in background writer for log lines (cwist_log_async_start())." alt="" coords="516,5,691,31"/>
 <area shape="rect" href="../../de/da3/log__async_8h.html" title="Internal hook from the log call sites into the async log writer." alt="" coords="214,152,313,177"/>
-<area shape="poly" title=" " alt="" coords="510,31,391,50,340,64,305,81,293,93,284,108,271,140,266,138,279,106,289,90,302,77,338,59,390,45,509,26"/>
-<area shape="rect" title=" " alt="" coords="194,225,277,251"/>
-<area shape="poly" title=" " alt="" coords="509,28,377,42,226,66,155,82,92,102,43,126,26,139,13,153,8,165,12,176,34,186,76,199,181,223,180,228,75,204,32,191,8,179,3,165,8,151,22,135,41,122,90,97,153,77,225,60,376,36,509,23"/>
+<area shape="poly" title=" " alt="" coords="517,31,397,51,346,65,311,81,298,93,287,108,273,140,268,138,283,106,294,90,308,76,344,60,396,46,516,26"/>
+<area shape="rect" title=" " alt="" coords="222,225,305,251"/>
+<area shape="poly" title=" " alt="" coords="516,28,382,41,229,65,157,82,94,102,44,126,26,139,13,153,8,165,13,176,25,186,43,195,94,211,153,222,209,229,208,234,152,227,93,216,41,200,22,190,8,179,3,165,8,151,22,135,41,121,92,97,155,76,228,60,381,36,516,22"/>
 <area shape="rect" href="../../d1/d8c/logger_8h.html" title="Application&#45;level structured logging." alt="" coords="23,152,190,177"/>
-<area shape="poly" title=" " alt="" coords="510,32,399,50,338,64,279,81,202,114,138,147,136,143,200,109,278,76,337,59,398,45,509,26"/>
-<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="316,79,489,104"/>
-<area shape="poly" title=" " alt="" coords="567,33,448,76,446,71,565,28"/>
-<area shape="rect" title=" " alt="" coords="514,79,582,104"/>
-<area shape="poly" title=" " alt="" coords="591,33,566,69,561,66,587,29"/>
-<area shape="rect" title=" " alt="" coords="606,79,690,104"/>
-<area shape="poly" title=" " alt="" coords="608,29,634,66,629,69,603,33"/>
-<area shape="rect" title=" " alt="" coords="714,79,784,104"/>
-<area shape="poly" title=" " alt="" coords="623,28,713,70,711,75,620,33"/>
-<area shape="rect" title=" " alt="" coords="808,79,879,104"/>
-<area shape="poly" title=" " alt="" coords="637,28,796,74,794,79,636,33"/>
-<area shape="rect" title=" " alt="" coords="904,79,978,104"/>
-<area shape="poly" title=" " alt="" coords="656,28,891,76,890,81,655,33"/>
-<area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="1002,79,1157,104"/>
-<area shape="poly" title=" " alt="" coords="675,28,989,74,988,79,674,33"/>
-<area shape="poly" title=" " alt="" coords="262,179,248,214,243,212,257,177"/>
-<area shape="rect" title=" " alt="" coords="428,225,502,251"/>
-<area shape="poly" title=" " alt="" coords="297,175,420,218,419,223,295,180"/>
-<area shape="poly" title=" " alt="" coords="128,175,204,216,201,221,126,180"/>
-<area shape="poly" title=" " alt="" coords="165,175,415,224,414,229,164,180"/>
+<area shape="poly" title=" " alt="" coords="517,32,404,50,342,64,282,81,204,114,139,147,136,143,201,109,280,76,341,59,403,45,516,26"/>
+<area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="321,79,494,104"/>
+<area shape="poly" title=" " alt="" coords="573,33,454,76,452,71,571,28"/>
+<area shape="rect" href="../../d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="756,152,913,177"/>
+<area shape="poly" title=" " alt="" coords="591,33,576,48,562,66,555,85,556,94,560,102,583,113,628,125,745,147,744,152,627,130,581,118,557,106,551,96,550,85,557,64,571,45,587,29"/>
+<area shape="rect" title=" " alt="" coords="570,79,638,104"/>
+<area shape="poly" title=" " alt="" coords="606,31,606,65,601,65,601,31"/>
+<area shape="rect" title=" " alt="" coords="662,79,746,104"/>
+<area shape="poly" title=" " alt="" coords="621,29,678,68,675,73,618,33"/>
+<area shape="rect" title=" " alt="" coords="770,79,840,104"/>
+<area shape="poly" title=" " alt="" coords="637,28,760,71,759,77,635,33"/>
+<area shape="rect" title=" " alt="" coords="864,79,935,104"/>
+<area shape="poly" title=" " alt="" coords="653,28,851,76,850,81,651,33"/>
+<area shape="rect" title=" " alt="" coords="960,79,1034,104"/>
+<area shape="poly" title=" " alt="" coords="677,28,946,76,945,81,676,33"/>
+<area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="1058,79,1213,104"/>
+<area shape="poly" title=" " alt="" coords="690,28,1045,75,1044,81,689,33"/>
+<area shape="poly" title=" " alt="" coords="266,178,266,212,261,212,261,178"/>
+<area shape="rect" title=" " alt="" coords="554,225,629,251"/>
+<area shape="poly" title=" " alt="" coords="314,174,541,223,540,228,313,179"/>
+<area shape="poly" title=" " alt="" coords="133,175,227,217,225,222,131,180"/>
+<area shape="poly" title=" " alt="" coords="185,175,541,227,541,232,184,180"/>
 <area shape="rect" title=" " alt="" coords="69,225,144,251"/>
 <area shape="poly" title=" " alt="" coords="109,178,109,212,104,212,104,178"/>
-<area shape="poly" title=" " alt="" coords="485,101,615,124,667,137,695,150,706,173,700,192,682,206,655,217,585,231,516,238,516,232,585,226,653,212,679,202,696,189,701,173,691,154,665,142,614,129,484,107"/>
+<area shape="poly" title=" " alt="" coords="488,101,616,124,668,137,695,150,701,161,702,173,689,192,666,209,639,222,637,218,664,204,686,189,696,171,696,163,691,154,666,142,615,129,487,107"/>
 <area shape="rect" title=" " alt="" coords="337,152,478,177"/>
-<area shape="poly" title=" " alt="" coords="406,104,409,138,403,139,401,105"/>
+<area shape="poly" title=" " alt="" coords="410,104,410,138,405,138,405,104"/>
 <area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="502,152,681,177"/>
-<area shape="poly" title=" " alt="" coords="434,102,549,144,547,149,432,107"/>
-<area shape="poly" title=" " alt="" coords="535,180,291,228,290,223,534,175"/>
-<area shape="poly" title=" " alt="" coords="573,180,499,221,497,216,570,175"/>
-<area shape="rect" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources." alt="" coords="1016,152,1144,177"/>
-<area shape="poly" title=" " alt="" coords="1082,104,1082,138,1077,138,1077,104"/>
+<area shape="poly" title=" " alt="" coords="438,102,550,144,548,149,436,107"/>
+<area shape="poly" title=" " alt="" coords="540,180,319,227,318,222,539,175"/>
+<area shape="poly" title=" " alt="" coords="594,178,594,212,589,212,589,178"/>
+<area shape="poly" title=" " alt="" coords="756,178,319,233,318,227,755,173"/>
+<area shape="poly" title=" " alt="" coords="796,180,643,225,642,219,795,175"/>
+<area shape="rect" title=" " alt="" coords="890,225,1072,251"/>
+<area shape="poly" title=" " alt="" coords="859,175,946,217,944,222,857,180"/>
+<area shape="rect" title=" " alt="" coords="702,225,865,251"/>
+<area shape="poly" title=" " alt="" coords="828,179,802,216,798,213,824,176"/>
+<area shape="rect" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources." alt="" coords="1072,152,1200,177"/>
+<area shape="poly" title=" " alt="" coords="1138,104,1138,138,1133,138,1133,104"/>
 </map>
 </div>
 </div>
@@ -234,7 +243,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00051">51</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00052">52</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
 </div>
 </div>
@@ -250,7 +259,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00052">52</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00053">53</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
 </div>
 </div>
@@ -275,7 +284,7 @@ Functions</h2></td></tr>
 <p>Whether the background log writer is active.</p>
 <dl class="section return"><dt>Returns</dt><dd>true between a successful <a class="el" href="../../d1/d8c/logger_8h.html#a8a8af6f5b6c085b4da130e85ae1a86cb" title="Start the background log writer.">cwist_log_async_start()</a> and <a class="el" href="../../d1/d8c/logger_8h.html#ac553ffa36d0e379f04bfbbdd33957a21" title="Write out queued lines, stop the writer and return to synchronous output.">cwist_log_async_stop()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00265">265</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00277">277</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
 </div>
 </div>
@@ -298,7 +307,7 @@ Functions</h2></td></tr>
 <p>Block until every line queued so far has been written. No-op when inactive. </p>
 <p>Block until every line queued so far has been written. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00228">228</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00240">240</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
 </div>
 </div>
@@ -329,9 +338,9 @@ Functions</h2></td></tr>
 <dl class="section return"><dt>Returns</dt><dd>true when async logging is active (also when it already was), false when memory or the thread could not be had; logging then stays synchronous. </dd></dl>
 <dl class="section note"><dt>Note</dt><dd>Covers cwist_logger_* and the built-in access-log middleware. Lines queued at exit() are written by an atexit hook; call <a class="el" href="../../d1/d8c/logger_8h.html#ac553ffa36d0e379f04bfbbdd33957a21" title="Write out queued lines, stop the writer and return to synchronous output.">cwist_log_async_stop()</a> or <a class="el" href="../../d1/d8c/logger_8h.html#a712c81a3202f8bc7bacd6585f7510c72" title="Block until every line queued so far has been written.">cwist_log_async_flush()</a> before _exit() or a crash-prone section if the last lines matter. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00176">176</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00182">182</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../df/dff/log__async_8c_source.html#l00051">LOG_ASYNC_DEFAULT_BYTES</a>, and <a class="el" href="../../df/dff/log__async_8c_source.html#l00052">LOG_ASYNC_STREAMS</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../df/dff/log__async_8c_source.html#l00052">LOG_ASYNC_DEFAULT_BYTES</a>, and <a class="el" href="../../df/dff/log__async_8c_source.html#l00053">LOG_ASYNC_STREAMS</a>.</p>
 
 </div>
 </div>
@@ -354,9 +363,9 @@ Functions</h2></td></tr>
 <p>Write out every queued line, stop the writer and go back to synchronous logging. Safe to call when async logging is not active, and more than once. </p>
 <p>Write out queued lines, stop the writer and return to synchronous output. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00236">236</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00248">248</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../df/dff/log__async_8c_source.html#l00052">LOG_ASYNC_STREAMS</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../df/dff/log__async_8c_source.html#l00053">LOG_ASYNC_STREAMS</a>.</p>
 
 </div>
 </div>
@@ -395,7 +404,7 @@ Functions</h2></td></tr>
 <p>Queue one complete line for <code>fd</code> (STDOUT_FILENO or STDERR_FILENO). </p>
 <dl class="section return"><dt>Returns</dt><dd>true when queued; false when async logging is off, <code>fd</code> is not stdout/stderr, or the line is larger than the ring. The caller then writes the line synchronously itself. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00272">272</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dff/log__async_8c_source.html#l00284">284</a> of file <a class="el" href="../../df/dff/log__async_8c_source.html">log_async.c</a>.</p>
 
 </div>
 </div>

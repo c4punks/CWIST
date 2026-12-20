@@ -21,6 +21,7 @@ var proxy_8c =
     [ "proxy_req_stream", "dc/da0/proxy_8c.html#a928ba7a2a9cbc0254b2e0d8334a7045a", null ],
     [ "proxy_rule", "dc/da0/proxy_8c.html#a19bcdfa64f0e0aee4364d0da43b03c6a", null ],
     [ "proxy_tunnel", "dc/da0/proxy_8c.html#a18bbce491fb59ab489d2c8542695b98f", null ],
+    [ "proxy_tunnel_job", "dc/da0/proxy_8c.html#a3c90b0c7df1e7afbc75ca16e8711f05e", null ],
     [ "proxy_up_reader", "dc/da0/proxy_8c.html#a4b31e4e0e297dbd90b0fee784c3b7e61", null ],
     [ "proxy_upstream_res", "dc/da0/proxy_8c.html#af92dedd1c3ebe73f3ef1848470e4c73f", null ],
     [ "cwist_proxy_body_grow", "dc/da0/proxy_8c.html#ad89a2a596260a804df62c129c8e2172a", null ],

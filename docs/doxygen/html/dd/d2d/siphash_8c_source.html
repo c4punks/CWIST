@@ -229,7 +229,7 @@ $(document).ready(function(){initNavTree('dd/d2d/siphash_8c_source.html','../../
 <div class="line"><a id="l00144" name="l00144"></a><span class="lineno">  144</span>    <span class="keywordflow">if</span> (<a class="code hl_function" href="../../da/d00/port_8h.html#a4e3716f7c991b336200a53504327d412">cwist_port_entropy</a>(buf, len) != 0) abort();</div>
 <div class="line"><a id="l00145" name="l00145"></a><span class="lineno">  145</span><span class="preprocessor">#else</span></div>
 <div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span>    <span class="keywordtype">size_t</span> filled = 0;</div>
-<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>    <span class="keywordtype">int</span> fd = open(<span class="stringliteral">&quot;/dev/urandom&quot;</span>, O_RDONLY);</div>
+<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>    <span class="keywordtype">int</span> fd = open(<span class="stringliteral">&quot;/dev/urandom&quot;</span>, O_RDONLY | O_CLOEXEC);</div>
 <div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span>    <span class="keywordflow">if</span> (fd &gt;= 0) {</div>
 <div class="line"><a id="l00149" name="l00149"></a><span class="lineno">  149</span>        <span class="keywordflow">while</span> (filled &lt; len) {</div>
 <div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span>            ssize_t n = read(fd, buf + filled, len - filled);</div>

@@ -247,6 +247,10 @@ Macros</h2></td></tr>
 <tr class="separator:a545889941e3a467559c6d17c6cf32d04"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a546bbd65a2dcb23b20b04e355ab6c110" id="r_a546bbd65a2dcb23b20b04e355ab6c110"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/dca/cwist__redis_8c.html#a546bbd65a2dcb23b20b04e355ab6c110">CWIST_REDIS_MAX_REPLY_ELEMENTS</a>&#160;&#160;&#160;(1 &lt;&lt; 20)</td></tr>
 <tr class="separator:a546bbd65a2dcb23b20b04e355ab6c110"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af424ed9bfac1caa653373d9892cb1ffe" id="r_af424ed9bfac1caa653373d9892cb1ffe"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/dca/cwist__redis_8c.html#af424ed9bfac1caa653373d9892cb1ffe">CWIST_REDIS_MAX_REPLY_NODES</a>&#160;&#160;&#160;((size_t)(1 &lt;&lt; 20))</td></tr>
+<tr class="separator:af424ed9bfac1caa653373d9892cb1ffe"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a36bc94e4aca327083f0dcb21d6207dd7" id="r_a36bc94e4aca327083f0dcb21d6207dd7"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/dca/cwist__redis_8c.html#a36bc94e4aca327083f0dcb21d6207dd7">CWIST_REDIS_MAX_REPLY_PAYLOAD</a>&#160;&#160;&#160;((size_t)512 * 1024 * 1024)</td></tr>
+<tr class="separator:a36bc94e4aca327083f0dcb21d6207dd7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad12e7330374924bea2eb522b8e36c2b1" id="r_ad12e7330374924bea2eb522b8e36c2b1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/dca/cwist__redis_8c.html#ad12e7330374924bea2eb522b8e36c2b1">CWIST_REDIS_TIMED_MAX_ARGC</a>&#160;&#160;&#160;((size_t)1 &lt;&lt; 20)</td></tr>
 <tr class="separator:ad12e7330374924bea2eb522b8e36c2b1"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1ac2e17a5615fa8285ece1d759530e6d" id="r_a1ac2e17a5615fa8285ece1d759530e6d"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d4/dca/cwist__redis_8c.html#a1ac2e17a5615fa8285ece1d759530e6d">CWIST_REDIS_TIMED_MAX_FRAME</a>&#160;&#160;&#160;((size_t)512 * 1024 * 1024)</td></tr>
@@ -388,11 +392,11 @@ Functions</h2></td></tr>
 <div class="line">        }                                                       \</div>
 <div class="line">        cwist_error_dispose(&amp;append_err);                       \</div>
 <div class="line">    } <span class="keywordflow">while</span> (0)</div>
-<div class="ttc" id="acore_2sstring_2sstring_8h_html_a51c2c4f709f0a58ab21544fd04117cdc"><div class="ttname"><a href="../../d4/dbd/core_2sstring_2sstring_8h.html#a51c2c4f709f0a58ab21544fd04117cdc">cwist_sstring_append</a></div><div class="ttdeci">cwist_error_t cwist_sstring_append(cwist_sstring *str, const char *data)</div><div class="ttdoc">Append a C string.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d79/sstring_8c_source.html#l00638">sstring.c:638</a></div></div>
-<div class="ttc" id="ahttp3__client_8c_html_a6a05c923dad0c1208043e9c20a58c8e5"><div class="ttname"><a href="../../d1/d88/http3__client_8c.html#a6a05c923dad0c1208043e9c20a58c8e5">ENOMEM</a></div><div class="ttdeci">#define ENOMEM</div><div class="ttdef"><b>Definition</b> <a href="../../d1/d88/http3__client_8c_source.html#l01384">http3_client.c:1384</a></div></div>
+<div class="ttc" id="acore_2sstring_2sstring_8h_html_a51c2c4f709f0a58ab21544fd04117cdc"><div class="ttname"><a href="../../d4/dbd/core_2sstring_2sstring_8h.html#a51c2c4f709f0a58ab21544fd04117cdc">cwist_sstring_append</a></div><div class="ttdeci">cwist_error_t cwist_sstring_append(cwist_sstring *str, const char *data)</div><div class="ttdoc">Append a C string.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d79/sstring_8c_source.html#l00672">sstring.c:672</a></div></div>
+<div class="ttc" id="ahttp3__client_8c_html_a6a05c923dad0c1208043e9c20a58c8e5"><div class="ttname"><a href="../../d1/d88/http3__client_8c.html#a6a05c923dad0c1208043e9c20a58c8e5">ENOMEM</a></div><div class="ttdeci">#define ENOMEM</div><div class="ttdef"><b>Definition</b> <a href="../../d1/d88/http3__client_8c_source.html#l01489">http3_client.c:1489</a></div></div>
 <div class="ttc" id="astructcwist__error__t_html"><div class="ttname"><a href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a></div><div class="ttdoc">Integrated error structure used throughout the system.</div><div class="ttdef"><b>Definition</b> <a href="../../d3/d73/err_2cwist__err_8h_source.html#l00072">cwist_err.h:72</a></div></div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">524</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">555</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -508,6 +512,38 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="af424ed9bfac1caa653373d9892cb1ffe" name="af424ed9bfac1caa653373d9892cb1ffe"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af424ed9bfac1caa653373d9892cb1ffe">&#9670;&#160;</a></span>CWIST_REDIS_MAX_REPLY_NODES</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_REDIS_MAX_REPLY_NODES&#160;&#160;&#160;((size_t)(1 &lt;&lt; 20))</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00043">43</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+
+</div>
+</div>
+<a id="a36bc94e4aca327083f0dcb21d6207dd7" name="a36bc94e4aca327083f0dcb21d6207dd7"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a36bc94e4aca327083f0dcb21d6207dd7">&#9670;&#160;</a></span>CWIST_REDIS_MAX_REPLY_PAYLOAD</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_REDIS_MAX_REPLY_PAYLOAD&#160;&#160;&#160;((size_t)512 * 1024 * 1024)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00044">44</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+
+</div>
+</div>
 <a id="a2760bc44b1ea98d21a6091f2e02da495" name="a2760bc44b1ea98d21a6091f2e02da495"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a2760bc44b1ea98d21a6091f2e02da495">&#9670;&#160;</a></span>CWIST_REDIS_NOSIGNAL</h2>
 
@@ -520,7 +556,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00058">58</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00060">60</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -536,7 +572,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00047">47</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00049">49</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -552,7 +588,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00051">51</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00053">53</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -568,7 +604,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00049">49</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00051">51</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -584,7 +620,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00048">48</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00050">50</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -600,7 +636,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00050">50</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00052">52</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -616,7 +652,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00052">52</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00054">54</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -652,7 +688,7 @@ Functions</h2></td></tr>
 <div class="line">        }                                              \</div>
 <div class="line">    } <span class="keywordflow">while</span> (0)</div>
 </div><!-- fragment -->
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">516</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">547</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -707,9 +743,9 @@ Functions</h2></td></tr>
 <dl class="section warning"><dt>Warning</dt><dd>AUTH uses plaintext RESP. Non-loopback peers are rejected unless CWIST_REDIS_ALLOW_INSECURE_AUTH=1 is explicitly set for a trusted tunnel. Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can be changed with <a class="el" href="../../d0/d39/cwist__redis_8h.html#a590a6d56e9ddf7e875b76f2d58c557fc">cwist_redis_set_timeout_ms()</a>.</dd></dl>
 <p>A Redis error reply (wrong credentials, bad index) is a failure (-EPROTO). The same holds for the other typed helpers below (GET, SET, SETEX, DEL, EXPIRE, PUBLISH); only <a class="el" href="../../d0/d39/cwist__redis_8h.html#a6d7fd6cdbf021029b1d2c274d95731d1" title="Execute a Redis command given as text and return the reply value.">cwist_redis_command()</a> and <a class="el" href="../../d0/d39/cwist__redis_8h.html#a0d35e861a4ffd4b38fde66fdaccf8326">cwist_redis_command_argv()</a> keep the legacy form, success with a NULL value. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01002">1002</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01064">1064</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00781">cwist_redis_command_argv_reply()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00675">cwist_redis_reply_free()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00855">cwist_redis_command_argv_reply()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00738">cwist_redis_reply_free()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -731,9 +767,9 @@ Functions</h2></td></tr>
 
 <p>Close a Redis connection. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00867">867</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00951">951</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01263">cwist_redis_pool_create()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01328">cwist_redis_pool_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01363">cwist_redis_pool_create()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01435">cwist_redis_pool_destroy()</a>.</p>
 
 </div>
 </div>
@@ -780,9 +816,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure; -EINVAL for an empty or blank command, which no server answers. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00919">919</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00980">980</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>.</p>
 
 </div>
 </div>
@@ -848,11 +884,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00953">953</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01014">1014</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01448">cwist_redis_pool_command_argv()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01589">cwist_redis_pool_command_argv()</a>.</p>
 
 </div>
 </div>
@@ -911,11 +947,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00781">781</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00855">855</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, and <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00102">cwist_redis_reply::type</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00020">cwist_sstring::size</a>, and <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00102">cwist_redis_reply::type</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01002">cwist_redis_auth()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01029">cwist_redis_select()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01064">cwist_redis_auth()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01091">cwist_redis_select()</a>.</p>
 
 </div>
 </div>
@@ -955,11 +991,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New connection handle on success, NULL on connection or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00818">818</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00892">892</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01263">cwist_redis_pool_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01363">cwist_redis_pool_create()</a>.</p>
 
 </div>
 </div>
@@ -997,11 +1033,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01107">1107</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01169">1169</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01425">cwist_redis_pool_del()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01566">cwist_redis_pool_del()</a>.</p>
 
 </div>
 </div>
@@ -1046,9 +1082,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01126">1126</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01188">1188</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
 </div>
 </div>
@@ -1095,11 +1131,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01046">1046</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01108">1108</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01394">cwist_redis_pool_get()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01535">cwist_redis_pool_get()</a>.</p>
 
 </div>
 </div>
@@ -1154,9 +1190,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Pool wrapper of <a class="el" href="../../d4/dca/cwist__redis_8c.html#a0d35e861a4ffd4b38fde66fdaccf8326">cwist_redis_command_argv()</a>: acquires a connection, runs the argv command, and releases the connection. See <a class="el" href="../../d4/dca/cwist__redis_8c.html#a0d35e861a4ffd4b38fde66fdaccf8326">cwist_redis_command_argv()</a> for parameter details. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01448">1448</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01589">1589</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00953">cwist_redis_command_argv()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01014">cwist_redis_command_argv()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>.</p>
 
 </div>
 </div>
@@ -1213,9 +1249,9 @@ Functions</h2></td></tr>
 <p>Run one binary-safe pooled command under a single deadline. </p>
 <p>Deadline-bounded pooled command; see <a class="el" href="../../d0/d39/cwist__redis_8h.html" title="Minimal in-tree Redis client (RESP2) with connection pooling.">cwist_redis.h</a> for the contract. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01676">1676</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01825">1825</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00675">cwist_redis_reply_free()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00102">cwist_redis_reply::type</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00013">cwist_malloc()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00738">cwist_redis_reply_free()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00102">cwist_redis_reply::type</a>.</p>
 
 </div>
 </div>
@@ -1262,11 +1298,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New pool handle on success, NULL on any connection or allocation failure (partial state is cleaned up). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01263">1263</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01363">1363</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00512">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00763">cwist_gc_scope_disown()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00867">cwist_redis_close()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00818">cwist_redis_connect()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00951">cwist_redis_close()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00892">cwist_redis_connect()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02754">cwist_app_use_redis()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02818">cwist_app_use_redis()</a>.</p>
 
 </div>
 </div>
@@ -1297,9 +1333,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Pool wrapper of <a class="el" href="../../d4/dca/cwist__redis_8c.html#a5c94ffbc9d4a4dc8a68247e50e39612d">cwist_redis_del()</a>: acquires a connection, runs DEL, and releases the connection. See <a class="el" href="../../d4/dca/cwist__redis_8c.html#a5c94ffbc9d4a4dc8a68247e50e39612d">cwist_redis_del()</a> for parameter details. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01425">1425</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01566">1566</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01107">cwist_redis_del()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01169">cwist_redis_del()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>.</p>
 
 </div>
 </div>
@@ -1322,11 +1358,11 @@ Functions</h2></td></tr>
 <p>Destroy the pool and close all connections. </p>
 <p>Destroy a pool, closing every connection it owns. Safe to call with NULL. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01328">1328</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01435">1435</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00867">cwist_redis_close()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00951">cwist_redis_close()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02211">cwist_app_destroy()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l02754">cwist_app_use_redis()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02275">cwist_app_destroy()</a>, and <a class="el" href="../../df/d7f/app_8c_source.html#l02818">cwist_app_use_redis()</a>.</p>
 
 </div>
 </div>
@@ -1365,9 +1401,9 @@ Functions</h2></td></tr>
 <p>Pooled convenience commands. </p>
 <p>Pool wrapper of <a class="el" href="../../d4/dca/cwist__redis_8c.html#a81cfc3c5e0038ad6f059794d0db05afc" title="Convenience commands.">cwist_redis_get()</a>: acquires a connection, runs GET, and releases the connection. See <a class="el" href="../../d4/dca/cwist__redis_8c.html#a81cfc3c5e0038ad6f059794d0db05afc" title="Convenience commands.">cwist_redis_get()</a> for parameter details. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01394">1394</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01535">1535</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01046">cwist_redis_get()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01108">cwist_redis_get()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>.</p>
 
 </div>
 </div>
@@ -1404,9 +1440,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Pool wrapper of <a class="el" href="../../d4/dca/cwist__redis_8c.html#a0ef1a3983258641b78acf2d5e780e85e">cwist_redis_publish()</a>: acquires a connection, runs PUBLISH, and releases the connection. See <a class="el" href="../../d4/dca/cwist__redis_8c.html#a0ef1a3983258641b78acf2d5e780e85e">cwist_redis_publish()</a> for parameter details. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01436">1436</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01577">1577</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01148">cwist_redis_publish()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01210">cwist_redis_publish()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>.</p>
 
 </div>
 </div>
@@ -1443,9 +1479,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Pool wrapper of <a class="el" href="../../d4/dca/cwist__redis_8c.html#af47033893cd7f80f457610f1a155a10a">cwist_redis_set()</a>: acquires a connection, runs SET, and releases the connection. See <a class="el" href="../../d4/dca/cwist__redis_8c.html#af47033893cd7f80f457610f1a155a10a">cwist_redis_set()</a> for parameter details. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01404">1404</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01545">1545</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01064">cwist_redis_set()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01126">cwist_redis_set()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>.</p>
 
 </div>
 </div>
@@ -1488,9 +1524,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Pool wrapper of <a class="el" href="../../d4/dca/cwist__redis_8c.html#a9e0ba5b12c0ec2c507e70972d81a2230">cwist_redis_setex()</a>: acquires a connection, runs SETEX, and releases the connection. See <a class="el" href="../../d4/dca/cwist__redis_8c.html#a9e0ba5b12c0ec2c507e70972d81a2230">cwist_redis_setex()</a> for parameter details. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01414">1414</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01555">1555</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01085">cwist_redis_setex()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01147">cwist_redis_setex()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>.</p>
 
 </div>
 </div>
@@ -1535,11 +1571,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01148">1148</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01210">1210</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01436">cwist_redis_pool_publish()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01577">cwist_redis_pool_publish()</a>.</p>
 
 </div>
 </div>
@@ -1560,11 +1596,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Recursively free a reply tree, including all child elements and string payloads. Safe to call with NULL. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00675">675</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00738">738</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00675">cwist_redis_reply_free()</a>, <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00106">cwist_redis_reply::element</a>, <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00107">cwist_redis_reply::elements</a>, and <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00103">cwist_redis_reply::str</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00738">cwist_redis_reply_free()</a>, <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00106">cwist_redis_reply::element</a>, <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00107">cwist_redis_reply::elements</a>, and <a class="el" href="../../d0/d39/cwist__redis_8h_source.html#l00103">cwist_redis_reply::str</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01002">cwist_redis_auth()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01676">cwist_redis_pool_command_argv_reply_timeout()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00675">cwist_redis_reply_free()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01029">cwist_redis_select()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01064">cwist_redis_auth()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01825">cwist_redis_pool_command_argv_reply_timeout()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00738">cwist_redis_reply_free()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01091">cwist_redis_select()</a>.</p>
 
 </div>
 </div>
@@ -1602,9 +1638,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01029">1029</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01091">1091</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00781">cwist_redis_command_argv_reply()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00675">cwist_redis_reply_free()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00855">cwist_redis_command_argv_reply()</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00738">cwist_redis_reply_free()</a>.</p>
 
 </div>
 </div>
@@ -1649,11 +1685,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01064">1064</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01126">1126</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01404">cwist_redis_pool_set()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01545">cwist_redis_pool_set()</a>.</p>
 
 </div>
 </div>
@@ -1684,7 +1720,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Set the legacy connection send/receive timeout in milliseconds. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00839">839</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00917">917</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
 </div>
 </div>
@@ -1736,11 +1772,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error value indicating success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01085">1085</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01147">1147</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01414">cwist_redis_pool_setex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01555">cwist_redis_pool_setex()</a>.</p>
 
 </div>
 </div>
@@ -1794,9 +1830,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Zero error value; the loop ends when the connection is shut down (see <a class="el" href="../../d4/dca/cwist__redis_8c.html#af140007c54aab5782e0a5ec02b0d4dc9" title="Close a Redis connection.">cwist_redis_close()</a>). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01173">1173</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01235">1235</a> of file <a class="el" href="../../d4/dca/cwist__redis_8c_source.html">cwist_redis.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00524">APPEND_OR_FAIL</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00033">CWIST_REDIS_LINE_MAX</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00042">CWIST_REDIS_MAX_REPLY_ELEMENTS</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00911">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00932">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01378">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01384">ENOMEM</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00516">WRITE_BULK_OR_FAIL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00555">APPEND_OR_FAIL</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">count</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00033">CWIST_REDIS_LINE_MAX</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00042">CWIST_REDIS_MAX_REPLY_ELEMENTS</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01483">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01489">ENOMEM</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00073">cwist_error_t::errtype</a>, and <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00547">WRITE_BULK_OR_FAIL</a>.</p>
 
 </div>
 </div>

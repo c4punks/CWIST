@@ -1,23 +1,31 @@
 <map id="src/sys/io/io_select.c" name="src/sys/io/io_select.c">
-<area shape="rect" id="Node000001" title="Job queue fallback used when no platform&#45;specific async backend is selected." alt="" coords="519,5,675,31"/>
-<area shape="rect" id="Node000002" href="$d1/df5/cwist__io_8h.html" title="Platform Agnostic Async Job Queue Interface." alt="" coords="392,152,559,177"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="589,33,496,143,492,140,585,29"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="434,225,517,251"/>
-<area shape="poly" id="edge12_Node000001_Node000004" title=" " alt="" coords="600,31,601,59,599,97,590,139,572,179,548,204,520,222,517,217,545,200,568,176,585,138,594,97,596,59,595,31"/>
-<area shape="rect" id="Node000005" href="$d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="118,79,291,104"/>
-<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="534,33,282,79,281,74,533,28"/>
-<area shape="rect" id="Node000008" title=" " alt="" coords="635,79,719,104"/>
-<area shape="poly" id="edge10_Node000001_Node000008" title=" " alt="" coords="611,29,655,68,652,72,608,33"/>
-<area shape="rect" id="Node000009" title=" " alt="" coords="743,79,842,104"/>
-<area shape="poly" id="edge11_Node000001_Node000009" title=" " alt="" coords="629,28,749,71,747,76,627,33"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="75,225,150,251"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="417,180,164,229,163,224,416,175"/>
-<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="478,178,478,212,473,212,473,178"/>
-<area shape="poly" id="edge5_Node000005_Node000003" title=" " alt="" coords="118,99,89,106,60,117,34,132,13,154,9,163,9,172,20,189,41,205,68,218,65,223,38,209,16,193,3,173,4,162,9,150,31,128,58,112,87,101,117,94"/>
-<area shape="rect" id="Node000006" title=" " alt="" coords="226,152,367,177"/>
-<area shape="poly" id="edge6_Node000005_Node000006" title=" " alt="" coords="221,102,272,141,269,146,218,106"/>
-<area shape="rect" id="Node000007" href="$da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="23,152,202,177"/>
-<area shape="poly" id="edge7_Node000005_Node000007" title=" " alt="" coords="191,106,140,146,137,141,188,102"/>
-<area shape="poly" id="edge9_Node000007_Node000003" title=" " alt="" coords="115,178,115,212,110,212,110,178"/>
-<area shape="poly" id="edge8_Node000007_Node000004" title=" " alt="" coords="171,175,421,223,420,229,170,180"/>
+<area shape="rect" id="Node000001" title="Job queue fallback used when no platform&#45;specific async backend is selected." alt="" coords="382,5,538,31"/>
+<area shape="rect" id="Node000002" href="$d1/df5/cwist__io_8h.html" title="Platform Agnostic Async Job Queue Interface." alt="" coords="26,152,192,177"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="428,33,301,81,147,149,145,144,299,76,426,28"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="144,225,226,251"/>
+<area shape="poly" id="edge17_Node000001_Node000004" title=" " alt="" coords="384,33,284,52,172,78,120,95,74,113,38,132,15,154,9,169,11,181,21,192,37,202,81,218,130,227,129,233,80,223,35,207,17,196,6,183,3,168,11,150,35,128,72,108,118,90,171,73,282,47,383,28"/>
+<area shape="rect" id="Node000005" href="$d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="312,79,485,104"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="452,33,419,70,415,66,448,29"/>
+<area shape="rect" id="Node000008" href="$d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="636,152,793,177"/>
+<area shape="poly" id="edge10_Node000001_Node000008" title=" " alt="" coords="471,29,503,64,549,102,601,128,654,146,652,151,599,132,546,106,500,68,467,33"/>
+<area shape="rect" id="Node000011" title=" " alt="" coords="560,79,644,104"/>
+<area shape="poly" id="edge15_Node000001_Node000011" title=" " alt="" coords="484,28,568,70,566,75,482,33"/>
+<area shape="rect" id="Node000012" title=" " alt="" coords="669,79,768,104"/>
+<area shape="poly" id="edge16_Node000001_Node000012" title=" " alt="" coords="502,28,664,72,663,78,501,33"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="297,225,372,251"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="146,175,286,219,284,224,145,180"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="123,175,165,214,161,218,120,179"/>
+<area shape="poly" id="edge5_Node000005_Node000003" title=" " alt="" coords="482,101,526,112,562,128,575,138,583,150,583,164,575,179,563,190,544,199,495,215,386,234,385,229,494,210,542,194,560,185,571,176,578,163,578,152,571,142,560,133,524,117,481,107"/>
+<area shape="rect" id="Node000006" title=" " alt="" coords="420,152,561,177"/>
+<area shape="poly" id="edge6_Node000005_Node000006" title=" " alt="" coords="415,102,466,141,463,146,412,106"/>
+<area shape="rect" id="Node000007" href="$da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="217,152,396,177"/>
+<area shape="poly" id="edge7_Node000005_Node000007" title=" " alt="" coords="385,106,334,146,331,141,382,102"/>
+<area shape="poly" id="edge9_Node000007_Node000003" title=" " alt="" coords="314,177,327,212,322,214,309,179"/>
+<area shape="poly" id="edge8_Node000007_Node000004" title=" " alt="" coords="288,180,218,221,215,216,286,175"/>
+<area shape="poly" id="edge12_Node000008_Node000003" title=" " alt="" coords="654,180,386,230,385,225,653,175"/>
+<area shape="poly" id="edge11_Node000008_Node000004" title=" " alt="" coords="636,179,241,232,240,227,635,174"/>
+<area shape="rect" id="Node000009" title=" " alt="" coords="524,225,707,251"/>
+<area shape="poly" id="edge13_Node000008_Node000009" title=" " alt="" coords="700,180,644,219,641,215,697,175"/>
+<area shape="rect" id="Node000010" title=" " alt="" coords="732,225,894,251"/>
+<area shape="poly" id="edge14_Node000008_Node000010" title=" " alt="" coords="732,175,788,215,785,219,729,180"/>
 </map>

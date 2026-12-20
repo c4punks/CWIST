@@ -115,6 +115,7 @@ $(document).ready(function(){initNavTree('d4/db3/session__manager_8c.html','../.
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../d5/d63/sys_2session_2session__manager_8h_source.html">cwist/sys/session/session_manager.h</a>&gt;</code><br />
 <code>#include &lt;<a class="el" href="../../d2/dfe/alloc_8h_source.html">cwist/core/mem/alloc.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d0/daa/gc_8h_source.html">cwist/core/mem/gc.h</a>&gt;</code><br />
 <code>#include &lt;stdlib.h&gt;</code><br />
 <code>#include &lt;string.h&gt;</code><br />
 </div><div class="textblock"><div class="dynheader">
@@ -122,27 +123,35 @@ Include dependency graph for session_manager.c:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../da/dbe/session__manager_8c__incl.png" border="0" usemap="#asrc_2sys_2session_2session__manager_8c" alt=""/></div>
 <map name="asrc_2sys_2session_2session__manager_8c" id="asrc_2sys_2session_2session__manager_8c">
-<area shape="rect" title="Session allocation helpers built from a resettable arena and RC payloads." alt="" coords="291,5,465,45"/>
+<area shape="rect" title="Session allocation helpers built from a resettable arena and RC payloads." alt="" coords="342,5,515,45"/>
 <area shape="rect" href="../../d5/d63/sys_2session_2session__manager_8h.html" title="Request&#45;scoped arena and shared&#45;payload helpers for session data." alt="" coords="5,93,193,133"/>
-<area shape="poly" title=" " alt="" coords="318,48,174,92,172,87,316,43"/>
+<area shape="poly" title=" " alt="" coords="357,48,185,92,184,87,356,43"/>
 <area shape="rect" href="../../d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="218,101,391,126"/>
-<area shape="poly" title=" " alt="" coords="364,47,326,91,322,88,360,44"/>
-<area shape="rect" title=" " alt="" coords="416,101,487,126"/>
-<area shape="poly" title=" " alt="" coords="396,44,434,88,430,91,392,47"/>
-<area shape="rect" title=" " alt="" coords="511,101,581,126"/>
-<area shape="poly" title=" " alt="" coords="416,43,513,92,510,97,414,48"/>
-<area shape="rect" title=" " alt="" coords="159,255,234,280"/>
-<area shape="poly" title=" " alt="" coords="89,135,74,170,72,188,78,205,91,221,108,234,147,252,145,257,105,239,87,225,73,208,67,189,69,168,84,133"/>
-<area shape="rect" title=" " alt="" coords="88,181,159,207"/>
-<area shape="poly" title=" " alt="" coords="108,133,118,167,113,169,103,134"/>
-<area shape="poly" title=" " alt="" coords="286,128,254,151,224,183,210,212,203,241,198,240,205,210,220,180,250,147,283,124"/>
-<area shape="rect" title=" " alt="" coords="234,181,375,207"/>
-<area shape="poly" title=" " alt="" coords="307,126,307,167,302,167,302,126"/>
-<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="399,181,578,207"/>
-<area shape="poly" title=" " alt="" coords="332,124,451,174,449,179,330,128"/>
-<area shape="poly" title=" " alt="" coords="442,209,248,256,247,251,441,204"/>
-<area shape="rect" title=" " alt="" coords="447,255,530,280"/>
-<area shape="poly" title=" " alt="" coords="491,207,491,241,486,241,486,207"/>
+<area shape="poly" title=" " alt="" coords="403,48,334,95,331,91,400,43"/>
+<area shape="rect" href="../../d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="581,181,738,207"/>
+<area shape="poly" title=" " alt="" coords="430,45,435,89,443,112,456,131,476,144,506,156,582,176,580,181,505,161,473,149,452,135,438,114,430,90,425,46"/>
+<area shape="rect" title=" " alt="" coords="467,101,537,126"/>
+<area shape="poly" title=" " alt="" coords="447,44,485,88,481,91,443,47"/>
+<area shape="rect" title=" " alt="" coords="561,101,632,126"/>
+<area shape="poly" title=" " alt="" coords="467,43,563,92,561,97,464,48"/>
+<area shape="rect" title=" " alt="" coords="151,255,226,280"/>
+<area shape="poly" title=" " alt="" coords="81,135,67,151,56,169,51,188,56,205,72,224,93,238,139,255,137,260,90,242,69,228,52,208,46,188,51,167,63,148,77,132"/>
+<area shape="rect" title=" " alt="" coords="67,181,137,207"/>
+<area shape="poly" title=" " alt="" coords="103,133,104,167,98,167,97,134"/>
+<area shape="poly" title=" " alt="" coords="275,129,236,150,218,165,203,183,192,212,190,241,184,241,187,211,198,180,214,161,233,146,272,124"/>
+<area shape="rect" title=" " alt="" coords="415,181,557,207"/>
+<area shape="poly" title=" " alt="" coords="332,124,448,173,446,178,330,128"/>
+<area shape="rect" href="../../da/d0c/arena_8h.html" title="Request&#45;scoped arena allocator backed by libttak arena generations." alt="" coords="213,181,391,207"/>
+<area shape="poly" title=" " alt="" coords="307,126,306,168,300,167,302,126"/>
+<area shape="poly" title=" " alt="" coords="285,209,220,250,217,245,282,204"/>
+<area shape="rect" title=" " alt="" coords="262,255,345,280"/>
+<area shape="poly" title=" " alt="" coords="305,207,306,241,300,241,300,207"/>
+<area shape="poly" title=" " alt="" coords="581,208,250,257,240,259,239,254,250,252,580,203"/>
+<area shape="poly" title=" " alt="" coords="603,209,359,258,358,252,602,204"/>
+<area shape="rect" title=" " alt="" coords="469,255,652,280"/>
+<area shape="poly" title=" " alt="" coords="645,209,589,249,586,244,642,205"/>
+<area shape="rect" title=" " alt="" coords="677,255,839,280"/>
+<area shape="poly" title=" " alt="" coords="677,205,732,244,729,249,674,209"/>
 </map>
 </div>
 </div>
@@ -221,7 +230,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Pointer to a contiguous region, or NULL when the arena is exhausted. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00030">30</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00031">31</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00016">session_arena::buffer</a>, <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00017">session_arena::capacity</a>, and <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00018">session_arena::offset</a>.</p>
 
@@ -271,11 +280,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00017">17</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00018">18</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00016">session_arena::buffer</a>, <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00017">session_arena::capacity</a>, and <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00018">session_arena::offset</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00126">session_manager_init()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00128">session_manager_init()</a>.</p>
 
 </div>
 </div>
@@ -305,11 +314,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00046">46</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00047">47</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00018">session_arena::offset</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00135">session_manager_reset()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00137">session_manager_reset()</a>.</p>
 
 </div>
 </div>
@@ -357,9 +366,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00126">126</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00128">128</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00022">session_manager::request_arena</a>, and <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00017">session_arena_init()</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00022">session_manager::request_arena</a>, and <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00018">session_arena_init()</a>.</p>
 
 </div>
 </div>
@@ -388,9 +397,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00135">135</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00137">137</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00022">session_manager::request_arena</a>, and <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00046">session_arena_reset()</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00022">session_manager::request_arena</a>, and <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00047">session_arena_reset()</a>.</p>
 
 </div>
 </div>
@@ -431,11 +440,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00056">56</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00057">57</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00012">session_rc_header::destructor</a>, and <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00011">session_rc_header::ref_count</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00068">session_shared_alloc()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00069">session_shared_alloc()</a>.</p>
 
 </div>
 </div>
@@ -477,9 +486,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Zeroed payload pointer, or NULL when allocation fails. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00068">68</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00069">69</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00012">session_rc_header::destructor</a>, and <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00056">session_rc_init()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00012">session_rc_header::destructor</a>, and <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00057">session_rc_init()</a>.</p>
 
 </div>
 </div>
@@ -509,7 +518,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00101">101</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00103">103</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00012">session_rc_header::destructor</a>, and <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00011">session_rc_header::ref_count</a>.</p>
 
@@ -540,7 +549,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00084">84</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d4/db3/session__manager_8c_source.html#l00086">86</a> of file <a class="el" href="../../d4/db3/session__manager_8c_source.html">session_manager.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/d95/session__manager_8h_source.html#l00011">session_rc_header::ref_count</a>.</p>
 
