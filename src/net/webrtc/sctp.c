@@ -32,6 +32,7 @@
 #include <usrsctp.h>
 
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 
 /** @name DCEP message types (RFC 8832) */
 /**@{*/
@@ -142,6 +143,7 @@ static int ch_set(struct cwist_webrtc_conn *conn, uint16_t ch, int bit) {
         while (off / 8 >= len) len *= 2;
         uint8_t *bits = cwist_alloc(len);
         if (!bits) return -1;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(bits);
         if (conn->ch_bits_len) memcpy(bits, conn->ch_bits, conn->ch_bits_len);
         cwist_free(conn->ch_bits);
         conn->ch_bits = bits;
@@ -357,6 +359,7 @@ int cwist_sctp_rx_partial_append(struct cwist_webrtc_conn *conn, uint16_t sid, u
         while (cap < need) cap *= 2;
         uint8_t *buf = cwist_alloc(cap);
         if (!buf) return -1;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(buf);
         if (conn->rx_partial_len) memcpy(buf, conn->rx_partial, conn->rx_partial_len);
         cwist_free(conn->rx_partial);
         conn->rx_partial = buf;

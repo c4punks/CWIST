@@ -6,6 +6,7 @@
 #endif
 #include <cwist/net/nats/cwist_nats.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <nats.h>
 #include <errno.h>
 #include <pthread.h>
@@ -25,6 +26,7 @@ struct cwist_nats {
     pthread_cond_t done_cv;
     clockid_t done_clock;
     bool sub_done;
+    bool sub_tainted;
     bool cb_closing;
     size_t cb_inflight;
 };
@@ -145,6 +147,7 @@ cwist_error_t cwist_nats_connect(cwist_nats_t **nats, const char *url) {
         err.error.err_i16 = (int16_t)s;
         return err;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(obj);
     *nats = obj;
     err.error.err_i16 = 0;
     return err;
@@ -166,27 +169,32 @@ cwist_error_t cwist_nats_connect(cwist_nats_t **nats, const char *url) {
 cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwist_nats_msg_cb cb,
                                    void *ctx) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
-    if (!nats || !nats->conn || !subject || nats->sub) {
+    if (!nats || !nats->conn || !subject) {
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
     pthread_mutex_lock(&nats->done_mu);
+    if (nats->sub || nats->sub_tainted) {
+        pthread_mutex_unlock(&nats->done_mu);
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
     nats->user_cb = cb;
     nats->user_ctx = ctx;
     nats->sub_done = false;
     nats->cb_closing = false;
     pthread_mutex_unlock(&nats->done_mu);
-    natsStatus s =
-        natsConnection_Subscribe(&nats->sub, nats->conn, subject, cwist_nats_adapter, nats);
-    if (s == NATS_OK) s = natsSubscription_SetOnCompleteCB(nats->sub, cwist_nats_on_complete, nats);
+    natsSubscription *sub = NULL;
+    natsStatus s = natsConnection_Subscribe(&sub, nats->conn, subject, cwist_nats_adapter, nats);
+    if (s == NATS_OK) s = natsSubscription_SetOnCompleteCB(sub, cwist_nats_on_complete, nats);
     if (s != NATS_OK) {
         pthread_mutex_lock(&nats->done_mu);
         nats->cb_closing = true;
+        if (sub) nats->sub_tainted = true;
         pthread_mutex_unlock(&nats->done_mu);
-        if (nats->sub) {
-            (void)natsSubscription_Unsubscribe(nats->sub);
-            natsSubscription_Destroy(nats->sub);
-            nats->sub = NULL;
+        if (sub) {
+            (void)natsSubscription_Unsubscribe(sub);
+            natsSubscription_Destroy(sub);
         }
         pthread_mutex_lock(&nats->done_mu);
         while (nats->cb_inflight > 0) {
@@ -198,6 +206,9 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
         err.error.err_i16 = (int16_t)s;
         return err;
     }
+    pthread_mutex_lock(&nats->done_mu);
+    nats->sub = sub;
+    pthread_mutex_unlock(&nats->done_mu);
     err.error.err_i16 = 0;
     return err;
 }
@@ -253,12 +264,17 @@ void cwist_nats_dispatch(cwist_nats_t *nats) {
  */
 void cwist_nats_destroy(cwist_nats_t *nats) {
     if (!nats) return;
-    if (nats->sub) {
+    pthread_mutex_lock(&nats->done_mu);
+    nats->cb_closing = true;
+    natsSubscription *sub = nats->sub;
+    bool tainted = nats->sub_tainted;
+    pthread_mutex_unlock(&nats->done_mu);
+    if (sub) {
         /* The message handler may still be running, or run once more, on the
          * delivery thread after the unsubscribe (see
          * natsSubscription_SetOnCompleteCB in nats.h). Wait for the completion
          * callback before freeing anything the handler reads (#981). */
-        (void)natsSubscription_Unsubscribe(nats->sub);
+        (void)natsSubscription_Unsubscribe(sub);
         bool done;
         {
             struct timespec deadline;
@@ -276,10 +292,10 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
                     break;
             }
             done = nats->sub_done && nats->cb_inflight == 0;
+            nats->sub = NULL;
             pthread_mutex_unlock(&nats->done_mu);
         }
-        natsSubscription_Destroy(nats->sub);
-        nats->sub = NULL;
+        natsSubscription_Destroy(sub);
         if (!done) {
             /* A handler is still running past the bound: leak the handle
              * rather than free memory it is using. */
@@ -287,6 +303,13 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
             nats->conn = NULL;
             return;
         }
+    } else if (tainted) {
+        /* SetOnCompleteCB() failed after Subscribe(), so a queued delivery
+         * callback may still enter cwist_nats_adapter(): destroy the
+         * connection and keep the handle valid rather than risking UAF. */
+        if (nats->conn) natsConnection_Destroy(nats->conn);
+        nats->conn = NULL;
+        return;
     }
     if (nats->conn) {
         natsConnection_Destroy(nats->conn);
