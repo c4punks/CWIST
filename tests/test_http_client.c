@@ -218,6 +218,7 @@ static int stop_server(pid_t pid) {
     pid_t reaped = 0;
     for (int i = 0; i < 100; i++) {
         reaped = waitpid(pid, &status, WNOHANG);
+        if (reaped < 0 && errno == ECHILD) return 0;
         if (reaped == pid || (reaped < 0 && errno != EINTR)) break;
         sleep_ms(50);
     }
@@ -697,22 +698,27 @@ int main(void) {
     printf("Testing cwist_http_client against a loopback CWIST server...\n");
     test_status_line_is_length_delimited();
 
-    int port = pick_free_port();
-    if (port <= 0) {
-        fprintf(stderr, "FAIL: could not pick a loopback port\n");
-        return 1;
-    }
+    int port = -1;
+    pid_t pid = -1;
+    for (int attempt = 0; attempt < 5; attempt++) {
+        port = pick_free_port();
+        if (port <= 0) {
+            fprintf(stderr, "FAIL: could not pick a loopback port\n");
+            return 1;
+        }
+        pid = fork();
+        if (pid < 0) {
+            perror("fork");
+            return 1;
+        }
+        if (pid == 0) run_server(port);
 
-    pid_t pid = fork();
-    if (pid < 0) {
-        perror("fork");
-        return 1;
-    }
-    if (pid == 0) run_server(port);
-
-    if (wait_for_server(pid, port) != 0) {
-        g_failures++;
+        if (wait_for_server(pid, port) == 0) break;
         stop_server(pid);
+        pid = -1;
+    }
+    if (pid < 0) {
+        g_failures++;
         return 1;
     }
 
