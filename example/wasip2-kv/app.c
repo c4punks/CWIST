@@ -29,26 +29,38 @@
 /* Under the host-preopened dir (wasmtime --dir). On Workers the same blob
  * would live in a KV namespace instead of a file. */
 #define KV_BLOB "kv/cwist.db"
+#define KV_BLOB_TMP KV_BLOB ".tmp"
 
 static cwist_db *g_db;
 
 /* ---- host-KV round trip -------------------------------------------------- */
 
-/* KV put: serialize the in-memory db and store the blob on the host side. */
+/* KV put: serialize the in-memory db and store the blob atomically on the host side. */
 static int kv_put(void) {
     void *img = NULL;
     size_t n = 0;
-    if (cwist_db_serialize(g_db, &img, &n).error.err_i16 != 0 || !img || n == 0)
+    if (cwist_db_serialize(g_db, &img, &n).error.err_i16 != 0 || !img || n == 0) {
+        if (img) cwist_free(img);
         return -1;
-    FILE *f = fopen(KV_BLOB, "wb");
+    }
+    FILE *f = fopen(KV_BLOB_TMP, "wb");
     if (!f) {
         cwist_free(img);
         return -1;
     }
     size_t w = fwrite(img, 1, n, f);
-    fclose(f);
+    int flush_rc = fflush(f);
+    int close_rc = fclose(f);
     cwist_free(img);
-    return w == n ? 0 : -1;
+    if (w != n || flush_rc != 0 || close_rc != 0) {
+        remove(KV_BLOB_TMP);
+        return -1;
+    }
+    if (rename(KV_BLOB_TMP, KV_BLOB) != 0) {
+        remove(KV_BLOB_TMP);
+        return -1;
+    }
+    return 0;
 }
 
 /* KV get: read the blob back and reopen it as an in-memory db. Falls back to
@@ -74,9 +86,13 @@ static cwist_db *kv_get_or_create(void) {
     cwist_db *db = NULL;
     if (cwist_db_open(&db, ":memory:").error.err_i16 != 0 || !db)
         return NULL;
-    cwist_db_exec(db,
-                  "CREATE TABLE IF NOT EXISTS items ("
-                  "id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER NOT NULL)");
+    if (cwist_db_exec(db,
+                      "CREATE TABLE IF NOT EXISTS items ("
+                      "id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER NOT NULL)")
+            .error.err_i16 != 0) {
+        cwist_db_close(db);
+        return NULL;
+    }
     return db;
 }
 
@@ -119,18 +135,11 @@ static void items_list_handler(cwist_http_request *req, cwist_http_response *res
     free(out);
 }
 
-/* Minimal ' -> '' escaping for the demo INSERT; production code should bind. */
-static void sql_escape(char *dst, size_t cap, const char *src) {
-    size_t o = 0;
-    for (const char *p = src; *p && o + 2 < cap; p++) {
-        if (*p == '\'')
-            dst[o++] = '\'';
-        dst[o++] = *p;
-    }
-    dst[o] = '\0';
-}
-
 static void items_create_handler(cwist_http_request *req, cwist_http_response *res) {
+    if (!g_db || !g_db->conn) {
+        json_response(res, CWIST_HTTP_INTERNAL_ERROR, "{\"ok\":false,\"error\":\"no db\"}");
+        return;
+    }
     if (!req->body || !req->body->data) {
         json_response(res, CWIST_HTTP_BAD_REQUEST, "{\"ok\":false,\"error\":\"empty body\"}");
         return;
@@ -144,22 +153,39 @@ static void items_create_handler(cwist_http_request *req, cwist_http_response *r
                       "{\"ok\":false,\"error\":\"want {name:string, qty:number}\"}");
         return;
     }
-    char esc[256], sql[384];
-    sql_escape(esc, sizeof(esc), name->valuestring);
-    snprintf(sql, sizeof(sql), "INSERT INTO items (name, qty) VALUES ('%s', %d)", esc,
-             qty->valueint);
-    cJSON_Delete(parsed);
-    if (cwist_db_exec(g_db, sql).error.err_i16 != 0) {
+
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(g_db->conn, "INSERT INTO items (name, qty) VALUES (?, ?)", -1, &stmt,
+                           NULL) != SQLITE_OK) {
+        cJSON_Delete(parsed);
         json_response(res, CWIST_HTTP_INTERNAL_ERROR, "{\"ok\":false,\"error\":\"db insert\"}");
         return;
     }
+    int rc = sqlite3_bind_text(stmt, 1, name->valuestring, -1, SQLITE_STATIC);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int(stmt, 2, qty->valueint);
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
+    int fin_rc = sqlite3_finalize(stmt);
+    cJSON_Delete(parsed);
+    if (rc != SQLITE_DONE || fin_rc != SQLITE_OK) {
+        json_response(res, CWIST_HTTP_INTERNAL_ERROR, "{\"ok\":false,\"error\":\"db insert\"}");
+        return;
+    }
+
+    sqlite3_int64 rowid = sqlite3_last_insert_rowid(g_db->conn);
     if (kv_put() != 0) {
+        sqlite3_stmt *del = NULL;
+        if (sqlite3_prepare_v2(g_db->conn, "DELETE FROM items WHERE id = ?", -1, &del, NULL) ==
+            SQLITE_OK) {
+            if (sqlite3_bind_int64(del, 1, rowid) == SQLITE_OK) {
+                (void)sqlite3_step(del);
+            }
+            sqlite3_finalize(del);
+        }
         json_response(res, CWIST_HTTP_INTERNAL_ERROR, "{\"ok\":false,\"error\":\"persist\"}");
         return;
     }
     char out[128];
-    snprintf(out, sizeof(out), "{\"ok\":true,\"id\":%ld}",
-             (long)sqlite3_last_insert_rowid(g_db->conn));
+    snprintf(out, sizeof(out), "{\"ok\":true,\"id\":%lld}", (long long)rowid);
     json_response(res, CWIST_HTTP_CREATED, out);
 }
 

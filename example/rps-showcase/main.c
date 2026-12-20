@@ -19,11 +19,14 @@ static atomic_uint_fast64_t g_request_count = 0;
 typedef struct {
     char *ptr;
     size_t len;
+    size_t cap;
+    atomic_size_t refs;
 } rps_payload_t;
 
 static cwist_gc_t g_payload_gc;
+static bool g_payload_gc_active = false;
 static pthread_mutex_t g_payload_lock = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic(rps_payload_t *) g_payload = NULL;
+static rps_payload_t *g_payload = NULL;
 
 static void *stats_loop(void *arg) {
     (void)arg;
@@ -31,7 +34,8 @@ static void *stats_loop(void *arg) {
     while (1) {
         sleep(1);
         uint64_t now = atomic_load_explicit(&g_request_count, memory_order_relaxed);
-        printf("[stats] ~%lu req/s (total=%lu)\n", now - prev, now);
+        printf("[stats] ~%lu req/s (total=%lu)\n", (unsigned long)(now - prev),
+               (unsigned long)now);
         prev = now;
     }
     return NULL;
@@ -42,23 +46,51 @@ static void *stats_loop(void *arg) {
  * released by ttak_mem_free() at cwist_gc_shutdown(). cwist_reg_ptr() is
  * only for cwist_alloc() blocks, which cwist_gc_shutdown() releases with
  * cwist_free(). */
-static void rps_gc_register(void *ptr, size_t size) {
-    ttak_epoch_gc_t *raw = cwist_gc_raw(&g_payload_gc);
-    if (raw) ttak_epoch_gc_register(raw, ptr, size);
+static void rps_gc_register_locked(void *ptr, size_t size) {
+    if (!ptr) return;
+    if (g_payload_gc_active) {
+        ttak_epoch_gc_t *raw = cwist_gc_raw(&g_payload_gc);
+        if (raw) {
+            ttak_epoch_gc_register(raw, ptr, size);
+            return;
+        }
+    }
+    ttak_mem_free(ptr);
 }
 
-static void rps_payload_release(rps_payload_t *payload) {
+static void rps_payload_release_locked(rps_payload_t *payload) {
     if (!payload) return;
-    if (payload->ptr) {
-        rps_gc_register(payload->ptr, payload->len);
+    if (atomic_fetch_sub_explicit(&payload->refs, 1, memory_order_acq_rel) == 1) {
+        if (payload->ptr) {
+            rps_gc_register_locked(payload->ptr, payload->cap);
+        }
+        cwist_free(payload);
     }
-    cwist_free(payload);
+}
+
+static void rps_payload_cleanup(const void *ptr, size_t len, void *ctx) {
+    (void)ptr;
+    (void)len;
+    rps_payload_t *payload = (rps_payload_t *)ctx;
+    if (!payload) return;
+    if (atomic_fetch_sub_explicit(&payload->refs, 1, memory_order_acq_rel) == 1) {
+        pthread_mutex_lock(&g_payload_lock);
+        if (payload->ptr) {
+            rps_gc_register_locked(payload->ptr, payload->cap);
+        }
+        if (g_payload_gc_active) {
+            cwist_gc_rotate(&g_payload_gc);
+        }
+        pthread_mutex_unlock(&g_payload_lock);
+        cwist_free(payload);
+    }
 }
 
 static void rps_payload_refresh(void) {
     pthread_mutex_lock(&g_payload_lock);
-    if (!g_payload_gc.initialized) {
+    if (!g_payload_gc_active) {
         cwist_gc(&g_payload_gc, true);
+        g_payload_gc_active = g_payload_gc.initialized;
     }
 
     const size_t cap = 96;
@@ -70,51 +102,67 @@ static void rps_payload_refresh(void) {
         return;
     }
 
-    int written = snprintf(buffer, cap, "{\"status\":\"ok\",\"tick\":%lu}", now);
-    if (written < 0) {
-        rps_gc_register(buffer, cap);
+    int written = snprintf(buffer, cap, "{\"status\":\"ok\",\"tick\":%lu}", (unsigned long)now);
+    if (written < 0 || (size_t)written >= cap) {
+        rps_gc_register_locked(buffer, cap);
         pthread_mutex_unlock(&g_payload_lock);
         return;
     }
 
     rps_payload_t *payload = cwist_alloc(sizeof(*payload));
     if (!payload) {
-        rps_gc_register(buffer, cap);
+        rps_gc_register_locked(buffer, cap);
         pthread_mutex_unlock(&g_payload_lock);
         return;
     }
     payload->ptr = buffer;
     payload->len = (size_t)written;
+    payload->cap = cap;
+    atomic_init(&payload->refs, 1);
 
-    rps_payload_t *old = atomic_exchange_explicit(&g_payload, payload, memory_order_acq_rel);
+    rps_payload_t *old = g_payload;
+    g_payload = payload;
     if (old) {
-        rps_payload_release(old);
+        rps_payload_release_locked(old);
     }
-    cwist_gc_rotate(&g_payload_gc);
+    if (g_payload_gc_active) {
+        cwist_gc_rotate(&g_payload_gc);
+    }
     pthread_mutex_unlock(&g_payload_lock);
 }
 
 static void rps_payload_destroy(void) {
     pthread_mutex_lock(&g_payload_lock);
-    rps_payload_t *payload = atomic_exchange_explicit(&g_payload, NULL, memory_order_acq_rel);
+    rps_payload_t *payload = g_payload;
+    g_payload = NULL;
     if (payload) {
-        rps_payload_release(payload);
-        cwist_gc_rotate(&g_payload_gc);
+        rps_payload_release_locked(payload);
+        if (g_payload_gc_active) {
+            cwist_gc_rotate(&g_payload_gc);
+        }
+    }
+    if (g_payload_gc_active) {
+        cwist_gc_shutdown(&g_payload_gc);
+        g_payload_gc_active = false;
     }
     pthread_mutex_unlock(&g_payload_lock);
-    cwist_gc_shutdown(&g_payload_gc);
 }
 
 static void rps_handler(cwist_http_request *req, cwist_http_response *res) {
     (void)req;
-    rps_payload_t *payload = atomic_load_explicit(&g_payload, memory_order_acquire);
+    pthread_mutex_lock(&g_payload_lock);
+    rps_payload_t *payload = g_payload;
     if (payload && payload->ptr) {
-        cwist_http_response_set_body_ptr(res, payload->ptr, payload->len);
+        atomic_fetch_add_explicit(&payload->refs, 1, memory_order_relaxed);
+        pthread_mutex_unlock(&g_payload_lock);
+        cwist_http_response_set_body_ptr_managed(res, payload->ptr, payload->len,
+                                                 rps_payload_cleanup, payload);
         cwist_http_header_add(&res->headers, "Content-Type", "application/json");
         res->status_code = CWIST_HTTP_OK;
         atomic_fetch_add_explicit(&g_request_count, 1, memory_order_relaxed);
         return;
     }
+    pthread_mutex_unlock(&g_payload_lock);
     cwist_sstring_assign(res->body, "payload not ready");
     res->status_code = CWIST_HTTP_SERVICE_UNAVAILABLE;
 }
