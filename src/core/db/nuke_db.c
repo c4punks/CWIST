@@ -52,9 +52,11 @@ static pthread_mutex_t g_sync_thread_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic bool g_running = false; /* read by the sync thread, written by init/close */
 static _Atomic bool g_is_disk_mode = false; /* mirrors g_nuke.is_disk_mode for lock-free reads */
 static pthread_mutex_t g_nuke_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_lifecycle_lock = PTHREAD_MUTEX_INITIALIZER;
 static sigset_t g_sigset;
 static sigset_t g_saved_sigmask;
 static bool g_sigmask_saved = false;
+static pthread_t g_init_thread = 0;
 static pthread_once_t g_atexit_once = PTHREAD_ONCE_INIT;
 
 static void nuke_register_atexit(void) {
@@ -331,7 +333,11 @@ static void nuke_cleanup_internal(void) {
  * @brief Stop the sync thread, flush state, and tear down the global NUKE context.
  */
 void cwist_nuke_close(void) {
-    if (!atomic_exchange(&g_running, false)) return;
+    pthread_mutex_lock(&g_lifecycle_lock);
+    if (!atomic_exchange(&g_running, false)) {
+        pthread_mutex_unlock(&g_lifecycle_lock);
+        return;
+    }
 
     // Wake up the sync thread if it's sleeping/waiting
     pthread_mutex_lock(&g_sync_thread_lock);
@@ -352,9 +358,12 @@ void cwist_nuke_close(void) {
     nuke_cleanup_internal();
 
     if (g_sigmask_saved) {
-        pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
+        if (pthread_equal(pthread_self(), g_init_thread)) {
+            pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
+        }
         g_sigmask_saved = false;
     }
+    pthread_mutex_unlock(&g_lifecycle_lock);
 }
 
 /**
@@ -427,8 +436,13 @@ static void *sync_thread_func(void *arg) {
  * @return NUKE status code describing success, low-memory fallback, or failure.
  */
 int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
-    if (g_running) return CWIST_NUKE_ERR_GENERIC; // Already running
     if (!disk_path) return CWIST_NUKE_ERR_GENERIC;
+
+    pthread_mutex_lock(&g_lifecycle_lock);
+    if (atomic_load(&g_running)) {
+        pthread_mutex_unlock(&g_lifecycle_lock);
+        return CWIST_NUKE_ERR_GENERIC; // Already running
+    }
 
     uint64_t required_ram = nuke_estimate_required_ram(disk_path);
     uint64_t available_ram = cwist_get_available_ram();
@@ -436,11 +450,13 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         fprintf(stderr,
                 "[NukeDB] Insufficient RAM for in-memory mode (have %zu bytes, need ~%zu bytes).\n",
                 (size_t)available_ram, (size_t)required_ram);
+        pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_LOW_MEMORY;
     }
 
     g_nuke.disk_path = cwist_strdup(disk_path);
     if (!g_nuke.disk_path) {
+        pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
     g_nuke.sync_interval_ms = sync_interval_ms > 0 ? sync_interval_ms : 1000;
@@ -454,6 +470,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     if (rc != SQLITE_OK) {
         fprintf(stderr, "[NukeDB] Failed to open disk DB: %s\n", sqlite3_errmsg(g_nuke.disk_db));
         nuke_cleanup_internal();
+        pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
 
@@ -461,6 +478,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         fprintf(stderr, "[NukeDB] Integrity check failed for '%s'. Aborting in-memory mode.\n",
                 disk_path);
         nuke_cleanup_internal();
+        pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
 
@@ -472,6 +490,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     if (rc != SQLITE_OK) {
         fprintf(stderr, "[NukeDB] Failed to open memory DB: %s\n", sqlite3_errmsg(g_nuke.mem_db));
         nuke_cleanup_internal();
+        pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
 
@@ -499,7 +518,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
         sqlite3_commit_hook(g_nuke.disk_db, nuke_commit_hook, NULL);
     }
 
-    g_running = true;
+    atomic_store(&g_running, true);
 
     // 4. Setup Signal Interception
     sigemptyset(&g_sigset);
@@ -512,6 +531,7 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     sigemptyset(&saved);
     if (pthread_sigmask(SIG_BLOCK, &g_sigset, &saved) == 0) {
         g_saved_sigmask = saved;
+        g_init_thread = pthread_self();
         g_sigmask_saved = true;
     } else {
         g_sigmask_saved = false;
@@ -525,18 +545,20 @@ int cwist_nuke_init(const char *disk_path, int sync_interval_ms) {
     }
     pthread_mutex_unlock(&g_sync_thread_lock);
     if (create_rc != 0) {
-        g_running = false;
+        atomic_store(&g_running, false);
         if (g_sigmask_saved) {
             pthread_sigmask(SIG_SETMASK, &g_saved_sigmask, NULL);
             g_sigmask_saved = false;
         }
         nuke_cleanup_internal();
+        pthread_mutex_unlock(&g_lifecycle_lock);
         return CWIST_NUKE_ERR_GENERIC;
     }
 
     // 6. Register atexit for ultimate safety
     pthread_once(&g_atexit_once, nuke_register_atexit);
 
+    pthread_mutex_unlock(&g_lifecycle_lock);
     return CWIST_NUKE_OK;
 }
 

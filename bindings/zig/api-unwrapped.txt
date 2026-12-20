@@ -38,7 +38,6 @@ cwist_gc_auto_rotated: raw only by design: garbage collector, pointer registry a
 cwist_gc_pipeline_tick: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
 cwist_gc_raw: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
 cwist_gc_rotate: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
-cwist_gc_scope_disown: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
 cwist_gc_scope_flush: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
 cwist_gc_scope_pending_count: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper
 cwist_gc_scope_track: raw only by design: garbage collector, pointer registry and epoch reclamation internals (gc.h); the server drives them and Zig code frees CWIST memory through the owning wrapper

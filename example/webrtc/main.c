@@ -54,6 +54,7 @@ static void index_handler(cwist_http_request *req, cwist_http_response *res) {
         f = fopen("example/webrtc/index.html", "rb");
     }
     if (!f) {
+        res->status_code = CWIST_HTTP_NOT_FOUND;
         cwist_http_header_add(&res->headers, "Content-Type", "text/plain");
         cwist_sstring_assign(res->body, "index.html not found");
         return;
@@ -83,7 +84,7 @@ static void offer_handler(cwist_http_request *req, cwist_http_response *res) {
     pthread_once(&g_webrtc_once, webrtc_init);
     /* Handlers run on several HTTP threads at once: no static buffer. */
     char answer[4096];
-    if (!g_webrtc ||
+    if (!g_webrtc || !req->body || !req->body->data ||
         cwist_webrtc_handle_offer(g_webrtc, req->body->data, answer, sizeof(answer)) < 0) {
         cwist_http_header_add(&res->headers, "Content-Type", "text/plain");
         cwist_sstring_assign(res->body, "invalid SDP offer");

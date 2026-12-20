@@ -301,8 +301,11 @@ unsafe extern "C" fn revalidate_tramp(
             return;
         }
         // SAFETY: buf holds fresh.len() bytes; the out pointers are valid
-        // for the call. A NULL releaser means cwist_free.
+        // for the call. Disown under full GC because the cache frees the
+        // buffer later, possibly on another thread. A NULL releaser means
+        // cwist_free.
         unsafe {
+            sys::cwist_gc_scope_disown(buf);
             ptr::copy_nonoverlapping(fresh.as_ptr(), buf.cast::<u8>(), fresh.len());
             *out_data = buf;
             *out_len = fresh.len();

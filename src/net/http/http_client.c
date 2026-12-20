@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/http/http_client.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/sys/err/cwist_err.h>
 #include "curl_global.h"
 #include "http_client_file.h"
@@ -95,6 +96,7 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
  * @return number of bytes consumed; 0 aborts the transfer (header cap hit).
  */
 static size_t header_callback(char *ptr, size_t size, size_t nmemb, void *userp) {
+    if (size && nmemb > SIZE_MAX / size) return 0;
     size_t total = size * nmemb;
     response_headers_t *rh = (response_headers_t *)userp;
 
@@ -121,6 +123,8 @@ static size_t header_callback(char *ptr, size_t size, size_t nmemb, void *userp)
     if (rh->header_count >= 200) return 0;
 
     /* Find colon separator */
+    if (memchr(ptr, '\0', total) != NULL) return 0;
+
     char *colon = memchr(ptr, ':', total);
     if (!colon) return total;
 
@@ -255,6 +259,7 @@ cwist_http_client *cwist_http_client_create(void) {
     curl_easy_setopt(client->curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(client->curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
 
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(client);
     return client;
 }
 

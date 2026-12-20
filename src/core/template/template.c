@@ -469,6 +469,7 @@ static cwist_sstring *apply_filters(const char *value, const cJSON *node, char *
                     goto oom;
                 }
                 have = true;
+                escaped = false;
             }
         } else if (first && (strcmp(filter, "length") == 0 || strcmp(filter, "len") == 0) &&
                    (cJSON_IsArray(node) || cJSON_IsObject(node) || !have)) {

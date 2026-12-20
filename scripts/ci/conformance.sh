@@ -36,14 +36,23 @@ AUTOBAHN_IMAGE="${AUTOBAHN_IMAGE:-crossbario/autobahn-testsuite}"
 PORT_BASE="${CONFORMANCE_PORT_BASE:-19100}"
 WORKDIR="$(mktemp -d)"
 SERVERS=()
+SAMPLER_PID=""
 
 cleanup() {
+    if [ -n "$SAMPLER_PID" ]; then
+        kill "$SAMPLER_PID" 2>/dev/null || true
+        wait "$SAMPLER_PID" 2>/dev/null || true
+        SAMPLER_PID=""
+    fi
     for pid in "${SERVERS[@]}"; do
         # The server forks workers: stop its whole process group.
-        kill -TERM -- "-$pid" 2>/dev/null || true
+        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     done
     sleep 1
-    for pid in "${SERVERS[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
+    for pid in "${SERVERS[@]}"; do
+        kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
     rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
@@ -53,7 +62,11 @@ trap cleanup EXIT
 start_server() {
     local port="$1"
     shift
-    env "$@" setsid ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    if command -v setsid >/dev/null 2>&1; then
+        setsid env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    else
+        env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    fi
     SERVERS+=("$!")
     for _ in $(seq 1 100); do
         if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$port/"; then return 0; fi
@@ -117,7 +130,11 @@ run_h2() {
 start_server_tls() {
     local port="$1"
     shift
-    env "$@" setsid ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    if command -v setsid >/dev/null 2>&1; then
+        setsid env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    else
+        env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    fi
     SERVERS+=("$!")
     for _ in $(seq 1 100); do
         if curl -sk --max-time 1 -o /dev/null "https://127.0.0.1:$port/"; then return 0; fi
@@ -163,6 +180,7 @@ EOF
         sleep 15
     done) >"$WORKDIR/ab/mem.log" 2>&1 &
     local sampler=$!
+    SAMPLER_PID="$sampler"
     # wstest (PyPy) leaves most of each case's garbage - zlib streams and
     # message buffers held outside the GC heap - uncollected, so one agent
     # grew past 13 GiB on a 16 GiB runner and the kernel killed it (status
@@ -186,6 +204,8 @@ EOF
         "$AUTOBAHN_IMAGE" pypy /config/wstest_gc.py -m fuzzingclient -s /config/fuzzingclient.json \
         >"$WORKDIR/ab/run.log" 2>&1 || echo "wstest exited with status $?"
     kill "$sampler" 2>/dev/null || true
+    wait "$sampler" 2>/dev/null || true
+    SAMPLER_PID=""
     if [ ! -s "$WORKDIR/ab/reports/index.json" ]; then
         # Without a report the evaluator below has nothing to say: show why.
         echo "autobahn: no report; last wstest output:"

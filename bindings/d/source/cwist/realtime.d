@@ -369,6 +369,8 @@ private extern (C) cwist_graphql_event_source_t* subscribeTrampoline(cJSON* args
         auto src = cwist_graphql_event_source_create();
         if (src is null)
             return null;
+        scope (failure)
+            cwist_graphql_event_source_destroy(src);
         foreach (t; topics)
         {
             if (!cwist_graphql_event_source_add_topic(src, cz(t)))
@@ -771,11 +773,13 @@ private extern (C) int liveRespond(cwist_livemsg_peer* peer, void* result, cwist
     {
         auto st = cast(LiveState*) user;
         auto stash = cast(LiveStash*) result;
+        if (stash is null)
+            return CWIST_LIVEMSG_NO_REPLY;
         LiveMessage m;
         if (st.cfg.codec == LiveCodec.json)
             m.node = cast(cJSON*) stash.msg;
         else
-            m.bytes = (cast(const(ubyte)*) stash.msg)[0 .. stash.len];
+            m.bytes = stash.msg is null ? null : (cast(const(ubyte)*) stash.msg)[0 .. stash.len];
         return st.cfg.onMessage(LivePeer(peer), m, LiveReply(reply)) ? CWIST_LIVEMSG_OK : CWIST_LIVEMSG_NO_REPLY;
     }
     catch (Throwable)

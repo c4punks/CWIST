@@ -307,6 +307,10 @@ pub const graphql = struct {
             return null;
         }
         const name = std.mem.sliceTo(field_buf, 0);
+        if (name.len >= field_buf.len) {
+            if (args != null) c.cJSON_Delete(args);
+            return error.BufferTooSmall;
+        }
         return .{ .field = field_buf[0..name.len :0], .args = Json.take(args) };
     }
 

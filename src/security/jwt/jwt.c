@@ -1014,7 +1014,7 @@ char *cwist_jwt_join_chunks(const cwist_jwt_chunk_t *chunks, size_t count) {
     size_t len = 0;
     bool ok = cwist_seq_assembler_get_data(a, &data, &len);
     char *token = NULL;
-    if (ok && len > 0) {
+    if (ok && len > 0 && memchr(data, '\0', len) == NULL) {
         token = (char *)cwist_alloc(len + 1);
         if (token) {
             memcpy(token, data, len);

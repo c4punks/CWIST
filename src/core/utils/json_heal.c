@@ -337,6 +337,7 @@ static bool names_fuzzy_match(const char *a, const char *b) {
 static cJSON *find_fuzzy(cJSON *obj, const char *name, const char **found_key) {
     cJSON *match = NULL;
     for (cJSON *child = obj->child; child; child = child->next) {
+        if (!child->string) continue;
         if (!names_fuzzy_match(child->string, name)) continue;
         if (match) return NULL;
         match = child;

@@ -39,7 +39,6 @@ cwist_gc_auto_rotated  # raw only by design: epoch GC, connection registry and r
 cwist_gc_pipeline_tick  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_gc_raw  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_gc_rotate  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
-cwist_gc_scope_disown  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_gc_scope_flush  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_gc_scope_pending_count  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop
 cwist_gc_scope_track  # raw only by design: epoch GC, connection registry and release guard internals of the C runtime; a Rust value owns its handle and frees it on drop

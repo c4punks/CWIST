@@ -12,6 +12,7 @@
 #include "async_internal.h"
 #include "session_internal.h"
 #include <cjson/cJSON.h>
+#include <strings.h>
 #include <cwist/sys/platform.h>
 #ifdef CWIST_BAREMETAL
 #include <cwist/sys/port.h>
@@ -820,7 +821,7 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
         const char *cookie_header = cwist_http_header_get(req->headers, "Cookie");
         cwist_cookie_parse(cookies, cookie_header);
         const char *raw = NULL;
-        if (app->use_ssl && strncmp(session_name, "__Host-", 7) != 0) {
+        if (app->use_ssl && strncasecmp(session_name, "__Host-", 7) != 0) {
             char host_name[128];
             int n = snprintf(host_name, sizeof(host_name), "__Host-%s", session_name);
             if (n > 0 && (size_t)n < sizeof(host_name)) {

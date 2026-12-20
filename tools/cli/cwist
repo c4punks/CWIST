@@ -647,13 +647,19 @@ def _pb_fields(data: bytes) -> list[tuple[int, int, object]]:
         if wire == 0:
             val, pos = _pb_varint(data, pos)
         elif wire == 1:
+            if pos + 8 > len(data):
+                fail("truncated 64-bit field in descriptor set")
             val = data[pos:pos + 8]
             pos += 8
         elif wire == 2:
             ln, pos = _pb_varint(data, pos)
+            if pos + ln > len(data):
+                fail("truncated length-delimited field in descriptor set")
             val = data[pos:pos + ln]
             pos += ln
         elif wire == 5:
+            if pos + 4 > len(data):
+                fail("truncated 32-bit field in descriptor set")
             val = data[pos:pos + 4]
             pos += 4
         else:
@@ -788,21 +794,23 @@ def _model_from_descriptor(data: bytes) -> tuple:
         for fd in raw_fields:
             repeated = fd["label"] == _PB_LABEL_REPEATED
             entry = map_entries.get(fd["type_name"]) if fd["pb_type"] == 11 else None
-            if repeated and entry is not None and len(entry) >= 2:
-                # map<K,V>: key/value come from the entry's fields 1 and 2
-                ktyp = entry_field_type(entry[0])
-                vtyp = entry_field_type(entry[1])
-                key_kind, val_kind = classify(ktyp), classify(vtyp)
-                entry_name = "".join(part.capitalize() for part in fd["name"].split("_")) + "Entry"
-                fields.append({"type": f"map<{ktyp},{vtyp}>", "name": fd["name"],
-                               "number": fd["number"], "repeated": False, "oneof": None,
-                               "entry": entry_name, "key_type": ktyp, "val_type": vtyp,
-                               "key_kind": key_kind, "val_kind": val_kind,
-                               "kind": ("map" if key_kind == "scalar" and
-                                        ktyp not in ("float", "double", "fixed32", "fixed64",
-                                                     "sfixed32", "sfixed64")
-                                        and val_kind != "unsupported" else "unsupported")})
-                continue
+            if repeated and entry is not None:
+                by_num = {_pb_int(ef, 3): ef for ef in entry}
+                if 1 in by_num and 2 in by_num:
+                    # map<K,V>: key/value come from the entry's fields 1 and 2
+                    ktyp = entry_field_type(by_num[1])
+                    vtyp = entry_field_type(by_num[2])
+                    key_kind, val_kind = classify(ktyp), classify(vtyp)
+                    entry_name = "".join(part.capitalize() for part in fd["name"].split("_")) + "Entry"
+                    fields.append({"type": f"map<{ktyp},{vtyp}>", "name": fd["name"],
+                                   "number": fd["number"], "repeated": False, "oneof": None,
+                                   "entry": entry_name, "key_type": ktyp, "val_type": vtyp,
+                                   "key_kind": key_kind, "val_kind": val_kind,
+                                   "kind": ("map" if key_kind == "scalar" and
+                                            ktyp not in ("float", "double", "fixed32", "fixed64",
+                                                         "sfixed32", "sfixed64")
+                                            and val_kind != "unsupported" else "unsupported")})
+                    continue
             typ = field_proto_type(fd)
             fields.append({"type": typ, "name": fd["name"], "number": fd["number"],
                            "repeated": repeated, "kind": classify(typ),
@@ -848,16 +856,16 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
     else:
         package_name, enums, messages, services = _model_from_proto_text(
             raw.decode("utf-8"))
-    ident_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-    pkg_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+    ident_re = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
+    pkg_re = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\Z")
 
     def check_ident(val: str, what: str) -> str:
-        if not ident_re.match(val):
+        if not ident_re.fullmatch(val):
             fail(f"invalid {what} identifier in proto: {val!r}")
         return val
 
     if package_name:
-        if not pkg_re.match(package_name):
+        if not pkg_re.fullmatch(package_name):
             fail(f"invalid package identifier in proto: {package_name!r}")
     prefix = re.sub(r"\W+", "_", package_name)
     if prefix:
@@ -916,7 +924,9 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         lines.append(f"typedef struct {prefix}_{name} {prefix}_{name};")
     for name, _ in messages:
         cname = f"{prefix}_{name}"
+        lines.append(f"static inline int {cname}_encode_depth(cwist_pb_writer *w, const {cname} *m, int depth);")
         lines.append(f"static inline int {cname}_decode_depth(cwist_pb_reader *r, {cname} *m, int depth);")
+        lines.append(f"static inline void {cname}_free_depth({cname} *m, int depth);")
         lines.append(f"static inline void {cname}_free({cname} *m);")
     lines.append("")
 
@@ -1030,9 +1040,13 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         expr = f"{var}.varint"
         if f["kind"] == "scalar" and PROTO_SCALAR[f["type"]][2]:
             expr = f"cwist_pb_zigzag_decode({expr})"
-        cast = f"({PROTO_SCALAR[f['type']][0]})" if f["kind"] == "scalar" else f"({prefix}_{f['type']})"
+        if f["kind"] == "scalar" and f["type"] == "bool":
+            rhs = f"(int)(({expr}) != 0)"
+        else:
+            cast = f"({PROTO_SCALAR[f['type']][0]})" if f["kind"] == "scalar" else f"({prefix}_{f['type']})"
+            rhs = f"{cast}{expr}"
         return [f"{indent}if ({var}.wire_type != CWIST_PB_VARINT) {{ {on_err} }}",
-                f"{indent}{target} = {cast}{expr};"]
+                f"{indent}{target} = {rhs};"]
 
     def decode_string(target: str, indent: str, var: str = "field", on_err: str = "return -1;") -> list[str]:
         return [f"{indent}if ({var}.wire_type != CWIST_PB_LEN) {{ {on_err} }}",
@@ -1051,8 +1065,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                 f"{indent}    if (!sub) {{ {on_err} }}",
                 f"{indent}    cwist_pb_reader sr;",
                 f"{indent}    cwist_pb_reader_init(&sr, {var}.bytes, {var}.len);",
-                f"{indent}    if ({prefix}_{typ}_decode_depth(&sr, sub, depth + 1) != 0) {{ {prefix}_{typ}_free(sub); free(sub); {on_err} }}",
-                f"{indent}    if ({target}) {{ {prefix}_{typ}_free({target}); free({target}); }}",
+                f"{indent}    if ({prefix}_{typ}_decode_depth(&sr, sub, depth + 1) != 0) {{ {prefix}_{typ}_free_depth(sub, depth + 1); free(sub); {on_err} }}",
+                f"{indent}    if ({target}) {{ {prefix}_{typ}_free_depth({target}, depth + 1); free({target}); }}",
                 f"{indent}    {target} = sub;",
                 f"{indent}}}"]
 
@@ -1067,7 +1081,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         return [f"{indent}if ({expr}) {{",
                 f"{indent}    cwist_pb_writer sub;",
                 f"{indent}    cwist_pb_writer_init(&sub);",
-                f"{indent}    if ({prefix}_{f['type']}_encode(&sub, {expr}) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}",
+                f"{indent}    if ({prefix}_{f['type']}_encode_depth(&sub, {expr}, depth + 1) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}",
                 f"{indent}    int rc = cwist_pb_write_bytes_field(w, {number}, sub.data, sub.len);",
                 f"{indent}    cwist_pb_writer_free(&sub);",
                 f"{indent}    if (rc != 0) return -1;",
@@ -1080,7 +1094,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         if f["val_kind"] == "scalar" and f["val_type"] == "string":
             out.append(f"{indent}free((void *){expr}.value);")
         elif f["val_kind"] == "message":
-            out.append(f"{indent}if ({expr}.value) {{ {prefix}_{f['val_type']}_free({expr}.value); free({expr}.value); }}")
+            out.append(f"{indent}if ({expr}.value) {{ {prefix}_{f['val_type']}_free_depth({expr}.value, depth + 1); free({expr}.value); }}")
         return out
 
     def append_helper_lines(cname: str, field: str, param_type: str, ptr_cast: str, assign_rhs: str) -> list[str]:
@@ -1130,7 +1144,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     cname, field, ctype, ptr_cast, "value"))
 
         for oname, ofields in groups:
-            lines.append(f"static inline void {cname}__clear_{oname}({cname} *m) {{")
+            lines.append(f"static inline void {cname}__clear_{oname}_depth({cname} *m, int depth) {{")
+            lines.append("    if (!m || depth > CWIST_PB_MAX_DEPTH) return;")
             lines.append(f"    switch (m->{oname}_case) {{")
             for of in ofields:
                 if of["kind"] == "scalar" and of["type"] == "string":
@@ -1139,15 +1154,18 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     lines.append("        break;")
                 elif of["kind"] == "message":
                     lines.append(f"    case {cname}_{oname}_CASE_{of['name']}:")
-                    lines.append(f"        if (m->{oname}.{of['name']}) {{ {prefix}_{of['type']}_free(m->{oname}.{of['name']}); free(m->{oname}.{of['name']}); }}")
+                    lines.append(f"        if (m->{oname}.{of['name']}) {{ {prefix}_{of['type']}_free_depth(m->{oname}.{of['name']}, depth + 1); free(m->{oname}.{of['name']}); }}")
                     lines.append("        break;")
             lines.extend(["    default:", "        break;", "    }",
                           f"    m->{oname}_case = {cname}_{oname}_CASE_NONE;",
                           f"    memset(&m->{oname}, 0, sizeof(m->{oname}));",
+                          "}", "",
+                          f"static inline void {cname}__clear_{oname}({cname} *m) {{",
+                          f"    {cname}__clear_{oname}_depth(m, 0);",
                           "}", ""])
 
-        lines.extend([f"static inline int {cname}_encode(cwist_pb_writer *w, const {cname} *m) {{",
-                      "    if (!w || !m) return -1;"])
+        lines.extend([f"static inline int {cname}_encode_depth(cwist_pb_writer *w, const {cname} *m, int depth) {{",
+                      "    if (!w || !m || depth > CWIST_PB_MAX_DEPTH) return -1;"])
         emitted_oneofs = set()
         for f in fields:
             typ, field, number = f["type"], f["name"], f["number"]
@@ -1177,7 +1195,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                         f"        if ({expr}) {{",
                         "            cwist_pb_writer vw;",
                         "            cwist_pb_writer_init(&vw);",
-                        f"            if ({prefix}_{vf['type']}_encode(&vw, {expr}) != 0) {{ cwist_pb_writer_free(&vw); cwist_pb_writer_free(&sub); return -1; }}",
+                        f"            if ({prefix}_{vf['type']}_encode_depth(&vw, {expr}, depth + 1) != 0) {{ cwist_pb_writer_free(&vw); cwist_pb_writer_free(&sub); return -1; }}",
                         f"            int vrc = cwist_pb_write_bytes_field(&sub, {vnum}, vw.data, vw.len);",
                         "            cwist_pb_writer_free(&vw);",
                         "            if (vrc != 0) { cwist_pb_writer_free(&sub); return -1; }",
@@ -1215,7 +1233,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     f"    if (m->{field}) {{",
                     "        cwist_pb_writer sub;",
                     "        cwist_pb_writer_init(&sub);",
-                    f"        if ({prefix}_{typ}_encode(&sub, m->{field}) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}",
+                    f"        if ({prefix}_{typ}_encode_depth(&sub, m->{field}, depth + 1) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}",
                     f"        int rc = cwist_pb_write_bytes_field(w, {number}, sub.data, sub.len);",
                     "        cwist_pb_writer_free(&sub);",
                     "        if (rc != 0) return -1;",
@@ -1253,12 +1271,15 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     f"    for (size_t i = 0; i < m->{field}_count; i++) {{",
                     "        cwist_pb_writer sub;",
                     "        cwist_pb_writer_init(&sub);",
-                    f"        if ({prefix}_{typ}_encode(&sub, &m->{field}[i]) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}",
+                    f"        if ({prefix}_{typ}_encode_depth(&sub, &m->{field}[i], depth + 1) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}",
                     f"        int rc = cwist_pb_write_bytes_field(w, {number}, sub.data, sub.len);",
                     "        cwist_pb_writer_free(&sub);",
                     "        if (rc != 0) return -1;",
                     "    }"])
-        lines.extend(["    return 0;", "}", ""])
+        lines.extend(["    return 0;", "}", "",
+                      f"static inline int {cname}_encode(cwist_pb_writer *w, const {cname} *m) {{",
+                      f"    return {cname}_encode_depth(w, m, 0);",
+                      "}", ""])
 
         lines.extend([f"static inline int {cname}_decode_depth(cwist_pb_reader *r, {cname} *m, int depth) {{",
                       "    if (!r || !m || depth > CWIST_PB_MAX_DEPTH) return -1;",
@@ -1314,7 +1335,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                 lines.append("            }")
             elif f["oneof"]:
                 oname = f["oneof"]
-                lines.append(f"            {cname}__clear_{oname}(m);")
+                lines.append(f"            {cname}__clear_{oname}_depth(m, depth);")
                 if f["kind"] == "scalar" and typ == "string":
                     lines.extend(decode_string(f"m->{oname}.{field}", "            "))
                 elif f["kind"] == "message":
@@ -1355,12 +1376,14 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     lines.append("                while (sr.pos < sr.len) {")
                     lines.append("                    if (cwist_pb_read_varint(&sr, &v) != 0) return -1;")
                     expr = "cwist_pb_zigzag_decode(v)" if f["kind"] == "scalar" and PROTO_SCALAR[typ][2] else "v"
-                    lines.append(f"                    {{ {ctype} item = ({ctype}){expr};")
+                    rhs = f"(int)(({expr}) != 0)" if f["kind"] == "scalar" and typ == "bool" else f"({ctype}){expr}"
+                    lines.append(f"                    {{ {ctype} item = {rhs};")
                     lines.append(f"                      if ({cname}__append_{field}(m, item) != 0) return -1; }}")
                     lines.append("                }")
                     lines.append("            } else if (field.wire_type == CWIST_PB_VARINT) {")
                     expr = "cwist_pb_zigzag_decode(field.varint)" if f["kind"] == "scalar" and PROTO_SCALAR[typ][2] else "field.varint"
-                    lines.append(f"                {{ {ctype} item = ({ctype}){expr};")
+                    rhs = f"(int)(({expr}) != 0)" if f["kind"] == "scalar" and typ == "bool" else f"({ctype}){expr}"
+                    lines.append(f"                {{ {ctype} item = {rhs};")
                     lines.append(f"                  if ({cname}__append_{field}(m, item) != 0) return -1; }}")
                     lines.append("            } else return -1;")
             elif f["repeated"] and f["kind"] == "scalar" and typ == "string":
@@ -1381,8 +1404,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     "                memset(&item, 0, sizeof(item));",
                     "                cwist_pb_reader sr;",
                     "                cwist_pb_reader_init(&sr, field.bytes, field.len);",
-                    f"                if ({prefix}_{typ}_decode_depth(&sr, &item, depth + 1) != 0) {{ {prefix}_{typ}_free(&item); return -1; }}",
-                    f"                if ({cname}__append_{field}(m, &item) != 0) {{ {prefix}_{typ}_free(&item); return -1; }}",
+                    f"                if ({prefix}_{typ}_decode_depth(&sr, &item, depth + 1) != 0) {{ {prefix}_{typ}_free_depth(&item, depth + 1); return -1; }}",
+                    f"                if ({cname}__append_{field}(m, &item) != 0) {{ {prefix}_{typ}_free_depth(&item, depth + 1); return -1; }}",
                     "            }"])
             lines.append("            break;")
         lines.extend(["        default: /* unknown field: already consumed by cwist_pb_read_field */",
@@ -1395,8 +1418,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                       f"    return {cname}_decode_depth(r, m, 0);",
                       "}", ""])
 
-        lines.extend([f"static inline void {cname}_free({cname} *m) {{",
-                      "    if (!m) return;"])
+        lines.extend([f"static inline void {cname}_free_depth({cname} *m, int depth) {{",
+                      "    if (!m || depth > CWIST_PB_MAX_DEPTH) return;"])
         for f in fields:
             typ, field = f["type"], f["name"]
             if f["kind"] == "unsupported":
@@ -1415,17 +1438,20 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) free((void *)m->{field}[i]);")
                     lines.append(f"    free(m->{field});")
                 elif f["kind"] == "message":
-                    lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) {prefix}_{typ}_free(&m->{field}[i]);")
+                    lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) {prefix}_{typ}_free_depth(&m->{field}[i], depth + 1);")
                     lines.append(f"    free(m->{field});")
                 else:
                     lines.append(f"    free(m->{field});")
             elif f["kind"] == "scalar" and typ == "string":
                 lines.append(f"    free((void *)m->{field});")
             elif f["kind"] == "message":
-                lines.append(f"    if (m->{field}) {{ {prefix}_{typ}_free(m->{field}); free(m->{field}); }}")
+                lines.append(f"    if (m->{field}) {{ {prefix}_{typ}_free_depth(m->{field}, depth + 1); free(m->{field}); }}")
         for oname, _ in groups:
-            lines.append(f"    {cname}__clear_{oname}(m);")
-        lines.extend(["    memset(m, 0, sizeof(*m));", "}", ""])
+            lines.append(f"    {cname}__clear_{oname}_depth(m, depth);")
+        lines.extend(["    memset(m, 0, sizeof(*m));", "}", "",
+                      f"static inline void {cname}_free({cname} *m) {{",
+                      f"    {cname}_free_depth(m, 0);",
+                      "}", ""])
 
     for service, method in services:
         lines.append(f'#define {prefix}_{service}_{method}_PATH "/{package_name}.{service}/{method}"')
@@ -1620,9 +1646,14 @@ class ProcessSupervisor:
             import os
             os.killpg(self.child.pid, signal.SIGTERM)
             self.child.wait(timeout=self.timeout)
+        except ProcessLookupError:
+            pass
         except subprocess.TimeoutExpired:
             import os
-            os.killpg(self.child.pid, signal.SIGKILL)
+            try:
+                os.killpg(self.child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             self.child.wait()
         finally:
             self.child = None

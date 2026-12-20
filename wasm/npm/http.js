@@ -40,10 +40,17 @@ function buildRequestBytes(init) {
     throw new TypeError('cwist-wasm: headers must be an object');
   }
   let body = req.body;
-  if (typeof body === 'string') body = ENCODER.encode(body);
-  if (body == null) body = new Uint8Array(0);
+  if (typeof body === 'string') {
+    body = ENCODER.encode(body);
+  } else if (body == null) {
+    body = new Uint8Array(0);
+  } else if (!(body instanceof Uint8Array)) {
+    throw new TypeError('cwist-wasm: request body must be a string or Uint8Array');
+  }
 
-  let head = method + ' ' + path + ' HTTP/1.1\r\nHost: wasm\r\n';
+  let head = method + ' ' + path + ' HTTP/1.1\r\n';
+  let headerLines = '';
+  let hasHost = false;
   let hasLength = false;
   for (const [k, v] of Object.entries(headers)) {
     if (!HTTP_TOKEN_RE.test(k)) {
@@ -53,7 +60,15 @@ function buildRequestBytes(init) {
     if (HEADER_VALUE_INVALID_CHAR_RE.test(value)) {
       throw new TypeError('cwist-wasm: invalid HTTP header value for ' + JSON.stringify(k));
     }
-    if (k.toLowerCase() === 'content-length') {
+    const lower = k.toLowerCase();
+    if (lower === 'host') {
+      if (hasHost) {
+        throw new TypeError('cwist-wasm: duplicate Host header');
+      }
+      hasHost = true;
+    } else if (lower === 'transfer-encoding') {
+      throw new TypeError('cwist-wasm: Transfer-Encoding header is not supported');
+    } else if (lower === 'content-length') {
       if (hasLength) {
         throw new TypeError('cwist-wasm: duplicate Content-Length header');
       }
@@ -65,8 +80,10 @@ function buildRequestBytes(init) {
       }
       hasLength = true;
     }
-    head += k + ': ' + value + '\r\n';
+    headerLines += k + ': ' + value + '\r\n';
   }
+  if (!hasHost) head += 'Host: wasm\r\n';
+  head += headerLines;
   if (body.length > 0 && !hasLength) head += 'Content-Length: ' + body.length + '\r\n';
   head += 'Connection: close\r\n\r\n';
 

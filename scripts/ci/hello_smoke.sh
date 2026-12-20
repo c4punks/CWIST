@@ -21,11 +21,18 @@ log="$work/server.log"
 hdr="$work/headers"
 body="$work/body"
 
-"$bin" >"$log" 2>&1 &
+if command -v setsid >/dev/null 2>&1; then
+    setsid "$bin" >"$log" 2>&1 &
+else
+    "$bin" >"$log" 2>&1 &
+fi
 pid=$!
 
 cleanup() {
-    kill -KILL "$pid" 2>/dev/null || true
+    if [ -n "${pid:-}" ]; then
+        kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -88,6 +95,7 @@ done
 running && fail "server still running 20 s after SIGTERM"
 rc=0
 wait "$pid" || rc=$?
+pid=""
 [ "$rc" -eq 0 ] || fail "server exited with status $rc after SIGTERM"
 
 echo "--- server output ---"

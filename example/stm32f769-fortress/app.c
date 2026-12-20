@@ -124,7 +124,7 @@ static void stats_handler(cwist_http_request *req, cwist_http_response *res) {
 static void config_handler(cwist_http_request *req, cwist_http_response *res) {
     g_requests++;
     size_t value = 0;
-    if (req->body && req->body->size > 8 && req->body->size < 32 &&
+    if (req->body && req->body->data && req->body->size > 8 && req->body->size < 32 &&
         memcmp(req->body->data, "payload=", 8) == 0) {
         for (size_t i = 8; i < req->body->size; i++) {
             char c = req->body->data[i];

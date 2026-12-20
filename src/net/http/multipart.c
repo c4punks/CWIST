@@ -617,12 +617,17 @@ void cwist_multipart_result_destroy(cwist_multipart_result *result) {
 char *cwist_multipart_extract_boundary(const char *content_type) {
     if (!content_type) return NULL;
     const char *p = content_type;
+    char *found = NULL;
     while (*p) {
         while (*p && (isspace((unsigned char)*p) || *p == ';')) p++;
         if (strncasecmp(p, "boundary", 8) == 0) {
             p += 8;
             while (*p && isspace((unsigned char)*p)) p++;
             if (*p == '=') {
+                if (found) {
+                    cwist_free(found);
+                    return NULL;
+                }
                 p++;
                 while (*p && isspace((unsigned char)*p)) p++;
                 const char *start = p;
@@ -659,11 +664,13 @@ char *cwist_multipart_extract_boundary(const char *content_type) {
                     cwist_free(boundary);
                     return NULL;
                 }
-                return boundary;
+                found = boundary;
+                if (*p == ';') p++;
+                continue;
             }
         }
         p = mp_skip_param(p);
         if (*p == ';') p++;
     }
-    return NULL;
+    return found;
 }

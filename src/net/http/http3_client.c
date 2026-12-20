@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -877,15 +878,23 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
         char authority[300];
         const char *ahost = client && client->host ? client->host : "localhost";
         bool v6 = strchr(ahost, ':') != NULL && ahost[0] != '[';
+        int an;
         if (client && client->port && client->port != 443) {
-            snprintf(authority, sizeof(authority), v6 ? "[%s]:%u" : "%s:%u", ahost,
-                     (unsigned)client->port);
+            an = snprintf(authority, sizeof(authority), v6 ? "[%s]:%u" : "%s:%u", ahost,
+                          (unsigned)client->port);
         } else {
-            snprintf(authority, sizeof(authority), v6 ? "[%s]" : "%s", ahost);
+            an = snprintf(authority, sizeof(authority), v6 ? "[%s]" : "%s", ahost);
         }
-        if (!h3_hdr_out_add_str(&hdrs, ":method", method_str && *method_str ? method_str : "GET") ||
-            !h3_hdr_out_add_str(&hdrs, ":path", st->req_path ? st->req_path : "/") ||
-            !h3_hdr_out_add_str(&hdrs, ":authority", authority) ||
+        const char *req_path = st->req_path ? st->req_path : "/";
+        size_t req_path_len = strlen(req_path);
+        if (an < 0 || (size_t)an >= sizeof(authority) ||
+            !h3c_field_value_valid(authority, (size_t)an) ||
+            memchr(authority, '\t', (size_t)an) != NULL ||
+            !h3c_field_value_valid(req_path, req_path_len) ||
+            memchr(req_path, '\t', req_path_len) != NULL ||
+            !h3_hdr_out_add_str(&hdrs, ":method", method_str && *method_str ? method_str : "GET") ||
+            !h3_hdr_out_add(&hdrs, ":path", 5, req_path, req_path_len) ||
+            !h3_hdr_out_add(&hdrs, ":authority", 10, authority, (size_t)an) ||
             !h3_hdr_out_add_str(&hdrs, ":scheme", "https")) {
             lsquic_stream_close(stream);
             return;
@@ -1002,6 +1011,7 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
 }
 
 static void h3c_stream_ctx_free(h3c_stream_ctx_t *st) {
+    if (st->res) cwist_http_response_destroy(st->res);
     free(st->req_path);
     free(st->req_body);
     free(st->resp_body);
@@ -1833,7 +1843,13 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
         attempt++;
         if (attempt < max_attempts && client->retry_delay_ms > 0) {
             int backoff = h3c_retry_backoff_ms(client->retry_delay_ms, attempt);
-            usleep((useconds_t)backoff * 1000);
+            if (backoff > 0) {
+                struct timespec ts = {
+                    .tv_sec = backoff / 1000,
+                    .tv_nsec = (long)(backoff % 1000) * 1000000L,
+                };
+                while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {}
+            }
         }
     }
 
@@ -2052,8 +2068,14 @@ cwist_http3_client_webtransport_connect(cwist_http3_client *client, const char *
     cwist_http_header_free_all(headers);
     if (response) cwist_http_response_destroy(response);
     if (err.error.err_i16 != 0 || !session->open || !session->native) {
-        if (client->wt_connecting == session) client->wt_connecting = NULL;
-        free(session);
+        /* lsquic may already hold session as its WT session context after
+         * h3c_wt_on_session_open(); retain it on wt_sessions until engine
+         * teardown in cwist_http3_client_destroy() so on_close cannot UAF. */
+        if (client->wt_connecting == session) {
+            client->wt_connecting = NULL;
+            session->next = client->wt_sessions;
+            client->wt_sessions = session;
+        }
         err.error.err_i16 = -1;
         return err;
     }
