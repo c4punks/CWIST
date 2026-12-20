@@ -61,6 +61,8 @@ fi
 # --- Network namespace setup -----------------------------------------------
 
 NETNS_CREATED=0
+OLD_PORT_RANGE=""
+PORT_RANGE_CHANGED=0
 ADDED_ADDRS=()
 WORK=""
 MASTER=""
@@ -76,7 +78,7 @@ ns_exec() {
 
 setup_netns() {
     if [ -n "$NETNS" ]; then
-        if ! ip netns list | grep -qw "$NETNS"; then
+        if ! ip netns list | awk '{print $1}' | grep -Fxq "$NETNS"; then
             ip netns add "$NETNS"
             ip netns exec "$NETNS" ip link set lo up
             NETNS_CREATED=1
@@ -97,25 +99,40 @@ setup_netns() {
     done
 
     # Widen the ephemeral port range; each address now covers ~55K ports.
-    ns_exec sysctl -qw net.ipv4.ip_local_port_range="1024 65535" 2>/dev/null || true
+    if [ "$NETNS_CREATED" = 0 ]; then
+        OLD_PORT_RANGE="$(ns_exec sysctl -n net.ipv4.ip_local_port_range 2>/dev/null | tr '\t' ' ' || true)"
+    fi
+    if ns_exec sysctl -qw net.ipv4.ip_local_port_range="1024 65535" 2>/dev/null; then
+        PORT_RANGE_CHANGED=1
+    fi
 }
 
 cleanup_netns() {
     if [ "$NETNS_CREATED" = 1 ] && [ -n "$NETNS" ]; then
         ip netns del "$NETNS" 2>/dev/null || true
-    elif [ "${#ADDED_ADDRS[@]}" -gt 0 ]; then
-        # Remove only the addresses this script added.
-        local cidr
-        for cidr in "${ADDED_ADDRS[@]}"; do
-            ns_exec ip addr del "$cidr" dev lo 2>/dev/null || true
-        done
+    else
+        if [ "$PORT_RANGE_CHANGED" = 1 ] && [ -n "$OLD_PORT_RANGE" ]; then
+            ns_exec sysctl -qw net.ipv4.ip_local_port_range="$OLD_PORT_RANGE" 2>/dev/null || true
+        fi
+        if [ "${#ADDED_ADDRS[@]}" -gt 0 ]; then
+            # Remove only the addresses this script added.
+            local cidr
+            for cidr in "${ADDED_ADDRS[@]}"; do
+                ns_exec ip addr del "$cidr" dev lo 2>/dev/null || true
+            done
+        fi
     fi
 }
 
 cleanup() {
-    [ -n "$CLIENT" ] && kill "$CLIENT" 2>/dev/null || true
-    [ -n "$MASTER" ] && kill -TERM "$MASTER" 2>/dev/null || true
-    [ -n "$MASTER" ] && wait "$MASTER" 2>/dev/null || true
+    if [ -n "$CLIENT" ]; then
+        kill "$CLIENT" 2>/dev/null || true
+        wait "$CLIENT" 2>/dev/null || true
+    fi
+    if [ -n "$MASTER" ]; then
+        kill -TERM "$MASTER" 2>/dev/null || true
+        wait "$MASTER" 2>/dev/null || true
+    fi
     [ -n "$WORK" ] && rm -rf "$WORK"
     cleanup_netns
 }

@@ -2528,12 +2528,24 @@ PC_TLS_LIBS = $(if $(filter mbedtls,$(CWIST_TLS)),-lmbedtls -lmbedx509 -lmbedcry
 PC_DB_LIBS = $(strip $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_PG))),$(LIBPQ_LIBS)) \
              $(if $(and $(filter 1,$(CWIST_DB)),$(filter 1,$(CWIST_MYSQL))),$(MYSQL_LIBS)))
 
-PC_FLAGS_KEY = PREFIX=$(PREFIX)|VERSION=$(VERSION)|WEBRTC=$(PC_WEBRTC_LIBS)|NATS=$(PC_NATS_LIBS)|HTTP3=$(PC_HTTP3_LIBS)|TLS=$(PC_TLS_LIBS)|DB=$(PC_DB_LIBS)
+PC_LIBDIR = $(if $(filter $(PREFIX)/lib,$(LIBDIR)),$${exec_prefix}/lib,$(LIBDIR))
+PC_INCLUDEDIR = $(if $(filter $(PREFIX)/include,$(INCLUDEDIR)),$${prefix}/include,$(INCLUDEDIR))
+PC_DEPSDIR = $(if $(filter $(LIBDIR)/cwist,$(DEPSDIR)),$${libdir}/cwist,$(DEPSDIR))
+PC_EXTRA_LIBDIRS = $(strip $(sort $(filter -L%,$(CURL_LIBS) $(NGHTTP2_LIBS))))
+PC_STATIC_CURL_DEPS ?= 0
+PC_LIBS_PRIVATE = $(if $(filter 1,$(PC_STATIC_CURL_DEPS)),$(strip $(filter-out -L% -lcurl -lnghttp2,$(shell $(PKG_CONFIG) --libs --static libcurl libnghttp2 2>/dev/null))),)
+
+PC_FLAGS_KEY = PREFIX=$(PREFIX)|LIBDIR=$(PC_LIBDIR)|INCLUDEDIR=$(PC_INCLUDEDIR)|DEPSDIR=$(PC_DEPSDIR)|EXTRA_LIBDIRS=$(PC_EXTRA_LIBDIRS)|LIBS_PRIVATE=$(PC_LIBS_PRIVATE)|VERSION=$(VERSION)|WEBRTC=$(PC_WEBRTC_LIBS)|NATS=$(PC_NATS_LIBS)|HTTP3=$(PC_HTTP3_LIBS)|TLS=$(PC_TLS_LIBS)|DB=$(PC_DB_LIBS)
 .build-pc-flags: FORCE
 	@printf '%s' '$(subst ','\'',$(PC_FLAGS_KEY))' | cmp -s - $@ || printf '%s' '$(subst ','\'',$(PC_FLAGS_KEY))' > $@
 
 $(PC_FILE): cwist.pc.in .build-pc-flags
 	@PC_PREFIX='$(subst ','\'',$(PREFIX))' \
+	 PC_LIBDIR='$(subst ','\'',$(PC_LIBDIR))' \
+	 PC_INCLUDEDIR='$(subst ','\'',$(PC_INCLUDEDIR))' \
+	 PC_DEPSDIR='$(subst ','\'',$(PC_DEPSDIR))' \
+	 PC_EXTRA_LIBDIRS='$(subst ','\'',$(PC_EXTRA_LIBDIRS))' \
+	 PC_LIBS_PRIVATE='$(subst ','\'',$(PC_LIBS_PRIVATE))' \
 	 PC_VERSION='$(subst ','\'',$(VERSION))' \
 	 PC_WEBRTC_LIBS='$(subst ','\'',$(PC_WEBRTC_LIBS))' \
 	 PC_NATS_LIBS='$(subst ','\'',$(PC_NATS_LIBS))' \
@@ -2550,6 +2562,11 @@ $(PC_FILE): cwist.pc.in .build-pc-flags
 	 { \
 	     line = $$0; \
 	     line = repl(line, "@PREFIX@", ENVIRON["PC_PREFIX"]); \
+	     line = repl(line, "@LIBDIR@", ENVIRON["PC_LIBDIR"]); \
+	     line = repl(line, "@INCLUDEDIR@", ENVIRON["PC_INCLUDEDIR"]); \
+	     line = repl(line, "@DEPSDIR@", ENVIRON["PC_DEPSDIR"]); \
+	     line = repl(line, "@EXTRA_LIBDIRS@ ", ENVIRON["PC_EXTRA_LIBDIRS"] == "" ? "" : ENVIRON["PC_EXTRA_LIBDIRS"] " "); \
+	     line = repl(line, " @LIBS_PRIVATE@", ENVIRON["PC_LIBS_PRIVATE"] == "" ? "" : " " ENVIRON["PC_LIBS_PRIVATE"]); \
 	     line = repl(line, "@VERSION@", ENVIRON["PC_VERSION"]); \
 	     line = repl(line, "@WEBRTC_LIBS@ ", ENVIRON["PC_WEBRTC_LIBS"] == "" ? "" : ENVIRON["PC_WEBRTC_LIBS"] " "); \
 	     line = repl(line, "@NATS_LIBS@ ", ENVIRON["PC_NATS_LIBS"] == "" ? "" : ENVIRON["PC_NATS_LIBS"] " "); \

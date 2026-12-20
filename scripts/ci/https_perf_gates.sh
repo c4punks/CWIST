@@ -29,8 +29,12 @@ HTTPS_PID=""
 HTTP_PID=""
 WORKDIR="$(mktemp -d)"
 cleanup() {
-  [ -n "$HTTPS_PID" ] && kill -TERM "$HTTPS_PID" 2>/dev/null || true
-  [ -n "$HTTP_PID" ] && kill -TERM "$HTTP_PID" 2>/dev/null || true
+  for pid in "$HTTPS_PID" "$HTTP_PID"; do
+    if [ -n "$pid" ]; then
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
@@ -144,17 +148,42 @@ int main(int argc, char **argv) {
 EOF
 
 # --- build ------------------------------------------------------------------
-make -j"$(nproc)" libcwist.a > "$BUILD_LOG" 2>&1 || {
+CWIST_TLS="${CWIST_TLS:-boringssl}"
+CWIST_NATS="${CWIST_NATS:-1}"
+CWIST_HTTP3="${CWIST_HTTP3:-1}"
+CWIST_WEBRTC="${CWIST_WEBRTC:-1}"
+CWIST_DB="${CWIST_DB:-1}"
+CWIST_PG="${CWIST_PG:-1}"
+CWIST_MYSQL="${CWIST_MYSQL:-1}"
+
+make -j"$(nproc)" \
+  CWIST_TLS="$CWIST_TLS" CWIST_NATS="$CWIST_NATS" CWIST_HTTP3="$CWIST_HTTP3" \
+  CWIST_WEBRTC="$CWIST_WEBRTC" CWIST_DB="$CWIST_DB" CWIST_PG="$CWIST_PG" \
+  CWIST_MYSQL="$CWIST_MYSQL" libcwist.a > "$BUILD_LOG" 2>&1 || {
     tail -30 "$BUILD_LOG"; exit 1; }
 
-CWIST_LIBS="libcwist.a lib/cnats/build/lib/libnats_static.a lib/libttak/lib/libttak.a \
-  lib/cjson/libcjson.a lib/uriparser/build/liburiparser.a \
-  build/lsquic/build/src/liblsquic/liblsquic.a lib/boringssl/build/libssl.a \
-  lib/boringssl/build/libcrypto.a -lcurl -lnghttp2 -lbrotlienc -lbrotlicommon \
-  -lbrotlidec -pthread -ldl -lm -lstdc++ -lz -lzstd"
+CWIST_LIBS="libcwist.a"
+[ "$CWIST_WEBRTC" = "1" ] && CWIST_LIBS="$CWIST_LIBS lib/usrsctp/build/usrsctplib/libusrsctp.a"
+[ "$CWIST_NATS" = "1" ] && CWIST_LIBS="$CWIST_LIBS lib/cnats/build/lib/libnats_static.a"
+CWIST_LIBS="$CWIST_LIBS lib/libttak/lib/libttak.a lib/cjson/libcjson.a lib/uriparser/build/liburiparser.a"
+[ "$CWIST_HTTP3" = "1" ] && CWIST_LIBS="$CWIST_LIBS build/lsquic/build/src/liblsquic/liblsquic.a"
+if [ "$CWIST_TLS" = "mbedtls" ]; then
+  TLS_INCS="-I./src/security/tls/shim -I./lib/mbedtls/include"
+  CWIST_LIBS="$CWIST_LIBS lib/mbedtls/build/library/libmbedtls.a lib/mbedtls/build/library/libmbedx509.a lib/mbedtls/build/library/libmbedcrypto.a"
+else
+  TLS_INCS="-I./lib/boringssl/include"
+  CWIST_LIBS="$CWIST_LIBS lib/boringssl/build/libssl.a lib/boringssl/build/libcrypto.a"
+fi
+CWIST_LIBS="$CWIST_LIBS -lcurl -lnghttp2 -lbrotlienc -lbrotlicommon -lbrotlidec -pthread -ldl -lm -lstdc++ -lz -lzstd"
+if [ "$CWIST_DB" = "1" ] && [ "$CWIST_PG" = "1" ]; then
+  CWIST_LIBS="$CWIST_LIBS $(pkg-config --libs libpq 2>/dev/null || true)"
+fi
+if [ "$CWIST_DB" = "1" ] && [ "$CWIST_MYSQL" = "1" ]; then
+  CWIST_LIBS="$CWIST_LIBS $(pkg-config --libs mysqlclient 2>/dev/null || pkg-config --libs mariadb 2>/dev/null || true)"
+fi
 
 gcc -O2 -I./include -I./lib -I./lib/libttak/include -I./lib/cjson -I./lib/sqlite3 \
-  -I./lib/uriparser/include -I./lib/cnats/src -I./lib/boringssl/include \
+  -I./lib/uriparser/include -I./lib/cnats/src $TLS_INCS \
   -I./build/lsquic/src/include -I./lib/multipart-parser-c \
   -D_GNU_SOURCE -D_XOPEN_SOURCE=700 -D_REENTRANT -DSQLITE_ENABLE_DESERIALIZE \
   -o "$SERVER_BIN" "$SERVER_SRC" $CWIST_LIBS
@@ -162,15 +191,27 @@ gcc -O2 -I./include -I./lib -I./lib/libttak/include -I./lib/cjson -I./lib/sqlite
 gcc -O2 -o "$RTT_BIN" "$RTT_SRC" -lssl -lcrypto
 
 # --- run servers ------------------------------------------------------------
-"$SERVER_BIN" https 18443 "$CERT_FILE" "$KEY_FILE" > "$HTTPS_LOG" 2>&1 &
+setsid "$SERVER_BIN" https 18443 "$CERT_FILE" "$KEY_FILE" > "$HTTPS_LOG" 2>&1 &
 HTTPS_PID=$!
-"$SERVER_BIN" http 18080 > "$HTTP_LOG" 2>&1 &
+setsid "$SERVER_BIN" http 18080 > "$HTTP_LOG" 2>&1 &
 HTTP_PID=$!
 
+READY=0
 for i in $(seq 1 30); do
-  curl -sfk https://127.0.0.1:18443/ > /dev/null 2>&1 && curl -sf http://127.0.0.1:18080/ > /dev/null 2>&1 && break
+  if curl -sfk https://127.0.0.1:18443/ > /dev/null 2>&1 && curl -sf http://127.0.0.1:18080/ > /dev/null 2>&1; then
+    READY=1
+    break
+  fi
   sleep 1
 done
+if [ "$READY" -ne 1 ]; then
+  echo "https_perf_gates: servers did not become ready within 30s" >&2
+  echo "--- https log ---" >&2
+  cat "$HTTPS_LOG" >&2 || true
+  echo "--- http log ---" >&2
+  cat "$HTTP_LOG" >&2 || true
+  exit 1
+fi
 
 # --- measurements -----------------------------------------------------------
 # Gate 1: TLS request-phase RTT, no-TCP_NODELAY sequential client.
@@ -190,7 +231,7 @@ wrk -t4 -c100 -d5s http://127.0.0.1:18080/ > /dev/null 2>&1 || true
 HTTPS_KEEP=$(wrk -t4 -c100 -d10s https://127.0.0.1:18443/ 2>/dev/null | sed -n 's/^Requests\/sec:\s*\([0-9.]*\).*/\1/p')
 HTTP_KEEP=$(wrk -t4 -c100 -d10s http://127.0.0.1:18080/ 2>/dev/null | sed -n 's/^Requests\/sec:\s*\([0-9.]*\).*/\1/p')
 
-# Gate 4: 1 MiB transfer throughput (capture once and convert units accurately).
+# Gate 4: 1 MiB transfer throughput (capture once and convert byte/s to Gbps).
 parse_transfer_gbps() {
   awk '
     /^Transfer\/sec:/ {
@@ -199,11 +240,11 @@ parse_transfer_gbps() {
         val = substr($0, RSTART, RLENGTH) + 0
         rest = substr($0, RLENGTH + 1)
         sub(/^[[:space:]]*/, "", rest)
-        if (rest ~ /^TB/)      { printf "%.6f\n", val * 1024 }
-        else if (rest ~ /^GB/) { printf "%.6f\n", val }
-        else if (rest ~ /^MB/) { printf "%.6f\n", val / 1024 }
-        else if (rest ~ /^KB/) { printf "%.6f\n", val / 1048576 }
-        else if (rest ~ /^B/)  { printf "%.9f\n", val / 1073741824 }
+        if (rest ~ /^TB/)      { printf "%.6f\n", val * 8 * 1024 }
+        else if (rest ~ /^GB/) { printf "%.6f\n", val * 8 }
+        else if (rest ~ /^MB/) { printf "%.6f\n", val * 8 / 1024 }
+        else if (rest ~ /^KB/) { printf "%.6f\n", val * 8 / 1048576 }
+        else if (rest ~ /^B/)  { printf "%.9f\n", val * 8 / 1073741824 }
         exit
       }
     }
@@ -224,6 +265,7 @@ import json, sys, time
 (out, rtt_p50, rtt_p90, https_churn, http_churn, https_keep, http_keep,
  https_big, http_big, runner_hw) = sys.argv[1:11]
 
+http_keep_f = float(http_keep)
 row = {
     "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     "runner_hw": runner_hw,
@@ -232,8 +274,8 @@ row = {
     "https_churn_rps": float(https_churn),
     "http_churn_rps": float(http_churn),
     "https_keepalive_rps": float(https_keep),
-    "http_keepalive_rps": float(http_keep),
-    "https_keepalive_ratio": round(float(https_keep) / float(http_keep), 3),
+    "http_keepalive_rps": http_keep_f,
+    "https_keepalive_ratio": round(float(https_keep) / http_keep_f, 3) if http_keep_f > 0 else 0.0,
     "https_big_gbps": float(https_big),
     "http_big_gbps": float(http_big),
 }

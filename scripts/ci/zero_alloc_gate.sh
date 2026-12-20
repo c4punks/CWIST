@@ -60,7 +60,10 @@ measure() {
 }
 base=$(measure 0)
 total=$(measure "$GATE_REQS")
-case "$base$total" in
+case "$base" in
+    ''|*[!0-9]*) echo "zero_alloc: bad counter reads (base='$base' total='$total')" >&2; exit 2 ;;
+esac
+case "$total" in
     ''|*[!0-9]*) echo "zero_alloc: bad counter reads (base='$base' total='$total')" >&2; exit 2 ;;
 esac
 

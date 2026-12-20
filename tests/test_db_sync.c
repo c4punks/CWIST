@@ -66,18 +66,27 @@ static void sync_mac(const unsigned char key[32], const char *domain,
     HMAC_CTX_free(mac);
 }
 
-static int connect_loopback(int port) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    assert(fd >= 0);
+static int connect_loopback(int port, pid_t server_pid, int rcvbuf) {
     struct sockaddr_in addr = {.sin_family = AF_INET,
                                .sin_port = htons((uint16_t)port),
                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     for (int i = 0; i < 200; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fd >= 0);
+        if (rcvbuf > 0) {
+            setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+        }
         if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) return fd;
+        close(fd);
+        if (server_pid > 0) {
+            int status = 0;
+            if (waitpid(server_pid, &status, WNOHANG) == server_pid) {
+                return -2; /* child exited before listening (e.g. EADDRINUSE) */
+            }
+        }
         struct timespec delay = {0, 10000000L};
         nanosleep(&delay, NULL);
     }
-    close(fd);
     return -1;
 }
 
@@ -139,40 +148,30 @@ static void test_oversized_blob_is_rejected_before_allocation(void) {
  * when the RST lands. */
 static void test_reset_peer_does_not_raise_sigpipe(void) {
     int port = 0;
-    int listener = listener_on_loopback(&port);
-    close(listener);
-    pid_t pid = fork();
-    assert(pid >= 0);
-    if (pid == 0) {
-        signal(SIGPIPE, SIG_DFL);
-        sqlite3 *db = NULL;
-        sqlite3_open(":memory:", &db);
-        sqlite3_exec(db,
-                     "CREATE TABLE items (b BLOB);"
-                     "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 128)"
-                     " INSERT INTO items SELECT randomblob(131072) FROM c;",
-                     NULL, NULL, NULL);
-        cwist_db_crypt_ctx_t ctx;
-        memset(&ctx, 0x42, sizeof(ctx));
-        int rc = cwist_db_sync_serve(db, &ctx, port);
-        sqlite3_close(db);
-        _exit(rc == CWIST_DB_SYNC_ERR_NET ? 0 : 1);
-    }
-
+    pid_t pid = -1;
     int fd = -1;
-    struct sockaddr_in addr = {.sin_family = AF_INET,
-                               .sin_port = htons((uint16_t)port),
-                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
-    for (int i = 0; i < 200; i++) {
-        fd = socket(AF_INET, SOCK_STREAM, 0);
-        assert(fd >= 0);
-        int small = 4096;
-        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
-        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) break;
-        close(fd);
-        fd = -1;
-        struct timespec delay = {0, 10000000L};
-        nanosleep(&delay, NULL);
+    for (int attempt = 0; attempt < 8; attempt++) {
+        int listener = listener_on_loopback(&port);
+        close(listener);
+        pid = fork();
+        assert(pid >= 0);
+        if (pid == 0) {
+            signal(SIGPIPE, SIG_DFL);
+            sqlite3 *db = NULL;
+            sqlite3_open(":memory:", &db);
+            sqlite3_exec(db,
+                         "CREATE TABLE items (b BLOB);"
+                         "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 128)"
+                         " INSERT INTO items SELECT randomblob(131072) FROM c;",
+                         NULL, NULL, NULL);
+            cwist_db_crypt_ctx_t ctx;
+            memset(&ctx, 0x42, sizeof(ctx));
+            int rc = cwist_db_sync_serve(db, &ctx, port);
+            sqlite3_close(db);
+            _exit(rc == CWIST_DB_SYNC_ERR_NET ? 0 : 1);
+        }
+        fd = connect_loopback(port, pid, 4096);
+        if (fd != -2) break;
     }
     assert(fd >= 0);
     unsigned char challenge[36];
@@ -200,23 +199,27 @@ static void test_reset_peer_does_not_raise_sigpipe(void) {
 
 static void test_authenticated_sync_survives_unauthenticated_client(void) {
     int port = 0;
-    int listener = listener_on_loopback(&port);
-    close(listener);
+    pid_t pid = -1;
+    int bad = -1;
     cwist_db_crypt_ctx_t ctx;
     memset(&ctx, 0x24, sizeof(ctx));
-    pid_t pid = fork();
-    assert(pid >= 0);
-    if (pid == 0) {
-        sqlite3 *db = NULL;
-        assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
-        assert(sqlite3_exec(db, "CREATE TABLE items (id INTEGER PRIMARY KEY);", NULL, NULL, NULL) ==
-               SQLITE_OK);
-        int rc = cwist_db_sync_serve(db, &ctx, port);
-        sqlite3_close(db);
-        _exit(rc == CWIST_DB_SYNC_OK ? 0 : 1);
+    for (int attempt = 0; attempt < 8; attempt++) {
+        int listener = listener_on_loopback(&port);
+        close(listener);
+        pid = fork();
+        assert(pid >= 0);
+        if (pid == 0) {
+            sqlite3 *db = NULL;
+            assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+            assert(sqlite3_exec(db, "CREATE TABLE items (id INTEGER PRIMARY KEY);", NULL, NULL,
+                               NULL) == SQLITE_OK);
+            int rc = cwist_db_sync_serve(db, &ctx, port);
+            sqlite3_close(db);
+            _exit(rc == CWIST_DB_SYNC_OK ? 0 : 1);
+        }
+        bad = connect_loopback(port, pid, 0);
+        if (bad != -2) break;
     }
-
-    int bad = connect_loopback(port);
     assert(bad >= 0);
     const unsigned char magic[4] = {0x43, 0x57, 0x53, 0x59};
     assert(write(bad, magic, sizeof(magic)) == (ssize_t)sizeof(magic));
@@ -236,23 +239,28 @@ static void test_authenticated_sync_survives_unauthenticated_client(void) {
  * concurrent non-blocking poll() the server immediately serves the valid peer. */
 static void test_silent_client_does_not_block_sync(void) {
     int port = 0;
-    int listener = listener_on_loopback(&port);
-    close(listener);
+    pid_t pid = -1;
+    int silent[3] = {-1, -1, -1};
     cwist_db_crypt_ctx_t ctx;
     memset(&ctx, 0x31, sizeof(ctx));
-    pid_t pid = fork();
-    assert(pid >= 0);
-    if (pid == 0) {
-        sqlite3 *db = NULL;
-        assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
-        int rc = cwist_db_sync_serve(db, &ctx, port);
-        sqlite3_close(db);
-        _exit(rc == CWIST_DB_SYNC_OK ? 0 : 1);
+    for (int attempt = 0; attempt < 8; attempt++) {
+        int listener = listener_on_loopback(&port);
+        close(listener);
+        pid = fork();
+        assert(pid >= 0);
+        if (pid == 0) {
+            sqlite3 *db = NULL;
+            assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+            int rc = cwist_db_sync_serve(db, &ctx, port);
+            sqlite3_close(db);
+            _exit(rc == CWIST_DB_SYNC_OK ? 0 : 1);
+        }
+        silent[0] = connect_loopback(port, pid, 0);
+        if (silent[0] != -2) break;
     }
-
-    int silent[3];
-    for (int i = 0; i < 3; i++) {
-        silent[i] = connect_loopback(port);
+    assert(silent[0] >= 0);
+    for (int i = 1; i < 3; i++) {
+        silent[i] = connect_loopback(port, pid, 0);
         assert(silent[i] >= 0);
     }
     struct timespec t0, t1;
@@ -272,21 +280,25 @@ static void test_silent_client_does_not_block_sync(void) {
 /* A replayed client hello computed against a stale server_nonce must fail. */
 static void test_replayed_hello_rejected(void) {
     int port = 0;
-    int listener = listener_on_loopback(&port);
-    close(listener);
+    pid_t pid = -1;
+    int replay = -1;
     cwist_db_crypt_ctx_t ctx;
     memset(&ctx, 0x77, sizeof(ctx));
-    pid_t pid = fork();
-    assert(pid >= 0);
-    if (pid == 0) {
-        sqlite3 *db = NULL;
-        assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
-        int rc = cwist_db_sync_serve(db, &ctx, port);
-        sqlite3_close(db);
-        _exit(rc == CWIST_DB_SYNC_OK ? 0 : 1);
+    for (int attempt = 0; attempt < 8; attempt++) {
+        int listener = listener_on_loopback(&port);
+        close(listener);
+        pid = fork();
+        assert(pid >= 0);
+        if (pid == 0) {
+            sqlite3 *db = NULL;
+            assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+            int rc = cwist_db_sync_serve(db, &ctx, port);
+            sqlite3_close(db);
+            _exit(rc == CWIST_DB_SYNC_OK ? 0 : 1);
+        }
+        replay = connect_loopback(port, pid, 0);
+        if (replay != -2) break;
     }
-
-    int replay = connect_loopback(port);
     assert(replay >= 0);
     unsigned char challenge[36];
     read_exact(replay, challenge, sizeof(challenge));
