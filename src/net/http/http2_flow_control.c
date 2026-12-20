@@ -144,6 +144,9 @@ void cwist_http2_flow_control_init(cwist_http2_flow_control *flow_control,
     if (initial_connection_window < CWIST_HTTP2_INITIAL_CONNECTION_WINDOW) {
         initial_connection_window = CWIST_HTTP2_INITIAL_CONNECTION_WINDOW;
     }
+    if (initial_connection_window > CWIST_HTTP2_MAX_WINDOW) {
+        initial_connection_window = CWIST_HTTP2_MAX_WINDOW;
+    }
     if (max_connection_window < initial_connection_window) {
         max_connection_window = initial_connection_window;
     }
@@ -161,7 +164,7 @@ void cwist_http2_flow_control_init(cwist_http2_flow_control *flow_control,
     /* Start with half a window of burst credit; the bucket refills at
      * pacing_rate once RTT samples calibrate it. */
     flow_control->pacing_tokens = initial_connection_window / 2U;
-    flow_control->pacing_rate_bytes_per_sec = initial_connection_window * 10U;
+    flow_control->pacing_rate_bytes_per_sec = (uint64_t)initial_connection_window * 10U;
 }
 
 /** @brief Initialize per-stream flow-control state.
@@ -187,6 +190,9 @@ void cwist_http2_stream_flow_control_init(cwist_http2_stream_flow_control *flow_
     /* Anything below the default minimum means "use the default". */
     if (initial_stream_window < CWIST_HTTP2_INITIAL_STREAM_WINDOW) {
         initial_stream_window = CWIST_HTTP2_INITIAL_STREAM_WINDOW;
+    }
+    if (initial_stream_window > CWIST_HTTP2_MAX_WINDOW) {
+        initial_stream_window = CWIST_HTTP2_MAX_WINDOW;
     }
     if (max_stream_window < initial_stream_window) {
         max_stream_window = initial_stream_window;
@@ -408,9 +414,11 @@ int cwist_http2_flow_control_maybe_window_update(cwist_http2_flow_control *flow_
     if (cwist_http2_write_window_update(buffer, buffer_len, written, 0U, increment) != 0) {
         return -1;
     }
-    flow_control->receive_window = increment > CWIST_HTTP2_MAX_RECEIVE_WINDOW - flow_control->receive_window
-                                       ? CWIST_HTTP2_MAX_RECEIVE_WINDOW
-                                       : flow_control->receive_window + increment;
+    flow_control->receive_window =
+        (flow_control->receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW ||
+         increment > CWIST_HTTP2_MAX_RECEIVE_WINDOW - flow_control->receive_window)
+            ? CWIST_HTTP2_MAX_RECEIVE_WINDOW
+            : flow_control->receive_window + increment;
     flow_control->pending_update = 0;
     flow_control->last_window_update_us = now_us;
     return 1;
@@ -463,11 +471,11 @@ int cwist_http2_stream_flow_control_maybe_window_update(
     }
 
     if (connection_flow_control->rtt_initialized &&
-        connection_flow_control->last_window_update_us != 0U &&
-        now_us > connection_flow_control->last_window_update_us) {
+        stream_flow_control->last_window_update_us != 0U &&
+        now_us > stream_flow_control->last_window_update_us) {
         stream_flow_control->target_window = cwist_http2_flow_control_retune_target(
             stream_flow_control->pending_update, connection_flow_control->srtt_us,
-            now_us - connection_flow_control->last_window_update_us,
+            now_us - stream_flow_control->last_window_update_us,
             stream_flow_control->target_window, stream_flow_control->min_window,
             stream_flow_control->max_window);
     }
@@ -480,7 +488,8 @@ int cwist_http2_stream_flow_control_maybe_window_update(
         return -1;
     }
     stream_flow_control->receive_window =
-        increment > CWIST_HTTP2_MAX_RECEIVE_WINDOW - stream_flow_control->receive_window
+        (stream_flow_control->receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW ||
+         increment > CWIST_HTTP2_MAX_RECEIVE_WINDOW - stream_flow_control->receive_window)
             ? CWIST_HTTP2_MAX_RECEIVE_WINDOW
             : stream_flow_control->receive_window + increment;
     stream_flow_control->pending_update = 0;
@@ -532,8 +541,13 @@ void cwist_http2_stream_flow_control_adjust_send_window(
     cwist_http2_stream_flow_control *flow_control, int32_t delta) {
     if (flow_control != NULL) {
         int64_t next = (int64_t)flow_control->send_window + delta;
-        flow_control->send_window =
-            next > (int64_t)CWIST_HTTP2_MAX_WINDOW ? (int32_t)CWIST_HTTP2_MAX_WINDOW : (int32_t)next;
+        if (next > (int64_t)CWIST_HTTP2_MAX_WINDOW) {
+            flow_control->send_window = (int32_t)CWIST_HTTP2_MAX_WINDOW;
+        } else if (next < (int64_t)INT32_MIN) {
+            flow_control->send_window = INT32_MIN;
+        } else {
+            flow_control->send_window = (int32_t)next;
+        }
     }
 }
 

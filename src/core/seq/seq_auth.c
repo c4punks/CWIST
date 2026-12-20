@@ -237,6 +237,7 @@ cwist_seq_auth_context_create(const uint8_t key[CWIST_SEQ_AUTH_KEY_SIZE],
     if (!key || !session_id || replay_window == 0 || replay_window > SIZE_MAX / 28) return NULL;
     cwist_seq_auth_context_t *ctx = cwist_alloc(sizeof(*ctx));
     if (!ctx) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ctx);
     memset(ctx, 0, sizeof(*ctx));
     if (pthread_mutex_init(&ctx->lock, NULL) != 0) {
         cwist_free(ctx);

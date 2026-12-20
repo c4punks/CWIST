@@ -1,5 +1,6 @@
 #include <cwist/sys/session/session_manager.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -70,6 +71,7 @@ void *session_shared_alloc(size_t payload_size, void (*destructor)(void *)) {
     size_t total = sizeof(struct session_rc_header) + payload_size;
     uint8_t *raw = (uint8_t *)cwist_alloc(total);
     if (!raw) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(raw);
     struct session_rc_header *header = (struct session_rc_header *)raw;
     session_rc_init(header, destructor);
     void *payload = raw + sizeof(struct session_rc_header);

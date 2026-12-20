@@ -382,7 +382,12 @@ static struct cwist_css_scope_entry *scope_get_or_add(cwist_css_scope *scope,
     if (entry) return entry;
 
     if (scope->count == scope->capacity) {
-        size_t new_capacity = scope->capacity ? scope->capacity * 2 : 8;
+        size_t new_capacity = 8;
+        if (scope->capacity) {
+            if (scope->capacity > SIZE_MAX / 2) return NULL;
+            new_capacity = scope->capacity * 2;
+        }
+        if (new_capacity > SIZE_MAX / sizeof(*scope->entries)) return NULL;
         struct cwist_css_scope_entry *grown = (struct cwist_css_scope_entry *)cwist_realloc(
             scope->entries, new_capacity * sizeof(*grown));
         if (!grown) return NULL;

@@ -63,6 +63,11 @@
  * The public bdr_entry_t comes first, so an entry pointer and its keyed
  * wrapper share an address.
  */
+typedef struct bdr_revalidate_hook {
+    cwist_bdr_revalidate_fn fn;
+    void *arg;
+} bdr_revalidate_hook_t;
+
 typedef struct bdr_keyed_entry {
     bdr_entry_t entry;
     struct bdr_keyed_entry *inbox_next; ///< Lock-free handoff to the janitor
@@ -73,6 +78,7 @@ typedef struct bdr_keyed_entry {
     bool on_age_list;                   ///< Janitor owns it; only then may it retire
     size_t method_len;
     size_t path_len;
+    _Atomic(bdr_revalidate_hook_t *) revalidate_hook; ///< Immutable EBR-retired {fn, arg}
     char key[];
 } bdr_keyed_entry_t;
 
@@ -187,6 +193,8 @@ static bdr_blob_t *bdr_blob_wrap(void *mem, size_t len, void (*free_fn)(void *))
     blob->free_fn = free_fn ? free_fn : cwist_free;
     blob->len = len;
     blob->data = (const unsigned char *)mem;
+    /* Freed from an EBR callback, possibly on another thread. */
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(blob);
     return blob;
 }
 
@@ -219,8 +227,8 @@ static void bdr_bytes_sub(cwist_bdr_t *bdr, size_t len) {
  * step, and retire the predecessor through EBR.
  */
 static void bdr_entry_swap(cwist_bdr_t *bdr, bdr_entry_t *entry, bdr_blob_t *blob) {
-    bdr_blob_t *old = atomic_exchange_explicit(&entry->blob, blob, memory_order_seq_cst);
     if (blob) bdr_bytes_add(bdr, blob->len);
+    bdr_blob_t *old = atomic_exchange_explicit(&entry->blob, blob, memory_order_seq_cst);
     if (old) {
         bdr_bytes_sub(bdr, old->len);
         bdr_blob_retire(old);
@@ -369,6 +377,7 @@ static bdr_entry_t *bdr_find_or_insert(cwist_bdr_t *bdr, uint64_t req_h, const c
     atomic_init(&entry->created_at, (int64_t)time(NULL));
     entry->revalidate = NULL;
     entry->revalidate_arg = NULL;
+    atomic_init(&keyed->revalidate_hook, NULL);
     entry->retire_next = NULL;
 
     size_t idx = req_h % bdr->bucket_count;
@@ -408,6 +417,8 @@ static void bdr_entry_free_cb(void *ptr) {
     bdr_keyed_entry_t *keyed = (bdr_keyed_entry_t *)ptr;
     bdr_blob_t *blob = atomic_load_explicit(&keyed->entry.blob, memory_order_acquire);
     if (blob) bdr_blob_free_cb(blob);
+    bdr_revalidate_hook_t *rh = atomic_load_explicit(&keyed->revalidate_hook, memory_order_relaxed);
+    if (rh) cwist_free(rh);
     cwist_free(keyed);
 }
 
@@ -653,6 +664,7 @@ cwist_bdr_t *cwist_bdr_create(void) {
     if (!bdr_key_ok) return NULL;
     bdr_impl_t *impl = cwist_alloc(sizeof(bdr_impl_t));
     if (!impl) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(impl);
     cwist_bdr_t *bdr = &impl->pub;
     if (pthread_mutex_init(&bdr->lock, NULL) != 0) {
         cwist_free(bdr);
@@ -704,6 +716,9 @@ void cwist_bdr_destroy(cwist_bdr_t *bdr) {
             if (curr == NULL) break;
             if (curr->blob != NULL)
                 bdr_blob_free_cb(atomic_load_explicit(&curr->blob, memory_order_relaxed));
+            bdr_revalidate_hook_t *rh = atomic_load_explicit(
+                &((bdr_keyed_entry_t *)curr)->revalidate_hook, memory_order_relaxed);
+            if (rh) cwist_free(rh);
             cwist_free(curr);
             curr = next;
         }
@@ -711,6 +726,9 @@ void cwist_bdr_destroy(cwist_bdr_t *bdr) {
     while (bdr->retired_entries) {
         bdr_entry_t *next = bdr->retired_entries->retire_next;
         bdr_blob_free_cb(atomic_load_explicit(&bdr->retired_entries->blob, memory_order_relaxed));
+        bdr_revalidate_hook_t *rh = atomic_load_explicit(
+            &((bdr_keyed_entry_t *)bdr->retired_entries)->revalidate_hook, memory_order_relaxed);
+        if (rh) cwist_free(rh);
         cwist_free(bdr->retired_entries);
         bdr->retired_entries = next;
     }
@@ -767,20 +785,21 @@ static const void *bdr_serve_hit(cwist_bdr_t *bdr, uint64_t req_h, const char *m
     }
     atomic_fetch_add_explicit(&entry->hits, 1, memory_order_relaxed);
 
-    /* Hit-time revalidation: a true report swaps in the callback's buffer
-     * with one pointer exchange; the predecessor retires across an epoch. */
-    cwist_bdr_revalidate_fn hook = entry->revalidate;
-    if (hook) {
+    /* Hit-time revalidation: load the immutable {fn, arg} pair with acquire
+     * order; a true report swaps in the callback's buffer with one pointer
+     * exchange, and both predecessor blobs and hooks retire across an epoch. */
+    bdr_revalidate_hook_t *rh =
+        atomic_load_explicit(&((bdr_keyed_entry_t *)entry)->revalidate_hook, memory_order_acquire);
+    if (rh && rh->fn) {
         void *fresh = NULL;
         size_t fresh_len = 0;
         void (*fresh_free)(void *) = NULL;
-        if (hook(entry->revalidate_arg, &fresh, &fresh_len, &fresh_free) && fresh &&
-            fresh_len > 0) {
+        if (rh->fn(rh->arg, &fresh, &fresh_len, &fresh_free) && fresh && fresh_len > 0) {
             bdr_blob_t *nb = bdr_blob_wrap(fresh, fresh_len, fresh_free);
             if (nb) {
                 bdr_entry_publish(bdr, entry, nb);
-            } else if (fresh_free) {
-                fresh_free(fresh);
+            } else {
+                (fresh_free ? fresh_free : cwist_free)(fresh);
             }
         }
     }
@@ -1072,11 +1091,19 @@ void cwist_bdr_put_revalidatable(cwist_bdr_t *bdr, const char *method, const cha
         return;
     }
 
-    /* Publish the hook before the blob so a reader never observes a
-     * revalidatable blob without its hook. */
-    entry->revalidate_arg = arg;
-    atomic_store_explicit((_Atomic(cwist_bdr_revalidate_fn) *)&entry->revalidate, fn,
-                          memory_order_release);
+    /* Publish the immutable {fn, arg} hook before the blob so a reader never
+     * observes a revalidatable blob without its hook or a torn pair on update. */
+    bdr_revalidate_hook_t *rh = cwist_alloc(sizeof(*rh));
+    if (!rh) {
+        ttak_epoch_exit();
+        return;
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(rh);
+    rh->fn = fn;
+    rh->arg = arg;
+    bdr_revalidate_hook_t *old_rh = atomic_exchange_explicit(
+        &((bdr_keyed_entry_t *)entry)->revalidate_hook, rh, memory_order_acq_rel);
+    if (old_rh) ttak_epoch_retire(old_rh, cwist_free);
 
     bdr_blob_t *blob = bdr_blob_learn(data, len);
     if (!blob) {

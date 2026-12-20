@@ -3,6 +3,8 @@
 #include <cwist/core/mem/alloc.h>
 #include <cjson/cJSON.h>
 #include <stdlib.h>
+#include <limits.h>
+#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -64,19 +66,17 @@ cwist_html_element_t *cwist_html_element_create(const char *tag) {
     return el;
 }
 
-/**
- * @brief Recursively destroy an element and every descendant it owns.
- * @param el Element tree root to release. NULL is ignored.
- */
-void cwist_html_element_destroy(cwist_html_element_t *el) {
-    if (!el) return;
+#define CWIST_HTML_MAX_DEPTH 128
+
+static void destroy_element_at(cwist_html_element_t *el, int depth) {
+    if (!el || depth > CWIST_HTML_MAX_DEPTH) return;
 
     if (el->tag) cwist_sstring_destroy(el->tag);
     if (el->attributes) cJSON_Delete(el->attributes);
 
     if (el->children) {
         for (int i = 0; i < el->child_count; i++) {
-            cwist_html_element_destroy(el->children[i]);
+            destroy_element_at(el->children[i], depth + 1);
         }
         cwist_free(el->children);
     }
@@ -84,6 +84,63 @@ void cwist_html_element_destroy(cwist_html_element_t *el) {
     if (el->inner_text) cwist_sstring_destroy(el->inner_text);
 
     cwist_free(el);
+}
+
+/**
+ * @brief Recursively destroy an element and every descendant it owns.
+ * @param el Element tree root to release. NULL is ignored.
+ */
+void cwist_html_element_destroy(cwist_html_element_t *el) {
+    if (!el) return;
+
+    cwist_html_element_t *inline_stack[64];
+    cwist_html_element_t **stack = inline_stack;
+    size_t cap = sizeof(inline_stack) / sizeof(inline_stack[0]);
+    size_t top = 0;
+    bool heap_stack = false;
+
+    stack[top++] = el;
+    while (top > 0) {
+        cwist_html_element_t *cur = stack[--top];
+        if (!cur) continue;
+
+        if (cur->children) {
+            for (int i = 0; i < cur->child_count; i++) {
+                cwist_html_element_t *child = cur->children[i];
+                if (!child) continue;
+                if (top == cap) {
+                    if (cap > SIZE_MAX / 2 / sizeof(*stack)) {
+                        destroy_element_at(child, 0);
+                        continue;
+                    }
+                    size_t new_cap = cap * 2;
+                    cwist_html_element_t **grown =
+                        heap_stack ? (cwist_html_element_t **)cwist_realloc(
+                                         stack, new_cap * sizeof(*stack))
+                                   : (cwist_html_element_t **)cwist_alloc(new_cap * sizeof(*stack));
+                    if (!grown) {
+                        destroy_element_at(child, 0);
+                        continue;
+                    }
+                    if (!heap_stack) {
+                        memcpy(grown, stack, top * sizeof(*stack));
+                        heap_stack = true;
+                    }
+                    stack = grown;
+                    cap = new_cap;
+                }
+                stack[top++] = child;
+            }
+            cwist_free(cur->children);
+        }
+
+        if (cur->tag) cwist_sstring_destroy(cur->tag);
+        if (cur->attributes) cJSON_Delete(cur->attributes);
+        if (cur->inner_text) cwist_sstring_destroy(cur->inner_text);
+        cwist_free(cur);
+    }
+
+    if (heap_stack) cwist_free(stack);
 }
 
 /**
@@ -96,7 +153,9 @@ void cwist_html_element_add_attr(cwist_html_element_t *el, const char *key, cons
     if (!el || !html_attr_name_is_valid(key) || !value || !el->attributes) return;
 
     if (cJSON_HasObjectItem(el->attributes, key)) {
-        cJSON_ReplaceItemInObject(el->attributes, key, cJSON_CreateString(value));
+        cJSON *str = cJSON_CreateString(value);
+        if (!str) return;
+        if (!cJSON_ReplaceItemInObject(el->attributes, key, str)) cJSON_Delete(str);
     } else {
         cJSON_AddStringToObject(el->attributes, key, value);
     }
@@ -153,10 +212,19 @@ void cwist_html_element_set_text(cwist_html_element_t *el, const char *text) {
     if (!el) return;
     const char *actual_text = text ? text : "";
     if (el->inner_text) {
-        cwist_sstring_assign(el->inner_text, actual_text);
+        cwist_error_t err = cwist_sstring_assign(el->inner_text, actual_text);
+        cwist_error_dispose(&err);
     } else {
-        el->inner_text = cwist_sstring_create();
-        cwist_sstring_assign(el->inner_text, actual_text);
+        cwist_sstring *s = cwist_sstring_create();
+        if (!s) return;
+        cwist_error_t err = cwist_sstring_assign(s, actual_text);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        if (!ok) {
+            cwist_sstring_destroy(s);
+            return;
+        }
+        el->inner_text = s;
     }
 }
 
@@ -167,16 +235,24 @@ void cwist_html_element_set_text(cwist_html_element_t *el, const char *text) {
  */
 void cwist_html_element_add_child(cwist_html_element_t *el, cwist_html_element_t *child) {
     if (!el || !child) return;
+    if (el->child_count < 0 || el->child_count == INT_MAX) return;
 
-    el->child_count++;
-    cwist_html_element_t **new_children = (cwist_html_element_t **)cwist_realloc(
-        el->children, sizeof(cwist_html_element_t *) * el->child_count);
-    if (!new_children) {
-        el->child_count--;
-        return;
+    int old_count = el->child_count;
+    size_t need = 0;
+    if (old_count == 0) {
+        need = 4;
+    } else if (old_count >= 4 && (old_count & (old_count - 1)) == 0) {
+        if ((size_t)old_count > SIZE_MAX / 2 / sizeof(cwist_html_element_t *)) return;
+        need = (size_t)old_count * 2;
     }
-    el->children = new_children;
-    el->children[el->child_count - 1] = child;
+    if (need > 0) {
+        cwist_html_element_t **new_children = (cwist_html_element_t **)cwist_realloc(
+            el->children, sizeof(cwist_html_element_t *) * need);
+        if (!new_children) return;
+        el->children = new_children;
+    }
+    el->children[old_count] = child;
+    el->child_count = old_count + 1;
 }
 
 /**
@@ -245,8 +321,8 @@ static bool html_append_ok(cwist_error_t err) {
     return ok;
 }
 
-static bool render_element(cwist_html_element_t *el, cwist_sstring *out) {
-    if (!el || !out) return false;
+static bool render_element(cwist_html_element_t *el, cwist_sstring *out, int depth) {
+    if (!el || !out || depth > CWIST_HTML_MAX_DEPTH) return false;
 
     if (el->tag && el->tag->data && *el->tag->data && html_tag_name_is_valid(el->tag->data)) {
         if (!html_append_ok(cwist_sstring_append(out, "<")) ||
@@ -293,7 +369,7 @@ static bool render_element(cwist_html_element_t *el, cwist_sstring *out) {
 
         if (el->children) {
             for (int i = 0; i < el->child_count; i++) {
-                if (!render_element(el->children[i], out)) return false;
+                if (!render_element(el->children[i], out, depth + 1)) return false;
             }
         }
 
@@ -309,7 +385,7 @@ static bool render_element(cwist_html_element_t *el, cwist_sstring *out) {
             return false;
         if (el->children) {
             for (int i = 0; i < el->child_count; i++) {
-                if (!render_element(el->children[i], out)) return false;
+                if (!render_element(el->children[i], out, depth + 1)) return false;
             }
         }
     }
@@ -325,7 +401,7 @@ cwist_sstring *cwist_html_render(cwist_html_element_t *el) {
     if (!el) return NULL;
     cwist_sstring *out = cwist_sstring_create();
     if (!out) return NULL;
-    if (!html_append_ok(cwist_sstring_assign(out, "")) || !render_element(el, out)) {
+    if (!html_append_ok(cwist_sstring_assign(out, "")) || !render_element(el, out, 0)) {
         cwist_sstring_destroy(out);
         return NULL;
     }

@@ -13,6 +13,7 @@
 #include <cwist/sys/app/assets.h>
 #include <cwist/core/crypto/sha256.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -48,6 +49,7 @@ static char *join3(const char *a, const char *b, const char *c) {
     size_t la = strlen(a), lb = strlen(b), lc = strlen(c);
     char *out = (char *)cwist_alloc(la + lb + lc + 1);
     if (!out) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(out);
     memcpy(out, a, la);
     memcpy(out + la, b, lb);
     memcpy(out + la + lb, c, lc + 1);
@@ -67,6 +69,7 @@ static char *normalize_prefix(const char *url_prefix) {
 
     char *out = (char *)cwist_alloc(len + 1);
     if (!out) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(out);
 
     memcpy(out, url_prefix, len);
     out[len] = '\0';
@@ -187,6 +190,7 @@ static cwist_asset_registry *registry_get(cwist_app *app, bool create) {
         pthread_mutex_unlock(&g_registry_lock);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(reg);
     reg->prefix = cwist_strdup(CWIST_ASSET_DEFAULT_PREFIX);
     if (!reg->prefix) {
         cwist_free(reg);
@@ -240,6 +244,7 @@ static struct cwist_asset *asset_build(const cwist_asset_registry *reg, const ch
         cwist_free(data);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(asset);
     asset->data = data;
     asset->len = len;
 
@@ -338,6 +343,7 @@ cwist_error_t cwist_app_asset_add(cwist_app *app, const char *name, const void *
     unsigned char *copy = (unsigned char *)cwist_alloc(len ? len : 1);
 
     if (!copy) return asset_result(-1);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     if (len > 0) memcpy(copy, data, len);
     return asset_publish(app, name, copy, len, content_type);
 }
@@ -367,6 +373,7 @@ cwist_error_t cwist_app_asset_add_file(cwist_app *app, const char *name, const c
 
     size_t cap = 4096, len = 0;
     unsigned char *buf = (unsigned char *)cwist_alloc(cap);
+    if (buf && cwist_full_gc_enabled()) cwist_gc_scope_disown(buf);
     bool ok = buf != NULL;
 
     while (ok) {
@@ -376,12 +383,14 @@ cwist_error_t cwist_app_asset_add_file(cwist_app *app, const char *name, const c
                 ok = false;
                 break;
             }
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(grown);
             buf = grown;
             cap *= 2;
         }
-        size_t n = fread(buf + len, 1, cap - len, f);
+        size_t want = cap - len;
+        size_t n = fread(buf + len, 1, want, f);
         len += n;
-        if (n == 0) {
+        if (n < want) {
             ok = !ferror(f);
             break;
         }
@@ -576,6 +585,7 @@ int cwist_assets_clone(void **dst, const void *src) {
         pthread_mutex_unlock(&g_registry_lock);
         return -1;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(reg);
 
     reg->prefix = cwist_strdup(from->prefix);
     atomic_init(&reg->head, NULL);
@@ -597,6 +607,7 @@ int cwist_assets_clone(void **dst, const void *src) {
             ok = false;
             break;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(data);
 
         if (a->len) memcpy(data, a->data, a->len);
 

@@ -10,6 +10,7 @@
 #include "ws_deflate.h"
 
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/http/http.h>
 
 #include <ctype.h>
@@ -344,6 +345,7 @@ ws_deflate *ws_deflate_create(const ws_deflate_negotiation *neg) {
     memset(d, 0, sizeof(*d));
     d->server_window_bits = neg->server_window_bits;
     d->client_window_bits = neg->client_window_bits;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(d);
     return d;
 }
 
@@ -414,6 +416,7 @@ static ws_zpool_node *ws_zpool_get_deflate(int bits) {
         cwist_free(n);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(n);
     atomic_fetch_add(&g_zpool_live, 1);
     return n;
 }
@@ -441,6 +444,7 @@ static ws_zpool_node *ws_zpool_get_inflate(int bits) {
         cwist_free(n);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(n);
     atomic_fetch_add(&g_zpool_live, 1);
     return n;
 }
@@ -481,6 +485,7 @@ bool ws_deflate_bind(const cwist_websocket *ws, ws_deflate *d) {
     if (!b) return false;
     b->ws = ws;
     b->codec = d;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(b);
     unsigned i = ws_deflate_bucket(ws);
     pthread_mutex_lock(&g_deflate_lock);
     b->next = g_deflate_table[i];
@@ -549,9 +554,10 @@ int ws_deflate_compress_message(ws_deflate *d, const uint8_t *data, size_t len, 
     z_stream *z = &n->z;
 
     uLong bound = deflateBound(z, (uLong)len);
-    int rc = -1;
+    int rc = 0;
     uint8_t *out = NULL;
-    if (bound <= SIZE_MAX - 16) {
+    if (bound <= SIZE_MAX - 17 && (size_t)bound + 16 <= (size_t)UINT_MAX) {
+        rc = -1;
         size_t cap = (size_t)bound + 16;
         out = (uint8_t *)cwist_alloc(cap + 1); /* +1 keeps a NUL terminator */
         if (out) {
@@ -599,6 +605,9 @@ size_t ws_deflate_max_inflated_bytes(void) {
             long long parsed = strtoll(env, &end, 10);
             if (end != env && *end == '\0' && parsed > 0) v = parsed;
         }
+        /* Keep cap + 2 representable in size_t on 32-bit and 64-bit targets. */
+        if ((unsigned long long)v > (unsigned long long)(SIZE_MAX - 2))
+            v = (long long)(SIZE_MAX - 2);
         atomic_store_explicit(&cached, v, memory_order_relaxed);
     }
     return (size_t)v;

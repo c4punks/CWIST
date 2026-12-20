@@ -235,6 +235,7 @@ static int stun_hmac_sha1(const uint8_t *hdr, const uint8_t *body, size_t body_l
 int cwist_ice_stun_validate_request(const uint8_t *buf, size_t len, const char *pwd) {
     uint8_t hmac[EVP_MAX_MD_SIZE];
     size_t mi_off;
+    if (!buf || !pwd) return 0;
     if (!cwist_ice_stun_is_message(buf, len)) return 0;
     if (!find_mi(buf, len, &mi_off)) return 0;
     /* MI covers the message up to and including the MI attribute header, with
@@ -263,7 +264,7 @@ int cwist_ice_stun_validate_request(const uint8_t *buf, size_t len, const char *
  */
 int cwist_ice_stun_build_response(uint8_t *out, size_t cap, const uint8_t *req, size_t req_len,
                                   const struct sockaddr_in *mapped, const char *pwd) {
-    if (!req || req_len < STUN_HDR_LEN) return -1;
+    if (!out || !req || req_len < STUN_HDR_LEN || !mapped || !pwd) return -1;
 
     uint8_t body[64];
     size_t blen = 0;
@@ -334,7 +335,8 @@ int cwist_ice_stun_build_response(uint8_t *out, size_t cap, const uint8_t *req, 
  */
 int cwist_ice_stun_build_request(uint8_t *out, size_t cap, const uint8_t txid[12],
                                  const char *username, uint64_t tie_breaker) {
-    size_t ulen = strlen(username);
+    if (!out || !txid) return -1;
+    size_t ulen = username ? strlen(username) : 0;
     uint8_t body[544];
     if (ulen > UINT16_MAX) return -1;
     size_t username_attr_len = ulen ? 4 + ((ulen + 3) & ~3u) : 0;
@@ -491,6 +493,7 @@ static bool parse_resp_cb(uint16_t type, const uint8_t *val, uint16_t val_len, v
  */
 int cwist_ice_stun_parse_response(const uint8_t *buf, size_t len, const uint8_t txid[12],
                                   const char *pwd, struct sockaddr_in *mapped) {
+    if (!buf || !txid || !pwd) return 0;
     if (!cwist_ice_stun_is_message(buf, len) || rd16(buf) != CWIST_STUN_BINDING_RESPONSE) return 0;
     if (memcmp(buf + 8, txid, 12) != 0) return 0;
     if (!cwist_ice_stun_validate_request(buf, len, pwd)) return 0;

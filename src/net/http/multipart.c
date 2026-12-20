@@ -22,6 +22,7 @@ typedef struct {
      * one; header_value_len alone cannot express "seen but empty". */
     bool have_value;
     bool have_disposition;
+    bool have_content_type;
 
     char *name;
     char *filename;
@@ -100,8 +101,10 @@ static const char *mp_skip_param(const char *p) {
 static int mp_disposition_param(const char *value, const char *key, char **out) {
     size_t key_len = strlen(key);
     const char *p = value;
+    char *found = NULL;
     while (*p) {
         while (isspace((unsigned char)*p) || *p == ';') p++;
+        if (!*p) break;
         if (strncasecmp(p, key, key_len) != 0) {
             p = mp_skip_param(p);
             continue;
@@ -116,6 +119,10 @@ static int mp_disposition_param(const char *value, const char *key, char **out) 
         if (*p != '=') {
             p = mp_skip_param(p);
             continue;
+        }
+        if (found) {
+            cwist_free(found);
+            return -1;
         }
         p++;
         while (isspace((unsigned char)*p)) p++;
@@ -150,13 +157,19 @@ static int mp_disposition_param(const char *value, const char *key, char **out) 
         while (isspace((unsigned char)*p)) p++;
         if (*p && *p != ';') goto invalid;
         decoded[out_len] = '\0';
-        cwist_free(*out);
-        *out = decoded;
-        return 1;
+        found = decoded;
+        if (*p == ';') p++;
+        continue;
 
     invalid:
         cwist_free(decoded);
+        cwist_free(found);
         return -1;
+    }
+    if (found) {
+        cwist_free(*out);
+        *out = found;
+        return 1;
     }
     return 0;
 }
@@ -182,9 +195,11 @@ static int mp_parse_headers(mp_parse_ctx *ctx) {
             return 1;
         ctx->have_disposition = true;
     } else if (strcasecmp(ctx->header_field, "Content-Type") == 0) {
+        if (ctx->have_content_type) return 1;
         size_t vlen = strlen(ctx->header_value);
         if (vlen >= sizeof(ctx->content_type)) return 1;
         strcpy(ctx->content_type, ctx->header_value);
+        ctx->have_content_type = true;
     }
 
     ctx->header_field_len = 0;
@@ -214,6 +229,7 @@ static int mp_on_part_data_begin(multipart_parser *p) {
     ctx->header_value_len = 0;
     ctx->have_value = false;
     ctx->have_disposition = false;
+    ctx->have_content_type = false;
     cwist_free(ctx->name);
     cwist_free(ctx->filename);
     ctx->name = NULL;
@@ -316,14 +332,43 @@ static int mp_on_body_end(multipart_parser *p) {
     return 0;
 }
 
-/* Find @p needle in @p hay; NULL when absent. */
-static const char *mp_find(const char *hay, size_t hay_len, const char *needle, size_t needle_len) {
+/* Build the KMP longest-proper-prefix-suffix table for @p needle. */
+static void mp_build_lps(const char *needle, size_t needle_len, size_t *lps) {
+    lps[0] = 0;
+    size_t len = 0;
+    for (size_t i = 1; i < needle_len;) {
+        if (needle[i] == needle[len]) {
+            lps[i++] = ++len;
+        } else if (len > 0) {
+            len = lps[len - 1];
+        } else {
+            lps[i++] = 0;
+        }
+    }
+}
+
+/* Find @p needle in @p hay in O(hay_len) time using KMP; NULL when absent. */
+static const char *mp_find(const char *hay, size_t hay_len, const char *needle, size_t needle_len,
+                           const size_t *lps) {
     if (needle_len == 0 || hay_len < needle_len) return NULL;
-    const char *end = hay + hay_len - needle_len;
-    for (const char *p = hay; p <= end; p++) {
-        p = (const char *)memchr(p, needle[0], (size_t)(end - p) + 1);
-        if (!p) return NULL;
-        if (memcmp(p, needle, needle_len) == 0) return p;
+    size_t j = 0;
+    for (size_t i = 0; i < hay_len;) {
+        if (j == 0) {
+            if (hay_len - i < needle_len) return NULL;
+            const char *hit =
+                (const char *)memchr(hay + i, needle[0], hay_len - i - needle_len + 1);
+            if (!hit) return NULL;
+            i = (size_t)(hit - hay);
+        }
+        if (hay[i] == needle[j]) {
+            i++;
+            j++;
+            if (j == needle_len) return hay + (i - needle_len);
+        } else if (j > 0) {
+            j = lps[j - 1];
+        } else {
+            i++;
+        }
     }
     return NULL;
 }
@@ -347,6 +392,39 @@ static long mp_padding_len(const char *p, const char *end) {
 static const char *mp_normalize(const char *body, size_t body_len, const char *dash_boundary,
                                 size_t dlen, size_t *out_len, char **owned) {
     *owned = NULL;
+    if (dlen > SIZE_MAX - 2) return NULL;
+    size_t clen = dlen + 2;
+    char stack_crlf[128];
+    size_t stack_lps[128];
+    char *crlf_boundary = stack_crlf;
+    size_t *lps = stack_lps;
+    char *heap_crlf = NULL;
+    size_t *heap_lps = NULL;
+    if (clen > sizeof(stack_crlf)) {
+        heap_crlf = (char *)cwist_alloc(clen);
+        if (!heap_crlf) return NULL;
+        crlf_boundary = heap_crlf;
+    }
+    if (clen > sizeof(stack_lps) / sizeof(stack_lps[0])) {
+        if (clen > SIZE_MAX / sizeof(size_t)) {
+            cwist_free(heap_crlf);
+            return NULL;
+        }
+        heap_lps = (size_t *)cwist_alloc(clen * sizeof(size_t));
+        if (!heap_lps) {
+            cwist_free(heap_crlf);
+            return NULL;
+        }
+        lps = heap_lps;
+    }
+    crlf_boundary[0] = '\r';
+    crlf_boundary[1] = '\n';
+    memcpy(crlf_boundary + 2, dash_boundary, dlen);
+    mp_build_lps(crlf_boundary, clen, lps);
+    bool has_crlf = memchr(dash_boundary, '\r', dlen) != NULL ||
+                    memchr(dash_boundary, '\n', dlen) != NULL;
+
+    const char *result = NULL;
     const char *end = body + body_len;
     const char *first = NULL;
     if (body_len >= dlen && memcmp(body, dash_boundary, dlen) == 0 &&
@@ -354,54 +432,67 @@ static const char *mp_normalize(const char *body, size_t body_len, const char *d
         first = body;
     } else {
         const char *p = body;
-        while ((p = mp_find(p, (size_t)(end - p), dash_boundary, dlen)) != NULL) {
-            if (p - body >= 2 && p[-2] == '\r' && p[-1] == '\n' &&
-                mp_padding_len(p + dlen, end) >= 0) {
-                first = p;
+        while ((p = mp_find(p, (size_t)(end - p), crlf_boundary, clen, lps)) != NULL) {
+            if (mp_padding_len(p + clen, end) >= 0) {
+                first = p + 2;
                 break;
             }
-            p++;
+            p += has_crlf ? 1 : clen;
         }
     }
     if (!first) {
         *out_len = body_len;
-        return body; /* not a valid body; the parser reports it */
+        result = body; /* not a valid body; the parser reports it */
+        goto cleanup;
     }
 
     /* Find padded delimiters: the first one, then each "\r\n" + boundary. */
     bool padded = mp_padding_len(first + dlen, end) > 0;
     for (const char *p = first + dlen; !padded;) {
-        p = mp_find(p, (size_t)(end - p), dash_boundary, dlen);
+        p = mp_find(p, (size_t)(end - p), crlf_boundary, clen, lps);
         if (!p) break;
-        if (p[-2] == '\r' && p[-1] == '\n' && mp_padding_len(p + dlen, end) > 0) padded = true;
-        p += dlen;
+        if (mp_padding_len(p + clen, end) > 0) padded = true;
+        p += has_crlf ? 1 : clen;
     }
     if (!padded) {
         *out_len = (size_t)(end - first);
-        return first;
+        result = first;
+        goto cleanup;
     }
 
     char *copy = (char *)cwist_alloc((size_t)(end - first) + 1);
-    if (!copy) return NULL;
+    if (!copy) goto cleanup;
     size_t used = 0;
     const char *src = first;
+    memcpy(copy, src, dlen);
+    used += dlen;
+    src += dlen;
+    long first_pad = mp_padding_len(src, end);
+    if (first_pad > 0) src += first_pad;
     while (src < end) {
-        const char *d = mp_find(src, (size_t)(end - src), dash_boundary, dlen);
-        bool at_line = d && (d == first || (d - first >= 2 && d[-2] == '\r' && d[-1] == '\n'));
-        if (!d) d = end;
-        size_t chunk = (size_t)(d - src) + (d < end ? dlen : 0);
+        const char *d = mp_find(src, (size_t)(end - src), crlf_boundary, clen, lps);
+        if (!d) {
+            size_t tail = (size_t)(end - src);
+            memcpy(copy + used, src, tail);
+            used += tail;
+            break;
+        }
+        size_t chunk = (size_t)(d - src) + clen;
         memcpy(copy + used, src, chunk);
         used += chunk;
         src += chunk;
-        if (d < end && at_line) {
-            long pad = mp_padding_len(src, end);
-            if (pad > 0) src += pad;
-        }
+        long pad = mp_padding_len(src, end);
+        if (pad > 0) src += pad;
     }
     copy[used] = '\0';
     *owned = copy;
     *out_len = used;
-    return copy;
+    result = copy;
+
+cleanup:
+    cwist_free(heap_crlf);
+    cwist_free(heap_lps);
+    return result;
 }
 
 /**
@@ -526,12 +617,17 @@ void cwist_multipart_result_destroy(cwist_multipart_result *result) {
 char *cwist_multipart_extract_boundary(const char *content_type) {
     if (!content_type) return NULL;
     const char *p = content_type;
+    char *found = NULL;
     while (*p) {
         while (*p && (isspace((unsigned char)*p) || *p == ';')) p++;
         if (strncasecmp(p, "boundary", 8) == 0) {
             p += 8;
             while (*p && isspace((unsigned char)*p)) p++;
             if (*p == '=') {
+                if (found) {
+                    cwist_free(found);
+                    return NULL;
+                }
                 p++;
                 while (*p && isspace((unsigned char)*p)) p++;
                 const char *start = p;
@@ -568,11 +664,13 @@ char *cwist_multipart_extract_boundary(const char *content_type) {
                     cwist_free(boundary);
                     return NULL;
                 }
-                return boundary;
+                found = boundary;
+                if (*p == ';') p++;
+                continue;
             }
         }
         p = mp_skip_param(p);
         if (*p == ';') p++;
     }
-    return NULL;
+    return found;
 }

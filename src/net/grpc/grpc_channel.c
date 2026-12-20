@@ -27,12 +27,14 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/grpc/grpc_channel.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "../../core/utils/number_internal.h"
 #include <cjson/cJSON.h>
 #include <arpa/inet.h>
 #include <limits.h>
 #include <netdb.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -83,7 +85,7 @@ struct cwist_grpc_channel {
     size_t pf_index;                /* pick_first sticky index */
     int has_policy;
     cwist_grpc_retry_policy policy;
-    int has_throttle;
+    _Atomic int has_throttle;
     cwist_grpc_retry_throttle throttle;
     double tokens;
     uint64_t buffer_limit;
@@ -150,7 +152,7 @@ static double channel_jitter(cwist_grpc_channel *ch) {
  * @retval 0 throttled
  */
 static int channel_throttle_allows(cwist_grpc_channel *ch) {
-    if (!ch->has_throttle) return 1;
+    if (!atomic_load_explicit(&ch->has_throttle, memory_order_acquire)) return 1;
     pthread_mutex_lock(&ch->tmu);
     int ok = ch->tokens > ch->throttle.max_tokens / 2.0;
     pthread_mutex_unlock(&ch->tmu);
@@ -159,7 +161,7 @@ static int channel_throttle_allows(cwist_grpc_channel *ch) {
 
 /** @brief Charge one token to the gRFC A6 retry throttle (floored at zero). */
 static void channel_throttle_failure(cwist_grpc_channel *ch) {
-    if (!ch->has_throttle) return;
+    if (!atomic_load_explicit(&ch->has_throttle, memory_order_acquire)) return;
     pthread_mutex_lock(&ch->tmu);
     ch->tokens -= 1.0;
     if (ch->tokens < 0) ch->tokens = 0;
@@ -170,7 +172,7 @@ static void channel_throttle_failure(cwist_grpc_channel *ch) {
  * maxTokens).
  */
 static void channel_throttle_success(cwist_grpc_channel *ch) {
-    if (!ch->has_throttle) return;
+    if (!atomic_load_explicit(&ch->has_throttle, memory_order_acquire)) return;
     pthread_mutex_lock(&ch->tmu);
     ch->tokens += ch->throttle.token_ratio;
     if (ch->tokens > ch->throttle.max_tokens) ch->tokens = ch->throttle.max_tokens;
@@ -470,22 +472,38 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
                                                        uint64_t timeout_ms) {
     if (!ch || !method || (request_len && !request)) return NULL;
 
-    const cwist_grpc_retry_policy *policy = ch->has_policy ? &ch->policy : NULL;
-    int wfr = ch->wait_for_ready;
+    cwist_grpc_retry_policy policy_copy;
+    int has_policy = 0;
+    int wfr = 0;
     uint64_t eff_timeout = timeout_ms;
+    size_t buffer_limit = 0;
+
+    pthread_mutex_lock(&ch->mu);
+    if (ch->has_policy) {
+        policy_copy = ch->policy;
+        has_policy = 1;
+    }
+    wfr = ch->wait_for_ready;
+    buffer_limit = ch->buffer_limit;
     const grpc_method_config *mc = channel_find_mc(ch, method);
     if (mc) {
-        if (mc->has_policy) policy = &mc->policy;
+        if (mc->has_policy) {
+            policy_copy = mc->policy;
+            has_policy = 1;
+        }
         if (mc->has_wfr) wfr = mc->wait_for_ready;
         if (mc->has_timeout && (eff_timeout == 0 || mc->timeout_ms < eff_timeout))
             eff_timeout = mc->timeout_ms;
     }
+    pthread_mutex_unlock(&ch->mu);
+
+    const cwist_grpc_retry_policy *policy = has_policy ? &policy_copy : NULL;
     uint64_t deadline = 0;
     if (eff_timeout) {
         uint64_t now = channel_now_ms();
         deadline = eff_timeout > UINT64_MAX - now ? UINT64_MAX : now + eff_timeout;
     }
-    int buffer_ok = request_len <= ch->buffer_limit;
+    int buffer_ok = request_len <= buffer_limit;
     uint32_t max_attempts = 1;
     uint32_t mask = 0;
     if (policy && buffer_ok) {
@@ -495,7 +513,6 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
         if (max_attempts < 1) max_attempts = 1;
         mask = policy->retryable_status_mask;
     }
-    int has_policy = policy != NULL;
 
     uint32_t policy_attempts = 0;  /* counts against maxAttempts (A6) */
     uint32_t wire_attempts = 0;    /* grpc-previous-rpc-attempts header */
@@ -963,14 +980,18 @@ cwist_grpc_channel *cwist_grpc_channel_connect(const char *target,
         return NULL;
     cwist_grpc_channel *ch = cwist_alloc(sizeof(*ch));
     if (!ch) return NULL;
+    cwist_gc_scope_disown(ch);
     memset(ch, 0, sizeof(*ch));
     pthread_mutex_init(&ch->mu, NULL);
     pthread_mutex_init(&ch->tmu, NULL);
     ch->subs = cwist_alloc(sizeof(*ch->subs) * GRPC_CHANNEL_MAX_ADDRS);
     if (!ch->subs) {
+        pthread_mutex_destroy(&ch->mu);
+        pthread_mutex_destroy(&ch->tmu);
         cwist_free(ch);
         return NULL;
     }
+    cwist_gc_scope_disown(ch->subs);
     ch->lb = options ? options->lb_policy : CWIST_GRPC_LB_PICK_FIRST;
     if (options && options->retry_policy) {
         ch->policy = *options->retry_policy;
@@ -978,8 +999,8 @@ cwist_grpc_channel *cwist_grpc_channel_connect(const char *target,
     }
     if (options && options->retry_throttle) {
         ch->throttle = *options->retry_throttle;
-        ch->has_throttle = 1;
         ch->tokens = ch->throttle.max_tokens; /* starts at maxTokens (A6) */
+        atomic_store_explicit(&ch->has_throttle, 1, memory_order_release);
     }
     ch->buffer_limit = options && options->per_rpc_buffer_limit ? options->per_rpc_buffer_limit
                                                                 : GRPC_CHANNEL_DEFAULT_BUFFER_LIMIT;
@@ -1024,6 +1045,11 @@ cwist_grpc_channel *cwist_grpc_channel_connect(const char *target,
         pthread_mutex_lock(&ch->mu);
         for (size_t i = 0; i < ch->nsubs; i++) (void)sub_ensure_connected(ch, &ch->subs[i]);
         pthread_mutex_unlock(&ch->mu);
+    }
+    if (ch->authority) cwist_gc_scope_disown(ch->authority);
+    if (ch->tls_name) cwist_gc_scope_disown(ch->tls_name);
+    for (size_t i = 0; i < ch->nsubs; i++) {
+        if (ch->subs[i].host) cwist_gc_scope_disown(ch->subs[i].host);
     }
     return ch;
 
@@ -1097,7 +1123,9 @@ static int grpc_status_from_json(const cJSON *item, uint32_t *bit) {
     if (cJSON_IsNumber(item)) {
         /* Range-check the double first: converting an out-of-range value
          * to int is undefined (C17 section 6.3.1.4). */
-        if (!(item->valuedouble >= 0 && item->valuedouble <= 16)) return -1;
+        if (!cwist_number_double_is_finite(item->valuedouble) || item->valuedouble < 0 ||
+            item->valuedouble > 16)
+            return -1;
         int code = (int)item->valuedouble;
         if ((double)code != item->valuedouble) return -1;
         *bit = CWIST_GRPC_STATUS_BIT(code);
@@ -1174,15 +1202,17 @@ static int grpc_json_retry_policy(const cJSON *obj, cwist_grpc_retry_policy *out
     const cJSON *max = cJSON_GetObjectItemCaseSensitive(obj, "maxBackoff");
     const cJSON *mult = cJSON_GetObjectItemCaseSensitive(obj, "backoffMultiplier");
     const cJSON *codes = cJSON_GetObjectItemCaseSensitive(obj, "retryableStatusCodes");
-    if (!cJSON_IsNumber(max_attempts) || max_attempts->valuedouble < 2 ||
-        max_attempts->valuedouble > 1000 ||
+    if (!cJSON_IsNumber(max_attempts) || !cwist_number_double_is_finite(max_attempts->valuedouble) ||
+        max_attempts->valuedouble < 2 || max_attempts->valuedouble > 1000 ||
         max_attempts->valuedouble != (double)(int)max_attempts->valuedouble)
         return -1;
     uint64_t initial_ms, max_ms;
     if (grpc_json_duration_ms(initial, &initial_ms) != 0 ||
         grpc_json_duration_ms(max, &max_ms) != 0)
         return -1;
-    if (!cJSON_IsNumber(mult) || mult->valuedouble <= 0) return -1;
+    if (!cJSON_IsNumber(mult) || !cwist_number_double_is_finite(mult->valuedouble) ||
+        mult->valuedouble <= 0)
+        return -1;
     if (!cJSON_IsArray(codes) || cJSON_GetArraySize((cJSON *)codes) == 0) return -1;
     uint32_t mask = 0;
     const cJSON *code;
@@ -1275,9 +1305,10 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
     if (rt) {
         const cJSON *max_tokens = cJSON_GetObjectItemCaseSensitive(rt, "maxTokens");
         const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(rt, "tokenRatio");
-        if (!cJSON_IsNumber(max_tokens) || max_tokens->valuedouble <= 0 ||
-            max_tokens->valuedouble > 1000 || !cJSON_IsNumber(ratio) || ratio->valuedouble <= 0 ||
-            ratio->valuedouble > (double)INT_MAX / 1000.0)
+        if (!cJSON_IsNumber(max_tokens) || !cwist_number_double_is_finite(max_tokens->valuedouble) ||
+            max_tokens->valuedouble <= 0 || max_tokens->valuedouble > 1000 ||
+            !cJSON_IsNumber(ratio) || !cwist_number_double_is_finite(ratio->valuedouble) ||
+            ratio->valuedouble <= 0 || ratio->valuedouble > (double)INT_MAX / 1000.0)
             goto invalid;
         throttle.max_tokens = max_tokens->valuedouble;
         /* A6: decimal places beyond 3 are ignored */
@@ -1295,7 +1326,7 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
             if (!cJSON_IsArray(names) || cJSON_GetArraySize((cJSON *)names) == 0) goto invalid;
 
             int has_policy = 0;
-            cwist_grpc_retry_policy policy;
+            cwist_grpc_retry_policy policy = {0};
             const cJSON *rp = cJSON_GetObjectItemCaseSensitive(entry, "retryPolicy");
             const cJSON *hp = cJSON_GetObjectItemCaseSensitive(entry, "hedgingPolicy");
             if (rp && hp) goto invalid; /* A6: one policy per RPC, never both */
@@ -1341,8 +1372,11 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
                     cwist_free(mc);
                     goto invalid;
                 }
+                cwist_gc_scope_disown(mc);
+                cwist_gc_scope_disown(mc->service);
+                if (mc->method) cwist_gc_scope_disown(mc->method);
                 mc->has_policy = has_policy;
-                mc->policy = policy;
+                if (has_policy) mc->policy = policy;
                 mc->has_wfr = has_wfr;
                 mc->wait_for_ready = wfr;
                 mc->has_timeout = has_timeout;
@@ -1366,10 +1400,10 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
     pthread_mutex_unlock(&ch->mu);
     if (throttle_set) {
         pthread_mutex_lock(&ch->tmu);
-        int had = ch->has_throttle;
+        int had = atomic_load_explicit(&ch->has_throttle, memory_order_relaxed);
         ch->throttle = throttle;
-        ch->has_throttle = 1;
         if (!had) ch->tokens = throttle.max_tokens;
+        atomic_store_explicit(&ch->has_throttle, 1, memory_order_release);
         pthread_mutex_unlock(&ch->tmu);
     }
     cJSON_Delete(root);

@@ -81,6 +81,7 @@ static char *cwist_sstring_reserve(cwist_sstring *str, size_t needed, size_t pre
 }
 
 static bool sstring_aliases(const cwist_sstring *str, const char *p);
+static size_t sstring_content_len(const cwist_sstring *str);
 
 /**
  * @brief Replace the string contents with an arbitrary byte range.
@@ -100,6 +101,11 @@ cwist_error_t cwist_sstring_assign_len(cwist_sstring *str, const char *data, siz
         err.error.err_i8 = ERR_SSTRING_RESIZE_TOO_LARGE;
         return err;
     }
+    if (str->is_fixed && len > str->size) {
+        cwist_error_t err = make_error(CWIST_ERR_INT8);
+        err.error.err_i8 = ERR_SSTRING_CONSTANT;
+        return err;
+    }
     if (data && len > 0 && sstring_aliases(str, data)) {
         char *copy = (char *)cwist_alloc(len + 1);
         if (!copy) {
@@ -113,6 +119,19 @@ cwist_error_t cwist_sstring_assign_len(cwist_sstring *str, const char *data, siz
         copy[len] = '\0';
         cwist_error_t err = cwist_sstring_assign_len(str, copy, len);
         cwist_free(copy);
+        return err;
+    }
+
+    if (str->is_fixed) {
+        if (len > 0 && !str->data) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_NULL_STRING;
+            return err;
+        }
+        if (data && len > 0) memcpy(str->data, data, len);
+        if (str->data) str->data[len] = '\0';
+        cwist_error_t err = make_error(CWIST_ERR_INT8);
+        err.error.err_i8 = ERR_SSTRING_OKAY;
         return err;
     }
 
@@ -244,9 +263,15 @@ cwist_error_t cwist_sstring_append_len(cwist_sstring *str, const char *data, siz
         err.error.err_i8 = ERR_SSTRING_OKAY;
         return err;
     }
-    if (str->size == SIZE_MAX || len > SIZE_MAX - str->size - 1) {
+    size_t current_len = str->is_fixed ? sstring_content_len(str) : str->size;
+    if (current_len == SIZE_MAX || len > SIZE_MAX - current_len - 1) {
         cwist_error_t err = make_error(CWIST_ERR_INT8);
         err.error.err_i8 = ERR_SSTRING_RESIZE_TOO_LARGE;
+        return err;
+    }
+    if (str->is_fixed && (current_len > str->size || len > str->size - current_len)) {
+        cwist_error_t err = make_error(CWIST_ERR_INT8);
+        err.error.err_i8 = ERR_SSTRING_CONSTANT;
         return err;
     }
     if (sstring_aliases(str, data)) {
@@ -263,21 +288,30 @@ cwist_error_t cwist_sstring_append_len(cwist_sstring *str, const char *data, siz
         return err;
     }
 
-    size_t current_len = str->size;
     size_t new_size = current_len + len;
 
-    char *new_data = cwist_sstring_reserve(str, new_size, current_len);
-    if (!new_data) {
-        cwist_error_t err = make_error(CWIST_ERR_JSON);
-        err.error.err_json = cJSON_CreateObject();
-        cJSON_AddStringToObject(err.error.err_json, "err", "Cannot append: memory full");
-        return err;
+    if (str->is_fixed) {
+        if (!str->data) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_NULL_STRING;
+            return err;
+        }
+        memcpy(str->data + current_len, data, len);
+        str->data[new_size] = '\0';
+    } else {
+        char *new_data = cwist_sstring_reserve(str, new_size, current_len);
+        if (!new_data) {
+            cwist_error_t err = make_error(CWIST_ERR_JSON);
+            err.error.err_json = cJSON_CreateObject();
+            cJSON_AddStringToObject(err.error.err_json, "err", "Cannot append: memory full");
+            return err;
+        }
+        str->data = new_data;
+        str->borrows_buffer = false;
+        memcpy(str->data + current_len, data, len);
+        str->size = new_size;
+        str->data[new_size] = '\0';
     }
-    str->data = new_data;
-    str->borrows_buffer = false;
-    memcpy(str->data + current_len, data, len);
-    str->size = new_size;
-    str->data[new_size] = '\0';
 
     cwist_error_t err = make_error(CWIST_ERR_INT8);
     err.error.err_i8 = ERR_SSTRING_OKAY;
@@ -429,7 +463,7 @@ cwist_error_t cwist_sstring_ltrim(cwist_sstring *str) {
         } else {
             memmove(str->data, str->data + start, len - start + 1);
         }
-        str->size = len - start;
+        if (!str->is_fixed) str->size = len - start;
     }
 
     err.error.err_i8 = ERR_SSTRING_OKAY;
@@ -469,7 +503,7 @@ cwist_error_t cwist_sstring_rtrim(cwist_sstring *str) {
     }
 
     str->data[end + 1] = '\0';
-    str->size = end + 1;
+    if (!str->is_fixed) str->size = end + 1;
 
     err.error.err_i8 = ERR_SSTRING_OKAY;
     return err;
@@ -733,6 +767,11 @@ static cwist_error_t sstring_append_escaped_len(cwist_sstring *str, const char *
     size_t new_size = current_len + (input_len * 6) + 1;
 
     if (str->is_fixed) {
+        if (!str->data) {
+            cwist_error_t err = make_error(CWIST_ERR_INT8);
+            err.error.err_i8 = ERR_SSTRING_NULL_STRING;
+            return err;
+        }
         if (new_size > str->size) {
             cwist_error_t err = make_error(CWIST_ERR_JSON);
             err.error.err_json = cJSON_CreateObject();
@@ -785,7 +824,7 @@ static cwist_error_t sstring_append_escaped_len(cwist_sstring *str, const char *
     }
 
     *ptr = '\0';
-    str->size = (size_t)(ptr - str->data);
+    if (!str->is_fixed) str->size = (size_t)(ptr - str->data);
 
     cwist_error_t err = make_error(CWIST_ERR_INT8);
     err.error.err_i8 = ERR_SSTRING_OKAY;
