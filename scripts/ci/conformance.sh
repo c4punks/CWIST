@@ -62,7 +62,11 @@ trap cleanup EXIT
 start_server() {
     local port="$1"
     shift
-    setsid env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    if command -v setsid >/dev/null 2>&1; then
+        setsid env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    else
+        env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    fi
     SERVERS+=("$!")
     for _ in $(seq 1 100); do
         if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$port/"; then return 0; fi
@@ -126,7 +130,11 @@ run_h2() {
 start_server_tls() {
     local port="$1"
     shift
-    setsid env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    if command -v setsid >/dev/null 2>&1; then
+        setsid env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    else
+        env "$@" ./conformance-server "$port" >"$WORKDIR/server-$port.log" 2>&1 &
+    fi
     SERVERS+=("$!")
     for _ in $(seq 1 100); do
         if curl -sk --max-time 1 -o /dev/null "https://127.0.0.1:$port/"; then return 0; fi
