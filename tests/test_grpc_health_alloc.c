@@ -53,7 +53,12 @@ int main(void) {
     cwist_http_response *res = cwist_test_client_request_ex(
         client, CWIST_HTTP_POST, "/grpc.health.v1.Health/Check", &opts);
     assert(res != NULL);
-    assert(strcmp(cwist_http_header_get(res->headers, "grpc-status"), "12") == 0);
+    /* Atomic registration installs neither gRPC nor HTTP routes when Watch
+     * allocation fails (#1892), so Check returns 404 (or gRPC UNIMPLEMENTED if
+     * an HTTP dispatcher was already attached). */
+    const char *grpc_status = cwist_http_header_get(res->headers, "grpc-status");
+    assert((grpc_status != NULL && strcmp(grpc_status, "12") == 0) ||
+           res->status_code == CWIST_HTTP_NOT_FOUND);
 
     cwist_http_response_destroy(res);
 
