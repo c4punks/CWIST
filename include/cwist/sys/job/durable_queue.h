@@ -138,6 +138,55 @@ uint32_t cwist_job_attempts(const cwist_job_t *job);
 /** Number of jobs currently parked in the dead-letter store. */
 cwist_error_t cwist_job_queue_dead_count(cwist_job_queue_t *q, uint64_t *out_count);
 
+/**
+ * @brief Persist a job scheduled to become claimable after @p delay_ms.
+ *
+ * On Redis, parks the job directly in the queue's delayed ZSET scored by
+ * `now + delay_ms`; the next claim after the deadline reaps it onto the ready
+ * stream with an initial attempt count of 1.
+ *
+ * @param q          Durable queue handle.
+ * @param type       Optional job type/tag string (NULL for none).
+ * @param payload    Opaque payload bytes; binary-safe.
+ * @param len        Length of @p payload in bytes.
+ * @param delay_ms   Delay in milliseconds before the job becomes claimable.
+ * @param out_id     Optional buffer receiving a scheduled job identifier.
+ * @param out_id_cap Capacity of @p out_id in bytes (ignored when @p out_id is NULL).
+ * @return CWIST_SUCCESS on success, or an error on invalid input/backend failure.
+ */
+cwist_error_t cwist_job_queue_enqueue_delayed(cwist_job_queue_t *q, const char *type,
+                                              const void *payload, size_t len, uint64_t delay_ms,
+                                              char *out_id, size_t out_id_cap);
+
+/**
+ * @brief Refresh the visibility lease of an in-flight claimed job.
+ *
+ * Prevents other workers from reclaiming a long-running job before processing
+ * finishes (Redis: resets pending idle timer via XCLAIM; NATS: sends
+ * InProgress heartbeat).
+ *
+ * @param q        Durable queue handle that owns @p job.
+ * @param job      Currently claimed job handle.
+ * @param extra_ms Requested lease extension hint in milliseconds.
+ * @return CWIST_SUCCESS on success, CWIST_ERROR_INVALID_PARAM on invalid args,
+ *         or CWIST_FAILURE if the job is no longer pending or backend failed.
+ */
+cwist_error_t cwist_job_queue_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job,
+                                           uint64_t extra_ms);
+
+/**
+ * @brief Move up to @p max_count dead-lettered jobs back onto the ready queue.
+ *
+ * Replayed jobs receive a fresh delivery attempt counter starting at 1.
+ *
+ * @param q            Durable queue handle.
+ * @param max_count    Maximum number of dead-letter entries to replay.
+ * @param out_replayed Optional output receiving the number of replayed jobs.
+ * @return CWIST_SUCCESS on success, or an error on invalid input/backend failure.
+ */
+cwist_error_t cwist_job_queue_replay_dead(cwist_job_queue_t *q, size_t max_count,
+                                          size_t *out_replayed);
+
 #ifdef __cplusplus
 }
 #endif

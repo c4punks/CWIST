@@ -6,6 +6,7 @@
 #include <cwist/sys/health/healthz.h>
 #include <cwist/net/http/http.h>
 #include <cwist/core/sstring/sstring.h>
+#include <cwist/core/mem/gc.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
@@ -180,10 +181,98 @@ static void test_healthz_concurrent_registry(void) {
     cwist_healthz_unregister("concurrent");
 }
 
+static cwist_health_probe_t probe_live_ok(void *ctx) {
+    (void)ctx;
+    return (cwist_health_probe_t){
+        .name = "loop_alive", .status = CWIST_HEALTH_OK, .message = "running"};
+}
+
+static cwist_health_probe_t probe_ready_fail(void *ctx) {
+    (void)ctx;
+    return (cwist_health_probe_t){
+        .name = "db_ready", .status = CWIST_HEALTH_FAIL, .message = "reconnecting"};
+}
+
+static cwist_health_probe_t probe_both_ok(void *ctx) {
+    (void)ctx;
+    return (cwist_health_probe_t){
+        .name = "mem_ok", .status = CWIST_HEALTH_OK, .message = NULL};
+}
+
+static void test_healthz_kind_filtering(void) {
+    printf("test_healthz_kind_filtering...\n");
+
+    /* Invalid arguments */
+    cwist_error_t err = cwist_healthz_add_probe_ex(NULL, NULL, probe_live_ok, NULL,
+                                                   CWIST_HEALTHZ_LIVENESS);
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+    err = cwist_healthz_add_probe_ex(NULL, "", probe_live_ok, NULL, CWIST_HEALTHZ_LIVENESS);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_healthz_add_probe_ex(NULL, "bad_fn", NULL, NULL, CWIST_HEALTHZ_LIVENESS);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_healthz_add_probe_ex(NULL, "bad_flag0", probe_live_ok, NULL, 0);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_healthz_add_probe_ex(NULL, "bad_flag8", probe_live_ok, NULL, 8);
+    assert(!cwist_error_is_ok(&err));
+
+    /* Register probes with distinct kinds (under full-GC to verify disown). */
+    cwist_full_gc(true);
+    err = cwist_healthz_add_probe_ex(NULL, "live_only", probe_live_ok, NULL,
+                                     CWIST_HEALTHZ_LIVENESS);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_healthz_add_probe_ex(NULL, "ready_only", probe_ready_fail, NULL,
+                                     CWIST_HEALTHZ_READINESS);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_healthz_add_probe_ex(NULL, "both_probe", probe_both_ok, NULL, CWIST_HEALTHZ_ALL);
+    assert(cwist_error_is_ok(&err));
+    cwist_gc_scope_flush();
+    cwist_full_gc(false);
+
+    /* Liveness check must pass (ignores failing readiness-only probe). */
+    char json[512];
+    bool ok = cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_LIVENESS, json, sizeof(json));
+    assert(ok);
+    assert(strstr(json, "\"status\":\"ok\"") != NULL);
+    assert(strstr(json, "\"loop_alive\"") != NULL);
+    assert(strstr(json, "\"mem_ok\"") != NULL);
+    assert(strstr(json, "\"db_ready\"") == NULL);
+
+    /* Readiness check must fail and omit liveness-only probe. */
+    ok = cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_READINESS, json, sizeof(json));
+    assert(!ok);
+    assert(strstr(json, "\"status\":\"fail\"") != NULL);
+    assert(strstr(json, "\"db_ready\"") != NULL);
+    assert(strstr(json, "\"mem_ok\"") != NULL);
+    assert(strstr(json, "\"loop_alive\"") == NULL);
+
+    /* ALL check includes every probe and reports fail. */
+    ok = cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_ALL, json, sizeof(json));
+    assert(!ok);
+    assert(strstr(json, "\"loop_alive\"") != NULL);
+    assert(strstr(json, "\"db_ready\"") != NULL);
+    assert(strstr(json, "\"mem_ok\"") != NULL);
+
+    /* NULL out_json still returns health status cleanly. */
+    assert(cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_LIVENESS, NULL, 0));
+    assert(!cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_READINESS, NULL, 0));
+
+    /* Too-small output buffer and invalid kind fail cleanly. */
+    char tiny[8];
+    assert(!cwist_healthz_check_kind(NULL, CWIST_HEALTHZ_LIVENESS, tiny, sizeof(tiny)));
+    assert(tiny[0] == '\0');
+    assert(!cwist_healthz_check_kind(NULL, 0, json, sizeof(json)));
+    assert(!cwist_healthz_check_kind(NULL, 99, json, sizeof(json)));
+
+    cwist_healthz_unregister("live_only");
+    cwist_healthz_unregister("ready_only");
+    cwist_healthz_unregister("both_probe");
+}
+
 int main(void) {
     test_healthz_basic_and_slot_reuse();
     test_healthz_null_buffer_and_status();
     test_healthz_concurrent_registry();
+    test_healthz_kind_filtering();
 #ifdef CWIST_TEST_WRAP
     test_healthz_allocation_failure();
 #endif

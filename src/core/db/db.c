@@ -331,6 +331,186 @@ cwist_error_t cwist_db_query(cwist_db *db, const char *sql, cJSON **result) {
     return err;
 }
 
+static cwist_error_t prepare_and_bind_params(cwist_db *db, const char *sql, int n_params,
+                                             const char *const *param_values,
+                                             sqlite3_stmt **out_stmt) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    *out_stmt = NULL;
+    if (!db || !db->conn || !sql || n_params < 0 || (n_params > 0 && !param_values)) {
+        err.error.err_i16 = -1;
+        return err;
+    }
+
+    sqlite3_stmt *stmt = NULL;
+    const char *tail = NULL;
+    int rc = sqlite3_prepare_v2(db->conn, sql, -1, &stmt, &tail);
+    if (rc != SQLITE_OK) {
+        return make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+    }
+
+    if (tail) {
+        while (*tail && isspace((unsigned char)*tail)) tail++;
+        if (*tail != '\0') {
+            sqlite3_finalize(stmt);
+            err.error.err_i16 = -1;
+            return err;
+        }
+    }
+
+    if (!stmt) {
+        if (n_params > 0) {
+            err.error.err_i16 = -1;
+            return err;
+        }
+        err.error.err_i16 = 0;
+        return err;
+    }
+
+    int expected = sqlite3_bind_parameter_count(stmt);
+    if (expected != n_params) {
+        sqlite3_finalize(stmt);
+        err.error.err_i16 = -1;
+        return err;
+    }
+
+    for (int i = 0; i < n_params; i++) {
+        if (!param_values[i]) {
+            rc = sqlite3_bind_null(stmt, i + 1);
+        } else {
+            rc = sqlite3_bind_text(stmt, i + 1, param_values[i], -1, SQLITE_TRANSIENT);
+        }
+        if (rc != SQLITE_OK) {
+            cwist_error_t bind_err = make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+            sqlite3_finalize(stmt);
+            return bind_err;
+        }
+    }
+
+    *out_stmt = stmt;
+    err.error.err_i16 = 0;
+    return err;
+}
+
+/**
+ * @brief Execute a parameterized SQL statement without returning rows.
+ * @param db Open database wrapper.
+ * @param sql Single SQL statement with parameter placeholders.
+ * @param n_params Number of parameters.
+ * @param param_values Array of nullable parameter value strings.
+ * @return Tagged CWIST error describing success or failure.
+ */
+cwist_error_t cwist_db_exec_params(cwist_db *db, const char *sql, int n_params,
+                                   const char *const *param_values) {
+    sqlite3_stmt *stmt = NULL;
+    cwist_error_t prep_err = prepare_and_bind_params(db, sql, n_params, param_values, &stmt);
+    if (!cwist_error_is_ok(&prep_err)) return prep_err;
+    if (!stmt) return prep_err;
+
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+    }
+    if (rc != SQLITE_DONE) {
+        cwist_error_t step_err = make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+        sqlite3_finalize(stmt);
+        return step_err;
+    }
+
+    rc = sqlite3_finalize(stmt);
+    if (rc != SQLITE_OK) {
+        return make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+    }
+
+    cwist_error_t ok = make_error(CWIST_ERR_INT16);
+    ok.error.err_i16 = 0;
+    return ok;
+}
+
+/**
+ * @brief Execute a parameterized SQL query and collect every row into a cJSON array.
+ * @param db Open database wrapper.
+ * @param sql Single SQL query with parameter placeholders.
+ * @param n_params Number of parameters.
+ * @param param_values Array of nullable parameter value strings.
+ * @param result Output pointer receiving the cJSON row array.
+ * @return Tagged CWIST error describing success or failure.
+ */
+cwist_error_t cwist_db_query_params(cwist_db *db, const char *sql, int n_params,
+                                    const char *const *param_values, cJSON **result) {
+    if (!result) {
+        cwist_error_t err = make_error(CWIST_ERR_INT16);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    *result = NULL;
+
+    sqlite3_stmt *stmt = NULL;
+    cwist_error_t prep_err = prepare_and_bind_params(db, sql, n_params, param_values, &stmt);
+    if (!cwist_error_is_ok(&prep_err)) return prep_err;
+
+    cJSON *rows = cJSON_CreateArray();
+    if (!rows) {
+        sqlite3_finalize(stmt);
+        cwist_error_t oom_err = make_error(CWIST_ERR_INT16);
+        oom_err.error.err_i16 = CWIST_ERROR_NOMEM;
+        return oom_err;
+    }
+
+    if (stmt) {
+        int col_count = sqlite3_column_count(stmt);
+        int rc;
+        while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+            cJSON *row = cJSON_CreateObject();
+            if (!row) goto oom;
+            for (int i = 0; i < col_count; i++) {
+                const char *col_name = sqlite3_column_name(stmt, i);
+                if (!col_name) {
+                    cJSON_Delete(row);
+                    goto oom;
+                }
+                cJSON *cell = NULL;
+                if (sqlite3_column_type(stmt, i) == SQLITE_NULL) {
+                    cell = cJSON_AddNullToObject(row, col_name);
+                } else {
+                    const unsigned char *text = sqlite3_column_text(stmt, i);
+                    cell = text ? cJSON_AddStringToObject(row, col_name, (const char *)text)
+                                : cJSON_AddNullToObject(row, col_name);
+                }
+                if (!cell) {
+                    cJSON_Delete(row);
+                    goto oom;
+                }
+            }
+            if (!cJSON_AddItemToArray(rows, row)) {
+                cJSON_Delete(row);
+                goto oom;
+            }
+        }
+        if (rc != SQLITE_DONE) {
+            cwist_error_t step_err = make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+            sqlite3_finalize(stmt);
+            cJSON_Delete(rows);
+            return step_err;
+        }
+        rc = sqlite3_finalize(stmt);
+        if (rc != SQLITE_OK) {
+            cJSON_Delete(rows);
+            return make_sqlite_error(rc, (char *)sqlite3_errmsg(db->conn));
+        }
+    }
+
+    *result = rows;
+    cwist_error_t ok = make_error(CWIST_ERR_INT16);
+    ok.error.err_i16 = 0;
+    return ok;
+
+oom:
+    sqlite3_finalize(stmt);
+    cJSON_Delete(rows);
+    cwist_error_t oom_err = make_error(CWIST_ERR_INT16);
+    oom_err.error.err_i16 = CWIST_ERROR_NOMEM;
+    return oom_err;
+}
+
 /* ==========================================================================
  * cwist_db_insert_healed
  * ======================================================================== */

@@ -174,6 +174,78 @@ static int mp_disposition_param(const char *value, const char *key, char **out) 
     return 0;
 }
 
+static int mp_hex_nibble(unsigned char c) {
+    if (c >= '0' && c <= '9') return (int)(c - '0');
+    if (c >= 'a' && c <= 'f') return (int)(c - 'a' + 10);
+    if (c >= 'A' && c <= 'F') return (int)(c - 'A' + 10);
+    return -1;
+}
+
+/**
+ * @brief Decode an RFC 5987 / RFC 8187 ext-value ("charset'lang'percent-encoded").
+ *
+ * Strips the charset and optional language tag prefix and percent-decodes the
+ * value bytes. Rejects malformed syntax, unsupported charsets, truncated/bad
+ * percent escapes, and percent-encoded NUL bytes (%00).
+ */
+static char *mp_decode_rfc5987(const char *ext) {
+    if (!ext) return NULL;
+    const char *q1 = strchr(ext, '\'');
+    if (!q1 || q1 == ext) return NULL;
+    const char *q2 = strchr(q1 + 1, '\'');
+    if (!q2) return NULL;
+
+    size_t clen = (size_t)(q1 - ext);
+    bool is_latin1 = false;
+    if ((clen == 5 && strncasecmp(ext, "utf-8", 5) == 0) ||
+        (clen == 4 && strncasecmp(ext, "utf8", 4) == 0) ||
+        (clen == 8 && strncasecmp(ext, "us-ascii", 8) == 0) ||
+        (clen == 5 && strncasecmp(ext, "ascii", 5) == 0)) {
+        is_latin1 = false;
+    } else if (clen == 10 && strncasecmp(ext, "iso-8859-1", 10) == 0) {
+        is_latin1 = true;
+    } else {
+        return NULL;
+    }
+
+    const char *p = q2 + 1;
+    size_t slen = strlen(p);
+    if (slen > (SIZE_MAX - 1) / 2) return NULL;
+    size_t cap = (is_latin1 ? slen * 2 : slen) + 1;
+    char *out = (char *)cwist_alloc(cap);
+    if (!out) return NULL;
+
+    size_t out_len = 0;
+    while (*p) {
+        unsigned char byte;
+        if (*p == '%') {
+            int hi = mp_hex_nibble((unsigned char)p[1]);
+            int lo = hi < 0 ? -1 : mp_hex_nibble((unsigned char)p[2]);
+            if (lo < 0) {
+                cwist_free(out);
+                return NULL;
+            }
+            byte = (unsigned char)((hi << 4) | lo);
+            if (byte == 0) {
+                cwist_free(out);
+                return NULL;
+            }
+            p += 3;
+        } else {
+            byte = (unsigned char)*p++;
+        }
+
+        if (is_latin1 && byte >= 0x80) {
+            out[out_len++] = (char)(0xC0u | (byte >> 6));
+            out[out_len++] = (char)(0x80u | (byte & 0x3Fu));
+        } else {
+            out[out_len++] = (char)byte;
+        }
+    }
+    out[out_len] = '\0';
+    return out;
+}
+
 /** Finalize one complete header pair without accepting truncated values. */
 static int mp_parse_headers(mp_parse_ctx *ctx) {
     ctx->header_field[ctx->header_field_len] = '\0';
@@ -190,9 +262,21 @@ static int mp_parse_headers(mp_parse_ctx *ctx) {
         if ((size_t)(type_end - disposition) != 9 ||
             strncasecmp(disposition, "form-data", 9) != 0)
             return 1;
+        char *ext_filename = NULL;
+        int ext_rc = mp_disposition_param(ctx->header_value, "filename*", &ext_filename);
         if (mp_disposition_param(ctx->header_value, "name", &ctx->name) < 0 ||
-            mp_disposition_param(ctx->header_value, "filename", &ctx->filename) < 0)
+            mp_disposition_param(ctx->header_value, "filename", &ctx->filename) < 0 ||
+            ext_rc < 0) {
+            cwist_free(ext_filename);
             return 1;
+        }
+        if (ext_rc > 0) {
+            char *decoded_ext = mp_decode_rfc5987(ext_filename);
+            cwist_free(ext_filename);
+            if (!decoded_ext) return 1;
+            cwist_free(ctx->filename);
+            ctx->filename = decoded_ext;
+        }
         ctx->have_disposition = true;
     } else if (strcasecmp(ctx->header_field, "Content-Type") == 0) {
         if (ctx->have_content_type) return 1;

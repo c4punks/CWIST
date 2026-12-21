@@ -1140,6 +1140,66 @@ static bool proxy_append_header(struct curl_slist **list, const char *name, cons
     return true;
 }
 
+static bool proxy_is_http_token(const char *s) {
+    if (!s || !*s) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (isalnum(*p)) continue;
+        if (!strchr("!#$%&'*+-.^_`|~", *p)) return false;
+    }
+    return true;
+}
+
+/* Format an RFC 7239 Forwarded header value:
+ *   for=<client>;proto=<http|https>[;host=<host>]
+ * IPv6 client literals are bracketed and quoted (RFC 7239 section 6), and any
+ * host containing non-token characters (e.g. "host:port") is quoted. */
+static bool proxy_format_forwarded(const char *ip, bool tls, const char *host, char *out,
+                                   size_t cap) {
+    size_t len = 0;
+    int w = 0;
+    if (ip && ip[0]) {
+        if (strchr(ip, ':') != NULL) {
+            w = snprintf(out, cap, "for=\"[%s]\"", ip);
+        } else if (proxy_is_http_token(ip)) {
+            w = snprintf(out, cap, "for=%s", ip);
+        } else {
+            w = snprintf(out, cap, "for=\"%s\"", ip);
+        }
+    } else {
+        w = snprintf(out, cap, "for=unknown");
+    }
+    if (w < 0 || (size_t)w >= cap) return false;
+    len = (size_t)w;
+
+    w = snprintf(out + len, cap - len, ";proto=%s", tls ? "https" : "http");
+    if (w < 0 || (size_t)w >= cap - len) return false;
+    len += (size_t)w;
+
+    if (host && host[0]) {
+        if (proxy_is_http_token(host)) {
+            w = snprintf(out + len, cap - len, ";host=%s", host);
+            if (w < 0 || (size_t)w >= cap - len) return false;
+            len += (size_t)w;
+        } else {
+            if (len + 8 >= cap) return false;
+            memcpy(out + len, ";host=\"", 7);
+            len += 7;
+            for (const char *p = host; *p; p++) {
+                if (*p == '"' || *p == '\\') {
+                    if (len + 2 >= cap) return false;
+                    out[len++] = '\\';
+                }
+                if (len + 2 >= cap) return false;
+                out[len++] = *p;
+            }
+            if (len + 2 > cap) return false;
+            out[len++] = '"';
+            out[len] = '\0';
+        }
+    }
+    return true;
+}
+
 static bool proxy_peer_ip(int fd, char *out, size_t cap) {
     if (fd < 0) return false;
     int type = 0;
@@ -1265,8 +1325,8 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
         return CWIST_HTTP_INTERNAL_ERROR;
     }
     char ip[INET6_ADDRSTRLEN];
-    if (proxy_peer_ip(req->client_fd, ip, sizeof(ip)) &&
-        !proxy_append_header(&job->headers, "X-Forwarded-For", ip)) {
+    bool have_ip = proxy_peer_ip(req->client_fd, ip, sizeof(ip));
+    if (have_ip && !proxy_append_header(&job->headers, "X-Forwarded-For", ip)) {
         return CWIST_HTTP_INTERNAL_ERROR;
     }
     if (host && host[0] && !proxy_append_header(&job->headers, "X-Forwarded-Host", host)) {
@@ -1274,6 +1334,11 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
     }
     bool tls = req->app->use_ssl || job->front_h3;
     if (!proxy_append_header(&job->headers, "X-Forwarded-Proto", tls ? "https" : "http")) {
+        return CWIST_HTTP_INTERNAL_ERROR;
+    }
+    char forwarded[512];
+    if (!proxy_format_forwarded(have_ip ? ip : NULL, tls, host, forwarded, sizeof(forwarded)) ||
+        !proxy_append_header(&job->headers, "Forwarded", forwarded)) {
         return CWIST_HTTP_INTERNAL_ERROR;
     }
     const char *via = "1.1 cwist";
@@ -1848,8 +1913,15 @@ static size_t proxy_ws_build_request(cwist_http_request *req, const char *target
         if (w < 0 || (size_t)w >= cap - len) return 0;
         len += (size_t)w;
     }
-    w = snprintf(out + len, cap - len, "X-Forwarded-Proto: %s\r\n\r\n",
+    w = snprintf(out + len, cap - len, "X-Forwarded-Proto: %s\r\n",
                  front_tls ? "https" : "http");
+    if (w < 0 || (size_t)w >= cap - len) return 0;
+    len += (size_t)w;
+    char forwarded[512];
+    if (!proxy_format_forwarded(xff, front_tls, client_host, forwarded, sizeof(forwarded))) {
+        return 0;
+    }
+    w = snprintf(out + len, cap - len, "Forwarded: %s\r\n\r\n", forwarded);
     if (w < 0 || (size_t)w >= cap - len) return 0;
     len += (size_t)w;
     return len;

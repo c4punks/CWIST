@@ -922,6 +922,9 @@ typedef struct h2_conn {
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
     bool peer_max_concurrent_streams_set;
+    /* Peer SETTINGS_MAX_HEADER_LIST_SIZE (RFC 9113 section 6.5.2); UINT64_MAX
+     * means unlimited (the protocol default until the peer advertises 0x6). */
+    _Atomic uint64_t peer_max_header_list_size;
     bool peer_enable_push;
     /* The peer's SETTINGS arrived (the first frame must be SETTINGS, RFC 9113
      * section 3.4). */
@@ -1064,6 +1067,7 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     hc->conn = conn;
     hc->peer_max_frame_size = CWIST_HTTP2_MAX_FRAME_SIZE;
     hc->peer_initial_window_size = 65535;
+    atomic_init(&hc->peer_max_header_list_size, UINT64_MAX);
     hc->peer_enable_push = true;
     hc->next_server_stream_id = 2;
     /* Start at the RFC-default 65535 on the send side; the startup code
@@ -3305,40 +3309,73 @@ static bool h2_materialize_stream_body(cwist_http_response *res) {
     return true;
 }
 
+static uint64_t h2_header_list_add(uint64_t total, size_t name_len, size_t value_len) {
+    uint64_t n = (uint64_t)name_len;
+    uint64_t v = (uint64_t)value_len;
+    if (n > UINT64_MAX - 32u || v > UINT64_MAX - 32u - n) return UINT64_MAX;
+    uint64_t entry = n + v + 32u;
+    if (entry > UINT64_MAX - total) return UINT64_MAX;
+    return total + entry;
+}
+
+static uint64_t h2_header_pairs_list_size(const cwist_http2_header *pairs, size_t count) {
+    uint64_t total = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!pairs[i].name || !pairs[i].value) continue;
+        total = h2_header_list_add(total, strlen(pairs[i].name), strlen(pairs[i].value));
+    }
+    return total;
+}
+
+static bool h2_exceeds_peer_header_list_size(const h2_conn *hc, uint64_t list_size) {
+    if (!hc) return false;
+    uint64_t limit = atomic_load_explicit(&hc->peer_max_header_list_size, memory_order_acquire);
+    return list_size > limit;
+}
+
 static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char *dst,
-                                         size_t dst_cap, bool grpc_mode, bool head) {
+                                         size_t dst_cap, bool grpc_mode, bool head,
+                                         uint64_t *out_list_size) {
     if (!h2_materialize_stream_body(res)) return 0;
     size_t pos = 0;
+    uint64_t list_size = 0;
     const bool bodyless = h2_status_forbids_body(res->status_code);
 
     switch (res->status_code) {
         case 200:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x88;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 204:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x89;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 206:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8a;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 304:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8b;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 400:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8c;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 404:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8d;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 500:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8e;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         default: {
             char status_str[16];
@@ -3354,6 +3391,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             n = h2_encode_string(dst + pos, dst_cap - pos, status_str);
             if (n == 0) return 0;
             pos += n;
+            list_size = h2_header_list_add(list_size, 7, strlen(status_str));
             break;
         }
     }
@@ -3406,6 +3444,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
         size_t n = h2_encode_string(dst + pos, dst_cap - pos, cl_str);
         if (n == 0) return 0;
         pos += n;
+        list_size = h2_header_list_add(list_size, 14, strlen(cl_str));
     }
 
     bool have_date = false;
@@ -3426,6 +3465,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
         n = h2_encode_string(dst + pos, dst_cap - pos, date_str);
         if (n == 0) return 0;
         pos += n;
+        list_size = h2_header_list_add(list_size, 4, strlen(date_str));
     }
 
     cwist_http_header_node *curr = res->headers;
@@ -3477,10 +3517,12 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
                                             curr->value->data);
         if (n == 0) return 0;
         pos += n;
+        list_size = h2_header_list_add(list_size, curr->key->size, curr->value->size);
 
         curr = curr->next;
     }
 
+    if (out_list_size) *out_list_size = list_size;
     return pos;
 }
 
@@ -3540,7 +3582,7 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
  * with a large header set (big cookies, JWTs) abort the whole connection,
  * which browsers surface as ERR_INVALID_RESPONSE. */
 static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t *out_len,
-                                               bool grpc_mode, bool head) {
+                                               uint64_t *out_list_size, bool grpc_mode, bool head) {
     size_t cap = 16384;
     unsigned char *buf = NULL;
     while (cap <= (1u << 20)) {
@@ -3550,9 +3592,11 @@ static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t 
             return NULL;
         }
         buf = nb;
-        size_t n = h2_encode_response_headers(res, buf, cap, grpc_mode, head);
+        uint64_t list_size = 0;
+        size_t n = h2_encode_response_headers(res, buf, cap, grpc_mode, head, &list_size);
         if (n > 0) {
             *out_len = n;
+            if (out_list_size) *out_list_size = list_size;
             return buf;
         }
         cap *= 2;
@@ -3844,6 +3888,17 @@ int cwist_http2_stream_send_headers(cwist_h2_stream *stream, int status,
                                     int end_stream) {
     if (!stream || !stream->hc) return -1;
     h2_conn *hc = stream->hc;
+    char status_str[16];
+    snprintf(status_str, sizeof(status_str), "%d", status);
+    uint64_t list_size = h2_header_list_add(0, 7, strlen(status_str));
+    uint64_t pairs_size = h2_header_pairs_list_size(headers, header_count);
+    list_size = (pairs_size > UINT64_MAX - list_size) ? UINT64_MAX : list_size + pairs_size;
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u headers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE",
+                       stream->stream_id, (unsigned long long)list_size);
+        return -1;
+    }
     h2_out_lock(hc);
     size_t block_len = 0;
     unsigned char *block = h2_encode_stream_block_locked(status, headers, header_count, &block_len);
@@ -3945,6 +4000,13 @@ int cwist_http2_stream_send_trailers(cwist_h2_stream *stream, const cwist_http2_
                                      size_t trailer_count) {
     if (!stream || !stream->hc) return -1;
     h2_conn *hc = stream->hc;
+    uint64_t list_size = h2_header_pairs_list_size(trailers, trailer_count);
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u trailers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE",
+                       stream->stream_id, (unsigned long long)list_size);
+        return -1;
+    }
     unsigned char stack_block[1024];
     size_t block_len =
         h2_encode_header_pairs(stack_block, sizeof(stack_block), trailers, trailer_count);
@@ -4040,6 +4102,13 @@ static int h2_send_grpc_trailers(h2_conn *hc, uint32_t stream_id, cwist_http_res
         pairs[count].value = pushback;
         count++;
     }
+    uint64_t list_size = h2_header_pairs_list_size(pairs, count);
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u gRPC trailers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                       stream_id, (unsigned long long)list_size);
+        return h2_write_rst_raw(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+    }
     unsigned char stack_block[1024];
     size_t block_len = h2_encode_header_pairs(stack_block, sizeof(stack_block), pairs, count);
     unsigned char *block = stack_block;
@@ -4075,7 +4144,8 @@ static int h2_send_grpc_trailers(h2_conn *hc, uint32_t stream_id, cwist_http_res
 static int h2_send_grpc_trailers_only(h2_conn *hc, uint32_t stream_id, cwist_http_response *res,
                                       uint32_t max_frame) {
     size_t base_len = 0;
-    unsigned char *block = h2_encode_response_block(res, &base_len, true, false);
+    uint64_t base_list_size = 0;
+    unsigned char *block = h2_encode_response_block(res, &base_len, &base_list_size, true, false);
     if (!block) return -1;
     const char *status = h2_grpc_header_value(res, "grpc-status");
     const char *message = h2_grpc_header_value(res, "grpc-message");
@@ -4094,6 +4164,16 @@ static int h2_send_grpc_trailers_only(h2_conn *hc, uint32_t stream_id, cwist_htt
         pairs[count].name = "grpc-retry-pushback-ms";
         pairs[count].value = pushback;
         count++;
+    }
+    uint64_t pairs_size = h2_header_pairs_list_size(pairs, count);
+    uint64_t total_list_size =
+        (pairs_size > UINT64_MAX - base_list_size) ? UINT64_MAX : base_list_size + pairs_size;
+    if (h2_exceeds_peer_header_list_size(hc, total_list_size)) {
+        cwist_free(block);
+        CWIST_LOG_WARN("[HTTP/2] stream %u gRPC trailers-only (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                       stream_id, (unsigned long long)total_list_size);
+        return h2_write_rst_raw(hc, stream_id, H2_ERR_INTERNAL_ERROR);
     }
     size_t cap = 4096;
     size_t tail_len = 0;
@@ -4182,8 +4262,17 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
             if (!grpc_mode) header_flags |= CWIST_HTTP2_FLAG_END_STREAM;
         }
         size_t block_len = 0;
-        unsigned char *block = h2_encode_response_block(res, &block_len, grpc_mode, head);
+        uint64_t list_size = 0;
+        unsigned char *block =
+            h2_encode_response_block(res, &block_len, &list_size, grpc_mode, head);
         if (!block) return -1;
+        if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+            cwist_free(block);
+            CWIST_LOG_WARN("[HTTP/2] stream %u response headers (%llu bytes) exceed peer "
+                           "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                           stream_id, (unsigned long long)list_size);
+            return h2_write_rst_raw(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+        }
         int rc = h2_send_header_block(hc, hc->conn, stream_id, block, block_len, max_frame,
                                       header_flags);
         cwist_free(block);
@@ -4810,7 +4899,10 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                 if (value < 16384 || value > 16777215) return H2_ERR_PROTOCOL_ERROR;
                 hc->peer_max_frame_size = value;
                 break;
-            case 0x6: /* SETTINGS_MAX_HEADER_LIST_SIZE */ break;
+            case 0x6: /* SETTINGS_MAX_HEADER_LIST_SIZE */
+                atomic_store_explicit(&hc->peer_max_header_list_size, (uint64_t)value,
+                                      memory_order_release);
+                break;
         }
     }
     return 0;

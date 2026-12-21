@@ -737,6 +737,96 @@ static void test_body_len_overflow(cwist_http_client *client) {
     printf("[%s] body_len > INT64_MAX rejected (#1731)\n", g_failures == f0 ? "PASS" : "FAIL");
 }
 
+static void test_connect_timeout_proxy_and_client_cert(cwist_http_client *client,
+                                                       const char *base) {
+    int f0 = g_failures;
+
+    /* Connect timeout: negative ignored, positive applied and survives reset. */
+    cwist_http_client_set_connect_timeout_ms(NULL, 1000);
+    cwist_http_client_set_connect_timeout_ms(client, -50);
+    CHECK(client->connect_timeout_ms == 0, "negative connect_timeout_ms ignored");
+    cwist_http_client_set_connect_timeout_ms(client, 2000);
+    CHECK(client->connect_timeout_ms == 2000, "connect_timeout_ms stored");
+
+    char url[128];
+    snprintf(url, sizeof(url), "%s/hello", base);
+    cwist_http_response *res = NULL;
+    cwist_error_t err = cwist_http_client_request(client, url, CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    CHECK(err.error.err_i16 == 0 && res && res->status_code == CWIST_HTTP_ACCEPTED,
+          "GET with connect_timeout_ms succeeded");
+    if (res) cwist_http_response_destroy(res);
+    cwist_http_client_set_connect_timeout_ms(client, 0);
+
+    /* Proxy configuration validation + live routing effect. */
+    CHECK(cwist_http_client_set_proxy(NULL, "http://127.0.0.1:8080").error.err_i16 == -1,
+          "NULL client rejected by set_proxy");
+    CHECK(cwist_http_client_set_proxy(client, "").error.err_i16 == -1,
+          "empty proxy URL rejected");
+    CHECK(cwist_http_client_set_proxy(client, "http://127.0.0.1:8080\r\nX: 1").error.err_i16 == -1,
+          "CRLF in proxy URL rejected");
+    CHECK(cwist_http_client_set_proxy(client, "http://127.0.0.1:8080\n").error.err_i16 == -1,
+          "LF in proxy URL rejected");
+
+    int closed_proxy_port = pick_free_port();
+    CHECK(closed_proxy_port > 0, "picked free port for closed proxy test");
+    char proxy_url[64];
+    snprintf(proxy_url, sizeof(proxy_url), "http://127.0.0.1:%d", closed_proxy_port);
+    CHECK(cwist_http_client_set_proxy(client, proxy_url).error.err_i16 == 0,
+          "valid proxy URL accepted");
+    CHECK(client->proxy_url && strcmp(client->proxy_url, proxy_url) == 0,
+          "proxy_url persisted on client");
+
+    /* With proxy pointing to a closed port, request to live server must fail. */
+    res = NULL;
+    err = cwist_http_client_request(client, url, CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    CHECK(err.error.err_i16 != 0 && res == NULL, "request through closed proxy failed");
+    if (res) cwist_http_response_destroy(res);
+
+    /* Clearing proxy restores direct connectivity. */
+    CHECK(cwist_http_client_set_proxy(client, NULL).error.err_i16 == 0, "clear proxy succeeded");
+    CHECK(client->proxy_url == NULL, "proxy_url cleared");
+    res = NULL;
+    err = cwist_http_client_request(client, url, CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    CHECK(err.error.err_i16 == 0 && res && res->status_code == CWIST_HTTP_ACCEPTED,
+          "GET after clearing proxy succeeded");
+    if (res) cwist_http_response_destroy(res);
+
+    /* Client certificate / mTLS configuration validation. */
+    CHECK(cwist_http_client_set_client_cert(NULL, "/tmp/c.pem", "/tmp/k.pem").error.err_i16 == -1,
+          "NULL client rejected by set_client_cert");
+    CHECK(cwist_http_client_set_client_cert(client, NULL, "/tmp/k.pem").error.err_i16 == -1,
+          "key without cert rejected");
+    CHECK(cwist_http_client_set_client_cert(client, "", "/tmp/k.pem").error.err_i16 == -1,
+          "empty cert path rejected");
+    CHECK(cwist_http_client_set_client_cert(client, "/tmp/c.pem", "").error.err_i16 == -1,
+          "empty key path rejected");
+    CHECK(cwist_http_client_set_client_cert(client, "/tmp/c\r\n.pem", NULL).error.err_i16 == -1,
+          "CRLF in cert path rejected");
+    CHECK(cwist_http_client_set_client_cert(client, "/tmp/c.pem", "/tmp/k\n.pem").error.err_i16 ==
+              -1,
+          "LF in key path rejected");
+
+    CHECK(cwist_http_client_set_client_cert(client, "/tmp/client.pem", "/tmp/client.key")
+              .error.err_i16 == 0,
+          "cert + key accepted");
+    CHECK(client->client_cert_path && strcmp(client->client_cert_path, "/tmp/client.pem") == 0 &&
+              client->client_key_path && strcmp(client->client_key_path, "/tmp/client.key") == 0,
+          "cert and key stored");
+
+    CHECK(cwist_http_client_set_client_cert(client, "/tmp/combined.pem", NULL).error.err_i16 == 0,
+          "combined cert-only PEM accepted");
+    CHECK(client->client_cert_path && strcmp(client->client_cert_path, "/tmp/combined.pem") == 0 &&
+              client->client_key_path == NULL,
+          "key cleared when replaced by combined PEM");
+
+    CHECK(cwist_http_client_set_client_cert(client, NULL, NULL).error.err_i16 == 0,
+          "clear client cert succeeded");
+    CHECK(client->client_cert_path == NULL && client->client_key_path == NULL,
+          "cert and key cleared");
+
+    report(f0, "connect timeout, proxy, and client cert configuration");
+}
+
 int main(void) {
     printf("Testing cwist_http_client against a loopback CWIST server...\n");
     test_status_line_is_length_delimited();
@@ -791,6 +881,7 @@ int main(void) {
         test_body_allocation_failure(client, base);
 #endif
         test_file_head_content_length(client);
+        test_connect_timeout_proxy_and_client_cert(client, base);
     }
 
     g_failures += stop_server(pid);

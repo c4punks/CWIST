@@ -7,7 +7,9 @@
 #define __CWIST_JSON_BUILDER_H__
 
 #include <cwist/core/sstring/sstring.h>
+#include <cwist/sys/err/cwist_err.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 /**
  * @brief Simple JSON string builder utility.
@@ -94,6 +96,50 @@ void cwist_json_add_bool(cwist_json_builder *b, const char *key, bool value);
  * @brief Add a null value.
  */
 void cwist_json_add_null(cwist_json_builder *b, const char *key);
+
+/**
+ * @brief Add a signed 64-bit integer value.
+ * @param b   Builder to update.
+ * @param key Member name; required inside an object, ignored elsewhere.
+ * @param val Signed 64-bit integer payload formatted in base 10.
+ * @return CWIST_SUCCESS on success, or an error on invalid input/OOM.
+ */
+cwist_error_t cwist_json_add_int64(cwist_json_builder *b, const char *key, int64_t val);
+
+/**
+ * @brief Add an unsigned 64-bit integer value.
+ * @param b   Builder to update.
+ * @param key Member name; required inside an object, ignored elsewhere.
+ * @param val Unsigned 64-bit integer payload formatted in base 10.
+ * @return CWIST_SUCCESS on success, or an error on invalid input/OOM.
+ */
+cwist_error_t cwist_json_add_uint64(cwist_json_builder *b, const char *key, uint64_t val);
+
+/**
+ * @brief Add a finite IEEE-754 double value.
+ *
+ * Non-finite values (NaN, +Inf, -Inf) are rejected with
+ * CWIST_ERROR_INVALID_PARAM without corrupting the builder state.
+ *
+ * @param b   Builder to update.
+ * @param key Member name; required inside an object, ignored elsewhere.
+ * @param val Finite double value to format.
+ * @return CWIST_SUCCESS on success, or an error on invalid input/OOM.
+ */
+cwist_error_t cwist_json_add_double(cwist_json_builder *b, const char *key, double val);
+
+/**
+ * @brief Add a pre-serialized raw JSON value verbatim.
+ *
+ * NULL or blank @p raw_json is rejected with CWIST_ERROR_INVALID_PARAM
+ * without corrupting the builder state.
+ *
+ * @param b        Builder to update.
+ * @param key      Member name; required inside an object, ignored elsewhere.
+ * @param raw_json Pre-serialized JSON value text (object, array, primitive).
+ * @return CWIST_SUCCESS on success, or an error on invalid input/OOM.
+ */
+cwist_error_t cwist_json_add_raw(cwist_json_builder *b, const char *key, const char *raw_json);
 
 /**
  * @brief Returns the raw string buffer. Invalidated on destroy.

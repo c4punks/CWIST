@@ -377,6 +377,127 @@ static void test_graphql_budgets(void) {
     puts("GraphQL budget limits: OK");
 }
 
+static int dir_resolver_calls;
+static cJSON *echo_args_resolver(const cJSON *args, const cJSON *variables, void *ctx) {
+    (void)variables;
+    (void)ctx;
+    dir_resolver_calls++;
+    return args ? cJSON_Duplicate(args, true) : cJSON_CreateObject();
+}
+
+static cJSON *typed_profile_resolver(const cJSON *args, const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    cJSON *obj = cJSON_CreateObject();
+    cJSON_AddStringToObject(obj, "__typename", "UserProfile");
+    cJSON_AddStringToObject(obj, "handle", "alice");
+    cJSON *meta = cJSON_CreateObject();
+    cJSON_AddNumberToObject(meta, "score", 99);
+    cJSON_AddItemToObject(obj, "meta", meta);
+    return obj;
+}
+
+static void test_graphql_literals_directives_and_typename(void) {
+    cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+    assert(schema != NULL);
+    assert(cwist_graphql_add_query(schema, "echo", echo_args_resolver, NULL));
+    assert(cwist_graphql_add_query(schema, "profile", typed_profile_resolver, NULL));
+    assert(cwist_graphql_add_mutation(schema, "echo", echo_args_resolver, NULL));
+
+    /* 1. Input object literals, list literals, and enum literals in arguments. */
+    cwist_sstring *out = run_query(
+        schema,
+        "{ echo(status: ACTIVE, tags: [1, \"a\", true, null, PENDING], "
+        "filter: { role: ADMIN, ids: [10, 20], nested: { ok: false } }) }");
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strstr(out->data, "\"status\":\"ACTIVE\""));
+    assert(strstr(out->data, "\"tags\":[1,\"a\",true,null,\"PENDING\"]"));
+    assert(strstr(out->data, "\"role\":\"ADMIN\""));
+    assert(strstr(out->data, "\"ids\":[10,20]"));
+    assert(strstr(out->data, "\"ok\":false"));
+    cwist_sstring_destroy(out);
+
+    /* Variables inside list and input object literals. */
+    out = NULL;
+    assert(cwist_graphql_execute(
+               schema,
+               "{\"query\":\"{ echo(filter: { name: $n, list: [$x, ACTIVE] }) }\","
+               "\"variables\":{\"n\":\"bob\",\"x\":7}}",
+               &out)
+               .error.err_i16 == 0);
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strstr(out->data, "\"name\":\"bob\""));
+    assert(strstr(out->data, "\"list\":[7,\"ACTIVE\"]"));
+    cwist_sstring_destroy(out);
+
+    /* Duplicate field in input object and recursion depth cap. */
+    out = run_query(schema, "{ echo(f: { a: 1, a: 2 }) }");
+    assert(strstr(out->data, "Duplicate input object field"));
+    cwist_sstring_destroy(out);
+
+    out = run_query(schema, "{ echo(f: [[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]) }");
+    assert(strstr(out->data, "nesting depth exceeds maximum"));
+    cwist_sstring_destroy(out);
+
+    /* 2. @include and @skip directives with literals and $var references. */
+    dir_resolver_calls = 0;
+    out = NULL;
+    assert(cwist_graphql_execute(
+               schema,
+               "{\"query\":\"{ a: echo(v: 1) @include(if: true) "
+               "b: echo(v: 2) @include(if: false) "
+               "c: echo(v: 3) @skip(if: true) "
+               "d: echo(v: 4) @skip(if: false) "
+               "e: echo(v: 5) @include(if: $yes) @skip(if: $no) "
+               "f: echo(v: 6) @include(if: $yes) @skip(if: $yes) "
+               "g: profile @skip(if: true) { handle } }\","
+               "\"variables\":{\"yes\":true,\"no\":false}}",
+               &out)
+               .error.err_i16 == 0);
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strstr(out->data, "\"a\":{\"v\":1}"));
+    assert(!strstr(out->data, "\"b\":"));
+    assert(!strstr(out->data, "\"c\":"));
+    assert(strstr(out->data, "\"d\":{\"v\":4}"));
+    assert(strstr(out->data, "\"e\":{\"v\":5}"));
+    assert(!strstr(out->data, "\"f\":"));
+    assert(!strstr(out->data, "\"g\":"));
+    /* Only a, d, e executed (skipped fields must not invoke resolvers). */
+    assert(dir_resolver_calls == 3);
+    cwist_sstring_destroy(out);
+
+    /* Non-boolean directive arg and unknown directive are rejected. */
+    out = run_query(schema, "{ echo @include(if: \"yes\") }");
+    assert(strstr(out->data, "\"errors\""));
+    cwist_sstring_destroy(out);
+
+    out = run_query(schema, "{ echo @bogus(if: true) }");
+    assert(strstr(out->data, "Unsupported directive"));
+    cwist_sstring_destroy(out);
+
+    /* 3. __typename introspection on root Query, root Mutation, and sub-objects. */
+    out = run_query(schema, "{ __typename rootKind: __typename profile { __typename handle meta { __typename score } } }");
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strstr(out->data, "\"__typename\":\"Query\""));
+    assert(strstr(out->data, "\"rootKind\":\"Query\""));
+    assert(strstr(out->data, "\"profile\":{\"__typename\":\"UserProfile\",\"handle\":\"alice\","
+                             "\"meta\":{\"__typename\":\"Object\",\"score\":99}}"));
+    cwist_sstring_destroy(out);
+
+    out = run_query(schema, "mutation { __typename }");
+    assert(!strstr(out->data, "\"errors\""));
+    assert(strcmp(out->data, "{\"data\":{\"__typename\":\"Mutation\"}}") == 0);
+    cwist_sstring_destroy(out);
+
+    out = run_query(schema, "{ __typename { nested } }");
+    assert(strstr(out->data, "Selection set cannot be applied to a scalar value"));
+    cwist_sstring_destroy(out);
+
+    cwist_graphql_schema_destroy(schema);
+    puts("GraphQL literals, directives, and __typename: OK");
+}
+
 int main(void) {
     cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
     assert(schema);
@@ -573,6 +694,7 @@ int main(void) {
     test_number_arguments();
     test_request_validation_and_operation_selection();
     test_graphql_budgets();
+    test_graphql_literals_directives_and_typename();
 #ifdef CWIST_TEST_WRAP
     test_graphql_allocation_failures();
     test_output_allocation_failures();

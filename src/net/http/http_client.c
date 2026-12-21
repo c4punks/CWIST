@@ -207,10 +207,14 @@ struct cwist_http_client {
     pthread_mutex_t lock;
     int follow_redirects;
     int timeout_ms;
+    long connect_timeout_ms;
     char *ca_bundle;
     int altsvc_enabled;
     char *altsvc_db;
     char *file_root;
+    char *proxy_url;
+    char *client_cert_path;
+    char *client_key_path;
 };
 
 /**
@@ -247,10 +251,14 @@ cwist_http_client *cwist_http_client_create(void) {
 
     client->follow_redirects = 1;
     client->timeout_ms = 30000;
+    client->connect_timeout_ms = 0;
     client->ca_bundle = NULL;
     client->altsvc_enabled = 0;
     client->altsvc_db = NULL;
     client->file_root = NULL;
+    client->proxy_url = NULL;
+    client->client_cert_path = NULL;
+    client->client_key_path = NULL;
 
     curl_easy_setopt(client->curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(client->curl, CURLOPT_MAXREDIRS, 10L);
@@ -281,6 +289,9 @@ void cwist_http_client_destroy(cwist_http_client *client) {
     cwist_free(client->ca_bundle);
     cwist_free(client->altsvc_db);
     cwist_free(client->file_root);
+    cwist_free(client->proxy_url);
+    cwist_free(client->client_cert_path);
+    cwist_free(client->client_key_path);
     pthread_mutex_destroy(&client->lock);
     cwist_free(client);
     cwist_curl_global_release();
@@ -322,6 +333,91 @@ void cwist_http_client_set_timeout_ms(cwist_http_client *client, int timeout_ms)
     pthread_mutex_lock(&client->lock);
     cwist_http_client_set_timeout_ms_locked(client, timeout_ms);
     pthread_mutex_unlock(&client->lock);
+}
+
+static bool hc_option_string_ok(const char *s) {
+    if (!s || !*s) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f) return false;
+    }
+    return true;
+}
+
+static cwist_error_t hc_result(int16_t code) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = code;
+    return err;
+}
+
+void cwist_http_client_set_connect_timeout_ms(cwist_http_client *client, long timeout_ms) {
+    if (!client || timeout_ms < 0) return;
+    pthread_mutex_lock(&client->lock);
+    client->connect_timeout_ms = timeout_ms;
+    curl_easy_setopt(client->curl, CURLOPT_CONNECTTIMEOUT_MS, timeout_ms);
+    pthread_mutex_unlock(&client->lock);
+}
+
+cwist_error_t cwist_http_client_set_proxy(cwist_http_client *client, const char *proxy_url) {
+    if (!client) return hc_result(-1);
+    if (!proxy_url) {
+        pthread_mutex_lock(&client->lock);
+        cwist_free(client->proxy_url);
+        client->proxy_url = NULL;
+        curl_easy_setopt(client->curl, CURLOPT_PROXY, NULL);
+        pthread_mutex_unlock(&client->lock);
+        return hc_result(0);
+    }
+    if (!hc_option_string_ok(proxy_url)) return hc_result(-1);
+    char *copy = cwist_strdup(proxy_url);
+    if (!copy) return hc_result(-1);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+
+    pthread_mutex_lock(&client->lock);
+    cwist_free(client->proxy_url);
+    client->proxy_url = copy;
+    curl_easy_setopt(client->curl, CURLOPT_PROXY, client->proxy_url);
+    pthread_mutex_unlock(&client->lock);
+    return hc_result(0);
+}
+
+cwist_error_t cwist_http_client_set_client_cert(cwist_http_client *client, const char *cert_path,
+                                                const char *key_path) {
+    if (!client) return hc_result(-1);
+    if (!cert_path && !key_path) {
+        pthread_mutex_lock(&client->lock);
+        cwist_free(client->client_cert_path);
+        cwist_free(client->client_key_path);
+        client->client_cert_path = NULL;
+        client->client_key_path = NULL;
+        curl_easy_setopt(client->curl, CURLOPT_SSLCERT, NULL);
+        curl_easy_setopt(client->curl, CURLOPT_SSLKEY, NULL);
+        pthread_mutex_unlock(&client->lock);
+        return hc_result(0);
+    }
+    if (!cert_path || !hc_option_string_ok(cert_path)) return hc_result(-1);
+    if (key_path && !hc_option_string_ok(key_path)) return hc_result(-1);
+
+    char *cert_copy = cwist_strdup(cert_path);
+    if (!cert_copy) return hc_result(-1);
+    char *key_copy = key_path ? cwist_strdup(key_path) : NULL;
+    if (key_path && !key_copy) {
+        cwist_free(cert_copy);
+        return hc_result(-1);
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(cert_copy);
+        if (key_copy) cwist_gc_scope_disown(key_copy);
+    }
+
+    pthread_mutex_lock(&client->lock);
+    cwist_free(client->client_cert_path);
+    cwist_free(client->client_key_path);
+    client->client_cert_path = cert_copy;
+    client->client_key_path = key_copy;
+    curl_easy_setopt(client->curl, CURLOPT_SSLCERT, client->client_cert_path);
+    curl_easy_setopt(client->curl, CURLOPT_SSLKEY, client->client_key_path);
+    pthread_mutex_unlock(&client->lock);
+    return hc_result(0);
 }
 
 static int cwist_http_client_set_file_root_locked(cwist_http_client *client, const char *root_dir) {
@@ -595,12 +691,24 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
 #endif
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)client->timeout_ms);
+    if (client->connect_timeout_ms > 0) {
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, client->connect_timeout_ms);
+    }
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
     if (client->ca_bundle) {
         curl_easy_setopt(curl, CURLOPT_CAINFO, client->ca_bundle);
+    }
+    if (client->proxy_url) {
+        curl_easy_setopt(curl, CURLOPT_PROXY, client->proxy_url);
+    }
+    if (client->client_cert_path) {
+        curl_easy_setopt(curl, CURLOPT_SSLCERT, client->client_cert_path);
+    }
+    if (client->client_key_path) {
+        curl_easy_setopt(curl, CURLOPT_SSLKEY, client->client_key_path);
     }
     if (client->altsvc_enabled) {
         curl_easy_setopt(curl, CURLOPT_ALTSVC_CTRL,

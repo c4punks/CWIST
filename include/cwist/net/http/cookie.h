@@ -65,6 +65,24 @@ int cwist_cookie_set(cwist_http_response *res, const char *name, const char *val
                      const cwist_cookie_options *opts);
 
 /**
+ * @brief Add a Set-Cookie header with optional RFC 6265 Expires and CHIPS Partitioned attributes.
+ *
+ * When @p partitioned is true, CHIPS requires @p opts to be non-NULL with
+ * @c opts->secure set to true; otherwise the call fails without modifying @p res.
+ *
+ * @param res               Response to modify.
+ * @param name              Cookie name.
+ * @param value             Cookie value (will be encoded).
+ * @param opts              Optional attributes. May be NULL unless required (e.g. partitioned).
+ * @param expires_http_date Optional RFC 6265 / IMF-fixdate Expires value; NULL omits Expires.
+ * @param partitioned       True to emit the CHIPS Partitioned attribute (requires Secure).
+ * @return CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on validation or allocation failure.
+ */
+cwist_error_t cwist_cookie_set_ex(cwist_http_response *res, const char *name, const char *value,
+                                  const cwist_cookie_options *opts, const char *expires_http_date,
+                                  bool partitioned);
+
+/**
  * @brief Add a Set-Cookie header that deletes a cookie.
  */
 int cwist_cookie_delete(cwist_http_response *res, const char *name);

@@ -233,11 +233,48 @@ static int stun_hmac_sha1(const uint8_t *hdr, const uint8_t *body, size_t body_l
  *       header, with the header's length field adjusted to end at the MI
  *       attribute, per RFC 5389.
  */
+typedef struct {
+    const uint8_t *msg;
+    size_t fp_off;
+    uint32_t fp_val;
+    bool found;
+    bool valid;
+} fp_find_arg;
+
+static bool find_fp_cb(uint16_t type, const uint8_t *val, uint16_t val_len, void *arg) {
+    if (type != ATTR_FINGERPRINT) return true;
+    fp_find_arg *a = arg;
+    if (a->found || val_len != 4) {
+        a->valid = false;
+        return false;
+    }
+    a->found = true;
+    a->valid = true;
+    a->fp_off = (size_t)(val - a->msg) - 4;
+    a->fp_val = rd32(val);
+    return true;
+}
+
+/** @brief Validate the STUN FINGERPRINT (0x8028) CRC-32 ^ 0x5354554E when present.
+ *  Per RFC 5389 section 15.5, FINGERPRINT must be 4 bytes and the last attribute.
+ *  Returns true when no FINGERPRINT attribute is present or when its CRC matches. */
+static bool stun_validate_fingerprint(const uint8_t *buf, size_t len) {
+    fp_find_arg a = {.msg = buf, .valid = true};
+    if (!walk_attrs(buf, len, find_fp_cb, &a)) return false;
+    if (!a.found) return true;
+    if (!a.valid) return false;
+    uint16_t msg_len = rd16(buf + 2);
+    if (a.fp_off + 8 != STUN_HDR_LEN + (size_t)msg_len) return false;
+    uint32_t c = crc32_update(0xFFFFFFFFu, buf, a.fp_off) ^ 0xFFFFFFFFu;
+    return (c ^ 0x5354554Eu) == a.fp_val;
+}
+
 int cwist_ice_stun_validate_request(const uint8_t *buf, size_t len, const char *pwd) {
     uint8_t hmac[EVP_MAX_MD_SIZE];
     size_t mi_off;
     if (!buf || !pwd) return 0;
     if (!cwist_ice_stun_is_message(buf, len)) return 0;
+    if (!stun_validate_fingerprint(buf, len)) return 0;
     if (!find_mi(buf, len, &mi_off)) return 0;
     /* MI covers the message up to and including the MI attribute header, with
      * the message length field set to end at the MI attribute. */

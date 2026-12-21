@@ -30,6 +30,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <usrsctp.h>
 
 #define BIG_LEN 200000
 
@@ -259,7 +260,10 @@ static void unit_checks(void) {
         injected[3] = 20;
         int injected_len =
             cwist_ice_stun_sign_request(injected, sizeof(injected), 40, "testpassword0123456789");
-        assert(injected_len > 0);
+        assert(injected_len > 8);
+        /* Strip trailing FINGERPRINT so we test an MI-only packet with an
+         * unauthenticated USE-CANDIDATE appended after MESSAGE-INTEGRITY. */
+        injected_len -= 8;
         memset(injected + injected_len, 0, 4);
         injected[injected_len + 1] = 0x25;
         injected_len += 4;
@@ -269,6 +273,38 @@ static void unit_checks(void) {
         assert(cwist_ice_stun_validate_request(injected, (size_t)injected_len,
                                                "testpassword0123456789") == 1);
         assert(!cwist_ice_stun_has_use_candidate(injected, (size_t)injected_len));
+
+        /* STUN FINGERPRINT (0x8028) validation: corrupted CRC, trailing attr
+         * after FINGERPRINT, and bad FINGERPRINT length must all be rejected. */
+        {
+            uint8_t bad_fp[512];
+            memcpy(bad_fp, req, (size_t)len);
+            bad_fp[len - 1] ^= 0x01;
+            assert(cwist_ice_stun_validate_request(bad_fp, (size_t)len,
+                                                   "testpassword0123456789") == 0);
+
+            /* Appending an attribute after FINGERPRINT violates RFC 5389 §15.5. */
+            memcpy(bad_fp, req, (size_t)len);
+            memset(bad_fp + len, 0, 4);
+            bad_fp[len + 1] = 0x25;
+            size_t bad_fp_len = (size_t)len + 4;
+            uint16_t bad_fp_body = (uint16_t)(bad_fp_len - 20);
+            bad_fp[2] = (uint8_t)(bad_fp_body >> 8);
+            bad_fp[3] = (uint8_t)bad_fp_body;
+            assert(cwist_ice_stun_validate_request(bad_fp, bad_fp_len,
+                                                   "testpassword0123456789") == 0);
+
+            /* FINGERPRINT with wrong length (8 instead of 4) must be rejected. */
+            memcpy(bad_fp, req, (size_t)len);
+            bad_fp[len - 6] = 8;
+            memset(bad_fp + len, 0, 4);
+            bad_fp_len = (size_t)len + 4;
+            bad_fp_body = (uint16_t)(bad_fp_len - 20);
+            bad_fp[2] = (uint8_t)(bad_fp_body >> 8);
+            bad_fp[3] = (uint8_t)bad_fp_body;
+            assert(cwist_ice_stun_validate_request(bad_fp, bad_fp_len,
+                                                   "testpassword0123456789") == 0);
+        }
 
         /* Exercise every mismatch position across the 20-byte HMAC (Issue #747) */
         size_t mi_pos = 0;
@@ -340,15 +376,26 @@ static void unit_checks(void) {
         assert(vector_parsed.sin_port == htons(32853));
         assert(vector_parsed.sin_addr.s_addr == htonl(0xC0000201));
 
+        /* Corrupted FINGERPRINT on a STUN Binding response must be rejected. */
+        {
+            uint8_t bad_resp[512];
+            memcpy(bad_resp, resp, (size_t)rlen);
+            bad_resp[rlen - 1] ^= 0x80;
+            struct sockaddr_in bad_parsed;
+            assert(cwist_ice_stun_parse_response(bad_resp, (size_t)rlen, txid,
+                                                 "testpassword0123456789", &bad_parsed) == 0);
+        }
+
         uint8_t trailing_req[512];
-        memcpy(trailing_req, req, (size_t)len);
-        trailing_req[len] = 0x00;
-        trailing_req[len + 1] = 0x06;
-        trailing_req[len + 2] = 0x00;
-        trailing_req[len + 3] = 0x03;
-        memcpy(trailing_req + len + 4, "r:x", 3);
-        trailing_req[len + 7] = 0;
-        size_t trailing_req_len = (size_t)len + 8;
+        size_t req_no_fp = (size_t)len - 8;
+        memcpy(trailing_req, req, req_no_fp);
+        trailing_req[req_no_fp] = 0x00;
+        trailing_req[req_no_fp + 1] = 0x06;
+        trailing_req[req_no_fp + 2] = 0x00;
+        trailing_req[req_no_fp + 3] = 0x03;
+        memcpy(trailing_req + req_no_fp + 4, "r:x", 3);
+        trailing_req[req_no_fp + 7] = 0;
+        size_t trailing_req_len = req_no_fp + 8;
         uint16_t trailing_body = (uint16_t)(trailing_req_len - 20);
         trailing_req[2] = (uint8_t)(trailing_body >> 8);
         trailing_req[3] = (uint8_t)trailing_body;
@@ -359,17 +406,18 @@ static void unit_checks(void) {
         assert(strcmp(rfrag, "lfrag") == 0);
 
         uint8_t trailing_resp[512];
-        memcpy(trailing_resp, resp, (size_t)rlen);
-        trailing_resp[rlen] = 0x00;
-        trailing_resp[rlen + 1] = 0x20;
-        trailing_resp[rlen + 2] = 0x00;
-        trailing_resp[rlen + 3] = 0x08;
-        trailing_resp[rlen + 4] = 0x00;
-        trailing_resp[rlen + 5] = 0x01;
-        trailing_resp[rlen + 6] = 0x00;
-        trailing_resp[rlen + 7] = 0x00;
-        memset(trailing_resp + rlen + 8, 0, 4);
-        size_t trailing_resp_len = (size_t)rlen + 12;
+        size_t resp_no_fp = (size_t)rlen - 8;
+        memcpy(trailing_resp, resp, resp_no_fp);
+        trailing_resp[resp_no_fp] = 0x00;
+        trailing_resp[resp_no_fp + 1] = 0x20;
+        trailing_resp[resp_no_fp + 2] = 0x00;
+        trailing_resp[resp_no_fp + 3] = 0x08;
+        trailing_resp[resp_no_fp + 4] = 0x00;
+        trailing_resp[resp_no_fp + 5] = 0x01;
+        trailing_resp[resp_no_fp + 6] = 0x00;
+        trailing_resp[resp_no_fp + 7] = 0x00;
+        memset(trailing_resp + resp_no_fp + 8, 0, 4);
+        size_t trailing_resp_len = resp_no_fp + 12;
         trailing_body = (uint16_t)(trailing_resp_len - 20);
         trailing_resp[2] = (uint8_t)(trailing_body >> 8);
         trailing_resp[3] = (uint8_t)trailing_body;
@@ -1181,6 +1229,133 @@ static void test_concurrent_kick_and_dcep_ack_retry(void) {
     printf("concurrent kick_post & DCEP_ACK retry (#1865): ok\n");
 }
 
+typedef struct {
+    cwist_webrtc_conn *conn;
+    atomic_int done;
+    int rc;
+} dcep_open_send_t;
+
+static void send_custom_dcep_open(struct socket *sock, uint16_t sid, uint8_t ch_type,
+                                  uint32_t reliability, const char *label) {
+    uint8_t msg[64];
+    size_t l = strlen(label);
+    msg[0] = 0x03; /* DCEP_OPEN */
+    msg[1] = ch_type;
+    msg[2] = 0;
+    msg[3] = 0; /* priority */
+    msg[4] = (uint8_t)(reliability >> 24);
+    msg[5] = (uint8_t)(reliability >> 16);
+    msg[6] = (uint8_t)(reliability >> 8);
+    msg[7] = (uint8_t)reliability;
+    msg[8] = (uint8_t)(l >> 8);
+    msg[9] = (uint8_t)l;
+    msg[10] = 0;
+    msg[11] = 0;
+    memcpy(msg + 12, label, l);
+    struct sctp_sndinfo info;
+    memset(&info, 0, sizeof(info));
+    info.snd_sid = sid;
+    info.snd_ppid = htonl(50); /* PPID_DCEP */
+    ssize_t rc = usrsctp_sendv(sock, msg, 12 + l, NULL, 0, &info, sizeof(info),
+                               SCTP_SENDV_SNDINFO, 0);
+    assert(rc >= 0);
+}
+
+static void dcep_open_probe_cb(void *arg) {
+    dcep_open_send_t *p = (dcep_open_send_t *)arg;
+    assert(p->conn && p->conn->sctp_sock);
+    /* Stream 3: unordered + partial reliable timed (250 ms). */
+    send_custom_dcep_open(p->conn->sctp_sock, 3, 0x82, 250, "unord-ttl");
+    /* Stream 5: ordered + partial reliable rexmit (3). */
+    send_custom_dcep_open(p->conn->sctp_sock, 5, 0x01, 3, "ord-rtx");
+    /* Stream 7: invalid channel_type (0x05) -> must be ignored by server. */
+    send_custom_dcep_open(p->conn->sctp_sock, 7, 0x05, 0, "bad-type");
+    p->rc = 0;
+    atomic_store(&p->done, 1);
+}
+
+typedef struct {
+    atomic_int opened_s3;
+    atomic_int opened_s5;
+    atomic_int opened_s7;
+    atomic_int rx_s3;
+    atomic_int rx_s5;
+} dcep_mode_state_t;
+
+static void dcep_mode_on_channel(cwist_webrtc_conn *conn, uint16_t channel, const char *label,
+                                 void *user) {
+    dcep_mode_state_t *st = (dcep_mode_state_t *)user;
+    if (channel == 3 && strcmp(label, "unord-ttl") == 0) {
+        atomic_fetch_add(&st->opened_s3, 1);
+        /* Echo back on the unordered timed channel to exercise PR-SCTP TTL + UNORDERED. */
+        assert(cwist_webrtc_conn_send(conn, 3, (const uint8_t *)"u-ok", 4,
+                                      CWIST_WEBRTC_DATA_STRING) == 0);
+    } else if (channel == 5 && strcmp(label, "ord-rtx") == 0) {
+        atomic_fetch_add(&st->opened_s5, 1);
+        /* Echo back on the ordered rexmit channel to exercise PR-SCTP RTX. */
+        assert(cwist_webrtc_conn_send(conn, 5, (const uint8_t *)"r-ok", 4,
+                                      CWIST_WEBRTC_DATA_STRING) == 0);
+    } else if (channel == 7) {
+        atomic_fetch_add(&st->opened_s7, 1);
+    }
+}
+
+static void dcep_mode_client_msg(cwist_webrtc_conn *conn, uint16_t channel, const uint8_t *data,
+                                 size_t len, cwist_webrtc_data_type type, void *user) {
+    (void)conn;
+    (void)type;
+    dcep_mode_state_t *st = (dcep_mode_state_t *)user;
+    if (channel == 3 && len == 4 && memcmp(data, "u-ok", 4) == 0)
+        atomic_fetch_add(&st->rx_s3, 1);
+    else if (channel == 5 && len == 4 && memcmp(data, "r-ok", 4) == 0)
+        atomic_fetch_add(&st->rx_s5, 1);
+}
+
+static void test_dcep_channel_type_and_reliability(void) {
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new(0);
+    cwist_reactor_t *creactor = cwist_reactor_create();
+    assert(server && creactor);
+    cwist_webrtc_ctx *client = cwist_webrtc_ctx_new_on(creactor, 0);
+    assert(client);
+    pthread_t cth;
+    assert(pthread_create(&cth, NULL, reactor_main, creactor) == 0);
+
+    dcep_mode_state_t st;
+    memset(&st, 0, sizeof(st));
+    test_peer *sp = calloc(1, sizeof(*sp));
+    assert(sp);
+    cwist_webrtc_ctx_set_channel_handler(server, dcep_mode_on_channel, &st);
+    cwist_webrtc_ctx_set_message_handler(server, server_on_message, sp);
+    cwist_webrtc_ctx_set_message_handler(client, dcep_mode_client_msg, &st);
+
+    cwist_webrtc_conn *conn = dial(server, client);
+    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+           0);
+    assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
+
+    dcep_open_send_t probe = {.conn = conn, .done = 0, .rc = -1};
+    cwist_reactor_post_t post = {.cb = dcep_open_probe_cb, .ctx = &probe};
+    assert(cwist_reactor_post(creactor, &post));
+    assert(wait_flag(&probe.done, 1, 5000) == 0);
+    assert(probe.rc == 0);
+
+    assert(wait_flag(&st.opened_s3, 1, 5000) == 0);
+    assert(wait_flag(&st.opened_s5, 1, 5000) == 0);
+    assert(wait_flag(&st.rx_s3, 1, 5000) == 0);
+    assert(wait_flag(&st.rx_s5, 1, 5000) == 0);
+    assert(atomic_load(&st.opened_s7) == 0);
+
+    cwist_webrtc_conn_close(conn);
+    cwist_webrtc_conn_release(conn);
+    cwist_webrtc_ctx_free(client);
+    cwist_reactor_stop(creactor);
+    assert(pthread_join(cth, NULL) == 0);
+    cwist_reactor_destroy(creactor);
+    cwist_webrtc_ctx_free(server);
+    free(sp);
+    printf("DCEP channel_type (unordered / PR-SCTP rexmit & timed): ok\n");
+}
+
 int main(void) {
     unit_checks();
     test_end_to_end();
@@ -1193,6 +1368,7 @@ int main(void) {
     test_stale_conn_ufrag_fallback();
     test_dtls_cert_backdate_and_rotation();
     test_concurrent_kick_and_dcep_ack_retry();
+    test_dcep_channel_type_and_reliability();
     printf("test_webrtc: all assertions passed\n");
     return 0;
 }

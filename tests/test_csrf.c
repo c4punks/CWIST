@@ -339,6 +339,87 @@ static void test_csrf_session_binding_and_origin_checks(void) {
     printf("[csrf] session binding and origin checks OK\n");
 }
 
+static void test_csrf_multi_cookie_headers_and_rotation(void) {
+    cwist_app *app = cwist_app_create();
+    app->session_secret = strdup("h2-multi-cookie-secret");
+    cwist_middleware_func mw = cwist_mw_csrf(app);
+
+    /* Issue token when session cookie is in a separate Cookie header node (HTTP/2). */
+    cwist_http_request *seed = cwist_http_request_create();
+    cwist_http_response *seed_res = cwist_http_response_create();
+    seed->app = app;
+    seed->method = CWIST_HTTP_GET;
+    cwist_http_header_add(&seed->headers, "Cookie", "other=1");
+    cwist_http_header_add(&seed->headers, "Cookie", "cwist_session=sessH2");
+    next_called = 0;
+    mw(seed, seed_res, test_next);
+    assert(next_called == 1);
+    const char *tok = cwist_csrf_token(seed);
+    assert(tok && strlen(tok) == 129);
+
+    /* POST with csrf_token and cwist_session split across separate Cookie nodes. */
+    cwist_http_request *post = cwist_http_request_create();
+    cwist_http_response *post_res = cwist_http_response_create();
+    post->app = app;
+    post->method = CWIST_HTTP_POST;
+    char csrf_cookie[256];
+    snprintf(csrf_cookie, sizeof(csrf_cookie), "csrf_token=%s", tok);
+    cwist_http_header_add(&post->headers, "Cookie", "cwist_session=sessH2");
+    cwist_http_header_add(&post->headers, "Cookie", csrf_cookie);
+    cwist_http_header_add(&post->headers, "X-CSRF-Token", tok);
+    next_called = 0;
+    mw(post, post_res, test_next);
+    assert(next_called == 1 && post_res->status_code == CWIST_HTTP_OK);
+
+    /* Rotate token on the active request/response. */
+    cwist_error_t bad_err = cwist_csrf_rotate_token(NULL, post_res);
+    assert(!cwist_error_is_ok(&bad_err));
+    bad_err = cwist_csrf_rotate_token(post, NULL);
+    assert(!cwist_error_is_ok(&bad_err));
+
+    cwist_error_t rot_err = cwist_csrf_rotate_token(post, post_res);
+    assert(cwist_error_is_ok(&rot_err));
+    assert(response_has_set_cookie(post_res, "csrf_token="));
+    const char *rotated = cwist_csrf_token(post);
+    assert(rotated && strlen(rotated) == 129 && strcmp(rotated, tok) != 0);
+
+    /* Rotated token validates on a subsequent POST with split Cookie headers. */
+    cwist_http_request *post2 = cwist_http_request_create();
+    cwist_http_response *post2_res = cwist_http_response_create();
+    post2->app = app;
+    post2->method = CWIST_HTTP_POST;
+    snprintf(csrf_cookie, sizeof(csrf_cookie), "csrf_token=%s", rotated);
+    cwist_http_header_add(&post2->headers, "Cookie", csrf_cookie);
+    cwist_http_header_add(&post2->headers, "Cookie", "cwist_session=sessH2");
+    cwist_http_header_add(&post2->headers, "X-CSRF-Token", rotated);
+    next_called = 0;
+    mw(post2, post2_res, test_next);
+    assert(next_called == 1 && post2_res->status_code == CWIST_HTTP_OK);
+
+    /* Wrong session in second Cookie node rejects rotated token. */
+    cwist_http_request *post3 = cwist_http_request_create();
+    cwist_http_response *post3_res = cwist_http_response_create();
+    post3->app = app;
+    post3->method = CWIST_HTTP_POST;
+    cwist_http_header_add(&post3->headers, "Cookie", csrf_cookie);
+    cwist_http_header_add(&post3->headers, "Cookie", "cwist_session=wrongSess");
+    cwist_http_header_add(&post3->headers, "X-CSRF-Token", rotated);
+    next_called = 0;
+    mw(post3, post3_res, test_next);
+    assert(next_called == 0 && post3_res->status_code == CWIST_HTTP_FORBIDDEN);
+
+    cwist_http_response_destroy(post3_res);
+    cwist_http_request_destroy(post3);
+    cwist_http_response_destroy(post2_res);
+    cwist_http_request_destroy(post2);
+    cwist_http_response_destroy(post_res);
+    cwist_http_request_destroy(post);
+    cwist_http_response_destroy(seed_res);
+    cwist_http_request_destroy(seed);
+    cwist_app_destroy(app);
+    printf("[csrf] multi-cookie headers and token rotation OK\n");
+}
+
 int main(void) {
     test_csrf_safe_issues_cookie();
     test_csrf_unsafe_missing_rejected();
@@ -347,6 +428,7 @@ int main(void) {
     test_csrf_url_encoded_header_and_rejection();
     test_csrf_rejects_unsigned_cookie();
     test_csrf_session_binding_and_origin_checks();
+    test_csrf_multi_cookie_headers_and_rotation();
     printf("All CSRF tests passed.\n");
     return 0;
 }

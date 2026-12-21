@@ -318,3 +318,35 @@ cwist_error_t cwist_db_pool_query(cwist_db_pool_t *pool, const char *sql, cJSON 
     cwist_db_pool_release(pool, db);
     return err;
 }
+
+/** @brief Execute a parameterized SQL statement on a leased pooled connection.
+ * @param pool Pool to run the statement on.
+ * @param sql Single SQL statement with parameter placeholders.
+ * @param n_params Number of parameters.
+ * @param param_values Array of nullable parameter value strings.
+ * @return Execution result, or an INT16 error with code -1 if no connection could be acquired. */
+cwist_error_t cwist_db_pool_exec_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values) {
+    cwist_db *db = cwist_db_pool_acquire(pool);
+    if (!db) return pool_error();
+    cwist_error_t err = cwist_db_exec_params(db, sql, n_params, param_values);
+    cwist_db_pool_release(pool, db);
+    return err;
+}
+
+/** @brief Run a parameterized query on a leased pooled connection.
+ * @param pool Pool to run the query on.
+ * @param sql Single SQL query with parameter placeholders.
+ * @param n_params Number of parameters.
+ * @param param_values Array of nullable parameter value strings.
+ * @param result Output JSON result written by the query; caller owns and must free it.
+ * @return Query result, or an INT16 error with code -1 if no connection could be acquired. */
+cwist_error_t cwist_db_pool_query_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                         const char *const *param_values, cJSON **result) {
+    if (result) *result = NULL;
+    cwist_db *db = cwist_db_pool_acquire(pool);
+    if (!db) return pool_error();
+    cwist_error_t err = cwist_db_query_params(db, sql, n_params, param_values, result);
+    cwist_db_pool_release(pool, db);
+    return err;
+}

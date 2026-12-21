@@ -2,6 +2,7 @@
 
 #include "tls_chain.h"
 #include "curl_global.h"
+#include <cwist/core/mem/alloc.h>
 
 #include <curl/curl.h>
 
@@ -320,7 +321,7 @@ static size_t cwist_cert_fetch_write_cb(void *ptr, size_t size, size_t nmemb, vo
             new_cap *= 2;
         }
 
-        uint8_t *tmp = (uint8_t *)realloc(buf->data, new_cap);
+        uint8_t *tmp = (uint8_t *)cwist_realloc(buf->data, new_cap);
         if (!tmp) return 0;
         buf->data = tmp;
         buf->cap = new_cap;
@@ -347,7 +348,7 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
     if (!cwist_url_has_http_scheme(url) || !out) return false;
     memset(out, 0, sizeof(*out));
 
-    char *current_url = strdup(url);
+    char *current_url = cwist_strdup(url);
     if (!current_url) return false;
 
     bool ok = false;
@@ -365,7 +366,7 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
             break;
         }
 
-        free(out->data);
+        cwist_free(out->data);
         memset(out, 0, sizeof(*out));
 
         curl_easy_setopt(curl, CURLOPT_URL, current_url);
@@ -394,10 +395,10 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                 curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirect_url);
                 if (redirect_url && redirect_url[0]) {
-                    char *next_url = strdup(redirect_url);
+                    char *next_url = cwist_strdup(redirect_url);
                     curl_easy_cleanup(curl);
                     curl_slist_free_all(resolve);
-                    free(current_url);
+                    cwist_free(current_url);
                     current_url = next_url;
                     if (!current_url) break;
                     continue;
@@ -415,10 +416,10 @@ static bool cwist_fetch_cert_url(const char *url, cwist_cert_fetch_buffer *out) 
     }
 
     cwist_curl_global_release();
-    free(current_url);
+    cwist_free(current_url);
 
     if (!ok) {
-        free(out->data);
+        cwist_free(out->data);
         memset(out, 0, sizeof(*out));
         return false;
     }
@@ -708,13 +709,13 @@ static char *cwist_dup_aia_uri(const ACCESS_DESCRIPTION *desc) {
     const unsigned char *uri_data = ASN1_STRING_get0_data(uri);
     if (!uri_data || memchr(uri_data, '\0', (size_t)uri_len)) return NULL;
 
-    char *url = (char *)malloc((size_t)uri_len + 1);
+    char *url = (char *)cwist_alloc((size_t)uri_len + 1);
     if (!url) return NULL;
     memcpy(url, uri_data, (size_t)uri_len);
     url[uri_len] = '\0';
 
     if (!cwist_url_has_http_scheme(url)) {
-        free(url);
+        cwist_free(url);
         return NULL;
     }
     return url;
@@ -737,7 +738,7 @@ static X509 *cwist_fetch_issuer_from_url(const char *url, X509 *subject) {
     if (!cwist_fetch_cert_url(url, &buf)) return NULL;
 
     STACK_OF(X509) *certs = cwist_parse_certificates(buf.data, buf.len);
-    free(buf.data);
+    cwist_free(buf.data);
     if (!certs) return NULL;
 
     X509 *issuer = cwist_find_issuer(subject, certs);
@@ -778,7 +779,7 @@ static X509 *cwist_fetch_issuer_from_aia(X509 *subject) {
         if (!url) continue;
 
         issuer = cwist_fetch_issuer_from_url(url, subject);
-        free(url);
+        cwist_free(url);
         if (issuer) break;
     }
 
