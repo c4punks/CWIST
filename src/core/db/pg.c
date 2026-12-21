@@ -471,7 +471,9 @@ cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
     pthread_mutex_unlock(&pool->mtx);
 
     if (!conn) return NULL;
-    if (!cwist_pg_is_connected(conn)) {
+    bool healthy =
+        cwist_pg_is_connected(conn) && PQtransactionStatus(conn->conn) == PQTRANS_IDLE;
+    if (!healthy) {
         int saved_timeout = conn->query_timeout_ms;
         cwist_pg_t *fresh = cwist_pg_connect(pool->conninfo);
         if (fresh) {
@@ -483,6 +485,9 @@ cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
             pthread_mutex_unlock(&pool->mtx);
             return fresh;
         }
+        /* Tear down any still-open dirty/in-transaction session so the slot
+         * cannot be handed out without a clean reconnect (#1895). */
+        pg_abort_connection(conn);
         pthread_mutex_lock(&pool->mtx);
         pool->leased[slot] = false;
         pool->idle_slots[pool->idle_count++] = slot;
@@ -527,6 +532,10 @@ void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
                 fresh->pool_slot = slot;
                 cwist_pg_disconnect(conn);
                 conn = fresh;
+            } else {
+                /* Never return a dirty or in-transaction PGconn to idle_slots
+                 * if replacement reconnect fails (#1895). */
+                pg_abort_connection(conn);
             }
         }
     }
