@@ -82,6 +82,7 @@
 1	src/net/http/http3_client.c:client->out_dgram.data = malloc(len);
 1	src/net/http/http3_client.c:cwist_http3_client *client = calloc(1, sizeof(*client));
 1	src/net/http/http3_client.c:cwist_webtransport_client_session *session = calloc(1, sizeof(*session));
+1	src/net/http/http3_client.c:free(buf);
 3	src/net/http/http3_client.c:free(client);
 2	src/net/http/http3_client.c:free(client->host);
 2	src/net/http/http3_client.c:free(client->out_dgram.data);
