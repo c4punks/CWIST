@@ -630,6 +630,156 @@ static int t_redis_full_gc_disown(const char *host, int port) {
     return 0;
 }
 
+/* #1877: delayed enqueue directly into Redis ZSET, claimable only after delay_ms. */
+static int t_redis_enqueue_delayed(cwist_redis_t *conn) {
+    char name[96];
+    make_name(name, sizeof(name), "redis-delayed");
+    cwist_job_queue_t *q =
+        cwist_job_queue_create_redis(conn, &(cwist_job_queue_opts_t){.name = name});
+    CHECK(q != NULL, "queue for delayed enqueue test was not created");
+
+    const char binary[] = {'d', '\0', 'l', 'y'};
+    char out_id[64] = {0};
+    cwist_error_t err =
+        cwist_job_queue_enqueue_delayed(q, "delayed-type", binary, sizeof(binary), 350, out_id,
+                                        sizeof(out_id));
+    CHECK(cwist_error_is_ok(&err) && out_id[0] != '\0', "enqueue_delayed failed");
+
+    /* Must not be claimable before delay_ms elapses. */
+    cwist_job_t *job = NULL;
+    err = cwist_job_queue_claim(q, 80, &job);
+    CHECK(err.error.err_i16 == CWIST_ERROR_TIMEOUT && !job,
+          "delayed job was claimed before delay elapsed");
+
+    sleep_ms(350);
+    err = cwist_job_queue_claim(q, 2000, &job);
+    CHECK(cwist_error_is_ok(&err) && job, "delayed job was not claimed after delay");
+    size_t len = 0;
+    const void *payload = cwist_job_payload(job, &len);
+    CHECK(len == sizeof(binary) && memcmp(payload, binary, len) == 0,
+          "delayed job payload mismatch");
+    CHECK(cwist_job_type(job) && strcmp(cwist_job_type(job), "delayed-type") == 0,
+          "delayed job type mismatch");
+    CHECK(cwist_job_attempts(job) == 1, "delayed job initial attempts != 1");
+    CHECK(cwist_error_is_ok(&err), "delayed claim error check");
+    err = cwist_job_queue_ack(q, job);
+    CHECK(cwist_error_is_ok(&err), "ack delayed job failed");
+
+    cwist_job_queue_destroy(q);
+    return 0;
+}
+
+/* #1877: extend_lease refreshes pending idle time so long-running jobs are not reclaimed. */
+static int t_redis_extend_lease(cwist_redis_t *conn) {
+    char name[96];
+    make_name(name, sizeof(name), "redis-lease");
+    cwist_job_queue_t *q1 = cwist_job_queue_create_redis(
+        conn, &(cwist_job_queue_opts_t){
+                  .name = name, .consumer = "worker-a", .visibility_timeout_ms = 450});
+    cwist_job_queue_t *q2 = cwist_job_queue_create_redis(
+        conn, &(cwist_job_queue_opts_t){
+                  .name = name, .consumer = "worker-b", .visibility_timeout_ms = 450});
+    CHECK(q1 != NULL && q2 != NULL, "queues for extend_lease test were not created");
+
+    cwist_error_t err = cwist_job_queue_enqueue(q1, "long-job", 8, "work");
+    CHECK(cwist_error_is_ok(&err), "enqueue for extend_lease failed");
+
+    cwist_job_t *job = NULL;
+    err = cwist_job_queue_claim(q1, 2000, &job);
+    CHECK(cwist_error_is_ok(&err) && job, "claim for extend_lease failed");
+
+    /* Invalid extra_ms and mismatched queue must be rejected. */
+    err = cwist_job_queue_extend_lease(q1, job, UINT64_MAX);
+    CHECK(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM, "overflow extra_ms accepted");
+    err = cwist_job_queue_extend_lease(q2, job, 450);
+    CHECK(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM, "wrong queue accepted");
+
+    sleep_ms(260);
+    err = cwist_job_queue_extend_lease(q1, job, 450);
+    CHECK(cwist_error_is_ok(&err), "extend_lease failed");
+
+    /* Total elapsed ~520ms > 450ms visibility_timeout_ms, yet still leased by q1. */
+    sleep_ms(220);
+    cwist_job_t *stolen = NULL;
+    err = cwist_job_queue_claim(q2, 80, &stolen);
+    CHECK(err.error.err_i16 == CWIST_ERROR_TIMEOUT && !stolen,
+          "extended lease job was prematurely reclaimed by another worker");
+
+    err = cwist_job_queue_ack(q1, job);
+    CHECK(cwist_error_is_ok(&err), "ack after extend_lease failed");
+
+    cwist_job_queue_destroy(q2);
+    cwist_job_queue_destroy(q1);
+    return 0;
+}
+
+/* #1877: replay_dead moves dead-letter entries back onto the ready stream. */
+static int t_redis_replay_dead(cwist_redis_t *conn) {
+    char name[96];
+    make_name(name, sizeof(name), "redis-replay-dead");
+    cwist_job_queue_t *q = cwist_job_queue_create_redis(
+        conn, &(cwist_job_queue_opts_t){.name = name, .max_retries = 1, .retry_delay_ms = 0});
+    CHECK(q != NULL, "queue for replay_dead test was not created");
+
+    const char *payloads[3] = {"dead-0", "dead-1", "dead-2"};
+    for (int i = 0; i < 3; i++) {
+        cwist_error_t err = cwist_job_queue_enqueue(q, payloads[i], 6, "dlq-job");
+        CHECK(cwist_error_is_ok(&err), "enqueue for replay_dead failed");
+        cwist_job_t *j = NULL;
+        err = cwist_job_queue_claim(q, 2000, &j);
+        CHECK(cwist_error_is_ok(&err) && j, "claim for replay_dead failed");
+        err = cwist_job_queue_nack(q, j);
+        CHECK(cwist_error_is_ok(&err), "nack to DLQ failed");
+    }
+
+    uint64_t dead = 0;
+    cwist_error_t err = cwist_job_queue_dead_count(q, &dead);
+    CHECK(cwist_error_is_ok(&err) && dead == 3, "expected 3 dead jobs before replay");
+
+    /* Replay first 2 dead jobs in FIFO order. */
+    size_t replayed = 0;
+    err = cwist_job_queue_replay_dead(q, 2, &replayed);
+    CHECK(cwist_error_is_ok(&err) && replayed == 2, "replay_dead(2) count mismatch");
+
+    err = cwist_job_queue_dead_count(q, &dead);
+    CHECK(cwist_error_is_ok(&err) && dead == 1, "expected 1 dead job remaining after replay(2)");
+
+    for (int i = 0; i < 2; i++) {
+        cwist_job_t *j = NULL;
+        err = cwist_job_queue_claim(q, 2000, &j);
+        CHECK(cwist_error_is_ok(&err) && j, "claim replayed job failed");
+        size_t len = 0;
+        const void *p = cwist_job_payload(j, &len);
+        CHECK(len == 6 && memcmp(p, payloads[i], 6) == 0, "replayed payload order/data mismatch");
+        CHECK(cwist_job_type(j) && strcmp(cwist_job_type(j), "dlq-job") == 0,
+              "replayed job type mismatch");
+        CHECK(cwist_job_attempts(j) == 1, "replayed job should start with attempts == 1");
+        err = cwist_job_queue_ack(q, j);
+        CHECK(cwist_error_is_ok(&err), "ack replayed job failed");
+    }
+
+    /* Replay remaining 1 dead job. */
+    replayed = 0;
+    err = cwist_job_queue_replay_dead(q, 10, &replayed);
+    CHECK(cwist_error_is_ok(&err) && replayed == 1, "replay_dead(10) count mismatch");
+    cwist_job_t *last = NULL;
+    err = cwist_job_queue_claim(q, 2000, &last);
+    CHECK(cwist_error_is_ok(&err) && last, "claim last replayed job failed");
+    size_t len = 0;
+    const void *p = cwist_job_payload(last, &len);
+    CHECK(len == 6 && memcmp(p, payloads[2], 6) == 0, "last replayed payload mismatch");
+    err = cwist_job_queue_ack(q, last);
+    CHECK(cwist_error_is_ok(&err), "ack last replayed job failed");
+
+    /* Replaying an empty DLQ succeeds with 0 replayed. */
+    replayed = 99;
+    err = cwist_job_queue_replay_dead(q, 5, &replayed);
+    CHECK(cwist_error_is_ok(&err) && replayed == 0, "replay_dead on empty DLQ != 0");
+
+    cwist_job_queue_destroy(q);
+    return 0;
+}
+
 /* --- Backend factories -------------------------------------------------- */
 
 typedef struct {
@@ -667,6 +817,18 @@ int main(void) {
     cwist_error_t invalid_err = cwist_nats_connect(&invalid_nats, "://");
     CHECK(invalid_err.error.err_i16 != 0 && invalid_nats == NULL,
           "failed NATS connect must leave the output handle NULL");
+
+    /* Parameter guards for new #1877 durable queue APIs (run even without servers). */
+    {
+        size_t replayed = 99;
+        cwist_error_t e = cwist_job_queue_enqueue_delayed(NULL, "t", "x", 1, 100, NULL, 0);
+        CHECK(e.error.err_i16 == CWIST_ERROR_INVALID_PARAM, "enqueue_delayed(NULL) guard");
+        e = cwist_job_queue_extend_lease(NULL, NULL, 100);
+        CHECK(e.error.err_i16 == CWIST_ERROR_INVALID_PARAM, "extend_lease(NULL) guard");
+        e = cwist_job_queue_replay_dead(NULL, 5, &replayed);
+        CHECK(e.error.err_i16 == CWIST_ERROR_INVALID_PARAM && replayed == 0,
+              "replay_dead(NULL) guard");
+    }
 
     if (t_redis_claim_propagates_io_error() != 0) {
         fprintf(stderr, "[durable_queue] Redis claim I/O error propagation test failed.\n");
@@ -729,6 +891,18 @@ int main(void) {
             }
             if (t_redis_full_gc_disown(host, port) != 0) {
                 fprintf(stderr, "[durable_queue] Redis full-GC disown test failed.\n");
+                rc = 1;
+            }
+            if (t_redis_enqueue_delayed(conn) != 0) {
+                fprintf(stderr, "[durable_queue] Redis enqueue_delayed test failed.\n");
+                rc = 1;
+            }
+            if (t_redis_extend_lease(conn) != 0) {
+                fprintf(stderr, "[durable_queue] Redis extend_lease test failed.\n");
+                rc = 1;
+            }
+            if (t_redis_replay_dead(conn) != 0) {
+                fprintf(stderr, "[durable_queue] Redis replay_dead test failed.\n");
                 rc = 1;
             }
         }

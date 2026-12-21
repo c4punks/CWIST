@@ -13,6 +13,7 @@
  * worker process exports its own spans.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <cwist/sys/app/otel.h>
 #include <cwist/sys/app/middleware.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
@@ -28,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #define OTEL_DEFAULT_ENDPOINT "http://localhost:4318/v1/traces"
@@ -50,12 +52,19 @@ typedef struct {
     uint64_t end_ns;
 } otel_span_t;
 
+typedef struct otel_header {
+    char *name;
+    char *value;
+    struct otel_header *next;
+} otel_header_t;
+
 /* Configuration is fixed by the first cwist_mw_otel_trace() call; the
  * middleware is a plain function pointer, so there is one exporter per
  * process.  g_otel_lock guards the ring and the writer state. */
 static struct {
     char *endpoint;
     char *service_name;
+    otel_header_t *headers;
     size_t batch;
     otel_span_t *ring;
     size_t cap;
@@ -124,7 +133,8 @@ static void otel_random_id(char *out, size_t nibbles) {
 
 /* W3C trace-context: "vv-<32 hex trace-id>-<16 hex parent-id>-ff", version
  * not "ff", ids not all zero.  Later versions may append "-..." fields. */
-static bool otel_parse_traceparent(const char *h, char *trace_id, char *parent_id) {
+static bool otel_parse_traceparent(const char *h, char *trace_id, char *parent_id,
+                                   bool *sampled) {
     if (!h || strlen(h) < 55) return false;
     if (!otel_is_hex(h, 2) || strncmp(h, "ff", 2) == 0 || h[2] != '-') return false;
     if (!otel_is_hex(h + 3, OTEL_TRACE_ID_HEX) || otel_is_zero(h + 3, OTEL_TRACE_ID_HEX) ||
@@ -139,6 +149,14 @@ static bool otel_parse_traceparent(const char *h, char *trace_id, char *parent_i
     trace_id[OTEL_TRACE_ID_HEX] = '\0';
     memcpy(parent_id, h + 36, OTEL_SPAN_ID_HEX);
     parent_id[OTEL_SPAN_ID_HEX] = '\0';
+    if (sampled) {
+        unsigned int hi = (h[53] >= '0' && h[53] <= '9') ? (unsigned int)(h[53] - '0')
+                                                         : (unsigned int)(h[53] - 'a' + 10);
+        unsigned int lo = (h[54] >= '0' && h[54] <= '9') ? (unsigned int)(h[54] - '0')
+                                                         : (unsigned int)(h[54] - 'a' + 10);
+        unsigned int flags = (hi << 4) | lo;
+        *sampled = (flags & 0x01u) != 0;
+    }
     return true;
 }
 
@@ -237,14 +255,34 @@ static void otel_export_batch(cwist_http_client *client, const otel_span_t *span
     char *body = otel_encode_spans(spans, n);
     if (!body) return;
     cwist_http_header_node *headers = NULL;
-    cwist_error_t header_err = cwist_http_header_add(&headers, "Content-Type", "application/json");
-    if (!cwist_error_is_ok(&header_err)) {
-        cwist_error_dispose(&header_err);
-        cwist_http_header_free_all(headers);
-        cJSON_free(body);
-        return;
+    bool has_content_type = false;
+
+    pthread_mutex_lock(&g_otel_lock);
+    for (const otel_header_t *h = g_otel.headers; h; h = h->next) {
+        if (strcasecmp(h->name, "Content-Type") == 0) has_content_type = true;
+        cwist_error_t herr = cwist_http_header_add(&headers, h->name, h->value);
+        if (!cwist_error_is_ok(&herr)) {
+            cwist_error_dispose(&herr);
+            pthread_mutex_unlock(&g_otel_lock);
+            cwist_http_header_free_all(headers);
+            cJSON_free(body);
+            return;
+        }
+        cwist_error_dispose(&herr);
     }
-    cwist_error_dispose(&header_err);
+    pthread_mutex_unlock(&g_otel_lock);
+
+    if (!has_content_type) {
+        cwist_error_t header_err =
+            cwist_http_header_add(&headers, "Content-Type", "application/json");
+        if (!cwist_error_is_ok(&header_err)) {
+            cwist_error_dispose(&header_err);
+            cwist_http_header_free_all(headers);
+            cJSON_free(body);
+            return;
+        }
+        cwist_error_dispose(&header_err);
+    }
     cwist_http_response *res = NULL;
     cwist_error_t request_err = cwist_http_client_request(client, g_otel.endpoint, CWIST_HTTP_POST,
                                                           headers, body, strlen(body), &res);
@@ -295,9 +333,22 @@ static void *otel_exporter_main(void *arg) {
     return NULL;
 }
 
+static void otel_free_headers_locked(void) {
+    otel_header_t *cur = g_otel.headers;
+    g_otel.headers = NULL;
+    while (cur) {
+        otel_header_t *next = cur->next;
+        cwist_free(cur->name);
+        cwist_free(cur->value);
+        cwist_free(cur);
+        cur = next;
+    }
+}
+
 static void otel_shutdown(void) {
     pthread_mutex_lock(&g_otel_lock);
     if (!g_otel.configured) {
+        otel_free_headers_locked();
         pthread_mutex_unlock(&g_otel_lock);
         return;
     }
@@ -314,6 +365,7 @@ static void otel_shutdown(void) {
     cwist_free(g_otel.endpoint);
     cwist_free(g_otel.service_name);
     cwist_free(g_otel.ring);
+    otel_free_headers_locked();
     g_otel.endpoint = NULL;
     g_otel.service_name = NULL;
     g_otel.ring = NULL;
@@ -375,8 +427,9 @@ static void otel_complete(cwist_async *a, void *ctx) {
 static void otel_middleware(cwist_http_request *req, cwist_http_response *res,
                             cwist_handler_func next) {
     otel_span_t span = {.method = req->method, .start_ns = otel_unix_nanos()};
+    bool sampled = true;
     if (!otel_parse_traceparent(cwist_http_header_get(req->headers, "traceparent"), span.trace_id,
-                                span.parent_span_id))
+                                span.parent_span_id, &sampled))
         otel_random_id(span.trace_id, OTEL_TRACE_ID_HEX);
     otel_random_id(span.span_id, OTEL_SPAN_ID_HEX);
     snprintf(span.path, sizeof(span.path), "%s",
@@ -386,6 +439,7 @@ static void otel_middleware(cwist_http_request *req, cwist_http_response *res,
     t_otel_ctx = &ctx;
     next(req, res);
     t_otel_ctx = ctx.outer;
+    if (!sampled) return;
     bool deferred = cwist_async_res_deferred(res);
     if (deferred) {
         otel_span_t *pending = cwist_alloc(sizeof(*pending));
@@ -453,4 +507,80 @@ const char *cwist_mw_otel_get_trace_id(const cwist_http_request *req) {
         if (ctx->req == req) return ctx->trace_id;
     }
     return NULL;
+}
+
+static cwist_error_t otel_err(int16_t code) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = code;
+    return err;
+}
+
+static bool otel_header_name_valid(const char *name) {
+    if (!name || !*name) return false;
+    for (const unsigned char *p = (const unsigned char *)name; *p; p++) {
+        if (*p < 0x21u || *p >= 0x7fu || *p == ':') return false;
+    }
+    return true;
+}
+
+static bool otel_header_value_valid(const char *value) {
+    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
+        if (*p == '\r' || *p == '\n' || (*p < 0x20u && *p != '\t') || *p == 0x7fu) return false;
+    }
+    return true;
+}
+
+cwist_error_t cwist_otel_set_header(const char *name, const char *value) {
+    if (!otel_header_name_valid(name)) return otel_err(CWIST_ERROR_INVALID_PARAM);
+    if (value && !otel_header_value_valid(value)) return otel_err(CWIST_ERROR_INVALID_PARAM);
+
+    pthread_mutex_lock(&g_otel_lock);
+    otel_header_t **link = &g_otel.headers;
+    while (*link && strcasecmp((*link)->name, name) != 0) link = &(*link)->next;
+
+    if (!value) {
+        if (*link) {
+            otel_header_t *victim = *link;
+            *link = victim->next;
+            cwist_free(victim->name);
+            cwist_free(victim->value);
+            cwist_free(victim);
+        }
+        pthread_mutex_unlock(&g_otel_lock);
+        return otel_err(CWIST_SUCCESS);
+    }
+
+    char *val_copy = cwist_strdup(value);
+    if (!val_copy) {
+        pthread_mutex_unlock(&g_otel_lock);
+        return otel_err(CWIST_ERROR_NOMEM);
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(val_copy);
+
+    if (*link) {
+        cwist_free((*link)->value);
+        (*link)->value = val_copy;
+        pthread_mutex_unlock(&g_otel_lock);
+        return otel_err(CWIST_SUCCESS);
+    }
+
+    otel_header_t *node = (otel_header_t *)cwist_alloc(sizeof(*node));
+    char *name_copy = node ? cwist_strdup(name) : NULL;
+    if (!node || !name_copy) {
+        cwist_free(name_copy);
+        cwist_free(node);
+        cwist_free(val_copy);
+        pthread_mutex_unlock(&g_otel_lock);
+        return otel_err(CWIST_ERROR_NOMEM);
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(node);
+        cwist_gc_scope_disown(name_copy);
+    }
+    node->name = name_copy;
+    node->value = val_copy;
+    node->next = NULL;
+    *link = node;
+    pthread_mutex_unlock(&g_otel_lock);
+    return otel_err(CWIST_SUCCESS);
 }

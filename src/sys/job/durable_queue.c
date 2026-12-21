@@ -123,6 +123,36 @@ static const char *JQ_GROUP_SCRIPT =
     "if string.match(err, 'BUSYGROUP') then return 2 end\n"
     "return 0\n";
 
+/* Refreshes the pending idle timer of an in-flight entry if still pending.
+ * Returns 1 when refreshed, 0 when the entry is no longer pending. */
+static const char *JQ_EXTEND_LEASE_SCRIPT =
+    "local p = redis.call('XPENDING', KEYS[1], KEYS[2], ARGV[1], ARGV[1], 1)\n"
+    "if #p == 0 or not p[1] or p[1][1] ~= ARGV[1] then return 0 end\n"
+    "local c = redis.call('XCLAIM', KEYS[1], KEYS[2], ARGV[2], 0, ARGV[1], "
+    "'IDLE', 0, 'JUSTID')\n"
+    "if #c == 0 then return 0 end\n"
+    "return 1\n";
+
+/* Moves up to ARGV[1] dead-letter blobs from KEYS[1] (dead list) back onto
+ * KEYS[2] (ready stream). Returns the number of replayed entries. */
+static const char *JQ_REPLAY_DEAD_SCRIPT =
+    "local n = tonumber(ARGV[1])\n"
+    "local replayed = 0\n"
+    "for i = 1, n do\n"
+    "  local blob = redis.call('LPOP', KEYS[1])\n"
+    "  if not blob then break end\n"
+    "  if #blob >= 8 then\n"
+    "    local tl = string.byte(blob,1)*16777216 + string.byte(blob,2)*65536 + "
+    "string.byte(blob,3)*256 + string.byte(blob,4)\n"
+    "    if #blob >= 8 + tl then\n"
+    "      redis.call('XADD', KEYS[2], '*', 'type', "
+    "string.sub(blob, 9, 8 + tl), 'payload', string.sub(blob, 9 + tl))\n"
+    "      replayed = replayed + 1\n"
+    "    end\n"
+    "  end\n"
+    "end\n"
+    "return replayed\n";
+
 typedef cwist_error_t (*jq_dead_count_fn)(cwist_job_queue_t *q, uint64_t *out_count);
 
 #ifdef CWIST_NATS
@@ -203,6 +233,7 @@ static uint64_t jq_deadline_after(uint64_t timeout_ms) {
 }
 
 static _Atomic unsigned int jq_consumer_seq = 0;
+static _Atomic uint64_t jq_delay_seq = 0;
 
 /** @brief Build an owned default consumer name "w<pid>-<seq>"; unique per process run. */
 static char *jq_default_consumer(void) {
@@ -737,6 +768,106 @@ static cwist_error_t jq_redis_dead_count(cwist_job_queue_t *q, uint64_t *out_cou
     return err;
 }
 
+/** @brief Redis backend: park a job directly into the delayed ZSET scored by now + delay_ms. */
+static cwist_error_t jq_redis_enqueue_delayed(cwist_job_queue_t *q, const char *type,
+                                              const void *payload, size_t payload_len,
+                                              uint64_t delay_ms, char *out_id, size_t out_id_cap) {
+    jq_redis_t *rs = &q->u.redis;
+    uint64_t now = jq_wall_now_ms();
+    uint64_t due = delay_ms > UINT64_MAX - now ? UINT64_MAX : now + delay_ms;
+    uint64_t seq = atomic_fetch_add_explicit(&jq_delay_seq, 1, memory_order_relaxed) + 1;
+
+    char id_buf[64];
+    int id_n = snprintf(id_buf, sizeof(id_buf), "d-%llu-%d-%llu", (unsigned long long)now,
+                        (int)getpid(), (unsigned long long)seq);
+    if (id_n <= 0 || (size_t)id_n >= sizeof(id_buf)) return jq_err(CWIST_FAILURE);
+    size_t id_len = (size_t)id_n;
+
+    size_t blob_len = 0;
+    char *blob = jq_blob(type, 1, payload, payload_len, &blob_len);
+    if (!blob) return jq_err(CWIST_ERROR_NOMEM);
+
+    if (blob_len > SIZE_MAX - id_len - 1) {
+        cwist_free(blob);
+        return jq_err(CWIST_ERROR_INVALID_PARAM);
+    }
+    size_t member_len = id_len + 1 + blob_len;
+    char *member = cwist_alloc(member_len);
+    if (!member) {
+        cwist_free(blob);
+        return jq_err(CWIST_ERROR_NOMEM);
+    }
+    memcpy(member, id_buf, id_len);
+    member[id_len] = '|';
+    memcpy(member + id_len + 1, blob, blob_len);
+    cwist_free(blob);
+
+    char due_buf[32];
+    int due_len = snprintf(due_buf, sizeof(due_buf), "%llu", (unsigned long long)due);
+    const void *argv[] = {"ZADD", rs->delay, due_buf, member};
+    size_t lens[] = {4, strlen(rs->delay), (size_t)due_len, member_len};
+    cwist_error_t err = jq_redis_run(rs->conn, 4, argv, lens);
+    cwist_free(member);
+    if (cwist_error_is_ok(&err) && out_id && out_id_cap > 0) {
+        snprintf(out_id, out_id_cap, "%s", id_buf);
+    }
+    return err;
+}
+
+/** @brief Redis backend: refresh the pending idle time of a claimed job. */
+static cwist_error_t jq_redis_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job,
+                                           uint64_t extra_ms) {
+    (void)extra_ms;
+    jq_redis_t *rs = &q->u.redis;
+    const char two[] = "2";
+    const void *argv[] = {"EVAL",         JQ_EXTEND_LEASE_SCRIPT, two, rs->stream,
+                          CWIST_JQ_GROUP, job->id,                rs->consumer};
+    size_t lens[] = {4,
+                     strlen(JQ_EXTEND_LEASE_SCRIPT),
+                     1,
+                     strlen(rs->stream),
+                     strlen(CWIST_JQ_GROUP),
+                     strlen(job->id),
+                     strlen(rs->consumer)};
+    long long refreshed = 0;
+    cwist_error_t err = jq_redis_int(rs->conn, 7, argv, lens, &refreshed);
+    if (!cwist_error_is_ok(&err)) return err;
+    return refreshed > 0 ? jq_err(CWIST_SUCCESS) : jq_err(CWIST_FAILURE);
+}
+
+/** @brief Redis backend: move up to max_count entries from dead list back onto ready stream. */
+static cwist_error_t jq_redis_replay_dead(cwist_job_queue_t *q, size_t max_count,
+                                          size_t *out_replayed) {
+    jq_redis_t *rs = &q->u.redis;
+    size_t total = 0;
+    const char two[] = "2";
+    while (total < max_count) {
+        size_t batch = max_count - total;
+        if (batch > 128) batch = 128;
+        char batch_buf[32];
+        int batch_len = snprintf(batch_buf, sizeof(batch_buf), "%zu", batch);
+        const void *argv[] = {"EVAL",   JQ_REPLAY_DEAD_SCRIPT, two,
+                              rs->dead, rs->stream,            batch_buf};
+        size_t lens[] = {4,
+                         strlen(JQ_REPLAY_DEAD_SCRIPT),
+                         1,
+                         strlen(rs->dead),
+                         strlen(rs->stream),
+                         (size_t)batch_len};
+        long long n = 0;
+        cwist_error_t err = jq_redis_int(rs->conn, 6, argv, lens, &n);
+        if (!cwist_error_is_ok(&err)) {
+            if (out_replayed) *out_replayed = total;
+            return err;
+        }
+        if (n <= 0) break;
+        total += (size_t)n;
+        if ((size_t)n < batch) break;
+    }
+    if (out_replayed) *out_replayed = total;
+    return jq_err(CWIST_SUCCESS);
+}
+
 /**
  * @brief Create a durable job queue backed by Redis streams.
  * @param conn Borrowed Redis connection (must outlive the queue).
@@ -1173,6 +1304,81 @@ static cwist_error_t jq_nats_dead_count(cwist_job_queue_t *q, uint64_t *out_coun
     jsStreamInfo_Destroy(si);
     return jq_err(0);
 }
+
+static cwist_error_t jq_nats_enqueue_delayed(cwist_job_queue_t *q, const char *type,
+                                             const void *payload, size_t payload_len,
+                                             uint64_t delay_ms, char *out_id, size_t out_id_cap) {
+    if (delay_ms > 0) return jq_err(CWIST_FAILURE);
+    jq_nats_t *ns = &q->u.nats;
+    natsMsg *msg = NULL;
+    if (natsMsg_Create(&msg, ns->subject, NULL, (const char *)payload, (int)payload_len) != NATS_OK)
+        return jq_err(CWIST_FAILURE);
+    if (type && natsMsgHeader_Set(msg, "Cwist-Type", type) != NATS_OK) {
+        natsMsg_Destroy(msg);
+        return jq_err(CWIST_FAILURE);
+    }
+    jsErrCode jerr = 0;
+    jsPubAck *pa = NULL;
+    natsStatus s = js_PublishMsg(&pa, ns->js, msg, NULL, &jerr);
+    if (s == NATS_OK && pa && out_id && out_id_cap > 0) {
+        snprintf(out_id, out_id_cap, "%llu", (unsigned long long)pa->Sequence);
+    }
+    if (pa) jsPubAck_Destroy(pa);
+    natsMsg_Destroy(msg);
+    return s == NATS_OK ? jq_err(CWIST_SUCCESS) : jq_err(CWIST_FAILURE);
+}
+
+static cwist_error_t jq_nats_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job,
+                                          uint64_t extra_ms) {
+    (void)q;
+    (void)extra_ms;
+    if (!job->backend) return jq_err(CWIST_ERROR_INVALID_PARAM);
+    natsStatus s = natsMsg_InProgress((natsMsg *)job->backend, NULL);
+    return s == NATS_OK ? jq_err(CWIST_SUCCESS) : jq_err(CWIST_FAILURE);
+}
+
+static cwist_error_t jq_nats_replay_dead(cwist_job_queue_t *q, size_t max_count,
+                                         size_t *out_replayed) {
+    jq_nats_t *ns = &q->u.nats;
+    jsErrCode jerr = 0;
+    jsStreamInfo *si = NULL;
+    if (js_GetStreamInfo(&si, ns->js, ns->dead_stream, NULL, &jerr) != NATS_OK)
+        return jq_err(CWIST_FAILURE);
+    uint64_t first = si->State.FirstSeq;
+    uint64_t last = si->State.LastSeq;
+    uint64_t msgs = si->State.Msgs;
+    jsStreamInfo_Destroy(si);
+
+    size_t replayed = 0;
+    if (msgs > 0 && first > 0 && last >= first) {
+        for (uint64_t seq = first; seq <= last && replayed < max_count; seq++) {
+            natsMsg *dm = NULL;
+            natsStatus gs = js_GetMsg(&dm, ns->js, ns->dead_stream, seq, NULL, &jerr);
+            if (gs == NATS_NOT_FOUND) continue;
+            if (gs != NATS_OK || !dm) {
+                if (out_replayed) *out_replayed = replayed;
+                return jq_err(CWIST_FAILURE);
+            }
+            const char *type = NULL;
+            (void)natsMsgHeader_Get(dm, "Cwist-Type", &type);
+            int dlen = natsMsg_GetDataLength(dm);
+            cwist_error_t perr =
+                jq_nats_enqueue(q, natsMsg_GetData(dm), dlen > 0 ? (size_t)dlen : 0, type);
+            natsMsg_Destroy(dm);
+            if (!cwist_error_is_ok(&perr)) {
+                if (out_replayed) *out_replayed = replayed;
+                return perr;
+            }
+            if (js_DeleteMsg(ns->js, ns->dead_stream, seq, NULL, &jerr) != NATS_OK) {
+                if (out_replayed) *out_replayed = replayed;
+                return jq_err(CWIST_FAILURE);
+            }
+            replayed++;
+        }
+    }
+    if (out_replayed) *out_replayed = replayed;
+    return jq_err(CWIST_SUCCESS);
+}
 #else
 /* CWIST_NATS=0: the JetStream backend is compiled out; creation reports
  * unsupported the same way an invalid wrapper does. */
@@ -1285,4 +1491,49 @@ cwist_error_t cwist_job_queue_dead_count(cwist_job_queue_t *q, uint64_t *out_cou
     if (!q || !out_count) return jq_err(CWIST_ERROR_INVALID_PARAM);
     if (!q->dead_count) return jq_err(CWIST_FAILURE);
     return q->dead_count(q, out_count);
+}
+
+cwist_error_t cwist_job_queue_enqueue_delayed(cwist_job_queue_t *q, const char *type,
+                                              const void *payload, size_t len, uint64_t delay_ms,
+                                              char *out_id, size_t out_id_cap) {
+    if (out_id && out_id_cap > 0) out_id[0] = '\0';
+    if (!q || (!payload && len) || delay_ms > (uint64_t)INT64_MAX)
+        return jq_err(CWIST_ERROR_INVALID_PARAM);
+    size_t type_len = type ? strlen(type) : 0;
+    if (type_len > UINT32_MAX || type_len > SIZE_MAX - 8 || len > SIZE_MAX - 8 - type_len)
+        return jq_err(CWIST_ERROR_INVALID_PARAM);
+    if (!payload) payload = "";
+#ifdef CWIST_NATS
+    if (q->backend != 0 && len > INT_MAX) return jq_err(CWIST_ERROR_INVALID_PARAM);
+    return q->backend == 0
+               ? jq_redis_enqueue_delayed(q, type, payload, len, delay_ms, out_id, out_id_cap)
+               : jq_nats_enqueue_delayed(q, type, payload, len, delay_ms, out_id, out_id_cap);
+#else
+    return jq_redis_enqueue_delayed(q, type, payload, len, delay_ms, out_id, out_id_cap);
+#endif
+}
+
+cwist_error_t cwist_job_queue_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job,
+                                           uint64_t extra_ms) {
+    if (!q || !job || job->q != q || extra_ms > (uint64_t)INT64_MAX)
+        return jq_err(CWIST_ERROR_INVALID_PARAM);
+#ifdef CWIST_NATS
+    return q->backend == 0 ? jq_redis_extend_lease(q, job, extra_ms)
+                           : jq_nats_extend_lease(q, job, extra_ms);
+#else
+    return jq_redis_extend_lease(q, job, extra_ms);
+#endif
+}
+
+cwist_error_t cwist_job_queue_replay_dead(cwist_job_queue_t *q, size_t max_count,
+                                          size_t *out_replayed) {
+    if (out_replayed) *out_replayed = 0;
+    if (!q) return jq_err(CWIST_ERROR_INVALID_PARAM);
+    if (max_count == 0) return jq_err(CWIST_SUCCESS);
+#ifdef CWIST_NATS
+    return q->backend == 0 ? jq_redis_replay_dead(q, max_count, out_replayed)
+                           : jq_nats_replay_dead(q, max_count, out_replayed);
+#else
+    return jq_redis_replay_dead(q, max_count, out_replayed);
+#endif
 }

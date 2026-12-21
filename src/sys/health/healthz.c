@@ -33,6 +33,7 @@ typedef struct cwist_healthz_entry {
     const char *name;
     cwist_health_probe_fn fn;
     void *ctx;
+    int flags;
     bool active;
     cwist_healthz_hold_t *hold; /* NULL for a cwist_healthz_register() entry */
 } cwist_healthz_entry_t;
@@ -64,7 +65,7 @@ static void healthz_hold_finish(cwist_healthz_hold_t *hold) {
  * otherwise it carries the copied name and takes the registry's reference.
  * On failure the caller still owns @p hold. */
 static bool healthz_install(const char *name, cwist_health_probe_fn fn, void *ctx,
-                            cwist_healthz_hold_t *hold) {
+                            cwist_healthz_hold_t *hold, int flags) {
     cwist_healthz_hold_t *replaced = NULL;
     bool ok = true;
     int slot = -1;
@@ -92,6 +93,7 @@ static bool healthz_install(const char *name, cwist_health_probe_fn fn, void *ct
         g_entries[slot].name = hold ? hold->name : name;
         g_entries[slot].fn = fn;
         g_entries[slot].ctx = ctx;
+        g_entries[slot].flags = flags;
         g_entries[slot].hold = hold;
         g_entries[slot].active = true;
     }
@@ -114,7 +116,7 @@ static bool healthz_install(const char *name, cwist_health_probe_fn fn, void *ct
  */
 bool cwist_healthz_register(const char *name, cwist_health_probe_fn fn, void *ctx) {
     if (!name || !fn) return false;
-    return healthz_install(name, fn, ctx, NULL);
+    return healthz_install(name, fn, ctx, NULL, CWIST_HEALTHZ_ALL);
 }
 
 bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void *ctx,
@@ -135,11 +137,44 @@ bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void 
         cwist_gc_scope_disown(hold);
         cwist_gc_scope_disown(copy);
     }
-    if (!healthz_install(name, fn, ctx, hold)) {
+    if (!healthz_install(name, fn, ctx, hold, CWIST_HEALTHZ_ALL)) {
         healthz_hold_finish(hold); /* runs destroy */
         return false;
     }
     return true;
+}
+
+static cwist_error_t healthz_err(int16_t code) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = code;
+    return err;
+}
+
+cwist_error_t cwist_healthz_add_probe_ex(cwist_healthz_t *hz, const char *name,
+                                         cwist_healthz_probe_fn fn, void *user_data, int flags) {
+    if (hz != NULL || !name || !*name || !fn || (flags & CWIST_HEALTHZ_ALL) == 0 ||
+        (flags & ~CWIST_HEALTHZ_ALL) != 0)
+        return healthz_err(CWIST_ERROR_INVALID_PARAM);
+
+    cwist_healthz_hold_t *hold = (cwist_healthz_hold_t *)cwist_alloc(sizeof(*hold));
+    char *copy = hold ? cwist_strdup(name) : NULL;
+    if (!copy) {
+        cwist_free(hold);
+        return healthz_err(CWIST_ERROR_NOMEM);
+    }
+    hold->name = copy;
+    hold->ctx = user_data;
+    hold->destroy = NULL;
+    hold->refs = 1;
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(hold);
+        cwist_gc_scope_disown(copy);
+    }
+    if (!healthz_install(name, fn, user_data, hold, flags)) {
+        healthz_hold_finish(hold);
+        return healthz_err(CWIST_FAILURE);
+    }
+    return healthz_err(CWIST_SUCCESS);
 }
 
 /**
@@ -207,15 +242,15 @@ static const char *status_str(cwist_health_status_t s) {
  *        evaluated.
  * @param out_overall Optional output receiving the aggregated status.
  */
-void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size_t *out_count,
-                       cwist_health_status_t *out_overall) {
+static void healthz_run_filtered(int kind_mask, cwist_health_probe_t *out_probes, size_t max_probes,
+                                 size_t *out_count, cwist_health_status_t *out_overall) {
     cwist_healthz_entry_t entries[CWIST_HEALTHZ_MAX_PROBES];
     size_t count = 0;
     cwist_health_status_t overall = CWIST_HEALTH_OK;
 
     pthread_mutex_lock(&g_entries_lock);
     for (int i = 0; i < g_entry_count; ++i) {
-        if (g_entries[i].active) {
+        if (g_entries[i].active && (g_entries[i].flags & kind_mask) != 0) {
             /* Pin the context of a cwist_healthz_register_ex() probe until
              * it has been called below. */
             if (g_entries[i].hold) g_entries[i].hold->refs++;
@@ -246,6 +281,62 @@ void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size
 
     if (out_count) *out_count = count;
     if (out_overall) *out_overall = overall;
+}
+
+void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size_t *out_count,
+                       cwist_health_status_t *out_overall) {
+    healthz_run_filtered(CWIST_HEALTHZ_ALL, out_probes, max_probes, out_count, out_overall);
+}
+
+bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, size_t out_cap) {
+    if (hz != NULL || (kind & CWIST_HEALTHZ_ALL) == 0 || (kind & ~CWIST_HEALTHZ_ALL) != 0) {
+        if (out_json && out_cap > 0) out_json[0] = '\0';
+        return false;
+    }
+
+    cwist_health_probe_t probes[CWIST_HEALTHZ_MAX_PROBES];
+    size_t count = 0;
+    cwist_health_status_t overall = CWIST_HEALTH_OK;
+    healthz_run_filtered(kind, probes, CWIST_HEALTHZ_MAX_PROBES, &count, &overall);
+
+    if (out_json && out_cap > 0) {
+        cwist_json_builder *jb = cwist_json_builder_create();
+        if (!jb) {
+            out_json[0] = '\0';
+            return false;
+        }
+        cwist_json_begin_object(jb);
+        cwist_json_add_string(jb, "status", status_str(overall));
+        cwist_json_begin_array(jb, "probes");
+        for (size_t i = 0; i < count; ++i) {
+            cwist_json_begin_object(jb);
+            cwist_json_add_string(jb, "name", probes[i].name ? probes[i].name : "");
+            cwist_json_add_string(jb, "status", status_str(probes[i].status));
+            if (probes[i].message) {
+                cwist_json_add_string(jb, "message", probes[i].message);
+            }
+            cwist_json_end_object(jb);
+        }
+        cwist_json_end_array(jb);
+        cwist_json_end_object(jb);
+
+        const char *json = cwist_json_get_raw(jb);
+        if (!json) {
+            out_json[0] = '\0';
+            cwist_json_builder_destroy(jb);
+            return false;
+        }
+        size_t jlen = strlen(json);
+        if (jlen >= out_cap) {
+            out_json[0] = '\0';
+            cwist_json_builder_destroy(jb);
+            return false;
+        }
+        memcpy(out_json, json, jlen + 1);
+        cwist_json_builder_destroy(jb);
+    }
+
+    return overall == CWIST_HEALTH_OK;
 }
 
 /* -------------------------------------------------------------------------
