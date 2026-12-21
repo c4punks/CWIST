@@ -197,6 +197,46 @@ static void check_mod_replaces_pending(void) {
     close(fds[1]);
 }
 
+/* #1866: repeated mod/del on epoll/kqueue must recycle reactor_event_ctx_t
+ * slots instead of leaking a new slot on every call and growing chunks without
+ * bound. */
+static void check_epoll_slot_recycling(void) {
+#ifdef __linux__
+    const char *prev_env = getenv("CWIST_REACTOR_BACKEND");
+    char saved[64] = {0};
+    bool had_prev = false;
+    if (prev_env) {
+        snprintf(saved, sizeof(saved), "%s", prev_env);
+        had_prev = true;
+    }
+    setenv("CWIST_REACTOR_BACKEND", "epoll", 1);
+#endif
+    cwist_reactor_t *r = cwist_reactor_create();
+    assert(r != NULL);
+    int fds[2];
+    assert(pipe(fds) == 0);
+    int val = 42;
+    /* More than 4x REACTOR_CHUNK_EVENTS (512): if slots leaked, chunks would
+     * grow to >= 5 chunks; with recycling, a single chunk suffices. */
+    for (int i = 0; i < 2048; i++) {
+        assert(cwist_reactor_add(r, fds[0], modified_event_cb, &val, sizeof(val)));
+        assert(cwist_reactor_mod(r, fds[0], modified_event_cb, &val, sizeof(val)));
+        assert(cwist_reactor_del(r, fds[0]));
+    }
+    assert(r->chunks != NULL);
+    assert(r->chunks->next == NULL);
+    close(fds[0]);
+    close(fds[1]);
+    cwist_reactor_destroy(r);
+#ifdef __linux__
+    if (had_prev) {
+        setenv("CWIST_REACTOR_BACKEND", saved, 1);
+    } else {
+        unsetenv("CWIST_REACTOR_BACKEND");
+    }
+#endif
+}
+
 static cwist_reactor_t *create_checked(void) {
     cwist_reactor_t *r = cwist_reactor_create();
     assert(r != NULL);
@@ -234,6 +274,7 @@ int main(int argc, char **argv) {
     assert(delivered == ROUNDS);
     if (!bench) check_mod_replaces_pending();
     cwist_reactor_destroy(loop);
+    if (!bench) check_epoll_slot_recycling();
     for (int i = 0; i < ROUNDS; i++) printf("post_ms[%d]=%.6f\n", i, elapsed[i]);
     puts("reactor wake, repeated re-arm, FIFO and owner-thread delivery: PASS");
     return 0;

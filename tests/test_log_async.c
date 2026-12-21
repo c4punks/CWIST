@@ -256,11 +256,65 @@ static void test_fork_child(void) {
     printf("Passed forked child gets its own writer\n");
 }
 
+static void *concurrent_stop_worker(void *arg) {
+    (void)arg;
+    cwist_log_async_stop();
+    assert(!cwist_log_async_active());
+    return NULL;
+}
+
+static void test_concurrent_stop_waits_for_join(void) {
+    cwist_logger *log = cwist_logger_create("async");
+    assert(log);
+    cwist_logger_set_colors(log, false);
+    capture_t c;
+    capture_begin(&c);
+    assert(cwist_log_async_start(4096));
+    for (int i = 0; i < 128; i++) {
+        cwist_logger_info(log, "burst %d", i);
+    }
+    pthread_t stoppers[4];
+    for (int i = 0; i < 4; i++) {
+        assert(pthread_create(&stoppers[i], NULL, concurrent_stop_worker, NULL) == 0);
+    }
+    for (int i = 0; i < 4; i++) {
+        assert(pthread_join(stoppers[i], NULL) == 0);
+    }
+    char *out, *err;
+    capture_end(&c, &out, &err);
+    assert(count_lines(out) == 128);
+    free(out);
+    free(err);
+    cwist_logger_destroy(log);
+    printf("Passed concurrent cwist_log_async_stop waits for drain+join\n");
+}
+
+static void test_access_log_json_escapes_version(void) {
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    req->client_fd = -1;
+    cwist_sstring_assign(req->version, "HTTP/1.1\"inject\\");
+    capture_t c;
+    capture_begin(&c);
+    cwist_mw_access_log(CWIST_LOG_JSON)(req, res, dummy_next);
+    char *out, *err;
+    capture_end(&c, &out, &err);
+    assert(strstr(out, "\"protocol\":\"HTTP/1.1\\\"inject\\\\\"") != NULL);
+    assert(strstr(out, "\"duration_ms\":-") == NULL);
+    free(out);
+    free(err);
+    cwist_http_request_destroy(req);
+    cwist_http_response_destroy(res);
+    printf("Passed JSON access log escapes protocol version and uses monotonic duration\n");
+}
+
 int main(void) {
     test_threads_whole_and_ordered();
     test_long_line_and_stop();
     test_access_log_async();
     test_fork_child();
+    test_concurrent_stop_waits_for_join();
+    test_access_log_json_escapes_version();
     printf("All async log tests passed.\n");
     return 0;
 }

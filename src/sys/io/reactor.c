@@ -217,7 +217,14 @@ typedef struct {
 } reactor_impl_t;
 #endif
 
-typedef struct {
+typedef enum {
+    REACTOR_SLOT_FREE = 0,
+    REACTOR_SLOT_ACTIVE = 1,
+    REACTOR_SLOT_DISPATCHING = 2,
+    REACTOR_SLOT_RETIRED = 3,
+} reactor_slot_state_t;
+
+typedef struct reactor_event_ctx {
     int fd;
     cwist_reactor_cb_t cb;
     void *ctx;
@@ -234,6 +241,12 @@ typedef struct {
     uint32_t arm_gen;
     uint32_t poll_events;
 #endif
+    /* Active-slot tracking for epoll/kqueue so mod/del recycle displaced
+     * slots instead of leaking them. Protected by reactor->pool_lock. */
+    struct reactor_event_ctx *fd_next;
+    uint64_t retire_epoch;
+    uint8_t slot_state;
+    bool for_write;
     /* Inline caller payload; ctx always points here. Zeroed on checkout so
      * reuse across events cannot leak stale fields (calloc semantics
      * without the heap).  While the slot sits on the free list, ctx is
@@ -290,6 +303,14 @@ struct cwist_reactor {
     reactor_slot_chunk_t *chunks;
     reactor_event_ctx_t *free_head;  /* Free list threaded through slots. */
     pthread_mutex_t pool_lock;
+    /* Active one-shot slot table and deferred-retire list for epoll/kqueue
+     * (protected by pool_lock). */
+    reactor_event_ctx_t **fd_buckets;
+    size_t fd_bucket_cap;
+    size_t fd_active_count;
+    reactor_event_ctx_t *retire_head;
+    uint64_t poll_epoch;
+    bool in_poll_loop;
     /* Armed one-shot timers, min-heap on deadline_ns.  Run thread only. */
     cwist_reactor_timer_t **timer_heap;
     uint32_t timer_n;
@@ -727,6 +748,10 @@ static void rx_epoll_drain_ready(cwist_reactor_t *r) {
     r->rx_ready_n -= n;
 }
 
+static reactor_event_ctx_t *fd_ctx_replace_locked(cwist_reactor_t *r, int fd, bool for_write,
+                                                  reactor_event_ctx_t *new_ctx);
+static void fd_ctx_retire_locked(cwist_reactor_t *r, reactor_event_ctx_t *old_ctx);
+
 /** @brief RX-epoll arm: see cwist_reactor_recv_arm. */
 static bool rx_epoll_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigned len, void *conn) {
     /* Off the run thread the slot would race the run thread's receive; the
@@ -753,6 +778,10 @@ static bool rx_epoll_arm(cwist_reactor_t *reactor, int fd, void *buf, unsigned l
         ev.events = EPOLLIN | EPOLLRDHUP | EPOLLET;
         ev.data.u64 = ((uint64_t)(unsigned)fd << 1) | 1u;
         if (!epoll_register(reactor->impl.epoll_fd, fd, &ev)) return false;
+        pthread_mutex_lock(&reactor->pool_lock);
+        reactor_event_ctx_t *displaced = fd_ctx_replace_locked(reactor, fd, false, NULL);
+        fd_ctx_retire_locked(reactor, displaced);
+        pthread_mutex_unlock(&reactor->pool_lock);
         atomic_store_explicit(&slot->state, EPFD_RX, memory_order_relaxed);
         slot->maybe_more = false;
         slot->armed = true;
@@ -839,7 +868,7 @@ static bool accept_uring_env_enabled(void) {
     return v == 1;
 }
 
-static void reactor_accept_unlink(cwist_reactor_t *reactor, reactor_accept_slot_t *slot) {
+static void reactor_accept_unlink_locked(cwist_reactor_t *reactor, reactor_accept_slot_t *slot) {
     reactor_accept_slot_t **pp = &reactor->accept_slots;
     while (*pp) {
         if (*pp == slot) {
@@ -848,6 +877,12 @@ static void reactor_accept_unlink(cwist_reactor_t *reactor, reactor_accept_slot_
         }
         pp = &(*pp)->next;
     }
+}
+
+static void reactor_accept_unlink(cwist_reactor_t *reactor, reactor_accept_slot_t *slot) {
+    pthread_mutex_lock(&reactor->pool_lock);
+    reactor_accept_unlink_locked(reactor, slot);
+    pthread_mutex_unlock(&reactor->pool_lock);
 }
 
 bool cwist_reactor_accept_arm(cwist_reactor_t *reactor, int listen_fd, cwist_accept_cb_t cb,
@@ -873,8 +908,10 @@ bool cwist_reactor_accept_arm(cwist_reactor_t *reactor, int listen_fd, cwist_acc
 
     /* Link before submitting: a fast completion can dispatch on the run
      * thread as soon as the SQE is visible, and destroy must find the slot. */
+    pthread_mutex_lock(&reactor->pool_lock);
     slot->next = reactor->accept_slots;
     reactor->accept_slots = slot;
+    pthread_mutex_unlock(&reactor->pool_lock);
     if (!uring_submit(reactor, &sqe)) {
         reactor_accept_unlink(reactor, slot);
         cwist_free(slot);
@@ -928,14 +965,143 @@ static reactor_event_ctx_t *alloc_reactor_ctx(cwist_reactor_t *r, int fd, cwist_
     return ev_ctx;
 }
 
-static void free_reactor_ctx(cwist_reactor_t *r, reactor_event_ctx_t *ev_ctx) {
-    if (!r || !ev_ctx) return;
+static void free_reactor_ctx_locked(cwist_reactor_t *r, reactor_event_ctx_t *ev_ctx) {
     __atomic_store_n(&ev_ctx->cb, NULL, __ATOMIC_RELEASE);
-    pthread_mutex_lock(&r->pool_lock);
+    ev_ctx->slot_state = REACTOR_SLOT_FREE;
+    ev_ctx->fd_next = NULL;
     ev_ctx->ctx = r->free_head;
     r->free_head = ev_ctx;
+}
+
+static void free_reactor_ctx(cwist_reactor_t *r, reactor_event_ctx_t *ev_ctx) {
+    if (!r || !ev_ctx) return;
+    pthread_mutex_lock(&r->pool_lock);
+    free_reactor_ctx_locked(r, ev_ctx);
     pthread_mutex_unlock(&r->pool_lock);
 }
+
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || \
+    defined(__OpenBSD__)
+static inline size_t fd_ctx_bucket_idx(int fd, bool for_write, size_t cap) {
+#ifdef __linux__
+    (void)for_write;
+    size_t key = (size_t)(unsigned)fd;
+#else
+    size_t key = ((size_t)(unsigned)fd << 1) | (for_write ? 1u : 0u);
+#endif
+    return (key * 2654435761u) & (cap - 1u);
+}
+
+static inline bool fd_ctx_key_eq(const reactor_event_ctx_t *e, int fd, bool for_write) {
+#ifdef __linux__
+    (void)for_write;
+    return e->fd == fd;
+#else
+    return e->fd == fd && e->for_write == for_write;
+#endif
+}
+
+static bool fd_ctx_table_grow_locked(cwist_reactor_t *r) {
+    size_t cap = r->fd_bucket_cap;
+    if (cap > 0 && r->fd_active_count * 4 < cap * 3) return true;
+    size_t new_cap = cap ? cap * 2 : 256;
+    if (new_cap > SIZE_MAX / sizeof(reactor_event_ctx_t *)) return false;
+    reactor_event_ctx_t **nb = cwist_alloc(new_cap * sizeof(*nb));
+    if (!nb) return false;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
+    memset(nb, 0, new_cap * sizeof(*nb));
+    for (size_t i = 0; i < cap; i++) {
+        reactor_event_ctx_t *cur = r->fd_buckets[i];
+        while (cur) {
+            reactor_event_ctx_t *next = cur->fd_next;
+            size_t idx = fd_ctx_bucket_idx(cur->fd, cur->for_write, new_cap);
+            cur->fd_next = nb[idx];
+            nb[idx] = cur;
+            cur = next;
+        }
+    }
+    cwist_free(r->fd_buckets);
+    r->fd_buckets = nb;
+    r->fd_bucket_cap = new_cap;
+    return true;
+}
+
+static reactor_event_ctx_t *fd_ctx_replace_locked(cwist_reactor_t *r, int fd, bool for_write,
+                                                  reactor_event_ctx_t *new_ctx) {
+    reactor_event_ctx_t *old_ctx = NULL;
+    if (r->fd_bucket_cap > 0) {
+        size_t idx = fd_ctx_bucket_idx(fd, for_write, r->fd_bucket_cap);
+        reactor_event_ctx_t **pp = &r->fd_buckets[idx];
+        while (*pp) {
+            if (fd_ctx_key_eq(*pp, fd, for_write)) {
+                old_ctx = *pp;
+                *pp = old_ctx->fd_next;
+                old_ctx->fd_next = NULL;
+                old_ctx->slot_state = REACTOR_SLOT_RETIRED;
+                r->fd_active_count--;
+                break;
+            }
+            pp = &(*pp)->fd_next;
+        }
+    }
+    if (new_ctx && fd_ctx_table_grow_locked(r)) {
+        size_t idx = fd_ctx_bucket_idx(fd, for_write, r->fd_bucket_cap);
+        new_ctx->for_write = for_write;
+        new_ctx->slot_state = REACTOR_SLOT_ACTIVE;
+        new_ctx->fd_next = r->fd_buckets[idx];
+        r->fd_buckets[idx] = new_ctx;
+        r->fd_active_count++;
+    } else if (new_ctx) {
+        /* OOM on bucket growth: still mark active so dispatch runs it. */
+        new_ctx->for_write = for_write;
+        new_ctx->slot_state = REACTOR_SLOT_ACTIVE;
+        new_ctx->fd_next = NULL;
+    }
+    return old_ctx;
+}
+
+static bool fd_ctx_remove_ptr_locked(cwist_reactor_t *r, reactor_event_ctx_t *target) {
+    if (!r->fd_bucket_cap || !target) return false;
+    size_t idx = fd_ctx_bucket_idx(target->fd, target->for_write, r->fd_bucket_cap);
+    reactor_event_ctx_t **pp = &r->fd_buckets[idx];
+    while (*pp) {
+        if (*pp == target) {
+            *pp = target->fd_next;
+            target->fd_next = NULL;
+            r->fd_active_count--;
+            return true;
+        }
+        pp = &(*pp)->fd_next;
+    }
+    return false;
+}
+
+static void fd_ctx_retire_locked(cwist_reactor_t *r, reactor_event_ctx_t *old_ctx) {
+    if (!old_ctx) return;
+    __atomic_store_n(&old_ctx->cb, NULL, __ATOMIC_RELEASE);
+    old_ctx->slot_state = REACTOR_SLOT_RETIRED;
+    if (!r->in_poll_loop) {
+        free_reactor_ctx_locked(r, old_ctx);
+        return;
+    }
+    old_ctx->retire_epoch = r->poll_epoch;
+    old_ctx->fd_next = r->retire_head;
+    r->retire_head = old_ctx;
+}
+
+static void fd_ctx_drain_retired_locked(cwist_reactor_t *r, uint64_t up_to_epoch, bool drain_all) {
+    reactor_event_ctx_t **pp = &r->retire_head;
+    while (*pp) {
+        reactor_event_ctx_t *cur = *pp;
+        if (drain_all || cur->retire_epoch <= up_to_epoch) {
+            *pp = cur->fd_next;
+            free_reactor_ctx_locked(r, cur);
+            continue;
+        }
+        pp = &cur->fd_next;
+    }
+}
+#endif
 
 bool cwist_reactor_post(cwist_reactor_t *r, cwist_reactor_post_t *node) {
     if (!r || !node || !node->cb) return false;
@@ -1300,6 +1466,7 @@ void cwist_reactor_destroy(cwist_reactor_t *reactor) {
         as = next;
     }
 #endif
+    cwist_free(reactor->fd_buckets);
     cwist_free(reactor->timer_heap);
     reactor_slot_chunk_t *chunk = reactor->chunks;
     while (chunk) {
@@ -1585,20 +1752,48 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
          * the connection. */
         uint8_t hint = epfd_get_state(fd);
         epfd_set_state(fd, EPFD_ONESHOT);
+        pthread_mutex_lock(&reactor->pool_lock);
+        reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, for_write, ev_ctx);
+        pthread_mutex_unlock(&reactor->pool_lock);
         if (epoll_register_hinted(reactor->impl.epoll_fd, fd, &ev, hint)) {
+            if (old_ctx) {
+                pthread_mutex_lock(&reactor->pool_lock);
+                fd_ctx_retire_locked(reactor, old_ctx);
+                pthread_mutex_unlock(&reactor->pool_lock);
+            }
             return true;
         }
-        free_reactor_ctx(reactor, ev_ctx);
+        pthread_mutex_lock(&reactor->pool_lock);
+        bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
+        if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+        if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
+            free_reactor_ctx_locked(reactor, ev_ctx);
+        }
+        pthread_mutex_unlock(&reactor->pool_lock);
         return false;
     }
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     struct kevent change;
     EV_SET(&change, fd, for_write ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_CLEAR | EV_ONESHOT, 0,
            0, ev_ctx);
+    pthread_mutex_lock(&reactor->pool_lock);
+    reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, for_write, ev_ctx);
+    pthread_mutex_unlock(&reactor->pool_lock);
     if (kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0) {
+        if (old_ctx) {
+            pthread_mutex_lock(&reactor->pool_lock);
+            fd_ctx_retire_locked(reactor, old_ctx);
+            pthread_mutex_unlock(&reactor->pool_lock);
+        }
         return true;
     }
-    free_reactor_ctx(reactor, ev_ctx);
+    pthread_mutex_lock(&reactor->pool_lock);
+    bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
+    if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+    if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
+        free_reactor_ctx_locked(reactor, ev_ctx);
+    }
+    pthread_mutex_unlock(&reactor->pool_lock);
     return false;
 #endif
     free_reactor_ctx(reactor, ev_ctx);
@@ -1655,19 +1850,47 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
         ev.data.ptr = ev_ctx;
         /* Before epoll_ctl, for the reason given in the add path (#1684). */
         epfd_set_state(fd, EPFD_ONESHOT);
+        pthread_mutex_lock(&reactor->pool_lock);
+        reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, false, ev_ctx);
+        pthread_mutex_unlock(&reactor->pool_lock);
         if (epoll_ctl(reactor->impl.epoll_fd, EPOLL_CTL_MOD, fd, &ev) == 0) {
+            if (old_ctx) {
+                pthread_mutex_lock(&reactor->pool_lock);
+                fd_ctx_retire_locked(reactor, old_ctx);
+                pthread_mutex_unlock(&reactor->pool_lock);
+            }
             return true;
         }
-        free_reactor_ctx(reactor, ev_ctx);
+        pthread_mutex_lock(&reactor->pool_lock);
+        bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
+        if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+        if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
+            free_reactor_ctx_locked(reactor, ev_ctx);
+        }
+        pthread_mutex_unlock(&reactor->pool_lock);
         return false;
     }
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     struct kevent change;
     EV_SET(&change, fd, EVFILT_READ, EV_ADD | EV_CLEAR | EV_ONESHOT, 0, 0, ev_ctx);
+    pthread_mutex_lock(&reactor->pool_lock);
+    reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, false, ev_ctx);
+    pthread_mutex_unlock(&reactor->pool_lock);
     if (kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0) {
+        if (old_ctx) {
+            pthread_mutex_lock(&reactor->pool_lock);
+            fd_ctx_retire_locked(reactor, old_ctx);
+            pthread_mutex_unlock(&reactor->pool_lock);
+        }
         return true;
     }
-    free_reactor_ctx(reactor, ev_ctx);
+    pthread_mutex_lock(&reactor->pool_lock);
+    bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
+    if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+    if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
+        free_reactor_ctx_locked(reactor, ev_ctx);
+    }
+    pthread_mutex_unlock(&reactor->pool_lock);
     return false;
 #endif
     free_reactor_ctx(reactor, ev_ctx);
@@ -1707,12 +1930,22 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
     } else {
         struct epoll_event ev;
         epfd_set_state(fd, EPFD_UNKNOWN);
-        return epoll_ctl(reactor->impl.epoll_fd, EPOLL_CTL_DEL, fd, &ev) == 0;
+        bool ok = epoll_ctl(reactor->impl.epoll_fd, EPOLL_CTL_DEL, fd, &ev) == 0;
+        pthread_mutex_lock(&reactor->pool_lock);
+        reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, false, NULL);
+        fd_ctx_retire_locked(reactor, old_ctx);
+        pthread_mutex_unlock(&reactor->pool_lock);
+        return ok;
     }
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     struct kevent change;
     EV_SET(&change, fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
-    return kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0;
+    bool ok = kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0;
+    pthread_mutex_lock(&reactor->pool_lock);
+    reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, false, NULL);
+    fd_ctx_retire_locked(reactor, old_ctx);
+    pthread_mutex_unlock(&reactor->pool_lock);
+    return ok;
 #else
     return false;
 #endif
@@ -2132,6 +2365,9 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         }
     } else {
         struct epoll_event events[1024];
+        pthread_mutex_lock(&reactor->pool_lock);
+        reactor->in_poll_loop = true;
+        pthread_mutex_unlock(&reactor->pool_lock);
         while (reactor_running(reactor)) {
             reactor_drain_posts(reactor);
             reactor_run_timers(reactor);
@@ -2149,6 +2385,10 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
             if (wait_ms < 1) wait_ms = 1;
             /* Queued RX receives must not wait behind a blocking poll. */
             if (reactor->rx_ready_n > 0) wait_ms = 0;
+            pthread_mutex_lock(&reactor->pool_lock);
+            uint64_t epoch = ++reactor->poll_epoch;
+            if (reactor->retire_head) fd_ctx_drain_retired_locked(reactor, epoch - 1, false);
+            pthread_mutex_unlock(&reactor->pool_lock);
             int n = epoll_wait(reactor->impl.epoll_fd, events, 1024, wait_ms);
             if (n < 0) {
                 if (errno == EINTR) continue;
@@ -2188,19 +2428,39 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
                 }
                 reactor_event_ctx_t *ev_ctx = (reactor_event_ctx_t *)events[i].data.ptr;
                 if (ev_ctx) {
-                    reactor_ctx_invoke(ev_ctx);
-                    free_reactor_ctx(reactor, ev_ctx);
+                    bool should_invoke = false;
+                    pthread_mutex_lock(&reactor->pool_lock);
+                    if (ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
+                        fd_ctx_remove_ptr_locked(reactor, ev_ctx);
+                        ev_ctx->slot_state = REACTOR_SLOT_DISPATCHING;
+                        should_invoke = true;
+                    }
+                    pthread_mutex_unlock(&reactor->pool_lock);
+                    if (should_invoke) {
+                        reactor_ctx_invoke(ev_ctx);
+                        free_reactor_ctx(reactor, ev_ctx);
+                    }
                     if (drain_chunk && ++since_drain >= drain_chunk && i + 1 < n) {
                         since_drain = 0;
                         reactor_drain_posts(reactor);
                     }
                 }
             }
+            pthread_mutex_lock(&reactor->pool_lock);
+            if (reactor->retire_head) fd_ctx_drain_retired_locked(reactor, epoch, false);
+            pthread_mutex_unlock(&reactor->pool_lock);
             if (reactor->rx_ready_n > 0) rx_epoll_drain_ready(reactor);
         }
+        pthread_mutex_lock(&reactor->pool_lock);
+        reactor->in_poll_loop = false;
+        if (reactor->retire_head) fd_ctx_drain_retired_locked(reactor, 0, true);
+        pthread_mutex_unlock(&reactor->pool_lock);
     }
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     struct kevent events[1024];
+    pthread_mutex_lock(&reactor->pool_lock);
+    reactor->in_poll_loop = true;
+    pthread_mutex_unlock(&reactor->pool_lock);
     /* Bounded like the epoll and io_uring waits: a shutdown requested
      * without a signal (cwist_shutdown_request() from another thread) only
      * clears g_cwist_running and closes the listen socket, which wakes
@@ -2211,6 +2471,10 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         const uint64_t wait_ns = reactor_wait_ns(reactor);
         const struct timespec idle_ts = {.tv_sec = (time_t)(wait_ns / 1000000000ull),
                                          .tv_nsec = (long)(wait_ns % 1000000000ull)};
+        pthread_mutex_lock(&reactor->pool_lock);
+        uint64_t epoch = ++reactor->poll_epoch;
+        if (reactor->retire_head) fd_ctx_drain_retired_locked(reactor, epoch - 1, false);
+        pthread_mutex_unlock(&reactor->pool_lock);
         int n = kevent(reactor->impl.kq_fd, NULL, 0, events, 1024, &idle_ts);
         if (n < 0) {
             if (errno == EINTR) continue;
@@ -2228,15 +2492,32 @@ void cwist_reactor_run(cwist_reactor_t *reactor) {
         for (int i = 0; i < n; i++) {
             reactor_event_ctx_t *ev_ctx = (reactor_event_ctx_t *)events[i].udata;
             if (ev_ctx) {
-                reactor_ctx_invoke(ev_ctx);
-                free_reactor_ctx(reactor, ev_ctx);
+                bool should_invoke = false;
+                pthread_mutex_lock(&reactor->pool_lock);
+                if (ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
+                    fd_ctx_remove_ptr_locked(reactor, ev_ctx);
+                    ev_ctx->slot_state = REACTOR_SLOT_DISPATCHING;
+                    should_invoke = true;
+                }
+                pthread_mutex_unlock(&reactor->pool_lock);
+                if (should_invoke) {
+                    reactor_ctx_invoke(ev_ctx);
+                    free_reactor_ctx(reactor, ev_ctx);
+                }
                 if (drain_chunk && ++since_drain >= drain_chunk && i + 1 < n) {
                     since_drain = 0;
                     reactor_drain_posts(reactor);
                 }
             }
         }
+        pthread_mutex_lock(&reactor->pool_lock);
+        if (reactor->retire_head) fd_ctx_drain_retired_locked(reactor, epoch, false);
+        pthread_mutex_unlock(&reactor->pool_lock);
     }
+    pthread_mutex_lock(&reactor->pool_lock);
+    reactor->in_poll_loop = false;
+    if (reactor->retire_head) fd_ctx_drain_retired_locked(reactor, 0, true);
+    pthread_mutex_unlock(&reactor->pool_lock);
 #endif
     __atomic_store_n(&reactor->stop_pending, false, __ATOMIC_RELEASE);
     t_run_reactor = NULL;

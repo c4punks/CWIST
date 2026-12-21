@@ -47,10 +47,10 @@
 
 static int g_port;
 
-enum { H_WHO, H_SETCOOKIE, H_PRIVATE, H_NOSTORE, H_NOCACHE, H_FAST, H_PUBLIC, H_COUNT };
+enum { H_WHO, H_SETCOOKIE, H_PRIVATE, H_NOSTORE, H_NOCACHE, H_FAST, H_PUBLIC, H_FIXED, H_COUNT };
 static _Atomic int g_hits[H_COUNT];
 static const char *const g_paths[H_COUNT] = {"/who",    "/setcookie", "/private", "/nostore",
-                                             "/nocache", "/fast",     "/public"};
+                                             "/nocache", "/fast",     "/public",  "/fixed"};
 
 static void sleep_ms(long ms) {
     struct timespec d = {ms / 1000, (ms % 1000) * 1000000L};
@@ -73,8 +73,9 @@ static void who_handler(cwist_http_request *req, cwist_http_response *res) {
     sleep_ms(SLOW_MS);
     const char *cookie = cwist_http_header_get(req->headers, "Cookie");
     const char *auth = cwist_http_header_get(req->headers, "Authorization");
+    const char *apikey = cwist_http_header_get(req->headers, "X-API-Key");
     char body[256];
-    snprintf(body, sizeof(body), "who=%s", cookie ? cookie : auth ? auth : "anon");
+    snprintf(body, sizeof(body), "who=%s", cookie ? cookie : auth ? auth : apikey ? apikey : "anon");
     cwist_sstring_assign(res->body, body);
 }
 
@@ -122,6 +123,12 @@ static void public_handler(cwist_http_request *req, cwist_http_response *res) {
     atomic_fetch_add(&g_hits[H_PUBLIC], 1);
     sleep_ms(SLOW_MS);
     cwist_sstring_assign(res->body, "public");
+}
+
+static void fixed_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    atomic_fetch_add(&g_hits[H_FIXED], 1);
+    cwist_sstring_assign(res->body, "fixed-fast");
 }
 
 static void count_handler(cwist_http_request *req, cwist_http_response *res) {
@@ -253,9 +260,9 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
                                      k_knobs[k].name + 6 /* drop "CWIST_" */, values[k]);
         }
     }
-    /* Only the classic path learns (the C1M path sends through the
-     * coalescing writer and returns before the learn block). */
-    bool expect_learning = strcmp(values[0], "0") == 0;
+    /* Both classic and C1M paths now learn slow and CWIST_ENDPOINT_FIXED
+     * responses (#1861). */
+    bool expect_learning = true;
     int failures_before = failures;
 
     g_port = port;
@@ -283,6 +290,7 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
         cwist_app_get(app, "/nocache", nocache_handler);
         cwist_app_get(app, "/fast", fast_handler);
         cwist_app_get(app, "/public", public_handler);
+        cwist_app_get_opt(app, "/fixed", fixed_handler, CWIST_ENDPOINT_FIXED);
         cwist_app_get(app, "/count", count_handler);
         int rc = cwist_app_listen(app, port);
         cwist_app_destroy(app);
@@ -318,6 +326,14 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
     }
     b = fetch("/who", "Authorization: Bearer B\r\n", buf, sizeof(buf));
     CHECK(b && strcmp(b, "who=Bearer B") == 0, "Authorization: B got '%s'", b ? b : "(null)");
+    /* 2b. Custom auth header (X-API-Key) must never be shared across callers (#1861). */
+    for (int i = 0; i < 3; i++) {
+        b = fetch("/who", "X-API-Key: key-alpha\r\n", buf, sizeof(buf));
+        CHECK(b && strcmp(b, "who=key-alpha") == 0, "X-API-Key alpha request %d got '%s'", i + 1,
+              b ? b : "(null)");
+    }
+    b = fetch("/who", "X-API-Key: key-beta\r\n", buf, sizeof(buf));
+    CHECK(b && strcmp(b, "who=key-beta") == 0, "X-API-Key beta got '%s'", b ? b : "(null)");
     b = fetch("/who", NULL, buf, sizeof(buf));
     CHECK(b && strcmp(b, "who=anon") == 0, "anonymous got '%s'", b ? b : "(null)");
 
@@ -376,6 +392,20 @@ static bool run_row(const cwist_latin_family_t *oa, uint64_t run, int port) {
                   n);
     }
 
+    /* 5. CWIST_ENDPOINT_FIXED must learn on request 1 even when fast (#1861). */
+    for (int i = 0; i < 5; i++) {
+        b = fetch("/fixed", NULL, buf, sizeof(buf));
+        CHECK(b && strcmp(b, "fixed-fast") == 0, "/fixed got '%s' %s", b ? b : "(null)",
+              g_fetch_error);
+    }
+    {
+        int n = hits("/fixed");
+        CHECK(n >= 0, "/fixed count query failed");
+        if (n >= 0)
+            CHECK(n >= 1 && n < 5, "/fixed reached the handler %d/5 times (expected fixed cache)",
+                  n);
+    }
+
 out:
     kill(pid, SIGTERM);
     int status = 0;
@@ -384,8 +414,83 @@ out:
     return true;
 }
 
+static _Atomic int g_mw_calls;
+
+static void counting_middleware(cwist_http_request *req, cwist_http_response *res,
+                                cwist_handler_func next) {
+    atomic_fetch_add(&g_mw_calls, 1);
+    next(req, res);
+}
+
+static void mw_count_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    char body[32];
+    snprintf(body, sizeof(body), "%d", atomic_load(&g_mw_calls));
+    cwist_sstring_assign(res->body, body);
+}
+
+/* #1861: apps with middleware must never bypass middleware via BDR, and
+ * cwist_app_configure_bdr(app, 0, 0, 0) must disable BDR cleanly. */
+static void run_middleware_and_disable_check(const char *c1m_mode) {
+    char mode[64];
+    snprintf(mode, sizeof(mode), "mw-bdr C1M_MODE=%s", c1m_mode);
+    int port = reserve_test_port();
+    CHECK(port > 0, "reserve port");
+    if (port <= 0) return;
+
+    g_port = port;
+    pid_t pid = fork();
+    if (pid < 0) {
+        failures++;
+        return;
+    }
+    if (pid == 0) {
+        setenv("CWIST_C1M_MODE", c1m_mode, 1);
+        setenv("CWIST_WORKERS", "1", 1);
+        setenv("CWIST_REUSEPORT", "0", 1);
+        cwist_app *app = cwist_app_create();
+        if (!app) _exit(1);
+        cwist_app_use(app, counting_middleware);
+        cwist_app_get(app, "/public", public_handler);
+        cwist_app_get_opt(app, "/fixed", fixed_handler, CWIST_ENDPOINT_FIXED);
+        cwist_app_get(app, "/mwcount", mw_count_handler);
+        int rc = cwist_app_listen(app, port);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+
+    char buf[4096];
+    const char *b = NULL;
+    for (int i = 0; i < 50 && !b; i++) {
+        sleep_ms(100);
+        int st = 0;
+        if (waitpid(pid, &st, WNOHANG) == pid) break;
+        b = fetch("/mwcount", NULL, buf, sizeof(buf));
+    }
+    CHECK(b != NULL, "middleware server did not come up");
+    if (b) {
+        int before = atoi(b);
+        for (int i = 0; i < 4; i++) {
+            b = fetch("/public", NULL, buf, sizeof(buf));
+            CHECK(b && strcmp(b, "public") == 0, "mw /public req %d failed", i + 1);
+            b = fetch("/fixed", NULL, buf, sizeof(buf));
+            CHECK(b && strcmp(b, "fixed-fast") == 0, "mw /fixed req %d failed", i + 1);
+        }
+        b = fetch("/mwcount", NULL, buf, sizeof(buf));
+        int after = b ? atoi(b) : -1;
+        /* 4 /public + 4 /fixed + 1 /mwcount = 9 middleware invocations since `before`. */
+        CHECK(after == before + 9, "middleware bypassed by BDR (before=%d after=%d, want %d)",
+              before, after, before + 9);
+    }
+    kill(pid, SIGTERM);
+    int st = 0;
+    waitpid(pid, &st, 0);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    run_middleware_and_disable_check("0");
+    run_middleware_and_disable_check("1");
     /* Four levels and five factors: OA(16, 5, 4, 2) from three MOLS of
      * order 4 (GF(4)). */
     cwist_latin_family_t *oa = cwist_latin_family_create(4, KNOB_COUNT - 2);
