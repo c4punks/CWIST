@@ -191,9 +191,6 @@ void cwist_http3_client_set_conn_timeout_ms(cwist_http3_client *client, int time
 
 /** @} */
 
-/** @name Resilience */
-/** @{ */
-
 /** @name Request Execution */
 /** @{ */
 
@@ -348,17 +345,6 @@ ssize_t cwist_webtransport_client_send_datagram(cwist_webtransport_client_sessio
 /** Close the session; its storage is released with the owning HTTP/3 client. */
 int cwist_webtransport_client_close(cwist_webtransport_client_session *session, uint64_t code,
                                     const char *reason);
-
-/** @} */
-
-/** @name Resilience */
-/** @{ */
-
-void cwist_http3_client_set_max_retries(cwist_http3_client *client, int max_retries);
-
-void cwist_http3_client_set_retry_delay_ms(cwist_http3_client *client, int delay_ms);
-
-void cwist_http3_client_set_conn_timeout_ms(cwist_http3_client *client, int timeout_ms);
 
 /** @} */
 

@@ -174,9 +174,11 @@ static void test_path_normalization(void) {
         assert(cwist_mux_find_route(router, CWIST_HTTP_GET, spellings[i]) == admin);
     }
 
-    /* An encoded "/" stays data, not a separator. */
+    /* An encoded "/" stays data, not a separator; it resolves to the wildcard
+     * catch-all rather than the protected /admin/config route. */
     assert(strcmp(serve(router, CWIST_HTTP_GET, "/admin%2Fconfig", NULL), "all") == 0);
-    assert(cwist_mux_find_route(router, CWIST_HTTP_GET, "/admin%2fconfig") == NULL);
+    cwist_mux_route *enc_route = cwist_mux_find_route(router, CWIST_HTTP_GET, "/admin%2fconfig");
+    assert(enc_route != NULL && enc_route != admin && enc_route->is_wildcard);
     assert(strcmp(serve(router, CWIST_HTTP_GET, "/u/%41B", NULL), "param") == 0);
     assert(strcmp(serve(router, CWIST_HTTP_GET, "//u/./AB", NULL), "param") == 0);
 
@@ -200,6 +202,57 @@ static void test_path_normalization(void) {
     cwist_http_response_destroy(res);
     cwist_mux_router_destroy(router);
     printf("6. Path normalization... PASSED\n");
+}
+
+static char g_param_wc_buf[128];
+static void h_user_wild(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    const char *id = req->path_params ? cwist_query_map_get(req->path_params, "id") : NULL;
+    snprintf(g_param_wc_buf, sizeof(g_param_wc_buf), "user:%s", id ? id : "(null)");
+    g_hit = g_param_wc_buf;
+}
+
+static void h_org_wild(cwist_http_request *req, cwist_http_response *res) {
+    (void)res;
+    const char *org = req->path_params ? cwist_query_map_get(req->path_params, "org") : NULL;
+    const char *kind = req->path_params ? cwist_query_map_get(req->path_params, "kind") : NULL;
+    snprintf(g_param_wc_buf, sizeof(g_param_wc_buf), "org:%s:%s", org ? org : "(null)",
+             kind ? kind : "(null)");
+    g_hit = g_param_wc_buf;
+}
+
+/* #1868: combined :param + * routes extract parameters before the wildcard
+ * suffix, and cwist_mux_find_route() locates wildcard routes for middleware. */
+static void test_param_wildcard_and_find_route(void) {
+    cwist_mux_router *router = cwist_mux_router_create();
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/*", h_all);
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/users/:id/*", h_user_wild);
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/users/me/*", h_static);
+    cwist_mux_handle(router, CWIST_HTTP_GET, "/orgs/:org/files/:kind/*", h_org_wild);
+
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/users/42/settings/profile", NULL),
+                  "user:42") == 0);
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/users/%41B/docs", NULL), "user:AB") == 0);
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/users/me/settings", NULL), "static") == 0);
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/orgs/acme/files/pdf/report.pdf", NULL),
+                  "org:acme:pdf") == 0);
+    /* Missing slash after :id does not match /users/:id/<star>, falls through to /<star>. */
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/users/42", NULL), "all") == 0);
+
+    int status = 0;
+    assert(serve(router, CWIST_HTTP_POST, "/users/42/settings", &status) == NULL);
+    assert(status == CWIST_HTTP_METHOD_NOT_ALLOWED);
+
+    cwist_mux_route *uw = cwist_mux_find_route(router, CWIST_HTTP_GET, "/users/:id/*");
+    assert(uw != NULL && uw->is_wildcard && uw->is_parametric);
+    assert(cwist_mux_find_route(router, CWIST_HTTP_GET, "/users/99/keys") == uw);
+    cwist_mux_route_use(uw, mw_auth);
+    status = 0;
+    assert(strcmp(serve(router, CWIST_HTTP_GET, "/users/99/keys", &status), "auth") == 0);
+    assert(status == CWIST_HTTP_UNAUTHORIZED);
+
+    cwist_mux_router_destroy(router);
+    printf("7. Combined :param + wildcard & find_route... PASSED\n");
 }
 
 int main() {
@@ -304,5 +357,6 @@ int main() {
     test_literal_colon_route();
     test_group_join();
     test_path_normalization();
+    test_param_wildcard_and_find_route();
     return 0;
 }

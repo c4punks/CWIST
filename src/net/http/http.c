@@ -1496,6 +1496,7 @@ static void http_async_stash_idle_shrink(cwist_http_async_conn_t *conn) {
             if (conn->cap > floor) {
                 char *nb = cwist_realloc(conn->rbuf, floor);
                 if (nb) {
+                    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
                     conn->rbuf = nb;
                     conn->cap = floor;
                 }
@@ -1505,6 +1506,7 @@ static void http_async_stash_idle_shrink(cwist_http_async_conn_t *conn) {
     if (conn->olen == 0 && conn->ocap > CWIST_ASYNC_STASH_IDLE) {
         char *nb = cwist_realloc(conn->obuf, CWIST_ASYNC_STASH_IDLE);
         if (nb) {
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
             conn->obuf = nb;
             conn->ocap = CWIST_ASYNC_STASH_IDLE;
         }
@@ -2369,18 +2371,67 @@ static cwist_error_t cwist_http_header_add_static(cwist_http_header_node **head,
     return err;
 }
 
-/** @brief True when a header name or value contains no CR or LF. */
+/** @brief True when @p name is a non-empty RFC 9110 field-name token (no ':', whitespace, or CTLs). */
+static bool cwist_http_header_name_is_safe_len(const char *name, size_t len) {
+    if (!name || len == 0) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        switch (c) {
+        case '!':
+        case '#':
+        case '$':
+        case '%':
+        case '&':
+        case '\'':
+        case '*':
+        case '+':
+        case '-':
+        case '.':
+        case '^':
+        case '_':
+        case '`':
+        case '|':
+        case '~':
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool cwist_http_header_name_is_safe(const char *name) {
+    return name && cwist_http_header_name_is_safe_len(name, strlen(name));
+}
+
+/** @brief True when a header value contains no CTL bytes (0x00..0x1f except HTAB, and 0x7f). */
+static bool cwist_http_header_value_is_safe_len(const char *value, size_t len) {
+    if (!value) return len == 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)value[i];
+        if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
+    }
+    return true;
+}
+
+static bool cwist_http_header_value_is_safe(const char *value) {
+    if (!value) return true;
+    return cwist_http_header_value_is_safe_len(value, strlen(value));
+}
+
+/** @brief True when generic header text contains no CR, LF, or DEL. */
 static bool cwist_http_header_text_is_safe(const char *text) {
-    return !text || !strpbrk(text, "\r\n");
+    if (!text) return true;
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        if (*p == '\r' || *p == '\n' || *p == 0x7f) return false;
+    }
+    return true;
 }
 
 /** @brief True when an Alt-Svc value contains no ASCII control bytes except HTAB. */
 static bool cwist_http_alt_svc_is_safe(const char *text) {
-    if (!text) return true;
-    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
-        if ((*p < 0x20 && *p != '\t') || *p == 0x7f) return false;
-    }
-    return true;
+    return cwist_http_header_value_is_safe(text);
 }
 
 /**
@@ -2388,16 +2439,15 @@ static bool cwist_http_alt_svc_is_safe(const char *text) {
  * @param head Header-list head pointer to update.
  * @param key Header name to store.
  * @param value Header value to store.
- * @return Tagged CWIST error: INT16 0 on success, INT16 -1 when head is NULL or
- *         key/value contains CR or LF (nothing is added), or a JSON error on
- *         allocation failure.
+ * @return Tagged CWIST error: INT16 0 on success, INT16 -1 when head is NULL,
+ *         key is not a valid field-name token, or value contains CR/LF/DEL
+ *         (nothing is added), or a JSON error on allocation failure.
  */
 cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *key,
                                     const char *value) {
-    /* The serializer writes key and value verbatim around ": " and CRLF, so a
-     * CR or LF here would let caller-supplied data end the header early and
-     * inject further headers or a body into the response. */
-    if (!head || !cwist_http_header_text_is_safe(key) || !cwist_http_header_text_is_safe(value)) {
+    /* The serializer writes key and value verbatim around ": " and CRLF, so an
+     * invalid token name or CR/LF/DEL in value would corrupt header framing. */
+    if (!head || !cwist_http_header_name_is_safe(key) || !cwist_http_header_text_is_safe(value)) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
@@ -2407,8 +2457,8 @@ cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *k
 
 cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, const char *key,
                                                       const char *value) {
-    if (!res || !key || !value || !cwist_http_header_text_is_safe(key) ||
-        !cwist_http_header_text_is_safe(value)) {
+    if (!res || !key || !value || !cwist_http_header_name_is_safe(key) ||
+        !cwist_http_header_value_is_safe(value)) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
@@ -2418,7 +2468,7 @@ cwist_error_t cwist_http_response_header_add_borrowed(cwist_http_response *res, 
 
 cwist_error_t cwist_http_response_header_add(cwist_http_response *res, const char *key,
                                              const char *value) {
-    if (!res || !cwist_http_header_text_is_safe(key) || !cwist_http_header_text_is_safe(value)) {
+    if (!res || !cwist_http_header_name_is_safe(key) || !cwist_http_header_value_is_safe(value)) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
@@ -2434,7 +2484,7 @@ cwist_error_t cwist_http_response_header_add(cwist_http_response *res, const cha
  *         existing cookie values on invalid input, overflow, or allocation failure.
  */
 cwist_error_t cwist_http_header_add_cookie_field(cwist_http_header_node **head, const char *value) {
-    if (!head || !value || !cwist_http_header_text_is_safe(value)) {
+    if (!head || !value || !cwist_http_header_value_is_safe(value)) {
         cwist_error_t err = make_error(CWIST_ERR_INT16);
         err.error.err_i16 = -1;
         return err;
@@ -3324,6 +3374,11 @@ general_headers:
         if (curr->key->data && curr->value->data) {
             size_t klen = curr->key->size;
             size_t vlen = curr->value->size;
+            if (!cwist_http_header_name_is_safe_len(curr->key->data, klen) ||
+                !cwist_http_header_value_is_safe_len(curr->value->data, vlen)) {
+                curr = curr->next;
+                continue;
+            }
             bool suppress_cl = bodyless && res->status_code != 304 && klen == 14 &&
                                strcasecmp(curr->key->data, "content-length") == 0;
             bool suppress_te =
@@ -3382,7 +3437,7 @@ general_headers:
         offset += sizeof(cl_zero) - 1;
     }
 
-    if (!bodyless && !have_clen && !res->stream_mode) {
+    if (!bodyless && !have_clen && !have_te && !res->stream_mode) {
         /* Fast integer to ascii without snprintf overhead */
         char num_buf[20];
         char *p = num_buf + sizeof(num_buf);
@@ -4811,6 +4866,7 @@ int cwist_http_coalesce_append(cwist_http_async_conn_t *conn, const void *data, 
         if (ncap > CWIST_HTTP_COALESCE_MAX) ncap = CWIST_HTTP_COALESCE_MAX;
         char *nb = cwist_alloc(ncap);
         if (!nb) return -1;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
         if (conn->olen > 0) memcpy(nb, conn->obuf, conn->olen);
         cwist_free(conn->obuf);
         conn->obuf = nb;
@@ -5109,6 +5165,7 @@ cwist_async_send_status_t cwist_http_send_response_coalesced(int client_fd,
             cwist_http_response_release_file_stream(res);
             return CWIST_ASYNC_SEND_CLOSE;
         }
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
         if (conn->olen > 0) memcpy(nb, conn->obuf, conn->olen);
         cwist_free(conn->obuf);
         conn->obuf = nb;
@@ -6307,11 +6364,12 @@ int cwist_http_response_stream_end(cwist_http_response *res) {
 
 #ifndef CWIST_PLATFORM_NO_SOCKETS /* socket receive (blocking and reactor) */
 /**
- * @brief Read and reassemble a chunked transfer-encoded body.
- * @return 0 on success, -1 on error.
+ * @brief Parse one chunk-size line (hex digits plus optional chunk extensions).
+ * @return 0 on success, -1 on syntax error, -2 when the size exceeds CWIST_HTTP_MAX_BODY_SIZE.
  */
 static int http_parse_chunk_size(const char *line, size_t len, size_t *out_size) {
     size_t value = 0, pos = 0;
+    bool overflow = false;
     while (pos < len && line[pos] != ';' && line[pos] != ' ' && line[pos] != '\t') {
         unsigned char c = (unsigned char)line[pos];
         unsigned int digit;
@@ -6323,8 +6381,10 @@ static int http_parse_chunk_size(const char *line, size_t len, size_t *out_size)
             digit = c - 'A' + 10;
         else
             return -1;
-        if (value > (CWIST_HTTP_MAX_BODY_SIZE - digit) / 16) return -1;
-        value = value * 16 + digit;
+        if (overflow || value > (CWIST_HTTP_MAX_BODY_SIZE - digit) / 16)
+            overflow = true;
+        else
+            value = value * 16 + digit;
         ++pos;
     }
     if (pos == 0) return -1;
@@ -6364,6 +6424,7 @@ static int http_parse_chunk_size(const char *line, size_t len, size_t *out_size)
         }
         if (pos < len && line[pos] != ';' && line[pos] != ' ' && line[pos] != '\t') return -1;
     }
+    if (overflow) return -2;
     *out_size = value;
     return 0;
 }
@@ -6502,7 +6563,8 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
         size_t chunk_size = 0;
         /* Strict hexadecimal parsing prevents accepting contaminated framing
          * such as `4junk` or signed/overflowed chunk lengths. */
-        if (http_parse_chunk_size(buf + offset, line_len - 2, &chunk_size) != 0) return -1;
+        int parse_rc = http_parse_chunk_size(buf + offset, line_len - 2, &chunk_size);
+        if (parse_rc != 0) return parse_rc;
         offset += line_len;
 
         if (chunk_size == 0) {
@@ -6536,7 +6598,7 @@ int cwist_http_read_chunked_body_with(cwist_http_chunk_read_fn read_fn, void *ct
 
         if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
             out->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE)
-            return -1;
+            return -2;
 
         /* Stream chunk payload directly into `out` so chunks >= buf_cap - 1 succeed. */
         size_t rem = chunk_size;
@@ -6757,10 +6819,13 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
                 cwist_http_request_destroy(req);
                 return NULL;
             }
-            if (http_read_chunked_body(client_fd, read_buf, buf_len, buf_size, chunked) != 0) {
+            int chunk_rc = http_read_chunked_body(client_fd, read_buf, buf_len, buf_size, chunked);
+            if (chunk_rc != 0) {
                 cwist_sstring_destroy(chunked);
                 cwist_http_request_destroy(req);
-                if (err_out) *err_out = CWIST_HTTP_PARSE_MALFORMED;
+                if (err_out)
+                    *err_out = chunk_rc == -2 ? CWIST_HTTP_PARSE_BODY_TOO_LARGE
+                                              : CWIST_HTTP_PARSE_MALFORMED;
                 return NULL;
             }
             /* Move the assembled buffer into the request body instead of
@@ -6823,6 +6888,7 @@ static bool http_async_stash_grow(cwist_http_async_conn_t *conn, size_t need) {
     if (cap == conn->cap) return false;
     char *nb = cwist_realloc(conn->rbuf, cap);
     if (!nb) return false;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(nb);
     conn->rbuf = nb;
     conn->cap = cap;
     /* Hysteresis anchor for the idle shrink: capacity was just needed. */
@@ -7085,6 +7151,7 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             (size_t)req->content_length >= CWIST_HTTP_BODY_ZC_MIN) {
             char *fresh = cwist_alloc(CWIST_HTTP_READ_BUFFER_SIZE);
             if (fresh) {
+                if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fresh);
                 fresh[0] = '\0';
                 conn->rbuf[conn->len] = '\0'; /* defensive: region NUL slot */
                 cwist_sstring_adopt_region(req->body, conn->rbuf, header_len,
@@ -7135,7 +7202,7 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             }
         }
         size_t pos = header_len;
-        int scan = 0; /* 0 = need more, 1 = done, -1 = malformed, -2 = too big */
+        int scan = 0; /* 0 = need more, 1 = done, -1 = malformed, -2 = header overflow, -3 = body too large */
         for (;;) {
             if (st->rem > 0) {
                 size_t have = conn->len - pos;
@@ -7144,8 +7211,11 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                     break;
                 }
                 size_t take = have < st->rem ? have : st->rem;
-                if (st->assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE ||
-                    !http_chunk_append(st->assembled, conn->rbuf + pos, take)) {
+                if (st->assembled->size + take > CWIST_HTTP_MAX_BODY_SIZE) {
+                    scan = -3;
+                    break;
+                }
+                if (!http_chunk_append(st->assembled, conn->rbuf + pos, take)) {
                     scan = -1;
                     break;
                 }
@@ -7241,8 +7311,9 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 break;
             }
             size_t chunk_size = 0;
-            if (http_parse_chunk_size(conn->rbuf + pos, line_len, &chunk_size) != 0) {
-                scan = -1;
+            int parse_rc = http_parse_chunk_size(conn->rbuf + pos, line_len, &chunk_size);
+            if (parse_rc != 0) {
+                scan = parse_rc == -2 ? -3 : -1;
                 break;
             }
             pos += line_len + 2;
@@ -7252,7 +7323,7 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             }
             if (chunk_size > CWIST_HTTP_MAX_BODY_SIZE ||
                 st->assembled->size + chunk_size > CWIST_HTTP_MAX_BODY_SIZE) {
-                scan = -1;
+                scan = -3;
                 break;
             }
             st->rem = chunk_size;
@@ -7280,8 +7351,14 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
                 return CWIST_RECV_NEED_MORE;
             }
             http_nb_state_free(st);
-            if (err_out)
-                *err_out = scan == -2 ? CWIST_HTTP_PARSE_HEADER_OVERFLOW : CWIST_HTTP_PARSE_MALFORMED;
+            if (err_out) {
+                if (scan == -2)
+                    *err_out = CWIST_HTTP_PARSE_HEADER_OVERFLOW;
+                else if (scan == -3)
+                    *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
+                else
+                    *err_out = CWIST_HTTP_PARSE_MALFORMED;
+            }
             return CWIST_RECV_FATAL;
         }
         /* Complete: hand the assembled body over to the request. */

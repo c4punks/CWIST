@@ -255,6 +255,7 @@ cwist_http_client *cwist_http_client_create(void) {
     curl_easy_setopt(client->curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(client->curl, CURLOPT_MAXREDIRS, 10L);
     curl_easy_setopt(client->curl, CURLOPT_TIMEOUT_MS, 30000L);
+    curl_easy_setopt(client->curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(client->curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(client->curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(client->curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
@@ -509,6 +510,56 @@ static bool hc_header_value_ok(const char *s, size_t len) {
     return true;
 }
 
+static bool hc_strcasestr_ascii(const char *haystack, const char *needle) {
+    size_t nlen = strlen(needle);
+    if (nlen == 0) return true;
+    for (const char *p = haystack; *p; p++) {
+        if (strncasecmp(p, needle, nlen) == 0) return true;
+    }
+    return false;
+}
+
+/* True for credential- or session-bearing headers that libcurl cannot strip
+ * selectively on cross-origin redirects; benign headers (Accept, Content-Type,
+ * X-Request-Id, etc.) keep automatic redirect following enabled (#1868). */
+static bool hc_header_is_sensitive(const char *name) {
+    if (!name) return false;
+    if (strcasecmp(name, "Authorization") == 0 ||
+        strcasecmp(name, "Proxy-Authorization") == 0 ||
+        strcasecmp(name, "Cookie") == 0) {
+        return true;
+    }
+    return hc_strcasestr_ascii(name, "auth") || hc_strcasestr_ascii(name, "token") ||
+           hc_strcasestr_ascii(name, "secret") || hc_strcasestr_ascii(name, "api-key") ||
+           hc_strcasestr_ascii(name, "apikey") || hc_strcasestr_ascii(name, "credential") ||
+           hc_strcasestr_ascii(name, "cookie");
+}
+
+typedef struct {
+    const char *data;
+    size_t len;
+    size_t offset;
+} hc_upload_body_t;
+
+static size_t hc_upload_read_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    hc_upload_body_t *u = (hc_upload_body_t *)userdata;
+    if (!u || !u->data || u->offset >= u->len) return 0;
+    size_t cap = size * nmemb;
+    size_t rem = u->len - u->offset;
+    size_t take = cap < rem ? cap : rem;
+    memcpy(ptr, u->data + u->offset, take);
+    u->offset += take;
+    return take;
+}
+
+static int hc_upload_seek_cb(void *userdata, curl_off_t offset, int origin) {
+    hc_upload_body_t *u = (hc_upload_body_t *)userdata;
+    if (!u || origin != SEEK_SET || offset < 0 || (uint64_t)offset > (uint64_t)u->len)
+        return CURL_SEEKFUNC_FAIL;
+    u->offset = (size_t)offset;
+    return CURL_SEEKFUNC_OK;
+}
+
 static cwist_error_t http_client_request_locked(cwist_http_client *client, const char *url,
                                                 cwist_http_method_t method,
                                                 cwist_http_header_node *headers, const char *body,
@@ -544,6 +595,7 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
 #endif
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)client->timeout_ms);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "CWIST-HTTP-Client/1.0");
@@ -561,13 +613,13 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
 
     /* Method */
     const char *method_str = cwist_http_method_to_string(method);
+    const bool is_put = strcmp(method_str, "PUT") == 0;
     if (strcmp(method_str, "GET") == 0) {
         curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
     } else if (strcmp(method_str, "POST") == 0) {
         curl_easy_setopt(curl, CURLOPT_POST, 1L);
-    } else if (strcmp(method_str, "PUT") == 0) {
-        curl_easy_setopt(curl, CURLOPT_UPLOAD, 0L);
-        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+    } else if (is_put) {
+        curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
     } else if (strcmp(method_str, "DELETE") == 0) {
         curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
     } else if (strcmp(method_str, "PATCH") == 0) {
@@ -582,6 +634,7 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
 
     /* Request headers */
     struct curl_slist *curl_headers = NULL;
+    bool has_sensitive_header = false;
     cwist_http_header_node *node = headers;
     while (node) {
         if (node->key && node->key->data && node->value && node->value->data) {
@@ -593,6 +646,9 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
                 curl_slist_free_all(curl_headers);
                 err.error.err_i16 = -1;
                 return err;
+            }
+            if (hc_header_is_sensitive(node->key->data)) {
+                has_sensitive_header = true;
             }
             /* libcurl drops "Name: " (nothing after the colon) as a request
              * to remove the header; "Name;" is its syntax for an empty value. */
@@ -620,19 +676,29 @@ static cwist_error_t http_client_request_locked(cwist_http_client *client, const
     }
     if (curl_headers) {
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
-        /* libcurl cannot filter arbitrary custom headers per redirect origin.
-         * Do not forward caller credentials or other custom metadata to a
-         * redirect target; header-free requests retain automatic redirects. */
-        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+        if (has_sensitive_header) {
+            /* libcurl cannot filter arbitrary credential headers per redirect
+             * origin; do not forward them automatically across redirects. */
+            curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+        }
     }
 
     /* Request body */
-    if (body && body_len > 0) {
-        if (body_len > (size_t)INT64_MAX) {
-            curl_slist_free_all(curl_headers);
-            err.error.err_i16 = -1;
-            return err;
-        }
+    hc_upload_body_t upload_body = {.data = body, .len = body ? body_len : 0, .offset = 0};
+    if (body && body_len > (size_t)INT64_MAX) {
+        curl_slist_free_all(curl_headers);
+        err.error.err_i16 = -1;
+        return err;
+    }
+    if (is_put) {
+        /* Use libcurl's native upload path instead of CURLOPT_CUSTOMREQUEST
+         * so 302/303 redirects downgrade PUT to GET properly (#1868). */
+        curl_easy_setopt(curl, CURLOPT_READFUNCTION, hc_upload_read_cb);
+        curl_easy_setopt(curl, CURLOPT_READDATA, &upload_body);
+        curl_easy_setopt(curl, CURLOPT_SEEKFUNCTION, hc_upload_seek_cb);
+        curl_easy_setopt(curl, CURLOPT_SEEKDATA, &upload_body);
+        curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, (curl_off_t)upload_body.len);
+    } else if (body && body_len > 0) {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body_len);
         curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, body);
     } else if (strcmp(method_str, "POST") == 0) {

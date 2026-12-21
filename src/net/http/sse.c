@@ -196,7 +196,8 @@ cwist_error_t cwist_sse_response_write(cwist_http_response *res, const cwist_sse
  * @param len Number of bytes in @p data.
  * @return 0 when all bytes were sent, -1 on send error or closed socket.
  */
-static int sse_send_all(int fd, const char *data, size_t len) {
+static int sse_send_all(int fd, const char *data, size_t len, size_t *out_sent) {
+    if (out_sent) *out_sent = 0;
     if (fd < 0) return -1;
     struct timespec wait_start = {0, 0};
     bool waiting = false;
@@ -223,6 +224,7 @@ static int sse_send_all(int fd, const char *data, size_t len) {
         if (n <= 0) return -1;
         data += n;
         len -= (size_t)n;
+        if (out_sent) *out_sent += (size_t)n;
         waiting = false;
     }
     return 0;
@@ -291,9 +293,11 @@ static bool sse_req_is_plain_h1(const cwist_http_request *req) {
  *         could not be allocated.
  */
 cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
+    /* RFC 9112 section 6.3: an HTTP/1.1 response without Content-Length or
+     * Transfer-Encoding is close-delimited; the stream owns and closes the
+     * socket on cwist_sse_stream_close(), so Connection: close matches the
+     * actual connection lifetime (#1867). */
     static const char headers[] =
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: keep-alive\r\n\r\n";
-    static const char head_headers[] =
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
     if (!req || req->client_fd < 0 || req->upgraded || !sse_req_is_plain_h1(req)) return NULL;
     const bool head_only = req->method == CWIST_HTTP_HEAD;
@@ -305,12 +309,19 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
      * sit in the connection buffer and must reach the wire first. */
     cwist_http_async_conn_t *aconn = (cwist_http_async_conn_t *)req->async_conn;
     if (aconn && aconn->olen > 0 && cwist_http_coalesce_flush_blocking(req->client_fd, aconn) != 0) {
+        req->keep_alive = false;
+        req->upgraded = true;
         cwist_free(stream);
         return NULL;
     }
-    if (head_only ? sse_send_all(req->client_fd, head_headers, sizeof(head_headers) - 1)
-                  : sse_send_all(req->client_fd, headers, sizeof(headers) - 1)) {
+    size_t sent = 0;
+    if (sse_send_all(req->client_fd, headers, sizeof(headers) - 1, &sent) != 0) {
         req->keep_alive = false;
+        if (sent > 0) {
+            /* Partial SSE headers already reached the wire: prevent the
+             * server loop from serializing a second HTTP response on top. */
+            req->upgraded = true;
+        }
         cwist_free(stream);
         return NULL;
     }
@@ -364,7 +375,7 @@ cwist_error_t cwist_sse_stream_send(cwist_sse_stream_t *stream, const char *even
     int fd = atomic_load_explicit(&stream->fd, memory_order_acquire);
     int rc = (atomic_load_explicit(&stream->closed, memory_order_acquire) || fd < 0)
                  ? -1
-                 : sse_send_all(fd, frame->data, frame->size);
+                 : sse_send_all(fd, frame->data, frame->size, NULL);
     if (rc) atomic_store_explicit(&stream->closed, 1, memory_order_release);
     pthread_mutex_unlock(&stream->mutex);
     cwist_sstring_destroy(frame);
@@ -398,7 +409,7 @@ cwist_error_t cwist_sse_stream_comment(cwist_sse_stream_t *stream, const char *c
     int fd = atomic_load_explicit(&stream->fd, memory_order_acquire);
     int rc = (atomic_load_explicit(&stream->closed, memory_order_acquire) || fd < 0)
                  ? -1
-                 : sse_send_all(fd, frame->data, frame->size);
+                 : sse_send_all(fd, frame->data, frame->size, NULL);
     if (rc) atomic_store_explicit(&stream->closed, 1, memory_order_release);
     pthread_mutex_unlock(&stream->mutex);
     cwist_sstring_destroy(frame);
