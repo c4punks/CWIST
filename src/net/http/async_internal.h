@@ -186,7 +186,19 @@ bool cwist_https_serve_cleartext(int fd, const char *replay, size_t replay_len,
 
 bool cwist_http_pool_submit_https_async(struct cwist_https_connection *https_conn,
                                         cwist_async_handler_t handler, void *ctx);
-bool cwist_https_reactor_handoff(struct cwist_https_connection *conn,
-                                 cwist_async_handler_t handler, void *ctx);
+bool cwist_https_reactor_handoff(struct cwist_https_connection *conn, cwist_async_handler_t handler,
+                                 void *ctx);
+
+/**
+ * @brief Send a pre-serialized raw response blob on a C1M async connection
+ *        without blocking the reactor thread (#1893).
+ *
+ * Prepends any bytes currently buffered in @p conn's coalesce stash, attempts
+ * one non-blocking write, and parks the unsent remainder on POLLOUT/TLS wait
+ * if the socket cannot drain immediately. The caller may release @p data as
+ * soon as this function returns.
+ */
+cwist_async_send_status_t cwist_http_send_raw_async(int client_fd, cwist_http_async_conn_t *conn,
+                                                    const void *data, size_t len, bool keep_alive);
 
 #endif

@@ -487,8 +487,147 @@ static void run_middleware_and_disable_check(const char *c1m_mode) {
     waitpid(pid, &st, 0);
 }
 
+static void fixed_large_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    static char payload[131072];
+    if (payload[0] != 'L') memset(payload, 'L', sizeof(payload));
+    cwist_sstring_assign_len(res->body, payload, sizeof(payload));
+}
+
+/* #1893: Connection: close must not poison cached BDR blobs, classic fast path
+ * must reject malformed request lines with 400, and oversized BDR hits (>64K)
+ * must serve cleanly over C1M non-blocking writes. */
+static void run_r9_bdr_hardening_check(const char *c1m_mode) {
+    char mode[64];
+    snprintf(mode, sizeof(mode), "r9-bdr C1M_MODE=%s", c1m_mode);
+    int port = reserve_test_port();
+    CHECK(port > 0, "reserve port");
+    if (port <= 0) return;
+
+    g_port = port;
+    pid_t pid = fork();
+    if (pid < 0) {
+        failures++;
+        return;
+    }
+    if (pid == 0) {
+        setenv("CWIST_C1M_MODE", c1m_mode, 1);
+        setenv("CWIST_WORKER_THREADS", "1", 1);
+        setenv("CWIST_WORKERS", "1", 1);
+        setenv("CWIST_REUSEPORT", "0", 1);
+        cwist_app *app = cwist_app_create();
+        if (!app) _exit(1);
+        cwist_app_get_opt(app, "/fixed", fixed_handler, CWIST_ENDPOINT_FIXED);
+        cwist_app_get_opt(app, "/fixed-large", fixed_large_handler, CWIST_ENDPOINT_FIXED);
+        int rc = cwist_app_listen(app, port);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+
+    char buf[4096];
+    const char *b = NULL;
+    for (int i = 0; i < 50 && !b; i++) {
+        sleep_ms(100);
+        int st = 0;
+        if (waitpid(pid, &st, WNOHANG) == pid) break;
+        /* Prime /fixed with Connection: close (fetch sends Connection: close). */
+        b = fetch("/fixed", NULL, buf, sizeof(buf));
+    }
+    CHECK(b && strcmp(b, "fixed-fast") == 0, "prime /fixed with Connection: close failed");
+    if (!b) goto done;
+
+    /* 1. Keep-alive client hitting the cached /fixed blob must NOT see
+     *    Connection: close and must succeed on a second request over the same socket. */
+    {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        CHECK(fd >= 0, "socket");
+        if (fd >= 0) {
+            struct timeval tv = {5, 0};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+            inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
+            if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                const char *ka_req = "GET /fixed HTTP/1.1\r\nHost: localhost\r\n\r\n";
+                for (int r = 0; r < 2; r++) {
+                    ssize_t w = send(fd, ka_req, strlen(ka_req), 0);
+                    CHECK(w == (ssize_t)strlen(ka_req), "ka send %d", r + 1);
+                    size_t used = 0;
+                    const char *body = NULL;
+                    long want = -1;
+                    while (used + 1 < sizeof(buf)) {
+                        ssize_t n = recv(fd, buf + used, sizeof(buf) - 1 - used, 0);
+                        if (n <= 0) break;
+                        used += (size_t)n;
+                        buf[used] = '\0';
+                        if (!body && (body = strstr(buf, "\r\n\r\n")) != NULL) {
+                            body += 4;
+                            const char *cl = strcasestr(buf, "\r\nContent-Length:");
+                            if (cl && cl < body) want = strtol(cl + 17, NULL, 10);
+                        }
+                        if (body && want >= 0 && (long)(buf + used - body) >= want) break;
+                    }
+                    CHECK(body != NULL && strcmp(body, "fixed-fast") == 0,
+                          "ka req %d got invalid body", r + 1);
+                    if (body) {
+                        CHECK(strcasestr(buf, "Connection: close") == NULL,
+                              "ka req %d poisoned with Connection: close", r + 1);
+                    }
+                }
+            } else {
+                CHECK(false, "ka connect failed");
+            }
+            close(fd);
+        }
+    }
+
+    /* 2. Malformed request line with extra token must return 400, not cached 200. */
+    {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd >= 0) {
+            struct timeval tv = {5, 0};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+            inet_pton(AF_INET, TEST_HOST, &addr.sin_addr);
+            if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                const char *bad_req =
+                    "GET /fixed extra HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+                (void)send(fd, bad_req, strlen(bad_req), 0);
+                ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+                if (n > 0) {
+                    buf[n] = '\0';
+                    CHECK(strncmp(buf, "HTTP/1.1 400", 12) == 0,
+                          "malformed request line got '%.32s', want 400", buf);
+                } else {
+                    CHECK(false, "no response to malformed request line");
+                }
+            }
+            close(fd);
+        }
+    }
+
+    /* 3. Oversized (>64 KiB) BDR response must learn and replay cleanly. */
+    for (int r = 0; r < 2; r++) {
+        size_t cap = 140000;
+        char *big = malloc(cap);
+        CHECK(big != NULL, "malloc big");
+        if (big) {
+            const char *lb = fetch("/fixed-large", NULL, big, cap);
+            CHECK(lb != NULL && strlen(lb) == 131072 && lb[0] == 'L' && lb[131071] == 'L',
+                  "/fixed-large req %d failed (%s)", r + 1, g_fetch_error);
+            free(big);
+        }
+    }
+
+done:
+    kill(pid, SIGTERM);
+    int st = 0;
+    waitpid(pid, &st, 0);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    run_r9_bdr_hardening_check("0");
+    run_r9_bdr_hardening_check("1");
     run_middleware_and_disable_check("0");
     run_middleware_and_disable_check("1");
     /* Four levels and five factors: OA(16, 5, 4, 2) from three MOLS of

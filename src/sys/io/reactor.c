@@ -1077,6 +1077,19 @@ static bool fd_ctx_remove_ptr_locked(cwist_reactor_t *r, reactor_event_ctx_t *ta
     return false;
 }
 
+static void fd_ctx_restore_locked(cwist_reactor_t *r, reactor_event_ctx_t *old_ctx) {
+    if (!old_ctx) return;
+    old_ctx->slot_state = REACTOR_SLOT_ACTIVE;
+    if (fd_ctx_table_grow_locked(r)) {
+        size_t idx = fd_ctx_bucket_idx(old_ctx->fd, old_ctx->for_write, r->fd_bucket_cap);
+        old_ctx->fd_next = r->fd_buckets[idx];
+        r->fd_buckets[idx] = old_ctx;
+        r->fd_active_count++;
+    } else {
+        old_ctx->fd_next = NULL;
+    }
+}
+
 static void fd_ctx_retire_locked(cwist_reactor_t *r, reactor_event_ctx_t *old_ctx) {
     if (!old_ctx) return;
     __atomic_store_n(&old_ctx->cb, NULL, __ATOMIC_RELEASE);
@@ -1764,13 +1777,23 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
             }
             return true;
         }
+        int err = errno;
         pthread_mutex_lock(&reactor->pool_lock);
         bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
-        if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+        if (old_ctx) {
+            if (removed && err != ENOENT && err != EBADF) {
+                fd_ctx_restore_locked(reactor, old_ctx);
+            } else {
+                fd_ctx_retire_locked(reactor, old_ctx);
+            }
+        }
         if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
             free_reactor_ctx_locked(reactor, ev_ctx);
         }
         pthread_mutex_unlock(&reactor->pool_lock);
+        if (removed) {
+            epfd_set_state(fd, (err == ENOENT || err == EBADF) ? EPFD_UNKNOWN : hint);
+        }
         return false;
     }
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
@@ -1788,9 +1811,16 @@ static bool reactor_add_common(cwist_reactor_t *reactor, int fd, cwist_reactor_c
         }
         return true;
     }
+    int err = errno;
     pthread_mutex_lock(&reactor->pool_lock);
     bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
-    if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+    if (old_ctx) {
+        if (removed && err != ENOENT && err != EBADF) {
+            fd_ctx_restore_locked(reactor, old_ctx);
+        } else {
+            fd_ctx_retire_locked(reactor, old_ctx);
+        }
+    }
     if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
         free_reactor_ctx_locked(reactor, ev_ctx);
     }
@@ -1850,6 +1880,7 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
         ev.events = EPOLLIN | EPOLLET | EPOLLONESHOT;
         ev.data.ptr = ev_ctx;
         /* Before epoll_ctl, for the reason given in the add path (#1684). */
+        uint8_t prev_hint = epfd_get_state(fd);
         epfd_set_state(fd, EPFD_ONESHOT);
         pthread_mutex_lock(&reactor->pool_lock);
         reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, false, ev_ctx);
@@ -1862,13 +1893,23 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
             }
             return true;
         }
+        int err = errno;
         pthread_mutex_lock(&reactor->pool_lock);
         bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
-        if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+        if (old_ctx) {
+            if (removed && err != ENOENT && err != EBADF) {
+                fd_ctx_restore_locked(reactor, old_ctx);
+            } else {
+                fd_ctx_retire_locked(reactor, old_ctx);
+            }
+        }
         if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
             free_reactor_ctx_locked(reactor, ev_ctx);
         }
         pthread_mutex_unlock(&reactor->pool_lock);
+        if (removed) {
+            epfd_set_state(fd, (err == ENOENT || err == EBADF) ? EPFD_UNKNOWN : prev_hint);
+        }
         return false;
     }
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
@@ -1885,9 +1926,16 @@ bool cwist_reactor_mod(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, 
         }
         return true;
     }
+    int err = errno;
     pthread_mutex_lock(&reactor->pool_lock);
     bool removed = fd_ctx_remove_ptr_locked(reactor, ev_ctx);
-    if (old_ctx) fd_ctx_retire_locked(reactor, old_ctx);
+    if (old_ctx) {
+        if (removed && err != ENOENT && err != EBADF) {
+            fd_ctx_restore_locked(reactor, old_ctx);
+        } else {
+            fd_ctx_retire_locked(reactor, old_ctx);
+        }
+    }
     if (removed || ev_ctx->slot_state == REACTOR_SLOT_ACTIVE) {
         free_reactor_ctx_locked(reactor, ev_ctx);
     }
@@ -1941,12 +1989,16 @@ bool cwist_reactor_del(cwist_reactor_t *reactor, int fd) {
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
     struct kevent change;
     EV_SET(&change, fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
-    bool ok = kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0;
+    bool ok_rd = kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0;
+    EV_SET(&change, fd, EVFILT_WRITE, EV_DELETE, 0, 0, NULL);
+    bool ok_wr = kevent(reactor->impl.kq_fd, &change, 1, NULL, 0, NULL) == 0;
     pthread_mutex_lock(&reactor->pool_lock);
-    reactor_event_ctx_t *old_ctx = fd_ctx_replace_locked(reactor, fd, false, NULL);
-    fd_ctx_retire_locked(reactor, old_ctx);
+    reactor_event_ctx_t *old_rd = fd_ctx_replace_locked(reactor, fd, false, NULL);
+    fd_ctx_retire_locked(reactor, old_rd);
+    reactor_event_ctx_t *old_wr = fd_ctx_replace_locked(reactor, fd, true, NULL);
+    fd_ctx_retire_locked(reactor, old_wr);
     pthread_mutex_unlock(&reactor->pool_lock);
-    return ok;
+    return ok_rd || ok_wr;
 #else
     return false;
 #endif
