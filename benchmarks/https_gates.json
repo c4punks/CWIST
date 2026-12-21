@@ -448,5 +448,20 @@
     "http_big_gbps": 11.66,
     "https_churn_ratio": 0.054,
     "https_big_ratio": 0.421
+  },
+  {
+    "timestamp": "2026-12-21T05:08:08+0000",
+    "runner_hw": "4 vCPU | Intel(R) Xeon(R) 6975P-C",
+    "tls_rtt_p50_ms": 0.07,
+    "tls_rtt_p90_ms": 0.119,
+    "https_churn_rps": 1924.74,
+    "http_churn_rps": 36280.08,
+    "https_keepalive_rps": 243125.14,
+    "http_keepalive_rps": 346437.26,
+    "https_keepalive_ratio": 0.702,
+    "https_big_gbps": 40.64,
+    "http_big_gbps": 97.2,
+    "https_churn_ratio": 0.053,
+    "https_big_ratio": 0.418
   }
 ]
