@@ -107,6 +107,7 @@ $(document).ready(function(){initNavTree('d2/dec/healthz_8h.html','../../'); ini
 <div class="header">
   <div class="summary">
 <a href="#nested-classes">Classes</a> &#124;
+<a href="#define-members">Macros</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
 <a href="#enum-members">Enumerations</a> &#124;
 <a href="#func-members">Functions</a>  </div>
@@ -117,88 +118,92 @@ $(document).ready(function(){initNavTree('d2/dec/healthz_8h.html','../../'); ini
 <p>Standardised readiness and liveness probing for CWIST.  
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../d9/dab/net_2http_2http_8h_source.html">cwist/net/http/http.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html">cwist/sys/err/cwist_err.h</a>&gt;</code><br />
 <code>#include &lt;stdbool.h&gt;</code><br />
+<code>#include &lt;stddef.h&gt;</code><br />
 </div><div class="textblock"><div class="dynheader">
 Include dependency graph for healthz.h:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d4/d27/healthz_8h__incl.png" border="0" usemap="#ainclude_2cwist_2sys_2health_2healthz_8h" alt=""/></div>
 <map name="ainclude_2cwist_2sys_2health_2healthz_8h" id="ainclude_2cwist_2sys_2health_2healthz_8h">
-<area shape="rect" title="Standardised readiness and liveness probing for CWIST." alt="" coords="1062,5,1240,45"/>
-<area shape="rect" href="../../d9/dab/net_2http_2http_8h.html" title="HTTP Protocol Definitions and Helpers." alt="" coords="618,93,772,119"/>
-<area shape="poly" title=" " alt="" coords="1062,45,775,94,774,88,1061,39"/>
-<area shape="rect" title=" " alt="" coords="924,431,1007,456"/>
-<area shape="poly" title=" " alt="" coords="1238,43,1351,77,1411,101,1465,130,1511,163,1528,182,1542,202,1550,224,1553,247,1550,271,1540,296,1516,332,1488,354,1455,369,1413,385,1362,403,1308,417,1199,435,1100,443,1021,446,1021,440,1100,438,1199,430,1306,411,1360,398,1411,380,1453,365,1486,350,1512,329,1535,293,1545,269,1548,247,1545,225,1537,205,1524,186,1507,167,1463,134,1409,106,1350,82,1236,48"/>
-<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="747,255,883,295"/>
-<area shape="poly" title=" " alt="" coords="772,111,830,118,889,129,940,144,959,154,972,165,980,179,980,193,975,206,965,217,935,237,897,253,895,248,932,232,961,213,971,203,975,192,974,181,968,168,956,158,938,149,888,134,830,123,772,116"/>
-<area shape="rect" title=" " alt="" coords="692,350,762,375"/>
-<area shape="poly" title=" " alt="" coords="625,121,575,134,531,153,516,164,507,176,506,190,513,205,530,222,548,230,567,233,587,233,630,233,652,239,674,253,692,271,706,293,723,335,718,337,701,296,688,275,671,257,650,244,629,238,587,238,566,238,546,235,527,226,509,208,501,190,502,174,512,160,528,148,573,129,623,116"/>
-<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="964,343,1106,383"/>
-<area shape="poly" title=" " alt="" coords="772,108,892,115,1026,127,1140,143,1179,153,1201,165,1216,189,1215,208,1202,222,1181,231,1132,244,1111,250,1098,257,1069,293,1049,331,1045,329,1065,290,1095,253,1109,245,1131,239,1180,226,1199,217,1210,206,1211,190,1197,169,1177,158,1139,148,1025,132,891,121,772,114"/>
-<area shape="rect" title=" " alt="" coords="322,431,393,456"/>
-<area shape="poly" title=" " alt="" coords="618,112,507,118,378,128,259,145,211,156,176,169,117,203,75,237,43,281,15,344,8,364,9,372,14,381,34,395,63,408,143,425,231,434,309,438,309,444,231,440,142,430,62,413,31,400,10,384,4,374,3,364,10,342,38,279,71,234,113,198,174,164,210,151,258,140,378,123,506,112,618,107"/>
-<area shape="rect" href="../../d1/d7a/net_2http_2query_8h.html" title="Query string parser and map." alt="" coords="24,350,187,375"/>
-<area shape="poly" title=" " alt="" coords="618,112,516,116,400,126,295,143,253,155,223,169,202,186,182,206,151,252,129,299,115,337,110,336,124,297,147,249,178,203,198,182,220,164,251,150,293,138,399,121,515,111,618,106"/>
-<area shape="rect" href="../../d0/dae/core_2db_2sql_8h.html" title="Database operations wrapper (SQLite3)." alt="" coords="1262,174,1405,199"/>
-<area shape="poly" title=" " alt="" coords="772,111,985,131,1243,164,1269,169,1269,174,1243,169,984,136,772,116"/>
-<area shape="rect" href="../../de/d66/endpoint__opts_8h.html" title="Endpoint&#45;level behavior flags for CWIST apps." alt="" coords="211,343,382,383"/>
-<area shape="poly" title=" " alt="" coords="618,115,394,135,295,150,262,159,245,169,234,187,229,207,229,228,234,250,253,293,275,330,271,333,248,296,229,252,224,229,224,206,229,184,241,165,260,154,294,145,393,129,618,109"/>
-<area shape="rect" href="../../da/d2c/big__dumb__reply_8h.html" title="Auto&#45;Caching Layer for repetitive requests." alt="" coords="270,167,448,207"/>
-<area shape="poly" title=" " alt="" coords="647,121,454,166,452,161,646,116"/>
-<area shape="rect" href="../../dc/d85/reactor_8h.html" title=" " alt="" coords="457,350,616,375"/>
-<area shape="poly" title=" " alt="" coords="618,109,521,111,413,119,363,127,318,138,283,151,260,168,251,184,251,202,256,221,266,240,291,274,310,293,341,313,374,328,444,348,442,353,373,333,338,317,307,297,287,277,261,243,251,223,246,203,246,183,256,165,280,147,317,133,362,122,412,114,520,106,618,104"/>
-<area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="1032,174,1187,199"/>
-<area shape="poly" title=" " alt="" coords="757,116,1014,164,1038,169,1037,174,1013,169,756,121"/>
-<area shape="rect" title=" " alt="" coords="523,174,619,199"/>
-<area shape="poly" title=" " alt="" coords="678,121,602,169,599,164,675,117"/>
-<area shape="rect" title=" " alt="" coords="644,174,746,199"/>
-<area shape="poly" title=" " alt="" coords="698,119,698,160,692,160,692,119"/>
-<area shape="rect" title=" " alt="" coords="771,174,867,199"/>
-<area shape="poly" title=" " alt="" coords="715,117,791,164,788,169,712,121"/>
-<area shape="rect" title=" " alt="" coords="891,174,958,199"/>
-<area shape="poly" title=" " alt="" coords="734,116,880,164,886,166,884,171,878,169,733,121"/>
-<area shape="rect" title=" " alt="" coords="786,350,857,375"/>
-<area shape="poly" title=" " alt="" coords="819,295,822,336,817,336,814,295"/>
-<area shape="poly" title=" " alt="" coords="797,297,751,342,747,338,794,293"/>
-<area shape="poly" title=" " alt="" coords="834,293,948,419,944,422,830,297"/>
-<area shape="poly" title=" " alt="" coords="864,292,975,335,973,340,862,297"/>
-<area shape="poly" title=" " alt="" coords="1020,385,987,422,983,418,1016,381"/>
-<area shape="poly" title=" " alt="" coords="963,375,407,439,406,434,963,370"/>
-<area shape="rect" title=" " alt="" coords="1313,431,1424,456"/>
-<area shape="poly" title=" " alt="" coords="1107,378,1307,425,1306,430,1106,383"/>
-<area shape="poly" title=" " alt="" coords="143,373,310,424,308,430,142,378"/>
-<area shape="rect" title=" " alt="" coords="662,431,736,456"/>
-<area shape="poly" title=" " alt="" coords="159,373,199,380,451,414,648,435,647,440,450,419,199,385,158,378"/>
-<area shape="poly" title=" " alt="" coords="1291,202,1225,224,1156,257,1105,295,1064,334,1060,330,1102,291,1154,252,1223,219,1289,197"/>
-<area shape="poly" title=" " alt="" coords="1406,188,1442,195,1479,207,1512,226,1540,253,1551,280,1549,306,1537,331,1516,355,1462,396,1407,427,1405,422,1459,392,1512,351,1532,328,1544,304,1546,280,1536,256,1509,230,1477,212,1441,200,1405,194"/>
-<area shape="poly" title=" " alt="" coords="1300,202,1251,224,1202,257,1187,273,1177,290,1164,323,1150,355,1137,370,1119,385,1090,398,1049,410,949,427,841,437,750,443,750,437,840,432,948,421,1048,405,1088,393,1116,380,1134,367,1145,352,1159,321,1172,287,1183,270,1199,253,1248,219,1298,197"/>
-<area shape="rect" title=" " alt="" coords="1212,262,1290,287"/>
-<area shape="poly" title=" " alt="" coords="1324,201,1274,253,1270,250,1321,198"/>
-<area shape="rect" href="../../db/dd3/json__heal_8h.html" title="Self&#45;Healing JSON Recovery Layer (CWIST)" alt="" coords="1212,343,1362,383"/>
-<area shape="poly" title=" " alt="" coords="1333,200,1298,330,1293,329,1328,199"/>
-<area shape="rect" href="../../dc/d6e/zod_8h.html" title="Strict JSON schema validation (Zod&#45;style) for CWIST." alt="" coords="1366,262,1525,287"/>
-<area shape="poly" title=" " alt="" coords="1350,197,1421,251,1418,255,1347,202"/>
-<area shape="poly" title=" " alt="" coords="1212,385,1021,431,1020,426,1211,380"/>
-<area shape="poly" title=" " alt="" coords="1309,381,1348,419,1344,423,1305,385"/>
-<area shape="poly" title=" " alt="" coords="1212,382,1193,385,945,419,751,440,750,434,945,413,1192,380,1211,377"/>
-<area shape="poly" title=" " alt="" coords="1444,288,1421,336,1402,363,1376,385,1348,398,1310,409,1213,426,1110,436,1021,442,1021,437,1109,431,1213,420,1308,404,1346,393,1374,380,1398,359,1417,333,1439,286"/>
-<area shape="poly" title=" " alt="" coords="1447,288,1440,332,1421,384,1393,423,1388,419,1417,381,1434,330,1442,287"/>
-<area shape="poly" title=" " alt="" coords="1426,290,1335,338,1333,334,1423,285"/>
-<area shape="poly" title=" " alt="" coords="382,372,445,380,911,433,910,439,444,385,382,378"/>
-<area shape="poly" title=" " alt="" coords="313,381,342,418,338,421,309,385"/>
-<area shape="poly" title=" " alt="" coords="449,202,734,255,733,261,448,207"/>
-<area shape="poly" title=" " alt="" coords="449,199,554,221,600,236,630,253,644,269,652,285,656,319,660,351,668,366,681,381,697,391,720,400,781,415,911,434,910,439,780,420,719,405,695,395,677,385,663,369,655,352,651,319,647,287,640,272,627,257,597,240,553,226,448,204"/>
-<area shape="poly" title=" " alt="" coords="341,209,325,227,312,249,306,272,311,293,319,304,329,310,352,316,375,322,386,329,396,341,402,362,399,383,379,421,374,418,394,382,397,362,391,344,383,333,373,327,350,321,327,315,316,308,306,296,300,272,307,247,321,224,337,205"/>
-<area shape="rect" title=" " alt="" coords="430,262,528,287"/>
-<area shape="poly" title=" " alt="" coords="387,205,453,252,450,256,384,209"/>
-<area shape="rect" title=" " alt="" coords="552,262,616,287"/>
-<area shape="poly" title=" " alt="" coords="413,204,541,252,546,254,544,259,539,257,411,209"/>
-<area shape="rect" title=" " alt="" coords="321,262,405,287"/>
-<area shape="poly" title=" " alt="" coords="363,207,365,248,359,248,357,207"/>
-<area shape="poly" title=" " alt="" coords="596,373,636,380,911,430,910,435,635,385,595,378"/>
-<area shape="poly" title=" " alt="" coords="511,378,397,428,395,423,509,373"/>
-<area shape="poly" title=" " alt="" coords="561,373,664,422,662,427,559,378"/>
-<area shape="rect" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources." alt="" coords="907,262,1035,287"/>
-<area shape="poly" title=" " alt="" coords="1092,202,1003,257,1000,252,1090,197"/>
+<area shape="rect" title="Standardised readiness and liveness probing for CWIST." alt="" coords="421,5,600,45"/>
+<area shape="rect" href="../../d9/dab/net_2http_2http_8h.html" title="HTTP Protocol Definitions and Helpers." alt="" coords="1089,93,1242,119"/>
+<area shape="poly" title=" " alt="" coords="601,35,1075,91,1075,97,600,40"/>
+<area shape="rect" title=" " alt="" coords="536,431,619,456"/>
+<area shape="poly" title=" " alt="" coords="506,46,440,230,412,328,406,363,409,381,432,404,461,420,492,430,523,436,522,442,491,436,459,425,429,408,404,384,401,363,407,327,435,229,501,45"/>
+<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="419,343,562,383"/>
+<area shape="poly" title=" " alt="" coords="514,46,515,152,507,295,501,329,496,329,501,294,509,152,509,46"/>
+<area shape="rect" title=" " alt="" coords="243,431,317,456"/>
+<area shape="poly" title=" " alt="" coords="421,41,322,64,267,82,210,104,156,133,104,167,59,208,22,256,14,275,11,292,13,308,20,323,45,353,80,380,116,402,155,417,230,434,228,439,153,422,114,406,77,385,42,356,16,326,8,310,5,292,8,273,18,253,55,204,101,163,153,128,208,100,265,77,321,59,420,36"/>
+<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="1224,255,1360,295"/>
+<area shape="poly" title=" " alt="" coords="1161,120,1144,160,1142,184,1149,205,1159,216,1177,227,1224,247,1222,252,1175,231,1156,220,1144,208,1137,184,1139,159,1156,118"/>
+<area shape="rect" title=" " alt="" coords="1349,350,1419,375"/>
+<area shape="poly" title=" " alt="" coords="1243,109,1485,128,1593,144,1631,154,1651,165,1663,181,1668,197,1668,213,1663,228,1640,256,1606,281,1564,303,1518,322,1433,351,1432,346,1516,317,1561,298,1603,276,1637,252,1658,225,1662,212,1663,198,1658,183,1648,169,1629,158,1592,149,1484,133,1242,114"/>
+<area shape="poly" title=" " alt="" coords="1089,113,1024,118,948,129,869,145,792,169,712,206,637,252,573,298,524,336,521,332,570,293,634,247,710,202,790,164,867,140,947,123,1023,113,1088,108"/>
+<area shape="rect" title=" " alt="" coords="1009,431,1079,456"/>
+<area shape="poly" title=" " alt="" coords="1242,105,1410,109,1610,118,1705,126,1786,136,1847,148,1868,156,1881,165,1886,175,1886,185,1881,207,1884,255,1881,275,1867,296,1820,338,1774,364,1728,376,1680,380,1577,377,1519,378,1454,385,1254,417,1093,439,1093,433,1253,412,1453,380,1518,372,1577,371,1680,375,1727,371,1772,359,1817,334,1863,293,1876,273,1878,255,1876,206,1881,185,1881,177,1877,168,1865,161,1846,154,1785,141,1705,131,1610,124,1410,114,1242,111"/>
+<area shape="rect" href="../../d1/d7a/net_2http_2query_8h.html" title="Query string parser and map." alt="" coords="769,350,932,375"/>
+<area shape="poly" title=" " alt="" coords="1089,118,973,138,922,152,888,169,872,185,861,205,848,251,846,297,849,336,844,336,840,297,843,250,856,203,868,182,885,165,920,147,972,133,1088,113"/>
+<area shape="rect" href="../../d0/dae/core_2db_2sql_8h.html" title="Database operations wrapper (SQLite3)." alt="" coords="209,174,351,199"/>
+<area shape="poly" title=" " alt="" coords="1089,117,366,180,365,175,1088,111"/>
+<area shape="rect" href="../../de/d66/endpoint__opts_8h.html" title="Endpoint&#45;level behavior flags for CWIST apps." alt="" coords="1153,343,1324,383"/>
+<area shape="poly" title=" " alt="" coords="1167,119,1171,161,1179,185,1193,205,1214,221,1237,227,1260,228,1284,225,1308,223,1331,225,1353,234,1374,253,1381,266,1382,280,1377,292,1368,303,1342,323,1309,340,1307,335,1339,319,1365,300,1373,289,1377,279,1376,268,1370,256,1351,238,1330,230,1308,229,1284,231,1260,233,1236,232,1212,225,1189,209,1174,187,1166,162,1162,119"/>
+<area shape="rect" href="../../da/d2c/big__dumb__reply_8h.html" title="Auto&#45;Caching Layer for repetitive requests." alt="" coords="899,167,1077,207"/>
+<area shape="poly" title=" " alt="" coords="1141,121,1044,164,1042,159,1138,116"/>
+<area shape="rect" href="../../dc/d85/reactor_8h.html" title=" " alt="" coords="586,350,745,375"/>
+<area shape="poly" title=" " alt="" coords="1088,112,1034,117,973,127,912,144,853,169,798,208,749,255,710,302,682,340,678,337,705,298,745,251,794,204,851,164,910,139,972,122,1033,112,1088,106"/>
+<area shape="rect" href="../../de/d03/platform_8h.html" title="Target capability macros shared by all CWIST sources." alt="" coords="1712,174,1867,199"/>
+<area shape="poly" title=" " alt="" coords="1242,111,1447,132,1694,164,1722,169,1721,174,1693,169,1446,137,1242,117"/>
+<area shape="rect" title=" " alt="" coords="1203,174,1299,199"/>
+<area shape="poly" title=" " alt="" coords="1180,117,1230,163,1226,166,1176,121"/>
+<area shape="rect" title=" " alt="" coords="1323,174,1426,199"/>
+<area shape="poly" title=" " alt="" coords="1197,116,1332,167,1330,172,1195,121"/>
+<area shape="rect" title=" " alt="" coords="1451,174,1547,199"/>
+<area shape="poly" title=" " alt="" coords="1225,116,1326,137,1439,164,1452,167,1450,173,1438,169,1325,142,1224,121"/>
+<area shape="rect" title=" " alt="" coords="1571,174,1637,199"/>
+<area shape="poly" title=" " alt="" coords="1243,111,1390,129,1476,144,1559,164,1567,167,1566,172,1558,169,1474,149,1390,134,1242,116"/>
+<area shape="rect" title=" " alt="" coords="1058,350,1129,375"/>
+<area shape="poly" title=" " alt="" coords="1249,297,1133,347,1131,342,1247,292"/>
+<area shape="poly" title=" " alt="" coords="1314,293,1363,338,1359,342,1311,297"/>
+<area shape="poly" title=" " alt="" coords="1224,294,1125,320,1048,345,1031,355,1019,365,1007,376,989,385,894,414,796,432,706,441,633,444,633,439,705,436,795,426,892,409,987,380,1004,371,1016,361,1028,351,1046,340,1123,315,1223,289"/>
+<area shape="poly" title=" " alt="" coords="1224,295,1212,297,1117,310,1035,317,896,322,755,326,673,333,576,345,575,340,672,328,755,321,895,317,1035,312,1116,305,1212,292,1223,290"/>
+<area shape="poly" title=" " alt="" coords="513,381,556,419,552,423,510,385"/>
+<area shape="poly" title=" " alt="" coords="563,378,574,380,810,414,995,435,995,440,809,420,573,385,562,383"/>
+<area shape="rect" title=" " alt="" coords="23,431,134,456"/>
+<area shape="poly" title=" " alt="" coords="419,380,148,432,147,426,418,375"/>
+<area shape="poly" title=" " alt="" coords="880,373,1004,423,1002,428,878,378"/>
+<area shape="poly" title=" " alt="" coords="797,378,756,385,519,418,332,439,331,434,518,413,756,380,796,373"/>
+<area shape="poly" title=" " alt="" coords="312,197,360,220,410,253,446,290,474,329,470,332,442,294,406,257,357,224,309,202"/>
+<area shape="poly" title=" " alt="" coords="209,199,98,221,51,237,33,246,22,256,12,276,8,297,10,319,17,341,38,384,62,418,58,421,33,387,12,343,5,320,3,296,7,274,18,253,30,242,48,232,96,216,208,194"/>
+<area shape="poly" title=" " alt="" coords="283,200,283,417,277,417,277,200"/>
+<area shape="rect" title=" " alt="" coords="318,262,397,287"/>
+<area shape="poly" title=" " alt="" coords="292,198,339,250,336,253,288,201"/>
+<area shape="rect" href="../../db/dd3/json__heal_8h.html" title="Self&#45;Healing JSON Recovery Layer (CWIST)" alt="" coords="91,343,242,383"/>
+<area shape="poly" title=" " alt="" coords="275,201,188,333,184,330,270,198"/>
+<area shape="rect" href="../../dc/d6e/zod_8h.html" title="Strict JSON schema validation (Zod&#45;style) for CWIST." alt="" coords="33,262,191,287"/>
+<area shape="poly" title=" " alt="" coords="259,202,148,258,146,253,256,197"/>
+<area shape="poly" title=" " alt="" coords="243,376,523,429,522,434,242,381"/>
+<area shape="poly" title=" " alt="" coords="147,385,104,423,100,419,144,381"/>
+<area shape="poly" title=" " alt="" coords="196,381,253,420,250,425,193,385"/>
+<area shape="poly" title=" " alt="" coords="137,285,235,329,364,380,447,406,523,426,521,431,445,411,362,385,233,334,135,290"/>
+<area shape="poly" title=" " alt="" coords="106,289,92,313,81,343,77,381,78,416,73,417,72,381,76,342,88,311,102,286"/>
+<area shape="poly" title=" " alt="" coords="122,286,149,329,145,332,117,289"/>
+<area shape="poly" title=" " alt="" coords="1154,383,1142,385,855,420,633,440,632,435,855,415,1141,380,1153,378"/>
+<area shape="poly" title=" " alt="" coords="1193,385,1086,428,1084,423,1191,380"/>
+<area shape="poly" title=" " alt="" coords="1055,204,1213,248,1211,253,1054,209"/>
+<area shape="poly" title=" " alt="" coords="946,209,917,229,894,256,889,274,894,293,905,308,919,316,934,325,946,341,954,363,952,374,946,384,924,401,892,414,808,431,715,440,632,444,632,439,714,435,808,426,891,408,922,396,942,381,947,372,948,364,942,344,931,329,917,321,902,312,890,296,884,274,890,253,913,225,943,205"/>
+<area shape="poly" title=" " alt="" coords="1078,193,1244,215,1320,231,1351,241,1373,252,1398,271,1414,290,1425,312,1434,342,1441,364,1440,374,1434,384,1410,402,1375,416,1331,426,1282,433,1180,442,1094,445,1093,439,1180,437,1282,428,1330,421,1373,410,1408,397,1430,381,1435,372,1436,364,1429,343,1420,314,1409,293,1394,275,1371,257,1349,246,1319,236,1243,220,1077,198"/>
+<area shape="rect" title=" " alt="" coords="1101,262,1200,287"/>
+<area shape="poly" title=" " alt="" coords="1025,204,1118,253,1116,258,1022,209"/>
+<area shape="rect" title=" " alt="" coords="904,262,968,287"/>
+<area shape="poly" title=" " alt="" coords="979,208,953,251,948,248,974,206"/>
+<area shape="rect" title=" " alt="" coords="993,262,1077,287"/>
+<area shape="poly" title=" " alt="" coords="1001,206,1024,249,1019,251,996,208"/>
+<area shape="poly" title=" " alt="" coords="654,378,602,424,599,420,651,374"/>
+<area shape="poly" title=" " alt="" coords="721,373,995,429,994,434,720,378"/>
+<area shape="poly" title=" " alt="" coords="610,378,574,385,331,434,330,429,573,380,609,373"/>
+<area shape="rect" href="../../d3/da3/wasi_8h.html" title="WASI target feature detection shared by all CWIST sources." alt="" coords="1725,262,1853,287"/>
+<area shape="poly" title=" " alt="" coords="1792,200,1792,248,1787,248,1787,200"/>
 </map>
 </div>
 </div><div class="textblock"><div class="dynheader">
@@ -222,6 +227,16 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Result of a single probe.  <a href="../../d7/d5f/structcwist__health__probe.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="define-members" name="define-members"></a>
+Macros</h2></td></tr>
+<tr class="memitem:acff77f5003bff190820114387c5964d9" id="r_acff77f5003bff190820114387c5964d9"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#acff77f5003bff190820114387c5964d9">CWIST_HEALTHZ_LIVENESS</a>&#160;&#160;&#160;1</td></tr>
+<tr class="memdesc:acff77f5003bff190820114387c5964d9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Probe kind bitmask flags for liveness and readiness filtering.  <br /></td></tr>
+<tr class="separator:acff77f5003bff190820114387c5964d9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2eaa4a67e0d75edfb26202638cb44f68" id="r_a2eaa4a67e0d75edfb26202638cb44f68"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a2eaa4a67e0d75edfb26202638cb44f68">CWIST_HEALTHZ_READINESS</a>&#160;&#160;&#160;2</td></tr>
+<tr class="separator:a2eaa4a67e0d75edfb26202638cb44f68"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ada2109d0057ff7c5a513b0e9578de4a4" id="r_ada2109d0057ff7c5a513b0e9578de4a4"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#ada2109d0057ff7c5a513b0e9578de4a4">CWIST_HEALTHZ_ALL</a>&#160;&#160;&#160;3</td></tr>
+<tr class="separator:ada2109d0057ff7c5a513b0e9578de4a4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
 <tr class="memitem:a89d1e931f69ee9f7dec55db1f6ec960b" id="r_a89d1e931f69ee9f7dec55db1f6ec960b"><td class="memItemLeft" align="right" valign="top">typedef enum <a class="el" href="../../d2/dec/healthz_8h.html#a83e1ac41da36cc77bb01d8f13a058a3f">cwist_health_status</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a89d1e931f69ee9f7dec55db1f6ec960b">cwist_health_status_t</a></td></tr>
@@ -233,6 +248,12 @@ Typedefs</h2></td></tr>
 <tr class="memitem:a0d768c8c768d509fdc0e301225ccaa65" id="r_a0d768c8c768d509fdc0e301225ccaa65"><td class="memItemLeft" align="right" valign="top">typedef <a class="el" href="../../d2/dec/healthz_8h.html#aea7d2e7a32ba032f33f399a0f5186acb">cwist_health_probe_t</a>(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a0d768c8c768d509fdc0e301225ccaa65">cwist_health_probe_fn</a>) (void *ctx)</td></tr>
 <tr class="memdesc:a0d768c8c768d509fdc0e301225ccaa65"><td class="mdescLeft">&#160;</td><td class="mdescRight">User-provided probe callback.  <br /></td></tr>
 <tr class="separator:a0d768c8c768d509fdc0e301225ccaa65"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4ad69c6fb6dfe9994679e4bd564a2816" id="r_a4ad69c6fb6dfe9994679e4bd564a2816"><td class="memItemLeft" align="right" valign="top">typedef struct cwist_healthz&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a4ad69c6fb6dfe9994679e4bd564a2816">cwist_healthz_t</a></td></tr>
+<tr class="memdesc:a4ad69c6fb6dfe9994679e4bd564a2816"><td class="mdescLeft">&#160;</td><td class="mdescRight">Opaque healthz registry handle (pass NULL for the default global registry).  <br /></td></tr>
+<tr class="separator:a4ad69c6fb6dfe9994679e4bd564a2816"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac9aca119fe69cd61eceb648fec0d426f" id="r_ac9aca119fe69cd61eceb648fec0d426f"><td class="memItemLeft" align="right" valign="top">typedef <a class="el" href="../../d2/dec/healthz_8h.html#a0d768c8c768d509fdc0e301225ccaa65">cwist_health_probe_fn</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#ac9aca119fe69cd61eceb648fec0d426f">cwist_healthz_probe_fn</a></td></tr>
+<tr class="memdesc:ac9aca119fe69cd61eceb648fec0d426f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Alias for user-provided probe callback.  <br /></td></tr>
+<tr class="separator:ac9aca119fe69cd61eceb648fec0d426f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
 Enumerations</h2></td></tr>
@@ -257,6 +278,12 @@ Functions</h2></td></tr>
 <tr class="memitem:ac5f08332c7f0fe187edabd1622b65dea" id="r_ac5f08332c7f0fe187edabd1622b65dea"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#ac5f08332c7f0fe187edabd1622b65dea">cwist_healthz_run</a> (<a class="el" href="../../d2/dec/healthz_8h.html#aea7d2e7a32ba032f33f399a0f5186acb">cwist_health_probe_t</a> *out_probes, size_t max_probes, size_t *out_count, <a class="el" href="../../d2/dec/healthz_8h.html#a89d1e931f69ee9f7dec55db1f6ec960b">cwist_health_status_t</a> *out_overall)</td></tr>
 <tr class="memdesc:ac5f08332c7f0fe187edabd1622b65dea"><td class="mdescLeft">&#160;</td><td class="mdescRight">Evaluate all probes and return the aggregate status.  <br /></td></tr>
 <tr class="separator:ac5f08332c7f0fe187edabd1622b65dea"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a73529a7aae5267e313032fc8b50c2033" id="r_a73529a7aae5267e313032fc8b50c2033"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a73529a7aae5267e313032fc8b50c2033">cwist_healthz_add_probe_ex</a> (<a class="el" href="../../d2/dec/healthz_8h.html#a4ad69c6fb6dfe9994679e4bd564a2816">cwist_healthz_t</a> *hz, const char *name, <a class="el" href="../../d2/dec/healthz_8h.html#ac9aca119fe69cd61eceb648fec0d426f">cwist_healthz_probe_fn</a> fn, void *user_data, int flags)</td></tr>
+<tr class="memdesc:a73529a7aae5267e313032fc8b50c2033"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a probe tagged with liveness/readiness kind flags.  <br /></td></tr>
+<tr class="separator:a73529a7aae5267e313032fc8b50c2033"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a78cb326e4062b26b24a2e2ca0300a211" id="r_a78cb326e4062b26b24a2e2ca0300a211"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#a78cb326e4062b26b24a2e2ca0300a211">cwist_healthz_check_kind</a> (<a class="el" href="../../d2/dec/healthz_8h.html#a4ad69c6fb6dfe9994679e4bd564a2816">cwist_healthz_t</a> *hz, int kind, char *out_json, size_t out_cap)</td></tr>
+<tr class="memdesc:a78cb326e4062b26b24a2e2ca0300a211"><td class="mdescLeft">&#160;</td><td class="mdescRight">Evaluate probes matching <code>kind</code> and optionally serialize JSON output.  <br /></td></tr>
+<tr class="separator:a78cb326e4062b26b24a2e2ca0300a211"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ac9edb87eb42c6538748f673c8c754554" id="r_ac9edb87eb42c6538748f673c8c754554"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d2/dec/healthz_8h.html#ac9edb87eb42c6538748f673c8c754554">cwist_app_healthz</a> (<a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res)</td></tr>
 <tr class="memdesc:ac9edb87eb42c6538748f673c8c754554"><td class="mdescLeft">&#160;</td><td class="mdescRight">Populate an HTTP response with the healthz JSON payload.  <br /></td></tr>
 <tr class="separator:ac9edb87eb42c6538748f673c8c754554"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -269,7 +296,58 @@ Functions</h2></td></tr>
 <p>Provides a cwist_app_healthz endpoint that reports the aggregated health of dependent subsystems (database, io_uring backend, memory). </p>
 
 <p class="definition">Definition in file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
-</div><h2 class="groupheader">Typedef Documentation</h2>
+</div><h2 class="groupheader">Macro Definition Documentation</h2>
+<a id="ada2109d0057ff7c5a513b0e9578de4a4" name="ada2109d0057ff7c5a513b0e9578de4a4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ada2109d0057ff7c5a513b0e9578de4a4">&#9670;&#160;</a></span>CWIST_HEALTHZ_ALL</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HEALTHZ_ALL&#160;&#160;&#160;3</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00045">45</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+
+</div>
+</div>
+<a id="acff77f5003bff190820114387c5964d9" name="acff77f5003bff190820114387c5964d9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acff77f5003bff190820114387c5964d9">&#9670;&#160;</a></span>CWIST_HEALTHZ_LIVENESS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HEALTHZ_LIVENESS&#160;&#160;&#160;1</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Probe kind bitmask flags for liveness and readiness filtering. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00043">43</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+
+</div>
+</div>
+<a id="a2eaa4a67e0d75edfb26202638cb44f68" name="a2eaa4a67e0d75edfb26202638cb44f68"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2eaa4a67e0d75edfb26202638cb44f68">&#9670;&#160;</a></span>CWIST_HEALTHZ_READINESS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define CWIST_HEALTHZ_READINESS&#160;&#160;&#160;2</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00044">44</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+
+</div>
+</div>
+<h2 class="groupheader">Typedef Documentation</h2>
 <a id="a0d768c8c768d509fdc0e301225ccaa65" name="a0d768c8c768d509fdc0e301225ccaa65"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a0d768c8c768d509fdc0e301225ccaa65">&#9670;&#160;</a></span>cwist_health_probe_fn</h2>
 
@@ -284,7 +362,7 @@ Functions</h2></td></tr>
 
 <p>User-provided probe callback. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00038">38</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00040">40</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
 
 </div>
 </div>
@@ -320,6 +398,42 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="ac9aca119fe69cd61eceb648fec0d426f" name="ac9aca119fe69cd61eceb648fec0d426f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac9aca119fe69cd61eceb648fec0d426f">&#9670;&#160;</a></span>cwist_healthz_probe_fn</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef <a class="el" href="../../d2/dec/healthz_8h.html#a0d768c8c768d509fdc0e301225ccaa65">cwist_health_probe_fn</a> <a class="el" href="../../d2/dec/healthz_8h.html#ac9aca119fe69cd61eceb648fec0d426f">cwist_healthz_probe_fn</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Alias for user-provided probe callback. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00051">51</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+
+</div>
+</div>
+<a id="a4ad69c6fb6dfe9994679e4bd564a2816" name="a4ad69c6fb6dfe9994679e4bd564a2816"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4ad69c6fb6dfe9994679e4bd564a2816">&#9670;&#160;</a></span>cwist_healthz_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct cwist_healthz <a class="el" href="../../d2/dec/healthz_8h.html#a4ad69c6fb6dfe9994679e4bd564a2816">cwist_healthz_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Opaque healthz registry handle (pass NULL for the default global registry). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00048">48</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+
+</div>
+</div>
 <h2 class="groupheader">Enumeration Type Documentation</h2>
 <a id="a83e1ac41da36cc77bb01d8f13a058a3f" name="a83e1ac41da36cc77bb01d8f13a058a3f"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a83e1ac41da36cc77bb01d8f13a058a3f">&#9670;&#160;</a></span>cwist_health_status</h2>
@@ -343,7 +457,7 @@ Functions</h2></td></tr>
 </td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00024">24</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/dec/healthz_8h_source.html#l00026">26</a> of file <a class="el" href="../../d2/dec/healthz_8h_source.html">healthz.h</a>.</p>
 
 </div>
 </div>
@@ -414,9 +528,130 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">265</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">356</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00063">count</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00026">CWIST_HEALTH_DEGRADED</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_FAIL</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00025">CWIST_HEALTH_OK</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00019">CWIST_HEALTHZ_MAX_PROBES</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00210">cwist_healthz_run()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02446">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00112">CWIST_HTTP_SERVICE_UNAVAILABLE</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00303">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00276">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00240">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00096">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00114">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00291">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00265">cwist_json_end_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00376">cwist_json_get_raw()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00617">cwist_sstring_assign()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00072">count</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00028">CWIST_HEALTH_DEGRADED</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00029">CWIST_HEALTH_FAIL</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_OK</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00019">CWIST_HEALTHZ_MAX_PROBES</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00286">cwist_healthz_run()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02446">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00112">CWIST_HTTP_SERVICE_UNAVAILABLE</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00305">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00278">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00242">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00098">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00116">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00293">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00267">cwist_json_end_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00446">cwist_json_get_raw()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00617">cwist_sstring_assign()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
+
+</div>
+</div>
+<a id="a73529a7aae5267e313032fc8b50c2033" name="a73529a7aae5267e313032fc8b50c2033"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a73529a7aae5267e313032fc8b50c2033">&#9670;&#160;</a></span>cwist_healthz_add_probe_ex()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_healthz_add_probe_ex </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d2/dec/healthz_8h.html#a4ad69c6fb6dfe9994679e4bd564a2816">cwist_healthz_t</a> *&#160;</td>
+          <td class="paramname"><em>hz</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>name</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d2/dec/healthz_8h.html#ac9aca119fe69cd61eceb648fec0d426f">cwist_healthz_probe_fn</a>&#160;</td>
+          <td class="paramname"><em>fn</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>user_data</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>flags</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Register a probe tagged with liveness/readiness kind flags. </p>
+<p>Pass NULL for <code>hz</code> to target the default process-wide registry. The probe name is copied internally and may be unregistered via <a class="el" href="../../d2/dec/healthz_8h.html#a1f82e8b3c7262c9acdff83f6d4ac5647" title="Unregister a previously registered probe.">cwist_healthz_unregister()</a>.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">hz</td><td>Registry handle (NULL for default global registry). </td></tr>
+    <tr><td class="paramname">name</td><td>Non-empty probe name; copied. </td></tr>
+    <tr><td class="paramname">fn</td><td>Probe callback. </td></tr>
+    <tr><td class="paramname">user_data</td><td>Opaque context passed to <code>fn</code>. </td></tr>
+    <tr><td class="paramname">flags</td><td>Non-zero bitmask of CWIST_HEALTHZ_LIVENESS / CWIST_HEALTHZ_READINESS / CWIST_HEALTHZ_ALL. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/OOM/full table. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00153">153</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00150">CWIST_FAILURE</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00045">CWIST_HEALTHZ_ALL</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, and <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>.</p>
+
+</div>
+</div>
+<a id="a78cb326e4062b26b24a2e2ca0300a211" name="a78cb326e4062b26b24a2e2ca0300a211"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a78cb326e4062b26b24a2e2ca0300a211">&#9670;&#160;</a></span>cwist_healthz_check_kind()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_healthz_check_kind </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d2/dec/healthz_8h.html#a4ad69c6fb6dfe9994679e4bd564a2816">cwist_healthz_t</a> *&#160;</td>
+          <td class="paramname"><em>hz</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>kind</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">char *&#160;</td>
+          <td class="paramname"><em>out_json</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>out_cap</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Evaluate probes matching <code>kind</code> and optionally serialize JSON output. </p>
+<p>Runs only active probes whose flags intersect <code>kind</code>. When <code>out_json</code> is non-NULL and <code>out_cap</code> &gt; 0, writes the JSON summary payload (<code>{"status":...,"probes":[...]}</code>) into <code>out_json</code>.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">hz</td><td>Registry handle (NULL for default global registry). </td></tr>
+    <tr><td class="paramname">kind</td><td>Non-zero bitmask of CWIST_HEALTHZ_LIVENESS / CWIST_HEALTHZ_READINESS / CWIST_HEALTHZ_ALL. </td></tr>
+    <tr><td class="paramname">out_json</td><td>Optional buffer receiving the JSON response body. </td></tr>
+    <tr><td class="paramname">out_cap</td><td>Capacity of <code>out_json</code> in bytes. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>true when overall status is CWIST_HEALTH_OK (and JSON serialization succeeded if requested), false otherwise. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">291</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00072">count</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_OK</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00045">CWIST_HEALTHZ_ALL</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00019">CWIST_HEALTHZ_MAX_PROBES</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00305">cwist_json_add_string()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00278">cwist_json_begin_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00242">cwist_json_begin_object()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00098">cwist_json_builder_create()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00116">cwist_json_builder_destroy()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00293">cwist_json_end_array()</a>, <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00267">cwist_json_end_object()</a>, and <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00446">cwist_json_get_raw()</a>.</p>
 
 </div>
 </div>
@@ -475,7 +710,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true on success, false if <code>name</code> or <code>fn</code> is NULL or the registry is full. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00115">115</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00117">117</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d2/dec/healthz_8h_source.html#l00045">CWIST_HEALTHZ_ALL</a>.</p>
 
 </div>
 </div>
@@ -539,9 +776,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true on success. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00120">120</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00122">122</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00045">CWIST_HEALTHZ_ALL</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -589,27 +826,16 @@ Functions</h2></td></tr>
     <tr><td class="paramname">out_probes</td><td>[out] Array of probe results (caller provides storage). </td></tr>
     <tr><td class="paramname">max_probes</td><td>Capacity of <code>out_probes</code>. </td></tr>
     <tr><td class="paramname">out_count</td><td>[out] Number of probes written. </td></tr>
-    <tr><td class="paramname">out_overall</td><td>[out] OK only if every probe is OK; FAIL if any probe is FAIL; otherwise DEGRADED.</td></tr>
-  </table>
-  </dd>
-</dl>
-<p>Evaluate all probes and return the aggregate status.</p>
-<p>Probes are evaluated in registration order. The overall status is FAIL if any probe reports FAIL, DEGRADED if at least one reports DEGRADED and none report FAIL, and OK otherwise.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">out_probes</td><td>Optional array receiving per-probe results; at most <code>max_probes</code> entries are written. </td></tr>
-    <tr><td class="paramname">max_probes</td><td>Capacity of <code>out_probes</code>. </td></tr>
-    <tr><td class="paramname">out_count</td><td>Optional output receiving the number of active probes evaluated. </td></tr>
-    <tr><td class="paramname">out_overall</td><td>Optional output receiving the aggregated status. </td></tr>
+    <tr><td class="paramname">out_overall</td><td>[out] OK only if every probe is OK; FAIL if any probe is FAIL; otherwise DEGRADED. </td></tr>
   </table>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00210">210</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00286">286</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00063">count</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00026">CWIST_HEALTH_DEGRADED</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00027">CWIST_HEALTH_FAIL</a>, <a class="el" href="../../d2/dec/healthz_8h_source.html#l00025">CWIST_HEALTH_OK</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00019">CWIST_HEALTHZ_MAX_PROBES</a>, and <a class="el" href="../../d2/dec/healthz_8h_source.html#l00033">cwist_health_probe::status</a>.</p>
+<p class="reference">References <a class="el" href="../../d2/dec/healthz_8h_source.html#l00045">CWIST_HEALTHZ_ALL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>.</p>
 
 </div>
 </div>
@@ -640,7 +866,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00156">156</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../da/d6c/healthz_8c_source.html#l00191">191</a> of file <a class="el" href="../../da/d6c/healthz_8c_source.html">healthz.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d6c/healthz_8c_source.html#l00019">CWIST_HEALTHZ_MAX_PROBES</a>.</p>
 

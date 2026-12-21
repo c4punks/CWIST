@@ -107,6 +107,7 @@ $(document).ready(function(){initNavTree('df/dc8/sctp_8c.html','../../'); initRe
 <div class="header">
   <div class="summary">
 <a href="#define-members">Macros</a> &#124;
+<a href="#typedef-members">Typedefs</a> &#124;
 <a href="#enum-members">Enumerations</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">sctp.c File Reference</div></div>
@@ -219,6 +220,17 @@ Macros</h2></td></tr>
 <tr class="separator:aaaf0c7932469fc54448488ed6c19eeaa"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8831d0290dff30884d216b134829a592" id="r_a8831d0290dff30884d216b134829a592"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#a8831d0290dff30884d216b134829a592">DCEP_OPEN</a>&#160;&#160;&#160;0x03</td></tr>
 <tr class="separator:a8831d0290dff30884d216b134829a592"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr><td colspan="2"><div class="groupHeader">DCEP channel types (RFC 8832 section 5.1)</div></td></tr>
+<tr class="memitem:a42b706124e2fce7e8399f15fe1d53b8c" id="r_a42b706124e2fce7e8399f15fe1d53b8c"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#a42b706124e2fce7e8399f15fe1d53b8c">DCEP_CH_TYPE_RELIABLE</a>&#160;&#160;&#160;0x00u</td></tr>
+<tr class="separator:a42b706124e2fce7e8399f15fe1d53b8c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac013c1b9412b906d715db0af7b88febb" id="r_ac013c1b9412b906d715db0af7b88febb"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#ac013c1b9412b906d715db0af7b88febb">DCEP_CH_TYPE_REXMIT</a>&#160;&#160;&#160;0x01u</td></tr>
+<tr class="separator:ac013c1b9412b906d715db0af7b88febb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5323fc57d18df7595dc7e536c5746b54" id="r_a5323fc57d18df7595dc7e536c5746b54"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#a5323fc57d18df7595dc7e536c5746b54">DCEP_CH_TYPE_TIMED</a>&#160;&#160;&#160;0x02u</td></tr>
+<tr class="separator:a5323fc57d18df7595dc7e536c5746b54"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a852bfa67defa3513673fa1aa4ded1584" id="r_a852bfa67defa3513673fa1aa4ded1584"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#a852bfa67defa3513673fa1aa4ded1584">DCEP_CH_TYPE_UNORDERED_BIT</a>&#160;&#160;&#160;0x80u</td></tr>
+<tr class="separator:a852bfa67defa3513673fa1aa4ded1584"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a001aa3289faae3034632de5bbb4f3308" id="r_a001aa3289faae3034632de5bbb4f3308"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#a001aa3289faae3034632de5bbb4f3308">DCEP_CH_TYPE_RELIABILITY_MASK</a>&#160;&#160;&#160;0x7Fu</td></tr>
+<tr class="separator:a001aa3289faae3034632de5bbb4f3308"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr><td colspan="2"><div class="groupHeader">SCTP payload protocol identifiers (RFC 8831 section 8)</div></td></tr>
 <tr class="memitem:af5bafccbfc896d9bc44ffef302a75319" id="r_af5bafccbfc896d9bc44ffef302a75319"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#af5bafccbfc896d9bc44ffef302a75319">PPID_DCEP</a>&#160;&#160;&#160;50</td></tr>
 <tr class="separator:af5bafccbfc896d9bc44ffef302a75319"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -230,6 +242,11 @@ Macros</h2></td></tr>
 <tr class="separator:a725b618a4c1d4798e3aff8941e9975fd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ace723e63a285e17c4c418e78e546a3bc" id="r_ace723e63a285e17c4c418e78e546a3bc"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#ace723e63a285e17c4c418e78e546a3bc">PPID_BINARY_EMPTY</a>&#160;&#160;&#160;57</td></tr>
 <tr class="separator:ace723e63a285e17c4c418e78e546a3bc"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
+Typedefs</h2></td></tr>
+<tr class="memitem:ad5b05dbd2f5e36af8e499d83a2fb552b" id="r_ad5b05dbd2f5e36af8e499d83a2fb552b"><td class="memItemLeft" align="right" valign="top">typedef struct sctp_ch_cfg&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/dc8/sctp_8c.html#ad5b05dbd2f5e36af8e499d83a2fb552b">sctp_ch_cfg_t</a></td></tr>
+<tr class="separator:ad5b05dbd2f5e36af8e499d83a2fb552b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
 Enumerations</h2></td></tr>
@@ -293,7 +310,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>SCTP heartbeat interval (ms). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00064">64</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00073">73</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -310,7 +327,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>SCTP packet size. DTLS 1.2 with AES-GCM adds 37 bytes (13 header, 8 explicit nonce, 16 tag), so the datagram stays under the 1200-byte DTLS link MTU with room to spare. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00061">61</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00070">70</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -327,7 +344,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>WebRTC DataChannel well-known SCTP port (RFC 8831, both endpoints use it). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00053">53</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00062">62</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -344,7 +361,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Socket buffer for each association: holds several max-size messages. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00067">67</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00076">76</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -361,7 +378,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Streams negotiated in each direction (libwebrtc uses the same count). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00056">56</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00065">65</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -379,6 +396,91 @@ Functions</h2></td></tr>
 <p>DCEP ACK: acknowledges a received OPEN. </p>
 
 <p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00039">39</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+
+</div>
+</div>
+<a id="a001aa3289faae3034632de5bbb4f3308" name="a001aa3289faae3034632de5bbb4f3308"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a001aa3289faae3034632de5bbb4f3308">&#9670;&#160;</a></span>DCEP_CH_TYPE_RELIABILITY_MASK</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define DCEP_CH_TYPE_RELIABILITY_MASK&#160;&#160;&#160;0x7Fu</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Masks out unordered bit. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00049">49</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+
+</div>
+</div>
+<a id="a42b706124e2fce7e8399f15fe1d53b8c" name="a42b706124e2fce7e8399f15fe1d53b8c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a42b706124e2fce7e8399f15fe1d53b8c">&#9670;&#160;</a></span>DCEP_CH_TYPE_RELIABLE</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define DCEP_CH_TYPE_RELIABLE&#160;&#160;&#160;0x00u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Reliable, ordered (or unordered with 0x80). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00045">45</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+
+</div>
+</div>
+<a id="ac013c1b9412b906d715db0af7b88febb" name="ac013c1b9412b906d715db0af7b88febb"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac013c1b9412b906d715db0af7b88febb">&#9670;&#160;</a></span>DCEP_CH_TYPE_REXMIT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define DCEP_CH_TYPE_REXMIT&#160;&#160;&#160;0x01u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Partial reliable, max retransmissions. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00046">46</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+
+</div>
+</div>
+<a id="a5323fc57d18df7595dc7e536c5746b54" name="a5323fc57d18df7595dc7e536c5746b54"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5323fc57d18df7595dc7e536c5746b54">&#9670;&#160;</a></span>DCEP_CH_TYPE_TIMED</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define DCEP_CH_TYPE_TIMED&#160;&#160;&#160;0x02u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Partial reliable, max lifetime (ms). </p>
+
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00047">47</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+
+</div>
+</div>
+<a id="a852bfa67defa3513673fa1aa4ded1584" name="a852bfa67defa3513673fa1aa4ded1584"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a852bfa67defa3513673fa1aa4ded1584">&#9670;&#160;</a></span>DCEP_CH_TYPE_UNORDERED_BIT</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define DCEP_CH_TYPE_UNORDERED_BIT&#160;&#160;&#160;0x80u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Unordered delivery flag. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00048">48</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -412,7 +514,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Binary message. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00047">47</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00056">56</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -429,7 +531,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Empty binary message (sent as one 0x00 byte). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00049">49</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00058">58</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -446,7 +548,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DCEP control message (OPEN/ACK). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00045">45</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00054">54</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -463,7 +565,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>UTF-8 string message. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00046">46</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00055">55</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -480,7 +582,23 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Empty string (sent as one 0x00 byte). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00048">48</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00057">57</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+
+</div>
+</div>
+<h2 class="groupheader">Typedef Documentation</h2>
+<a id="ad5b05dbd2f5e36af8e499d83a2fb552b" name="ad5b05dbd2f5e36af8e499d83a2fb552b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad5b05dbd2f5e36af8e499d83a2fb552b">&#9670;&#160;</a></span>sctp_ch_cfg_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct sctp_ch_cfg <a class="el" href="../../df/dc8/sctp_8c.html#ad5b05dbd2f5e36af8e499d83a2fb552b">sctp_ch_cfg_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Per-stream channel reliability/ordering config negotiated via DCEP_OPEN. Stored only for non-default streams (channel_type != 0 || reliability != 0); guarded by g_sctp_lock and freed on <a class="el" href="../../df/dc8/sctp_8c.html#ae0fd6dfa3f4512500d0826081c0e2d9c" title="Abort the association and release SCTP state. Idempotent.">cwist_sctp_conn_close()</a>. </p>
 
 </div>
 </div>
@@ -502,7 +620,7 @@ Functions</h2></td></tr>
 <tr><td class="fieldname"><a id="abc5c98fcc1211af2b80116dd6e0a035da8145ebfdaed90d4fafc5cba54442d74d" name="abc5c98fcc1211af2b80116dd6e0a035da8145ebfdaed90d4fafc5cba54442d74d"></a>CH_BIT_ACK_PENDING&#160;</td><td class="fielddoc"></td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00127">127</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00215">215</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>
@@ -525,7 +643,7 @@ Functions</h2></td></tr>
 
 <p>true once the SCTP association is up. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00494">494</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00596">596</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00089">cwist_webrtc_conn::is_server_role</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00120">cwist_webrtc_conn::sctp_acc</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
 
@@ -549,11 +667,11 @@ Functions</h2></td></tr>
 
 <p>Abort the association and release SCTP state. Idempotent. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00340">340</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00437">437</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00121">cwist_webrtc_conn::ch_bits</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00122">cwist_webrtc_conn::ch_bits_len</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00118">cwist_webrtc_conn::dcep_ack_pending</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00123">cwist_webrtc_conn::rx_partial</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00128">cwist_webrtc_conn::rx_partial_active</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00125">cwist_webrtc_conn::rx_partial_cap</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00124">cwist_webrtc_conn::rx_partial_len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00120">cwist_webrtc_conn::sctp_acc</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00302">cwist_sctp_conn_open()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00399">cwist_sctp_conn_open()</a>.</p>
 
 </div>
 </div>
@@ -576,9 +694,9 @@ Functions</h2></td></tr>
 <p>Accept (server role), then deliver every complete inbound message. </p>
 <dl class="section return"><dt>Returns</dt><dd>0 normally, -1 if the association is gone and the conn should close. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00411">411</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00513">513</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00094">cwist_webrtc_conn::close_requested</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00396">cwist_sctp_flush_pending_acks()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00369">cwist_sctp_rx_partial_append()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00043">CWIST_WEBRTC_MAX_MESSAGE</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00084">cwist_webrtc_conn::detached</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00089">cwist_webrtc_conn::is_server_role</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00123">cwist_webrtc_conn::rx_partial</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00128">cwist_webrtc_conn::rx_partial_active</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00124">cwist_webrtc_conn::rx_partial_len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00127">cwist_webrtc_conn::rx_partial_ppid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00126">cwist_webrtc_conn::rx_partial_sid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00120">cwist_webrtc_conn::sctp_acc</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00191">cwist_webrtc_ctx::sctp_buf</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
+<p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00094">cwist_webrtc_conn::close_requested</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00082">cwist_webrtc_conn::ctx</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00498">cwist_sctp_flush_pending_acks()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00471">cwist_sctp_rx_partial_append()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00043">CWIST_WEBRTC_MAX_MESSAGE</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00084">cwist_webrtc_conn::detached</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00089">cwist_webrtc_conn::is_server_role</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00123">cwist_webrtc_conn::rx_partial</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00128">cwist_webrtc_conn::rx_partial_active</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00124">cwist_webrtc_conn::rx_partial_len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00127">cwist_webrtc_conn::rx_partial_ppid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00126">cwist_webrtc_conn::rx_partial_sid</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00120">cwist_webrtc_conn::sctp_acc</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00191">cwist_webrtc_ctx::sctp_buf</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
 
 </div>
 </div>
@@ -616,7 +734,7 @@ Functions</h2></td></tr>
 
 <p>Feed one decrypted SCTP packet to usrsctp. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00363">363</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00465">465</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00120">cwist_webrtc_conn::sctp_acc</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
 
@@ -641,9 +759,9 @@ Functions</h2></td></tr>
 <p>Create, bind and listen/connect the conn's SCTP socket. </p>
 <dl class="section return"><dt>Returns</dt><dd>0 or -1. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00302">302</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00399">399</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/dc8/sctp_8c_source.html#l00340">cwist_sctp_conn_close()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00109">cwist_sctp_global_init()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00053">CWIST_SCTP_PORT</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00089">cwist_webrtc_conn::is_server_role</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00117">cwist_webrtc_conn::sctp_port</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
+<p class="reference">References <a class="el" href="../../df/dc8/sctp_8c_source.html#l00437">cwist_sctp_conn_close()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00197">cwist_sctp_global_init()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00062">CWIST_SCTP_PORT</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00089">cwist_webrtc_conn::is_server_role</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00117">cwist_webrtc_conn::sctp_port</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00119">cwist_webrtc_conn::sctp_sock</a>.</p>
 
 </div>
 </div>
@@ -666,11 +784,11 @@ Functions</h2></td></tr>
 <p>Retry any DCEP_ACK messages deferred by EWOULDBLOCK. </p>
 <dl class="section return"><dt>Returns</dt><dd>0, 1 (EWOULDBLOCK), or -1. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00396">396</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00498">498</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/dc8/sctp_8c_source.html#l00130">CH_BIT_ACK_PENDING</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00122">cwist_webrtc_conn::ch_bits_len</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00056">CWIST_SCTP_STREAMS</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00039">DCEP_ACK</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00118">cwist_webrtc_conn::dcep_ack_pending</a>.</p>
+<p class="reference">References <a class="el" href="../../df/dc8/sctp_8c_source.html#l00218">CH_BIT_ACK_PENDING</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00122">cwist_webrtc_conn::ch_bits_len</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00065">CWIST_SCTP_STREAMS</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00039">DCEP_ACK</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00118">cwist_webrtc_conn::dcep_ack_pending</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00411">cwist_sctp_conn_drain()</a>, and <a class="el" href="../../df/dc8/sctp_8c_source.html#l00510">cwist_sctp_send()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00513">cwist_sctp_conn_drain()</a>, and <a class="el" href="../../df/dc8/sctp_8c_source.html#l00612">cwist_sctp_send()</a>.</p>
 
 </div>
 </div>
@@ -693,9 +811,9 @@ Functions</h2></td></tr>
 <p>One-time usrsctp initialisation (no threads, AF_CONN only). </p>
 <dl class="section return"><dt>Returns</dt><dd>0. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00109">109</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00197">197</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00302">cwist_sctp_conn_open()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00399">cwist_sctp_conn_open()</a>.</p>
 
 </div>
 </div>
@@ -745,11 +863,11 @@ Functions</h2></td></tr>
 
 <p>Append only fragments matching the current partial message identity. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00369">369</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00471">471</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00043">CWIST_WEBRTC_MAX_MESSAGE</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00123">cwist_webrtc_conn::rx_partial</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00128">cwist_webrtc_conn::rx_partial_active</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00125">cwist_webrtc_conn::rx_partial_cap</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00124">cwist_webrtc_conn::rx_partial_len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00127">cwist_webrtc_conn::rx_partial_ppid</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00126">cwist_webrtc_conn::rx_partial_sid</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00070">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00043">CWIST_WEBRTC_MAX_MESSAGE</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00123">cwist_webrtc_conn::rx_partial</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00128">cwist_webrtc_conn::rx_partial_active</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00125">cwist_webrtc_conn::rx_partial_cap</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00124">cwist_webrtc_conn::rx_partial_len</a>, <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00127">cwist_webrtc_conn::rx_partial_ppid</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00126">cwist_webrtc_conn::rx_partial_sid</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00411">cwist_sctp_conn_drain()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/dc8/sctp_8c_source.html#l00513">cwist_sctp_conn_drain()</a>.</p>
 
 </div>
 </div>
@@ -800,9 +918,9 @@ Functions</h2></td></tr>
 <p>Send one message, announcing the channel with DCEP OPEN first if we are opening it. </p>
 <dl class="section return"><dt>Returns</dt><dd>0 when SCTP took it, 1 when the send buffer is full (retry after the next inbound packet), -1 on a hard error (message dropped). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00510">510</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00612">612</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../df/dc8/sctp_8c_source.html#l00129">CH_BIT_LOCAL_OPEN</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00128">CH_BIT_PEER_OPEN</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00396">cwist_sctp_flush_pending_acks()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00056">CWIST_SCTP_STREAMS</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00040">DCEP_OPEN</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00047">PPID_BINARY</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00049">PPID_BINARY_EMPTY</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00046">PPID_STRING</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00048">PPID_STRING_EMPTY</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00093">cwist_webrtc_conn::sctp_ready</a>.</p>
+<p class="reference">References <a class="el" href="../../df/dc8/sctp_8c_source.html#l00217">CH_BIT_LOCAL_OPEN</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00216">CH_BIT_PEER_OPEN</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00498">cwist_sctp_flush_pending_acks()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00065">CWIST_SCTP_STREAMS</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00049">DCEP_CH_TYPE_RELIABILITY_MASK</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00045">DCEP_CH_TYPE_RELIABLE</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00046">DCEP_CH_TYPE_REXMIT</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00047">DCEP_CH_TYPE_TIMED</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00048">DCEP_CH_TYPE_UNORDERED_BIT</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00040">DCEP_OPEN</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00056">PPID_BINARY</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00058">PPID_BINARY_EMPTY</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00055">PPID_STRING</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00057">PPID_STRING_EMPTY</a>, and <a class="el" href="../../da/d89/webrtc__internal_8h_source.html#l00093">cwist_webrtc_conn::sctp_ready</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01757">cwist_webrtc_conn_send()</a>.</p>
 
@@ -826,7 +944,7 @@ Functions</h2></td></tr>
 
 <p>Advance usrsctp's process-wide timer clock to now. Any thread. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00114">114</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/dc8/sctp_8c_source.html#l00202">202</a> of file <a class="el" href="../../df/dc8/sctp_8c_source.html">sctp.c</a>.</p>
 
 </div>
 </div>

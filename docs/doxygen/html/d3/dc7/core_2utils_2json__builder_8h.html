@@ -116,29 +116,33 @@ $(document).ready(function(){initNavTree('d3/dc7/core_2utils_2json__builder_8h.h
 <p>Simple JSON string builder utility.  
 <a href="#details">More...</a></p>
 <div class="textblock"><code>#include &lt;<a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html">cwist/core/sstring/sstring.h</a>&gt;</code><br />
+<code>#include &lt;<a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html">cwist/sys/err/cwist_err.h</a>&gt;</code><br />
 <code>#include &lt;stdbool.h&gt;</code><br />
+<code>#include &lt;stdint.h&gt;</code><br />
 </div><div class="textblock"><div class="dynheader">
 Include dependency graph for json_builder.h:</div>
 <div class="dyncontent">
 <div class="center"><img src="../../d5/dd1/core_2utils_2json__builder_8h__incl.png" border="0" usemap="#ainclude_2cwist_2core_2utils_2json__builder_8h" alt=""/></div>
 <map name="ainclude_2cwist_2core_2utils_2json__builder_8h" id="ainclude_2cwist_2core_2utils_2json__builder_8h">
-<area shape="rect" title="Simple JSON string builder utility." alt="" coords="5,5,153,45"/>
-<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="95,93,231,133"/>
-<area shape="poly" title=" " alt="" coords="100,44,137,82,133,85,96,47"/>
-<area shape="rect" title=" " alt="" coords="195,269,278,295"/>
-<area shape="poly" title=" " alt="" coords="66,47,41,83,18,128,11,152,8,176,12,199,23,220,47,237,88,251,182,271,181,276,86,256,45,241,19,223,7,201,3,176,6,151,13,126,36,80,61,44"/>
-<area shape="rect" title=" " alt="" coords="128,189,199,214"/>
-<area shape="poly" title=" " alt="" coords="166,134,166,175,161,175,161,134"/>
-<area shape="rect" title=" " alt="" coords="33,189,104,214"/>
-<area shape="poly" title=" " alt="" coords="144,136,94,181,90,177,141,132"/>
-<area shape="poly" title=" " alt="" coords="181,132,212,180,227,219,235,255,230,257,221,221,208,183,177,135"/>
-<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="275,181,417,221"/>
-<area shape="poly" title=" " alt="" coords="205,131,295,173,293,178,202,136"/>
-<area shape="poly" title=" " alt="" coords="321,224,265,263,262,259,318,219"/>
-<area shape="rect" title=" " alt="" coords="307,269,377,295"/>
-<area shape="poly" title=" " alt="" coords="348,222,346,256,341,255,342,221"/>
-<area shape="rect" title=" " alt="" coords="401,269,512,295"/>
-<area shape="poly" title=" " alt="" coords="374,219,431,259,428,263,371,224"/>
+<area shape="rect" title="Simple JSON string builder utility." alt="" coords="240,5,388,45"/>
+<area shape="rect" href="../../d4/dbd/core_2sstring_2sstring_8h.html" title="Safe string type with helper methods." alt="" coords="86,93,222,133"/>
+<area shape="poly" title=" " alt="" coords="280,48,202,89,200,85,278,43"/>
+<area shape="rect" title=" " alt="" coords="205,269,287,295"/>
+<area shape="poly" title=" " alt="" coords="312,46,255,256,250,255,306,45"/>
+<area shape="rect" href="../../d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="297,181,440,221"/>
+<area shape="poly" title=" " alt="" coords="322,45,361,167,356,169,317,46"/>
+<area shape="rect" title=" " alt="" coords="447,269,517,295"/>
+<area shape="poly" title=" " alt="" coords="338,44,395,101,426,139,454,180,470,219,480,255,475,256,465,220,449,183,422,142,391,104,334,47"/>
+<area shape="rect" title=" " alt="" coords="5,189,76,214"/>
+<area shape="poly" title=" " alt="" coords="130,136,69,182,65,178,127,131"/>
+<area shape="rect" title=" " alt="" coords="100,189,171,214"/>
+<area shape="poly" title=" " alt="" coords="152,134,143,175,138,174,147,133"/>
+<area shape="poly" title=" " alt="" coords="167,132,235,256,231,259,162,135"/>
+<area shape="poly" title=" " alt="" coords="202,131,310,174,308,179,200,136"/>
+<area shape="poly" title=" " alt="" coords="340,224,277,264,274,260,338,219"/>
+<area shape="poly" title=" " alt="" coords="398,219,455,259,452,263,395,224"/>
+<area shape="rect" title=" " alt="" coords="312,269,423,295"/>
+<area shape="poly" title=" " alt="" coords="371,222,370,255,365,255,366,222"/>
 </map>
 </div>
 </div><div class="textblock"><div class="dynheader">
@@ -211,6 +215,18 @@ Functions</h2></td></tr>
 <tr class="memitem:aded50302f028667d839072607b89a3bd" id="r_aded50302f028667d839072607b89a3bd"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#aded50302f028667d839072607b89a3bd">cwist_json_add_null</a> (<a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, const char *key)</td></tr>
 <tr class="memdesc:aded50302f028667d839072607b89a3bd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add a null value.  <br /></td></tr>
 <tr class="separator:aded50302f028667d839072607b89a3bd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a90231fc55af01ee34ea57bf678dd4f86" id="r_a90231fc55af01ee34ea57bf678dd4f86"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a90231fc55af01ee34ea57bf678dd4f86">cwist_json_add_int64</a> (<a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, const char *key, int64_t val)</td></tr>
+<tr class="memdesc:a90231fc55af01ee34ea57bf678dd4f86"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add a signed 64-bit integer value.  <br /></td></tr>
+<tr class="separator:a90231fc55af01ee34ea57bf678dd4f86"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af88df623b4dbeb2635d09ed18ab91a0e" id="r_af88df623b4dbeb2635d09ed18ab91a0e"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#af88df623b4dbeb2635d09ed18ab91a0e">cwist_json_add_uint64</a> (<a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, const char *key, uint64_t val)</td></tr>
+<tr class="memdesc:af88df623b4dbeb2635d09ed18ab91a0e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add an unsigned 64-bit integer value.  <br /></td></tr>
+<tr class="separator:af88df623b4dbeb2635d09ed18ab91a0e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5ffe784e48e96f001fc51a6e7914422d" id="r_a5ffe784e48e96f001fc51a6e7914422d"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a5ffe784e48e96f001fc51a6e7914422d">cwist_json_add_double</a> (<a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, const char *key, double val)</td></tr>
+<tr class="memdesc:a5ffe784e48e96f001fc51a6e7914422d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add a finite IEEE-754 double value.  <br /></td></tr>
+<tr class="separator:a5ffe784e48e96f001fc51a6e7914422d"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a50f66b50fe71cfdf6e84f39229353ff4" id="r_a50f66b50fe71cfdf6e84f39229353ff4"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a50f66b50fe71cfdf6e84f39229353ff4">cwist_json_add_raw</a> (<a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, const char *key, const char *raw_json)</td></tr>
+<tr class="memdesc:a50f66b50fe71cfdf6e84f39229353ff4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add a pre-serialized raw JSON value verbatim.  <br /></td></tr>
+<tr class="separator:a50f66b50fe71cfdf6e84f39229353ff4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0432f1c0583865e2374694c60e868eb5" id="r_a0432f1c0583865e2374694c60e868eb5"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5">cwist_json_get_raw</a> (<a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b)</td></tr>
 <tr class="memdesc:a0432f1c0583865e2374694c60e868eb5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the raw string buffer. Invalidated on destroy. Returns NULL if any call failed (an allocation failure, a missing key inside an object, an end that does not match) and while a container is still open, so text that is not JSON is never returned.  <br /></td></tr>
 <tr class="separator:a0432f1c0583865e2374694c60e868eb5"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -244,15 +260,15 @@ Functions</h2></td></tr>
 <div class="line"><span class="keyword">const</span> <span class="keywordtype">char</span> *json = <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5">cwist_json_get_raw</a>(jb); <span class="comment">// NULL if an append failed</span></div>
 <div class="line"><span class="comment">// {&quot;message&quot;:&quot;Hello&quot;,&quot;code&quot;:200,&quot;user&quot;:{&quot;name&quot;:&quot;alice&quot;}}</span></div>
 <div class="line"><a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#aab53471747464d76028ea4641e26925c">cwist_json_builder_destroy</a>(jb);</div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_a0432f1c0583865e2374694c60e868eb5"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5">cwist_json_get_raw</a></div><div class="ttdeci">const char * cwist_json_get_raw(cwist_json_builder *b)</div><div class="ttdoc">Returns the raw string buffer. Invalidated on destroy. Returns NULL if any call failed (an allocation...</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00376">json_builder.c:376</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_a2acb8de34cc2e48ea4b4fe45fd7b74b7"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a2acb8de34cc2e48ea4b4fe45fd7b74b7">cwist_json_add_string</a></div><div class="ttdeci">void cwist_json_add_string(cwist_json_builder *b, const char *key, const char *value)</div><div class="ttdoc">Add a string value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00303">json_builder.c:303</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_a49cc54211811685e921b8f399044ca2f"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a49cc54211811685e921b8f399044ca2f">cwist_json_begin_object</a></div><div class="ttdeci">void cwist_json_begin_object(cwist_json_builder *b)</div><div class="ttdoc">Begin a JSON object.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00240">json_builder.c:240</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_a5e8aaa71594a0a6f5f202c4a895012dd"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a5e8aaa71594a0a6f5f202c4a895012dd">cwist_json_end_object</a></div><div class="ttdeci">void cwist_json_end_object(cwist_json_builder *b)</div><div class="ttdoc">End a JSON object.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00265">json_builder.c:265</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_a88a116a0cf5bb638deb16291e02717ce"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a88a116a0cf5bb638deb16291e02717ce">cwist_json_add_int</a></div><div class="ttdeci">void cwist_json_add_int(cwist_json_builder *b, const char *key, int value)</div><div class="ttdoc">Add an integer value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00324">json_builder.c:324</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_aab53471747464d76028ea4641e26925c"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#aab53471747464d76028ea4641e26925c">cwist_json_builder_destroy</a></div><div class="ttdeci">void cwist_json_builder_destroy(cwist_json_builder *b)</div><div class="ttdoc">Destroy a JSON builder.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00114">json_builder.c:114</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_abc5bd58d0eb39778e6f35b3a3b37a9aa"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#abc5bd58d0eb39778e6f35b3a3b37a9aa">cwist_json_builder_create</a></div><div class="ttdeci">cwist_json_builder * cwist_json_builder_create(void)</div><div class="ttdoc">Create a new JSON builder.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00096">json_builder.c:96</a></div></div>
-<div class="ttc" id="acore_2utils_2json__builder_8h_html_af06d409fc2eece4e6c8061e5c288529a"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#af06d409fc2eece4e6c8061e5c288529a">cwist_json_begin_object_key</a></div><div class="ttdeci">void cwist_json_begin_object_key(cwist_json_builder *b, const char *key)</div><div class="ttdoc">Begin a JSON object as the value of member key (inside an object). A NULL key begins a bare object,...</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00250">json_builder.c:250</a></div></div>
-<div class="ttc" id="astructcwist__json__builder_html"><div class="ttname"><a href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a></div><div class="ttdoc">Simple JSON string builder utility.</div><div class="ttdef"><b>Definition</b> <a href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00037">json_builder.h:37</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_a0432f1c0583865e2374694c60e868eb5"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5">cwist_json_get_raw</a></div><div class="ttdeci">const char * cwist_json_get_raw(cwist_json_builder *b)</div><div class="ttdoc">Returns the raw string buffer. Invalidated on destroy. Returns NULL if any call failed (an allocation...</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00446">json_builder.c:446</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_a2acb8de34cc2e48ea4b4fe45fd7b74b7"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a2acb8de34cc2e48ea4b4fe45fd7b74b7">cwist_json_add_string</a></div><div class="ttdeci">void cwist_json_add_string(cwist_json_builder *b, const char *key, const char *value)</div><div class="ttdoc">Add a string value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00305">json_builder.c:305</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_a49cc54211811685e921b8f399044ca2f"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a49cc54211811685e921b8f399044ca2f">cwist_json_begin_object</a></div><div class="ttdeci">void cwist_json_begin_object(cwist_json_builder *b)</div><div class="ttdoc">Begin a JSON object.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00242">json_builder.c:242</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_a5e8aaa71594a0a6f5f202c4a895012dd"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a5e8aaa71594a0a6f5f202c4a895012dd">cwist_json_end_object</a></div><div class="ttdeci">void cwist_json_end_object(cwist_json_builder *b)</div><div class="ttdoc">End a JSON object.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00267">json_builder.c:267</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_a88a116a0cf5bb638deb16291e02717ce"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a88a116a0cf5bb638deb16291e02717ce">cwist_json_add_int</a></div><div class="ttdeci">void cwist_json_add_int(cwist_json_builder *b, const char *key, int value)</div><div class="ttdoc">Add an integer value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00326">json_builder.c:326</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_aab53471747464d76028ea4641e26925c"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#aab53471747464d76028ea4641e26925c">cwist_json_builder_destroy</a></div><div class="ttdeci">void cwist_json_builder_destroy(cwist_json_builder *b)</div><div class="ttdoc">Destroy a JSON builder.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00116">json_builder.c:116</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_abc5bd58d0eb39778e6f35b3a3b37a9aa"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#abc5bd58d0eb39778e6f35b3a3b37a9aa">cwist_json_builder_create</a></div><div class="ttdeci">cwist_json_builder * cwist_json_builder_create(void)</div><div class="ttdoc">Create a new JSON builder.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00098">json_builder.c:98</a></div></div>
+<div class="ttc" id="acore_2utils_2json__builder_8h_html_af06d409fc2eece4e6c8061e5c288529a"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#af06d409fc2eece4e6c8061e5c288529a">cwist_json_begin_object_key</a></div><div class="ttdeci">void cwist_json_begin_object_key(cwist_json_builder *b, const char *key)</div><div class="ttdoc">Begin a JSON object as the value of member key (inside an object). A NULL key begins a bare object,...</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00252">json_builder.c:252</a></div></div>
+<div class="ttc" id="astructcwist__json__builder_html"><div class="ttname"><a href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a></div><div class="ttdoc">Simple JSON string builder utility.</div><div class="ttdef"><b>Definition</b> <a href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">json_builder.h:39</a></div></div>
 </div><!-- fragment --><p>Keys: inside an object every value needs a key; a NULL key there makes the builder fail. Inside an array, and for the outermost value, the key is ignored. An end call that does not match the open container, or nesting deeper than 256, also makes it fail. A failed builder ignores later calls and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5" title="Returns the raw string buffer. Invalidated on destroy. Returns NULL if any call failed (an allocation...">cwist_json_get_raw()</a> returns NULL. </p>
 
 </div>
@@ -301,11 +317,61 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00343">343</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00345">345</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+
+</div>
+</div>
+<a id="a5ffe784e48e96f001fc51a6e7914422d" name="a5ffe784e48e96f001fc51a6e7914422d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5ffe784e48e96f001fc51a6e7914422d">&#9670;&#160;</a></span>cwist_json_add_double()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_json_add_double </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *&#160;</td>
+          <td class="paramname"><em>b</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>key</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">double&#160;</td>
+          <td class="paramname"><em>val</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Add a finite IEEE-754 double value. </p>
+<p>Non-finite values (NaN, +Inf, -Inf) are rejected with CWIST_ERROR_INVALID_PARAM without corrupting the builder state.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">b</td><td>Builder to update. </td></tr>
+    <tr><td class="paramname">key</td><td>Member name; required inside an object, ignored elsewhere. </td></tr>
+    <tr><td class="paramname">val</td><td>Finite double value to format. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/OOM. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00408">408</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
 </div>
 </div>
@@ -352,9 +418,58 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00324">324</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00326">326</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
+
+</div>
+</div>
+<a id="a90231fc55af01ee34ea57bf678dd4f86" name="a90231fc55af01ee34ea57bf678dd4f86"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a90231fc55af01ee34ea57bf678dd4f86">&#9670;&#160;</a></span>cwist_json_add_int64()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_json_add_int64 </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *&#160;</td>
+          <td class="paramname"><em>b</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>key</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int64_t&#160;</td>
+          <td class="paramname"><em>val</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Add a signed 64-bit integer value. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">b</td><td>Builder to update. </td></tr>
+    <tr><td class="paramname">key</td><td>Member name; required inside an object, ignored elsewhere. </td></tr>
+    <tr><td class="paramname">val</td><td>Signed 64-bit integer payload formatted in base 10. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/OOM. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00378">378</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
 </div>
 </div>
@@ -394,9 +509,59 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00359">359</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00361">361</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
+
+</div>
+</div>
+<a id="a50f66b50fe71cfdf6e84f39229353ff4" name="a50f66b50fe71cfdf6e84f39229353ff4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a50f66b50fe71cfdf6e84f39229353ff4">&#9670;&#160;</a></span>cwist_json_add_raw()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_json_add_raw </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *&#160;</td>
+          <td class="paramname"><em>b</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>key</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>raw_json</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Add a pre-serialized raw JSON value verbatim. </p>
+<p>NULL or blank <code>raw_json</code> is rejected with CWIST_ERROR_INVALID_PARAM without corrupting the builder state.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">b</td><td>Builder to update. </td></tr>
+    <tr><td class="paramname">key</td><td>Member name; required inside an object, ignored elsewhere. </td></tr>
+    <tr><td class="paramname">raw_json</td><td>Pre-serialized JSON value text (object, array, primitive). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/OOM. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00424">424</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
 </div>
 </div>
@@ -443,11 +608,60 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00303">303</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00305">305</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
+
+</div>
+</div>
+<a id="af88df623b4dbeb2635d09ed18ab91a0e" name="af88df623b4dbeb2635d09ed18ab91a0e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af88df623b4dbeb2635d09ed18ab91a0e">&#9670;&#160;</a></span>cwist_json_add_uint64()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_json_add_uint64 </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *&#160;</td>
+          <td class="paramname"><em>b</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>key</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint64_t&#160;</td>
+          <td class="paramname"><em>val</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Add an unsigned 64-bit integer value. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">b</td><td>Builder to update. </td></tr>
+    <tr><td class="paramname">key</td><td>Member name; required inside an object, ignored elsewhere. </td></tr>
+    <tr><td class="paramname">val</td><td>Unsigned 64-bit integer payload formatted in base 10. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/OOM. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00393">393</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
 </div>
 </div>
@@ -487,11 +701,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00276">276</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00278">278</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>
@@ -520,11 +734,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00240">240</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00242">242</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00250">cwist_json_begin_object_key()</a>.</p>
+<p class="reference">References <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00252">cwist_json_begin_object_key()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>
@@ -564,11 +778,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00250">250</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00252">252</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00240">cwist_json_begin_object()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00242">cwist_json_begin_object()</a>.</p>
 
 </div>
 </div>
@@ -590,11 +804,11 @@ Functions</h2></td></tr>
 
 <p>Create a new JSON builder. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00096">96</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00098">98</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00950">cwist_sstring_create()</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>
@@ -623,11 +837,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00114">114</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00116">116</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../dd/d79/sstring_8c_source.html#l00971">cwist_sstring_destroy()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>
@@ -656,11 +870,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00291">291</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00293">293</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>
@@ -689,11 +903,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00265">265</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00267">267</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00039">cwist_json_builder::needs_comma</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00041">cwist_json_builder::needs_comma</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>
@@ -723,11 +937,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Null-terminated JSON text, or NULL when the builder is invalid or an append failed (the output would have been truncated). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00376">376</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7f/json__builder_8c_source.html#l00446">446</a> of file <a class="el" href="../../d5/d7f/json__builder_8c_source.html">json_builder.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00038">cwist_json_builder::buffer</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00040">cwist_json_builder::buffer</a>, and <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, and <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../da/d6c/healthz_8c_source.html#l00356">cwist_app_healthz()</a>, <a class="el" href="../../d6/d6d/bind_8c_source.html#l00956">cwist_bind_write_error_response()</a>, and <a class="el" href="../../da/d6c/healthz_8c_source.html#l00291">cwist_healthz_check_kind()</a>.</p>
 
 </div>
 </div>

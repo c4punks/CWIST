@@ -12,6 +12,7 @@ var net_2http_2query_8h =
     [ "cwist_query_map_destroy", "d1/d7a/net_2http_2query_8h.html#ac8607e9171334f329fa4a248ddd3bfe1", null ],
     [ "cwist_query_map_foreach", "d1/d7a/net_2http_2query_8h.html#a85cc4d59947227a4cf09f7eff2727246", null ],
     [ "cwist_query_map_get", "d1/d7a/net_2http_2query_8h.html#a2df19e2544e3de48d2340412b2e03f32", null ],
+    [ "cwist_query_map_get_all", "d1/d7a/net_2http_2query_8h.html#ae864f964af96dadfe3e464281a929ca9", null ],
     [ "cwist_query_map_parse", "d1/d7a/net_2http_2query_8h.html#afc1bffaa7da52b648d4306067c8d21b8", null ],
     [ "cwist_query_map_parse_checked", "d1/d7a/net_2http_2query_8h.html#af8294f26aaa4dee4a99a5b2004664821", null ],
     [ "cwist_query_map_set", "d1/d7a/net_2http_2query_8h.html#a85c42bf26fba0b85420412688e5781d5", null ]

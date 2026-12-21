@@ -395,6 +395,8 @@ Functions</h2></td></tr>
 <tr class="memitem:a7170a006e65284f9115c6e32e8280fc6" id="r_a7170a006e65284f9115c6e32e8280fc6"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/d38/graphql__ws_8c.html#a7170a006e65284f9115c6e32e8280fc6">cwist_graphql_ws_add_subscription</a> (<a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7">cwist_graphql_ws_t</a> *gws, const char *field, <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a30dcfcc30e864dcd038d6d237995f91b">cwist_graphql_subscribe_fn</a> subscribe_fn, void *ctx)</td></tr>
 <tr class="memdesc:a7170a006e65284f9115c6e32e8280fc6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register (or replace) the resolver for a subscription root field.  <br /></td></tr>
 <tr class="separator:a7170a006e65284f9115c6e32e8280fc6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ad01f07758da5161ab6c7ef39c152f044" id="r_ad01f07758da5161ab6c7ef39c152f044"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/d38/graphql__ws_8c.html#ad01f07758da5161ab6c7ef39c152f044">cwist_graphql_ws_set_auth_cb</a> (<a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7">cwist_graphql_ws_t</a> *ws, <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a720b029d6d41a597d30c1b7c436cf3ce">cwist_graphql_ws_auth_fn</a> cb, void *user_data)</td></tr>
+<tr class="separator:ad01f07758da5161ab6c7ef39c152f044"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aaeb854b70b085b4aa06250726ed6fb7a" id="r_aaeb854b70b085b4aa06250726ed6fb7a"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/d38/graphql__ws_8c.html#aaeb854b70b085b4aa06250726ed6fb7a">cwist_graphql_publish</a> (const char *topic, const cJSON *payload)</td></tr>
 <tr class="separator:aaeb854b70b085b4aa06250726ed6fb7a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8de4e8baedecce82834c218047361137" id="r_a8de4e8baedecce82834c218047361137"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d7/d38/graphql__ws_8c.html#a8de4e8baedecce82834c218047361137">cwist_graphql_ws_attach_ex</a> (<a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7">cwist_graphql_ws_t</a> *gws, int fd, <a class="el" href="../../dc/d85/reactor_8h.html#a255365d0eb6a437c8aa4cae182f3ee0d">cwist_reactor_t</a> *reactor, const uint8_t *initial, size_t initial_len, uint64_t init_timeout_ms)</td></tr>
@@ -520,7 +522,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00526">526</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00539">539</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 </div>
 </div>
@@ -643,7 +645,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>An int16 error: 0 on success, -1 when an argument is NULL or the route cannot be registered (out of memory, or WebSocket support is compiled out). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01136">1136</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01162">1162</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03296">cwist_app_internal_ws_async_proto()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -783,9 +785,9 @@ Functions</h2></td></tr>
 
 <p>Filter a published subscription event payload through a validated nested selection set slice (#1869). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d92/graphql_8c_source.html#l01291">1291</a> of file <a class="el" href="../../dd/d92/graphql_8c_source.html">graphql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d92/graphql_8c_source.html#l01504">1504</a> of file <a class="el" href="../../dd/d92/graphql_8c_source.html">graphql.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d92/graphql_8c_source.html#l00028">CWIST_GRAPHQL_MAX_DUP_NODES</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d92/graphql_8c_source.html#l00028">CWIST_GRAPHQL_MAX_DUP_NODES</a>, and <a class="el" href="../../dd/d92/graphql_8c_source.html#l00049">GQL_OP_QUERY</a>.</p>
 
 </div>
 </div>
@@ -861,11 +863,11 @@ Functions</h2></td></tr>
 
 <p>Internal subscription parser preserving root alias and nested selection set slice for <a class="el" href="../../d7/d38/graphql__ws_8c.html" title="Experimental GraphQL subscriptions over the graphql-ws WebSocket subprotocol (v3.7 Phase 4).">graphql_ws.c</a> (#1869). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dd/d92/graphql_8c_source.html#l01175">1175</a> of file <a class="el" href="../../dd/d92/graphql_8c_source.html">graphql.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dd/d92/graphql_8c_source.html#l01388">1388</a> of file <a class="el" href="../../dd/d92/graphql_8c_source.html">graphql.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d92/graphql_8c_source.html#l00028">CWIST_GRAPHQL_MAX_DUP_NODES</a>, and <a class="el" href="../../dd/d92/graphql_8c_source.html#l00025">CWIST_GRAPHQL_MAX_VAR_NODES</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d92/graphql_8c_source.html#l01356">cwist_graphql_parse_subscription()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d92/graphql_8c_source.html#l01569">cwist_graphql_parse_subscription()</a>.</p>
 
 </div>
 </div>
@@ -903,7 +905,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Number of <code>next</code> messages queued. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00649">649</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00662">662</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -960,7 +962,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true on success, false on invalid arguments or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00308">308</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00312">312</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
@@ -1021,9 +1023,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true when the fd was handed to the reactor path, false on failure (fd closed). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01156">1156</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01182">1182</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01023">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00057">GQL_WS_INIT_TIMEOUT_MS</a>.</p>
+<p class="reference">References <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01049">cwist_graphql_ws_attach_ex()</a>, and <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00057">GQL_WS_INIT_TIMEOUT_MS</a>.</p>
 
 </div>
 </div>
@@ -1078,11 +1080,11 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Attach with a custom connection_init timeout in milliseconds; zero disables the timer. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01023">1023</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01049">1049</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d4/d57/websocket__async_8c_source.html#l01961">cwist_websocket_async_attach_ex()</a>, and <a class="el" href="../../d4/de6/websocket_8c_source.html#l00384">cwist_ws_internal_forget_upgrade()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01156">cwist_graphql_ws_attach()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l01182">cwist_graphql_ws_attach()</a>.</p>
 
 </div>
 </div>
@@ -1111,7 +1113,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New endpoint, or NULL if <code>schema</code> is NULL or allocation fails. Free with <a class="el" href="../../d7/d38/graphql__ws_8c.html#ae5c0c9c88ab2c2c0ae6b1cb7a7cdbcfc" title="Drop the caller&#39;s endpoint reference.">cwist_graphql_ws_destroy()</a>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00254">254</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00256">256</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h_source.html#l00063">CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS</a>.</p>
 
@@ -1142,7 +1144,44 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00288">288</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00292">292</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+
+</div>
+</div>
+<a id="ad01f07758da5161ab6c7ef39c152f044" name="ad01f07758da5161ab6c7ef39c152f044"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad01f07758da5161ab6c7ef39c152f044">&#9670;&#160;</a></span>cwist_graphql_ws_set_auth_cb()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_graphql_ws_set_auth_cb </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a89a61c3d96d26a3e773fa73142be11c7">cwist_graphql_ws_t</a> *&#160;</td>
+          <td class="paramname"><em>ws</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#a720b029d6d41a597d30c1b7c436cf3ce">cwist_graphql_ws_auth_fn</a>&#160;</td>
+          <td class="paramname"><em>cb</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *&#160;</td>
+          <td class="paramname"><em>user_data</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Register an authentication callback invoked on <code>connection_init</code>. Passing NULL disables custom authentication. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00385">385</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 </div>
 </div>
@@ -1182,7 +1221,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00277">277</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d7/d38/graphql__ws_8c_source.html#l00281">281</a> of file <a class="el" href="../../d7/d38/graphql__ws_8c_source.html">graphql_ws.c</a>.</p>
 
 </div>
 </div>

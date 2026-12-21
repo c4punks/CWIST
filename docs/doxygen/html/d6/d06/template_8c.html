@@ -229,6 +229,11 @@ Macros</h2></td></tr>
 Typedefs</h2></td></tr>
 <tr class="memitem:a89eae9250c0c1b231739e32e64b88baa" id="r_a89eae9250c0c1b231739e32e64b88baa"><td class="memItemLeft" align="right" valign="top">typedef struct template_block_entry&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a89eae9250c0c1b231739e32e64b88baa">template_block_entry</a></td></tr>
 <tr class="separator:a89eae9250c0c1b231739e32e64b88baa"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4d4b4102fc51f45ef1a80980c5e26cf0" id="r_a4d4b4102fc51f45ef1a80980c5e26cf0"><td class="memItemLeft" align="right" valign="top">typedef struct template_source&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a4d4b4102fc51f45ef1a80980c5e26cf0">template_source</a></td></tr>
+<tr class="separator:a4d4b4102fc51f45ef1a80980c5e26cf0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aeb5311e22df66ef1d20b7b4b03645608" id="r_aeb5311e22df66ef1d20b7b4b03645608"><td class="memItemLeft" align="right" valign="top">typedef struct template_super_ctx&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#aeb5311e22df66ef1d20b7b4b03645608">template_super_ctx</a></td></tr>
+<tr class="memdesc:aeb5311e22df66ef1d20b7b4b03645608"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parent-block lookup context for {{ block.super }} inside overrides.  <br /></td></tr>
+<tr class="separator:aeb5311e22df66ef1d20b7b4b03645608"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a28b854f92cc26883d7fe7c771b8e39ef" id="r_a28b854f92cc26883d7fe7c771b8e39ef"><td class="memItemLeft" align="right" valign="top">typedef struct template_scope&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a28b854f92cc26883d7fe7c771b8e39ef">template_scope</a></td></tr>
 <tr class="memdesc:a28b854f92cc26883d7fe7c771b8e39ef"><td class="mdescLeft">&#160;</td><td class="mdescRight">Lexical loop-variable binding chain to avoid deep-cloning context.  <br /></td></tr>
 <tr class="separator:a28b854f92cc26883d7fe7c771b8e39ef"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -238,20 +243,46 @@ Enumerations</h2></td></tr>
 <tr class="memitem:a31afc414cf217dbfbb0278dda4c379b1" id="r_a31afc414cf217dbfbb0278dda4c379b1"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1">template_tag_kind</a> { <br />
 &#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1af37541d095d0b1e80fe89c1290d55dc5">TAG_NONE</a>
 , <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a74f97132401f0bad654341f535eaa489">TAG_IF</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1aee0902ee14b72164810f75fa4045e331">TAG_ELIF</a>
 , <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a194550530af839a150095b018dd02c95">TAG_ELSE</a>
-, <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1ad46adf8add1b0db8d15557860af24628">TAG_ENDIF</a>
 , <br />
-&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a53d5a08fcdf1f00be3dc641c47cb9598">TAG_FOR</a>
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1ad46adf8add1b0db8d15557860af24628">TAG_ENDIF</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a53d5a08fcdf1f00be3dc641c47cb9598">TAG_FOR</a>
 , <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a35c3e468313ad1e5fe7d4dcf3a20b501">TAG_ENDFOR</a>
 , <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1add036c0518f3ac025c6fd093b16859a0">TAG_INCLUDE</a>
-, <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1ab84bdca859ebcadaf73c665b511785ab">TAG_EXTENDS</a>
 , <br />
-&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a62e7f5b2efaffdda49d499fef6a27d1e">TAG_BLOCK</a>
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1ab84bdca859ebcadaf73c665b511785ab">TAG_EXTENDS</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a62e7f5b2efaffdda49d499fef6a27d1e">TAG_BLOCK</a>
 , <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a6354c6de300280117ae8cb26b6af30c2">TAG_ENDBLOCK</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1a935e35400e3bf814fbc7b5a1942a5549">TAG_RAW</a>
+, <br />
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1af63d64d0173ba0742dbf6dbd666f1f3f">TAG_ENDRAW</a>
 <br />
  }</td></tr>
 <tr class="memdesc:a31afc414cf217dbfbb0278dda4c379b1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Command named by a {% ... %} tag.  <a href="../../d6/d06/template_8c.html#a31afc414cf217dbfbb0278dda4c379b1">More...</a><br /></td></tr>
 <tr class="separator:a31afc414cf217dbfbb0278dda4c379b1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2598a390843c0d5087a94211bdc58e26" id="r_a2598a390843c0d5087a94211bdc58e26"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26">tmpl_val_kind</a> { <br />
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26a6d8577734fb97793c4b480a5872267d4">TVAL_NULL</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26acd07136aa1f9a904fe6d749ce4d3427b">TVAL_BOOL</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26af46fa9bd6148ed994024f2be924572cf">TVAL_NUM</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26a73998c8a96f55b880e66eb94ce4895b2">TVAL_STR</a>
+, <br />
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26a5a3311b996563b978760ebc6e23ed565">TVAL_JSON</a>
+<br />
+ }</td></tr>
+<tr class="separator:a2598a390843c0d5087a94211bdc58e26"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a78c6f583149e7ec6606aa8611025f48a" id="r_a78c6f583149e7ec6606aa8611025f48a"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48a">tmpl_cmp_op</a> { <br />
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aae2ff3261861d45864029e344eb8d2f1e">TCMP_NONE</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aa9b3c66c72a4c10b4304b2cdea765b3ec">TCMP_EQ</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aa47aba2ce8a8b4ceb536c283d4c80c78e">TCMP_NE</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aa9d1f5f7a0523be9de8e97daacbac4116">TCMP_LT</a>
+, <br />
+&#160;&#160;<a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aacd112600d9e565db77d9655a6766c518">TCMP_LE</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aa09bacf2c7ce276f02c126dd2cb15867e">TCMP_GT</a>
+, <a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48aa592b817b32c65753b1758628d2127866">TCMP_GE</a>
+<br />
+ }</td></tr>
+<tr class="separator:a78c6f583149e7ec6606aa8611025f48a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -293,7 +324,7 @@ Functions</h2></td></tr>
 
 <p>Maximum nesting depth for includes/control structures. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00092">92</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00107">107</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 </div>
 </div>
@@ -311,7 +342,7 @@ Functions</h2></td></tr>
 
 <p>Maximum template file size loaded from disk. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00101">101</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00116">116</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 </div>
 </div>
@@ -329,7 +360,7 @@ Functions</h2></td></tr>
 
 <p>Maximum rendered output bytes across a single render call. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00098">98</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00113">113</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 </div>
 </div>
@@ -347,7 +378,7 @@ Functions</h2></td></tr>
 
 <p>Maximum expansion steps across a single render call. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00095">95</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00110">110</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 </div>
 </div>
@@ -365,7 +396,7 @@ Functions</h2></td></tr>
 
 <p>Separators between the words of a {% ... %} tag. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00104">104</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00119">119</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 </div>
 </div>
@@ -416,6 +447,38 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a4d4b4102fc51f45ef1a80980c5e26cf0" name="a4d4b4102fc51f45ef1a80980c5e26cf0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4d4b4102fc51f45ef1a80980c5e26cf0">&#9670;&#160;</a></span>template_source</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct template_source template_source</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00064">64</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+
+</div>
+</div>
+<a id="aeb5311e22df66ef1d20b7b4b03645608" name="aeb5311e22df66ef1d20b7b4b03645608"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeb5311e22df66ef1d20b7b4b03645608">&#9670;&#160;</a></span>template_super_ctx</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct template_super_ctx template_super_ctx</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Parent-block lookup context for {{ block.super }} inside overrides. </p>
+
+</div>
+</div>
 <h2 class="groupheader">Enumeration Type Documentation</h2>
 <a id="a31afc414cf217dbfbb0278dda4c379b1" name="a31afc414cf217dbfbb0278dda4c379b1"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a31afc414cf217dbfbb0278dda4c379b1">&#9670;&#160;</a></span>template_tag_kind</h2>
@@ -433,6 +496,7 @@ Functions</h2></td></tr>
 <table class="fieldtable">
 <tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1af37541d095d0b1e80fe89c1290d55dc5" name="a31afc414cf217dbfbb0278dda4c379b1af37541d095d0b1e80fe89c1290d55dc5"></a>TAG_NONE&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1a74f97132401f0bad654341f535eaa489" name="a31afc414cf217dbfbb0278dda4c379b1a74f97132401f0bad654341f535eaa489"></a>TAG_IF&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1aee0902ee14b72164810f75fa4045e331" name="a31afc414cf217dbfbb0278dda4c379b1aee0902ee14b72164810f75fa4045e331"></a>TAG_ELIF&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1a194550530af839a150095b018dd02c95" name="a31afc414cf217dbfbb0278dda4c379b1a194550530af839a150095b018dd02c95"></a>TAG_ELSE&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1ad46adf8add1b0db8d15557860af24628" name="a31afc414cf217dbfbb0278dda4c379b1ad46adf8add1b0db8d15557860af24628"></a>TAG_ENDIF&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1a53d5a08fcdf1f00be3dc641c47cb9598" name="a31afc414cf217dbfbb0278dda4c379b1a53d5a08fcdf1f00be3dc641c47cb9598"></a>TAG_FOR&#160;</td><td class="fielddoc"></td></tr>
@@ -441,9 +505,59 @@ Functions</h2></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1ab84bdca859ebcadaf73c665b511785ab" name="a31afc414cf217dbfbb0278dda4c379b1ab84bdca859ebcadaf73c665b511785ab"></a>TAG_EXTENDS&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1a62e7f5b2efaffdda49d499fef6a27d1e" name="a31afc414cf217dbfbb0278dda4c379b1a62e7f5b2efaffdda49d499fef6a27d1e"></a>TAG_BLOCK&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1a6354c6de300280117ae8cb26b6af30c2" name="a31afc414cf217dbfbb0278dda4c379b1a6354c6de300280117ae8cb26b6af30c2"></a>TAG_ENDBLOCK&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1a935e35400e3bf814fbc7b5a1942a5549" name="a31afc414cf217dbfbb0278dda4c379b1a935e35400e3bf814fbc7b5a1942a5549"></a>TAG_RAW&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a31afc414cf217dbfbb0278dda4c379b1af63d64d0173ba0742dbf6dbd666f1f3f" name="a31afc414cf217dbfbb0278dda4c379b1af63d64d0173ba0742dbf6dbd666f1f3f"></a>TAG_ENDRAW&#160;</td><td class="fielddoc"></td></tr>
 </table>
 
 <p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00048">48</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+
+</div>
+</div>
+<a id="a78c6f583149e7ec6606aa8611025f48a" name="a78c6f583149e7ec6606aa8611025f48a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a78c6f583149e7ec6606aa8611025f48a">&#9670;&#160;</a></span>tmpl_cmp_op</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="../../d6/d06/template_8c.html#a78c6f583149e7ec6606aa8611025f48a">tmpl_cmp_op</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aae2ff3261861d45864029e344eb8d2f1e" name="a78c6f583149e7ec6606aa8611025f48aae2ff3261861d45864029e344eb8d2f1e"></a>TCMP_NONE&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aa9b3c66c72a4c10b4304b2cdea765b3ec" name="a78c6f583149e7ec6606aa8611025f48aa9b3c66c72a4c10b4304b2cdea765b3ec"></a>TCMP_EQ&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aa47aba2ce8a8b4ceb536c283d4c80c78e" name="a78c6f583149e7ec6606aa8611025f48aa47aba2ce8a8b4ceb536c283d4c80c78e"></a>TCMP_NE&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aa9d1f5f7a0523be9de8e97daacbac4116" name="a78c6f583149e7ec6606aa8611025f48aa9d1f5f7a0523be9de8e97daacbac4116"></a>TCMP_LT&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aacd112600d9e565db77d9655a6766c518" name="a78c6f583149e7ec6606aa8611025f48aacd112600d9e565db77d9655a6766c518"></a>TCMP_LE&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aa09bacf2c7ce276f02c126dd2cb15867e" name="a78c6f583149e7ec6606aa8611025f48aa09bacf2c7ce276f02c126dd2cb15867e"></a>TCMP_GT&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a78c6f583149e7ec6606aa8611025f48aa592b817b32c65753b1758628d2127866" name="a78c6f583149e7ec6606aa8611025f48aa592b817b32c65753b1758628d2127866"></a>TCMP_GE&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00761">761</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+
+</div>
+</div>
+<a id="a2598a390843c0d5087a94211bdc58e26" name="a2598a390843c0d5087a94211bdc58e26"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2598a390843c0d5087a94211bdc58e26">&#9670;&#160;</a></span>tmpl_val_kind</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="../../d6/d06/template_8c.html#a2598a390843c0d5087a94211bdc58e26">tmpl_val_kind</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a2598a390843c0d5087a94211bdc58e26a6d8577734fb97793c4b480a5872267d4" name="a2598a390843c0d5087a94211bdc58e26a6d8577734fb97793c4b480a5872267d4"></a>TVAL_NULL&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a2598a390843c0d5087a94211bdc58e26acd07136aa1f9a904fe6d749ce4d3427b" name="a2598a390843c0d5087a94211bdc58e26acd07136aa1f9a904fe6d749ce4d3427b"></a>TVAL_BOOL&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a2598a390843c0d5087a94211bdc58e26af46fa9bd6148ed994024f2be924572cf" name="a2598a390843c0d5087a94211bdc58e26af46fa9bd6148ed994024f2be924572cf"></a>TVAL_NUM&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a2598a390843c0d5087a94211bdc58e26a73998c8a96f55b880e66eb94ce4895b2" name="a2598a390843c0d5087a94211bdc58e26a73998c8a96f55b880e66eb94ce4895b2"></a>TVAL_STR&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a2598a390843c0d5087a94211bdc58e26a5a3311b996563b978760ebc6e23ed565" name="a2598a390843c0d5087a94211bdc58e26a5a3311b996563b978760ebc6e23ed565"></a>TVAL_JSON&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l00743">743</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
 </div>
 </div>
@@ -486,9 +600,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Heap-allocated rendered output, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01201">1201</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01936">1936</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l01205">cwist_template_render_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l01940">cwist_template_render_ex()</a>.</p>
 
 </div>
 </div>
@@ -535,11 +649,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01205">1205</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01940">1940</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00098">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00095">CWIST_TEMPLATE_MAX_STEPS</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00113">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00110">CWIST_TEMPLATE_MAX_STEPS</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l01201">cwist_template_render()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l01936">cwist_template_render()</a>.</p>
 
 </div>
 </div>
@@ -580,9 +694,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>A new <a class="el" href="../../d5/ddc/structcwist__sstring.html">cwist_sstring</a> containing the rendered output. The caller is responsible for destroying the returned string. Returns NULL if the file cannot be read or on rendering failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01639">1639</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l02374">2374</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l01643">cwist_template_render_file_ex()</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l02378">cwist_template_render_file_ex()</a>.</p>
 
 </div>
 </div>
@@ -629,11 +743,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01643">1643</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l02378">2378</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00098">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00095">CWIST_TEMPLATE_MAX_STEPS</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00113">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00110">CWIST_TEMPLATE_MAX_STEPS</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l01639">cwist_template_render_file()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d6/d06/template_8c_source.html#l02374">cwist_template_render_file()</a>.</p>
 
 </div>
 </div>
@@ -688,9 +802,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01663">1663</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l02398">2398</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../de/db8/template_8h_source.html#l00016">CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00098">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00095">CWIST_TEMPLATE_MAX_STEPS</a>, <a class="el" href="../../d6/d32/http__client_8c_source.html#l00026">PATH_MAX</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
+<p class="reference">References <a class="el" href="../../de/db8/template_8h_source.html#l00016">CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00113">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00110">CWIST_TEMPLATE_MAX_STEPS</a>, <a class="el" href="../../d6/d32/http__client_8c_source.html#l00026">PATH_MAX</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
 
 </div>
 </div>
@@ -745,9 +859,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Rendered string owned by the caller, or NULL on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01257">1257</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/template_8c_source.html#l01992">1992</a> of file <a class="el" href="../../d6/d06/template_8c_source.html">template.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00098">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00095">CWIST_TEMPLATE_MAX_STEPS</a>, <a class="el" href="../../d6/d32/http__client_8c_source.html#l00026">PATH_MAX</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/d06/template_8c_source.html#l00113">CWIST_TEMPLATE_MAX_OUTPUT_BYTES</a>, <a class="el" href="../../d6/d06/template_8c_source.html#l00110">CWIST_TEMPLATE_MAX_STEPS</a>, <a class="el" href="../../d6/d32/http__client_8c_source.html#l00026">PATH_MAX</a>, and <a class="el" href="../../d6/d06/template_8c_source.html#l00049">TAG_NONE</a>.</p>
 
 </div>
 </div>

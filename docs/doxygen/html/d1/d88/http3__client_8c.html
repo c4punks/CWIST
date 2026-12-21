@@ -374,7 +374,7 @@ Functions</h2></td></tr>
 <tr class="memitem:a21c7ecc5b2c262e477020b8a8d56fcd8" id="r_a21c7ecc5b2c262e477020b8a8d56fcd8"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/d88/http3__client_8c.html#a21c7ecc5b2c262e477020b8a8d56fcd8">cwist_http3_client_enable_datagram_channel</a> (cwist_http3_client *client, int enabled)</td></tr>
 <tr class="memdesc:a21c7ecc5b2c262e477020b8a8d56fcd8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Use raw datagrams and WebTransport on the same connection.  <br /></td></tr>
 <tr class="separator:a21c7ecc5b2c262e477020b8a8d56fcd8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a1cebceb867dbe446f274df968cb30cdd" id="r_a1cebceb867dbe446f274df968cb30cdd"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/d88/http3__client_8c.html#a1cebceb867dbe446f274df968cb30cdd">cwist_http3_client_request</a> (cwist_http3_client *client, const char *path, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, <a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> *headers, const char *body, size_t body_len, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> **out_response)</td></tr>
+<tr class="memitem:a1cebceb867dbe446f274df968cb30cdd" id="r_a1cebceb867dbe446f274df968cb30cdd"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/d88/http3__client_8c.html#a1cebceb867dbe446f274df968cb30cdd">cwist_http3_client_request</a> (cwist_http3_client *client, const char *path, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, <a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> *<a class="el" href="../../d3/db2/otel_8c.html#a4ad4d30c1ce86fe79d982be4e332f89c">headers</a>, const char *body, size_t body_len, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> **out_response)</td></tr>
 <tr class="memdesc:a1cebceb867dbe446f274df968cb30cdd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Perform a synchronous HTTP/3 request.  <br /></td></tr>
 <tr class="separator:a1cebceb867dbe446f274df968cb30cdd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1a558af1f6551d6c6d42e83575c90c6a" id="r_a1a558af1f6551d6c6d42e83575c90c6a"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/d88/http3__client_8c.html#a1a558af1f6551d6c6d42e83575c90c6a">cwist_http3_client_send_datagram</a> (cwist_http3_client *client, const void *data, size_t len)</td></tr>
@@ -1067,9 +1067,9 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01677">1677</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00290">CWIST_HTTP3_DATAGRAM_PROTOCOL</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03027">cwist_http_response_destroy()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00062">cwist_http_header_node::next</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/dff/http3_8h_source.html#l00290">CWIST_HTTP3_DATAGRAM_PROTOCOL</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03027">cwist_http_response_destroy()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00067">headers</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00062">cwist_http_header_node::next</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02157">cwist_http3_client_webtransport_connect()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02186">cwist_http3_client_webtransport_connect()</a>.</p>
 
 </div>
 </div>
@@ -1198,7 +1198,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02302">2302</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02331">2331</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1280,7 +1280,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02294">2294</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02323">2323</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1320,7 +1320,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02298">2298</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02327">2327</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1460,9 +1460,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST error, err_i16 == 0 on success. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02157">2157</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02186">2186</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01677">cwist_http3_client_request()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00046">CWIST_HTTP_CONNECT</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02652">cwist_http_header_free_all()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03027">cwist_http_response_destroy()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01677">cwist_http3_client_request()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00046">CWIST_HTTP_CONNECT</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02652">cwist_http_header_free_all()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03027">cwist_http_response_destroy()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00067">headers</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -1499,9 +1499,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Close the session; its storage is released with the owning HTTP/3 client. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02277">2277</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02306">2306</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02218">cwist_webtransport_client_is_open()</a>.</p>
+<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02247">cwist_webtransport_client_is_open()</a>.</p>
 
 </div>
 </div>
@@ -1522,9 +1522,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Return non-zero while the peer has not closed the session. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02218">2218</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02247">2247</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02277">cwist_webtransport_client_close()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02227">cwist_webtransport_client_open_bidi()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02236">cwist_webtransport_client_open_uni()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02263">cwist_webtransport_client_send_datagram()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02306">cwist_webtransport_client_close()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02256">cwist_webtransport_client_open_bidi()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02265">cwist_webtransport_client_open_uni()</a>, and <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02292">cwist_webtransport_client_send_datagram()</a>.</p>
 
 </div>
 </div>
@@ -1545,9 +1545,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Open a client-initiated bidirectional WebTransport data stream. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02227">2227</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02256">2256</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02218">cwist_webtransport_client_is_open()</a>.</p>
+<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02247">cwist_webtransport_client_is_open()</a>.</p>
 
 </div>
 </div>
@@ -1568,9 +1568,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Open a client-initiated unidirectional WebTransport data stream. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02236">2236</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02265">2265</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02218">cwist_webtransport_client_is_open()</a>.</p>
+<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02247">cwist_webtransport_client_is_open()</a>.</p>
 
 </div>
 </div>
@@ -1603,7 +1603,7 @@ Functions</h2></td></tr>
 <p>Despite the name it is not tied to a WebTransport session. It drives any HTTP/3 client that has a connection, and it is what moves raw datagrams for <a class="el" href="../../df/dad/http3__client_8h.html#a1a558af1f6551d6c6d42e83575c90c6a" title="Send an unreliable QUIC datagram.">cwist_http3_client_send_datagram()</a> and <a class="el" href="../../df/dad/http3__client_8h.html#a03516b78e233ff5f770ea7f78d16f12d" title="Receive an unreliable QUIC datagram.">cwist_http3_client_recv_datagram()</a> between requests.</p>
 <dl class="section return"><dt>Returns</dt><dd>0 after one pass, -1 when <code>client</code> is NULL or has no engine or socket yet (no connection has been opened). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02212">2212</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02241">2241</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1640,9 +1640,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Send an unreliable datagram in this WebTransport session. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02263">2263</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02292">2292</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02218">cwist_webtransport_client_is_open()</a>.</p>
+<p class="reference">References <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02247">cwist_webtransport_client_is_open()</a>.</p>
 
 </div>
 </div>
@@ -1662,7 +1662,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02257">2257</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02286">2286</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1682,7 +1682,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02253">2253</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02282">2282</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1719,7 +1719,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Non-blocking I/O helpers for streams returned by the open functions. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02245">2245</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02274">2274</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>
@@ -1755,7 +1755,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02249">2249</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d1/d88/http3__client_8c_source.html#l02278">2278</a> of file <a class="el" href="../../d1/d88/http3__client_8c_source.html">http3_client.c</a>.</p>
 
 </div>
 </div>

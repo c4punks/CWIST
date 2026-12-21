@@ -283,12 +283,15 @@ This graph shows which files directly or indirectly include this file:</div>
 <area shape="poly" title=" " alt="" coords="312,59,312,93,307,93,307,59"/>
 <area shape="rect" href="../../db/d6e/waf_8c.html" title="Bounded, case&#45;insensitive WAF&#45;lite checks." alt="" coords="415,101,548,126"/>
 <area shape="poly" title=" " alt="" coords="360,49,460,98,457,103,358,54"/>
-<area shape="rect" href="../../d9/dc9/middleware_8c.html" title="Built&#45;in middleware implementations for request IDs, logging, rate limits, CORS, and JWT auth." alt="" coords="31,189,217,214"/>
-<area shape="poly" title=" " alt="" coords="257,142,150,191,148,186,255,137"/>
-<area shape="rect" href="../../d3/db2/otel_8c.html" title="OpenTelemetry tracing middleware (#402)." alt="" coords="242,189,377,214"/>
-<area shape="poly" title=" " alt="" coords="312,147,312,188,307,188,307,147"/>
-<area shape="rect" href="../../dc/d97/rate__limit__redis_8c.html" title="Optional process&#45;shared Redis rate limiter." alt="" coords="401,181,564,221"/>
-<area shape="poly" title=" " alt="" coords="361,137,446,179,444,184,358,142"/>
+<area shape="rect" href="../../d6/d4f/otel_8h.html" title="OpenTelemetry OTLP/HTTP exporter configuration helpers." alt="" coords="45,181,206,221"/>
+<area shape="poly" title=" " alt="" coords="258,142,167,184,164,179,255,137"/>
+<area shape="rect" href="../../d3/db2/otel_8c.html" title="OpenTelemetry tracing middleware (#402)." alt="" coords="117,269,251,295"/>
+<area shape="poly" title=" " alt="" coords="289,146,195,271,190,268,285,143"/>
+<area shape="rect" href="../../d9/dc9/middleware_8c.html" title="Built&#45;in middleware implementations for request IDs, logging, rate limits, CORS, and JWT auth." alt="" coords="281,189,468,214"/>
+<area shape="poly" title=" " alt="" coords="334,143,368,187,364,190,330,146"/>
+<area shape="rect" href="../../dc/d97/rate__limit__redis_8c.html" title="Optional process&#45;shared Redis rate limiter." alt="" coords="492,181,655,221"/>
+<area shape="poly" title=" " alt="" coords="381,135,516,179,515,184,379,140"/>
+<area shape="poly" title=" " alt="" coords="150,231,177,267,173,271,145,234"/>
 </map>
 </div>
 </div>
@@ -305,6 +308,12 @@ Functions</h2></td></tr>
 <tr class="memitem:a222ca643ddc4f32f8b3abf49e1a7c8de" id="r_a222ca643ddc4f32f8b3abf49e1a7c8de"><td class="memItemLeft" align="right" valign="top">char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d2a/waf_8h.html#a222ca643ddc4f32f8b3abf49e1a7c8de">cwist_sanitize_html</a> (const char *input)</td></tr>
 <tr class="memdesc:a222ca643ddc4f32f8b3abf49e1a7c8de"><td class="mdescLeft">&#160;</td><td class="mdescRight">Escape HTML-special characters in a NUL-terminated string.  <br /></td></tr>
 <tr class="separator:a222ca643ddc4f32f8b3abf49e1a7c8de"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1d9cf3b5dc82cf839a2ffb35d2df7790" id="r_a1d9cf3b5dc82cf839a2ffb35d2df7790"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d2a/waf_8h.html#a1d9cf3b5dc82cf839a2ffb35d2df7790">cwist_waf_add_rule</a> (const char *pattern)</td></tr>
+<tr class="memdesc:a1d9cf3b5dc82cf839a2ffb35d2df7790"><td class="mdescLeft">&#160;</td><td class="mdescRight">Register a custom case-insensitive WAF signature pattern.  <br /></td></tr>
+<tr class="separator:a1d9cf3b5dc82cf839a2ffb35d2df7790"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aee20d6eccf784a76141db11721109e3c" id="r_aee20d6eccf784a76141db11721109e3c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d2a/waf_8h.html#aee20d6eccf784a76141db11721109e3c">cwist_waf_set_audit_mode</a> (bool audit_only)</td></tr>
+<tr class="memdesc:aee20d6eccf784a76141db11721109e3c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Toggle WAF audit (detect-only) mode.  <br /></td></tr>
+<tr class="separator:aee20d6eccf784a76141db11721109e3c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Deterministic request firewall and output sanitization. </p>
@@ -333,7 +342,7 @@ Functions</h2></td></tr>
 <p>Signature-based request screening middleware.</p>
 <dl class="section return"><dt>Returns</dt><dd>A middleware function that screens each request with the signature-based WAF checks before invoking the next handler. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00500">500</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00645">645</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>
@@ -363,9 +372,41 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly allocated, NUL-terminated escaped string that the caller owns and must free with cwist_free, or NULL if <code>input</code> is NULL, on allocation failure, or on size overflow. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00232">232</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00358">358</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
+
+</div>
+</div>
+<a id="a1d9cf3b5dc82cf839a2ffb35d2df7790" name="a1d9cf3b5dc82cf839a2ffb35d2df7790"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1d9cf3b5dc82cf839a2ffb35d2df7790">&#9670;&#160;</a></span>cwist_waf_add_rule()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int cwist_waf_add_rule </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>pattern</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Register a custom case-insensitive WAF signature pattern. </p>
+<p>Patterns are normalized (lowercased, whitespace collapsed) and compiled into the WAF Aho-Corasick automaton under a lock. Duplicate patterns succeed without growing the table.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pattern</td><td>Non-empty ASCII signature string. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>0 on success, or -1 on invalid input, capacity exhaustion, or OOM. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00164">164</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../db/d6e/waf_8c_source.html#l00089">WAF_ALPHABET</a>, <a class="el" href="../../db/d6e/waf_8c_source.html#l00086">WAF_MAX_CUSTOM_RULES</a>, <a class="el" href="../../db/d6e/waf_8c_source.html#l00087">WAF_MAX_RULE_LEN</a>, and <a class="el" href="../../db/d6e/waf_8c_source.html#l00088">WAF_MAX_TEXT</a>.</p>
 
 </div>
 </div>
@@ -407,7 +448,36 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true if the input is safe in all passes, false if a signature or disallowed control byte is found. NULL input is considered safe. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00213">213</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00330">330</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
+
+</div>
+</div>
+<a id="aee20d6eccf784a76141db11721109e3c" name="aee20d6eccf784a76141db11721109e3c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aee20d6eccf784a76141db11721109e3c">&#9670;&#160;</a></span>cwist_waf_set_audit_mode()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_waf_set_audit_mode </td>
+          <td>(</td>
+          <td class="paramtype">bool&#160;</td>
+          <td class="paramname"><em>audit_only</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Toggle WAF audit (detect-only) mode. </p>
+<p>When <code>audit_only</code> is true, flagged requests are logged and marked with <code>X-WAF-Audit: flagged</code> instead of being blocked.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">audit_only</td><td>true for detect-only mode, false for blocking mode. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../db/d6e/waf_8c_source.html#l00227">227</a> of file <a class="el" href="../../db/d6e/waf_8c_source.html">waf.c</a>.</p>
 
 </div>
 </div>

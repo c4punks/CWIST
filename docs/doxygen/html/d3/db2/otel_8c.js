@@ -10,8 +10,10 @@ var otel_8c =
     [ "OTEL_SPAN_ID_HEX", "d3/db2/otel_8c.html#ab02643e8ad182aa5982d6757d0520186", null ],
     [ "OTEL_TRACE_ID_HEX", "d3/db2/otel_8c.html#a96d3cfd7af0b0f6d291e9aded85d4d1a", null ],
     [ "otel_ctx", "d3/db2/otel_8c.html#a2bc7da473debf14f2eb772d5a06d9826", null ],
+    [ "otel_header_t", "d3/db2/otel_8c.html#a9f5c3f16767a91eb9143bcd271432df4", null ],
     [ "cwist_mw_otel_get_trace_id", "d3/db2/otel_8c.html#a31d80e3bdebd1c24797265f083fe1a07", null ],
     [ "cwist_mw_otel_trace", "d3/db2/otel_8c.html#accb52384a62e90d75f0c77b40a363f16", null ],
+    [ "cwist_otel_set_header", "d3/db2/otel_8c.html#a3d5d38ac434a2c20f9d5ad5da46dae56", null ],
     [ "atexit_registered", "d3/db2/otel_8c.html#ae06b7687b36522bca7c8beaab791373f", null ],
     [ "atfork_registered", "d3/db2/otel_8c.html#a7826f539f709598fa82b35df709b9fe1", null ],
     [ "batch", "d3/db2/otel_8c.html#a233291193a02b9ae0ec3fe08ed2de03b", null ],
@@ -23,6 +25,7 @@ var otel_8c =
     [ "exporter_alive", "d3/db2/otel_8c.html#a57616e7127d6af04775f3ea8ca88c5dd", null ],
     [ "exporter_stop", "d3/db2/otel_8c.html#a5beeaa45e9bcf6c090279d76d529241d", null ],
     [ "head", "d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af", null ],
+    [ "headers", "d3/db2/otel_8c.html#a4ad4d30c1ce86fe79d982be4e332f89c", null ],
     [ "ring", "d3/db2/otel_8c.html#adb7c8680d4b2f5791cebac52cc8149a2", null ],
     [ "service_name", "d3/db2/otel_8c.html#a70d80d309fe5b70a30b7b81efb093484", null ],
     [ "stop_deadline_ns", "d3/db2/otel_8c.html#a3bf6cc333c5dae6c688f0c8e91b2e87f", null ]

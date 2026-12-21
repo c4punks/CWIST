@@ -298,7 +298,9 @@ WebSocket</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>CWIST_STATIC_ALLOW_DOTFILES</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>   </td><td class="markdownTableBodyNone">설정 안 함   </td><td class="markdownTableBodyNone">정적 디렉터리에서 이름이 "."으로 시작하는 파일과 디렉터리(<code>.env</code>, <code>.git</code> 등)도 제공합니다. 설정하지 않으면 404로 응답하고 캐시에도 올리지 않습니다. <code>.well-known</code>은 항상 제공합니다. 프로세스당 한 번 읽습니다.    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>CWIST_PROXY_CONNECT_MAX_TUNNELS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>~<code>65536</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">리버스 프록시 프로세스 하나가 열어 두는 raw 릴레이 터널(CONNECT와 WebSocket 패스스루) 수. 이 수를 넘으면 새 요청은 업스트림에 연결하기 전에 503으로 거절됩니다. 프로세스당 한 번 읽습니다.   </td></tr>
+<td class="markdownTableBodyNone"><code>CWIST_PROXY_CONNECT_MAX_TUNNELS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>~<code>65536</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">리버스 프록시 프로세스 하나가 열어 두는 raw 릴레이 터널(CONNECT와 WebSocket 패스스루) 수. 이 수를 넘으면 새 요청은 업스트림에 연결하기 전에 503으로 거절됩니다. 프로세스당 한 번 읽습니다.    </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><code>CWIST_MULTIPORT_MAX_CLIENTS</code>   </td><td class="markdownTableBodyNone">tuning   </td><td class="markdownTableBodyNone"><code>1</code>~<code>4096</code>   </td><td class="markdownTableBodyNone"><code>256</code>   </td><td class="markdownTableBodyNone">멀티포트 리스너(<code>cwist_app_listen_multiport()</code>)가 동시에 수락하는 평문 클라이언트 워커 스레드의 최대 수. 이 상한을 넘으면 스레드를 무한히 생성하지 않고 들어온 연결을 즉시 닫습니다. 프로세스당 한 번 읽습니다.   </td></tr>
 </table>
 <h1><a class="anchor" id="autotoc_md1204"></a>
 Redis</h1>

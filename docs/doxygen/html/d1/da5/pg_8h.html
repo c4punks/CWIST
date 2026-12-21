@@ -155,6 +155,8 @@ This graph shows which files directly or indirectly include this file:</div>
 Typedefs</h2></td></tr>
 <tr class="memitem:a0761ac19d917af437ec3ac5b7313772c" id="r_a0761ac19d917af437ec3ac5b7313772c"><td class="memItemLeft" align="right" valign="top">typedef struct cwist_pg&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a></td></tr>
 <tr class="separator:a0761ac19d917af437ec3ac5b7313772c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a94197ed7f921a5feee39e05d57aca8a9" id="r_a94197ed7f921a5feee39e05d57aca8a9"><td class="memItemLeft" align="right" valign="top">typedef struct cwist_pg_pool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a></td></tr>
+<tr class="separator:a94197ed7f921a5feee39e05d57aca8a9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -185,12 +187,52 @@ Functions</h2></td></tr>
 <tr class="memitem:a1c0b8fbd3d4f28d75c07dd5aeb539dc6" id="r_a1c0b8fbd3d4f28d75c07dd5aeb539dc6"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a1c0b8fbd3d4f28d75c07dd5aeb539dc6">cwist_pg_last_error</a> (<a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *pg)</td></tr>
 <tr class="memdesc:a1c0b8fbd3d4f28d75c07dd5aeb539dc6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get the last error message from the PostgreSQL backend.  <br /></td></tr>
 <tr class="separator:a1c0b8fbd3d4f28d75c07dd5aeb539dc6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac24fae2bc42a61fa36930080c8326a8b" id="r_ac24fae2bc42a61fa36930080c8326a8b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#ac24fae2bc42a61fa36930080c8326a8b">cwist_pg_ping</a> (<a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *pg)</td></tr>
+<tr class="memdesc:ac24fae2bc42a61fa36930080c8326a8b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Perform an active health check on a PostgreSQL connection.  <br /></td></tr>
+<tr class="separator:ac24fae2bc42a61fa36930080c8326a8b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:abf312f271153a71ab052861c728e659d" id="r_abf312f271153a71ab052861c728e659d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#abf312f271153a71ab052861c728e659d">cwist_pg_set_timeout_ms</a> (<a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *pg, int query_timeout_ms)</td></tr>
+<tr class="memdesc:abf312f271153a71ab052861c728e659d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Configure the per-query timeout in milliseconds for a PostgreSQL connection.  <br /></td></tr>
+<tr class="separator:abf312f271153a71ab052861c728e659d"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aada44af91d18722ec126ce3508a1140e" id="r_aada44af91d18722ec126ce3508a1140e"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#aada44af91d18722ec126ce3508a1140e">cwist_pg_pool_create</a> (const char *conninfo, size_t size)</td></tr>
+<tr class="memdesc:aada44af91d18722ec126ce3508a1140e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Create a thread-safe PostgreSQL connection pool.  <br /></td></tr>
+<tr class="separator:aada44af91d18722ec126ce3508a1140e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a792f0872b1dc8fe6edf2e0458471b572" id="r_a792f0872b1dc8fe6edf2e0458471b572"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a792f0872b1dc8fe6edf2e0458471b572">cwist_pg_pool_destroy</a> (<a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *pool)</td></tr>
+<tr class="memdesc:a792f0872b1dc8fe6edf2e0458471b572"><td class="mdescLeft">&#160;</td><td class="mdescRight">Destroy a PostgreSQL connection pool after all leased connections return.  <br /></td></tr>
+<tr class="separator:a792f0872b1dc8fe6edf2e0458471b572"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa17cb22667a44cdcf0558081c820ea50" id="r_aa17cb22667a44cdcf0558081c820ea50"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#aa17cb22667a44cdcf0558081c820ea50">cwist_pg_pool_acquire</a> (<a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *pool)</td></tr>
+<tr class="memdesc:aa17cb22667a44cdcf0558081c820ea50"><td class="mdescLeft">&#160;</td><td class="mdescRight">Acquire a connection from the PostgreSQL pool, blocking until available.  <br /></td></tr>
+<tr class="separator:aa17cb22667a44cdcf0558081c820ea50"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5468433212a0c64f92ab2bd15cb05741" id="r_a5468433212a0c64f92ab2bd15cb05741"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a5468433212a0c64f92ab2bd15cb05741">cwist_pg_pool_release</a> (<a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *pool, <a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *conn)</td></tr>
+<tr class="memdesc:a5468433212a0c64f92ab2bd15cb05741"><td class="mdescLeft">&#160;</td><td class="mdescRight">Release a leased connection back to the PostgreSQL pool.  <br /></td></tr>
+<tr class="separator:a5468433212a0c64f92ab2bd15cb05741"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a656ea1735d37c77c35d352521d00a7d6" id="r_a656ea1735d37c77c35d352521d00a7d6"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a656ea1735d37c77c35d352521d00a7d6">cwist_pg_pool_exec</a> (<a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *pool, const char *sql)</td></tr>
+<tr class="memdesc:a656ea1735d37c77c35d352521d00a7d6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Execute a raw SQL statement using a pooled PostgreSQL connection.  <br /></td></tr>
+<tr class="separator:a656ea1735d37c77c35d352521d00a7d6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7c1194f96fad15a1158f0ed61c919380" id="r_a7c1194f96fad15a1158f0ed61c919380"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d1/da5/pg_8h.html#a7c1194f96fad15a1158f0ed61c919380">cwist_pg_pool_exec_params</a> (<a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *pool, const char *sql, int n_params, const char *const *param_values, cJSON **out_rows)</td></tr>
+<tr class="memdesc:a7c1194f96fad15a1158f0ed61c919380"><td class="mdescLeft">&#160;</td><td class="mdescRight">Execute a parameterized SQL query using a pooled PostgreSQL connection.  <br /></td></tr>
+<tr class="separator:a7c1194f96fad15a1158f0ed61c919380"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>PostgreSQL client integration using libpq. </p>
 
 <p class="definition">Definition in file <a class="el" href="../../d1/da5/pg_8h_source.html">pg.h</a>.</p>
 </div><h2 class="groupheader">Typedef Documentation</h2>
+<a id="a94197ed7f921a5feee39e05d57aca8a9" name="a94197ed7f921a5feee39e05d57aca8a9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a94197ed7f921a5feee39e05d57aca8a9">&#9670;&#160;</a></span>cwist_pg_pool_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct cwist_pg_pool <a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d1/da5/pg_8h_source.html#l00019">19</a> of file <a class="el" href="../../d1/da5/pg_8h_source.html">pg.h</a>.</p>
+
+</div>
+</div>
 <a id="a0761ac19d917af437ec3ac5b7313772c" name="a0761ac19d917af437ec3ac5b7313772c"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a0761ac19d917af437ec3ac5b7313772c">&#9670;&#160;</a></span>cwist_pg_t</h2>
 
@@ -226,7 +268,7 @@ Functions</h2></td></tr>
 
 <p>Begin a transaction. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00353">353</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00614">614</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -250,7 +292,7 @@ Functions</h2></td></tr>
 
 <p>Commit the current transaction. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00360">360</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00621">621</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -281,7 +323,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Opaque connection handle, or NULL on allocation/connection failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00323">323</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00584">584</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 </div>
 </div>
@@ -309,7 +351,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00328">328</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00589">589</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 </div>
 </div>
@@ -349,7 +391,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, error code on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00337">337</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00598">598</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -413,7 +455,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, error code on failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00344">344</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00605">605</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
@@ -444,7 +486,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>true if connected and ready; false otherwise. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00332">332</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00593">593</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 </div>
 </div>
@@ -473,7 +515,260 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Error message string, or empty string if no error. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00374">374</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00635">635</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+</div>
+</div>
+<a id="ac24fae2bc42a61fa36930080c8326a8b" name="ac24fae2bc42a61fa36930080c8326a8b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac24fae2bc42a61fa36930080c8326a8b">&#9670;&#160;</a></span>cwist_pg_ping()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool cwist_pg_ping </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *&#160;</td>
+          <td class="paramname"><em>pg</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Perform an active health check on a PostgreSQL connection. </p>
+<p>Checks connection status and executes a lightweight round-trip query.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pg</td><td>Connection handle. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>true if the connection responds cleanly; false otherwise. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00640">640</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+</div>
+</div>
+<a id="aa17cb22667a44cdcf0558081c820ea50" name="aa17cb22667a44cdcf0558081c820ea50"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa17cb22667a44cdcf0558081c820ea50">&#9670;&#160;</a></span>cwist_pg_pool_acquire()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> * cwist_pg_pool_acquire </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *&#160;</td>
+          <td class="paramname"><em>pool</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Acquire a connection from the PostgreSQL pool, blocking until available. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pool</td><td>Pool handle. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Connection handle to return via <a class="el" href="../../d1/da5/pg_8h.html#a5468433212a0c64f92ab2bd15cb05741" title="Release a leased connection back to the PostgreSQL pool.">cwist_pg_pool_release()</a>, or NULL on error/shutdown. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00660">660</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+</div>
+</div>
+<a id="aada44af91d18722ec126ce3508a1140e" name="aada44af91d18722ec126ce3508a1140e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aada44af91d18722ec126ce3508a1140e">&#9670;&#160;</a></span>cwist_pg_pool_create()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> * cwist_pg_pool_create </td>
+          <td>(</td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>conninfo</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>size</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Create a thread-safe PostgreSQL connection pool. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">conninfo</td><td>libpq connection string or URI. </td></tr>
+    <tr><td class="paramname">size</td><td>Number of pooled connections (&gt;= 1). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Pool handle, or NULL on invalid arguments or connection failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00650">650</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+</div>
+</div>
+<a id="a792f0872b1dc8fe6edf2e0458471b572" name="a792f0872b1dc8fe6edf2e0458471b572"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a792f0872b1dc8fe6edf2e0458471b572">&#9670;&#160;</a></span>cwist_pg_pool_destroy()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_pg_pool_destroy </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *&#160;</td>
+          <td class="paramname"><em>pool</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Destroy a PostgreSQL connection pool after all leased connections return. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pool</td><td>Pool handle (no-op if NULL). </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00656">656</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+</div>
+</div>
+<a id="a656ea1735d37c77c35d352521d00a7d6" name="a656ea1735d37c77c35d352521d00a7d6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a656ea1735d37c77c35d352521d00a7d6">&#9670;&#160;</a></span>cwist_pg_pool_exec()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_pg_pool_exec </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *&#160;</td>
+          <td class="paramname"><em>pool</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>sql</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Execute a raw SQL statement using a pooled PostgreSQL connection. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00670">670</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+</div>
+</div>
+<a id="a7c1194f96fad15a1158f0ed61c919380" name="a7c1194f96fad15a1158f0ed61c919380"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7c1194f96fad15a1158f0ed61c919380">&#9670;&#160;</a></span>cwist_pg_pool_exec_params()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_pg_pool_exec_params </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *&#160;</td>
+          <td class="paramname"><em>pool</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>sql</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>n_params</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *const *&#160;</td>
+          <td class="paramname"><em>param_values</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">cJSON **&#160;</td>
+          <td class="paramname"><em>out_rows</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Execute a parameterized SQL query using a pooled PostgreSQL connection. </p>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00678">678</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+</div>
+</div>
+<a id="a5468433212a0c64f92ab2bd15cb05741" name="a5468433212a0c64f92ab2bd15cb05741"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5468433212a0c64f92ab2bd15cb05741">&#9670;&#160;</a></span>cwist_pg_pool_release()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_pg_pool_release </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a94197ed7f921a5feee39e05d57aca8a9">cwist_pg_pool_t</a> *&#160;</td>
+          <td class="paramname"><em>pool</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *&#160;</td>
+          <td class="paramname"><em>conn</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Release a leased connection back to the PostgreSQL pool. </p>
+<p>Automatically rolls back open transactions and attempts to reconnect unhealthy handles.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pool</td><td>Pool handle. </td></tr>
+    <tr><td class="paramname">conn</td><td>Connection handle previously acquired from <code>pool</code>. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00665">665</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 </div>
 </div>
@@ -495,9 +790,49 @@ Functions</h2></td></tr>
 
 <p>Roll back the current transaction. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00367">367</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00628">628</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+</div>
+</div>
+<a id="abf312f271153a71ab052861c728e659d" name="abf312f271153a71ab052861c728e659d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abf312f271153a71ab052861c728e659d">&#9670;&#160;</a></span>cwist_pg_set_timeout_ms()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_pg_set_timeout_ms </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../d1/da5/pg_8h.html#a0761ac19d917af437ec3ac5b7313772c">cwist_pg_t</a> *&#160;</td>
+          <td class="paramname"><em>pg</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>query_timeout_ms</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Configure the per-query timeout in milliseconds for a PostgreSQL connection. </p>
+<p>Values &lt;= 0 restore the default 30,000 ms timeout.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pg</td><td>Connection handle. </td></tr>
+    <tr><td class="paramname">query_timeout_ms</td><td>Query timeout in milliseconds. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dcc/pg_8c_source.html#l00645">645</a> of file <a class="el" href="../../d0/dcc/pg_8c_source.html">pg.c</a>.</p>
 
 </div>
 </div>

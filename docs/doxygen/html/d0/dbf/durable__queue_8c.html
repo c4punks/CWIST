@@ -251,6 +251,15 @@ Functions</h2></td></tr>
 <tr class="memitem:aae18dff28136530d9473f498fe438f7c" id="r_aae18dff28136530d9473f498fe438f7c"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dbf/durable__queue_8c.html#aae18dff28136530d9473f498fe438f7c">cwist_job_queue_dead_count</a> (<a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *q, uint64_t *out_count)</td></tr>
 <tr class="memdesc:aae18dff28136530d9473f498fe438f7c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Store the number of dead-lettered jobs in *out_count.  <br /></td></tr>
 <tr class="separator:aae18dff28136530d9473f498fe438f7c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a79bc9cf6cff58db40ecabcbdbe048ff1" id="r_a79bc9cf6cff58db40ecabcbdbe048ff1"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dbf/durable__queue_8c.html#a79bc9cf6cff58db40ecabcbdbe048ff1">cwist_job_queue_enqueue_delayed</a> (<a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *q, const char *type, const void *payload, size_t len, uint64_t delay_ms, char *out_id, size_t out_id_cap)</td></tr>
+<tr class="memdesc:a79bc9cf6cff58db40ecabcbdbe048ff1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Persist a job scheduled to become claimable after <code>delay_ms</code>.  <br /></td></tr>
+<tr class="separator:a79bc9cf6cff58db40ecabcbdbe048ff1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ad7fa8b87bb71e1a22f726348bc051270" id="r_ad7fa8b87bb71e1a22f726348bc051270"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dbf/durable__queue_8c.html#ad7fa8b87bb71e1a22f726348bc051270">cwist_job_queue_extend_lease</a> (<a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *q, const <a class="el" href="../../dd/d3c/durable__queue_8h.html#a8fc7622c97a13c1026b60ca0f5cb8034">cwist_job_t</a> *job, uint64_t extra_ms)</td></tr>
+<tr class="memdesc:ad7fa8b87bb71e1a22f726348bc051270"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refresh the visibility lease of an in-flight claimed job.  <br /></td></tr>
+<tr class="separator:ad7fa8b87bb71e1a22f726348bc051270"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae34cfce5dca01da633e424f6ec8130aa" id="r_ae34cfce5dca01da633e424f6ec8130aa"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dbf/durable__queue_8c.html#ae34cfce5dca01da633e424f6ec8130aa">cwist_job_queue_replay_dead</a> (<a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *q, size_t max_count, size_t *out_replayed)</td></tr>
+<tr class="memdesc:ae34cfce5dca01da633e424f6ec8130aa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Move up to <code>max_count</code> dead-lettered jobs back onto the ready queue.  <br /></td></tr>
+<tr class="separator:ae34cfce5dca01da633e424f6ec8130aa"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Durable job queue backends over Redis (streams) and NATS (JetStream). </p>
@@ -391,7 +400,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00126">126</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00156">156</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -415,7 +424,7 @@ Functions</h2></td></tr>
 <p>Return the delivery attempt count of the job (0 for a NULL job). </p>
 <p>Number of deliveries so far, including the current one. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00277">277</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00308">308</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -438,7 +447,7 @@ Functions</h2></td></tr>
 <p>Public alias of cwist_job_free(); releases a job returned by claim. </p>
 <p>Release a job handle without ack/nack (the job is reclaimed later). Always safe on NULL. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00252">252</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00283">283</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -461,7 +470,7 @@ Functions</h2></td></tr>
 <p>Return the backend entry id of the job, or NULL for a NULL job. </p>
 <p>Backend delivery token (Redis stream entry id / NATS sequence). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00272">272</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00303">303</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -494,7 +503,7 @@ Functions</h2></td></tr>
 <p>Return the job payload pointer and store its length in <em>len</em> (0 on NULL job). </p>
 <p>Job payload bytes (binary-safe); *<code>len</code> receives the length. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00257">257</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00288">288</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -532,7 +541,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01253">1253</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01459">1459</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -574,7 +583,7 @@ Functions</h2></td></tr>
 <p>Claim one job, waiting up to <code>timeout_ms</code>.</p>
 <dl class="section return"><dt>Returns</dt><dd>0 with *job set (NULL on parameter error); backend errors propagate. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01239">1239</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01445">1445</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -609,7 +618,7 @@ Functions</h2></td></tr>
 <p>Create a durable queue over an existing NATS connection. </p>
 <p>Requires a JetStream-enabled server. Ensures the job stream and a durable pull consumer exist. Characters outside [A-Za-z0-9_-] in the queue name become '_' in the stream name; the stream records the original name, and creation fails (NULL) when the stream already belongs to another queue, for example "orders.v1" after "orders_v1", or a queue named "x_DEAD" next to queue "x". Takes no ownership of <code>nats</code>; the connection must outlive the queue. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01179">1179</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01385">1385</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>
@@ -649,7 +658,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New queue with consumer group ensured, or NULL on invalid opts, ENOMEM, or Redis error. Frees nothing on <em>conn</em>. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00746">746</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00877">877</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00046">CWIST_JQ_GROUP</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
@@ -689,7 +698,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01284">1284</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01490">1490</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, and <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00150">CWIST_FAILURE</a>.</p>
 
@@ -714,7 +723,7 @@ Functions</h2></td></tr>
 <p>Destroy a queue and all backend resources it owns; NULL is a no-op. In-flight jobs are not touched. </p>
 <p>Destroy the queue handle. Claimed-but-unacked jobs are reclaimed by other workers once their visibility timeout expires. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01191">1191</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01397">1397</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -767,7 +776,135 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01218">1218</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01424">1424</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
+
+</div>
+</div>
+<a id="a79bc9cf6cff58db40ecabcbdbe048ff1" name="a79bc9cf6cff58db40ecabcbdbe048ff1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a79bc9cf6cff58db40ecabcbdbe048ff1">&#9670;&#160;</a></span>cwist_job_queue_enqueue_delayed()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_job_queue_enqueue_delayed </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *&#160;</td>
+          <td class="paramname"><em>q</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>type</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const void *&#160;</td>
+          <td class="paramname"><em>payload</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>len</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint64_t&#160;</td>
+          <td class="paramname"><em>delay_ms</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">char *&#160;</td>
+          <td class="paramname"><em>out_id</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>out_id_cap</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Persist a job scheduled to become claimable after <code>delay_ms</code>. </p>
+<p>On Redis, parks the job directly in the queue's delayed ZSET scored by <code>now + delay_ms</code>; the next claim after the deadline reaps it onto the ready stream with an initial attempt count of 1.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">q</td><td>Durable queue handle. </td></tr>
+    <tr><td class="paramname">type</td><td>Optional job type/tag string (NULL for none). </td></tr>
+    <tr><td class="paramname">payload</td><td>Opaque payload bytes; binary-safe. </td></tr>
+    <tr><td class="paramname">len</td><td>Length of <code>payload</code> in bytes. </td></tr>
+    <tr><td class="paramname">delay_ms</td><td>Delay in milliseconds before the job becomes claimable. </td></tr>
+    <tr><td class="paramname">out_id</td><td>Optional buffer receiving a scheduled job identifier. </td></tr>
+    <tr><td class="paramname">out_id_cap</td><td>Capacity of <code>out_id</code> in bytes (ignored when <code>out_id</code> is NULL). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/backend failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01496">1496</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
+
+</div>
+</div>
+<a id="ad7fa8b87bb71e1a22f726348bc051270" name="ad7fa8b87bb71e1a22f726348bc051270"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad7fa8b87bb71e1a22f726348bc051270">&#9670;&#160;</a></span>cwist_job_queue_extend_lease()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_job_queue_extend_lease </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *&#160;</td>
+          <td class="paramname"><em>q</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="../../dd/d3c/durable__queue_8h.html#a8fc7622c97a13c1026b60ca0f5cb8034">cwist_job_t</a> *&#160;</td>
+          <td class="paramname"><em>job</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint64_t&#160;</td>
+          <td class="paramname"><em>extra_ms</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Refresh the visibility lease of an in-flight claimed job. </p>
+<p>Prevents other workers from reclaiming a long-running job before processing finishes (Redis: resets pending idle timer via XCLAIM; NATS: sends InProgress heartbeat).</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">q</td><td>Durable queue handle that owns <code>job</code>. </td></tr>
+    <tr><td class="paramname">job</td><td>Currently claimed job handle. </td></tr>
+    <tr><td class="paramname">extra_ms</td><td>Requested lease extension hint in milliseconds. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, CWIST_ERROR_INVALID_PARAM on invalid args, or CWIST_FAILURE if the job is no longer pending or backend failed. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01516">1516</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
 
@@ -808,9 +945,59 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01268">1268</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01474">1474</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>.</p>
+
+</div>
+</div>
+<a id="ae34cfce5dca01da633e424f6ec8130aa" name="ae34cfce5dca01da633e424f6ec8130aa"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae34cfce5dca01da633e424f6ec8130aa">&#9670;&#160;</a></span>cwist_job_queue_replay_dead()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_job_queue_replay_dead </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d3c/durable__queue_8h.html#a6c1cff460557a096aba388f7e02ded7e">cwist_job_queue_t</a> *&#160;</td>
+          <td class="paramname"><em>q</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t&#160;</td>
+          <td class="paramname"><em>max_count</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t *&#160;</td>
+          <td class="paramname"><em>out_replayed</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Move up to <code>max_count</code> dead-lettered jobs back onto the ready queue. </p>
+<p>Replayed jobs receive a fresh delivery attempt counter starting at 1.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">q</td><td>Durable queue handle. </td></tr>
+    <tr><td class="paramname">max_count</td><td>Maximum number of dead-letter entries to replay. </td></tr>
+    <tr><td class="paramname">out_replayed</td><td>Optional output receiving the number of replayed jobs. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_SUCCESS on success, or an error on invalid input/backend failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l01528">1528</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00153">CWIST_ERROR_INVALID_PARAM</a>, and <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00149">CWIST_SUCCESS</a>.</p>
 
 </div>
 </div>
@@ -833,7 +1020,7 @@ Functions</h2></td></tr>
 <p>Return the job type string, or NULL if none / NULL job. </p>
 <p>Job type/tag, or NULL when the job was enqueued without one. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00267">267</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/dbf/durable__queue_8c_source.html#l00298">298</a> of file <a class="el" href="../../d0/dbf/durable__queue_8c_source.html">durable_queue.c</a>.</p>
 
 </div>
 </div>

@@ -8,5 +8,6 @@ var cookie_8h =
     [ "cwist_cookie_encode", "d5/dfd/cookie_8h.html#afdcb10d812fd677194c8a6a96742ece1", null ],
     [ "cwist_cookie_get", "d5/dfd/cookie_8h.html#a9305cd705685dd014d6d8d1a9277fd11", null ],
     [ "cwist_cookie_parse", "d5/dfd/cookie_8h.html#affe5d5d5278e31c936fb16a3777edfc1", null ],
-    [ "cwist_cookie_set", "d5/dfd/cookie_8h.html#aba587adb658090bcc0cc8ae7840aa4c3", null ]
+    [ "cwist_cookie_set", "d5/dfd/cookie_8h.html#aba587adb658090bcc0cc8ae7840aa4c3", null ],
+    [ "cwist_cookie_set_ex", "d5/dfd/cookie_8h.html#aa3383c1956a9fe2ed354142f91dcf1ca", null ]
 ];

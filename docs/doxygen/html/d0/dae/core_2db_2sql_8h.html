@@ -343,6 +343,12 @@ Functions</h2></td></tr>
 <tr class="memitem:a099cfcd65664bde1bdd00c161cf0032e" id="r_a099cfcd65664bde1bdd00c161cf0032e"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a099cfcd65664bde1bdd00c161cf0032e">cwist_db_query</a> (<a class="el" href="../../dd/d55/structcwist__db.html">cwist_db</a> *db, const char *sql, cJSON **result)</td></tr>
 <tr class="memdesc:a099cfcd65664bde1bdd00c161cf0032e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Execute a SQL query and collect every row into a cJSON array.  <br /></td></tr>
 <tr class="separator:a099cfcd65664bde1bdd00c161cf0032e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9d078c61909fe988f0ab11c2fc1afbae" id="r_a9d078c61909fe988f0ab11c2fc1afbae"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a9d078c61909fe988f0ab11c2fc1afbae">cwist_db_exec_params</a> (<a class="el" href="../../dd/d55/structcwist__db.html">cwist_db</a> *db, const char *sql, int n_params, const char *const *param_values)</td></tr>
+<tr class="memdesc:a9d078c61909fe988f0ab11c2fc1afbae"><td class="mdescLeft">&#160;</td><td class="mdescRight">Execute a parameterized SQL statement without returning rows.  <br /></td></tr>
+<tr class="separator:a9d078c61909fe988f0ab11c2fc1afbae"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7f1189af0dff9d709b30508ba0cb8498" id="r_a7f1189af0dff9d709b30508ba0cb8498"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a7f1189af0dff9d709b30508ba0cb8498">cwist_db_query_params</a> (<a class="el" href="../../dd/d55/structcwist__db.html">cwist_db</a> *db, const char *sql, int n_params, const char *const *param_values, cJSON **result)</td></tr>
+<tr class="memdesc:a7f1189af0dff9d709b30508ba0cb8498"><td class="mdescLeft">&#160;</td><td class="mdescRight">Execute a parameterized SQL query and collect every row into a cJSON array.  <br /></td></tr>
+<tr class="separator:a7f1189af0dff9d709b30508ba0cb8498"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab681c7d7de88a836c782b5279cc1966b" id="r_ab681c7d7de88a836c782b5279cc1966b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#ab681c7d7de88a836c782b5279cc1966b">cwist_db_insert_healed</a> (<a class="el" href="../../dd/d55/structcwist__db.html">cwist_db</a> *db, const char *table, const char *json_str, const <a class="el" href="../../db/dd3/json__heal_8h.html#a9cc13dc50bf367a849dfb3ff56fe3b59">cwist_schema_t</a> *schema, const <a class="el" href="../../db/dd3/json__heal_8h.html#a7eb5cf9200f4b56375501e44e0ac68ab">cwist_heal_config_t</a> *heal_cfg)</td></tr>
 <tr class="memdesc:ab681c7d7de88a836c782b5279cc1966b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Insert a (possibly broken) JSON object into a table with self-healing.  <br /></td></tr>
 <tr class="separator:ab681c7d7de88a836c782b5279cc1966b"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -450,6 +456,75 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a9d078c61909fe988f0ab11c2fc1afbae" name="a9d078c61909fe988f0ab11c2fc1afbae"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9d078c61909fe988f0ab11c2fc1afbae">&#9670;&#160;</a></span>cwist_db_exec_params()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_db_exec_params </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d55/structcwist__db.html">cwist_db</a> *&#160;</td>
+          <td class="paramname"><em>db</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>sql</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>n_params</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *const *&#160;</td>
+          <td class="paramname"><em>param_values</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Execute a parameterized SQL statement without returning rows. </p>
+<p>Execute a parameterized non-query SQL statement (INSERT, UPDATE, DELETE, etc.). NULL entries in <code>param_values</code> are bound with sqlite3_bind_null(); non-NULL entries are bound with sqlite3_bind_text(..., SQLITE_TRANSIENT).</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">db</td><td>Open database handle. </td></tr>
+    <tr><td class="paramname">sql</td><td>Single SQL statement with ? / ?N placeholders. </td></tr>
+    <tr><td class="paramname">n_params</td><td>Number of bound parameters (&gt;= 0). </td></tr>
+    <tr><td class="paramname">param_values</td><td>Array of <code>n_params</code> nullable C strings. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error; err_i16 == 0 on success.</dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">db</td><td>Open database wrapper. </td></tr>
+    <tr><td class="paramname">sql</td><td>Single SQL statement with parameter placeholders. </td></tr>
+    <tr><td class="paramname">n_params</td><td>Number of parameters. </td></tr>
+    <tr><td class="paramname">param_values</td><td>Array of nullable parameter value strings. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db5/db_8c_source.html#l00402">402</a> of file <a class="el" href="../../d2/db5/db_8c_source.html">db.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d0/dae/core_2db_2sql_8h_source.html#l00022">cwist_db::conn</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00328">cwist_db_pool_exec_params()</a>.</p>
+
+</div>
+</div>
 <a id="ab681c7d7de88a836c782b5279cc1966b" name="ab681c7d7de88a836c782b5279cc1966b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab681c7d7de88a836c782b5279cc1966b">&#9670;&#160;</a></span>cwist_db_insert_healed()</h2>
 
@@ -525,7 +600,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db5/db_8c_source.html#l00519">519</a> of file <a class="el" href="../../d2/db5/db_8c_source.html">db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db5/db_8c_source.html#l00699">699</a> of file <a class="el" href="../../d2/db5/db_8c_source.html">db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d2/db5/db_8c_source.html#l00223">cwist_db_exec()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d1/d8b/json__heal_8c_source.html#l00631">cwist_heal_result_free()</a>, <a class="el" href="../../d1/d8b/json__heal_8c_source.html#l00552">cwist_json_heal()</a>, <a class="el" href="../../d7/d92/zod_8c_source.html#l00191">cwist_zod_parse()</a>, <a class="el" href="../../d7/d92/zod_8c_source.html#l00230">cwist_zod_print_errors()</a>, <a class="el" href="../../d7/d92/zod_8c_source.html#l00157">cwist_zod_validate_strict()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dd3/json__heal_8h_source.html#l00122">cwist_heal_result::json</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, <a class="el" href="../../db/dd3/json__heal_8h_source.html#l00109">cwist_heal_config::schema</a>, <a class="el" href="../../db/dd3/json__heal_8h_source.html#l00108">cwist_heal_config::threshold</a>, and <a class="el" href="../../dc/d6e/zod_8h_source.html#l00048">cwist_zod_result::valid</a>.</p>
 
@@ -694,6 +769,83 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a7f1189af0dff9d709b30508ba0cb8498" name="a7f1189af0dff9d709b30508ba0cb8498"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7f1189af0dff9d709b30508ba0cb8498">&#9670;&#160;</a></span>cwist_db_query_params()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_db_query_params </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d55/structcwist__db.html">cwist_db</a> *&#160;</td>
+          <td class="paramname"><em>db</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>sql</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>n_params</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *const *&#160;</td>
+          <td class="paramname"><em>param_values</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">cJSON **&#160;</td>
+          <td class="paramname"><em>result</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Execute a parameterized SQL query and collect every row into a cJSON array. </p>
+<p>Execute a parameterized SQL query and return results as a cJSON Array of Objects. Column values follow the same representation as <a class="el" href="../../d2/db5/db_8c.html#a099cfcd65664bde1bdd00c161cf0032e" title="Execute a SQL query and collect every row into a cJSON array.">cwist_db_query()</a>: non-NULL values become JSON strings and SQL NULL becomes JSON null. The <code>result</code> pointer is reset to NULL on entry and left NULL on failure.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">db</td><td>Open database handle. </td></tr>
+    <tr><td class="paramname">sql</td><td>Single SQL statement with ? / ?N placeholders. </td></tr>
+    <tr><td class="paramname">n_params</td><td>Number of bound parameters (&gt;= 0). </td></tr>
+    <tr><td class="paramname">param_values</td><td>Array of <code>n_params</code> nullable C strings. </td></tr>
+    <tr><td class="paramname">result</td><td>[out] Receives cJSON array of row objects (caller deletes). </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error; err_i16 == 0 on success.</dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">db</td><td>Open database wrapper. </td></tr>
+    <tr><td class="paramname">sql</td><td>Single SQL query with parameter placeholders. </td></tr>
+    <tr><td class="paramname">n_params</td><td>Number of parameters. </td></tr>
+    <tr><td class="paramname">param_values</td><td>Array of nullable parameter value strings. </td></tr>
+    <tr><td class="paramname">result</td><td>Output pointer receiving the cJSON row array. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d2/db5/db_8c_source.html#l00437">437</a> of file <a class="el" href="../../d2/db5/db_8c_source.html">db.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d0/dae/core_2db_2sql_8h_source.html#l00022">cwist_db::conn</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/da1/sys_2err_2cwist__err_8h_source.html#l00152">CWIST_ERROR_NOMEM</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+
+<p class="reference">Referenced by <a class="el" href="../../d4/de5/pool_8c_source.html#l00344">cwist_db_pool_query_params()</a>.</p>
+
+</div>
+</div>
 <a id="a92762ac589b199e85fadb7553d6fc71d" name="a92762ac589b199e85fadb7553d6fc71d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a92762ac589b199e85fadb7553d6fc71d">&#9670;&#160;</a></span>cwist_db_query_strict()</h2>
 
@@ -756,7 +908,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Tagged CWIST error describing success or validation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db5/db_8c_source.html#l00713">713</a> of file <a class="el" href="../../d2/db5/db_8c_source.html">db.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db5/db_8c_source.html#l00893">893</a> of file <a class="el" href="../../d2/db5/db_8c_source.html">db.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d2/db5/db_8c_source.html#l00291">cwist_db_query()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d7/d92/zod_8c_source.html#l00101">cwist_zod_validate()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../dc/d6e/zod_8h_source.html#l00048">cwist_zod_result::valid</a>.</p>
 

@@ -1,23 +1,27 @@
 <map id="src/core/db/pg.c" name="src/core/db/pg.c">
-<area shape="rect" id="Node000001" title="PostgreSQL client integration using libpq." alt="" coords="809,5,933,31"/>
+<area shape="rect" id="Node000001" title="PostgreSQL client integration using libpq." alt="" coords="904,5,1028,31"/>
 <area shape="rect" id="Node000002" href="$d1/da5/pg_8h.html" title="PostgreSQL client integration using libpq." alt="" coords="209,79,349,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="809,29,363,83,363,77,809,24"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="904,28,363,84,363,79,904,23"/>
 <area shape="rect" id="Node000008" href="$d2/dfe/alloc_8h.html" title="Memory allocation wrappers backed by libttak." alt="" coords="497,79,670,104"/>
-<area shape="poly" id="edge9_Node000001_Node000008" title=" " alt="" coords="826,33,644,78,643,73,824,28"/>
+<area shape="poly" id="edge9_Node000001_Node000008" title=" " alt="" coords="905,33,659,79,658,73,904,28"/>
 <area shape="rect" id="Node000011" href="$d0/daa/gc_8h.html" title="Epoch&#45;based garbage collection wrapper." alt="" coords="786,159,943,185"/>
-<area shape="poly" id="edge15_Node000001_Node000011" title=" " alt="" coords="810,32,768,50,750,63,735,80,730,92,730,103,736,113,745,122,773,139,807,153,805,158,771,144,742,127,731,116,725,104,725,91,730,77,746,59,765,45,808,27"/>
+<area shape="poly" id="edge15_Node000001_Node000011" title=" " alt="" coords="904,29,804,48,761,63,735,80,729,92,729,102,734,112,744,122,773,139,809,153,807,158,771,144,741,126,730,115,724,104,724,91,731,77,758,58,802,43,903,24"/>
 <area shape="rect" id="Node000014" title=" " alt="" coords="745,79,811,104"/>
-<area shape="poly" id="edge20_Node000001_Node000014" title=" " alt="" coords="858,33,806,72,802,68,855,29"/>
+<area shape="poly" id="edge20_Node000001_Node000014" title=" " alt="" coords="937,33,822,76,821,71,935,28"/>
 <area shape="rect" id="Node000015" title=" " alt="" coords="836,79,907,104"/>
-<area shape="poly" id="edge21_Node000001_Node000015" title=" " alt="" coords="874,31,874,65,869,65,869,31"/>
+<area shape="poly" id="edge21_Node000001_Node000015" title=" " alt="" coords="952,33,899,72,896,68,949,29"/>
 <area shape="rect" id="Node000016" title=" " alt="" coords="931,79,1001,104"/>
-<area shape="poly" id="edge22_Node000001_Node000016" title=" " alt="" coords="888,29,941,68,938,72,885,33"/>
+<area shape="poly" id="edge22_Node000001_Node000016" title=" " alt="" coords="969,31,969,65,963,65,963,31"/>
 <area shape="rect" id="Node000017" title=" " alt="" coords="1025,79,1093,104"/>
-<area shape="poly" id="edge23_Node000001_Node000017" title=" " alt="" coords="902,28,1017,71,1015,76,901,33"/>
+<area shape="poly" id="edge23_Node000001_Node000017" title=" " alt="" coords="983,29,1035,68,1032,72,979,33"/>
 <area shape="rect" id="Node000018" title=" " alt="" coords="1118,79,1177,104"/>
-<area shape="poly" id="edge24_Node000001_Node000018" title=" " alt="" coords="918,28,1106,76,1104,81,917,33"/>
-<area shape="rect" id="Node000019" title=" " alt="" coords="1201,79,1265,104"/>
-<area shape="poly" id="edge25_Node000001_Node000019" title=" " alt="" coords="934,27,1188,76,1187,81,933,32"/>
+<area shape="poly" id="edge24_Node000001_Node000018" title=" " alt="" coords="996,28,1106,71,1104,76,994,33"/>
+<area shape="rect" id="Node000019" title=" " alt="" coords="1201,79,1285,104"/>
+<area shape="poly" id="edge25_Node000001_Node000019" title=" " alt="" coords="1011,28,1188,73,1187,78,1010,33"/>
+<area shape="rect" id="Node000020" title=" " alt="" coords="1310,79,1409,104"/>
+<area shape="poly" id="edge26_Node000001_Node000020" title=" " alt="" coords="1029,28,1297,76,1296,81,1028,33"/>
+<area shape="rect" id="Node000021" title=" " alt="" coords="1433,79,1497,104"/>
+<area shape="poly" id="edge27_Node000001_Node000021" title=" " alt="" coords="1028,22,1201,42,1420,76,1419,81,1200,47,1028,28"/>
 <area shape="rect" id="Node000003" href="$d7/da1/sys_2err_2cwist__err_8h.html" title="Unified error code and type definitions for the CWIST system layer." alt="" coords="99,152,241,192"/>
 <area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="265,106,209,146,206,142,262,102"/>
 <area shape="rect" id="Node000005" title=" " alt="" coords="275,240,358,265"/>

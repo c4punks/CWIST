@@ -317,6 +317,9 @@ Functions</h2></td></tr>
 <tr class="memitem:ab84a8d55eb5f30626552303a80293fc0" id="r_ab84a8d55eb5f30626552303a80293fc0"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d33/csrf_8c.html#ab84a8d55eb5f30626552303a80293fc0">cwist_csrf_token</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req)</td></tr>
 <tr class="memdesc:ab84a8d55eb5f30626552303a80293fc0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get the CSRF token associated with a request.  <br /></td></tr>
 <tr class="separator:ab84a8d55eb5f30626552303a80293fc0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a30569b00fba21688b4d0dd27f720ed6b" id="r_a30569b00fba21688b4d0dd27f720ed6b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../df/d33/csrf_8c.html#a30569b00fba21688b4d0dd27f720ed6b">cwist_csrf_rotate_token</a> (<a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res)</td></tr>
+<tr class="memdesc:a30569b00fba21688b4d0dd27f720ed6b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Generate a fresh signed CSRF token, update <code>req</code>, and set the cookie on <code>res</code>.  <br /></td></tr>
+<tr class="separator:a30569b00fba21688b4d0dd27f720ed6b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Signed double-submit CSRF protection. </p>
@@ -388,6 +391,49 @@ Functions</h2></td></tr>
 </div>
 </div>
 <h2 class="groupheader">Function Documentation</h2>
+<a id="a30569b00fba21688b4d0dd27f720ed6b" name="a30569b00fba21688b4d0dd27f720ed6b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a30569b00fba21688b4d0dd27f720ed6b">&#9670;&#160;</a></span>cwist_csrf_rotate_token()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_csrf_rotate_token </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *&#160;</td>
+          <td class="paramname"><em>req</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *&#160;</td>
+          <td class="paramname"><em>res</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Generate a fresh signed CSRF token, update <code>req</code>, and set the cookie on <code>res</code>. </p>
+<p>Useful after authentication or privilege changes to rotate the double-submit CSRF token. Scans all Cookie header nodes when deriving the session binding.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">req</td><td>Current request (updated so cwist_csrf_token(req) returns the new token). </td></tr>
+    <tr><td class="paramname">res</td><td>Outgoing response that receives the Set-Cookie header. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_ERR_INT16 with err_i16 == 0 on success, or negative errno on failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../df/d33/csrf_8c_source.html#l00474">474</a> of file <a class="el" href="../../df/d33/csrf_8c_source.html">csrf.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00192">cwist_http_request::csrf_token</a>, <a class="el" href="../../df/d33/csrf_8c_source.html#l00022">CWIST_CSRF_TOKEN_CHARS</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00054">cwist_query_map_create()</a>, <a class="el" href="../../dd/d7f/query_8c_source.html#l00082">cwist_query_map_destroy()</a>, <a class="el" href="../../de/d67/session_8c_source.html#l01229">cwist_session_internal_id()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01583">EINVAL</a>, <a class="el" href="../../d1/d88/http3__client_8c_source.html#l01589">ENOMEM</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00191">cwist_http_request::session</a>.</p>
+
+</div>
+</div>
 <a id="ab84a8d55eb5f30626552303a80293fc0" name="ab84a8d55eb5f30626552303a80293fc0"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab84a8d55eb5f30626552303a80293fc0">&#9670;&#160;</a></span>cwist_csrf_token()</h2>
 
@@ -414,7 +460,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The request's CSRF token, or NULL if <code>req</code> is NULL or no token has been set. The returned pointer is owned by the request. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d33/csrf_8c_source.html#l00461">461</a> of file <a class="el" href="../../df/d33/csrf_8c_source.html">csrf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d33/csrf_8c_source.html#l00470">470</a> of file <a class="el" href="../../df/d33/csrf_8c_source.html">csrf.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00192">cwist_http_request::csrf_token</a>.</p>
 
@@ -446,7 +492,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The CSRF middleware handler function. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../df/d33/csrf_8c_source.html#l00446">446</a> of file <a class="el" href="../../df/d33/csrf_8c_source.html">csrf.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../df/d33/csrf_8c_source.html#l00455">455</a> of file <a class="el" href="../../df/d33/csrf_8c_source.html">csrf.c</a>.</p>
 
 </div>
 </div>

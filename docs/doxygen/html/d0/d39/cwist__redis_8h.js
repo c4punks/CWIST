@@ -1,6 +1,7 @@
 var cwist__redis_8h =
 [
     [ "cwist_redis_reply", "d1/d53/structcwist__redis__reply.html", "d1/d53/structcwist__redis__reply" ],
+    [ "cwist_redis_msg_bin_cb", "d0/d39/cwist__redis_8h.html#ac6516fc092d75920244c560273784854", null ],
     [ "cwist_redis_msg_cb", "d0/d39/cwist__redis_8h.html#ac278cd26c8fa9147e3020bd381ff4a1c", null ],
     [ "cwist_redis_pool_t", "d0/d39/cwist__redis_8h.html#a4e01af9ac15fd218027b0278298404eb", null ],
     [ "cwist_redis_reply_t", "d0/d39/cwist__redis_8h.html#aa664d026c59c915e9e6a862b4a114b88", null ],
@@ -22,7 +23,10 @@ var cwist__redis_8h =
     [ "cwist_redis_pool_get", "d0/d39/cwist__redis_8h.html#a9df58b6b7351450cdd37c799a329389f", null ],
     [ "cwist_redis_pool_publish", "d0/d39/cwist__redis_8h.html#aa9f8c825bfbe9bc9287b851b47e6a403", null ],
     [ "cwist_redis_pool_set", "d0/d39/cwist__redis_8h.html#a6a579bece556038f648d2cc36b848fe8", null ],
+    [ "cwist_redis_pool_set_auth", "d0/d39/cwist__redis_8h.html#ab5061fe147a532b4644ca52e33363fbb", null ],
+    [ "cwist_redis_pool_set_db", "d0/d39/cwist__redis_8h.html#a08af792384096b235d2e08cefae7570a", null ],
     [ "cwist_redis_pool_setex", "d0/d39/cwist__redis_8h.html#a224c4d351f796c020807e6884c7058cf", null ],
+    [ "cwist_redis_psubscribe", "d0/d39/cwist__redis_8h.html#a5092ce185cf57df949ab3db832bac818", null ],
     [ "cwist_redis_publish", "d0/d39/cwist__redis_8h.html#a0ef1a3983258641b78acf2d5e780e85e", null ],
     [ "cwist_redis_reply_free", "d0/d39/cwist__redis_8h.html#ac1acbfb11055b6a1a2caf21b41802f99", null ],
     [ "cwist_redis_select", "d0/d39/cwist__redis_8h.html#aae2624e481cdd89780cff2e96316bbe1", null ],

@@ -8,7 +8,10 @@ var http__client_8c =
     [ "cwist_http_client_request", "d6/d32/http__client_8c.html#a6f802eeeb71d3ddbb7dbe2717ba10b20", null ],
     [ "cwist_http_client_set_altsvc_db", "d6/d32/http__client_8c.html#a2bd87b67daa51f0be3a4ce2b18fde35b", null ],
     [ "cwist_http_client_set_ca_bundle", "d6/d32/http__client_8c.html#aa5e60d8ba60874b799e0341889dcff6b", null ],
+    [ "cwist_http_client_set_client_cert", "d6/d32/http__client_8c.html#a4cc804901b459dcc6972c9cd4b9ed7c3", null ],
+    [ "cwist_http_client_set_connect_timeout_ms", "d6/d32/http__client_8c.html#ab37657807204e9b845310749d6209564", null ],
     [ "cwist_http_client_set_file_root", "d6/d32/http__client_8c.html#aa6216fca7eaa260898ee3fc80c449f38", null ],
     [ "cwist_http_client_set_follow_redirects", "d6/d32/http__client_8c.html#acaee550b56642ab21ef4d1fc0dc4e87d", null ],
+    [ "cwist_http_client_set_proxy", "d6/d32/http__client_8c.html#ab2b0da1841c7a54c99116c2aabd056a0", null ],
     [ "cwist_http_client_set_timeout_ms", "d6/d32/http__client_8c.html#af2144e2d3d301d214f946faa9ca9ce8e", null ]
 ];

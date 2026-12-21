@@ -278,6 +278,15 @@ Functions</h2></td></tr>
 <tr class="memitem:af2144e2d3d301d214f946faa9ca9ce8e" id="r_af2144e2d3d301d214f946faa9ca9ce8e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#af2144e2d3d301d214f946faa9ca9ce8e">cwist_http_client_set_timeout_ms</a> (cwist_http_client *client, int timeout_ms)</td></tr>
 <tr class="memdesc:af2144e2d3d301d214f946faa9ca9ce8e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set request timeout in milliseconds.  <br /></td></tr>
 <tr class="separator:af2144e2d3d301d214f946faa9ca9ce8e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab37657807204e9b845310749d6209564" id="r_ab37657807204e9b845310749d6209564"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#ab37657807204e9b845310749d6209564">cwist_http_client_set_connect_timeout_ms</a> (cwist_http_client *client, long timeout_ms)</td></tr>
+<tr class="memdesc:ab37657807204e9b845310749d6209564"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set TCP/TLS connection timeout in milliseconds.  <br /></td></tr>
+<tr class="separator:ab37657807204e9b845310749d6209564"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab2b0da1841c7a54c99116c2aabd056a0" id="r_ab2b0da1841c7a54c99116c2aabd056a0"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#ab2b0da1841c7a54c99116c2aabd056a0">cwist_http_client_set_proxy</a> (cwist_http_client *client, const char *proxy_url)</td></tr>
+<tr class="memdesc:ab2b0da1841c7a54c99116c2aabd056a0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Configure an outbound HTTP/HTTPS/SOCKS proxy URL.  <br /></td></tr>
+<tr class="separator:ab2b0da1841c7a54c99116c2aabd056a0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4cc804901b459dcc6972c9cd4b9ed7c3" id="r_a4cc804901b459dcc6972c9cd4b9ed7c3"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#a4cc804901b459dcc6972c9cd4b9ed7c3">cwist_http_client_set_client_cert</a> (cwist_http_client *client, const char *cert_path, const char *key_path)</td></tr>
+<tr class="memdesc:a4cc804901b459dcc6972c9cd4b9ed7c3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Configure a client TLS certificate and optional private key (mTLS).  <br /></td></tr>
+<tr class="separator:a4cc804901b459dcc6972c9cd4b9ed7c3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa6216fca7eaa260898ee3fc80c449f38" id="r_aa6216fca7eaa260898ee3fc80c449f38"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#aa6216fca7eaa260898ee3fc80c449f38">cwist_http_client_set_file_root</a> (cwist_http_client *client, const char *root_dir)</td></tr>
 <tr class="memdesc:aa6216fca7eaa260898ee3fc80c449f38"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allow <a href="file://">file://</a> requests only below a configured directory.  <br /></td></tr>
 <tr class="separator:aa6216fca7eaa260898ee3fc80c449f38"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -290,7 +299,7 @@ Functions</h2></td></tr>
 <tr class="memitem:a2bd87b67daa51f0be3a4ce2b18fde35b" id="r_a2bd87b67daa51f0be3a4ce2b18fde35b"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#a2bd87b67daa51f0be3a4ce2b18fde35b">cwist_http_client_set_altsvc_db</a> (cwist_http_client *client, const char *path)</td></tr>
 <tr class="memdesc:a2bd87b67daa51f0be3a4ce2b18fde35b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set Alt-Svc cache database file path.  <br /></td></tr>
 <tr class="separator:a2bd87b67daa51f0be3a4ce2b18fde35b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a6f802eeeb71d3ddbb7dbe2717ba10b20" id="r_a6f802eeeb71d3ddbb7dbe2717ba10b20"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#a6f802eeeb71d3ddbb7dbe2717ba10b20">cwist_http_client_request</a> (cwist_http_client *client, const char *url, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, <a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> *headers, const char *body, size_t body_len, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> **out_response)</td></tr>
+<tr class="memitem:a6f802eeeb71d3ddbb7dbe2717ba10b20" id="r_a6f802eeeb71d3ddbb7dbe2717ba10b20"><td class="memItemLeft" align="right" valign="top"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d32/http__client_8c.html#a6f802eeeb71d3ddbb7dbe2717ba10b20">cwist_http_client_request</a> (cwist_http_client *client, const char *url, <a class="el" href="../../dd/d56/http_8h.html#aa7eeb74d97e9a5416ffc3cd53366683d">cwist_http_method_t</a> method, <a class="el" href="../../d3/d72/structcwist__http__header__node.html">cwist_http_header_node</a> *<a class="el" href="../../d3/db2/otel_8c.html#a4ad4d30c1ce86fe79d982be4e332f89c">headers</a>, const char *body, size_t body_len, <a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> **out_response)</td></tr>
 <tr class="memdesc:a6f802eeeb71d3ddbb7dbe2717ba10b20"><td class="mdescLeft">&#160;</td><td class="mdescRight">Perform a synchronous HTTP request.  <br /></td></tr>
 <tr class="separator:a6f802eeeb71d3ddbb7dbe2717ba10b20"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -353,7 +362,7 @@ Functions</h2></td></tr>
 <p>Acquires the shared curl global state, then initializes an easy handle with defaults: redirect following (max 10 hops), 30 s timeout, TCP keepalive, automatic content decoding, and a CWIST user agent.</p>
 <dl class="section return"><dt>Returns</dt><dd>new client handle, or NULL on allocation/curl init failure (the curl global reference is released in that case). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00226">226</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00230">230</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00019">cwist_curl_global_acquire()</a>, <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>.</p>
 
@@ -385,7 +394,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00276">276</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00284">284</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d7f/curl__global_8c_source.html#l00036">cwist_curl_global_release()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
@@ -428,7 +437,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00392">392</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00488">488</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -504,9 +513,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>CWIST error, err_i16 == 0 on success. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00459">459</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00555">555</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00016">CWIST_ERR_INT16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00067">headers</a>, and <a class="el" href="../../db/dcc/error_8c_source.html#l00014">make_error()</a>.</p>
 
 </div>
 </div>
@@ -546,7 +555,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00418">418</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00514">514</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -585,7 +594,96 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00375">375</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00471">471</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+
+</div>
+</div>
+<a id="a4cc804901b459dcc6972c9cd4b9ed7c3" name="a4cc804901b459dcc6972c9cd4b9ed7c3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4cc804901b459dcc6972c9cd4b9ed7c3">&#9670;&#160;</a></span>cwist_http_client_set_client_cert()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_http_client_set_client_cert </td>
+          <td>(</td>
+          <td class="paramtype">cwist_http_client *&#160;</td>
+          <td class="paramname"><em>client</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>cert_path</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>key_path</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Configure a client TLS certificate and optional private key (mTLS). </p>
+<p>Pass both <code>cert_path</code> and <code>key_path</code> as NULL to clear any configured client certificate. Passing <code>cert_path</code> alone is permitted when the PEM file contains both certificate and private key; passing <code>key_path</code> without <code>cert_path</code> is rejected.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">client</td><td>Client handle. </td></tr>
+    <tr><td class="paramname">cert_path</td><td>Filesystem path to the client certificate PEM, or NULL. </td></tr>
+    <tr><td class="paramname">key_path</td><td>Filesystem path to the client private key PEM, or NULL. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00383">383</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+
+</div>
+</div>
+<a id="ab37657807204e9b845310749d6209564" name="ab37657807204e9b845310749d6209564"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab37657807204e9b845310749d6209564">&#9670;&#160;</a></span>cwist_http_client_set_connect_timeout_ms()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void cwist_http_client_set_connect_timeout_ms </td>
+          <td>(</td>
+          <td class="paramtype">cwist_http_client *&#160;</td>
+          <td class="paramname"><em>client</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">long&#160;</td>
+          <td class="paramname"><em>timeout_ms</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Set TCP/TLS connection timeout in milliseconds. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">client</td><td>Client handle. </td></tr>
+    <tr><td class="paramname">timeout_ms</td><td>Connection timeout in milliseconds, 0 for libcurl default. Negative values are ignored. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00352">352</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -618,7 +716,7 @@ Functions</h2></td></tr>
 <p>Allow <a href="file://">file://</a> requests only below a configured directory. </p>
 <p>File URLs are rejected by default. The root is canonicalized when set, and each requested file must resolve inside it. Pass NULL to disable file URLs. </p><dl class="section return"><dt>Returns</dt><dd>0 on success, -1 for an invalid client, root, or unsupported host. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00349">349</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00445">445</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>
@@ -658,7 +756,50 @@ Functions</h2></td></tr>
 </dl>
 <p>Redirects are not followed for requests with custom headers, preventing application credentials from being forwarded to another origin. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00301">301</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00312">312</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+
+</div>
+</div>
+<a id="ab2b0da1841c7a54c99116c2aabd056a0" name="ab2b0da1841c7a54c99116c2aabd056a0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab2b0da1841c7a54c99116c2aabd056a0">&#9670;&#160;</a></span>cwist_http_client_set_proxy()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> cwist_http_client_set_proxy </td>
+          <td>(</td>
+          <td class="paramtype">cwist_http_client *&#160;</td>
+          <td class="paramname"><em>client</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *&#160;</td>
+          <td class="paramname"><em>proxy_url</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Configure an outbound HTTP/HTTPS/SOCKS proxy URL. </p>
+<p>Pass NULL to clear a previously configured proxy. Rejects empty URLs or strings containing control characters (CR/LF/CTLs).</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">client</td><td>Client handle. </td></tr>
+    <tr><td class="paramname">proxy_url</td><td>Proxy URL (e.g. "http://127.0.0.1:8080"), or NULL to clear. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on failure. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00360">360</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -697,7 +838,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00320">320</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d32/http__client_8c_source.html#l00331">331</a> of file <a class="el" href="../../d6/d32/http__client_8c_source.html">http_client.c</a>.</p>
 
 </div>
 </div>

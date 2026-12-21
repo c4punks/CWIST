@@ -4,6 +4,8 @@ var graphql_8c =
     [ "CWIST_GRAPHQL_MAX_DUP_NODES", "dd/d92/graphql_8c.html#aa0b09d823a31204ead5b0ec6aacb9d1e", null ],
     [ "CWIST_GRAPHQL_MAX_REQUEST_SIZE", "dd/d92/graphql_8c.html#ae4d7227ebd16ccafce8b14ecd33aca27", null ],
     [ "CWIST_GRAPHQL_MAX_TOTAL_FIELDS", "dd/d92/graphql_8c.html#a0abc406e4719cd635f23e42241eceee3", null ],
+    [ "CWIST_GRAPHQL_MAX_VALUE_DEPTH", "dd/d92/graphql_8c.html#a86840223ffd3e5839992b2ba606ebc87", null ],
+    [ "CWIST_GRAPHQL_MAX_VALUE_NODES", "dd/d92/graphql_8c.html#ad757188b2dbdb67ac666b728024ffb33", null ],
     [ "CWIST_GRAPHQL_MAX_VAR_DEPTH", "dd/d92/graphql_8c.html#af71f5006a5037eca5746b6b8d77fe51c", null ],
     [ "CWIST_GRAPHQL_MAX_VAR_NODES", "dd/d92/graphql_8c.html#a1c086099ea6416e5aad6548df3cb8de7", null ],
     [ "graphql_field_t", "dd/d92/graphql_8c.html#a86e76c2d912978f67495139681fa5b45", null ],
