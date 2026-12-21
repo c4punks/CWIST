@@ -4,9 +4,14 @@
 #include <cwist/net/grpc/grpc.h>
 #include "../../src/net/grpc/grpc_status_message.h"
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 #include <zlib.h>
 
 #ifdef CWIST_TEST_WRAP
@@ -533,6 +538,153 @@ static void test_response_failures(void) {
 }
 #endif
 
+static void slow_unary(cwist_http_request *req, cwist_http_response *res,
+                       const cwist_grpc_message *message, void *user_ctx) {
+    (void)req;
+    (void)message;
+    int *calls = (int *)user_ctx;
+    if (calls) (*calls)++;
+    struct timespec ts = {0, 50 * 1000 * 1000L}; /* 50ms */
+    nanosleep(&ts, NULL);
+    cwist_grpc_set_response(res, CWIST_GRPC_OK, NULL, "ok", 2);
+}
+
+static void test_unary_grpc_timeout(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    int calls = 0;
+    assert(cwist_app_grpc_unary(app, "cwist.test.Timeout", "Slow", slow_unary, &calls) == 0);
+
+    cwist_test_client *client = cwist_test_client_create(app);
+    assert(client != NULL);
+
+    uint8_t *frame = NULL;
+    size_t frame_len = 0;
+    assert(cwist_grpc_encode_message("hi", 2, 0, &frame, &frame_len) == 0);
+
+    /* 1) grpc-timeout: 0m expires immediately without invoking the handler. */
+    static const cwist_test_client_kv hdr0[] = {{"grpc-timeout", "0m"}};
+    cwist_test_client_request_options opts0 = {
+        .body = (const char *)frame,
+        .body_len = frame_len,
+        .content_type = "application/grpc",
+        .headers = hdr0,
+        .header_count = 1,
+    };
+    cwist_http_response *res =
+        cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Timeout/Slow", &opts0);
+    assert(res != NULL);
+    assert(strcmp(cwist_http_header_get(res->headers, "grpc-status"), "4") == 0);
+    assert(calls == 0);
+    cwist_http_response_destroy(res);
+
+    /* 2) Slow unary handler (50ms) exceeding grpc-timeout: 15m -> DEADLINE_EXCEEDED. */
+    static const cwist_test_client_kv hdr1[] = {{"grpc-timeout", "15m"}};
+    cwist_test_client_request_options opts1 = {
+        .body = (const char *)frame,
+        .body_len = frame_len,
+        .content_type = "application/grpc",
+        .headers = hdr1,
+        .header_count = 1,
+    };
+    res = cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Timeout/Slow", &opts1);
+    assert(res != NULL);
+    assert(strcmp(cwist_http_header_get(res->headers, "grpc-status"), "4") == 0);
+    assert(calls == 1);
+    cwist_http_response_destroy(res);
+
+    /* 3) Generous grpc-timeout: 5S -> OK. */
+    static const cwist_test_client_kv hdr2[] = {{"grpc-timeout", "5S"}};
+    cwist_test_client_request_options opts2 = {
+        .body = (const char *)frame,
+        .body_len = frame_len,
+        .content_type = "application/grpc",
+        .headers = hdr2,
+        .header_count = 1,
+    };
+    res = cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Timeout/Slow", &opts2);
+    assert(res != NULL);
+    assert(strcmp(cwist_http_header_get(res->headers, "grpc-status"), "0") == 0);
+    assert(calls == 2);
+    cwist_http_response_destroy(res);
+
+    cwist_free(frame);
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+}
+
+typedef struct {
+    cwist_app *src;
+    volatile int stop;
+} clone_race_ctx;
+
+static void *clone_mutator_thread(void *arg) {
+    clone_race_ctx *ctx = (clone_race_ctx *)arg;
+    for (int i = 0; i < 60 && !ctx->stop; i++) {
+        (void)cwist_app_grpc_health_set_status(ctx->src, "svc.A", i & 1);
+        (void)cwist_app_grpc_unary(ctx->src, "cwist.test.Race", "Dyn", slow_unary, NULL);
+        (void)cwist_app_grpc_unregister(ctx->src, "cwist.test.Race", "Dyn", NULL);
+    }
+    return NULL;
+}
+
+static void test_routes_clone_concurrent(void) {
+    cwist_app *src = cwist_app_create();
+    assert(src != NULL);
+    assert(cwist_app_grpc_health(src) == 0);
+    assert(cwist_app_grpc_health_set_status(src, "svc.A", 1) == 0);
+    assert(cwist_app_grpc_reflection(src) == 0);
+    assert(cwist_app_grpc_unary(src, "cwist.test.Race", "Stable", slow_unary, NULL) == 0);
+
+    clone_race_ctx ctx = {.src = src, .stop = 0};
+    pthread_t th;
+    assert(pthread_create(&th, NULL, clone_mutator_thread, &ctx) == 0);
+    for (int i = 0; i < 40; i++) {
+        cwist_app *dst = cwist_app_create();
+        assert(dst != NULL);
+        assert(cwist_grpc_routes_clone(dst, src) == 0);
+        cwist_app_destroy(dst);
+    }
+    ctx.stop = 1;
+    pthread_join(th, NULL);
+    cwist_app_destroy(src);
+}
+
+static int dummy_decode_cb(void *ctx, const cwist_grpc_message *message) {
+    (void)ctx;
+    (void)message;
+    return 0;
+}
+
+static void *decoder_gc_worker(void *arg) {
+    cwist_grpc_decoder *dec = (cwist_grpc_decoder *)arg;
+    /* Feed header (10 bytes) + 2 bytes of payload so decoder->payload stays allocated. */
+    static const uint8_t partial[7] = {0, 0, 0, 0, 10, 'a', 'b'};
+    assert(cwist_grpc_decoder_feed(dec, partial, sizeof(partial), dummy_decode_cb, NULL) == 0);
+    assert(dec->payload != NULL);
+    /* Thread exit runs the full-GC scope sweep; disowned decoder->payload must survive. */
+    return NULL;
+}
+
+static void test_decoder_full_gc_cross_thread(void) {
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        cwist_full_gc(true);
+        cwist_grpc_decoder dec;
+        cwist_grpc_decoder_init(&dec, 1024);
+        pthread_t th;
+        assert(pthread_create(&th, NULL, decoder_gc_worker, &dec) == 0);
+        pthread_join(th, NULL);
+        assert(dec.payload != NULL && dec.payload[0] == 'a' && dec.payload[1] == 'b');
+        cwist_grpc_decoder_destroy(&dec);
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_response_failures();
@@ -1043,6 +1195,9 @@ int main(void) {
     cwist_pb_writer_free(&request_pb);
 
     test_unregister();
+    test_unary_grpc_timeout();
+    test_routes_clone_concurrent();
+    test_decoder_full_gc_cross_thread();
     printf("test_grpc: OK\n");
     return 0;
 }

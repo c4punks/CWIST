@@ -58,21 +58,25 @@ static const char *JQ_DEAD_LETTER_SCRIPT =
     "if #p == 0 or not p[1] or p[1][1] ~= ARGV[1] then return 0 end\n"
     "redis.call('RPUSH', KEYS[3], ARGV[2])\n"
     "redis.call('XACK', KEYS[1], KEYS[2], ARGV[1])\n"
+    "redis.call('XDEL', KEYS[1], ARGV[1])\n"
     "redis.call('HDEL', KEYS[4], ARGV[1])\n"
     "return 1\n";
 
-/* Atomically acknowledges a stream entry and drops its attempts hash entry. */
+/* Atomically acknowledges a stream entry, removes it from the stream, and
+ * drops its attempts hash entry. */
 static const char *JQ_ACK_SCRIPT =
     "local ok = redis.call('XACK', KEYS[1], KEYS[2], ARGV[1])\n"
+    "if ok > 0 then redis.call('XDEL', KEYS[1], ARGV[1]) end\n"
     "redis.call('HDEL', KEYS[3], ARGV[1])\n"
     "return ok\n";
 
-/* Atomically schedules a nacked job: XACK, then either park it in the
+/* Atomically schedules a nacked job: XACK + XDEL, then either park it in the
  * delay zset or dead-letter it. Returns 1 (delayed), 2 (dead-lettered),
  * 0 (entry no longer pending). */
 static const char *JQ_NACK_SCRIPT =
     "local ok = redis.call('XACK', KEYS[1], KEYS[2], ARGV[1])\n"
     "if ok == 0 then return 0 end\n"
+    "redis.call('XDEL', KEYS[1], ARGV[1])\n"
     "redis.call('HDEL', KEYS[5], ARGV[1])\n"
     "if tonumber(ARGV[2]) > tonumber(ARGV[3]) or "
     "(ARGV[2] == '4294967295' and ARGV[3] == '4294967295') then\n"
@@ -213,8 +217,10 @@ static bool jq_opts_init(cwist_job_queue_t *q, const cwist_job_queue_opts_t *opt
     if (!opts || !opts->name || !*opts->name) return false;
     if (opts->retry_delay_ms > (uint64_t)INT64_MAX) return false;
     q->name = cwist_strdup(opts->name);
+    if (q->name && cwist_full_gc_enabled()) cwist_gc_scope_disown(q->name);
     q->consumer =
         opts->consumer && *opts->consumer ? cwist_strdup(opts->consumer) : jq_default_consumer();
+    if (q->consumer && cwist_full_gc_enabled()) cwist_gc_scope_disown(q->consumer);
     q->visibility_timeout_ms =
         opts->visibility_timeout_ms ? opts->visibility_timeout_ms : CWIST_JQ_DEFAULT_VISIBILITY_MS;
 #ifdef CWIST_NATS
@@ -394,7 +400,11 @@ static cwist_job_t *jq_job_from_entry(cwist_job_queue_t *q, const cwist_redis_re
     memset(job, 0, sizeof(*job));
     job->q = q;
     job->id = cwist_strndup(id->str, id->len);
-    if (type && type->str && type->len) job->type = cwist_strndup(type->str, type->len);
+    if (job->id && cwist_full_gc_enabled()) cwist_gc_scope_disown(job->id);
+    if (type && type->str && type->len) {
+        job->type = cwist_strndup(type->str, type->len);
+        if (job->type && cwist_full_gc_enabled()) cwist_gc_scope_disown(job->type);
+    }
     job->payload_len = payload && payload->str ? payload->len : 0;
     if (job->payload_len) {
         job->payload = cwist_alloc(job->payload_len);
@@ -425,13 +435,13 @@ static cwist_error_t jq_redis_delivery_count(cwist_job_queue_t *q, const char *i
     return err;
 }
 
-/** Run a fire-and-forget command; true when it succeeded. */
-static bool jq_redis_run(cwist_redis_t *conn, size_t argc, const void *const *argv,
-                         const size_t *argv_lens) {
+/** Run a command whose reply payload is discarded; propagates Redis errors. */
+static cwist_error_t jq_redis_run(cwist_redis_t *conn, size_t argc, const void *const *argv,
+                                  const size_t *argv_lens) {
     cwist_redis_reply_t *reply = NULL;
     cwist_error_t err = jq_redis_cmd(conn, argc, argv, argv_lens, &reply);
     cwist_redis_reply_free(reply);
-    return cwist_error_is_ok(&err);
+    return err;
 }
 
 /** Dead-letter a stream entry atomically only if still pending and RPUSH succeeds. */
@@ -460,19 +470,20 @@ static bool jq_redis_dead_letter(cwist_job_queue_t *q, const char *id, size_t id
     return cwist_error_is_ok(&err) && rc >= 0;
 }
 
-/** Reclaim entries whose visibility timeout expired; may dead-letter some. */
-static cwist_job_t *jq_redis_autoclaim(cwist_job_queue_t *q) {
+/** Reclaim at most one expired pending entry; may dead-letter exhausted ones. */
+static cwist_error_t jq_redis_autoclaim(cwist_job_queue_t *q, cwist_job_t **out_job) {
+    *out_job = NULL;
     jq_redis_t *rs = &q->u.redis;
     char vis[32];
     int vis_len = snprintf(vis, sizeof(vis), "%llu", (unsigned long long)q->visibility_timeout_ms);
     char cursor[64] = "0-0";
     size_t cursor_len = 3;
-    const char *count[] = {"128"};
+    const char *count = "1";
     cwist_job_t *job = NULL;
 
     for (unsigned int page = 0; page < CWIST_JQ_MAX_AUTOCLAIM_PAGES && !job; page++) {
         const void *argv[] = {"XAUTOCLAIM", rs->stream, CWIST_JQ_GROUP, rs->consumer,
-                              vis,          cursor,     "COUNT",        count[0]};
+                              vis,          cursor,     "COUNT",        count};
         size_t lens[] = {10,
                          strlen(rs->stream),
                          strlen(CWIST_JQ_GROUP),
@@ -480,12 +491,12 @@ static cwist_job_t *jq_redis_autoclaim(cwist_job_queue_t *q) {
                          (size_t)vis_len,
                          cursor_len,
                          5,
-                         3};
+                         1};
         cwist_redis_reply_t *reply = NULL;
         cwist_error_t err = jq_redis_cmd(rs->conn, 8, argv, lens, &reply);
         if (!cwist_error_is_ok(&err) || !reply || reply->type != '*' || reply->elements < 2) {
             cwist_redis_reply_free(reply);
-            break;
+            return jq_err(CWIST_FAILURE);
         }
         const cwist_redis_reply_t *entries = reply->element[1];
         if (entries && entries->type == '*') {
@@ -527,11 +538,14 @@ static cwist_job_t *jq_redis_autoclaim(cwist_job_queue_t *q) {
         cwist_redis_reply_free(reply);
         if (!more) break;
     }
-    return job;
+    *out_job = job;
+    return jq_err(0);
 }
 
 /** Read one new entry (BLOCK up to block_ms). */
-static cwist_job_t *jq_redis_readgroup(cwist_job_queue_t *q, uint64_t block_ms) {
+static cwist_error_t jq_redis_readgroup(cwist_job_queue_t *q, uint64_t block_ms,
+                                        cwist_job_t **out_job) {
+    *out_job = NULL;
     jq_redis_t *rs = &q->u.redis;
     char block[32];
     int block_len = snprintf(block, sizeof(block), "%llu", (unsigned long long)block_ms);
@@ -551,9 +565,19 @@ static cwist_job_t *jq_redis_readgroup(cwist_job_queue_t *q, uint64_t block_ms) 
                      1};
     cwist_redis_reply_t *reply = NULL;
     cwist_error_t err = jq_redis_cmd(rs->conn, 11, argv, lens, &reply);
-    if (!cwist_error_is_ok(&err) || !reply || reply->type != '*' || reply->elements < 1) {
+    if (!cwist_error_is_ok(&err) || !reply) {
         cwist_redis_reply_free(reply);
-        return NULL;
+        return jq_err(CWIST_FAILURE);
+    }
+    /* XREADGROUP BLOCK timeout returns nil bulk string ($-1) or nil/empty array. */
+    if ((reply->type == '$' && reply->integer == -1) ||
+        (reply->type == '*' && (reply->integer == -1 || reply->elements == 0))) {
+        cwist_redis_reply_free(reply);
+        return jq_err(0);
+    }
+    if (reply->type != '*') {
+        cwist_redis_reply_free(reply);
+        return jq_err(CWIST_FAILURE);
     }
     cwist_job_t *job = NULL;
     const cwist_redis_reply_t *top = reply->element[0];
@@ -575,11 +599,12 @@ static cwist_job_t *jq_redis_readgroup(cwist_job_queue_t *q, uint64_t block_ms) 
         }
     }
     cwist_redis_reply_free(reply);
-    return job;
+    *out_job = job;
+    return jq_err(0);
 }
 
-/** @brief Move delayed blobs whose due time passed back onto the stream (Lua, fire-and-forget). */
-static void jq_redis_reap_delay(cwist_job_queue_t *q) {
+/** @brief Move delayed blobs whose due time passed back onto the stream (Lua). */
+static cwist_error_t jq_redis_reap_delay(cwist_job_queue_t *q) {
     jq_redis_t *rs = &q->u.redis;
     char now[32];
     int now_len = snprintf(now, sizeof(now), "%llu", (unsigned long long)jq_wall_now_ms());
@@ -592,21 +617,25 @@ static void jq_redis_reap_delay(cwist_job_queue_t *q) {
                      strlen(rs->stream),
                      strlen(rs->attempts),
                      (size_t)now_len};
-    jq_redis_run(rs->conn, 7, argv, lens);
+    return jq_redis_run(rs->conn, 7, argv, lens);
 }
 
 /**
  * @brief Redis backend: claim one job within timeout_ms.
  * @return 0 with *job set on success; CWIST_ERROR_TIMEOUT when the deadline
- *         passes with no job. Polls reaped delayed jobs, then stale pending
- *         entries, then blocks for new entries.
+ *         passes with no job; CWIST_FAILURE on Redis I/O or protocol error.
+ *         Polls reaped delayed jobs, then stale pending entries, then blocks
+ *         for new entries.
  */
 static cwist_error_t jq_redis_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cwist_job_t **job) {
     uint64_t deadline = jq_deadline_after(timeout_ms);
     bool polled = false;
     for (;;) {
-        jq_redis_reap_delay(q);
-        cwist_job_t *found = jq_redis_autoclaim(q);
+        cwist_error_t err = jq_redis_reap_delay(q);
+        if (!cwist_error_is_ok(&err)) return err;
+        cwist_job_t *found = NULL;
+        err = jq_redis_autoclaim(q, &found);
+        if (!cwist_error_is_ok(&err)) return err;
         if (found) {
             *job = found;
             return jq_err(0);
@@ -616,12 +645,23 @@ static cwist_error_t jq_redis_claim(cwist_job_queue_t *q, uint64_t timeout_ms, c
         polled = true;
         uint64_t block = deadline > now ? deadline - now : 1;
         if (block > CWIST_JQ_MAX_POLL_SLICE_MS) block = CWIST_JQ_MAX_POLL_SLICE_MS;
-        found = jq_redis_readgroup(q, block);
+        uint64_t before_read = jq_now_ms();
+        err = jq_redis_readgroup(q, block, &found);
+        if (!cwist_error_is_ok(&err)) return err;
         if (found) {
             *job = found;
             return jq_err(0);
         }
-        if (jq_now_ms() >= deadline) return jq_err(CWIST_ERROR_TIMEOUT);
+        uint64_t after_read = jq_now_ms();
+        if (after_read >= deadline) return jq_err(CWIST_ERROR_TIMEOUT);
+        /* Avoid busy-spinning if XREADGROUP returned without blocking (e.g.,
+         * skipped malformed entry or non-blocking peer). */
+        if (after_read == before_read) {
+            uint64_t rem = deadline - after_read;
+            uint64_t backoff_ms = rem < 10 ? rem : 10;
+            struct timespec ts = {0, (long)(backoff_ms * 1000000L)};
+            nanosleep(&ts, NULL);
+        }
     }
 }
 
@@ -720,6 +760,7 @@ cwist_job_queue_t *cwist_job_queue_create_redis(cwist_redis_t *conn,
     rs->dead = jq_key(q->name, "dead");
     rs->delay = jq_key(q->name, "delay");
     rs->consumer = cwist_strdup(q->consumer);
+    if (rs->consumer && cwist_full_gc_enabled()) cwist_gc_scope_disown(rs->consumer);
     if (!rs->stream || !rs->attempts || !rs->dead || !rs->delay || !rs->consumer) goto fail;
 
     const void *argv[] = {"EVAL", JQ_GROUP_SCRIPT, "1", rs->stream, CWIST_JQ_GROUP};
@@ -1066,6 +1107,7 @@ static cwist_error_t jq_nats_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cw
             char id_buf[32];
             snprintf(id_buf, sizeof(id_buf), "%llu", (unsigned long long)meta->Sequence.Stream);
             j->id = cwist_strdup(id_buf);
+            if (j->id && cwist_full_gc_enabled()) cwist_gc_scope_disown(j->id);
             int dlen = natsMsg_GetDataLength(msg);
             j->payload_len = dlen > 0 ? (size_t)dlen : 0;
             if (j->payload_len) {
@@ -1076,8 +1118,10 @@ static cwist_error_t jq_nats_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cw
                 }
             }
             const char *type = NULL;
-            if (natsMsgHeader_Get(msg, "Cwist-Type", &type) == NATS_OK && type && *type)
+            if (natsMsgHeader_Get(msg, "Cwist-Type", &type) == NATS_OK && type && *type) {
                 j->type = cwist_strdup(type);
+                if (j->type && cwist_full_gc_enabled()) cwist_gc_scope_disown(j->type);
+            }
             j->attempts = (uint32_t)delivered;
             jsMsgMetaData_Destroy(meta);
             if (!j->id || (type && *type && !j->type) || (j->payload_len && !j->payload)) {
