@@ -111,10 +111,11 @@
 1	src/sys/app/app.c:free(h3_p);
 1	src/sys/app/app.c:free(payload);
 1	src/sys/app/app.c:struct h3_thread_payload *h3_p = malloc(sizeof(*h3_p));
+1	src/sys/app/compress.c:char *grown = (char *)realloc(out_buf, next_cap);
 1	src/sys/app/compress.c:char *out_buf = (char *)malloc(out_cap);
 1	src/sys/app/compress.c:char *tmp = (char *)realloc(bs->accum, new_cap);
 1	src/sys/app/compress.c:char *tmp = (char *)realloc(zs->accum, new_cap);
-1	src/sys/app/compress.c:char *total_in = (char *)malloc(total_in_len);
+1	src/sys/app/compress.c:char *total_in = (char *)malloc(total_in_len > 0 ? total_in_len : 1);
 1	src/sys/app/compress.c:cwist_brotli_state_t *bs = (cwist_brotli_state_t *)calloc(1, sizeof(*bs));
 1	src/sys/app/compress.c:cwist_zstd_state_t *zs = (cwist_zstd_state_t *)calloc(1, sizeof(*zs));
 1	src/sys/app/compress.c:free(bs);
@@ -122,8 +123,8 @@
 2	src/sys/app/compress.c:free(bs->out);
 1	src/sys/app/compress.c:free(encoded);
 4	src/sys/app/compress.c:free(merged);
-1	src/sys/app/compress.c:free(out_buf);
-2	src/sys/app/compress.c:free(total_in);
+3	src/sys/app/compress.c:free(out_buf);
+5	src/sys/app/compress.c:free(total_in);
 6	src/sys/app/compress.c:free(zs);
 1	src/sys/app/compress.c:free(zs->accum);
 2	src/sys/app/compress.c:free(zs->out);
