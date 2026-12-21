@@ -310,6 +310,18 @@ impl Http3Client {
         response.ok_or(Error::Call("cwist_http3_client_request"))
     }
 
+    /// Progresses the client's UDP and QUIC state machine, waiting up to
+    /// `timeout` (at least 1 ms) for a packet. Drives any open HTTP/3
+    /// connection, including raw QUIC datagrams between requests.
+    pub fn poll(&mut self, timeout: Duration) -> Result<(), Error> {
+        // SAFETY: the client is live; `cwist_webtransport_client_poll` drives
+        // the client's QUIC engine regardless of WebTransport.
+        rc(
+            unsafe { sys::cwist_webtransport_client_poll(self.raw.as_ptr(), millis(timeout)) },
+            "cwist_webtransport_client_poll",
+        )
+    }
+
     /// Sends one unreliable datagram on the open connection. Datagrams
     /// must be enabled.
     pub fn send_datagram(&mut self, data: &[u8]) -> Result<(), Error> {

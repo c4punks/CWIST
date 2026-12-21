@@ -48,12 +48,26 @@ def public_functions(text: str) -> set[str]:
     }
 
 
+_C_COMMENT_OR_LITERAL_RE = re.compile(
+    r"//[^\n]*"
+    r"|/\*.*?\*/"
+    r'|"(?:\\.|[^"\\\n])*"'
+    r"|'(?:\\.|[^'\\\n])*'",
+    re.S,
+)
+
+
+def strip_c_comments_and_strings(text: str) -> str:
+    return _C_COMMENT_OR_LITERAL_RE.sub(" ", text)
+
+
 def referenced_names(root: Path) -> set[str]:
     wired = parse_test_targets((root / "Makefile").read_text())
     names: set[str] = set()
     for path in sorted((root / "tests").glob("test_*.c")):
         if path.stem in wired:
-            names |= set(re.findall(r"\bcwist_[A-Za-z0-9_]+", path.read_text(errors="replace")))
+            stripped = strip_c_comments_and_strings(path.read_text(errors="replace"))
+            names |= set(re.findall(r"\bcwist_[A-Za-z0-9_]+", stripped))
     return names
 
 

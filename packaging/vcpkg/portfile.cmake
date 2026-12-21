@@ -9,7 +9,7 @@
 vcpkg_download_distfile(ARCHIVE
     URLS "https://github.com/c4punks/CWIST/releases/download/v${VERSION}/cwist-${VERSION}.tar.gz"
     FILENAME "cwist-${VERSION}.tar.gz"
-    SHA512 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 # fill on release
+    SHA512 c8747a62732845aa1bf06be04b6930b5e2fa12573d0000af9040b7efaed6441cec225ee302ac174f1f65e74391ad67911f82afcb600150a08c0ee4cb3114d3e4
 )
 
 vcpkg_extract_source_archive(
@@ -26,7 +26,10 @@ vcpkg_configure_make(
 
 vcpkg_install_make(
     INSTALL_TARGET install
-    OPTIONS "PREFIX=${CURRENT_PACKAGES_DIR}"
+    OPTIONS
+        "PREFIX=${CURRENT_PACKAGES_DIR}"
+        "CWIST_SQLITE_FTS5=1"
+        "VERSION=${VERSION}"
 )
 
 vcpkg_fixup_pkgconfig()

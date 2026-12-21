@@ -148,7 +148,6 @@ cwist_webtransport_client_close  # raw only by design: WebTransport is not bound
 cwist_webtransport_client_is_open  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_open_bidi  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_open_uni  # raw only by design: WebTransport is not bound (project decision)
-cwist_webtransport_client_poll  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_send_datagram  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_stream_close  # raw only by design: WebTransport is not bound (project decision)
 cwist_webtransport_client_stream_flush  # raw only by design: WebTransport is not bound (project decision)
