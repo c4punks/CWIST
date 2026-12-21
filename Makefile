@@ -2458,7 +2458,7 @@ test_bdr test_bdr_cache:
 	@echo "CWIST_DB=0: skipping $@"
 endif
 
-install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
+install: $(if $(filter 1,$(CWIST_DB)),$(SQLITE_DIR)/sqlite3.c) $(LIB_NAME) $(PC_FILE)
 	@echo "Installing CWIST library to $(LIBDIR)..."
 	install -d $(INSTALL_LIBDIR)
 	install -m 644 $(LIB_NAME) $(INSTALL_LIBDIR)/
@@ -2488,7 +2488,9 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 		install -m 644 $(LSQUIC_SRC_DIR)/include/lsquic.h $(INSTALL_VENDOR_INCLUDEDIR)/lsquic/; \
 	fi
 	cp -R $(URIPARSER_DIR)/include/uriparser/. $(INSTALL_VENDOR_INCLUDEDIR)/uriparser/
+ifeq ($(CWIST_DB),1)
 	install -m 644 $(SQLITE_DIR)/sqlite3.h $(SQLITE_DIR)/sqlite3ext.h $(INSTALL_VENDOR_INCLUDEDIR)/
+endif
 	find $(INSTALL_VENDOR_INCLUDEDIR) -type d -exec chmod 755 {} \;
 	find $(INSTALL_VENDOR_INCLUDEDIR) -type f -exec chmod 644 {} \;
 	@echo "Installing pkg-config file to $(PCDIR)..."
@@ -2505,7 +2507,8 @@ install: $(SQLITE_DIR)/sqlite3.c $(LIB_NAME) $(PC_FILE)
 		"$(LIBTTAK_DIR)/LICENSE:libttak:LICENSE" \
 		"$(CJSON_DIR)/LICENSE:cjson:LICENSE" \
 		"lib/cnats/LICENSE:cnats:LICENSE" \
-		"$(URIPARSER_DIR)/COPYING.BSD-3-Clause:uriparser:COPYING.BSD-3-Clause"; do \
+		"$(URIPARSER_DIR)/COPYING.BSD-3-Clause:uriparser:COPYING.BSD-3-Clause" \
+		"$(USRSCTP_DIR)/LICENSE.md:usrsctp:LICENSE.md"; do \
 		src="$${spec%%:*}"; rest="$${spec#*:}"; comp="$${rest%%:*}"; \
 		if [ -f "$$src" ]; then \
 			install -d $(DESTDIR)$(PREFIX)/share/doc/cwist/licenses/$$comp; \
@@ -2606,6 +2609,7 @@ dist:
 clean:
 	@echo "Cleaning up build artifacts..."
 	rm -f $(OBJS) $(LIB_NAME) $(PC_FILE)
+	rm -f .build-flags .build-sqlite-flags .build-fat .build-pc-flags
 	rm -rf include/cwist/vendor
 	rm -f $(TEST_TARGETS) http3_migration_server conformance-server cwist-conformance
 	rm -rf $(TUTORIALS_BUILD_DIR)
@@ -2613,6 +2617,8 @@ clean:
 	rm -rf $(URIPARSER_BUILD_DIR)
 	@rm -rf $(CNATS_DIR)/build
 	@rm -rf $(BORINGSSL_BUILD_DIR)
+	@rm -rf $(MBEDTLS_BUILD_DIR)
+	@rm -rf $(USRSCTP_BUILD_DIR)
 	@rm -rf $(LSQUIC_WORK_DIR)
 	-@$(MAKE) -C $(LIBTTAK_DIR) clean || true
 

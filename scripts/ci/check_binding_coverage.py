@@ -93,7 +93,45 @@ def reachable_functions(root: Path, binding: str) -> set[str]:
 
 
 def strip_strings(text: str) -> str:
-    return re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
+    text = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
+    return re.sub(r"'(?:\\.|[^'\\\n])*'", "''", text)
+
+
+_ZIG_TEST_BLOCK_RE = re.compile(r'\btest\s+(?:""\s*|[A-Za-z_][A-Za-z0-9_]*\s*)?\{')
+_D_UNITTEST_BLOCK_RE = re.compile(r"\bunittest\s*\{")
+
+
+def strip_brace_blocks(text: str, header_re: re.Pattern[str]) -> str:
+    """Remove brace-delimited blocks matching header_re (expects comments/strings stripped)."""
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        m = header_re.search(text, pos)
+        if not m:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:m.start()])
+        depth = 1
+        i = m.end()
+        while i < n and depth > 0:
+            ch = text[i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            i += 1
+        out.append(" ")
+        pos = i
+    return "".join(out)
+
+
+def strip_test_blocks(text: str, binding: str) -> str:
+    if binding == "zig":
+        return strip_brace_blocks(text, _ZIG_TEST_BLOCK_RE)
+    if binding == "d":
+        return strip_brace_blocks(text, _D_UNITTEST_BLOCK_RE)
+    return text
 
 
 def wrapped_functions(root: Path, binding: str) -> set[str]:
@@ -102,7 +140,8 @@ def wrapped_functions(root: Path, binding: str) -> set[str]:
     for path in sorted((root / directory).rglob(glob)):
         if path.name in skip or path.name.endswith("_test.zig"):
             continue
-        names |= set(call_re.findall(strip_strings(strip_comments(path.read_text()))))
+        cleaned = strip_test_blocks(strip_strings(strip_comments(path.read_text())), binding)
+        names |= set(call_re.findall(cleaned))
     return names & set(baseline_functions(root))
 
 

@@ -44,8 +44,9 @@ linked even when another OpenSSL is installed.
 Every `cwist_*` function, type and variable declared by the canonical headers
 listed in `cwist-sys/wrapper.h` (all of `include/cwist/<area>/`, plus
 `openapi.h` and `livemsg.h`), minus `cwist-sys/blocklist.txt` (the lwIP
-bare-metal port functions). That is 905 of the 913 functions in
-`docs/api/v4.0-api-baseline.txt`. Besides those, the cJSON API (JSON results),
+bare-metal port functions). That is 926 of the 934 functions in
+`docs/api/v4.0-api-baseline.txt` on Linux (with Linux-only symbols tracked in
+`bindings/platform-only.txt`). Besides those, the cJSON API (JSON results),
 the SQLite prepared-statement calls the `Db` parameter binding uses,
 `sqlite3_malloc64` and `sqlite3_free` (the NukeDB image buffers),
 `siphash24`, `make_error` and the C library's `free` (for the buffers
@@ -365,13 +366,15 @@ the test binary.
 
 ### Not wrapped
 
-The safe crate calls 778 of the 934 baseline functions.
-`cwist/api-unwrapped.txt` lists the other 156, each with its reason. All
+The safe crate calls 780 of the 934 baseline functions.
+`cwist/api-unwrapped.txt` lists the other 154, each with its reason. All
 are `raw only by design`: allocator and GC internals, the reactor fd and
 timer primitives and io_uring, the accept loops and per-connection entry
 points behind `App::listen`, HTTP/2 flow control and stream takeover
-hooks, the `writer_fast.h` primitives, WebTransport (not bound by project
-decision), the lwIP bare-metal port, and `cwist_metric_set` and
+hooks, the `writer_fast.h` primitives, WebTransport session/stream APIs
+(not bound by project decision; `Http3Client::poll` wraps
+`cwist_webtransport_client_poll` because it drives raw QUIC datagrams),
+the lwIP bare-metal port, and `cwist_metric_set` and
 `cwist_metric_observe`, whose `long double` parameter Rust cannot pass
 (`metrics::set` and `metrics::observe` call the `_f64` forms). No entry
 is waiting for a C API change.

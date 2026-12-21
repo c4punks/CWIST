@@ -184,6 +184,13 @@ pub const Http3Client = struct {
         if (c.cwist_http3_client_enable_datagram_channel(self.raw, @intFromBool(enabled)) != 0) return error.Config;
     }
 
+    /// Progresses the client's UDP and QUIC state machine, waiting up to
+    /// `timeout_ms` (clamped to at least 1 ms by the C implementation) for a
+    /// packet. Required to drive raw QUIC datagrams between requests.
+    pub fn poll(self: Http3Client, timeout_ms: u31) Error!void {
+        if (c.cwist_webtransport_client_poll(self.raw, timeout_ms) != 0) return error.Rejected;
+    }
+
     /// Sends one unreliable datagram on the current connection.
     pub fn sendDatagram(self: Http3Client, data: []const u8) Error!void {
         if (c.cwist_http3_client_send_datagram(self.raw, data.ptr, data.len) != 0) return error.Rejected;
@@ -342,4 +349,119 @@ pub const tls = struct {
     pub fn idleTimeoutMs() u64 {
         return c.cwist_https_idle_timeout_ms();
     }
+
+    /// Protocol selected by ALPN on an established TLS connection.
+    pub const Protocol = enum {
+        none,
+        http11,
+        http2,
+        http3,
+    };
+
+    /// Standalone HTTPS/TLS server context on caller-managed sockets.
+    pub const Context = struct {
+        raw: *c.cwist_https_context,
+
+        /// Initializes a TLS context from PEM certificate and private key files.
+        pub fn init(cert_path: [:0]const u8, key_path: [:0]const u8) Error!Context {
+            var out: [*c]c.cwist_https_context = null;
+            if (!consume(c.cwist_https_init_context(&out, try z(cert_path), try z(key_path)))) return error.Config;
+            if (out == null) return error.NoMemory;
+            return .{ .raw = out };
+        }
+
+        /// Initializes a TLS context with explicit HTTP/2 and HTTP/3 ALPN options.
+        pub fn initWithOptions(
+            cert_path: [:0]const u8,
+            key_path: [:0]const u8,
+            enable_http2: bool,
+            enable_http3: bool,
+            app: ?*root.App,
+        ) Error!Context {
+            var opts: c.cwist_https_options = .{
+                .enable_http2 = enable_http2,
+                .enable_http3 = enable_http3,
+            };
+            var out: [*c]c.cwist_https_context = null;
+            const app_ptr: [*c]c.cwist_app = if (app) |a| a.raw else null;
+            if (!consume(c.cwist_https_init_context_with_options(&out, try z(cert_path), try z(key_path), &opts, app_ptr))) return error.Config;
+            if (out == null) return error.NoMemory;
+            return .{ .raw = out };
+        }
+
+        pub fn deinit(self: Context) void {
+            c.cwist_https_destroy_context(self.raw);
+        }
+
+        /// Hot-reloads the certificate chain and private key of this context.
+        pub fn reload(self: Context, cert_path: [:0]const u8, key_path: [:0]const u8, app: ?*root.App) Error!void {
+            const app_ptr: [*c]c.cwist_app = if (app) |a| a.raw else null;
+            if (!consume(c.cwist_https_reload_context(self.raw, try z(cert_path), try z(key_path), app_ptr))) return error.Config;
+        }
+
+        /// Performs the TLS handshake on an accepted TCP socket `client_fd`.
+        pub fn accept(self: Context, client_fd: c_int) Error!Connection {
+            var out: [*c]c.cwist_https_connection = null;
+            if (!consume(c.cwist_https_accept(self.raw, client_fd, &out))) return error.Rejected;
+            if (out == null) return error.NoMemory;
+            return .{ .raw = out };
+        }
+    };
+
+    /// An accepted standalone HTTPS/TLS connection.
+    pub const Connection = struct {
+        raw: *c.cwist_https_connection,
+
+        pub fn close(self: Connection) void {
+            c.cwist_https_close_connection(self.raw);
+        }
+
+        pub fn isIdle(self: Connection) bool {
+            return c.cwist_https_conn_idle(self.raw);
+        }
+
+        pub fn usesHttp2(self: Connection) bool {
+            return c.cwist_https_connection_uses_http2(self.raw);
+        }
+
+        pub fn protocol(self: Connection) Protocol {
+            return switch (c.cwist_https_connection_protocol(self.raw)) {
+                c.CWIST_HTTPS_PROTOCOL_HTTP11 => .http11,
+                c.CWIST_HTTPS_PROTOCOL_HTTP2 => .http2,
+                c.CWIST_HTTPS_PROTOCOL_HTTP3 => .http3,
+                else => .none,
+            };
+        }
+
+        pub fn receiveRequest(self: Connection) ?http.OwnedRequest {
+            const raw = c.cwist_https_receive_request(self.raw);
+            if (raw == null) return null;
+            return .{ .raw = raw };
+        }
+
+        pub fn sendResponse(self: Connection, res: root.Response) Error!void {
+            if (!consume(c.cwist_https_send_response(self.raw, res.raw))) return error.Rejected;
+        }
+
+        pub fn sendResponseHead(self: Connection, res: root.Response) Error!void {
+            if (!consume(c.cwist_https_send_response_head(self.raw, res.raw))) return error.Rejected;
+        }
+
+        /// Serves an HTTP/2 connection that negotiated `h2` over TLS.
+        pub fn serveHttp2(self: Connection, context: anytype, comptime handler: anytype) Error!void {
+            const ContextType = @TypeOf(context);
+            support.checkContext(ContextType);
+            const T = struct {
+                fn call(user: ?*anyopaque, req_raw: [*c]c.cwist_http_request, res_raw: [*c]c.cwist_http_response) callconv(.c) void {
+                    if (req_raw == null or res_raw == null) return;
+                    const req: root.Request = .{ .raw = req_raw };
+                    const res: root.Response = .{ .raw = res_raw };
+                    if (!support.succeeded(handler(support.ctxCast(ContextType, user), req, res)) and !res.isDeferred()) {
+                        res.setStatus(500);
+                    }
+                }
+            };
+            if (!consume(c.cwist_http2_serve_connection(self.raw, support.ctxPtr(context), &T.call))) return error.Rejected;
+        }
+    };
 };
