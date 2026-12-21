@@ -1,8 +1,11 @@
 #include <assert.h>
+#include <arpa/inet.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <errno.h>
@@ -141,6 +144,61 @@ static void test_transfer_sqlite_to_socket(void) {
     printf("cwist_db_transfer_sqlite_to_socket round-trip test passed.\n");
 }
 
+static char *raw_exchange(int sock, const char *sql) {
+    uint32_t len = (uint32_t)strlen(sql);
+    uint32_t net_len = htonl(len);
+    assert(send(sock, &net_len, sizeof(net_len), 0) == (ssize_t)sizeof(net_len));
+    assert(send(sock, sql, len, 0) == (ssize_t)len);
+
+    uint32_t net_resp = 0;
+    assert(recv(sock, &net_resp, sizeof(net_resp), MSG_WAITALL) == (ssize_t)sizeof(net_resp));
+    uint32_t resp_len = ntohl(net_resp);
+    char *buf = (char *)malloc((size_t)resp_len + 1);
+    assert(buf != NULL);
+    assert(recv(sock, buf, resp_len, MSG_WAITALL) == (ssize_t)resp_len);
+    buf[resp_len] = '\0';
+    return buf;
+}
+
+static void test_worker_nonfinite_float_and_embedded_nul(void) {
+    int sock = cwist_db_transfer_sqlite_to_socket(":memory:");
+    assert(sock >= 0);
+
+    /* Non-finite REAL must not serialize as JSON null in typed payload. */
+    char *resp_inf = raw_exchange(sock, "SELECT 1e999 AS p, -1e999 AS n;");
+    cJSON *root = cJSON_Parse(resp_inf);
+    assert(root != NULL);
+    cJSON *status = cJSON_GetObjectItemCaseSensitive(root, "status");
+    assert(cJSON_IsNumber(status) && status->valueint == 0);
+    cJSON *typed = cJSON_GetObjectItemCaseSensitive(root, "typed");
+    cJSON *trows = cJSON_GetObjectItemCaseSensitive(typed, "rows");
+    cJSON *row0 = cJSON_GetArrayItem(trows, 0);
+    cJSON *c0 = cJSON_GetArrayItem(row0, 0);
+    cJSON *c1 = cJSON_GetArrayItem(row0, 1);
+    assert(strcmp(cJSON_GetObjectItemCaseSensitive(c0, "t")->valuestring, "real") == 0);
+    assert(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(c0, "v")));
+    assert(strcmp(cJSON_GetObjectItemCaseSensitive(c0, "v")->valuestring, "Inf") == 0);
+    assert(strcmp(cJSON_GetObjectItemCaseSensitive(c1, "v")->valuestring, "-Inf") == 0);
+    cJSON_Delete(root);
+    free(resp_inf);
+
+    /* Embedded NUL in SQLITE_TEXT must report a distinct error, not "not an error". */
+    char *resp_nul = raw_exchange(sock, "SELECT CAST(x'610062' AS TEXT) AS bad;");
+    root = cJSON_Parse(resp_nul);
+    assert(root != NULL);
+    status = cJSON_GetObjectItemCaseSensitive(root, "status");
+    cJSON *err = cJSON_GetObjectItemCaseSensitive(root, "error");
+    assert(cJSON_IsNumber(status) && status->valueint != 0 && status->valueint != 7);
+    assert(cJSON_IsString(err) && err->valuestring != NULL);
+    assert(strcmp(err->valuestring, "not an error") != 0);
+    assert(strstr(err->valuestring, "NUL") != NULL);
+    cJSON_Delete(root);
+    free(resp_nul);
+
+    close(sock);
+    printf("test_worker_nonfinite_float_and_embedded_nul passed.\n");
+}
+
 int main(void) {
     int sv[2] = {-1, -1};
     int res = cwist_orm_socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, sv);
@@ -171,5 +229,6 @@ int main(void) {
     printf("cwist_orm_socketpair_cloexec unit test passed.\n");
 
     test_transfer_sqlite_to_socket();
+    test_worker_nonfinite_float_and_embedded_nul();
     return 0;
 }
