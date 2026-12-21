@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/app.h>
+#include <cwist/sys/session/session_manager.h>
 #include <cwist/net/http/session.h>
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/cookie.h>
@@ -7,9 +8,12 @@
 #include <cwist/core/mem/gc.h>
 #include "../src/net/http/async_internal.h"
 #include "../src/net/http/session_internal.h"
+#include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <assert.h>
 #include <errno.h>
 #include <unistd.h>
@@ -781,6 +785,43 @@ static void test_session_concurrent_lazy_init(void) {
     puts("[session] concurrent lazy init OK");
 }
 
+static int g_shared_dtor_calls = 0;
+static void shared_payload_dtor(void *p) {
+    (void)p;
+    g_shared_dtor_calls++;
+}
+
+static void test_session_shared_refcount_and_overflow(void) {
+    g_shared_dtor_calls = 0;
+    uint32_t *payload = (uint32_t *)session_shared_alloc(sizeof(uint32_t), shared_payload_dtor);
+    assert(payload != NULL);
+    *payload = 0x12345678u;
+    session_shared_inc(payload);
+    session_shared_dec(payload);
+    assert(g_shared_dtor_calls == 0);
+    assert(*payload == 0x12345678u);
+    session_shared_dec(payload);
+    assert(g_shared_dtor_calls == 1);
+
+    /* #1870: session_shared_inc() at UINT32_MAX must abort rather than silently
+     * skipping increment and risking a premature free / UAF. */
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        void *p = session_shared_alloc(16, NULL);
+        if (!p) _exit(2);
+        struct session_rc_header *hdr =
+            (struct session_rc_header *)((uint8_t *)p - sizeof(struct session_rc_header));
+        hdr->ref_count = UINT32_MAX;
+        session_shared_inc(p);
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+    puts("[session] shared refcount and UINT32_MAX overflow abort OK");
+}
+
 int main(void) {
     test_entropy_short_reads();
 #ifdef CWIST_TEST_WRAP
@@ -799,6 +840,7 @@ int main(void) {
     test_session_secret_reconfiguration();
     test_session_revocation_set_bounded();
     test_session_concurrent_lazy_init();
+    test_session_shared_refcount_and_overflow();
     printf("All session tests passed.\n");
     return 0;
 }

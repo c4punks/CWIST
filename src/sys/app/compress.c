@@ -15,15 +15,18 @@
 #include <strings.h>
 #include <stdio.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include "../../net/http/async_internal.h"
 
 #define CWIST_MAX_BACKENDS 8
+#define CWIST_COMPRESS_MAX_CFGS 16
 
+static pthread_mutex_t g_compress_lock = PTHREAD_MUTEX_INITIALIZER;
 static const cwist_compress_backend *g_backends[CWIST_MAX_BACKENDS];
 static int g_backend_count = 0;
-static size_t g_compress_min_size = 0;
+static _Atomic size_t g_compress_min_size = 0;
 
 typedef struct {
     size_t min_body_size;
@@ -35,15 +38,21 @@ typedef struct {
  *                registry is already full (CWIST_MAX_BACKENDS entries).
  */
 void cwist_compress_register_backend(const cwist_compress_backend *backend) {
-    if (!backend || g_backend_count >= CWIST_MAX_BACKENDS) return;
-    g_backends[g_backend_count++] = backend;
+    if (!backend) return;
+    pthread_mutex_lock(&g_compress_lock);
+    if (g_backend_count < CWIST_MAX_BACKENDS) {
+        g_backends[g_backend_count++] = backend;
+    }
+    pthread_mutex_unlock(&g_compress_lock);
 }
 
 /**
  * @brief Remove all registered compression backends.
  */
 void cwist_compress_unregister_all(void) {
+    pthread_mutex_lock(&g_compress_lock);
     g_backend_count = 0;
+    pthread_mutex_unlock(&g_compress_lock);
 }
 
 /* --- zlib/gzip backend --- */
@@ -638,12 +647,21 @@ static double encoding_quality(const char *accept, const char *coding) {
  */
 static const cwist_compress_backend *select_backend(const char *accept_encoding) {
     if (!accept_encoding) return NULL;
+    const cwist_compress_backend *snapshot[CWIST_MAX_BACKENDS];
+    int count = 0;
+    pthread_mutex_lock(&g_compress_lock);
+    count = g_backend_count;
+    for (int i = 0; i < count; ++i) {
+        snapshot[i] = g_backends[i];
+    }
+    pthread_mutex_unlock(&g_compress_lock);
+
     const cwist_compress_backend *best = NULL;
     double best_quality = 0.0;
-    for (int i = 0; i < g_backend_count; ++i) {
-        double quality = encoding_quality(accept_encoding, g_backends[i]->encoding_name);
+    for (int i = 0; i < count; ++i) {
+        double quality = encoding_quality(accept_encoding, snapshot[i]->encoding_name);
         if (quality > best_quality) {
-            best = g_backends[i];
+            best = snapshot[i];
             best_quality = quality;
         }
     }
@@ -1051,9 +1069,44 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
     cwist_free(out_buf);
 }
 
+static size_t s_compress_min_sizes[CWIST_COMPRESS_MAX_CFGS];
+static int s_compress_cfg_count = 0;
+
+#define CWIST_COMPRESS_DEFINE_WRAPPER(N)                                                      \
+    static void cwist_mw_compress_wrap_##N(cwist_http_request *req, cwist_http_response *res, \
+                                           cwist_handler_func next) {                         \
+        cwist_mw_compress_handler_core(req, res, next, s_compress_min_sizes[N]);              \
+    }
+CWIST_COMPRESS_DEFINE_WRAPPER(0)
+CWIST_COMPRESS_DEFINE_WRAPPER(1)
+CWIST_COMPRESS_DEFINE_WRAPPER(2)
+CWIST_COMPRESS_DEFINE_WRAPPER(3)
+CWIST_COMPRESS_DEFINE_WRAPPER(4)
+CWIST_COMPRESS_DEFINE_WRAPPER(5)
+CWIST_COMPRESS_DEFINE_WRAPPER(6)
+CWIST_COMPRESS_DEFINE_WRAPPER(7)
+CWIST_COMPRESS_DEFINE_WRAPPER(8)
+CWIST_COMPRESS_DEFINE_WRAPPER(9)
+CWIST_COMPRESS_DEFINE_WRAPPER(10)
+CWIST_COMPRESS_DEFINE_WRAPPER(11)
+CWIST_COMPRESS_DEFINE_WRAPPER(12)
+CWIST_COMPRESS_DEFINE_WRAPPER(13)
+CWIST_COMPRESS_DEFINE_WRAPPER(14)
+CWIST_COMPRESS_DEFINE_WRAPPER(15)
+
+static cwist_middleware_func s_compress_wrappers[CWIST_COMPRESS_MAX_CFGS] = {
+    cwist_mw_compress_wrap_0,  cwist_mw_compress_wrap_1,  cwist_mw_compress_wrap_2,
+    cwist_mw_compress_wrap_3,  cwist_mw_compress_wrap_4,  cwist_mw_compress_wrap_5,
+    cwist_mw_compress_wrap_6,  cwist_mw_compress_wrap_7,  cwist_mw_compress_wrap_8,
+    cwist_mw_compress_wrap_9,  cwist_mw_compress_wrap_10, cwist_mw_compress_wrap_11,
+    cwist_mw_compress_wrap_12, cwist_mw_compress_wrap_13, cwist_mw_compress_wrap_14,
+    cwist_mw_compress_wrap_15,
+};
+
 static void cwist_mw_compress_handler(cwist_http_request *req, cwist_http_response *res,
                                       cwist_handler_func next) {
-    cwist_mw_compress_handler_core(req, res, next, g_compress_min_size);
+    size_t min_size = atomic_load_explicit(&g_compress_min_size, memory_order_acquire);
+    cwist_mw_compress_handler_core(req, res, next, min_size);
 }
 
 static void cwist_mw_compress_handler_ex(cwist_http_request *req, cwist_http_response *res,
@@ -1072,16 +1125,40 @@ static void cwist_mw_compress_handler_ex(cwist_http_request *req, cwist_http_res
  * backends, preferred in this order on equal quality. Called at setup time,
  * like cwist_compress_register_backend(). */
 static void register_default_backends(void) {
-    if (g_backend_count != 0) return;
-    cwist_compress_register_backend(cwist_compress_backend_brotli());
-    cwist_compress_register_backend(cwist_compress_backend_zstd());
-    cwist_compress_register_backend(cwist_compress_backend_gzip());
-    cwist_compress_register_backend(cwist_compress_backend_deflate());
+    pthread_mutex_lock(&g_compress_lock);
+    if (g_backend_count == 0) {
+        const cwist_compress_backend *defaults[4] = {
+            cwist_compress_backend_brotli(),
+            cwist_compress_backend_zstd(),
+            cwist_compress_backend_gzip(),
+            cwist_compress_backend_deflate(),
+        };
+        for (size_t i = 0; i < 4 && g_backend_count < CWIST_MAX_BACKENDS; ++i) {
+            if (defaults[i]) g_backends[g_backend_count++] = defaults[i];
+        }
+    }
+    pthread_mutex_unlock(&g_compress_lock);
 }
 
 cwist_middleware_func cwist_mw_compress(size_t min_body_size) {
     register_default_backends();
-    g_compress_min_size = min_body_size;
+    pthread_mutex_lock(&g_compress_lock);
+    for (int i = 0; i < s_compress_cfg_count; ++i) {
+        if (s_compress_min_sizes[i] == min_body_size) {
+            cwist_middleware_func existing = s_compress_wrappers[i];
+            pthread_mutex_unlock(&g_compress_lock);
+            return existing;
+        }
+    }
+    if (s_compress_cfg_count < CWIST_COMPRESS_MAX_CFGS) {
+        int slot = s_compress_cfg_count++;
+        s_compress_min_sizes[slot] = min_body_size;
+        cwist_middleware_func mw = s_compress_wrappers[slot];
+        pthread_mutex_unlock(&g_compress_lock);
+        return mw;
+    }
+    pthread_mutex_unlock(&g_compress_lock);
+    atomic_store_explicit(&g_compress_min_size, min_body_size, memory_order_release);
     return cwist_mw_compress_handler;
 }
 

@@ -5,6 +5,7 @@
 #include <cwist/core/macros.h>
 #include <cwist/core/utils/json_builder.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/siphash/siphash.h>
 #include <cwist/sys/platform.h>
 #include <ctype.h>
@@ -361,11 +362,15 @@ static void cwist_mw_access_log_combined_handler(cwist_http_request *req, cwist_
  */
 static void cwist_mw_access_log_json_handler(cwist_http_request *req, cwist_http_response *res,
                                              cwist_handler_func next) {
-    struct timeval start, end;
-    gettimeofday(&start, NULL);
+    struct timespec mono_start, mono_end;
+    clock_gettime(CLOCK_MONOTONIC, &mono_start);
     next(req, res);
+    clock_gettime(CLOCK_MONOTONIC, &mono_end);
+    struct timeval end;
     gettimeofday(&end, NULL);
-    long msec = (end.tv_sec - start.tv_sec) * 1000 + (end.tv_usec - start.tv_usec) / 1000;
+    long msec = (long)((mono_end.tv_sec - mono_start.tv_sec) * 1000 +
+                       (mono_end.tv_nsec - mono_start.tv_nsec) / 1000000);
+    if (msec < 0) msec = 0;
 
     const char *rid = access_log_request_id(req, res);
     cwist_sstring *ip = cwist_http_request_client_ip(req);
@@ -381,16 +386,17 @@ static void cwist_mw_access_log_json_handler(cwist_http_request *req, cwist_http
     char *rid_text = access_log_escape(rid, true);
     char *path = access_log_escape(req->path ? req->path->data : "-", true);
     char *query = access_log_escape(req->query ? req->query->data : "", true);
-    if (rid_text && path && query) {
+    char *version = access_log_escape(req->version ? req->version->data : "HTTP/1.1", true);
+    if (rid_text && path && query && version) {
         access_log_printf(
             "{\"time\":\"%s\",\"client\":\"%s\",\"rid\":\"%s\",\"method\":\"%s\",\"path\":\"%s%s%s\",\"protocol\":\"%s\",\"status\":%s,\"duration_ms\":%ld,\"req_bytes\":%zu,\"res_bytes\":%s}\n",
             time_buf, ip_str, rid_text, cwist_http_method_to_string(req->method), path,
-            query[0] ? "?" : "", query, req->version ? req->version->data : "HTTP/1.1", status,
-            msec, req_bytes, res_bytes);
+            query[0] ? "?" : "", query, version, status, msec, req_bytes, res_bytes);
     }
     cwist_free(rid_text);
     cwist_free(path);
     cwist_free(query);
+    cwist_free(version);
 
     if (ip) cwist_sstring_destroy(ip);
 }
@@ -802,6 +808,7 @@ cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin) {
         pthread_mutex_unlock(&s_cors_cfg_mutex);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     int slot = s_cors_cfg_count++;
     s_cors_origins[slot] = copy;
     cwist_middleware_func middleware = s_cors_wrappers[slot];
@@ -984,6 +991,7 @@ cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
         pthread_mutex_unlock(&s_jwt_cfg_mutex);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     int slot = s_jwt_cfg_count;
     s_jwt_cfgs[slot].secret = copy;
     s_jwt_cfg_count = slot + 1;

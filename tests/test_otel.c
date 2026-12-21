@@ -197,10 +197,16 @@ int main(void) {
     FAIL_IF(g_otel.exporter_alive || g_otel.count != 0,
             "post-shutdown otel_enqueue is a safe no-op");
 
-    /* Re-initializing after shutdown must not register duplicate atfork hooks. */
+    /* Re-initializing after shutdown must not register duplicate atfork hooks,
+     * and full-GC flushes must not free g_otel.endpoint/service_name (#1858). */
+    cwist_full_gc(true);
     cwist_middleware_func mw2 = cwist_mw_otel_trace(&cfg);
     FAIL_IF(!mw2 || !g_otel.configured || !g_otel.atfork_registered,
             "re-init after shutdown succeeds");
+    cwist_gc_scope_flush();
+    FAIL_IF(strcmp(g_otel.endpoint, endpoint) != 0 ||
+                strcmp(g_otel.service_name, "otel-test") != 0,
+            "g_otel strings survive full-GC flush");
     pid_t child = fork();
     FAIL_IF(child < 0, "fork after otel re-init");
     if (child == 0) _exit(0);
@@ -209,6 +215,29 @@ int main(void) {
                 WEXITSTATUS(cstatus) != 0,
             "child exits cleanly after otel re-init");
     otel_shutdown();
+    cwist_full_gc(false);
+
+    /* #1870: otel_shutdown() bounds total drain time across queued batches when
+     * the collector never replies (stalled socket), instead of waiting
+     * OTEL_EXPORT_TIMEOUT_MS per batch. */
+    int stall_port = 0;
+    int stall_fd = collector_listen(&stall_port);
+    FAIL_IF(stall_fd < 0, "stall socket");
+    char stall_ep[64];
+    snprintf(stall_ep, sizeof(stall_ep), "http://127.0.0.1:%d/v1/traces", stall_port);
+    cwist_otel_cfg_t stall_cfg = {
+        .endpoint = stall_ep, .service_name = "otel-stall", .queue_cap = 32, .batch_size = 1};
+    FAIL_IF(!cwist_mw_otel_trace(&stall_cfg), "stall init");
+    for (int i = 0; i < 6; i++) {
+        otel_span_t s = {.method = CWIST_HTTP_GET, .status = 200};
+        snprintf(s.path, sizeof(s.path), "/stall/%d", i);
+        otel_enqueue(&s);
+    }
+    uint64_t t0 = otel_mono_nanos();
+    otel_shutdown();
+    uint64_t elapsed_ms = (otel_mono_nanos() - t0) / 1000000ULL;
+    close(stall_fd);
+    FAIL_IF(elapsed_ms > 4500, "otel_shutdown exceeded bounded drain budget");
 
     printf("test_otel: OK\n");
     return 0;

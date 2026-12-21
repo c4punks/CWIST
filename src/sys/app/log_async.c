@@ -248,6 +248,12 @@ void cwist_log_async_flush(void) {
 void cwist_log_async_stop(void) {
     pthread_mutex_lock(&g_lock);
     if (!g_active) {
+        /* A concurrent caller may already be draining and joining the writer.
+         * Wait until teardown completes so callers can rely on all queued lines
+         * having been flushed when cwist_log_async_stop() returns. */
+        while (g_stopping || g_writer_alive) {
+            pthread_cond_wait(&g_space, &g_lock);
+        }
         pthread_mutex_unlock(&g_lock);
         return;
     }
@@ -261,14 +267,14 @@ void cwist_log_async_stop(void) {
     if (join) pthread_join(g_writer, NULL);
 
     pthread_mutex_lock(&g_lock);
-    g_writer_alive = false;
-    g_stopping = false;
-    pthread_cond_broadcast(&g_space);
     for (int i = 0; i < LOG_ASYNC_STREAMS; i++) {
         cwist_free(g_rings[i].buf);
         g_rings[i].buf = NULL;
         g_rings[i].cap = g_rings[i].head = g_rings[i].tail = 0;
     }
+    g_writer_alive = false;
+    g_stopping = false;
+    pthread_cond_broadcast(&g_space);
     pthread_mutex_unlock(&g_lock);
 }
 

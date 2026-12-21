@@ -197,6 +197,7 @@ static cwist_asset_registry *registry_get(cwist_app *app, bool create) {
         pthread_mutex_unlock(&g_registry_lock);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(reg->prefix);
     atomic_init(&reg->head, NULL);
     app->assets = reg;
     pthread_mutex_unlock(&g_registry_lock);
@@ -262,6 +263,10 @@ static struct cwist_asset *asset_build(const cwist_asset_registry *reg, const ch
     cwist_free(stem_hash);
     asset->url = asset->hashed_name ? join3(reg->prefix, "/", asset->hashed_name) : NULL;
     asset->content_type = cwist_strdup(content_type ? content_type : guess_content_type(name));
+    if (cwist_full_gc_enabled()) {
+        if (asset->name) cwist_gc_scope_disown(asset->name);
+        if (asset->content_type) cwist_gc_scope_disown(asset->content_type);
+    }
     snprintf(asset->etag, sizeof(asset->etag), "\"%s\"", hash);
 
     if (!asset->name || !asset->hashed_name || !asset->url || !asset->content_type) {
@@ -605,6 +610,7 @@ int cwist_assets_clone(void **dst, const void *src) {
         pthread_mutex_unlock(&g_registry_lock);
         return -1;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(reg->prefix);
 
     /* Keep the newest-first order: append each copy at the tail. */
     struct cwist_asset *head = NULL, **tail = &head;

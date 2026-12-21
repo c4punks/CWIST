@@ -4,6 +4,7 @@
 #include <cwist/sys/app/test_client.h>
 #include "../src/sys/app/assets_internal.h"
 #include <cwist/core/crypto/sha256.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/html/component.h>
 #include <cwist/core/html/css_composer.h>
 #include <cwist/net/http/html_response.h>
@@ -431,6 +432,29 @@ static void test_concurrent_first_registration(void) {
     printf("Passed test_concurrent_first_registration\n");
 }
 
+static void test_full_gc_disown(void) {
+    cwist_full_gc(true);
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(ok(cwist_app_asset_add(app, "css/gc.css", APP_CSS, strlen(APP_CSS), NULL)));
+    void *cloned = NULL;
+    assert(cwist_assets_clone(&cloned, app->assets) == 0 && cloned != NULL);
+    cwist_gc_scope_flush();
+
+    const char *url = cwist_app_asset_url(app, "css/gc.css");
+    assert(url != NULL);
+    cwist_test_client *client = cwist_test_client_create(app);
+    cwist_http_response *res = get(client, url, NULL);
+    assert(res->status_code == CWIST_HTTP_OK && body_is(res, APP_CSS));
+    cwist_http_response_destroy(res);
+    cwist_test_client_destroy(client);
+    cwist_assets_destroy(cloned);
+    cwist_app_destroy(app);
+    cwist_gc_scope_flush();
+    cwist_full_gc(false);
+    printf("Passed test_full_gc_disown\n");
+}
+
 int main(void) {
     printf("Testing content-hashed assets...\n");
     test_concurrent_first_registration();
@@ -439,6 +463,7 @@ int main(void) {
     test_prefix_and_file();
     test_middleware_and_subapp();
     test_pipeline();
+    test_full_gc_disown();
     printf("All asset tests passed!\n");
     return 0;
 }
