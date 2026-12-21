@@ -189,12 +189,28 @@ static void test_es256_expired(void) {
     printf("  Passed ES256 expired rejection.\n");
 }
 
+static void test_asym_non_numeric_exp(void) {
+    printf("Testing asymmetric sign rejects non-numeric exp when exp_seconds == 0...\n");
+
+    assert(cwist_jwt_sign_es256("{\"sub\":\"1\",\"exp\":\"never\"}", EC256_PRIV, NULL, 0) == NULL);
+    assert(cwist_jwt_sign_es256("{\"sub\":\"1\",\"exp\":null}", EC256_PRIV, NULL, 0) == NULL);
+    assert(cwist_jwt_sign_es256("{\"sub\":\"1\",\"exp\":false}", EC256_PRIV, NULL, 0) == NULL);
+#ifndef CWIST_TLS_MBEDTLS
+    assert(cwist_jwt_sign_ed25519("{\"sub\":\"1\",\"exp\":\"never\"}", ED25519_PRIV, NULL, 0) ==
+           NULL);
+    assert(cwist_jwt_sign_ed25519("{\"sub\":\"1\",\"exp\":null}", ED25519_PRIV, NULL, 0) == NULL);
+#endif
+
+    printf("  Passed asymmetric non-numeric exp rejection.\n");
+}
+
 int main(void) {
     test_es256_round_trip();
     test_es256_kid_header();
     test_es256_wrong_key();
     test_alg_confusion();
     test_es256_key_type_mismatch();
+    test_asym_non_numeric_exp();
 #ifdef CWIST_TLS_MBEDTLS
     /* EdDSA is unavailable on the mbedTLS backend (no Ed25519 in 3.6 LTS). */
     printf("Skipping Ed25519 round trip on CWIST_TLS=mbedtls.\n");

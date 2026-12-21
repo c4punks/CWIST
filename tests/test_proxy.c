@@ -45,6 +45,7 @@
 #define TLS_PROMOTE_PORT 19975 /* https origin, tls_auto_promote */
 #define SLOW_WS_UP_PORT 19976  /* upstream that accepts and stalls WS upgrade (#1699) */
 #define DEFER_PROXY_PORT 19977 /* single-worker, single-thread proxy for #1699 */
+#define WS_PRESERVE_PROXY_PORT 19978 /* cleartext front with preserve_host=true (#1868) */
 
 static char g_cert[256];
 static char g_key[256];
@@ -434,13 +435,37 @@ static void run_ws_upstream(void) {
             if (!strstr(buf, "Sec-WebSocket-Key:") || !strstr(buf, "Upgrade: websocket") ||
                 !strstr(buf, "Connection: Upgrade"))
                 _exit(50);
-            const char *resp = "HTTP/1.1 101 Switching Protocols\r\n"
-                               "Upgrade: websocket\r\nConnection: Upgrade\r\n"
-                               "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
-            if (write(c, resp, strlen(resp)) < 0) {
+            char seen_host[256] = "-";
+            const char *h = strstr(buf, "\r\nHost:");
+            if (h) {
+                h += 7;
+                while (*h == ' ' || *h == '\t') h++;
+                const char *he = strstr(h, "\r\n");
+                if (he && (size_t)(he - h) < sizeof(seen_host)) {
+                    memcpy(seen_host, h, (size_t)(he - h));
+                    seen_host[he - h] = '\0';
+                }
+            }
+            char resp[512];
+            int rn = snprintf(resp, sizeof(resp),
+                              "HTTP/1.1 101 Switching Protocols\r\n"
+                              "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                              "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+                              "X-Seen-Host: %s\r\n\r\n",
+                              seen_host);
+            if (rn <= 0 || write(c, resp, (size_t)rn) < 0) {
                 close(c);
                 continue;
             }
+        } else if (used == 9 && memcmp(buf, "HALFCLOSE", 9) == 0) {
+            /* #1868: wait for client half-close FIN propagated via shutdown(SHUT_WR)
+             * before replying so the test verifies half-close preservation. */
+            char drain[64];
+            while (read(c, drain, sizeof(drain)) > 0) {
+            }
+            (void)!write(c, "AFTER_FIN", 9);
+            close(c);
+            continue;
         } else {
             if (write(c, buf, used) != (ssize_t)used) {
                 close(c);
@@ -547,6 +572,12 @@ static void run_ws_proxy(void) {
     /* #1608: rules that expose only part of an upstream. */
     cwist_proxy_route("http://pfx.test:19967", "/api", "http://127.0.0.1:19970", "/");
     cwist_proxy_route("http://sub.test:19967", "/", "http://127.0.0.1:19970", "/v1");
+    _exit(cwist_proxy_listen() == 0 ? 0 : 3);
+}
+
+static void run_ws_preserve_proxy(void) {
+    cwist_proxy_route("http://preserve.test:19978", "/", "http://127.0.0.1:19966", "/");
+    cwist_proxy.preserve_host = true;
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
 
@@ -722,6 +753,19 @@ static void test_end_to_end(void) {
     r = exchange(PROXY_PORT, "OPTIONS /api/echo HTTP/1.1\r\nHost: front.test:19962\r\n"
                              "Max-Forwards: nope\r\nConnection: close\r\n\r\n");
     CHECK(status_is(r, 400), "malformed Max-Forwards rejected");
+    free(r);
+    /* #1868: origin/Host/path validation must run before OPTIONS Max-Forwards: 0. */
+    r = exchange(PROXY_PORT, "OPTIONS /api/echo HTTP/1.1\r\nHost: unknown.test:19962\r\n"
+                             "Max-Forwards: 0\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 421), "OPTIONS Max-Forwards: 0 with unregistered Host -> 421");
+    free(r);
+    r = exchange(PROXY_PORT, "OPTIONS /../api/echo HTTP/1.1\r\nHost: front.test:19962\r\n"
+                             "Max-Forwards: 0\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 400), "OPTIONS Max-Forwards: 0 with unsafe path -> 400");
+    free(r);
+    r = exchange(PROXY_PORT, "OPTIONS /api%2fecho HTTP/1.1\r\nHost: front.test:19962\r\n"
+                             "Max-Forwards: 0\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 400), "OPTIONS Max-Forwards: 0 with encoded slash -> 400");
     free(r);
 
     r = exchange(PROXY_PORT,
@@ -1023,6 +1067,8 @@ static void test_ws_passthrough(void) {
         }
     }
     CHECK(got101, "upstream 101 relayed back to the client");
+    CHECK(has(buf, "X-Seen-Host: 127.0.0.1:19966"),
+          "WS passthrough rewrites Host to upstream authority by default");
     const char *payload = "hello-websocket-bytes";
     CHECK(write(fd, payload, strlen(payload)) == (ssize_t)strlen(payload),
           "send post-upgrade bytes");
@@ -1036,6 +1082,34 @@ static void test_ws_passthrough(void) {
     e[eu] = 0;
     CHECK(strcmp(e, payload) == 0, "bytes relayed bidirectionally after the upgrade");
     close(fd);
+
+    /* #1868: preserve_host=true keeps client Host header on WS upgrades. */
+    fd = connect_port(WS_PRESERVE_PROXY_PORT);
+    CHECK(fd >= 0, "connect to preserve_host WS proxy front");
+    if (fd >= 0) {
+        const char *up_ph = "GET / HTTP/1.1\r\nHost: preserve.test:19978\r\n"
+                            "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                            "Sec-WebSocket-Version: 13\r\n\r\n";
+        CHECK(write(fd, up_ph, strlen(up_ph)) == (ssize_t)strlen(up_ph),
+              "send preserve_host WS upgrade request");
+        used = 0;
+        got101 = 0;
+        buf[0] = 0;
+        while (used < sizeof(buf) - 1) {
+            ssize_t n = read(fd, buf + used, sizeof(buf) - 1 - used);
+            if (n <= 0) break;
+            used += (size_t)n;
+            buf[used] = 0;
+            if (strstr(buf, "\r\n\r\n")) {
+                got101 = strncmp(buf, "HTTP/1.1 101", 12) == 0;
+                break;
+            }
+        }
+        CHECK(got101 && has(buf, "X-Seen-Host: preserve.test:19978"),
+              "WS passthrough honors cwist_proxy.preserve_host");
+        close(fd);
+    }
 
     /* Chunked upstream response streamed back as HTTP/1.1 chunked */
     char *r = exchange(WS_PROXY_PORT,
@@ -1079,6 +1153,43 @@ static void test_ws_passthrough(void) {
         }
         e[eu] = 0;
         CHECK(strcmp(e, tun_msg) == 0, "CONNECT tunnel relays bytes bidirectionally");
+        close(fd);
+    }
+
+    /* #1868: CONNECT tunnel propagates client TCP half-close (SHUT_WR) and
+     * still delivers upstream's post-FIN response back to the client. */
+    fd = connect_port(WS_PROXY_PORT);
+    CHECK(fd >= 0, "connect for CONNECT half-close test");
+    if (fd >= 0) {
+        const char *conn_req = "CONNECT ws.test:19967 HTTP/1.1\r\nHost: ws.test:19967\r\n\r\n";
+        CHECK(write(fd, conn_req, strlen(conn_req)) == (ssize_t)strlen(conn_req),
+              "send CONNECT half-close request");
+        used = 0;
+        int got200 = 0;
+        while (used < sizeof(buf) - 1) {
+            ssize_t n = read(fd, buf + used, sizeof(buf) - 1 - used);
+            if (n <= 0) break;
+            used += (size_t)n;
+            buf[used] = 0;
+            if (strstr(buf, "\r\n\r\n")) {
+                got200 = strncmp(buf, "HTTP/1.1 200 Connection Established\r\n\r\n", 39) == 0;
+                break;
+            }
+        }
+        CHECK(got200, "CONNECT half-close returns 200");
+        CHECK(write(fd, "HALFCLOSE", 9) == 9, "send HALFCLOSE marker through tunnel");
+        CHECK(shutdown(fd, SHUT_WR) == 0, "client half-close SHUT_WR");
+        struct timeval tv = {.tv_sec = 3};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        eu = 0;
+        while (eu < sizeof(e) - 1) {
+            ssize_t n = read(fd, e + eu, sizeof(e) - 1 - eu);
+            if (n <= 0) break;
+            eu += (size_t)n;
+        }
+        e[eu] = 0;
+        CHECK(strcmp(e, "AFTER_FIN") == 0,
+              "CONNECT tunnel propagates SHUT_WR and returns upstream post-FIN reply");
         close(fd);
     }
 
@@ -1378,6 +1489,7 @@ int main(void) {
     pid_t wsu = spawn(run_ws_upstream);
     pid_t wss = spawn(run_ws_strict_upstream);
     pid_t wsp = spawn(run_ws_proxy);
+    pid_t wspp = spawn(run_ws_preserve_proxy);
     pid_t lim = spawn(run_limit_proxy);
     pid_t slowu = spawn(run_slow_ws_upstream);
     pid_t defpx = spawn(run_defer_proxy);
@@ -1389,9 +1501,9 @@ int main(void) {
         wait_port(FWD_PORT2) != 0 || wait_port(UP_PQ_PORT) != 0 ||
         wait_port(UP_CLASSIC_PORT) != 0 || wait_port(TLS_MIRROR_PORT) != 0 ||
         wait_port(TLS_PROMOTE_PORT) != 0 || wait_port(WS_UP_PORT) != 0 ||
-        wait_port(WS_PROXY_PORT) != 0 || wait_port(LIMIT_PROXY_PORT) != 0 ||
-        wait_port(WS_STRICT_UP_PORT) != 0 || wait_port(SLOW_WS_UP_PORT) != 0 ||
-        wait_port(DEFER_PROXY_PORT) != 0) {
+        wait_port(WS_PROXY_PORT) != 0 || wait_port(WS_PRESERVE_PROXY_PORT) != 0 ||
+        wait_port(LIMIT_PROXY_PORT) != 0 || wait_port(WS_STRICT_UP_PORT) != 0 ||
+        wait_port(SLOW_WS_UP_PORT) != 0 || wait_port(DEFER_PROXY_PORT) != 0) {
         printf("  FAIL servers did not start\n");
         g_failures++;
     } else {
@@ -1411,6 +1523,7 @@ int main(void) {
     stop_group(tm);
     stop_group(ucl);
     stop_group(upq);
+    stop_group(wspp);
     stop_group(wsp);
     stop_group(wss);
     stop_group(wsu);
