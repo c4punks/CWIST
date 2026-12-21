@@ -6,7 +6,7 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   (`b.addTranslateC`, see `src/cwist.h`) and available as `cwist.c`.
   `src/cwist.h` includes every canonical header (all of
   `include/cwist/<area>/`, plus `openapi.h` and `livemsg.h`; not the WASM,
-  WASI or bare-metal port headers), so `cwist.c` has 924 of the 934
+  WASI or bare-metal port headers), so `cwist.c` has 974 of the 984
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
   other 10 (8 lwIP bare-metal port functions and 2 `cwist_port_*` bare-metal
   hooks) with the reason.
@@ -190,9 +190,11 @@ Everything else is accessible through the raw C translation at `cwist.c`
 
 ## Raw-only functions
 
-788 of the 924 bound functions are used by the Zig layer. `api-unwrapped.txt`
-lists the other 136 with the reason; they stay reachable through `cwist.c`.
-All 136 are raw only by design; no entry waits for a C API change:
+788 of the 974 bound functions are used by the Zig layer. `api-unwrapped.txt`
+lists the other 186 with the reason; they stay reachable through `cwist.c`.
+Of those 186 entries, 136 are raw only by design and 50 are new v4.7
+additive C APIs with idiomatic wrappers pending; no entry waits for a C API
+change:
 
 * Allocator, garbage collector and malloc interception internals, reactor
   fd/timer and io_uring primitives, HTTP/2 flow control and stream takeover
