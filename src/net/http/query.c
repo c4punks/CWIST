@@ -168,18 +168,19 @@ static int query_map_append_checked(cwist_query_map *map, const char *key, const
     uint64_t hash = siphash24(key, strlen(key), map->seed);
     size_t index = hash % map->size;
 
+    /* Because duplicates are prepended at the bucket head, a repeated key hits
+     * on the first node in O(1) instead of scanning an entire duplicate chain. */
     bool seen_key = false;
-    cwist_query_bucket **tail = &map->buckets[index];
-    while (*tail) {
-        if (strcmp((*tail)->key, key) == 0) seen_key = true;
-        tail = &(*tail)->next;
+    for (cwist_query_bucket *curr = map->buckets[index]; curr; curr = curr->next) {
+        if (strcmp(curr->key, key) == 0) {
+            seen_key = true;
+            break;
+        }
     }
 
     if (!seen_key && map->count + 1 > map->size - map->size / 4) {
         query_map_grow(map);
         index = hash % map->size;
-        tail = &map->buckets[index];
-        while (*tail) tail = &(*tail)->next;
     }
 
     cwist_query_bucket *node =
@@ -193,8 +194,8 @@ static int query_map_append_checked(cwist_query_map *map, const char *key, const
         query_release(map->arena, node);
         return -1;
     }
-    node->next = NULL;
-    *tail = node;
+    node->next = map->buckets[index];
+    map->buckets[index] = node;
     if (!seen_key) map->count++;
     return 0;
 }
@@ -216,7 +217,6 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
     size_t index = hash % map->size;
 
     cwist_query_bucket *curr = map->buckets[index];
-    cwist_query_bucket **tail = &map->buckets[index];
     while (curr) {
         if (strcmp(curr->key, key) == 0) {
             char *copy = query_strdup(map->arena, value);
@@ -240,15 +240,12 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
             }
             return 0;
         }
-        tail = &curr->next;
         curr = curr->next;
     }
 
     if (map->count + 1 > map->size - map->size / 4) {
         query_map_grow(map);
         index = hash % map->size;
-        tail = &map->buckets[index];
-        while (*tail) tail = &(*tail)->next;
     }
     cwist_query_bucket *node =
         (cwist_query_bucket *)query_alloc(map->arena, sizeof(cwist_query_bucket));
@@ -261,8 +258,8 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
         query_release(map->arena, node);
         return -1;
     }
-    node->next = NULL;
-    *tail = node;
+    node->next = map->buckets[index];
+    map->buckets[index] = node;
     map->count++;
     return 0;
 }
@@ -283,15 +280,14 @@ const char *cwist_query_map_get(cwist_query_map *map, const char *key) {
     uint64_t hash = siphash24(key, strlen(key), map->seed);
     size_t index = hash % map->size;
 
-    const char *last = NULL;
     cwist_query_bucket *curr = map->buckets[index];
     while (curr) {
         if (strcmp(curr->key, key) == 0) {
-            last = curr->value;
+            return curr->value;
         }
         curr = curr->next;
     }
-    return last;
+    return NULL;
 }
 
 /**
@@ -312,10 +308,19 @@ size_t cwist_query_map_get_all(cwist_query_map *map, const char *key, const char
     size_t total = 0;
     for (cwist_query_bucket *curr = map->buckets[index]; curr; curr = curr->next) {
         if (strcmp(curr->key, key) == 0) {
-            if (out_values && total < max_values) {
-                out_values[total] = curr->value;
-            }
             total++;
+        }
+    }
+    if (out_values && max_values > 0 && total > 0) {
+        size_t seen = 0;
+        for (cwist_query_bucket *curr = map->buckets[index]; curr; curr = curr->next) {
+            if (strcmp(curr->key, key) == 0) {
+                size_t pos = total - 1 - seen;
+                if (pos < max_values) {
+                    out_values[pos] = curr->value;
+                }
+                seen++;
+            }
         }
     }
     return total;
@@ -354,7 +359,7 @@ void cwist_query_map_delete(cwist_query_map *map, const char *key) {
         }
         curr = next;
     }
-    if (removed) map->count--;
+    if (removed && map->count > 0) map->count--;
 }
 
 /**

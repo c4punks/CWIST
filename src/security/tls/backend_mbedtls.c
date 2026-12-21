@@ -417,9 +417,8 @@ static int cwist_mtls_ticket_sync_locked(struct cwist_mtls_ticket *t) {
     unsigned char active = t->ctx.MBEDTLS_PRIVATE(active) & 1U;
     if (memcmp(t->ctx.MBEDTLS_PRIVATE(keys)[active].MBEDTLS_PRIVATE(name), t->shared_name,
                MBEDTLS_SSL_TICKET_KEY_NAME_BYTES) != 0) {
-        return mbedtls_ssl_ticket_rotate(&t->ctx, t->shared_name,
-                                         MBEDTLS_SSL_TICKET_KEY_NAME_BYTES, t->shared_aes_key,
-                                         sizeof(t->shared_aes_key), t->lifetime);
+        return mbedtls_ssl_ticket_rotate(&t->ctx, t->shared_name, MBEDTLS_SSL_TICKET_KEY_NAME_BYTES,
+                                         t->shared_aes_key, sizeof(t->shared_aes_key), t->lifetime);
     }
     return 0;
 }
@@ -438,8 +437,8 @@ static int cwist_mtls_ticket_write(void *p_ticket, const mbedtls_ssl_session *se
     return ret;
 }
 
-static int cwist_mtls_ticket_parse(void *p_ticket, mbedtls_ssl_session *session,
-                                   unsigned char *buf, size_t len) {
+static int cwist_mtls_ticket_parse(void *p_ticket, mbedtls_ssl_session *session, unsigned char *buf,
+                                   size_t len) {
     struct cwist_mtls_ticket *t = (struct cwist_mtls_ticket *)p_ticket;
     if (!t) return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
     pthread_mutex_lock(&t->lock);
@@ -1360,19 +1359,26 @@ int cwist_mtls_SSL_write(SSL *ssl, const void *buf, int num) {
     }
     const unsigned char *p = (const unsigned char *)buf;
     int left = num;
-    if (ssl->wr_pending && ssl->wr_total == num && ssl->wr_buf == p && ssl->wr_off > 0 &&
-        ssl->wr_off < num) {
-        /* Refuse to silently skip wr_off bytes if the caller reused the same
-         * buffer with modified contents after abandoning a prior write. */
-        if (cwist_mtls_wr_hash(p, (size_t)ssl->wr_off) != ssl->wr_hash) {
+    if (ssl->wr_pending && ssl->wr_total == num && ssl->wr_off > 0 && ssl->wr_off < num) {
+        bool hash_match = cwist_mtls_wr_hash(p, (size_t)ssl->wr_off) == ssl->wr_hash;
+        if (hash_match) {
+            /* Retry of the same request after WANT_* (including moved buffers
+             * under SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER): skip what already
+             * went out; mbedTLS resumes its own partially flushed record. */
+            ssl->wr_buf = p;
+            p = p + ssl->wr_off;
+            left = ssl->wr_total - ssl->wr_off;
+        } else if (ssl->wr_buf == p) {
+            /* Refuse to silently skip wr_off bytes if the caller reused the
+             * same buffer with modified contents after abandoning a write. */
             cwist_mtls_wr_reset(ssl);
             ssl->last_err = SSL_ERROR_SSL;
             return -1;
+        } else {
+            cwist_mtls_wr_reset(ssl);
+            ssl->wr_buf = p;
+            ssl->wr_total = num;
         }
-        /* Retry of the same request after WANT_*: skip what already went
-         * out; mbedTLS resumes its own partially flushed record itself. */
-        p = ssl->wr_buf + ssl->wr_off;
-        left = ssl->wr_total - ssl->wr_off;
     } else {
         cwist_mtls_wr_reset(ssl);
         ssl->wr_buf = p;
@@ -1392,15 +1398,15 @@ int cwist_mtls_SSL_write(SSL *ssl, const void *buf, int num) {
         if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
             ssl->last_err = SSL_ERROR_WANT_READ;
             ssl->wr_pending = 1;
-            ssl->wr_hash = (ssl->wr_off > 0) ? cwist_mtls_wr_hash(ssl->wr_buf, (size_t)ssl->wr_off)
-                                             : 0;
+            ssl->wr_hash =
+                (ssl->wr_off > 0) ? cwist_mtls_wr_hash(ssl->wr_buf, (size_t)ssl->wr_off) : 0;
             return -1;
         }
         if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
             ssl->last_err = SSL_ERROR_WANT_WRITE;
             ssl->wr_pending = 1;
-            ssl->wr_hash = (ssl->wr_off > 0) ? cwist_mtls_wr_hash(ssl->wr_buf, (size_t)ssl->wr_off)
-                                             : 0;
+            ssl->wr_hash =
+                (ssl->wr_off > 0) ? cwist_mtls_wr_hash(ssl->wr_buf, (size_t)ssl->wr_off) : 0;
             return -1;
         }
         if (ret != 0) cwist_mtls_set_err(ret);

@@ -23,16 +23,11 @@ bool cwist_tls_apply_pqc_layer(cwist_app *app, SSL_CTX *ctx) {
 
 #ifdef CWIST_TLS_MBEDTLS
     /* mbedTLS 3.6 LTS has no hybrid post-quantum key exchange (X25519MLKEM768
-     * is BoringSSL-only): degrade to TLS 1.3 with classical groups instead of
-     * silently pretending PQC is on. */
-    CWIST_LOG_WARN("PQC layer: mbedTLS backend has no hybrid post-quantum groups; "
-                   "enforcing TLS 1.3 with classical key exchange");
-    if (SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION) != 1) {
-        CWIST_LOG_ERROR("PQC layer requires TLS 1.3");
-        return false;
-    }
-    SSL_CTX_set_options(ctx, SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1 | SSL_OP_NO_TLSv1_2);
-    return true;
+     * is BoringSSL-only): fail closed when PQC was explicitly requested so
+     * callers never silently serve classical-only key exchange. */
+    CWIST_LOG_ERROR("PQC layer: mbedTLS backend does not support hybrid post-quantum "
+                    "key exchange");
+    return false;
 #else
     const char *groups = app->tls_groups;
     if (!groups) {
