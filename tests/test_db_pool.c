@@ -116,6 +116,113 @@ static void test_pool_release_rolls_back_uncommitted_tx(void) {
     cwist_db_pool_destroy(pool);
 }
 
+static void test_sqlite_parameterized_queries(void) {
+    /* Direct cwist_db parameterized exec & query */
+    cwist_db *db = NULL;
+    cwist_error_t err = cwist_db_open(&db, ":memory:");
+    assert(cwist_error_is_ok(&err) && db != NULL);
+
+    err = cwist_db_exec_params(db,
+                               "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, note TEXT);",
+                               0, NULL);
+    assert(cwist_error_is_ok(&err));
+
+    const char *injection = "alice'; DROP TABLE items; --";
+    const char *insert1[] = {injection, NULL};
+    err = cwist_db_exec_params(db, "INSERT INTO items (name, note) VALUES (?, ?);", 2, insert1);
+    assert(cwist_error_is_ok(&err));
+
+    const char *insert2[] = {"bob", "hello"};
+    err = cwist_db_exec_params(db, "INSERT INTO items (name, note) VALUES (?, ?);", 2, insert2);
+    assert(cwist_error_is_ok(&err));
+
+    /* Query for injection payload literally; table must remain intact and NULL must stay JSON null */
+    cJSON *rows = NULL;
+    const char *q1[] = {injection};
+    err = cwist_db_query_params(db, "SELECT name, note FROM items WHERE name = ?;", 1, q1, &rows);
+    assert(cwist_error_is_ok(&err) && rows != NULL);
+    assert(cJSON_GetArraySize(rows) == 1);
+    cJSON *r0 = cJSON_GetArrayItem(rows, 0);
+    assert(strcmp(cJSON_GetObjectItem(r0, "name")->valuestring, injection) == 0);
+    assert(cJSON_IsNull(cJSON_GetObjectItem(r0, "note")));
+    cJSON_Delete(rows);
+
+    /* NULL parameter binding */
+    const char *q_null[] = {NULL};
+    err = cwist_db_query_params(db, "SELECT (? IS NULL) AS is_null;", 1, q_null, &rows);
+    assert(cwist_error_is_ok(&err) && rows != NULL);
+    assert(cJSON_GetArraySize(rows) == 1);
+    assert(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "is_null")->valuestring, "1") == 0);
+    cJSON_Delete(rows);
+
+    /* Parameter count mismatch, multi-statement rejection, and invalid arguments */
+    err = cwist_db_exec_params(db, "INSERT INTO items (name, note) VALUES (?, ?);", 1, q1);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_db_exec_params(db, "INSERT INTO items (name) VALUES (?); DROP TABLE items;", 1, q1);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_db_exec_params(NULL, "SELECT 1;", 0, NULL);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_db_exec_params(db, "SELECT ?;", -1, NULL);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_db_exec_params(db, "SELECT ?;", 1, NULL);
+    assert(!cwist_error_is_ok(&err));
+
+    rows = (cJSON *)1;
+    err = cwist_db_query_params(db, "SELECT * FROM items WHERE name = ?;", 0, NULL, &rows);
+    assert(!cwist_error_is_ok(&err) && rows == NULL);
+    err = cwist_db_query_params(NULL, "SELECT 1;", 0, NULL, &rows);
+    assert(!cwist_error_is_ok(&err) && rows == NULL);
+    err = cwist_db_query_params(db, "SELECT 1;", 0, NULL, NULL);
+    assert(!cwist_error_is_ok(&err));
+
+    cwist_db_close(db);
+
+    /* Pooled parameterized exec & query */
+    cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 2);
+    assert(pool != NULL);
+    err = cwist_db_pool_exec_params(
+        pool, "CREATE TABLE pitems (id INTEGER PRIMARY KEY, name TEXT, note TEXT);", 0, NULL);
+    assert(cwist_error_is_ok(&err));
+
+    const char *p1[] = {injection, NULL};
+    err = cwist_db_pool_exec_params(pool, "INSERT INTO pitems (name, note) VALUES (?, ?);", 2, p1);
+    assert(cwist_error_is_ok(&err));
+    const char *p2[] = {"carol", "pooled"};
+    err = cwist_db_pool_exec_params(pool, "INSERT INTO pitems (name, note) VALUES (?, ?);", 2, p2);
+    assert(cwist_error_is_ok(&err));
+
+    rows = NULL;
+    const char *pq[] = {"carol"};
+    err = cwist_db_pool_query_params(pool, "SELECT name, note FROM pitems WHERE name = ?;", 1, pq,
+                                     &rows);
+    assert(cwist_error_is_ok(&err) && rows != NULL);
+    assert(cJSON_GetArraySize(rows) == 1);
+    assert(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "note")->valuestring,
+                  "pooled") == 0);
+    cJSON_Delete(rows);
+
+    /* Verify injection row also exists untouched with NULL note */
+    rows = NULL;
+    err = cwist_db_pool_query_params(pool, "SELECT name, note FROM pitems WHERE name = ?;", 1, q1,
+                                     &rows);
+    assert(cwist_error_is_ok(&err) && rows != NULL);
+    assert(cJSON_GetArraySize(rows) == 1);
+    assert(cJSON_IsNull(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "note")));
+    cJSON_Delete(rows);
+
+    /* Error cases must not leak pool leases */
+    err = cwist_db_pool_exec_params(NULL, "SELECT 1;", 0, NULL);
+    assert(!cwist_error_is_ok(&err));
+    rows = (cJSON *)1;
+    err = cwist_db_pool_query_params(NULL, "SELECT 1;", 0, NULL, &rows);
+    assert(!cwist_error_is_ok(&err) && rows == NULL);
+    err = cwist_db_pool_exec_params(pool, "INSERT INTO pitems (name) VALUES (?);", 0, NULL);
+    assert(!cwist_error_is_ok(&err));
+    assert(cwist_db_pool_in_use(pool) == 0);
+
+    cwist_db_pool_destroy(pool);
+}
+
 int main(void) {
     /* An unopenable path must fail cleanly instead of crashing. */
     assert(cwist_db_pool_create("/cwist-no-such-dir/pool.db", 4) == NULL);
@@ -187,6 +294,7 @@ int main(void) {
     test_destroy_with_waiters();
     test_pool_full_gc_disown();
     test_pool_release_rolls_back_uncommitted_tx();
+    test_sqlite_parameterized_queries();
     printf("All DB pool tests passed.\n");
     return 0;
 }

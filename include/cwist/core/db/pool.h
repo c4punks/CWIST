@@ -77,6 +77,18 @@ cwist_error_t cwist_db_pool_exec(cwist_db_pool_t *pool, const char *sql);
  */
 cwist_error_t cwist_db_pool_query(cwist_db_pool_t *pool, const char *sql, cJSON **result);
 
+/**
+ * @brief Execute a parameterized non-query using a pooled connection.
+ */
+cwist_error_t cwist_db_pool_exec_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values);
+
+/**
+ * @brief Execute a parameterized query using a pooled connection.
+ */
+cwist_error_t cwist_db_pool_query_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                         const char *const *param_values, cJSON **result);
+
 #ifdef __cplusplus
 }
 #endif
