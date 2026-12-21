@@ -42,6 +42,27 @@ SQLite 실행이 실패하면 `NULL`로 되돌립니다. NULL이 아닌 값은 S
 JSON 문자열(`"id":1`이 아니라 `"id":"1"`)이고, NULL은 JSON `null`입니다. 숫자는 직접 변환하거나
 컬럼 타입을 유지하는 ORM을 쓰세요.
 
+### `cwist_db_exec_params`
+```c
+cwist_error_t cwist_db_exec_params(cwist_db *db, const char *sql, int n_params,
+                                   const char *const *param_values);
+```
+`?` 또는 `?N` 자리표시자를 사용하는 단일 파라미터화 비쿼리 SQL 문(INSERT, UPDATE, DELETE)을
+실행합니다. `n_params`는 0 이상이어야 합니다. `param_values`의 `NULL` 항목은
+`sqlite3_bind_null()`로, `NULL`이 아닌 항목은 `sqlite3_bind_text(..., SQLITE_TRANSIENT)`로
+바인딩합니다. 성공하면 `err_i16 == 0`인 태그 `cwist_error_t`를 반환합니다.
+
+### `cwist_db_query_params`
+```c
+cwist_error_t cwist_db_query_params(cwist_db *db, const char *sql, int n_params,
+                                    const char *const *param_values, cJSON **result);
+```
+`?` 또는 `?N` 자리표시자를 사용하는 단일 파라미터화 SELECT 쿼리를 실행하고 객체로 이루어진 cJSON
+배열을 `*result`에 채웁니다(호출자가 `cJSON_Delete()`로 해제). 컬럼 표현은 `cwist_db_query()`와
+같아서 NULL이 아닌 값은 JSON 문자열, SQL `NULL`은 JSON `null`이 됩니다. `*result`는 호출 시
+`NULL`로 초기화되며 실패 시 `NULL`로 남습니다. 성공하면 `err_i16 == 0`인 태그 `cwist_error_t`를
+반환합니다.
+
 핸들은 `cwist_app_use_db(app, "app.db");`로 프레임워크와 연동하세요. 그러면 들어오는 모든
 `cwist_http_request`가 `req->db`에서 이 포인터를 노출합니다.
 

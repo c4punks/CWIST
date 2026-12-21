@@ -13,6 +13,8 @@
 typedef struct cwist_redis cwist_redis_t;
 typedef struct cwist_redis_pool cwist_redis_pool_t;
 typedef void (*cwist_redis_msg_cb)(const char *channel, const char *message, void *ctx);
+typedef void (*cwist_redis_msg_bin_cb)(const char *channel, const char *payload,
+                                       size_t payload_len, void *user_data);
 
 typedef struct cwist_redis_reply {
     int type;
@@ -23,7 +25,7 @@ typedef struct cwist_redis_reply {
     size_t elements;
 } cwist_redis_reply_t;
 ```
-`cwist_redis_reply_t::type`은 RESP2 타입 바이트(`'+'`, `'-'`, `':'`, `'$'`, `'*'`)를 저장합니다. `'$'`와 `':'`에서는 `str`이 NUL 종료 문자열(`len`은 정확한 바이너리 길이)이며 `integer`에 파싱된 정수 값(nil 벌크 문자열이나 nil 배열이면 `-1`)이 담깁니다.
+`cwist_redis_reply_t::type`은 RESP2 타입 바이트(`'+'`, `'-'`, `':'`, `'$'`, `'*'`)를 저장합니다. `'$'`와 `':'`에서는 `str`이 NUL 종료 문자열(`len`은 정확한 바이너리 길이)이며 `integer`에 파싱된 정수 값(nil 벌크 문자열이나 nil 배열이면 `-1`)이 담깁니다. `cwist_redis_msg_bin_cb`는 바이너리 안전한 pub/sub 페이로드를 정확한 바이트 길이 `payload_len`과 함께 전달합니다.
 
 ### 단일 연결 API
 ```c
@@ -46,12 +48,16 @@ cwist_error_t cwist_redis_expire(cwist_redis_t *r, const char *key, int seconds)
 cwist_error_t cwist_redis_publish(cwist_redis_t *r, const char *channel, const char *message);
 cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwist_redis_msg_cb cb,
                                     void *ctx);
+cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, size_t count,
+                                     cwist_redis_msg_bin_cb cb, void *user_data);
 ```
-연결은 5초 마감 시간을 적용하며, 레거시 I/O 기본 타임아웃은 30초(`cwist_redis_set_timeout_ms()`로 변경 가능)입니다. `cwist_redis_auth()`는 평문 RESP를 사용하므로 `CWIST_REDIS_ALLOW_INSECURE_AUTH=1`이 설정되지 않으면 루프백 외 피어를 거부합니다. `cwist_redis_command()`와 `cwist_redis_command_argv()`는 nil, 배열, 또는 Redis 오류 응답에서 `err_i16 == 0`과 `*out == NULL`을 반환합니다(`*out`은 `cwist_free()`로 해제). `cwist_redis_command_argv_reply()`는 전체 트리를 반환하며 Redis `'-'` 오류 응답에서는 `-EPROTO`를 반환하되 오류 노드를 `*reply`에 채워 줍니다(모든 경우 `cwist_redis_reply_free()` 호출). 타입 헬퍼(`auth`, `select`, `get`, `set`, `setex`, `del`, `expire`, `publish`)도 Redis 오류 응답 시 `-EPROTO`를 반환합니다. `cwist_redis_subscribe()`는 전용 연결에서 블로킹 실행되며, 다른 스레드나 `cb` 내부에서 `cwist_redis_close()`를 호출해 종료합니다.
+연결은 5초 마감 시간을 적용하며, 레거시 I/O 기본 타임아웃은 30초(`cwist_redis_set_timeout_ms()`로 변경 가능)입니다. `cwist_redis_auth()`는 평문 RESP를 사용하므로 `CWIST_REDIS_ALLOW_INSECURE_AUTH=1`이 설정되지 않으면 루프백 외 피어를 거부합니다. `cwist_redis_command()`와 `cwist_redis_command_argv()`는 nil, 배열, 또는 Redis 오류 응답에서 `err_i16 == 0`과 `*out == NULL`을 반환합니다(`*out`은 `cwist_free()`로 해제). `cwist_redis_command_argv_reply()`는 전체 트리를 반환하며 Redis `'-'` 오류 응답에서는 `-EPROTO`를 반환하되 오류 노드를 `*reply`에 채워 줍니다(모든 경우 `cwist_redis_reply_free()` 호출). 타입 헬퍼(`auth`, `select`, `get`, `set`, `setex`, `del`, `expire`, `publish`)도 Redis 오류 응답 시 `-EPROTO`를 반환합니다. `cwist_redis_subscribe()`와 `cwist_redis_psubscribe()`는 전용 연결에서 블로킹 실행됩니다. `cwist_redis_psubscribe()`는 `count`개(`> 0`)의 채널 패턴(`PSUBSCRIBE`)을 구독하고 NUL 바이트를 포함할 수 있는 바이너리 페이로드를 `cb`로 전달하며, 정상 종료 시 `0`, 오류 시 음수 errno를 반환합니다. 두 함수 모두 다른 스레드나 `cb` 내부에서 `cwist_redis_close()`를 호출해 종료합니다.
 
 ### 커넥션 풀 Redis API
 ```c
 cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t max_conns);
+cwist_error_t cwist_redis_pool_set_auth(cwist_redis_pool_t *pool, const char *password);
+cwist_error_t cwist_redis_pool_set_db(cwist_redis_pool_t *pool, int db_index);
 void cwist_redis_pool_destroy(cwist_redis_pool_t *pool);
 cwist_error_t cwist_redis_pool_get(cwist_redis_pool_t *pool, const char *key, char **out_value);
 cwist_error_t cwist_redis_pool_set(cwist_redis_pool_t *pool, const char *key, const char *value);
@@ -69,7 +75,7 @@ cwist_error_t cwist_redis_pool_command_argv_reply_timeout(cwist_redis_pool_t *po
                                                           unsigned timeout_ms,
                                                           cwist_redis_reply_t **reply);
 ```
-`cwist_redis_pool_command_argv_reply_timeout()`은 풀 대기, 재연결(요청 시 DNS 조회나 `AUTH`/`SELECT` 상태 재적용 없음), 송신 및 엄격한 RESP2 파싱(최대 중첩 8단계, 65536 노드, 벌크 문자열당 8 MiB, 총 페이로드 16 MiB 제한) 전체를 단일 `CLOCK_MONOTONIC` 예산 내에서 수행합니다. `fork()`로 상속된 풀은 `-EPERM`으로 거부하며 오류 시 `-EINVAL`, `-ETIMEDOUT`, `-EIO`, `-EPROTO`, `-EBADMSG`(최상위 Redis 오류, 연결은 재사용 가능 유지), `-ENOMEM`을 반환합니다.
+`cwist_redis_pool_set_auth()`는 풀 연결과 재연결에 자동으로 적용할 `AUTH` 비밀번호를 설정합니다. `NULL`이나 빈 문자열을 넘기면 저장된 비밀번호를 지우며, 비밀번호 버퍼는 교체되거나 풀이 파괴될 때 `OPENSSL_cleanse()`로 소거합니다. `cwist_redis_pool_set_db()`는 풀 연결과 재연결에 자동으로 적용할 논리 데이터베이스 인덱스(`SELECT`)를 설정합니다. `cwist_redis_pool_command_argv_reply_timeout()`은 풀 대기, 재연결(요청 시 DNS 조회나 `AUTH`/`SELECT` 상태 재적용 없음), 송신 및 엄격한 RESP2 파싱(최대 중첩 8단계, 65536 노드, 벌크 문자열당 8 MiB, 총 페이로드 16 MiB 제한) 전체를 단일 `CLOCK_MONOTONIC` 예산 내에서 수행합니다. `fork()`로 상속된 풀은 `-EPERM`으로 거부하며 오류 시 `-EINVAL`, `-ETIMEDOUT`, `-EIO`, `-EPROTO`, `-EBADMSG`(최상위 Redis 오류, 연결은 재사용 가능 유지), `-ENOMEM`을 반환합니다.
 
 ## NATS 클라이언트
 
@@ -85,11 +91,15 @@ cwist_error_t cwist_nats_connect(cwist_nats_t **nats, const char *url);
 cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwist_nats_msg_cb cb,
                                    void *ctx);
 cwist_error_t cwist_nats_publish_string(cwist_nats_t *nats, const char *subject, const char *data);
+cwist_error_t cwist_nats_publish_bytes(cwist_nats_t *nc, const char *subject, const void *data,
+                                       size_t len);
+cwist_error_t cwist_nats_flush(cwist_nats_t *nc, int timeout_ms);
+cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc);
 void cwist_nats_dispatch(cwist_nats_t *nats);
 void cwist_nats_destroy(cwist_nats_t *nats);
 natsConnection *cwist_nats_native(cwist_nats_t *nats);
 ```
-각 `cwist_nats_t` 핸들은 하나의 활성 구독만 지원하며 두 번째 `cwist_nats_subscribe()` 호출은 기존 구독을 유지한 채 오류를 반환합니다. `cwist_nats_destroy()`는 진행 중인 메시지 콜백이 끝날 때까지 대기하므로 콜백 내부에서 호출하지 마세요. `cwist_nats_native()`는 소유권 이전 없이 하부 `cnats` `natsConnection *` 포인터를 빌려 옵니다.
+각 `cwist_nats_t` 핸들은 하나의 활성 구독만 지원하며 두 번째 `cwist_nats_subscribe()` 호출은 기존 구독을 유지한 채 오류를 반환합니다. `cwist_nats_publish_bytes()`는 메시지마다 블로킹 플러시 RTT를 발생시키지 않고 바이너리 페이로드를 발행하며, 배치 전달 확인이 필요할 때 `cwist_nats_flush()`를 호출합니다(`timeout_ms == 0`은 라이브러리 기본 플러시 타임아웃, 음수는 `CWIST_ERROR_INVALID_PARAM`). `cwist_nats_unsubscribe()`는 진행 중인 메시지 콜백이 끝날 때까지 기다린 뒤 활성 구독을 해지하고 파괴합니다(활성 구독이 없으면 `0`을 반환하는 no-op, 메시지 콜백 내부에서는 호출 금지). `cwist_nats_destroy()`는 진행 중인 메시지 콜백이 끝날 때까지 대기하므로 콜백 내부에서 호출하지 마세요. `cwist_nats_native()`는 소유권 이전 없이 하부 `cnats` `natsConnection *` 포인터를 빌려 옵니다.
 
 ## WebRTC DataChannel 서버
 

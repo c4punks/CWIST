@@ -146,6 +146,14 @@ cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
 `cwist_mw_cors()`는 교차 출처를 허용하지 않는 호환용 진입점으로 남아 있습니다. 와일드카드 접근을 허용하려면 `cwist_mw_cors_allow_origin("*")`로 명시적으로 옵트인해야 합니다.
 
+여러 출처, 자격 증명, 사용자 지정 메서드와 헤더, 프리플라이트 캐시 시간을 함께 설정하려면 `cwist_mw_cors_config()`를 사용하세요.
+```c
+cwist_middleware_func cwist_mw_cors_config(const char *const *allowed_origins, size_t origin_count,
+                                           bool allow_credentials, const char *allowed_methods,
+                                           const char *allowed_headers, int max_age_seconds);
+```
+`allowed_origins`에는 비어 있지 않은 출처 문자열이 하나 이상(`origin_count > 0`) 있어야 하며, 설정 문자열은 모두 복사됩니다(full-GC 모드에서는 소유권 해제 처리). `allow_credentials`가 `true`이면 `Access-Control-Allow-Credentials: true`를 내보내며 Fetch 명세에 따라 와일드카드 `"*"` 출처는 거부합니다. `allowed_methods`나 `allowed_headers`에 `NULL`을 넘기면 기본값을 쓰고, `max_age_seconds`가 음수이면 `86400`을 선택합니다. 설정이 잘못되었거나 슬롯이 모두 찼으면 `NULL`을 반환합니다.
+
 ### Prometheus 메트릭 미들웨어
 Prometheus 노출 형식의 `/metrics` 엔드포인트를 제공합니다. 요청 수, 지연 시간 히스토그램, 활성 연결 수를 추적합니다. 레지스트리와 TLS, 파이프라이닝 카운터는 워커 프로세스(`CWIST_WORKERS`)가 함께 쓰는 공유 메모리에 있으므로, 어느 워커가 응답하든 모든 워커의 합계를 보여 줍니다.
 ```c
@@ -184,6 +192,26 @@ const cJSON *exp = cJSON_GetObjectItemCaseSensitive(cwist_jwt_claims_json(claims
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* 1 KiB 이상인 응답을 압축 */
 ```
+
+### OpenTelemetry 트레이싱 미들웨어
+*헤더:* `<cwist/sys/app/middleware.h>`, `<cwist/sys/app/otel.h>`
+
+요청마다 나머지 미들웨어 체인을 감싸는 `SERVER` 스팬(메서드, 경로, 상태 코드, 시작 및 종료 시각)을 기록하고, 각 워커 프로세스의 백그라운드 스레드에서 OTLP/HTTP JSON 배치로 내보냅니다. 요청에 유효한 W3C `traceparent` 헤더가 있으면 호출자의 트레이스를 이어가고, 없으면 새 트레이스를 시작합니다. 내보내기는 fail-open 방식으로 동작하므로 큐가 가득 차면 가장 오래된 스팬을 버리고 전송이 실패하면 배치를 버리며, 요청 처리가 느려지거나 실패하지 않습니다. 프로세스당 익스포터는 하나뿐이며 첫 `cwist_mw_otel_trace()` 호출이 설정을 확정하고 이후 호출은 같은 미들웨어를 반환합니다.
+```c
+typedef struct {
+    const char *endpoint;     /* OTLP/HTTP traces URL. 기본값 "http://localhost:4318/v1/traces" */
+    const char *service_name; /* service.name 속성. 기본값 "cwist" */
+    size_t queue_cap;         /* 프로세스당 버퍼링할 스팬 수. 기본값 512 */
+    size_t batch_size;        /* 내보내기 요청당 스팬 수. 기본값 64 */
+} cwist_otel_cfg_t;
+
+cwist_middleware_func cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg);
+const char *cwist_mw_otel_get_trace_id(const cwist_http_request *req);
+cwist_error_t cwist_otel_set_header(const char *name, const char *value);
+```
+`cwist_mw_otel_get_trace_id()`는 활성 요청 스팬의 32자리 소문자 16진수 트레이스 ID를 반환하며, `req`가 현재 스레드에서 이 미들웨어 뒤에서 실행 중이지 않으면 `NULL`을 반환합니다.
+
+`<cwist/sys/app/otel.h>`에 선언된 `cwist_otel_set_header()`는 컬렉터 인증(`"Authorization"`, `"Bearer <token>"`)이나 테넌트 라우팅용 사용자 지정 HTTP 헤더를 OTLP/HTTP 스팬 내보내기 요청에 추가하거나 갱신합니다. `cwist_mw_otel_trace()` 호출 전후 언제든 호출할 수 있습니다. 헤더 이름과 값은 CR/LF 및 제어 문자 주입(이름의 `:` 포함)을 검사하며, `value`에 `NULL`을 넘기면 기존 `name` 헤더를 제거합니다. 저장된 문자열은 full-GC 모드에서 소유권 해제 처리되며 프로세스 종료 시 해제됩니다. 성공 시 `CWIST_SUCCESS`, 잘못된 입력 시 `CWIST_ERROR_INVALID_PARAM`, 할당 실패 시 `CWIST_ERROR_NOMEM`을 반환합니다.
 
 ## 커스텀 미들웨어 만들기
 미들웨어는 `req`, `res`, `next` 콜백을 받는 함수입니다.

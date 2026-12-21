@@ -13,6 +13,8 @@ In-tree RESP2 Redis client and connection pool, NATS client wrapper, DataChannel
 typedef struct cwist_redis cwist_redis_t;
 typedef struct cwist_redis_pool cwist_redis_pool_t;
 typedef void (*cwist_redis_msg_cb)(const char *channel, const char *message, void *ctx);
+typedef void (*cwist_redis_msg_bin_cb)(const char *channel, const char *payload,
+                                       size_t payload_len, void *user_data);
 
 typedef struct cwist_redis_reply {
     int type;
@@ -23,7 +25,7 @@ typedef struct cwist_redis_reply {
     size_t elements;
 } cwist_redis_reply_t;
 ```
-`cwist_redis_reply_t::type` holds the RESP2 type byte (`'+'`, `'-'`, `':'`, `'$'`, `'*'`). For `'$'` and `':'`, `str` is NUL-terminated (`len` gives exact binary length) and `integer` holds the parsed integer (`-1` for nil bulk string or nil array).
+`cwist_redis_reply_t::type` holds the RESP2 type byte (`'+'`, `'-'`, `':'`, `'$'`, `'*'`). For `'$'` and `':'`, `str` is NUL-terminated (`len` gives exact binary length) and `integer` holds the parsed integer (`-1` for nil bulk string or nil array). `cwist_redis_msg_bin_cb` delivers binary-safe pub/sub payloads together with their exact byte length `payload_len`.
 
 ### Single-Connection API
 ```c
@@ -46,12 +48,16 @@ cwist_error_t cwist_redis_expire(cwist_redis_t *r, const char *key, int seconds)
 cwist_error_t cwist_redis_publish(cwist_redis_t *r, const char *channel, const char *message);
 cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwist_redis_msg_cb cb,
                                     void *ctx);
+cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, size_t count,
+                                     cwist_redis_msg_bin_cb cb, void *user_data);
 ```
-Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can be tuned with `cwist_redis_set_timeout_ms()`. `cwist_redis_auth()` sends plaintext RESP and rejects non-loopback peers unless `CWIST_REDIS_ALLOW_INSECURE_AUTH=1` is set. `cwist_redis_command()` and `cwist_redis_command_argv()` return `err_i16 == 0` with `*out == NULL` on nil, array, or Redis error replies (free `*out` with `cwist_free()`). `cwist_redis_command_argv_reply()` returns the full tree and reports `-EPROTO` on Redis `'-'` error replies while still populating `*reply` with the error node (always pass to `cwist_redis_reply_free()`). Typed helpers (`auth`, `select`, `get`, `set`, `setex`, `del`, `expire`, `publish`) also return `-EPROTO` on Redis error replies. `cwist_redis_subscribe()` blocks on a dedicated connection; stop it by calling `cwist_redis_close()` from another thread or from inside `cb`.
+Connect uses a 5-second deadline; legacy I/O defaults to 30 seconds and can be tuned with `cwist_redis_set_timeout_ms()`. `cwist_redis_auth()` sends plaintext RESP and rejects non-loopback peers unless `CWIST_REDIS_ALLOW_INSECURE_AUTH=1` is set. `cwist_redis_command()` and `cwist_redis_command_argv()` return `err_i16 == 0` with `*out == NULL` on nil, array, or Redis error replies (free `*out` with `cwist_free()`). `cwist_redis_command_argv_reply()` returns the full tree and reports `-EPROTO` on Redis `'-'` error replies while still populating `*reply` with the error node (always pass to `cwist_redis_reply_free()`). Typed helpers (`auth`, `select`, `get`, `set`, `setex`, `del`, `expire`, `publish`) also return `-EPROTO` on Redis error replies. `cwist_redis_subscribe()` and `cwist_redis_psubscribe()` block on a dedicated connection; `cwist_redis_psubscribe()` subscribes to `count` (`> 0`) channel patterns (`PSUBSCRIBE`) and invokes `cb` with binary-safe payloads (which may contain embedded NUL bytes), returning `0` when stopped cleanly or a negative errno on error. Stop either call by calling `cwist_redis_close()` from another thread or from inside `cb`.
 
 ### Pooled Redis API
 ```c
 cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t max_conns);
+cwist_error_t cwist_redis_pool_set_auth(cwist_redis_pool_t *pool, const char *password);
+cwist_error_t cwist_redis_pool_set_db(cwist_redis_pool_t *pool, int db_index);
 void cwist_redis_pool_destroy(cwist_redis_pool_t *pool);
 cwist_error_t cwist_redis_pool_get(cwist_redis_pool_t *pool, const char *key, char **out_value);
 cwist_error_t cwist_redis_pool_set(cwist_redis_pool_t *pool, const char *key, const char *value);
@@ -69,7 +75,7 @@ cwist_error_t cwist_redis_pool_command_argv_reply_timeout(cwist_redis_pool_t *po
                                                           unsigned timeout_ms,
                                                           cwist_redis_reply_t **reply);
 ```
-`cwist_redis_pool_command_argv_reply_timeout()` runs a binary-safe command under a single `CLOCK_MONOTONIC` budget covering pool wait, reconnect (without per-request DNS or state replay such as `AUTH`/`SELECT`), write, and strict RESP2 reply parsing (capped at 8 nesting levels, 65536 nodes, 8 MiB per bulk string, 16 MiB total payload). Rejects pools inherited across `fork()` with `-EPERM` and returns `-EINVAL`, `-ETIMEDOUT`, `-EIO`, `-EPROTO`, `-EBADMSG` (top-level Redis error with connection kept reusable), or `-ENOMEM`.
+`cwist_redis_pool_set_auth()` configures an `AUTH` password automatically applied to pooled and reconnected connections; passing `NULL` or an empty string clears the stored password, and the password buffer is wiped with `OPENSSL_cleanse()` when replaced or when the pool is destroyed. `cwist_redis_pool_set_db()` configures the logical database index (`SELECT`) automatically applied to pooled and reconnected connections. `cwist_redis_pool_command_argv_reply_timeout()` runs a binary-safe command under a single `CLOCK_MONOTONIC` budget covering pool wait, reconnect (without per-request DNS or state replay such as `AUTH`/`SELECT`), write, and strict RESP2 reply parsing (capped at 8 nesting levels, 65536 nodes, 8 MiB per bulk string, 16 MiB total payload). Rejects pools inherited across `fork()` with `-EPERM` and returns `-EINVAL`, `-ETIMEDOUT`, `-EIO`, `-EPROTO`, `-EBADMSG` (top-level Redis error with connection kept reusable), or `-ENOMEM`.
 
 ## NATS Client
 
@@ -85,11 +91,15 @@ cwist_error_t cwist_nats_connect(cwist_nats_t **nats, const char *url);
 cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwist_nats_msg_cb cb,
                                    void *ctx);
 cwist_error_t cwist_nats_publish_string(cwist_nats_t *nats, const char *subject, const char *data);
+cwist_error_t cwist_nats_publish_bytes(cwist_nats_t *nc, const char *subject, const void *data,
+                                       size_t len);
+cwist_error_t cwist_nats_flush(cwist_nats_t *nc, int timeout_ms);
+cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc);
 void cwist_nats_dispatch(cwist_nats_t *nats);
 void cwist_nats_destroy(cwist_nats_t *nats);
 natsConnection *cwist_nats_native(cwist_nats_t *nats);
 ```
-Each `cwist_nats_t` handle supports one active subscription; a second `cwist_nats_subscribe()` fails and leaves the existing subscription intact. `cwist_nats_destroy()` waits for any in-flight message callback to finish (do not call it from inside the callback). `cwist_nats_native()` borrows the underlying `cnats` `natsConnection *` without transferring ownership.
+Each `cwist_nats_t` handle supports one active subscription; a second `cwist_nats_subscribe()` fails and leaves the existing subscription intact. `cwist_nats_publish_bytes()` publishes a binary payload without forcing a blocking per-message flush RTT; call `cwist_nats_flush()` when batch delivery confirmation is needed (`timeout_ms == 0` uses the library default flush timeout; negative values return `CWIST_ERROR_INVALID_PARAM`). `cwist_nats_unsubscribe()` cleanly unsubscribes and destroys the active subscription after waiting for any in-flight callback to return (no-op returning `0` if no subscription is active; do not call from inside the message callback). `cwist_nats_destroy()` waits for any in-flight message callback to finish (do not call it from inside the callback). `cwist_nats_native()` borrows the underlying `cnats` `natsConnection *` without transferring ownership.
 
 ## WebRTC DataChannel Server
 
