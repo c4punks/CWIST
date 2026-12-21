@@ -2,7 +2,7 @@
 
 *헤더:* `<cwist/security/jwt/jwt.h>`, `<cwist/sys/app/waf.h>`, `<cwist/sys/app/csrf.h>`, `<cwist/sys/app/config.h>`, `<cwist/sys/app/big_dumb_reply.h>`, `<cwist/openapi.h>`, `<cwist/core/seq/seq.h>`, `<cwist/core/seq/seq_auth.h>`, `<cwist/core/mem/arena.h>`
 
-JWT 서명/검증(HS256, ES256, EdDSA), 요청 WAF 및 HTML 새니타이징, 더블 서브밋 CSRF 보호, `.env`/환경 변수 설정 관리, Big Dumb Reply(BDR) 락프리 응답 캐시, OpenAPI 3.1 문서 서빙, HMAC 인증 시퀀스 분할 전송, 요청 단위 아레나 할당기 API입니다.
+JWT 서명/검증(HS256, ES256, EdDSA, RS256), 요청 WAF 및 HTML 새니타이징, 더블 서브밋 CSRF 보호, `.env`/환경 변수 설정 관리, Big Dumb Reply(BDR) 락프리 응답 캐시, OpenAPI 3.1 문서 서빙, HMAC 인증 시퀀스 분할 전송, 요청 단위 아레나 할당기 API입니다.
 
 ## JWT 인증
 
@@ -28,15 +28,24 @@ cwist_jwt_claims *cwist_jwt_verify_with_leeway(const char *token, const char *se
                                                long leeway_seconds);
 const char *cwist_jwt_claims_get(const cwist_jwt_claims *claims, const char *key);
 const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
+bool cwist_jwt_claims_check(const cwist_jwt_claims *claims, const char *expected_iss,
+                            const char *expected_aud, const char *expected_sub);
 void cwist_jwt_claims_destroy(cwist_jwt_claims *claims);
 char *cwist_jwt_sign_es256(const char *payload_json, const char *pem_private_key, const char *kid,
                            long exp_seconds);
 cwist_jwt_claims *cwist_jwt_verify_es256(const char *token, const char *pem_key);
+cwist_jwt_claims *cwist_jwt_verify_es256_with_leeway(const char *token, const char *public_key_pem,
+                                                     long leeway_seconds);
 char *cwist_jwt_sign_ed25519(const char *payload_json, const char *pem_private_key, const char *kid,
                              long exp_seconds);
 cwist_jwt_claims *cwist_jwt_verify_ed25519(const char *token, const char *pem_key);
+cwist_jwt_claims *cwist_jwt_verify_ed25519_with_leeway(const char *token,
+                                                       const char *public_key_pem,
+                                                       long leeway_seconds);
+char *cwist_jwt_sign_rs256(const char *payload_json, const char *private_key_pem, long exp_seconds);
+cwist_jwt_claims *cwist_jwt_verify_rs256(const char *token, const char *public_key_pem);
 ```
-`cwist_jwt_sign()`은 HS256으로 서명합니다(빈 비밀키는 거부되며 반환 토큰은 `cwist_free()`로 해제). `exp_seconds > 0`이면 `payload_json`에 없는 `"exp"`와 `"iat"`를 추가합니다. `CWIST_JWT_NO_EXPIRY`가 아닌 `exp_seconds <= 0`에서는 `payload_json`에 `"exp"`가 이미 존재해야 합니다. `cwist_jwt_verify_es256()`은 `"alg":"ES256"`(P-256)만, `cwist_jwt_verify_ed25519()`는 `"alg":"EdDSA"`(Ed25519)만 허용해 알고리즘 혼동 공격을 차단합니다. `cwist_jwt_claims_get()`은 문자열 클레임을, `cwist_jwt_claims_json()`은 검증된 전체 `cJSON` 페이로드 객체의 빌린 포인터를 반환합니다(`cwist_jwt_claims_destroy()` 전까지 유효).
+`cwist_jwt_sign()`은 HS256으로 서명합니다(빈 비밀키는 거부되며 반환 토큰은 `cwist_free()`로 해제). `exp_seconds > 0`이면 `payload_json`에 없는 `"exp"`와 `"iat"`를 추가합니다. `CWIST_JWT_NO_EXPIRY`가 아닌 `exp_seconds <= 0`에서는 `payload_json`에 `"exp"`가 이미 존재해야 합니다. `cwist_jwt_verify_es256()`은 `"alg":"ES256"`(P-256)만, `cwist_jwt_verify_ed25519()`는 `"alg":"EdDSA"`(Ed25519)만 허용하며, `cwist_jwt_sign_rs256()`과 `cwist_jwt_verify_rs256()`은 PKCS#1 또는 PKCS#8 PEM RSA 키로 RSASSA-PKCS1-v1_5 SHA-256 토큰을 서명하고 검증(`"alg":"RS256"` 필수)해 알고리즘 혼동 공격을 차단합니다. `cwist_jwt_verify_es256_with_leeway()`와 `cwist_jwt_verify_ed25519_with_leeway()`는 초 단위의 음이 아닌 `exp`/`nbf` 시계 오차 허용치(leeway)를 명시적으로 받습니다. `cwist_jwt_claims_get()`은 문자열 클레임을, `cwist_jwt_claims_json()`은 검증된 전체 `cJSON` 페이로드 객체의 빌린 포인터를 반환합니다(`cwist_jwt_claims_destroy()` 전까지 유효). `cwist_jwt_claims_check()`는 표준 등록 클레임 `"iss"`, `"aud"`(RFC 7519 4.1.3절의 문자열 또는 문자열 배열), `"sub"`를 검증하며 `NULL`로 넘긴 항목은 건너뜁니다.
 
 ### 시퀀스 기반 JWT 청크
 ```c
@@ -60,8 +69,10 @@ cwist_jwt_claims *cwist_jwt_verify_chunks(const cwist_jwt_chunk_t *chunks, size_
 cwist_middleware_func cwist_mw_waf_lite(void);
 bool cwist_waf_is_safe(const char *input, size_t length);
 char *cwist_sanitize_html(const char *input);
+int cwist_waf_add_rule(const char *pattern);
+void cwist_waf_set_audit_mode(bool audit_only);
 ```
-`cwist_mw_waf_lite()`는 디코딩된 경로/쿼리, 헤더 이름, 폼 본문, 비-바이너리 본문 및 멀티파트 이름/비-바이너리 필드를 검사해 일치 시 `400`으로 거부하고, 불투명 바이너리 본문은 본문 크기 제한 하에 통과시킵니다. 보조 방어선으로 동작하므로 파라미터화 쿼리와 `cwist_sanitize_html()`(반환 문자열은 `cwist_free()`로 해제) 이스케이프를 함께 사용해야 합니다.
+`cwist_mw_waf_lite()`는 디코딩된 경로/쿼리, 헤더 이름, 폼 본문, 비-바이너리 본문 및 멀티파트 이름/비-바이너리 필드를 검사해 일치 시 `400`으로 거부하고, 불투명 바이너리 본문은 본문 크기 제한 하에 통과시킵니다. `cwist_waf_add_rule()`은 대소문자를 구분하지 않는 비어 있지 않은 ASCII 시그니처 패턴을 등록합니다(소문자화 및 공백 축약 후 락 아래 Aho-Corasick 오토마톤에 컴파일, 중복 패턴은 테이블을 늘리지 않고 성공, 성공 시 `0`, 잘못된 입력이나 용량 초과 또는 메모리 부족 시 `-1` 반환). `cwist_waf_set_audit_mode()`는 탐지 전용(audit) 모드를 전환하며 `audit_only`가 `true`이면 차단 대신 로그를 남기고 `X-WAF-Audit: flagged` 헤더를 표시합니다. 보조 방어선으로 동작하므로 파라미터화 쿼리와 `cwist_sanitize_html()`(반환 문자열은 `cwist_free()`로 해제) 이스케이프를 함께 사용해야 합니다.
 
 ## CSRF 보호
 
@@ -70,8 +81,9 @@ char *cwist_sanitize_html(const char *input);
 ```c
 cwist_middleware_func cwist_mw_csrf(cwist_app *app);
 const char *cwist_csrf_token(cwist_http_request *req);
+cwist_error_t cwist_csrf_rotate_token(cwist_http_request *req, cwist_http_response *res);
 ```
-더블 서브밋 쿠키 패턴을 구현합니다. 안전한 요청(`GET`/`HEAD`/`OPTIONS`)에서 서명된 `csrf_token` 쿠키를 발급하고, 상태 변경 요청에서 `X-CSRF-Token` 헤더나 `_csrf`/`csrf_token` 폼 필드가 쿠키와 일치하는지 검사합니다(쿼리 문자열 토큰은 거부). 서버 시작 전에 `cwist_mw_csrf()`를 등록하고 재시작 후에도 토큰을 유지하려면 `cwist_app_use_session(app, secret)`으로 고정 비밀키를 설정하세요. `cwist_csrf_token()`은 템플릿 렌더링에 쓸 현재 요청의 토큰(미생성 시 `NULL`)을 반환합니다.
+더블 서브밋 쿠키 패턴을 구현합니다. 안전한 요청(`GET`/`HEAD`/`OPTIONS`)에서 서명된 `csrf_token` 쿠키를 발급하고, 상태 변경 요청에서 `X-CSRF-Token` 헤더나 `_csrf`/`csrf_token` 폼 필드가 쿠키와 일치하는지 검사합니다(쿼리 문자열 토큰은 거부). 서버 시작 전에 `cwist_mw_csrf()`를 등록하고 재시작 후에도 토큰을 유지하려면 `cwist_app_use_session(app, secret)`으로 고정 비밀키를 설정하세요. `cwist_csrf_token()`은 템플릿 렌더링에 쓸 현재 요청의 토큰(미생성 시 `NULL`)을 반환합니다. `cwist_csrf_rotate_token()`은 세션 바인딩 계산을 위해 모든 `Cookie` 헤더 노드를 검사해 서명된 새 CSRF 토큰을 발급하고, `cwist_csrf_token(req)`가 새 토큰을 반환하도록 `req`를 갱신하며 `res`에 `Set-Cookie` 헤더를 추가합니다(성공 시 `err_i16 == 0`인 `CWIST_ERR_INT16`, 실패 시 음수 errno 반환).
 
 ## 설정 관리
 

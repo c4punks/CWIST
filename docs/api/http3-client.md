@@ -175,6 +175,10 @@ cwist_http_client *cwist_http_client_create(void);
 void cwist_http_client_destroy(cwist_http_client *client);
 void cwist_http_client_set_follow_redirects(cwist_http_client *client, int follow);
 void cwist_http_client_set_timeout_ms(cwist_http_client *client, int timeout_ms);
+void cwist_http_client_set_connect_timeout_ms(cwist_http_client *client, long timeout_ms);
+cwist_error_t cwist_http_client_set_proxy(cwist_http_client *client, const char *proxy_url);
+cwist_error_t cwist_http_client_set_client_cert(cwist_http_client *client, const char *cert_path,
+                                                const char *key_path);
 int cwist_http_client_set_file_root(cwist_http_client *client, const char *root_dir);
 void cwist_http_client_set_ca_bundle(cwist_http_client *client, const char *path);
 void cwist_http_client_enable_altsvc(cwist_http_client *client, int enabled);
@@ -184,7 +188,7 @@ cwist_error_t cwist_http_client_request(cwist_http_client *client, const char *u
                                         const char *body, size_t body_len,
                                         cwist_http_response **out_response);
 ```
-Redirects are followed by default (`1`), except for requests carrying custom headers (to avoid leaking credentials across origins). `file://` URLs are rejected unless `cwist_http_client_set_file_root()` restricts them under a canonicalized root directory. The caller destroys `*out_response` with `cwist_http_response_destroy()`.
+Redirects are followed by default (`1`), except for requests carrying custom headers (to avoid leaking credentials across origins). `cwist_http_client_set_connect_timeout_ms()` sets the TCP/TLS connection timeout in milliseconds (`0` uses the `libcurl` default; negative values are ignored). `cwist_http_client_set_proxy()` configures an HTTP/HTTPS/SOCKS outbound proxy URL (pass `NULL` to clear; rejects empty URLs or control characters, returning `err_i16 == 0` on success and `-1` on failure). `cwist_http_client_set_client_cert()` configures a client PEM certificate and optional private key for mTLS (pass both as `NULL` to clear; `cert_path` alone is accepted when the PEM contains both certificate and key, while `key_path` without `cert_path` is rejected; returns `err_i16 == 0` on success and `-1` on failure). `file://` URLs are rejected unless `cwist_http_client_set_file_root()` restricts them under a canonicalized root directory. The caller destroys `*out_response` with `cwist_http_response_destroy()`.
 
 ## Example
 

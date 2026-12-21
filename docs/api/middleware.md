@@ -159,6 +159,14 @@ cwist_app_use(app, cwist_mw_cors_allow_origin("https://app.example.com"));
 ```
 `cwist_mw_cors()` remains as the no-cross-origin compatibility entry point. Wildcard access requires the explicit `cwist_mw_cors_allow_origin("*")` opt-in.
 
+For multiple origins, credentials, custom methods or headers, and preflight caching, use `cwist_mw_cors_config()`:
+```c
+cwist_middleware_func cwist_mw_cors_config(const char *const *allowed_origins, size_t origin_count,
+                                           bool allow_credentials, const char *allowed_methods,
+                                           const char *allowed_headers, int max_age_seconds);
+```
+`allowed_origins` must contain at least one non-empty origin string (`origin_count > 0`); all configuration strings are copied (and disowned under full-GC). Setting `allow_credentials` to `true` emits `Access-Control-Allow-Credentials: true` and rejects wildcard `"*"` origins per the Fetch specification. Pass `NULL` for `allowed_methods` or `allowed_headers` to use the standard defaults, and a negative `max_age_seconds` to select `86400`. Returns `NULL` on invalid configuration or when configuration slots are exhausted.
+
 ### Prometheus Metrics Middleware
 Exposes a `/metrics` endpoint in Prometheus exposition format. Tracks request counts, latency histograms, and active connections. The registry and the TLS and pipelining counters are in memory shared by the worker processes (`CWIST_WORKERS`), so every scrape shows the totals of all workers, whichever worker answers it.
 ```c
@@ -197,6 +205,26 @@ Inspects `Accept-Encoding`, compresses the response body with a registered backe
 ```c
 cwist_app_use(app, cwist_mw_compress(1024)); /* compress responses >= 1 KiB */
 ```
+
+### OpenTelemetry Tracing Middleware
+*Headers:* `<cwist/sys/app/middleware.h>`, `<cwist/sys/app/otel.h>`
+
+Records one `SERVER` span per request covering the rest of the middleware chain (method, path, status, and start/end time) and exports batches as OTLP/HTTP JSON from a background thread in each worker process. Incoming requests with a valid W3C `traceparent` header continue the caller's trace; otherwise a new trace starts. Export is fail-open: a full queue drops the oldest span and a failed export drops the batch without slowing or failing requests. There is one exporter per process; the first `cwist_mw_otel_trace()` call fixes its configuration and later calls return the same middleware.
+```c
+typedef struct {
+    const char *endpoint;     /* OTLP/HTTP traces URL; default "http://localhost:4318/v1/traces" */
+    const char *service_name; /* service.name attribute; default "cwist" */
+    size_t queue_cap;         /* Spans buffered per process; default 512 */
+    size_t batch_size;        /* Spans per export request; default 64 */
+} cwist_otel_cfg_t;
+
+cwist_middleware_func cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg);
+const char *cwist_mw_otel_get_trace_id(const cwist_http_request *req);
+cwist_error_t cwist_otel_set_header(const char *name, const char *value);
+```
+`cwist_mw_otel_get_trace_id()` returns the 32 lowercase hex characters of the active request span's trace ID, or `NULL` when `req` is not running behind the middleware on the calling thread.
+
+`cwist_otel_set_header()` (declared in `<cwist/sys/app/otel.h>`) attaches or updates a custom HTTP header sent on OTLP/HTTP span exports, such as collector authentication (`"Authorization"`, `"Bearer <token>"`) or tenant routing headers. It may be called before or after `cwist_mw_otel_trace()`. Names and values are validated against CR/LF and control-character injection (and `:` in header names); passing `NULL` for `value` removes any previously configured header with `name`. Stored strings are disowned under full-GC mode and freed on process shutdown. Returns `CWIST_SUCCESS` on success, `CWIST_ERROR_INVALID_PARAM` on invalid input, or `CWIST_ERROR_NOMEM` on allocation failure.
 
 ## Creating Custom Middleware
 A middleware is a function that takes `req`, `res`, and a `next` callback.

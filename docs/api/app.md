@@ -334,6 +334,36 @@ frees.
 The probe can run on several threads at once and `destroy` can run on any of
 them.
 
+### `cwist_healthz_add_probe_ex` / `cwist_healthz_check_kind`
+Register probes tagged with liveness or readiness flags and evaluate only a
+selected subset (`cwist/sys/health/healthz.h`).
+
+```c
+#define CWIST_HEALTHZ_LIVENESS  1
+#define CWIST_HEALTHZ_READINESS 2
+#define CWIST_HEALTHZ_ALL       3
+
+typedef struct cwist_healthz cwist_healthz_t;
+typedef cwist_health_probe_fn cwist_healthz_probe_fn;
+
+cwist_error_t cwist_healthz_add_probe_ex(cwist_healthz_t *hz, const char *name,
+                                         cwist_healthz_probe_fn fn, void *user_data, int flags);
+bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, size_t out_cap);
+```
+
+Pass `NULL` for `hz` to target the default process-wide registry. `flags` and
+`kind` must be a non-zero bitmask of `CWIST_HEALTHZ_LIVENESS`,
+`CWIST_HEALTHZ_READINESS`, or `CWIST_HEALTHZ_ALL`.
+
+- `cwist_healthz_add_probe_ex()` copies `name` internally (unregister later
+  with `cwist_healthz_unregister()`) and returns `CWIST_SUCCESS` on success,
+  or an error on invalid input, out of memory, or a full probe table.
+- `cwist_healthz_check_kind()` runs only active probes whose flags intersect
+  `kind`. When `out_json` is non-`NULL` and `out_cap > 0`, it writes the JSON
+  summary (`{"status":...,"probes":[...]}`) into `out_json`. Returns `true`
+  when the overall status is `CWIST_HEALTH_OK` (and JSON serialization
+  succeeded if requested), `false` otherwise.
+
 
 ## gRPC Methods
 

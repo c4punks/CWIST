@@ -55,20 +55,23 @@ typedef struct cwist_graphql_event_source cwist_graphql_event_source_t;
 typedef cwist_graphql_event_source_t *(*cwist_graphql_subscribe_fn)(const cJSON *args,
                                                                     const cJSON *variables,
                                                                     void *ctx);
+typedef bool (*cwist_graphql_ws_auth_fn)(const cJSON *connection_params, void *user_data);
 ```
-구독 리졸버는 `subscribe` 수신 시 리액터 스레드에서 호출됩니다. `NULL`을 반환하면 해당 연산은 GraphQL `error` 메시지로 거부됩니다.
+구독 리졸버는 `subscribe` 수신 시 리액터 스레드에서 호출됩니다. `NULL`을 반환하면 해당 연산은 GraphQL `error` 메시지로 거부됩니다. `cwist_graphql_ws_auth_fn`은 `connection_init` 단계에서 `payload` JSON 객체(`connection_params`, `NULL`일 수 있음)와 함께 호출되며 `true`를 반환하면 `connection_ack`를 보내고 `false`를 반환하면 종료 코드 `4401`로 연결을 닫습니다.
 
 ### 엔드포인트 생명주기 및 등록
 ```c
 cwist_graphql_ws_t *cwist_graphql_ws_create(cwist_graphql_schema_t *schema);
 void cwist_graphql_ws_destroy(cwist_graphql_ws_t *gws);
+void cwist_graphql_ws_set_auth_cb(cwist_graphql_ws_t *ws, cwist_graphql_ws_auth_fn cb,
+                                  void *user_data);
 void cwist_graphql_ws_set_max_operations(cwist_graphql_ws_t *gws, size_t max);
 bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *field,
                                        cwist_graphql_subscribe_fn subscribe_fn, void *ctx);
 cwist_error_t cwist_app_graphql_ws(struct cwist_app *app, const char *path,
                                    cwist_graphql_ws_t *gws);
 ```
-`cwist_graphql_ws_create()`는 `schema`에 연결된 엔드포인트를 생성합니다(`schema`의 소유권은 갖지 않으므로 엔드포인트와 모든 활성 연결보다 오래 생존해야 합니다). `cwist_graphql_ws_set_max_operations()`는 연결당 동시 구독 수를 제한합니다(기본값 `100`, `0`은 무제한). `cwist_app_graphql_ws()`는 리액터(`C1M`) 모드에서 `app`에 `GET` WebSocket 라우트를 등록합니다(클래식 모드에서는 `501`, `graphql-transport-ws` 미제시 시 `400`, 5초 내 `connection_init` 미완료 시 `4408`로 종료). 라우트와 각 연결이 `gws`에 대한 내부 참조를 보유하므로 호출자는 등록 후 `cwist_graphql_ws_destroy()`로 자신의 참조를 해제할 수 있습니다.
+`cwist_graphql_ws_create()`는 `schema`에 연결된 엔드포인트를 생성합니다(`schema`의 소유권은 갖지 않으므로 엔드포인트와 모든 활성 연결보다 오래 생존해야 합니다). `cwist_graphql_ws_set_auth_cb()`는 `connection_init` 시 호출할 인증 콜백을 등록하며 `NULL`을 넘기면 사용자 지정 인증을 비활성화합니다. `cwist_graphql_ws_set_max_operations()`는 연결당 동시 구독 수를 제한합니다(기본값 `100`, `0`은 무제한). `cwist_app_graphql_ws()`는 리액터(`C1M`) 모드에서 `app`에 `GET` WebSocket 라우트를 등록합니다(클래식 모드에서는 `501`, `graphql-transport-ws` 미제시 시 `400`, 5초 내 `connection_init` 미완료 시 `4408`로 종료). 라우트와 각 연결이 `gws`에 대한 내부 참조를 보유하므로 호출자는 등록 후 `cwist_graphql_ws_destroy()`로 자신의 참조를 해제할 수 있습니다.
 
 ### 저수준 업그레이드 및 리액터 연결
 ```c

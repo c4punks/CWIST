@@ -50,18 +50,23 @@ size_t cwist_db_pool_in_use(cwist_db_pool_t *pool);
 ```c
 cwist_error_t cwist_db_pool_exec(cwist_db_pool_t *pool, const char *sql);
 cwist_error_t cwist_db_pool_query(cwist_db_pool_t *pool, const char *sql, cJSON **result);
+cwist_error_t cwist_db_pool_exec_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values);
+cwist_error_t cwist_db_pool_query_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                         const char *const *param_values, cJSON **result);
 ```
-풀에서 연결을 대여해 명령이나 쿼리를 실행하고 자동으로 연결을 반납합니다.
+풀에서 연결을 대여해 명령이나 쿼리를 실행하고 자동으로 연결을 반납합니다. `_params` 변형은 `cwist_db_exec_params()`와 `cwist_db_query_params()`를 통해 `?` 또는 `?N` 자리표시자에 `n_params`개의 nullable 텍스트 파라미터를 바인딩합니다.
 
 ## PostgreSQL 클라이언트 드라이버
 
 *헤더:* `<cwist/core/db/pg.h>`
 
-### `cwist_pg_t`
+### `cwist_pg_t` / `cwist_pg_pool_t`
 ```c
 typedef struct cwist_pg cwist_pg_t;
+typedef struct cwist_pg_pool cwist_pg_pool_t;
 ```
-`libpq` 기반의 불투명 PostgreSQL 연결 핸들입니다.
+`libpq` 기반의 불투명 PostgreSQL 연결 및 스레드 안전 커넥션 풀 핸들입니다.
 
 ### `cwist_pg_connect` / `cwist_pg_disconnect` / `cwist_pg_is_connected`
 ```c
@@ -88,15 +93,35 @@ const char *cwist_pg_last_error(cwist_pg_t *pg);
 ```
 명시적 트랜잭션을 제어하고 최근 PostgreSQL 백엔드 오류 메시지(오류가 없으면 빈 문자열)를 조회합니다.
 
+### `cwist_pg_ping` / `cwist_pg_set_timeout_ms`
+```c
+bool cwist_pg_ping(cwist_pg_t *pg);
+void cwist_pg_set_timeout_ms(cwist_pg_t *pg, int query_timeout_ms);
+```
+`cwist_pg_ping()`은 연결 상태를 확인하고 가벼운 왕복 쿼리를 실행해 능동 헬스 체크를 수행하며, 정상 응답 시 `true`를 반환합니다. `cwist_pg_set_timeout_ms()`는 쿼리당 타임아웃을 밀리초 단위로 설정하며, `0` 이하의 값을 넘기면 기본값 `30000` ms로 되돌립니다.
+
+### PostgreSQL 커넥션 풀
+```c
+cwist_pg_pool_t *cwist_pg_pool_create(const char *conninfo, size_t size);
+void cwist_pg_pool_destroy(cwist_pg_pool_t *pool);
+cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool);
+void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn);
+cwist_error_t cwist_pg_pool_exec(cwist_pg_pool_t *pool, const char *sql);
+cwist_error_t cwist_pg_pool_exec_params(cwist_pg_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values, cJSON **out_rows);
+```
+`cwist_pg_pool_create()`는 `conninfo`로 `size`개(`>= 1`)의 `libpq` 연결을 관리하는 스레드 안전 풀을 생성합니다(잘못된 인자나 연결 실패 시 `NULL` 반환). `cwist_pg_pool_acquire()`는 연결을 사용할 수 있을 때까지 대기하며 오류나 종료 시 `NULL`을 반환합니다. `cwist_pg_pool_release()`는 열린 트랜잭션을 자동 롤백하고 비정상 핸들의 재연결을 시도한 뒤 `conn`을 `pool`에 반납합니다. `cwist_pg_pool_destroy()`는 대여 중인 모든 연결이 반납될 때까지 기다린 뒤 풀을 해제하며 `NULL`에서는 아무것도 하지 않습니다. `cwist_pg_pool_exec()`과 `cwist_pg_pool_exec_params()`는 풀 연결 대여, 실행, 반납을 한 번에 처리합니다.
+
 ## MySQL / MariaDB 클라이언트 드라이버
 
 *헤더:* `<cwist/core/db/mysql.h>`
 
-### `cwist_mysql_t`
+### `cwist_mysql_t` / `cwist_mysql_pool_t`
 ```c
 typedef struct cwist_mysql cwist_mysql_t;
+typedef struct cwist_mysql_pool cwist_mysql_pool_t;
 ```
-불투명 MySQL/MariaDB 연결 핸들입니다.
+불투명 MySQL/MariaDB 연결 및 스레드 안전 커넥션 풀 핸들입니다.
 
 ### `cwist_mysql_connect` / `cwist_mysql_disconnect` / `cwist_mysql_is_connected`
 ```c
@@ -122,6 +147,24 @@ cwist_error_t cwist_mysql_rollback(cwist_mysql_t *mysql);
 const char *cwist_mysql_last_error(cwist_mysql_t *mysql);
 ```
 트랜잭션 제어 및 백엔드 오류 문자열 조회 함수입니다.
+
+### `cwist_mysql_ping`
+```c
+bool cwist_mysql_ping(cwist_mysql_t *mysql);
+```
+`mysql_ping()`으로 능동 헬스 체크를 수행합니다. 연결이 정상 응답하면 `true`, 그렇지 않으면 `false`를 반환합니다.
+
+### MySQL / MariaDB 커넥션 풀
+```c
+cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size);
+void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool);
+cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool);
+void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn);
+cwist_error_t cwist_mysql_pool_exec(cwist_mysql_pool_t *pool, const char *sql);
+cwist_error_t cwist_mysql_pool_exec_params(cwist_mysql_pool_t *pool, const char *sql, int n_params,
+                                           const char *const *param_values, cJSON **out_rows);
+```
+`cwist_mysql_pool_create()`는 `size`개(`>= 1`)의 연결을 관리하는 스레드 안전 풀을 생성합니다(`conninfo`는 `ssl_mode`, `charset`, `socket`, 타임아웃 옵션을 지원하며 잘못된 인자나 연결 실패 시 `NULL` 반환). `cwist_mysql_pool_acquire()`는 연결이 생길 때까지 대기하며 오류나 종료 시 `NULL`을 반환합니다. `cwist_mysql_pool_release()`는 열린 트랜잭션을 롤백하고 비정상 핸들의 재연결을 시도한 뒤 `conn`을 `pool`에 반납합니다. `cwist_mysql_pool_destroy()`는 대여 중인 모든 연결이 반납될 때까지 기다린 뒤 풀을 해제하며 `NULL`에서는 아무것도 하지 않습니다. `cwist_mysql_pool_exec()`과 `cwist_mysql_pool_exec_params()`는 풀 연결을 이용해 명령과 파라미터화 쿼리를 자동으로 실행합니다.
 
 ## 스키마 마이그레이션
 
