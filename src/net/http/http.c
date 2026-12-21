@@ -276,8 +276,8 @@ static _Atomic long g_http_continuation_shed_local = 0;
 static _Atomic long *g_http_continuation_shed_ptr = &g_http_continuation_shed_local;
 #if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
 __attribute__((constructor)) static void http_shed_counter_share(void) {
-    void *shared = mmap(NULL, sizeof(_Atomic long), PROT_READ | PROT_WRITE,
-                        MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    void *shared =
+        mmap(NULL, sizeof(_Atomic long), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (shared != MAP_FAILED) g_http_continuation_shed_ptr = (_Atomic long *)shared;
 }
 #endif
@@ -343,8 +343,7 @@ void cwist_http_inflight_release(void) {
     long prev = atomic_load_explicit(&g_http_inflight, memory_order_relaxed);
     while (prev > 0) {
         if (atomic_compare_exchange_weak_explicit(&g_http_inflight, &prev, prev - 1,
-                                                  memory_order_acq_rel,
-                                                  memory_order_relaxed))
+                                                  memory_order_acq_rel, memory_order_relaxed))
             break;
     }
 }
@@ -1262,8 +1261,7 @@ static void http_reap_sweep_cb(void *ctx) {
                     /* Backdate the deadline so the completing event takes the
                      * existing idle-reap branch and closes the connection;
                      * the sweep runs on the owner thread, so this is safe. */
-                    __atomic_store_n(&c->last_active_sec, now - timeout_sec - 1,
-                                     __ATOMIC_RELEASE);
+                    __atomic_store_n(&c->last_active_sec, now - timeout_sec - 1, __ATOMIC_RELEASE);
                 }
                 /* Completes the armed wait; http_async_event_cb (POLL) sees the
                  * idle deadline and closes, a RECV completes with EOF. */
@@ -1874,7 +1872,8 @@ bool cwist_http_async_rearm(int client_fd, cwist_reactor_t *reactor,
         };
         if (!cwist_reactor_post(reactor, &continuation->post)) {
             long n =
-                atomic_fetch_add_explicit(g_http_continuation_shed_ptr, 1, memory_order_relaxed) + 1;
+                atomic_fetch_add_explicit(g_http_continuation_shed_ptr, 1, memory_order_relaxed) +
+                1;
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_CONTINUATION_SHED);
             if (cwist_async_debug_enabled() && (n <= 5 || n % 10000 == 0))
                 fprintf(stderr, "[async] continuation shed fd=%d total=%ld\n", client_fd, n);
@@ -2371,31 +2370,30 @@ static cwist_error_t cwist_http_header_add_static(cwist_http_header_node **head,
     return err;
 }
 
-/** @brief True when @p name is a non-empty RFC 9110 field-name token (no ':', whitespace, or CTLs). */
+/** @brief True when @p name is a non-empty RFC 9110 field-name token (no ':', whitespace, or CTLs).
+ */
 static bool cwist_http_header_name_is_safe_len(const char *name, size_t len) {
     if (!name || len == 0) return false;
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)name[i];
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
         switch (c) {
-        case '!':
-        case '#':
-        case '$':
-        case '%':
-        case '&':
-        case '\'':
-        case '*':
-        case '+':
-        case '-':
-        case '.':
-        case '^':
-        case '_':
-        case '`':
-        case '|':
-        case '~':
-            break;
-        default:
-            return false;
+            case '!':
+            case '#':
+            case '$':
+            case '%':
+            case '&':
+            case '\'':
+            case '*':
+            case '+':
+            case '-':
+            case '.':
+            case '^':
+            case '_':
+            case '`':
+            case '|':
+            case '~': break;
+            default: return false;
         }
     }
     return true;
@@ -2793,22 +2791,20 @@ time_t cwist_http_parse_date(const char *str) {
     if (!str) return (time_t)-1;
     char wday[12], mon[4], zone[4];
     int day = 0, year = 0, hh = 0, mm = 0, ss = 0, used = -1;
-    if (sscanf(str, "%11[A-Za-z], %2d %3[A-Za-z] %4d %2d:%2d:%2d %3[A-Z]%n", wday, &day, mon,
-               &year, &hh, &mm, &ss, zone, &used) == 8 &&
+    if (sscanf(str, "%11[A-Za-z], %2d %3[A-Za-z] %4d %2d:%2d:%2d %3[A-Z]%n", wday, &day, mon, &year,
+               &hh, &mm, &ss, zone, &used) == 8 &&
         str[used] == '\0' && strcmp(zone, "GMT") == 0 && http_date_weekday(wday, false)) {
         /* IMF-fixdate */
-    } else if (used = -1,
-               sscanf(str, "%11[A-Za-z], %2d-%3[A-Za-z]-%2d %2d:%2d:%2d %3[A-Z]%n", wday, &day, mon,
-                      &year, &hh, &mm, &ss, zone, &used) == 8 &&
-                   str[used] == '\0' && strcmp(zone, "GMT") == 0 &&
-                   http_date_weekday(wday, true)) {
+    } else if (used = -1, sscanf(str, "%11[A-Za-z], %2d-%3[A-Za-z]-%2d %2d:%2d:%2d %3[A-Z]%n", wday,
+                                 &day, mon, &year, &hh, &mm, &ss, zone, &used) == 8 &&
+                              str[used] == '\0' && strcmp(zone, "GMT") == 0 &&
+                              http_date_weekday(wday, true)) {
         /* RFC 850: two-digit year; RFC 9110 reads years more than 50 years
          * ahead as the past, which with a 1970 epoch means < 70 is 20xx. */
         year += year < 70 ? 2000 : 1900;
-    } else if (used = -1,
-               sscanf(str, "%3[A-Za-z] %3[A-Za-z] %2d %2d:%2d:%2d %4d%n", wday, mon, &day, &hh,
-                      &mm, &ss, &year, &used) == 7 &&
-                   str[used] == '\0' && http_date_weekday(wday, false)) {
+    } else if (used = -1, sscanf(str, "%3[A-Za-z] %3[A-Za-z] %2d %2d:%2d:%2d %4d%n", wday, mon,
+                                 &day, &hh, &mm, &ss, &year, &used) == 7 &&
+                              str[used] == '\0' && http_date_weekday(wday, false)) {
         /* asctime */
     } else {
         return (time_t)-1;
@@ -3339,9 +3335,8 @@ general_headers:
     /* Hand-rolled status line (version SP code SP reason CRLF): snprintf
      * here showed up hot because every non-fast-path response pays it. */
     {
-        const char *version = (res->version && res->version->data && !http10)
-                                  ? res->version->data
-                                  : "HTTP/1.1";
+        const char *version =
+            (res->version && res->version->data && !http10) ? res->version->data : "HTTP/1.1";
         const size_t vlen = strlen(version);
         const size_t rlen = strlen(status_txt);
         unsigned int code = (unsigned int)res->status_code;
@@ -3515,7 +3510,8 @@ static size_t http_serialize_headers_overflow(cwist_http_response *res, char *bu
                      "HTTP/1.1 500 Internal Server Error\r\nTransfer-Encoding: chunked\r\n"
                      "Connection: close\r\n\r\n");
     } else if (!bodyless && res->stream_mode) {
-        n = snprintf(buf, buf_size, "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
+        n = snprintf(buf, buf_size,
+                     "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
     } else {
         n = snprintf(buf, buf_size,
                      "HTTP/1.1 500 Internal Server Error\r\nContent-Length: %zu\r\n"
@@ -3531,8 +3527,7 @@ static size_t http_serialize_headers_overflow(cwist_http_response *res, char *bu
 static size_t http_serialize_headers_or_500(cwist_http_response *res, char *buf, size_t buf_size) {
     size_t n = serialize_headers(res, buf, buf_size);
     if (n) return n;
-    CWIST_LOG_WARN("[HTTP/1] response header block does not fit %zu bytes; sending 500",
-                   buf_size);
+    CWIST_LOG_WARN("[HTTP/1] response header block does not fit %zu bytes; sending 500", buf_size);
     return http_serialize_headers_overflow(res, buf, buf_size);
 }
 
@@ -4138,11 +4133,11 @@ static cwist_write_status_t http_async_write_speculative(cwist_http_async_conn_t
  * everything the callback needs, so no extra heap struct is required. */
 
 typedef struct {
-    int file_fd;      /* sendfile source (Linux file mode). */
+    int file_fd; /* sendfile source (Linux file mode). */
     off_t file_off;
     size_t file_left;
     bool close_file_fd; /* file_fd is our dup() and must be closed. */
-    const char *body;   /* Referenced pointer body (BODYREF mode). */
+    const char *body; /* Referenced pointer body (BODYREF mode). */
     size_t body_off;
     size_t body_left;
     cwist_http_body_cleanup_fn body_cleanup; /* Runs once at park finish. */
@@ -4151,18 +4146,18 @@ typedef struct {
 
 enum {
     HTTP_PARK_INLINE = 0, /* w.buf holds the full unsent remainder. */
-    HTTP_PARK_FILE,       /* w.buf holds unsent headers; state->file streams. */
-    HTTP_PARK_BODYREF,    /* w.buf holds unsent headers; state->body references. */
+    HTTP_PARK_FILE, /* w.buf holds unsent headers; state->file streams. */
+    HTTP_PARK_BODYREF, /* w.buf holds unsent headers; state->body references. */
 };
 
 typedef struct {
     cwist_reactor_t *reactor;
     cwist_http_async_conn_t *conn;
-    char *buf;      /* Owned copy of the unsent header bytes (all modes). */
+    char *buf; /* Owned copy of the unsent header bytes (all modes). */
     size_t off;
     size_t len;
     http_parked_write_state_t *state; /* Heap state for FILE/BODYREF modes. */
-    uint32_t deadline_sec;            /* Absolute write deadline (monotonic sec). */
+    uint32_t deadline_sec; /* Absolute write deadline (monotonic sec). */
     uint8_t mode;
     bool keep_alive;
 } http_parked_write_t;
@@ -4441,7 +4436,7 @@ fail:
 
 typedef enum {
     CWIST_FILE_BEGIN_FALLBACK = 0, /* nothing sent; caller may use the legacy path */
-    CWIST_FILE_BEGIN_HANDLED,      /* finished, parked, or closed; conn handled */
+    CWIST_FILE_BEGIN_HANDLED, /* finished, parked, or closed; conn handled */
 } cwist_file_begin_result_t;
 
 /**
@@ -4497,6 +4492,13 @@ static cwist_file_begin_result_t cwist_http_file_begin(int client_fd, cwist_http
                                     NULL, 0, keep_alive, true)) {
             cwist_http_response_release_file_stream(res);
             if (defer && status_out) *status_out = CWIST_ASYNC_SEND_DEFERRED;
+            return CWIST_FILE_BEGIN_HANDLED;
+        }
+        if (sent > 0) {
+            /* Partial headers already went out on the wire; falling back to
+             * resend headers from byte 0 would corrupt the response stream. */
+            cwist_http_response_release_file_stream(res);
+            if (defer && status_out) *status_out = CWIST_ASYNC_SEND_CLOSE;
             return CWIST_FILE_BEGIN_HANDLED;
         }
         return CWIST_FILE_BEGIN_FALLBACK;
@@ -4795,8 +4797,15 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
 
     if (st == CWIST_WRITE_PENDING) {
         /* Pointer bodies park by reference (ownership moves to the park
-         * state); everything else keeps the deep-copy remainder path. */
-        if (res->is_ptr_body && body_ptr && body_len > 0 &&
+         * state); everything else keeps the deep-copy remainder path.
+         * On C1M HTTPS, http_async_write_speculative() compacts header+body
+         * when total <= 16384 into a single SSL_write(total). If that call
+         * returned WANT_WRITE with sent == 0, BoringSSL requires the retry
+         * length to remain total (not shrunk to header_len), so use the
+         * combined deep-copy path below instead of splitting header/body. */
+        bool tls_compacted_pending =
+            conn->https_conn != NULL && sent == 0 && (header_len + body_len) <= 16384;
+        if (!tls_compacted_pending && res->is_ptr_body && body_ptr && body_len > 0 &&
             http_park_streamed_body(client_fd, conn->reactor, conn, res, header_buf, header_len,
                                     sent, body_ptr, body_len, keep_alive, false)) {
             cwist_http_response_release_ptr_body(res); /* no-op: ownership moved */
@@ -4859,7 +4868,8 @@ cwist_async_send_status_t cwist_http_send_response_async(int client_fd, cwist_ht
  */
 int cwist_http_coalesce_append(cwist_http_async_conn_t *conn, const void *data, size_t len) {
     if (len == 0) return 0;
-    if (conn->olen > CWIST_HTTP_COALESCE_MAX || len > CWIST_HTTP_COALESCE_MAX - conn->olen) return -1;
+    if (conn->olen > CWIST_HTTP_COALESCE_MAX || len > CWIST_HTTP_COALESCE_MAX - conn->olen)
+        return -1;
     if (conn->olen + len > conn->ocap) {
         size_t ncap = conn->ocap ? conn->ocap : 16384;
         while (ncap < conn->olen + len) ncap *= 2;
@@ -5511,8 +5521,8 @@ static bool http_host_is_valid(const char *host, size_t len) {
         while (pos < len && host[pos] != ':') {
             unsigned char c = (unsigned char)host[pos];
             if (isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~' || c == '!' ||
-                c == '$' || c == '&' || c == '\'' || c == '(' || c == ')' || c == '*' ||
-                c == '+' || c == ',' || c == ';' || c == '=') {
+                c == '$' || c == '&' || c == '\'' || c == '(' || c == ')' || c == '*' || c == '+' ||
+                c == ',' || c == ';' || c == '=') {
                 pos++;
             } else if (c == '%' && pos + 2 < len && isxdigit((unsigned char)host[pos + 1]) &&
                        isxdigit((unsigned char)host[pos + 2])) {
@@ -5694,12 +5704,11 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
     }
 
     // Fast path for root GET / HTTP/1.1\r\n
-    if (line_end - line_start == 14 &&
-        line_start[0] == 'G' && line_start[1] == 'E' && line_start[2] == 'T' &&
-        line_start[3] == ' ' && line_start[4] == '/' && line_start[5] == ' ' &&
-        line_start[6] == 'H' && line_start[7] == 'T' && line_start[8] == 'T' &&
-        line_start[9] == 'P' && line_start[10] == '/' && line_start[11] == '1' &&
-        line_start[12] == '.' && line_start[13] == '1') {
+    if (line_end - line_start == 14 && line_start[0] == 'G' && line_start[1] == 'E' &&
+        line_start[2] == 'T' && line_start[3] == ' ' && line_start[4] == '/' &&
+        line_start[5] == ' ' && line_start[6] == 'H' && line_start[7] == 'T' &&
+        line_start[8] == 'T' && line_start[9] == 'P' && line_start[10] == '/' &&
+        line_start[11] == '1' && line_start[12] == '.' && line_start[13] == '1') {
         req->method = CWIST_HTTP_GET;
         cwist_sstring_borrow(req->path, "/", 1);
         cwist_sstring_borrow(req->query, "", 0);
@@ -5747,8 +5756,8 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
                              !isxdigit((unsigned char)path_start[i + 2])))
                 goto malformed_request;
         }
-        if (path_start[0] != '/' && !(target_len == 1 && path_start[0] == '*' &&
-                                      req->method == CWIST_HTTP_OPTIONS) &&
+        if (path_start[0] != '/' &&
+            !(target_len == 1 && path_start[0] == '*' && req->method == CWIST_HTTP_OPTIONS) &&
             req->method != CWIST_HTTP_CONNECT) {
             const char *scheme = path_start;
             const char *scheme_end = NULL;
@@ -5796,11 +5805,9 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         bool absolute_root = absolute_authority && path_start == path_end;
         if (query_sep) {
             bool absolute_query_root = absolute_authority && query_sep == path_start;
-            cwist_http_sstring_assign_arena(req->path, (cwist_arena_t *)req->arena,
-                                            absolute_query_root ? "/" : path_start,
-                                            absolute_query_root
-                                                ? 1
-                                                : (size_t)(query_sep - path_start));
+            cwist_http_sstring_assign_arena(
+                req->path, (cwist_arena_t *)req->arena, absolute_query_root ? "/" : path_start,
+                absolute_query_root ? 1 : (size_t)(query_sep - path_start));
             cwist_http_sstring_assign_arena(req->query, (cwist_arena_t *)req->arena, query_sep + 1,
                                             (size_t)(path_end - (query_sep + 1)));
             req->query_params = cwist_query_map_create_in_arena(req->arena);
@@ -6059,8 +6066,8 @@ cwist_http_parse_request_with_header_end(const char *raw_request, size_t raw_len
         }
         if (!host_set) {
             cwist_error_t herr =
-                cwist_http_header_add_ex_len(&req->headers, (cwist_arena_t *)req->arena, "Host",
-                                             4, absolute_authority, absolute_authority_len);
+                cwist_http_header_add_ex_len(&req->headers, (cwist_arena_t *)req->arena, "Host", 4,
+                                             absolute_authority, absolute_authority_len);
             bool header_ok = cwist_error_is_ok(&herr);
             cwist_error_dispose(&herr);
             if (!header_ok) {
@@ -6168,8 +6175,7 @@ int cwist_http_response_serialize(cwist_http_response *res, char **out, size_t *
  * body (stream_begin() emptied that): the view is whatever stream_buf
  * holds past stream_flushed. Otherwise it is the pointer body or body.
  */
-void cwist_http_response_body_view(const cwist_http_response *res, const void **ptr,
-                                   size_t *len) {
+void cwist_http_response_body_view(const cwist_http_response *res, const void **ptr, size_t *len) {
     *ptr = NULL;
     *len = 0;
     if (res->stream_mode) {
@@ -6678,7 +6684,8 @@ cwist_http_request *cwist_http_receive_request(int client_fd, char *read_buf, si
             cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
             CWIST_LOG_WARN("[http] dropping connection: headers exceed %zu-byte read buffer",
                            buf_size);
-            if (err_out) *err_out = cwist_http_overflow_error(read_buf, total_received, buf_size - 1);
+            if (err_out)
+                *err_out = cwist_http_overflow_error(read_buf, total_received, buf_size - 1);
             return NULL;
         }
 
@@ -7041,8 +7048,9 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             }
             if (conn->len >= CWIST_HTTP_READ_BUFFER_SIZE - 1) {
                 cwist_metric_inc(cwist_metrics_registry(), CWIST_METRIC_HTTP_HEADER_OVERFLOW);
-                CWIST_LOG_WARN("[http] dropping async connection: headers exceed %d-byte read buffer",
-                               CWIST_HTTP_READ_BUFFER_SIZE);
+                CWIST_LOG_WARN(
+                    "[http] dropping async connection: headers exceed %d-byte read buffer",
+                    CWIST_HTTP_READ_BUFFER_SIZE);
                 if (st) http_nb_state_free(st);
                 if (err_out)
                     *err_out = cwist_http_overflow_error(conn->rbuf, conn->len,
@@ -7088,8 +7096,10 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
         }
 
         if (req->content_length > CWIST_HTTP_MAX_BODY_SIZE) {
-            if (st) http_nb_state_free(st);
-            else cwist_http_request_destroy(req);
+            if (st)
+                http_nb_state_free(st);
+            else
+                cwist_http_request_destroy(req);
             if (err_out) *err_out = CWIST_HTTP_PARSE_BODY_TOO_LARGE;
             return CWIST_RECV_FATAL;
         }
@@ -7167,8 +7177,10 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
         if (consumed > 0) {
             char *body = cwist_alloc((size_t)req->content_length + 1);
             if (!body) {
-                if (st) http_nb_state_free(st);
-                else cwist_http_request_destroy(req);
+                if (st)
+                    http_nb_state_free(st);
+                else
+                    cwist_http_request_destroy(req);
                 if (err_out) *err_out = CWIST_HTTP_PARSE_EOF;
                 return CWIST_RECV_FATAL;
             }
@@ -7202,7 +7214,8 @@ cwist_recv_status_t cwist_http_receive_request_nb(cwist_http_async_conn_t *conn,
             }
         }
         size_t pos = header_len;
-        int scan = 0; /* 0 = need more, 1 = done, -1 = malformed, -2 = header overflow, -3 = body too large */
+        int scan = 0; /* 0 = need more, 1 = done, -1 = malformed, -2 = header overflow, -3 = body
+                         too large */
         for (;;) {
             if (st->rem > 0) {
                 size_t have = conn->len - pos;
@@ -7726,7 +7739,8 @@ int cwist_make_socket_dual(struct sockaddr_in6 *sockv6, const char *address, uin
     setsockopt(server_fd, IPPROTO_IPV6, IPV6_V6ONLY, &opt, sizeof(opt));
     opt = 1;
 #if defined(SO_REUSEPORT)
-    if (cwist_reuseport_enabled()) setsockopt(server_fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt));
+    if (cwist_reuseport_enabled())
+        setsockopt(server_fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt));
 #endif
 #if defined(__APPLE__) || defined(__FreeBSD__)
 #ifdef SO_NOSIGPIPE
@@ -7827,8 +7841,8 @@ static long http_process_thread_count(void) {
  * @param handler_func Request handler callback.
  * @param ctx Opaque callback context.
  */
-static void handle_client_forking(int server_fd, int client_fd,
-                                  void (*handler_func)(int, void *), void *ctx) {
+static void handle_client_forking(int server_fd, int client_fd, void (*handler_func)(int, void *),
+                                  void *ctx) {
     pid_t pid = fork();
     if (pid == 0) {
         if (server_fd >= 0) close(server_fd);
@@ -7974,8 +7988,7 @@ cwist_error_t cwist_http_server_loop(int server_fd, cwist_server_config *config,
         }
 #if defined(__linux__)
         if (http_process_thread_count() > 1) {
-            fprintf(stderr,
-                    "[CWIST] use_forking requires a single-threaded parent process\n");
+            fprintf(stderr, "[CWIST] use_forking requires a single-threaded parent process\n");
             err.error.err_i16 = -1;
             return err;
         }

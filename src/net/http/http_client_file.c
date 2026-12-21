@@ -276,6 +276,7 @@ static void *file_worker_main(void *arg) {
     bool detached = job->detached;
     pthread_mutex_unlock(&job->lock);
     if (detached) {
+        cwist_http_response_destroy(job->response);
         pthread_cond_destroy(&job->cond);
         pthread_mutex_destroy(&job->lock);
         cwist_free(job->root_dir);
@@ -372,6 +373,7 @@ int cwist_http_client_file_request(const char *url, cwist_http_method_t method, 
         while (!job->done) {
             int rc = pthread_cond_timedwait(&job->cond, &job->lock, &job->deadline);
             if (rc == ETIMEDOUT) {
+                if (job->done) break;
                 job->detached = true;
                 break;
             }

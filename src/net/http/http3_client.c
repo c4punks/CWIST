@@ -367,22 +367,20 @@ static int h3c_new_session_cb(SSL *ssl, SSL_SESSION *session) {
         size_t buf_sz = 0;
         if (lsquic_ssl_sess_to_resume_info(ssl, session, &buf, &buf_sz) == 0 && buf && buf_sz > 0) {
             h3c_store_sess_resume(client, buf, buf_sz);
-            cwist_free(buf);
         }
+        free(buf);
     }
     return 0;
 }
 
 static bool h3c_method_is_idempotent(cwist_http_method_t method) {
     switch (method) {
-    case CWIST_HTTP_GET:
-    case CWIST_HTTP_HEAD:
-    case CWIST_HTTP_PUT:
-    case CWIST_HTTP_DELETE:
-    case CWIST_HTTP_OPTIONS:
-        return true;
-    default:
-        return false;
+        case CWIST_HTTP_GET:
+        case CWIST_HTTP_HEAD:
+        case CWIST_HTTP_PUT:
+        case CWIST_HTTP_DELETE:
+        case CWIST_HTTP_OPTIONS: return true;
+        default: return false;
     }
 }
 
@@ -434,8 +432,8 @@ static void h3c_dgc_on_dg_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, 
 }
 
 /** @brief Channel ready to send: emit the oldest queued raw payload. */
-static int h3c_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h,
-                               size_t max_payload, lsquic_http_dg_consume_f consume) {
+static int h3c_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, size_t max_payload,
+                               lsquic_http_dg_consume_f consume) {
     (void)h;
     cwist_http3_client *client =
         (cwist_http3_client *)lsquic_conn_get_ctx(lsquic_stream_conn(stream));
@@ -452,8 +450,8 @@ static int h3c_dgc_on_dg_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h,
     if (!n) return -1;
     /* Raw datagram semantics: unreliable, never re-framed as a capsule; a
      * payload that no longer fits (path MTU shrank) is dropped whole. */
-    int rc = n->len <= max_payload ? consume(stream, n->data, n->len, LSQUIC_HTTP_DG_SEND_DATAGRAM)
-                                   : -1;
+    int rc =
+        n->len <= max_payload ? consume(stream, n->data, n->len, LSQUIC_HTTP_DG_SEND_DATAGRAM) : -1;
     free(n->data);
     free(n);
     return rc;
@@ -565,9 +563,8 @@ static void h3c_wt_on_session_rejected(void *ctx, const struct lsquic_wt_connect
  * WebTransport branch this file was first written against; the branch head
  * (litespeedtech/lsquic#629) narrows it to uint32_t.
  */
-static void
-h3c_wt_on_session_close(lsquic_wt_session_t *native, lsquic_wt_session_ctx_t *ctx, uint32_t code,
-                        const char *reason, size_t reason_len) {
+static void h3c_wt_on_session_close(lsquic_wt_session_t *native, lsquic_wt_session_ctx_t *ctx,
+                                    uint32_t code, const char *reason, size_t reason_len) {
     (void)native;
     (void)code;
     (void)reason;
@@ -887,7 +884,8 @@ static void h3c_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
             return;
         }
         bool length_exception = st->req_method == CWIST_HTTP_HEAD || status == 304;
-        if (st->has_content_length && !length_exception && st->content_length != st->resp_body_len) {
+        if (st->has_content_length && !length_exception &&
+            st->content_length != st->resp_body_len) {
             lsquic_stream_close(stream);
             return;
         }
@@ -992,7 +990,8 @@ static void h3c_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h) {
                 }
             } else {
                 char lower_buf[256];
-                char *lower_name = nlen < sizeof(lower_buf) ? lower_buf : (char *)cwist_alloc(nlen + 1);
+                char *lower_name =
+                    nlen < sizeof(lower_buf) ? lower_buf : (char *)cwist_alloc(nlen + 1);
                 if (!lower_name) {
                     lsquic_stream_close(stream);
                     return;
@@ -1630,7 +1629,8 @@ void cwist_http3_client_enable_datagrams(cwist_http3_client *client, int enabled
     (void)cwist_http3_client_enable_datagrams_checked(client, enabled);
 }
 
-cwist_error_t cwist_http3_client_enable_datagram_channel_checked(cwist_http3_client *client, int enabled) {
+cwist_error_t cwist_http3_client_enable_datagram_channel_checked(cwist_http3_client *client,
+                                                                 int enabled) {
     cwist_error_t err = make_error(CWIST_ERR_INT16);
 #ifndef CWIST_WEBTRANSPORT_CLIENT
     (void)client;
@@ -1764,11 +1764,10 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
                 }
                 pthread_mutex_unlock(&client->mtx);
             }
-            client->conn = lsquic_engine_connect(client->engine, N_LSQVER,
-                                                 (struct sockaddr *)&client->local_addr,
-                                                 (struct sockaddr *)&client->peer_addr, client,
-                                                 NULL, client->host, 0, resume_copy, resume_len,
-                                                 NULL, 0);
+            client->conn = lsquic_engine_connect(
+                client->engine, N_LSQVER, (struct sockaddr *)&client->local_addr,
+                (struct sockaddr *)&client->peer_addr, client, NULL, client->host, 0, resume_copy,
+                resume_len, NULL, 0);
             cwist_free(resume_copy);
             if (!client->conn) {
                 err.error.err_i16 = -1;
@@ -1973,7 +1972,8 @@ cwist_error_t cwist_http3_client_request(cwist_http3_client *client, const char 
                     .tv_sec = backoff / 1000,
                     .tv_nsec = (long)(backoff % 1000) * 1000000L,
                 };
-                while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {}
+                while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
+                }
             }
         }
     }

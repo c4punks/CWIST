@@ -21,8 +21,10 @@
 
 struct cwist_sse_stream {
     atomic_int fd; /* Owned by the stream (closed when refs drops to 0); -1 for HEAD. */
-    cwist_https_connection *https_conn; /* Owned TLS connection when live over HTTPS; NULL for cleartext. */
-    bool owns_https_conn; /* True: close via cwist_https_close_connection(); false: detached shell. */
+    cwist_https_connection
+        *https_conn; /* Owned TLS connection when live over HTTPS; NULL for cleartext. */
+    bool owns_https_conn; /* True: close via cwist_https_close_connection(); false: detached shell.
+                           */
     atomic_int closed;
     atomic_int closing;
     atomic_int refs;
@@ -359,6 +361,7 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
         cwist_http_coalesce_flush_blocking(https ? https->fd : req->client_fd, aconn) != 0) {
         req->keep_alive = false;
         req->upgraded = true;
+        if (https) req->https_conn = NULL;
         cwist_free(detached_https);
         cwist_free(stream);
         return NULL;
@@ -368,6 +371,11 @@ cwist_sse_stream_t *cwist_sse_stream_open(cwist_http_request *req) {
         if (cwist_https_write_raw(https, headers, sizeof(headers) - 1) != 0) {
             req->keep_alive = false;
             req->upgraded = true;
+            if (aconn) {
+                req->https_conn = NULL;
+            } else {
+                req->ws_async_handoff = true;
+            }
             cwist_free(detached_https);
             cwist_free(stream);
             return NULL;
