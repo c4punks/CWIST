@@ -98,14 +98,22 @@ typedef struct webrtc_conn_extra {
     struct webrtc_conn_extra *ufrag_next; /**< Chain in extra->ufrag_buckets (owner thread). */
 } webrtc_conn_extra_t;
 
+typedef struct webrtc_fp_node {
+    char fp[128];
+    struct webrtc_fp_node *next;
+} webrtc_fp_node_t;
+
 typedef struct webrtc_ctx_extra {
     cwist_webrtc_ctx *ctx;
-    pthread_mutex_t mu;      /**< Leaf lock: guards closing, active_posts, parked_count, conn_buckets. */
+    pthread_mutex_t mu; /**< Leaf lock: guards closing, active_posts, parked_count, conn_buckets. */
     pthread_mutex_t cert_mu; /**< Guards DTLS cert/key/SSL_CTX/fingerprint rotation (#1865). */
     pthread_cond_t posts_cv; /**< Signaled when active_posts hits 0 while closing. */
     bool closing;
     size_t active_posts;
     size_t parked_count;
+    _Atomic(const char *)
+        fp_active; /**< Lock-free immutable snapshot for cwist_webrtc_ctx_fingerprint(). */
+    webrtc_fp_node_t *fp_history; /**< Owned snapshots freed on ctx destroy (cert_mu). */
     webrtc_conn_extra_t *conn_buckets[WEBRTC_EXTRA_BUCKETS];
     webrtc_conn_extra_t *ufrag_buckets[WEBRTC_EXTRA_BUCKETS]; /**< Owner-thread only. */
     struct webrtc_ctx_extra *next;
@@ -151,6 +159,8 @@ static webrtc_ctx_extra_t *ctx_extra_create(cwist_webrtc_ctx *ctx) {
     if (!extra) return NULL;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(extra);
     extra->ctx = ctx;
+    atomic_init(&extra->fp_active, NULL);
+    extra->fp_history = NULL;
     pthread_mutex_init(&extra->mu, NULL);
     pthread_mutex_init(&extra->cert_mu, NULL);
     pthread_cond_init(&extra->posts_cv, NULL);
@@ -187,6 +197,12 @@ static void ctx_extra_destroy(cwist_webrtc_ctx *ctx) {
         victim->conn_buckets[i] = NULL;
         victim->ufrag_buckets[i] = NULL;
     }
+    webrtc_fp_node_t *fpn = victim->fp_history;
+    while (fpn) {
+        webrtc_fp_node_t *next = fpn->next;
+        cwist_free(fpn);
+        fpn = next;
+    }
     pthread_cond_destroy(&victim->posts_cv);
     pthread_mutex_destroy(&victim->cert_mu);
     pthread_mutex_destroy(&victim->mu);
@@ -221,6 +237,17 @@ static void ctx_maybe_rotate_cert(cwist_webrtc_ctx *ctx) {
         return;
     }
 
+    webrtc_fp_node_t *fp_node = cwist_alloc(sizeof(*fp_node));
+    if (!fp_node) {
+        SSL_CTX_free(new_srv);
+        SSL_CTX_free(new_cli);
+        X509_free(new_cert);
+        EVP_PKEY_free(new_pkey);
+        return;
+    }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fp_node);
+    memcpy(fp_node->fp, new_fp, sizeof(fp_node->fp));
+
     X509 *old_cert = NULL;
     EVP_PKEY *old_pkey = NULL;
     SSL_CTX *old_srv = NULL;
@@ -236,12 +263,17 @@ static void ctx_maybe_rotate_cert(cwist_webrtc_ctx *ctx) {
         ctx->server_ssl_ctx = new_srv;
         ctx->client_ssl_ctx = new_cli;
         memcpy(ctx->fingerprint, new_fp, sizeof(ctx->fingerprint));
+        fp_node->next = extra->fp_history;
+        extra->fp_history = fp_node;
+        atomic_store_explicit(&extra->fp_active, fp_node->fp, memory_order_release);
+        fp_node = NULL;
         new_cert = NULL;
         new_pkey = NULL;
         new_srv = NULL;
         new_cli = NULL;
     }
     pthread_mutex_unlock(&extra->cert_mu);
+    cwist_free(fp_node);
 
     if (old_srv) SSL_CTX_free(old_srv);
     if (old_cli) SSL_CTX_free(old_cli);
@@ -995,8 +1027,8 @@ void cwist_webrtc_conn_dtls_out(struct cwist_webrtc_conn *conn, const uint8_t *d
 typedef struct {
     cwist_reactor_post_t post; /**< Post node. */
     struct cwist_webrtc_conn *conn; /**< Referenced while posted. */
-    size_t len;                /**< Packet length. */
-    uint8_t data[];            /**< Packet. */
+    size_t len; /**< Packet length. */
+    uint8_t data[]; /**< Packet. */
 } sctp_out_post;
 
 /** @brief Owner side of a marshalled SCTP packet: encrypt and queue it. */
@@ -1335,6 +1367,18 @@ static cwist_webrtc_ctx *ctx_create(cwist_reactor_t *reactor, bool owns_reactor,
     if (cwist_dtls_generate_cert(&ctx->cert, &ctx->pkey) < 0) goto fail;
     if (cwist_dtls_fingerprint(ctx->cert, ctx->fingerprint, sizeof(ctx->fingerprint)) < 0)
         goto fail;
+    {
+        webrtc_ctx_extra_t *extra = ctx_extra_lookup(ctx);
+        if (extra) {
+            webrtc_fp_node_t *fp_node = cwist_alloc(sizeof(*fp_node));
+            if (!fp_node) goto fail;
+            if (cwist_full_gc_enabled()) cwist_gc_scope_disown(fp_node);
+            memcpy(fp_node->fp, ctx->fingerprint, sizeof(fp_node->fp));
+            fp_node->next = extra->fp_history;
+            extra->fp_history = fp_node;
+            atomic_store_explicit(&extra->fp_active, fp_node->fp, memory_order_release);
+        }
+    }
     ctx->server_ssl_ctx = cwist_dtls_ctx_new(1, ctx->cert, ctx->pkey);
     ctx->client_ssl_ctx = cwist_dtls_ctx_new(0, ctx->cert, ctx->pkey);
     if (!ctx->server_ssl_ctx || !ctx->client_ssl_ctx) goto fail;
@@ -1512,6 +1556,12 @@ uint16_t cwist_webrtc_ctx_port(const cwist_webrtc_ctx *ctx) {
 }
 
 const char *cwist_webrtc_ctx_fingerprint(const cwist_webrtc_ctx *ctx) {
+    if (!ctx) return NULL;
+    webrtc_ctx_extra_t *extra = ctx_extra_lookup(ctx);
+    if (extra) {
+        const char *fp = atomic_load_explicit(&extra->fp_active, memory_order_acquire);
+        if (fp) return fp;
+    }
     return ctx->fingerprint;
 }
 

@@ -616,10 +616,9 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
             wire_attempts--;
             case2_retries++;
             if (case2_retries > max_case2_retries) {
-                cwist_grpc_channel_call *cc =
-                    channel_synthetic(ch, CWIST_GRPC_UNAVAILABLE,
-                                      "transport closed before call started", policy_attempts,
-                                      has_policy, mask);
+                cwist_grpc_channel_call *cc = channel_synthetic(
+                    ch, CWIST_GRPC_UNAVAILABLE, "transport closed before call started",
+                    policy_attempts, has_policy, mask);
                 if (cc) cc->accounted = 1;
                 return cc;
             }
@@ -984,7 +983,9 @@ static int channel_resolve_literal(cwist_grpc_channel *ch, const char *list, int
     if (rc == 0 && !ch->tls_name && ch->nsubs) ch->tls_name = channel_strdup(ch->subs[0].host);
     if (rc == 0 && !ch->authority && ch->nsubs) {
         char buf[300];
-        snprintf(buf, sizeof(buf), "%s:%u", ch->subs[0].host, (unsigned)ch->subs[0].port);
+        const char *h = ch->subs[0].host;
+        bool is_v6 = strchr(h, ':') != NULL && h[0] != '[';
+        snprintf(buf, sizeof(buf), is_v6 ? "[%s]:%u" : "%s:%u", h, (unsigned)ch->subs[0].port);
         ch->authority = channel_strdup(buf);
     }
     return rc;
@@ -1266,7 +1267,8 @@ static int grpc_json_retry_policy(const cJSON *obj, cwist_grpc_retry_policy *out
     const cJSON *max = cJSON_GetObjectItemCaseSensitive(obj, "maxBackoff");
     const cJSON *mult = cJSON_GetObjectItemCaseSensitive(obj, "backoffMultiplier");
     const cJSON *codes = cJSON_GetObjectItemCaseSensitive(obj, "retryableStatusCodes");
-    if (!cJSON_IsNumber(max_attempts) || !cwist_number_double_is_finite(max_attempts->valuedouble) ||
+    if (!cJSON_IsNumber(max_attempts) ||
+        !cwist_number_double_is_finite(max_attempts->valuedouble) ||
         max_attempts->valuedouble < 2 || max_attempts->valuedouble > 1000 ||
         max_attempts->valuedouble != (double)(int)max_attempts->valuedouble)
         return -1;
@@ -1369,7 +1371,8 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
     if (rt) {
         const cJSON *max_tokens = cJSON_GetObjectItemCaseSensitive(rt, "maxTokens");
         const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(rt, "tokenRatio");
-        if (!cJSON_IsNumber(max_tokens) || !cwist_number_double_is_finite(max_tokens->valuedouble) ||
+        if (!cJSON_IsNumber(max_tokens) ||
+            !cwist_number_double_is_finite(max_tokens->valuedouble) ||
             max_tokens->valuedouble <= 0 || max_tokens->valuedouble > 1000 ||
             !cJSON_IsNumber(ratio) || !cwist_number_double_is_finite(ratio->valuedouble) ||
             ratio->valuedouble < 0.001 || ratio->valuedouble > (double)INT_MAX / 1000.0)
