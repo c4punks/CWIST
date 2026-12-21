@@ -4,7 +4,7 @@
 # (parameter names dropped) and struct/union/enum layouts in member order.
 # `make api-check` (CI) fails when the headers no longer match this file.
 
-== functions (897) ==
+== functions (947) ==
 cwist_accept_socket
 cwist_alloc
 cwist_alloc_array
@@ -163,8 +163,10 @@ cwist_cookie_encode
 cwist_cookie_get
 cwist_cookie_parse
 cwist_cookie_set
+cwist_cookie_set_ex
 cwist_create_multiport_from_array
 cwist_create_owner
+cwist_csrf_rotate_token
 cwist_csrf_token
 cwist_css_bundle
 cwist_css_config_init
@@ -182,6 +184,7 @@ cwist_db_crypt_open
 cwist_db_crypt_open_legacy
 cwist_db_crypt_seal
 cwist_db_exec
+cwist_db_exec_params
 cwist_db_insert_healed
 cwist_db_open
 cwist_db_open_memory
@@ -191,10 +194,13 @@ cwist_db_pool_create
 cwist_db_pool_destroy
 cwist_db_pool_destroy_timeout
 cwist_db_pool_exec
+cwist_db_pool_exec_params
 cwist_db_pool_in_use
 cwist_db_pool_query
+cwist_db_pool_query_params
 cwist_db_pool_release
 cwist_db_query
+cwist_db_query_params
 cwist_db_query_strict
 cwist_db_serialize
 cwist_db_sync_pull
@@ -247,6 +253,7 @@ cwist_graphql_ws_attach
 cwist_graphql_ws_attach_ex
 cwist_graphql_ws_create
 cwist_graphql_ws_destroy
+cwist_graphql_ws_set_auth_cb
 cwist_graphql_ws_set_max_operations
 cwist_graphql_ws_upgrade
 cwist_graphql_ws_upgrade_ex
@@ -302,6 +309,8 @@ cwist_h2_async_queue_acquire
 cwist_h2_async_queue_enqueue
 cwist_h2_async_queue_release
 cwist_heal_result_free
+cwist_healthz_add_probe_ex
+cwist_healthz_check_kind
 cwist_healthz_register
 cwist_healthz_register_ex
 cwist_healthz_run
@@ -387,8 +396,11 @@ cwist_http_client_enable_altsvc
 cwist_http_client_request
 cwist_http_client_set_altsvc_db
 cwist_http_client_set_ca_bundle
+cwist_http_client_set_client_cert
+cwist_http_client_set_connect_timeout_ms
 cwist_http_client_set_file_root
 cwist_http_client_set_follow_redirects
+cwist_http_client_set_proxy
 cwist_http_client_set_timeout_ms
 cwist_http_coalesce_append
 cwist_http_coalesce_error_response
@@ -513,12 +525,19 @@ cwist_job_queue_create_redis
 cwist_job_queue_dead_count
 cwist_job_queue_destroy
 cwist_job_queue_enqueue
+cwist_job_queue_enqueue_delayed
+cwist_job_queue_extend_lease
 cwist_job_queue_nack
+cwist_job_queue_replay_dead
 cwist_job_type
 cwist_json_add_bool
+cwist_json_add_double
 cwist_json_add_int
+cwist_json_add_int64
 cwist_json_add_null
+cwist_json_add_raw
 cwist_json_add_string
+cwist_json_add_uint64
 cwist_json_begin_array
 cwist_json_begin_object
 cwist_json_begin_object_key
@@ -530,6 +549,7 @@ cwist_json_get_raw
 cwist_json_heal
 cwist_json_schema_align
 cwist_jwt_chunks_free
+cwist_jwt_claims_check
 cwist_jwt_claims_destroy
 cwist_jwt_claims_get
 cwist_jwt_claims_json
@@ -538,11 +558,15 @@ cwist_jwt_sign
 cwist_jwt_sign_chunks
 cwist_jwt_sign_ed25519
 cwist_jwt_sign_es256
+cwist_jwt_sign_rs256
 cwist_jwt_split_chunks
 cwist_jwt_verify
 cwist_jwt_verify_chunks
 cwist_jwt_verify_ed25519
+cwist_jwt_verify_ed25519_with_leeway
 cwist_jwt_verify_es256
+cwist_jwt_verify_es256_with_leeway
+cwist_jwt_verify_rs256
 cwist_jwt_verify_with_leeway
 cwist_log_async_active
 cwist_log_async_flush
@@ -605,6 +629,7 @@ cwist_mw_compress
 cwist_mw_compress_ex
 cwist_mw_cors
 cwist_mw_cors_allow_origin
+cwist_mw_cors_config
 cwist_mw_csrf
 cwist_mw_jwt_auth
 cwist_mw_jwt_get_claims
@@ -625,13 +650,23 @@ cwist_mysql_exec
 cwist_mysql_exec_params
 cwist_mysql_is_connected
 cwist_mysql_last_error
+cwist_mysql_ping
+cwist_mysql_pool_acquire
+cwist_mysql_pool_create
+cwist_mysql_pool_destroy
+cwist_mysql_pool_exec
+cwist_mysql_pool_exec_params
+cwist_mysql_pool_release
 cwist_mysql_rollback
 cwist_nats_connect
 cwist_nats_destroy
 cwist_nats_dispatch
+cwist_nats_flush
 cwist_nats_native
+cwist_nats_publish_bytes
 cwist_nats_publish_string
 cwist_nats_subscribe
+cwist_nats_unsubscribe
 cwist_nuke_close
 cwist_nuke_deserialize
 cwist_nuke_force_disk_mode
@@ -670,6 +705,7 @@ cwist_orm_select_one_string
 cwist_orm_socketpair_cloexec
 cwist_orm_update
 cwist_orm_use_dialect
+cwist_otel_set_header
 cwist_pb_read_field
 cwist_pb_read_varint
 cwist_pb_reader_init
@@ -700,7 +736,15 @@ cwist_pg_exec
 cwist_pg_exec_params
 cwist_pg_is_connected
 cwist_pg_last_error
+cwist_pg_ping
+cwist_pg_pool_acquire
+cwist_pg_pool_create
+cwist_pg_pool_destroy
+cwist_pg_pool_exec
+cwist_pg_pool_exec_params
+cwist_pg_pool_release
 cwist_pg_rollback
+cwist_pg_set_timeout_ms
 cwist_port_entropy
 cwist_port_monotonic_ns
 cwist_proxy_listen
@@ -716,6 +760,7 @@ cwist_query_map_delete
 cwist_query_map_destroy
 cwist_query_map_foreach
 cwist_query_map_get
+cwist_query_map_get_all
 cwist_query_map_parse
 cwist_query_map_parse_checked
 cwist_query_map_set
@@ -755,7 +800,10 @@ cwist_redis_pool_destroy
 cwist_redis_pool_get
 cwist_redis_pool_publish
 cwist_redis_pool_set
+cwist_redis_pool_set_auth
+cwist_redis_pool_set_db
 cwist_redis_pool_setex
+cwist_redis_psubscribe
 cwist_redis_publish
 cwist_redis_reply_free
 cwist_redis_select
@@ -867,7 +915,9 @@ cwist_test_client_put
 cwist_test_client_request_ex
 cwist_test_client_set_cookie
 cwist_url_for
+cwist_waf_add_rule
 cwist_waf_is_safe
+cwist_waf_set_audit_mode
 cwist_webrtc_conn_buffered_amount
 cwist_webrtc_conn_close
 cwist_webrtc_conn_release
@@ -903,7 +953,7 @@ cwist_zod_parse
 cwist_zod_print_errors
 cwist_zod_validate
 
-== function signatures (898) ==
+== function signatures (948) ==
 cwist_accept_socket: cwist_error_t (int, struct sockaddr *, void (*)(int client_fd, void *ctx), void *)
 cwist_alloc: void * (size_t)
 cwist_alloc_array: void * (size_t, size_t)
@@ -1063,8 +1113,10 @@ cwist_cookie_encode: char * (const char *)
 cwist_cookie_get: const char * (cwist_query_map *, const char *)
 cwist_cookie_parse: void (cwist_query_map *, const char *)
 cwist_cookie_set: int (cwist_http_response *, const char *, const char *, const cwist_cookie_options *)
+cwist_cookie_set_ex: cwist_error_t (cwist_http_response *, const char *, const char *, const cwist_cookie_options *, const char *, bool)
 cwist_create_multiport_from_array: cwist_multiport_t (const unsigned short *, size_t)
 cwist_create_owner: ttak_owner_t * (void)
+cwist_csrf_rotate_token: cwist_error_t (cwist_http_request *, cwist_http_response *)
 cwist_csrf_token: const char * (cwist_http_request *)
 cwist_css_bundle: cwist_sstring * (const char *const *, size_t, bool)
 cwist_css_config_init: void (cwist_css_config *)
@@ -1082,6 +1134,7 @@ cwist_db_crypt_open: unsigned char * (const cwist_db_crypt_ctx_t *, const unsign
 cwist_db_crypt_open_legacy: unsigned char * (const cwist_db_crypt_ctx_t *, const unsigned char *, size_t, size_t *)
 cwist_db_crypt_seal: unsigned char * (const cwist_db_crypt_ctx_t *, const unsigned char *, size_t, size_t *)
 cwist_db_exec: cwist_error_t (cwist_db *, const char *)
+cwist_db_exec_params: cwist_error_t (cwist_db *, const char *, int, const char *const *)
 cwist_db_insert_healed: cwist_error_t (cwist_db *, const char *, const char *, const cwist_schema_t *, const cwist_heal_config_t *)
 cwist_db_open: cwist_error_t (cwist_db **, const char *)
 cwist_db_open_memory: cwist_error_t (cwist_db **, const void *, size_t, int)
@@ -1091,10 +1144,13 @@ cwist_db_pool_create: cwist_db_pool_t * (const char *, size_t)
 cwist_db_pool_destroy: void (cwist_db_pool_t *)
 cwist_db_pool_destroy_timeout: bool (cwist_db_pool_t *, int)
 cwist_db_pool_exec: cwist_error_t (cwist_db_pool_t *, const char *)
+cwist_db_pool_exec_params: cwist_error_t (cwist_db_pool_t *, const char *, int, const char *const *)
 cwist_db_pool_in_use: size_t (cwist_db_pool_t *)
 cwist_db_pool_query: cwist_error_t (cwist_db_pool_t *, const char *, cJSON **)
+cwist_db_pool_query_params: cwist_error_t (cwist_db_pool_t *, const char *, int, const char *const *, cJSON **)
 cwist_db_pool_release: void (cwist_db_pool_t *, cwist_db *)
 cwist_db_query: cwist_error_t (cwist_db *, const char *, cJSON **)
+cwist_db_query_params: cwist_error_t (cwist_db *, const char *, int, const char *const *, cJSON **)
 cwist_db_query_strict: cwist_error_t (cwist_db *, const char *, cJSON **, const cwist_schema_t *)
 cwist_db_serialize: cwist_error_t (cwist_db *, void **, size_t *)
 cwist_db_sync_pull: int (const char *, int, const cwist_db_crypt_ctx_t *, unsigned char **, size_t *)
@@ -1147,6 +1203,7 @@ cwist_graphql_ws_attach: bool (cwist_graphql_ws_t *, int, cwist_reactor_t *, con
 cwist_graphql_ws_attach_ex: bool (cwist_graphql_ws_t *, int, cwist_reactor_t *, const uint8_t *, size_t, uint64_t)
 cwist_graphql_ws_create: cwist_graphql_ws_t * (cwist_graphql_schema_t *)
 cwist_graphql_ws_destroy: void (cwist_graphql_ws_t *)
+cwist_graphql_ws_set_auth_cb: void (cwist_graphql_ws_t *, cwist_graphql_ws_auth_fn, void *)
 cwist_graphql_ws_set_max_operations: void (cwist_graphql_ws_t *, size_t)
 cwist_graphql_ws_upgrade: bool (cwist_http_request *, int)
 cwist_graphql_ws_upgrade_ex: bool (cwist_http_request *, int, const char *const *, size_t)
@@ -1202,6 +1259,8 @@ cwist_h2_async_queue_acquire: cwist_h2_async_queue * (cwist_h2_async_queue *)
 cwist_h2_async_queue_enqueue: int (cwist_h2_async_queue *, uint32_t, cwist_http_request *, cwist_http_response *, cwist_http_response *, bool)
 cwist_h2_async_queue_release: void (cwist_h2_async_queue *)
 cwist_heal_result_free: void (cwist_heal_result_t *)
+cwist_healthz_add_probe_ex: cwist_error_t (cwist_healthz_t *, const char *, cwist_healthz_probe_fn, void *, int)
+cwist_healthz_check_kind: bool (cwist_healthz_t *, int, char *, size_t)
 cwist_healthz_register: bool (const char *, cwist_health_probe_fn, void *)
 cwist_healthz_register_ex: bool (const char *, cwist_health_probe_fn, void *, void (*)(void *ctx))
 cwist_healthz_run: void (cwist_health_probe_t *, size_t, size_t *, cwist_health_status_t *)
@@ -1287,8 +1346,11 @@ cwist_http_client_enable_altsvc: void (cwist_http_client *, int)
 cwist_http_client_request: cwist_error_t (cwist_http_client *, const char *, cwist_http_method_t, cwist_http_header_node *, const char *, size_t, cwist_http_response **)
 cwist_http_client_set_altsvc_db: void (cwist_http_client *, const char *)
 cwist_http_client_set_ca_bundle: void (cwist_http_client *, const char *)
+cwist_http_client_set_client_cert: cwist_error_t (cwist_http_client *, const char *, const char *)
+cwist_http_client_set_connect_timeout_ms: void (cwist_http_client *, long)
 cwist_http_client_set_file_root: int (cwist_http_client *, const char *)
 cwist_http_client_set_follow_redirects: void (cwist_http_client *, int)
+cwist_http_client_set_proxy: cwist_error_t (cwist_http_client *, const char *)
 cwist_http_client_set_timeout_ms: void (cwist_http_client *, int)
 cwist_http_coalesce_append: int (cwist_http_async_conn_t *, const void *, size_t)
 cwist_http_coalesce_error_response: int (cwist_http_async_conn_t *, int)
@@ -1413,12 +1475,19 @@ cwist_job_queue_create_redis: cwist_job_queue_t * (cwist_redis_t *, const cwist_
 cwist_job_queue_dead_count: cwist_error_t (cwist_job_queue_t *, uint64_t *)
 cwist_job_queue_destroy: void (cwist_job_queue_t *)
 cwist_job_queue_enqueue: cwist_error_t (cwist_job_queue_t *, const void *, size_t, const char *)
+cwist_job_queue_enqueue_delayed: cwist_error_t (cwist_job_queue_t *, const char *, const void *, size_t, uint64_t, char *, size_t)
+cwist_job_queue_extend_lease: cwist_error_t (cwist_job_queue_t *, const cwist_job_t *, uint64_t)
 cwist_job_queue_nack: cwist_error_t (cwist_job_queue_t *, cwist_job_t *)
+cwist_job_queue_replay_dead: cwist_error_t (cwist_job_queue_t *, size_t, size_t *)
 cwist_job_type: const char * (const cwist_job_t *)
 cwist_json_add_bool: void (cwist_json_builder *, const char *, bool)
+cwist_json_add_double: cwist_error_t (cwist_json_builder *, const char *, double)
+cwist_json_add_int64: cwist_error_t (cwist_json_builder *, const char *, int64_t)
 cwist_json_add_int: void (cwist_json_builder *, const char *, int)
 cwist_json_add_null: void (cwist_json_builder *, const char *)
+cwist_json_add_raw: cwist_error_t (cwist_json_builder *, const char *, const char *)
 cwist_json_add_string: void (cwist_json_builder *, const char *, const char *)
+cwist_json_add_uint64: cwist_error_t (cwist_json_builder *, const char *, uint64_t)
 cwist_json_begin_array: void (cwist_json_builder *, const char *)
 cwist_json_begin_object: void (cwist_json_builder *)
 cwist_json_begin_object_key: void (cwist_json_builder *, const char *)
@@ -1430,6 +1499,7 @@ cwist_json_get_raw: const char * (cwist_json_builder *)
 cwist_json_heal: cwist_heal_result_t (const char *, const cwist_heal_config_t *)
 cwist_json_schema_align: int (cJSON *, const cwist_schema_t *, char *, size_t)
 cwist_jwt_chunks_free: void (cwist_jwt_chunk_t *, size_t)
+cwist_jwt_claims_check: bool (const cwist_jwt_claims *, const char *, const char *, const char *)
 cwist_jwt_claims_destroy: void (cwist_jwt_claims *)
 cwist_jwt_claims_get: const char * (const cwist_jwt_claims *, const char *)
 cwist_jwt_claims_json: const cJSON * (const cwist_jwt_claims *)
@@ -1438,11 +1508,15 @@ cwist_jwt_sign: char * (const char *, const char *, long)
 cwist_jwt_sign_chunks: cwist_jwt_chunk_t * (const char *, const char *, long, uint16_t, size_t *)
 cwist_jwt_sign_ed25519: char * (const char *, const char *, const char *, long)
 cwist_jwt_sign_es256: char * (const char *, const char *, const char *, long)
+cwist_jwt_sign_rs256: char * (const char *, const char *, long)
 cwist_jwt_split_chunks: cwist_jwt_chunk_t * (const char *, uint16_t, size_t *)
 cwist_jwt_verify: cwist_jwt_claims * (const char *, const char *)
 cwist_jwt_verify_chunks: cwist_jwt_claims * (const cwist_jwt_chunk_t *, size_t, const char *)
 cwist_jwt_verify_ed25519: cwist_jwt_claims * (const char *, const char *)
+cwist_jwt_verify_ed25519_with_leeway: cwist_jwt_claims * (const char *, const char *, long)
 cwist_jwt_verify_es256: cwist_jwt_claims * (const char *, const char *)
+cwist_jwt_verify_es256_with_leeway: cwist_jwt_claims * (const char *, const char *, long)
+cwist_jwt_verify_rs256: cwist_jwt_claims * (const char *, const char *)
 cwist_jwt_verify_with_leeway: cwist_jwt_claims * (const char *, const char *, long)
 cwist_log_async_active: bool (void)
 cwist_log_async_flush: void (void)
@@ -1505,6 +1579,7 @@ cwist_mw_compress: cwist_middleware_func (size_t)
 cwist_mw_compress_ex: cwist_middleware_func_ex (size_t, void **, cwist_middleware_ctx_destroy_func *)
 cwist_mw_cors: cwist_middleware_func (void)
 cwist_mw_cors_allow_origin: cwist_middleware_func (const char *)
+cwist_mw_cors_config: cwist_middleware_func (const char *const *, size_t, bool, const char *, const char *, int)
 cwist_mw_csrf: cwist_middleware_func (cwist_app *)
 cwist_mw_jwt_auth: cwist_middleware_func (const char *)
 cwist_mw_jwt_get_claims: const cwist_jwt_claims * (const cwist_http_request *)
@@ -1525,13 +1600,23 @@ cwist_mysql_exec: cwist_error_t (cwist_mysql_t *, const char *)
 cwist_mysql_exec_params: cwist_error_t (cwist_mysql_t *, const char *, int, const char *const *, cJSON **)
 cwist_mysql_is_connected: bool (cwist_mysql_t *)
 cwist_mysql_last_error: const char * (cwist_mysql_t *)
+cwist_mysql_ping: bool (cwist_mysql_t *)
+cwist_mysql_pool_acquire: cwist_mysql_t * (cwist_mysql_pool_t *)
+cwist_mysql_pool_create: cwist_mysql_pool_t * (const char *, size_t)
+cwist_mysql_pool_destroy: void (cwist_mysql_pool_t *)
+cwist_mysql_pool_exec: cwist_error_t (cwist_mysql_pool_t *, const char *)
+cwist_mysql_pool_exec_params: cwist_error_t (cwist_mysql_pool_t *, const char *, int, const char *const *, cJSON **)
+cwist_mysql_pool_release: void (cwist_mysql_pool_t *, cwist_mysql_t *)
 cwist_mysql_rollback: cwist_error_t (cwist_mysql_t *)
 cwist_nats_connect: cwist_error_t (cwist_nats_t **, const char *)
 cwist_nats_destroy: void (cwist_nats_t *)
 cwist_nats_dispatch: void (cwist_nats_t *)
+cwist_nats_flush: cwist_error_t (cwist_nats_t *, int)
 cwist_nats_native: natsConnection * (cwist_nats_t *)
+cwist_nats_publish_bytes: cwist_error_t (cwist_nats_t *, const char *, const void *, size_t)
 cwist_nats_publish_string: cwist_error_t (cwist_nats_t *, const char *, const char *)
 cwist_nats_subscribe: cwist_error_t (cwist_nats_t *, const char *, cwist_nats_msg_cb, void *)
+cwist_nats_unsubscribe: cwist_error_t (cwist_nats_t *)
 cwist_nuke_close: void (void)
 cwist_nuke_deserialize: int (unsigned char *, sqlite3_int64)
 cwist_nuke_force_disk_mode: int (void)
@@ -1570,6 +1655,7 @@ cwist_orm_select_one_string: cwist_error_t (cwist_orm_t *, const char *, const c
 cwist_orm_socketpair_cloexec: int (int, int, int, int[])
 cwist_orm_update: cwist_error_t (cwist_orm_t *, const char *, const cJSON *, const char *)
 cwist_orm_use_dialect: void (cwist_orm_t *, cwist_orm_dialect_t)
+cwist_otel_set_header: cwist_error_t (const char *, const char *)
 cwist_pb_read_field: int (cwist_pb_reader *, cwist_pb_field *)
 cwist_pb_read_varint: int (cwist_pb_reader *, uint64_t *)
 cwist_pb_reader_init: void (cwist_pb_reader *, const void *, size_t)
@@ -1600,7 +1686,15 @@ cwist_pg_exec: cwist_error_t (cwist_pg_t *, const char *)
 cwist_pg_exec_params: cwist_error_t (cwist_pg_t *, const char *, int, const char *const *, cJSON **)
 cwist_pg_is_connected: bool (cwist_pg_t *)
 cwist_pg_last_error: const char * (cwist_pg_t *)
+cwist_pg_ping: bool (cwist_pg_t *)
+cwist_pg_pool_acquire: cwist_pg_t * (cwist_pg_pool_t *)
+cwist_pg_pool_create: cwist_pg_pool_t * (const char *, size_t)
+cwist_pg_pool_destroy: void (cwist_pg_pool_t *)
+cwist_pg_pool_exec: cwist_error_t (cwist_pg_pool_t *, const char *)
+cwist_pg_pool_exec_params: cwist_error_t (cwist_pg_pool_t *, const char *, int, const char *const *, cJSON **)
+cwist_pg_pool_release: void (cwist_pg_pool_t *, cwist_pg_t *)
 cwist_pg_rollback: cwist_error_t (cwist_pg_t *)
+cwist_pg_set_timeout_ms: void (cwist_pg_t *, int)
 cwist_port_entropy: int (void *, size_t)
 cwist_port_monotonic_ns: uint64_t (void)
 cwist_proxy_listen: int (void)
@@ -1616,6 +1710,7 @@ cwist_query_map_delete: void (cwist_query_map *, const char *)
 cwist_query_map_destroy: void (cwist_query_map *)
 cwist_query_map_foreach: void (cwist_query_map *, cwist_query_map_iter_func, void *)
 cwist_query_map_get: const char * (cwist_query_map *, const char *)
+cwist_query_map_get_all: size_t (cwist_query_map *, const char *, const char **, size_t)
 cwist_query_map_parse: void (cwist_query_map *, const char *)
 cwist_query_map_parse_checked: int (cwist_query_map *, const char *)
 cwist_query_map_set: void (cwist_query_map *, const char *, const char *)
@@ -1655,7 +1750,10 @@ cwist_redis_pool_destroy: void (cwist_redis_pool_t *)
 cwist_redis_pool_get: cwist_error_t (cwist_redis_pool_t *, const char *, char **)
 cwist_redis_pool_publish: cwist_error_t (cwist_redis_pool_t *, const char *, const char *)
 cwist_redis_pool_set: cwist_error_t (cwist_redis_pool_t *, const char *, const char *)
+cwist_redis_pool_set_auth: cwist_error_t (cwist_redis_pool_t *, const char *)
+cwist_redis_pool_set_db: cwist_error_t (cwist_redis_pool_t *, int)
 cwist_redis_pool_setex: cwist_error_t (cwist_redis_pool_t *, const char *, const char *, int)
+cwist_redis_psubscribe: cwist_error_t (cwist_redis_t *, const char **, size_t, cwist_redis_msg_bin_cb, void *)
 cwist_redis_publish: cwist_error_t (cwist_redis_t *, const char *, const char *)
 cwist_redis_reply_free: void (cwist_redis_reply_t *)
 cwist_redis_select: cwist_error_t (cwist_redis_t *, unsigned int)
@@ -1767,7 +1865,9 @@ cwist_test_client_put: cwist_http_response * (cwist_test_client *, const char *,
 cwist_test_client_request_ex: cwist_http_response * (cwist_test_client *, cwist_http_method_t, const char *, const cwist_test_client_request_options *)
 cwist_test_client_set_cookie: void (cwist_test_client *, const char *, const char *, const char *)
 cwist_url_for: char * (cwist_app *, const char *, cwist_query_map *)
+cwist_waf_add_rule: int (const char *)
 cwist_waf_is_safe: bool (const char *, size_t)
+cwist_waf_set_audit_mode: void (bool)
 cwist_webrtc_conn_buffered_amount: size_t (const cwist_webrtc_conn *)
 cwist_webrtc_conn_close: void (cwist_webrtc_conn *)
 cwist_webrtc_conn_release: void (cwist_webrtc_conn *)
@@ -1827,7 +1927,7 @@ cwist_wasm_component_dispose: void (void *)
 cwist_wasm_dispatch_memory: const char * (cwist_app *, const char *, size_t, size_t *)
 cwist_wasm_free: void (void *)
 
-== types (struct/union/enum names) (164) ==
+== types (struct/union/enum names) (167) ==
 __natsConnection
 bdr_blob_t
 bdr_entry_t
@@ -1884,6 +1984,7 @@ cwist_heal_config
 cwist_heal_result
 cwist_health_probe
 cwist_health_status
+cwist_healthz
 cwist_html_component
 cwist_html_element
 cwist_http2_flow_control
@@ -1937,6 +2038,7 @@ cwist_mux_middleware_node
 cwist_mux_route
 cwist_mux_router
 cwist_mysql
+cwist_mysql_pool
 cwist_nats
 cwist_nuke_db_t
 cwist_orm
@@ -1949,6 +2051,7 @@ cwist_pb_reader
 cwist_pb_wire_type
 cwist_pb_writer
 cwist_pg
+cwist_pg_pool
 cwist_proxy_config
 cwist_query_bucket
 cwist_query_map
@@ -1993,7 +2096,7 @@ prim__cwist_error_t
 quic_conn_fc
 quic_stream_fc
 
-== typedefs (226) ==
+== typedefs (232) ==
 bdr_blob_t
 bdr_entry_t
 custom
@@ -2039,6 +2142,7 @@ cwist_graphql_event_source_t
 cwist_graphql_resolver_fn
 cwist_graphql_schema_t
 cwist_graphql_subscribe_fn
+cwist_graphql_ws_auth_fn
 cwist_graphql_ws_t
 cwist_grpc_call
 cwist_grpc_channel
@@ -2068,6 +2172,8 @@ cwist_heal_result_t
 cwist_health_probe_fn
 cwist_health_probe_t
 cwist_health_status_t
+cwist_healthz_probe_fn
+cwist_healthz_t
 cwist_html_component_render_fn
 cwist_html_component_t
 cwist_html_element_t
@@ -2134,6 +2240,7 @@ cwist_mux_group
 cwist_mux_middleware_node
 cwist_mux_route
 cwist_mux_router
+cwist_mysql_pool_t
 cwist_mysql_t
 cwist_nats_msg_cb
 cwist_nats_t
@@ -2149,6 +2256,7 @@ cwist_pb_field
 cwist_pb_reader
 cwist_pb_wire_type_t
 cwist_pb_writer
+cwist_pg_pool_t
 cwist_pg_t
 cwist_proxy_config
 cwist_query_bucket
@@ -2162,6 +2270,7 @@ cwist_reactor_post_t
 cwist_reactor_t
 cwist_reactor_timer_t
 cwist_recv_status_t
+cwist_redis_msg_bin_cb
 cwist_redis_msg_cb
 cwist_redis_pool_t
 cwist_redis_reply_t
