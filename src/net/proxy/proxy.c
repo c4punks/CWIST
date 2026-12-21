@@ -884,12 +884,48 @@ static void proxy_apply_alt_svc(cwist_http_response *res, unsigned short port, b
     }
 }
 
-static __thread CURL *t_proxy_curl;
+static pthread_once_t g_proxy_curl_key_once = PTHREAD_ONCE_INIT;
+static pthread_key_t g_proxy_curl_key;
+static bool g_proxy_curl_key_ready;
+
+static void proxy_curl_thread_dtor(void *ptr) {
+    CURL *curl = (CURL *)ptr;
+    if (curl) curl_easy_cleanup(curl);
+}
+
+static void proxy_curl_key_init(void) {
+    if (pthread_key_create(&g_proxy_curl_key, proxy_curl_thread_dtor) == 0) {
+        g_proxy_curl_key_ready = true;
+    }
+}
+
+static CURL *proxy_curl_thread_get(void) {
+    pthread_once(&g_proxy_curl_key_once, proxy_curl_key_init);
+    if (!g_proxy_curl_key_ready) return NULL;
+    CURL *curl = (CURL *)pthread_getspecific(g_proxy_curl_key);
+    if (!curl) {
+        curl = curl_easy_init();
+        if (curl && pthread_setspecific(g_proxy_curl_key, curl) != 0) {
+            curl_easy_cleanup(curl);
+            return NULL;
+        }
+    }
+    return curl;
+}
+
+static void proxy_curl_thread_cleanup_self(void) {
+    pthread_once(&g_proxy_curl_key_once, proxy_curl_key_init);
+    if (!g_proxy_curl_key_ready) return;
+    CURL *curl = (CURL *)pthread_getspecific(g_proxy_curl_key);
+    if (curl) {
+        (void)pthread_setspecific(g_proxy_curl_key, NULL);
+        curl_easy_cleanup(curl);
+    }
+}
 
 /* Run the upstream exchange and write the outcome into @p res. */
 static void proxy_execute(proxy_job *job, cwist_http_response *res) {
-    if (!t_proxy_curl) t_proxy_curl = curl_easy_init();
-    CURL *curl = t_proxy_curl;
+    CURL *curl = proxy_curl_thread_get();
     if (!curl) {
         proxy_set_text(res, CWIST_HTTP_BAD_GATEWAY, "502 Bad Gateway");
         return;
@@ -1017,6 +1053,7 @@ static void proxy_sched_atfork_child(void) {
     (void)pthread_mutex_init(&g_proxy_sched_mu, NULL);
     g_proxy_sched = NULL;
     g_proxy_sched_pid = 0;
+    if (g_proxy_curl_key_ready) (void)pthread_setspecific(g_proxy_curl_key, NULL);
 }
 
 static void proxy_sched_atfork_register(void) {
@@ -1036,6 +1073,20 @@ static cwist_scheduler_t *proxy_scheduler(void) {
     cwist_scheduler_t *s = g_proxy_sched;
     pthread_mutex_unlock(&g_proxy_sched_mu);
     return s;
+}
+
+static void proxy_scheduler_shutdown(void) {
+    pid_t pid = getpid();
+    pthread_mutex_lock(&g_proxy_sched_mu);
+    cwist_scheduler_t *s = g_proxy_sched;
+    pid_t owner_pid = g_proxy_sched_pid;
+    g_proxy_sched = NULL;
+    g_proxy_sched_pid = 0;
+    pthread_mutex_unlock(&g_proxy_sched_mu);
+    if (s && owner_pid == pid) {
+        cwist_scheduler_destroy(s);
+    }
+    proxy_curl_thread_cleanup_self();
 }
 
 static void proxy_job_run(void *arg) {
@@ -1135,8 +1186,12 @@ static void proxy_set_upstream_tls(cwist_http_request *req, proxy_job *job) {
     job->upstream_pq_only = cwist_tls_group_is_pq(front.group);
 }
 
-/* Build the upstream request from @p req. Returns 0 or the HTTP status to answer. */
-static int proxy_build_job(cwist_http_request *req, proxy_job *job) {
+static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_http_response *res);
+
+/* Build the upstream request from @p req. Returns 0 to forward, -1 when @p res
+ * was already answered locally (e.g. OPTIONS Max-Forwards), or an HTTP error
+ * status code. */
+static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, proxy_job *job) {
     switch (req->method) {
         case CWIST_HTTP_GET: job->method = "GET"; break;
         case CWIST_HTTP_POST: job->method = "POST"; break;
@@ -1172,6 +1227,7 @@ static int proxy_build_job(cwist_http_request *req, proxy_job *job) {
     int miss = CWIST_HTTP_NOT_FOUND;
     job->url = cwist_proxy_resolve_url(port, host, path, query, &miss);
     if (!job->url) return miss;
+    if (proxy_handle_options_max_forwards(req, res)) return -1;
     proxy_set_upstream_tls(req, job);
 
     proxy_conn_tokens tokens;
@@ -1264,9 +1320,16 @@ static void proxy_tunnel_free(proxy_tunnel *t) {
     atomic_fetch_sub(&g_connect_tunnel_count, 1);
 }
 
+static uint64_t proxy_monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
 /* curl_easy_send the whole buffer (TLS-aware), waiting on EAGAIN. */
 static bool proxy_tunnel_up_send(CURL *curl, curl_socket_t fd, const char *buf, size_t len) {
     size_t off = 0;
+    uint64_t deadline = proxy_monotonic_ms() + 30000ULL;
     while (off < len) {
         size_t n = 0;
         CURLcode cc = curl_easy_send(curl, buf + off, len - off, &n);
@@ -1274,8 +1337,14 @@ static bool proxy_tunnel_up_send(CURL *curl, curl_socket_t fd, const char *buf, 
             if (n == 0) return false;
             off += n;
         } else if (cc == CURLE_AGAIN) {
+            uint64_t now = proxy_monotonic_ms();
+            if (now >= deadline) return false;
+            uint64_t rem = deadline - now;
+            int wait_ms = rem > (uint64_t)INT_MAX ? INT_MAX : (int)rem;
             struct pollfd p = {.fd = fd, .events = POLLOUT};
-            if (poll(&p, 1, 30000) <= 0) return false;
+            int pr = poll(&p, 1, wait_ms);
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr <= 0) return false;
         } else {
             return false;
         }
@@ -1285,13 +1354,22 @@ static bool proxy_tunnel_up_send(CURL *curl, curl_socket_t fd, const char *buf, 
 
 static bool proxy_fd_write_all(int fd, const char *buf, size_t len) {
     size_t off = 0;
+    uint64_t deadline = proxy_monotonic_ms() + 30000ULL;
     while (off < len) {
-        ssize_t n = write(fd, buf + off, len - off);
+        ssize_t n = send(fd, buf + off, len - off, MSG_NOSIGNAL);
         if (n > 0) {
             off += (size_t)n;
+        } else if (n < 0 && errno == EINTR) {
+            continue;
         } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            uint64_t now = proxy_monotonic_ms();
+            if (now >= deadline) return false;
+            uint64_t rem = deadline - now;
+            int wait_ms = rem > (uint64_t)INT_MAX ? INT_MAX : (int)rem;
             struct pollfd p = {.fd = fd, .events = POLLOUT};
-            if (poll(&p, 1, 30000) <= 0) return false;
+            int pr = poll(&p, 1, wait_ms);
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr <= 0) return false;
         } else {
             return false; /* n == 0 or hard error */
         }
@@ -1299,52 +1377,196 @@ static bool proxy_fd_write_all(int fd, const char *buf, size_t len) {
     return true;
 }
 
+typedef struct proxy_tunnel_buf {
+    char data[16384];
+    size_t off;
+    size_t len;
+} proxy_tunnel_buf;
+
+static bool proxy_tunnel_flush_client(int fd, proxy_tunnel_buf *b, uint64_t *last_active_ms) {
+    while (b->len > 0) {
+        ssize_t n = send(fd, b->data + b->off, b->len, MSG_NOSIGNAL);
+        if (n > 0) {
+            b->off += (size_t)n;
+            b->len -= (size_t)n;
+            if (b->len == 0) b->off = 0;
+            *last_active_ms = proxy_monotonic_ms();
+            continue;
+        }
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return true;
+        return false;
+    }
+    return true;
+}
+
+static bool proxy_tunnel_flush_up(CURL *curl, proxy_tunnel_buf *b, uint64_t *last_active_ms) {
+    while (b->len > 0) {
+        size_t n = 0;
+        CURLcode cc = curl_easy_send(curl, b->data + b->off, b->len, &n);
+        if (cc == CURLE_OK) {
+            if (n == 0) return false;
+            b->off += n;
+            b->len -= n;
+            if (b->len == 0) b->off = 0;
+            *last_active_ms = proxy_monotonic_ms();
+            continue;
+        }
+        if (cc == CURLE_AGAIN) return true;
+        return false;
+    }
+    return true;
+}
+
+static void proxy_tunnel_compact(proxy_tunnel_buf *b) {
+    if (b->off > 0 && b->len > 0) {
+        memmove(b->data, b->data + b->off, b->len);
+        b->off = 0;
+    } else if (b->len == 0) {
+        b->off = 0;
+    }
+}
+
 static void *proxy_tunnel_run(void *arg) {
     proxy_tunnel *t = (proxy_tunnel *)arg;
-    char buf[16384];
-    bool run = true;
-    while (run) {
+    static const uint64_t k_idle_ms = 120000ULL;
+    bool client_rd_open = true;
+    bool up_rd_open = true;
+    bool client_wr_closed = false;
+    bool up_wr_closed = false;
+    bool up_may_have_more = false;
+    proxy_tunnel_buf c2u = {.off = 0, .len = 0};
+    proxy_tunnel_buf u2c = {.off = 0, .len = 0};
+    uint64_t last_active_ms = proxy_monotonic_ms();
+
+    for (;;) {
+        if (!client_rd_open && c2u.len == 0 && !up_wr_closed) {
+            (void)shutdown(t->up_fd, SHUT_WR);
+            up_wr_closed = true;
+        }
+        if (!up_rd_open && u2c.len == 0 && !client_wr_closed) {
+            (void)shutdown(t->client_fd, SHUT_WR);
+            client_wr_closed = true;
+        }
+        if (client_wr_closed && up_wr_closed) break;
+
+        uint64_t now = proxy_monotonic_ms();
+        if (now - last_active_ms >= k_idle_ms) break;
+        uint64_t rem = k_idle_ms - (now - last_active_ms);
+        int timeout_ms = rem > 1000ULL ? 1000 : (int)rem;
+
         struct pollfd fds[2] = {
-            {.fd = t->client_fd, .events = POLLIN},
-            {.fd = t->up_fd, .events = POLLIN},
+            {.fd = t->client_fd, .events = 0},
+            {.fd = t->up_fd, .events = 0},
         };
-        int pr = poll(fds, 2, 120000);
+        if (client_rd_open && !up_wr_closed && c2u.len < sizeof(c2u.data)) {
+            fds[0].events |= POLLIN;
+        }
+        if (!client_wr_closed && u2c.len > 0) {
+            fds[0].events |= POLLOUT;
+        }
+        if (fds[0].events == 0) fds[0].fd = -1;
+
+        bool can_read_up = up_rd_open && !client_wr_closed && u2c.len < sizeof(u2c.data);
+        if (can_read_up) {
+            fds[1].events |= POLLIN;
+        }
+        if (!up_wr_closed && c2u.len > 0) {
+            fds[1].events |= POLLOUT;
+        }
+        if (fds[1].events == 0) fds[1].fd = -1;
+        if (fds[0].fd < 0 && fds[1].fd < 0) break;
+
+        /* TLS records may leave already-decrypted bytes buffered inside curl
+         * without socket POLLIN; poll non-blockingly when we have room to pull. */
+        if (up_may_have_more && can_read_up) timeout_ms = 0;
+
+        int pr = poll(fds, 2, timeout_ms);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (pr == 0) break; /* idle timeout */
+        if (pr == 0 && !(up_may_have_more && can_read_up)) continue;
 
-        if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
-            ssize_t n = read(t->client_fd, buf, sizeof(buf));
-            if (n > 0) {
-                if (!proxy_tunnel_up_send(t->curl, t->up_fd, buf, (size_t)n)) break;
-            } else if (n == 0) {
-                break; /* client closed */
-            } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
-                break;
+        /* Flush pending writes first so buffer space frees up for reads. */
+        if (!client_wr_closed && u2c.len > 0 && (fds[0].revents & (POLLOUT | POLLERR | POLLHUP))) {
+            if (!proxy_tunnel_flush_client(t->client_fd, &u2c, &last_active_ms)) {
+                u2c.off = 0;
+                u2c.len = 0;
+                client_wr_closed = true;
+                up_rd_open = false;
+                up_may_have_more = false;
             }
         }
-        if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
-            /* Drain until EAGAIN: TLS may hold decrypted bytes the poll cannot see. */
+        if (!up_wr_closed && c2u.len > 0 && (fds[1].revents & (POLLOUT | POLLERR | POLLHUP))) {
+            if (!proxy_tunnel_flush_up(t->curl, &c2u, &last_active_ms)) {
+                c2u.off = 0;
+                c2u.len = 0;
+                up_wr_closed = true;
+                client_rd_open = false;
+                (void)shutdown(t->client_fd, SHUT_RD);
+            }
+        }
+
+        if (client_rd_open && !up_wr_closed && c2u.len < sizeof(c2u.data) &&
+            (fds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
+            proxy_tunnel_compact(&c2u);
             for (;;) {
-                size_t n = 0;
-                CURLcode cc = curl_easy_recv(t->curl, buf, sizeof(buf), &n);
-                if (cc == CURLE_OK) {
-                    if (n == 0) {
-                        run = false; /* upstream closed */
-                        break;
-                    }
-                    if (!proxy_fd_write_all(t->client_fd, buf, n)) {
-                        run = false;
-                        break;
-                    }
-                } else if (cc == CURLE_AGAIN) {
-                    break;
-                } else {
-                    run = false;
+                ssize_t n = recv(t->client_fd, c2u.data + c2u.len, sizeof(c2u.data) - c2u.len, 0);
+                if (n > 0) {
+                    c2u.len += (size_t)n;
+                    last_active_ms = proxy_monotonic_ms();
                     break;
                 }
+                if (n == 0) {
+                    client_rd_open = false;
+                    break;
+                }
+                if (errno == EINTR) continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                client_rd_open = false;
+                break;
+            }
+            if (c2u.len > 0 && !proxy_tunnel_flush_up(t->curl, &c2u, &last_active_ms)) {
+                c2u.off = 0;
+                c2u.len = 0;
+                up_wr_closed = true;
+                client_rd_open = false;
+                (void)shutdown(t->client_fd, SHUT_RD);
+            }
+        }
+
+        if (up_rd_open && !client_wr_closed && u2c.len < sizeof(u2c.data) &&
+            (up_may_have_more || (fds[1].revents & (POLLIN | POLLHUP | POLLERR)))) {
+            proxy_tunnel_compact(&u2c);
+            while (u2c.len < sizeof(u2c.data)) {
+                size_t n = 0;
+                CURLcode cc =
+                    curl_easy_recv(t->curl, u2c.data + u2c.len, sizeof(u2c.data) - u2c.len, &n);
+                if (cc == CURLE_OK) {
+                    if (n == 0) {
+                        up_rd_open = false;
+                        up_may_have_more = false;
+                        break;
+                    }
+                    u2c.len += n;
+                    last_active_ms = proxy_monotonic_ms();
+                    up_may_have_more = true;
+                } else if (cc == CURLE_AGAIN) {
+                    up_may_have_more = false;
+                    break;
+                } else {
+                    up_rd_open = false;
+                    up_may_have_more = false;
+                    break;
+                }
+            }
+            if (u2c.len > 0 && !proxy_tunnel_flush_client(t->client_fd, &u2c, &last_active_ms)) {
+                u2c.off = 0;
+                u2c.len = 0;
+                client_wr_closed = true;
+                up_rd_open = false;
+                up_may_have_more = false;
             }
         }
     }
@@ -1582,9 +1804,15 @@ static size_t proxy_ws_build_request(cwist_http_request *req, const char *target
                                      const char *authority_begin, size_t authority_len,
                                      const char *client_host, const char *xff, bool front_tls,
                                      char *out, size_t cap) {
-    if (authority_len > INT_MAX) return 0;
-    int w = snprintf(out, cap, "GET %s HTTP/1.1\r\nHost: %.*s\r\n", target, (int)authority_len,
-                     authority_begin);
+    const char *host_val = authority_begin;
+    size_t host_len = authority_len;
+    if (g_proxy_cfg.preserve_host && client_host && client_host[0]) {
+        host_val = client_host;
+        host_len = strlen(client_host);
+    }
+    if (host_len > INT_MAX) return 0;
+    int w = snprintf(out, cap, "GET %s HTTP/1.1\r\nHost: %.*s\r\n", target, (int)host_len,
+                     host_val);
     if (w < 0 || (size_t)w >= cap) return 0;
     size_t len = (size_t)w;
     proxy_conn_tokens tokens;
@@ -2552,7 +2780,6 @@ static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_htt
 }
 
 static void proxy_handler(cwist_http_request *req, cwist_http_response *res) {
-    if (proxy_handle_options_max_forwards(req, res)) return;
     if (req->method == CWIST_HTTP_CONNECT) {
         if (proxy_front_is_plain_h1(req)) {
             proxy_connect_passthrough(req, res);
@@ -2581,7 +2808,11 @@ static void proxy_handler(cwist_http_request *req, cwist_http_response *res) {
     }
     memset(job, 0, sizeof(*job));
     job->front_h3 = req->version && req->version->data && strcmp(req->version->data, "HTTP/3") == 0;
-    int status = proxy_build_job(req, job);
+    int status = proxy_build_job(req, res, job);
+    if (status < 0) {
+        proxy_job_free(job);
+        return;
+    }
     if (status != 0) {
         proxy_job_free(job);
         char msg[48];
@@ -2776,6 +3007,7 @@ int cwist_proxy_listen(void) {
 
     cwist_proxy_transport_stop();
     cwist_app_internal_set_fallback(NULL, NULL);
+    proxy_scheduler_shutdown();
     g_proxy_front_app_count = 0;
     proxy_clear_started();
     cwist_app_destroy(root); /* also releases detached multiport sub-apps */
@@ -2784,6 +3016,7 @@ int cwist_proxy_listen(void) {
 }
 
 void cwist_proxy_reset(void) {
+    proxy_scheduler_shutdown();
     pthread_mutex_lock(&g_proxy_rules_mu);
     for (size_t i = 0; i < g_proxy_rule_count; i++) proxy_rule_free(&g_proxy_rules[i]);
     cwist_free(g_proxy_rules);

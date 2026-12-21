@@ -498,6 +498,44 @@ static void test_empty_secret_rejected(void) {
     assert(cwist_jwt_sign_chunks("{\"sub\":\"1\"}", "", 3600, 8, &count) == NULL);
 }
 
+/* #1868: exp_seconds == 0 requires a numeric "exp", and large leeway > now
+ * must never bypass expiry for negative/far-past exp timestamps. */
+static void test_non_numeric_exp_and_large_leeway(void) {
+    printf("Testing non-numeric exp signing rejection and large leeway expiry...\n");
+
+    assert(cwist_jwt_sign("{\"sub\":\"u\",\"exp\":\"never\"}", "secret", 0) == NULL);
+    assert(cwist_jwt_sign("{\"sub\":\"u\",\"exp\":null}", "secret", 0) == NULL);
+    assert(cwist_jwt_sign("{\"sub\":\"u\",\"exp\":true}", "secret", 0) == NULL);
+    assert(cwist_jwt_sign("{\"sub\":\"u\",\"exp\":[]}", "secret", 0) == NULL);
+    assert(cwist_jwt_sign("{\"sub\":\"u\",\"exp\":{}}", "secret", 0) == NULL);
+
+    time_t now = time(NULL);
+    assert(now > 0);
+    long large_leeway = (long)now + 1000L; /* strictly greater than now */
+
+    /* exp = -2000 -> exp + large_leeway = now - 1000 <= now -> must be expired. */
+    char *tok_expired = cwist_jwt_sign("{\"sub\":\"u\",\"exp\":-2000}", "secret", 0);
+    assert(tok_expired != NULL);
+    assert(cwist_jwt_verify_with_leeway(tok_expired, "secret", large_leeway) == NULL);
+    cwist_free(tok_expired);
+
+    /* exp = -500 -> exp + large_leeway = now + 500 > now -> valid within leeway. */
+    char *tok_valid = cwist_jwt_sign("{\"sub\":\"u\",\"exp\":-500}", "secret", 0);
+    assert(tok_valid != NULL);
+    cwist_jwt_claims *claims = cwist_jwt_verify_with_leeway(tok_valid, "secret", large_leeway);
+    assert(claims != NULL);
+    cwist_jwt_claims_destroy(claims);
+    cwist_free(tok_valid);
+
+    /* Very negative exp with huge leeway must still be rejected without overflow. */
+    char *tok_ancient = cwist_jwt_sign("{\"sub\":\"u\",\"exp\":-1000000000000}", "secret", 0);
+    assert(tok_ancient != NULL);
+    assert(cwist_jwt_verify_with_leeway(tok_ancient, "secret", (long)now + 500000000000L) == NULL);
+    cwist_free(tok_ancient);
+
+    printf("  Passed non-numeric exp and large leeway checks.\n");
+}
+
 int main(void) {
     test_empty_secret_rejected();
 #ifdef CWIST_TEST_WRAP
@@ -505,6 +543,7 @@ int main(void) {
 #endif
     test_input_shape_and_time_bounds();
     test_malformed_time_claim_types();
+    test_non_numeric_exp_and_large_leeway();
     test_sign_and_verify();
     test_wrong_secret();
     test_tampered_payload();
