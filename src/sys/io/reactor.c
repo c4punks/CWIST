@@ -30,6 +30,7 @@
 #include <cwist/core/mem/gc.h>
 #include <cwist/sys/app/shutdown.h>
 #include <unistd.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -251,7 +252,7 @@ typedef struct reactor_event_ctx {
      * reuse across events cannot leak stale fields (calloc semantics
      * without the heap).  While the slot sits on the free list, ctx is
      * borrowed as the next-free link. */
-    unsigned char payload[CWIST_REACTOR_PAYLOAD_SIZE];
+    _Alignas(max_align_t) unsigned char payload[CWIST_REACTOR_PAYLOAD_SIZE];
 } reactor_event_ctx_t;
 
 /* Slot chunks grow on demand (see struct cwist_reactor below); 512 slots per
