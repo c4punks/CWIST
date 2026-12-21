@@ -62,6 +62,19 @@ void cwist_graphql_ws_destroy(cwist_graphql_ws_t *gws);
 /** Default limit of open subscriptions per connection. */
 #define CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS 100
 
+/**
+ * Connection authentication callback invoked during `connection_init`.
+ * @param connection_params The `payload` JSON object from `connection_init` (may be NULL).
+ * @param user_data Opaque user pointer registered with cwist_graphql_ws_set_auth_cb().
+ * @return true to accept and send `connection_ack`, false to reject with close code 4401.
+ */
+typedef bool (*cwist_graphql_ws_auth_fn)(const cJSON *connection_params, void *user_data);
+
+/** Register an authentication callback invoked on `connection_init`. Passing NULL disables
+ *  custom authentication. */
+void cwist_graphql_ws_set_auth_cb(cwist_graphql_ws_t *ws, cwist_graphql_ws_auth_fn cb,
+                                  void *user_data);
+
 /** Set the limit of open subscriptions per connection (default
  *  CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS; 0 removes the limit). A `subscribe`
  *  beyond it receives an operation-level `error`; the connection stays open. */

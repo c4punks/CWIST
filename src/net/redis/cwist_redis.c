@@ -28,6 +28,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <pthread.h>
+#include <openssl/crypto.h>
 
 #define CWIST_REDIS_BUF_SIZE 65536
 #define CWIST_REDIS_LINE_MAX 8192
@@ -81,6 +82,8 @@ struct cwist_redis {
      * bytes, so subsequent commands fail cleanly without closing r->fd out
      * from under a concurrent cwist_redis_close() shutdown(). */
     bool poisoned;
+    /* Generation of pool auth/db config last applied to this connection. */
+    uint64_t applied_gen;
 };
 
 struct cwist_redis_pool {
@@ -108,6 +111,12 @@ struct cwist_redis_pool {
     size_t timed_waiters;
     size_t waiters;
     bool destroying;
+    /* Optional AUTH password and SELECT database index replayed on connect/reconnect. */
+    char *auth_password;
+    size_t auth_password_len;
+    int db_index;
+    bool has_db_index;
+    uint64_t config_gen;
 };
 
 /** Build a failed CWIST_ERR_INT16 result carrying @p code (a negative errno).
@@ -463,7 +472,10 @@ static void redis_conn_discard(cwist_redis_t *r) {
     r->fd = -1;
     r->recv_len = 0;
     r->poisoned = false;
+    r->applied_gen = 0;
 }
+
+static int redis_pool_apply_session(cwist_redis_pool_t *pool, cwist_redis_t *r, uint64_t deadline);
 
 /** True when an idle connection is not in a clean request state: bytes are
  * pending (an unsolicited/late reply) or the peer hung up/errored. */
@@ -479,9 +491,9 @@ static bool redis_conn_unclean(const cwist_redis_t *r) {
 
 /** Open a new socket to the pool's cached peer address (no DNS), bounded by
  * @p deadline, and install it in @p r. The socket is left in blocking mode
- * so the legacy APIs keep working on it.
+ * so the legacy APIs keep working on it. Replays configured pool AUTH/SELECT.
  * @return 0, -ETIMEDOUT, or -EIO (no cached peer, socket/connect failure). */
-static int redis_reconnect(const cwist_redis_pool_t *pool, cwist_redis_t *r, uint64_t deadline) {
+static int redis_reconnect(cwist_redis_pool_t *pool, cwist_redis_t *r, uint64_t deadline) {
     if (pool->peer_len == 0) return -EIO;
     int fd = socket(pool->peer.ss_family, SOCK_STREAM, 0);
     if (fd < 0) return -EIO;
@@ -506,6 +518,12 @@ static int redis_reconnect(const cwist_redis_pool_t *pool, cwist_redis_t *r, uin
     r->fd = fd;
     r->recv_len = 0;
     r->poisoned = false;
+    r->applied_gen = 0;
+    rc = redis_pool_apply_session(pool, r, deadline);
+    if (rc != 0) {
+        redis_conn_discard(r);
+        return rc;
+    }
     return 0;
 out:
     close(fd);
@@ -912,6 +930,7 @@ cwist_redis_t *cwist_redis_connect(const char *host, int port) {
     r->sub_close_deferred = false;
     r->pooled = false;
     r->poisoned = false;
+    r->applied_gen = 0;
     pthread_mutex_init(&r->mtx, NULL);
     return r;
 }
@@ -1400,6 +1419,166 @@ done:
     return err;
 }
 
+/** Subscribe to channel patterns (PSUBSCRIBE) with binary-safe payload delivery. */
+cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, size_t count,
+                                     cwist_redis_msg_bin_cb cb, void *user_data) {
+    if (!r || !patterns || count == 0 || !cb) return redis_fail(-EINVAL);
+    for (size_t i = 0; i < count; i++) {
+        if (!patterns[i]) return redis_fail(-EINVAL);
+    }
+
+    cwist_sstring *cmd = cwist_sstring_create();
+    if (!cmd) return redis_fail(-ENOMEM);
+    char prefix[32];
+    snprintf(prefix, sizeof(prefix), "*%zu\r\n", count + 1);
+    APPEND_OR_FAIL(cmd, prefix);
+    WRITE_BULK_OR_FAIL(cmd, "PSUBSCRIBE");
+    for (size_t i = 0; i < count; i++) {
+        WRITE_BULK_OR_FAIL(cmd, patterns[i]);
+    }
+
+    cwist_error_t err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
+    pthread_mutex_lock(&r->mtx);
+    if (atomic_load(&r->closing) || r->fd < 0 || r->poisoned) {
+        pthread_mutex_unlock(&r->mtx);
+        cwist_sstring_destroy(cmd);
+        return redis_fail(-EIO);
+    }
+    r->sub_thread = pthread_self();
+    atomic_store(&r->sub_active, 1);
+
+    bool sub_failed = false;
+    struct timeval saved_rcvtimeo = {0, 0};
+    bool restore_rcvtimeo = false;
+    if (redis_send_all(atomic_load_explicit(&r->fd, memory_order_relaxed), cmd->data, cmd->size) !=
+        0) {
+        cwist_sstring_destroy(cmd);
+        err = redis_fail(-EIO);
+        sub_failed = true;
+        goto done;
+    }
+    cwist_sstring_destroy(cmd);
+
+    for (size_t i = 0; i < count; i++) {
+        char *out = NULL;
+        char rtype = '\0';
+        err = read_reply(r, &out, NULL, &rtype);
+        cwist_free(out);
+        if (err.error.err_i16 != 0) {
+            sub_failed = true;
+            goto done;
+        }
+        if (rtype == '-' || rtype != '*') {
+            err = redis_fail(-EPROTO);
+            sub_failed = true;
+            goto done;
+        }
+    }
+
+    int sub_fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+    socklen_t saved_rcvtimeo_len = sizeof(saved_rcvtimeo);
+    if (sub_fd >= 0 &&
+        getsockopt(sub_fd, SOL_SOCKET, SO_RCVTIMEO, &saved_rcvtimeo, &saved_rcvtimeo_len) == 0) {
+        struct timeval no_timeout = {0, 0};
+        if (setsockopt(sub_fd, SOL_SOCKET, SO_RCVTIMEO, &no_timeout, sizeof(no_timeout)) == 0) {
+            restore_rcvtimeo = true;
+        }
+    }
+
+    err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
+    while (!atomic_load(&r->closing)) {
+        if (r->recv_len == 0) {
+            int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+            if (fd < 0) {
+                sub_failed = true;
+                break;
+            }
+            struct pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
+            int prc = poll(&pfd, 1, 200);
+            if (prc == 0) continue;
+            if (prc < 0) {
+                if (errno == EINTR) continue;
+                sub_failed = true;
+                break;
+            }
+            if (atomic_load(&r->closing)) break;
+        }
+        char line[CWIST_REDIS_LINE_MAX];
+        size_t line_len = 0;
+        if (redis_recv_line(r, line, sizeof(line), &line_len) != 0) {
+            if (!atomic_load(&r->closing) && (errno == EAGAIN || errno == EWOULDBLOCK) &&
+                r->recv_len == 0) {
+                continue;
+            }
+            sub_failed = true;
+            break;
+        }
+        if (line_len == 0 || line[0] != '*') {
+            err = redis_fail(-EPROTO);
+            sub_failed = true;
+            break;
+        }
+        long long arr_count = 0;
+        if (!redis_parse_ll(line + 1, line_len - 1, &arr_count) || arr_count < 3 ||
+            arr_count > CWIST_REDIS_MAX_REPLY_ELEMENTS) {
+            err = redis_fail(-EPROTO);
+            sub_failed = true;
+            break;
+        }
+
+        char *elems[4] = {NULL, NULL, NULL, NULL};
+        size_t elem_lens[4] = {0, 0, 0, 0};
+        bool read_failed = false;
+        for (long long i = 0; i < arr_count; i++) {
+            char *item = NULL;
+            size_t item_len = 0;
+            if (read_reply(r, &item, &item_len, NULL).error.err_i16 != 0) {
+                read_failed = true;
+                break;
+            }
+            if (i < 4) {
+                elems[i] = item;
+                elem_lens[i] = item_len;
+            } else {
+                cwist_free(item);
+            }
+        }
+        if (read_failed) {
+            for (int i = 0; i < 4; i++) cwist_free(elems[i]);
+            sub_failed = true;
+            break;
+        }
+
+        if (elems[0] && strcmp(elems[0], "pmessage") == 0 && arr_count >= 4 && elems[2] &&
+            elems[3]) {
+            cb(elems[2], elems[3], elem_lens[3], user_data);
+        } else if (elems[0] && strcmp(elems[0], "message") == 0 && arr_count >= 3 && elems[1] &&
+                   elems[2]) {
+            cb(elems[1], elems[2], elem_lens[2], user_data);
+        }
+        for (int i = 0; i < 4; i++) cwist_free(elems[i]);
+    }
+
+done:
+    if (restore_rcvtimeo) {
+        int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+        if (fd >= 0 && !atomic_load(&r->closing)) {
+            (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &saved_rcvtimeo, sizeof(saved_rcvtimeo));
+        }
+    }
+    if (sub_failed || err.error.err_i16 != 0 || r->recv_len != 0) {
+        if (r->pooled)
+            redis_conn_discard(r);
+        else
+            r->poisoned = true;
+    }
+    atomic_store(&r->sub_active, 0);
+    bool release = r->sub_close_deferred;
+    pthread_mutex_unlock(&r->mtx);
+    if (release) redis_release(r);
+    return err;
+}
+
 /* --- Connection pool ---------------------------------------------------- */
 
 /** Create a connection pool with max_conns pre-opened connections.
@@ -1419,6 +1598,11 @@ cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t m
     pool->timed_waiters = 0;
     pool->waiters = 0;
     pool->destroying = false;
+    pool->auth_password = NULL;
+    pool->auth_password_len = 0;
+    pool->db_index = 0;
+    pool->has_db_index = false;
+    pool->config_gen = 0;
     pool->host = cwist_strdup(host);
     if (pool->host && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->host);
     pool->port = port;
@@ -1514,10 +1698,48 @@ void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
     if (pool->wake_wr >= 0) close(pool->wake_wr);
     pthread_mutex_destroy(&pool->mtx);
     pthread_cond_destroy(&pool->cond);
+    if (pool->auth_password) {
+        OPENSSL_cleanse(pool->auth_password, pool->auth_password_len);
+        cwist_free(pool->auth_password);
+    }
     cwist_free(pool->conns);
     cwist_free(pool->available);
     cwist_free(pool->host);
     cwist_free(pool);
+}
+
+cwist_error_t cwist_redis_pool_set_auth(cwist_redis_pool_t *pool, const char *password) {
+    if (!pool) return redis_fail(-EINVAL);
+    if (pool->owner_pid != getpid()) return redis_fail(-EPERM);
+    char *copy = NULL;
+    size_t copy_len = 0;
+    if (password && password[0] != '\0') {
+        copy_len = strlen(password);
+        copy = cwist_strdup(password);
+        if (!copy) return redis_fail(-ENOMEM);
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+    }
+    pthread_mutex_lock(&pool->mtx);
+    if (pool->auth_password) {
+        OPENSSL_cleanse(pool->auth_password, pool->auth_password_len);
+        cwist_free(pool->auth_password);
+    }
+    pool->auth_password = copy;
+    pool->auth_password_len = copy_len;
+    pool->config_gen++;
+    pthread_mutex_unlock(&pool->mtx);
+    return redis_code_error(0);
+}
+
+cwist_error_t cwist_redis_pool_set_db(cwist_redis_pool_t *pool, int db_index) {
+    if (!pool || db_index < 0) return redis_fail(-EINVAL);
+    if (pool->owner_pid != getpid()) return redis_fail(-EPERM);
+    pthread_mutex_lock(&pool->mtx);
+    pool->db_index = db_index;
+    pool->has_db_index = true;
+    pool->config_gen++;
+    pthread_mutex_unlock(&pool->mtx);
+    return redis_code_error(0);
 }
 
 /** Acquire an idle pool connection, blocking on the condition variable until
@@ -1540,10 +1762,13 @@ static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
                 if (atomic_load_explicit(&r->fd, memory_order_relaxed) >= 0 &&
                     redis_conn_unclean(r))
                     redis_conn_discard(r);
-                if (atomic_load_explicit(&r->fd, memory_order_relaxed) < 0)
-                    (void)redis_reconnect(
-                        pool, r,
-                        redis_now_ns() + (uint64_t)CWIST_REDIS_CONNECT_TIMEOUT_MS * 1000000ULL);
+                uint64_t deadline =
+                    redis_now_ns() + (uint64_t)CWIST_REDIS_CONNECT_TIMEOUT_MS * 1000000ULL;
+                if (atomic_load_explicit(&r->fd, memory_order_relaxed) < 0) {
+                    (void)redis_reconnect(pool, r, deadline);
+                } else if (redis_pool_apply_session(pool, r, deadline) != 0) {
+                    redis_conn_discard(r);
+                }
                 pthread_mutex_unlock(&r->mtx);
                 return r;
             }
@@ -1872,6 +2097,95 @@ fail:
     return rc;
 }
 
+/** Execute one RESP2 command frame on @p r under @p deadline (caller holds r->mtx).
+ * Leaves r->fd in blocking mode. Returns 0 on non-error reply, negative errno otherwise. */
+static int redis_session_cmd_deadline(cwist_redis_t *r, size_t argc, const void *const *argv,
+                                      const size_t *argv_lens, uint64_t deadline, bool cleanse) {
+    size_t frame_len = 0;
+    int rc = redis_frame_size(argc, argv, argv_lens, &frame_len);
+    if (rc != 0) return rc;
+    char *frame = cwist_alloc(frame_len + 1);
+    if (!frame) return -ENOMEM;
+    rc = redis_frame_fill(frame, frame_len + 1, argc, argv, argv_lens);
+    if (rc != 0) {
+        if (cleanse) OPENSSL_cleanse(frame, frame_len);
+        cwist_free(frame);
+        return rc;
+    }
+
+#if !defined(MSG_NOSIGNAL) && defined(SO_NOSIGPIPE)
+    int nosig = 1;
+    (void)setsockopt(r->fd, SOL_SOCKET, SO_NOSIGPIPE, &nosig, sizeof(nosig));
+#endif
+    int fl = fcntl(r->fd, F_GETFL, 0);
+    if (fl < 0 || fcntl(r->fd, F_SETFL, fl | O_NONBLOCK) != 0) {
+        rc = -EIO;
+    } else {
+        rc = redis_send_deadline(r->fd, frame, frame_len, deadline);
+        cwist_redis_reply_t *tree = NULL;
+        if (rc == 0) {
+            redis_timed_parse ps = {.r = r, .deadline = deadline, .nodes = 0, .payload = 0};
+            rc = redis_timed_read(&ps, 0, &tree);
+        }
+        if (rc == 0 && fcntl(r->fd, F_SETFL, fl) != 0) rc = -EIO;
+        if (rc == 0 && (r->recv_len != 0 || !tree || tree->type == '-')) rc = -EPROTO;
+        cwist_redis_reply_free(tree);
+    }
+    if (cleanse) OPENSSL_cleanse(frame, frame_len);
+    cwist_free(frame);
+    return rc;
+}
+
+/** Replay configured pool AUTH and SELECT onto @p r if its applied_gen lags pool->config_gen.
+ * Caller holds r->mtx (and must NOT hold pool->mtx). */
+static int redis_pool_apply_session(cwist_redis_pool_t *pool, cwist_redis_t *r, uint64_t deadline) {
+    pthread_mutex_lock(&pool->mtx);
+    uint64_t target_gen = pool->config_gen;
+    if (r->applied_gen == target_gen) {
+        pthread_mutex_unlock(&pool->mtx);
+        return 0;
+    }
+    bool has_db = pool->has_db_index;
+    int db_index = pool->db_index;
+    char *pw = NULL;
+    size_t pw_len = 0;
+    if (pool->auth_password && pool->auth_password_len > 0) {
+        pw_len = pool->auth_password_len;
+        pw = cwist_alloc(pw_len + 1);
+        if (!pw) {
+            pthread_mutex_unlock(&pool->mtx);
+            return -ENOMEM;
+        }
+        memcpy(pw, pool->auth_password, pw_len + 1);
+    }
+    pthread_mutex_unlock(&pool->mtx);
+
+    int rc = 0;
+    if (pw) {
+        const char *allow_insecure = getenv("CWIST_REDIS_ALLOW_INSECURE_AUTH");
+        if (!redis_peer_is_loopback(r) && (!allow_insecure || strcmp(allow_insecure, "1") != 0)) {
+            rc = -EPERM;
+        } else {
+            const void *auth_argv[2] = {"AUTH", pw};
+            size_t auth_lens[2] = {4, pw_len};
+            rc = redis_session_cmd_deadline(r, 2, auth_argv, auth_lens, deadline, true);
+        }
+        OPENSSL_cleanse(pw, pw_len);
+        cwist_free(pw);
+        if (rc != 0) return rc;
+    }
+    if (has_db) {
+        char db_buf[16];
+        snprintf(db_buf, sizeof(db_buf), "%d", db_index);
+        const void *sel_argv[2] = {"SELECT", db_buf};
+        size_t sel_lens[2] = {6, strlen(db_buf)};
+        rc = redis_session_cmd_deadline(r, 2, sel_argv, sel_lens, deadline, false);
+        if (rc != 0) return rc;
+    }
+    r->applied_gen = target_gen;
+    return 0;
+}
+
 /** Deadline-bounded pooled command; see cwist_redis.h for the contract. */
 cwist_error_t cwist_redis_pool_command_argv_reply_timeout(cwist_redis_pool_t *pool, size_t argc,
                                                           const void *const *argv,
@@ -1912,7 +2226,12 @@ cwist_error_t cwist_redis_pool_command_argv_reply_timeout(cwist_redis_pool_t *po
         /* Nothing has been sent yet, so replacing a stale, hung-up, or
          * previously discarded connection is not a retry. */
         if (r->fd >= 0 && redis_conn_unclean(r)) redis_conn_discard(r);
-        rc = r->fd >= 0 ? 0 : redis_reconnect(pool, r, deadline);
+        if (r->fd < 0) {
+            rc = redis_reconnect(pool, r, deadline);
+        } else {
+            rc = redis_pool_apply_session(pool, r, deadline);
+            if (rc != 0) redis_conn_discard(r);
+        }
     }
     if (rc == 0) {
 #if !defined(MSG_NOSIGNAL) && defined(SO_NOSIGPIPE)

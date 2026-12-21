@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/redis/cwist_redis.h>
+#include <cwist/net/nats/cwist_nats.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/sstring/sstring.h>
 
@@ -640,6 +641,235 @@ static void test_pool_destroy_with_blocked_acquirer(void) {
     }
 }
 
+/* Mock Redis server that handles multiple sequential connections and validates
+ * AUTH + SELECT replay on both initial pool usage and reconnects. */
+typedef struct {
+    int listen_fd;
+    uint16_t port;
+    pthread_t thread;
+    int expected_conns;
+    int auth_count;
+    int select_count;
+    int get_count;
+    bool reject_auth;
+} auth_db_server;
+
+static int recv_resp_cmd(int fd, char *buf, size_t cap) {
+    size_t got = 0;
+    struct timeval tv = {.tv_sec = 2};
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    while (got + 1 < cap) {
+        ssize_t n = recv(fd, buf + got, cap - 1 - got, 0);
+        if (n <= 0) return -1;
+        got += (size_t)n;
+        buf[got] = '\0';
+        /* All test commands are short 2-arg RESP arrays: count CRLFs (5 lines). */
+        int crlf = 0;
+        for (size_t i = 0; i + 1 < got; i++) {
+            if (buf[i] == '\r' && buf[i + 1] == '\n') crlf++;
+        }
+        if (crlf >= 5) return (int)got;
+    }
+    return -1;
+}
+
+static void *auth_db_server_main(void *arg) {
+    auth_db_server *s = (auth_db_server *)arg;
+    for (int c = 0; c < s->expected_conns; c++) {
+        int fd = accept(s->listen_fd, NULL, NULL);
+        if (fd < 0) break;
+        char cmd[512];
+        /* Expect AUTH, then SELECT, then GET; close after GET to force reconnect on next call. */
+        if (recv_resp_cmd(fd, cmd, sizeof(cmd)) > 0 && strstr(cmd, "AUTH") &&
+            strstr(cmd, "s3cr3t")) {
+            s->auth_count++;
+            if (s->reject_auth) {
+                static const char bad[] = "-WRONGPASS invalid\r\n";
+                (void)send_all(fd, bad, sizeof(bad) - 1);
+                close(fd);
+                continue;
+            }
+            (void)send_all(fd, "+OK\r\n", 5);
+        } else {
+            close(fd);
+            continue;
+        }
+        if (recv_resp_cmd(fd, cmd, sizeof(cmd)) > 0 && strstr(cmd, "SELECT") &&
+            strstr(cmd, "\r\n2\r\n")) {
+            s->select_count++;
+            (void)send_all(fd, "+OK\r\n", 5);
+        } else {
+            close(fd);
+            continue;
+        }
+        if (recv_resp_cmd(fd, cmd, sizeof(cmd)) > 0 && strstr(cmd, "GET")) {
+            s->get_count++;
+            static const char val[] = "$5\r\nhello\r\n";
+            (void)send_all(fd, val, sizeof(val) - 1);
+        }
+        close(fd);
+    }
+    close(s->listen_fd);
+    return NULL;
+}
+
+static void test_pool_auth_and_db_replay(void) {
+    assert(cwist_redis_pool_set_auth(NULL, "pw").error.err_i16 == -EINVAL);
+    assert(cwist_redis_pool_set_db(NULL, 0).error.err_i16 == -EINVAL);
+
+    /* Connection 1 (initial) + Connection 2 (reconnected after server closes #1). */
+    auth_db_server s;
+    memset(&s, 0, sizeof(s));
+    s.expected_conns = 2;
+    s.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(s.listen_fd >= 0);
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    assert(bind(s.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(s.listen_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    s.port = ntohs(addr.sin_port);
+    assert(listen(s.listen_fd, 4) == 0);
+    assert(pthread_create(&s.thread, NULL, auth_db_server_main, &s) == 0);
+
+    cwist_redis_pool_t *pool = cwist_redis_pool_create("127.0.0.1", s.port, 1);
+    assert(pool != NULL);
+    assert(cwist_redis_pool_set_db(pool, -1).error.err_i16 == -EINVAL);
+    assert(cwist_redis_pool_set_db(pool, 2).error.err_i16 == 0);
+    assert(cwist_redis_pool_set_auth(pool, "s3cr3t").error.err_i16 == 0);
+
+    /* Call 1: runs AUTH + SELECT + GET on initial pooled socket, then server closes it. */
+    char *val = NULL;
+    cwist_error_t err = cwist_redis_pool_get(pool, "k1", &val);
+    assert(err.error.err_i16 == 0 && val && strcmp(val, "hello") == 0);
+    cwist_free(val);
+
+    /* Give the server a brief moment to close fd #1 so redis_conn_unclean() detects EOF. */
+    struct timespec ts = {0, 20 * 1000 * 1000L};
+    nanosleep(&ts, NULL);
+
+    /* Call 2: triggers redis_reconnect(), automatically replaying AUTH + SELECT + GET. */
+    const void *argv[2] = {"GET", "k2"};
+    size_t lens[2] = {3, 2};
+    cwist_redis_reply_t *reply = NULL;
+    err = cwist_redis_pool_command_argv_reply_timeout(pool, 2, argv, lens, 2000, &reply);
+    assert(err.error.err_i16 == 0 && reply && reply->type == '$' && reply->len == 5 &&
+           memcmp(reply->str, "hello", 5) == 0);
+    cwist_redis_reply_free(reply);
+
+    /* Clearing password works cleanly and pool destroy cleanses password. */
+    assert(cwist_redis_pool_set_auth(pool, NULL).error.err_i16 == 0);
+    cwist_redis_pool_destroy(pool);
+    assert(pthread_join(s.thread, NULL) == 0);
+    assert(s.auth_count == 2 && s.select_count == 2 && s.get_count == 2);
+
+    /* Rejected AUTH fails cleanly on timed pooled call. */
+    memset(&s, 0, sizeof(s));
+    s.expected_conns = 1;
+    s.reject_auth = true;
+    s.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(s.listen_fd >= 0);
+    addr.sin_port = 0;
+    assert(bind(s.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(s.listen_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    s.port = ntohs(addr.sin_port);
+    assert(listen(s.listen_fd, 4) == 0);
+    assert(pthread_create(&s.thread, NULL, auth_db_server_main, &s) == 0);
+
+    pool = cwist_redis_pool_create("127.0.0.1", s.port, 1);
+    assert(pool != NULL);
+    assert(cwist_redis_pool_set_auth(pool, "s3cr3t").error.err_i16 == 0);
+    reply = NULL;
+    err = cwist_redis_pool_command_argv_reply_timeout(pool, 2, argv, lens, 2000, &reply);
+    assert(err.error.err_i16 == -EPROTO && reply == NULL);
+    cwist_redis_pool_destroy(pool);
+    assert(pthread_join(s.thread, NULL) == 0);
+    assert(s.auth_count == 1 && s.select_count == 0);
+}
+
+typedef struct {
+    cwist_redis_t *redis;
+    char channel[64];
+    char payload[64];
+    size_t payload_len;
+    size_t count;
+    bool close_on_msg;
+} psub_bin_capture;
+
+static void capture_bin_message(const char *channel, const char *payload, size_t payload_len,
+                                void *user_data) {
+    psub_bin_capture *cap = (psub_bin_capture *)user_data;
+    snprintf(cap->channel, sizeof(cap->channel), "%s", channel);
+    assert(payload_len <= sizeof(cap->payload));
+    memcpy(cap->payload, payload, payload_len);
+    cap->payload_len = payload_len;
+    cap->count++;
+    if (cap->close_on_msg) cwist_redis_close(cap->redis);
+}
+
+static void test_psubscribe_binary_safe(void) {
+    const char *pats[] = {"events:*", "alerts:*"};
+    assert(cwist_redis_psubscribe(NULL, pats, 2, capture_bin_message, NULL).error.err_i16 ==
+           -EINVAL);
+
+    /* Wire payload containing embedded NUL byte: "bin\0ok" (6 bytes). */
+    static const char wire[] =
+        "*3\r\n$10\r\npsubscribe\r\n$8\r\nevents:*\r\n:1\r\n"
+        "*3\r\n$10\r\npsubscribe\r\n$8\r\nalerts:*\r\n:2\r\n"
+        "*4\r\n$8\r\npmessage\r\n$8\r\nevents:*\r\n$11\r\nevents:user\r\n$6\r\nbin\0ok\r\n";
+
+    mock_server server;
+    memset(&server, 0, sizeof(server));
+    server.hold_open = 1;
+    server.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(server.listen_fd >= 0);
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    assert(bind(server.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(server.listen_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server.port = ntohs(addr.sin_port);
+    assert(listen(server.listen_fd, 1) == 0);
+    server.wire = wire;
+    server.wire_len = sizeof(wire) - 1;
+    assert(pthread_create(&server.thread, NULL, mock_main, &server) == 0);
+
+    cwist_redis_t *redis = mock_connect(&server);
+    assert(cwist_redis_psubscribe(redis, pats, 0, capture_bin_message, NULL).error.err_i16 ==
+           -EINVAL);
+    psub_bin_capture cap = {.redis = redis, .close_on_msg = true};
+    cwist_error_t err = cwist_redis_psubscribe(redis, pats, 2, capture_bin_message, &cap);
+    assert(err.error.err_i16 == 0);
+    assert(cap.count == 1);
+    assert(strcmp(cap.channel, "events:user") == 0);
+    assert(cap.payload_len == 6);
+    assert(memcmp(cap.payload, "bin\0ok", 6) == 0);
+    mock_join(&server);
+
+    /* -NOAUTH error reply to PSUBSCRIBE fails immediately. */
+    mock_start_mode(&server, "-NOAUTH Authentication required.\r\n", 1);
+    redis = mock_connect(&server);
+    memset(&cap, 0, sizeof(cap));
+    err = cwist_redis_psubscribe(redis, pats, 2, capture_bin_message, &cap);
+    assert(err.error.err_i16 == -EPROTO && cap.count == 0);
+    cwist_redis_close(redis);
+    mock_join(&server);
+}
+
+static void test_nats_new_api_validation(void) {
+    /* Null / invalid parameter validation for newly added NATS APIs. */
+    cwist_error_t err = cwist_nats_publish_bytes(NULL, "events.bin", "abc\0def", 7);
+    assert(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+
+    err = cwist_nats_flush(NULL, 100);
+    assert(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+
+    err = cwist_nats_flush(NULL, -1);
+    assert(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+
+    err = cwist_nats_unsubscribe(NULL);
+    assert(err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_command_allocation_failure();
@@ -656,6 +886,9 @@ int main(void) {
     test_subscribe_error_reply_fails_immediately();
     test_subscribe_idle_beyond_rcvtimeo();
     test_pool_destroy_with_blocked_acquirer();
+    test_pool_auth_and_db_replay();
+    test_psubscribe_binary_safe();
+    test_nats_new_api_validation();
     test_resp_node_budget();
     puts("strict RESP and pub/sub framing: ok");
     return 0;
