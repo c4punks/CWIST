@@ -35,6 +35,7 @@
 #define OTEL_DEFAULT_QUEUE 512U
 #define OTEL_DEFAULT_BATCH 64U
 #define OTEL_EXPORT_TIMEOUT_MS 2000
+#define OTEL_SHUTDOWN_BUDGET_MS 2000
 #define OTEL_TRACE_ID_HEX 32U
 #define OTEL_SPAN_ID_HEX 16U
 
@@ -63,6 +64,7 @@ static struct {
     bool configured;
     bool exporter_alive;
     bool exporter_stop;
+    uint64_t stop_deadline_ns;
     bool atexit_registered;
     bool atfork_registered;
     pthread_t exporter;
@@ -82,6 +84,12 @@ static _Thread_local otel_ctx *t_otel_ctx;
 static uint64_t otel_unix_nanos(void) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static uint64_t otel_mono_nanos(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
@@ -257,6 +265,17 @@ static void *otel_exporter_main(void *arg) {
         while (g_otel.count == 0 && !g_otel.exporter_stop)
             pthread_cond_wait(&g_otel_work, &g_otel_lock);
         if (g_otel.count == 0 && g_otel.exporter_stop) break;
+        int batch_timeout_ms = OTEL_EXPORT_TIMEOUT_MS;
+        if (g_otel.exporter_stop && g_otel.stop_deadline_ns > 0) {
+            uint64_t now = otel_mono_nanos();
+            if (now >= g_otel.stop_deadline_ns) {
+                g_otel.count = 0;
+                break;
+            }
+            uint64_t rem_ms = (g_otel.stop_deadline_ns - now) / 1000000ULL;
+            if (rem_ms == 0) rem_ms = 1;
+            if (rem_ms < (uint64_t)batch_timeout_ms) batch_timeout_ms = (int)rem_ms;
+        }
         size_t n = g_otel.count < g_otel.batch ? g_otel.count : g_otel.batch;
         for (size_t i = 0; i < n; i++) {
             if (batch) batch[i] = g_otel.ring[g_otel.head];
@@ -264,7 +283,10 @@ static void *otel_exporter_main(void *arg) {
         }
         g_otel.count -= n;
         pthread_mutex_unlock(&g_otel_lock);
-        if (client && batch) otel_export_batch(client, batch, n);
+        if (client && batch) {
+            cwist_http_client_set_timeout_ms(client, batch_timeout_ms);
+            otel_export_batch(client, batch, n);
+        }
         pthread_mutex_lock(&g_otel_lock);
     }
     pthread_mutex_unlock(&g_otel_lock);
@@ -280,6 +302,7 @@ static void otel_shutdown(void) {
         return;
     }
     g_otel.exporter_stop = true;
+    g_otel.stop_deadline_ns = otel_mono_nanos() + (uint64_t)OTEL_SHUTDOWN_BUDGET_MS * 1000000ULL;
     bool join = g_otel.exporter_alive;
     pthread_t exporter = g_otel.exporter;
     pthread_cond_broadcast(&g_otel_work);
@@ -314,8 +337,8 @@ static void otel_atfork_child(void) {
     g_otel.head = g_otel.count = 0;
     g_otel.exporter_alive = false;
     g_otel.exporter_stop = false;
-    pthread_cond_t fresh = PTHREAD_COND_INITIALIZER;
-    g_otel_work = fresh;
+    g_otel.stop_deadline_ns = 0;
+    pthread_cond_init(&g_otel_work, NULL);
     pthread_mutex_unlock(&g_otel_lock);
 }
 
@@ -389,7 +412,11 @@ cwist_middleware_func cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg) {
         g_otel.endpoint = cwist_strdup(endpoint);
         g_otel.service_name = cwist_strdup(service);
         g_otel.ring = cwist_alloc_array(cap, sizeof(*g_otel.ring));
-        if (g_otel.ring && cwist_full_gc_enabled()) cwist_gc_scope_disown(g_otel.ring);
+        if (cwist_full_gc_enabled()) {
+            if (g_otel.endpoint) cwist_gc_scope_disown(g_otel.endpoint);
+            if (g_otel.service_name) cwist_gc_scope_disown(g_otel.service_name);
+            if (g_otel.ring) cwist_gc_scope_disown(g_otel.ring);
+        }
         bool atfork_ok = g_otel.atfork_registered;
         if (!atfork_ok && g_otel.endpoint && g_otel.service_name && g_otel.ring) {
             atfork_ok =
@@ -405,6 +432,7 @@ cwist_middleware_func cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg) {
             g_otel.cap = cap;
             g_otel.batch = batch < cap ? batch : cap;
             g_otel.exporter_stop = false;
+            g_otel.stop_deadline_ns = 0;
             g_otel.configured = true;
         } else {
             cwist_free(g_otel.endpoint);

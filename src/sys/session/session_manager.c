@@ -88,7 +88,12 @@ void session_shared_inc(void *payload) {
     struct session_rc_header *header =
         (struct session_rc_header *)((uint8_t *)payload - sizeof(struct session_rc_header));
     uint32_t cur = __atomic_load_n(&header->ref_count, __ATOMIC_RELAXED);
-    while (cur != 0 && cur != UINT32_MAX) {
+    while (cur != 0) {
+        if (cur == UINT32_MAX) {
+            /* Refcount overflow cannot be represented safely; abort rather than
+             * silently dropping the retain and risking a subsequent UAF. */
+            abort();
+        }
         if (__atomic_compare_exchange_n(&header->ref_count, &cur, cur + 1,
                                         true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
             return;
