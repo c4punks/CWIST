@@ -7,6 +7,7 @@
 #if defined(CWIST_HAS_LIBPQ)
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -38,6 +39,123 @@ static void test_silent_peer_times_out(void) {
 #endif
 }
 
+#if defined(CWIST_HAS_LIBPQ)
+static bool mock_pg_read_exact(int fd, void *buf, size_t n) {
+    unsigned char *p = (unsigned char *)buf;
+    size_t got = 0;
+    while (got < n) {
+        ssize_t r = recv(fd, p + got, n - got, 0);
+        if (r <= 0) return false;
+        got += (size_t)r;
+    }
+    return true;
+}
+
+static void *mock_pg_tx_leak_server(void *arg) {
+    int listener = *(int *)arg;
+    int cfd = accept(listener, NULL, NULL);
+    /* Close listener immediately so replacement cwist_pg_connect() fails. */
+    close(listener);
+    if (cfd < 0) return NULL;
+
+    /* Read StartupMessage (or SSLRequest then StartupMessage). */
+    for (;;) {
+        uint32_t net_len = 0;
+        if (!mock_pg_read_exact(cfd, &net_len, 4)) goto out;
+        uint32_t len = ntohl(net_len);
+        if (len < 8 || len > 4096) goto out;
+        unsigned char body[4096];
+        if (!mock_pg_read_exact(cfd, body, len - 4)) goto out;
+        uint32_t code = ((uint32_t)body[0] << 24) | ((uint32_t)body[1] << 16) |
+                        ((uint32_t)body[2] << 8) | (uint32_t)body[3];
+        if (code == 80877103U) {
+            /* SSLRequest -> reply 'N' (no TLS) and read actual StartupMessage. */
+            unsigned char no_ssl = 'N';
+            if (send(cfd, &no_ssl, 1, 0) != 1) goto out;
+            continue;
+        }
+        break;
+    }
+
+    /* Send AuthenticationOk ('R', len=8, code=0) + ReadyForQuery ('Z', len=5, 'I'). */
+    const unsigned char startup_ok[] = {'R', 0, 0, 0, 8, 0, 0, 0, 0, 'Z', 0, 0, 0, 5, 'I'};
+    if (send(cfd, startup_ok, sizeof(startup_ok), 0) != (ssize_t)sizeof(startup_ok)) goto out;
+
+    /* Serve Simple Query messages: BEGIN -> ReadyForQuery('T'), ROLLBACK -> Error + ReadyForQuery('E'). */
+    for (;;) {
+        unsigned char hdr[5];
+        if (!mock_pg_read_exact(cfd, hdr, 5)) break;
+        uint32_t len = ((uint32_t)hdr[1] << 24) | ((uint32_t)hdr[2] << 16) |
+                       ((uint32_t)hdr[3] << 8) | (uint32_t)hdr[4];
+        if (len < 4 || len > 4096) break;
+        char qbuf[4096];
+        if (!mock_pg_read_exact(cfd, qbuf, len - 4)) break;
+        if (hdr[0] == 'X') break; /* Terminate */
+        if (hdr[0] != 'Q') continue;
+        qbuf[len - 5] = '\0';
+        if (strstr(qbuf, "BEGIN") != NULL) {
+            const unsigned char resp[] = {'C', 0, 0, 0, 10, 'B', 'E', 'G', 'I', 'N', 0,
+                                          'Z', 0, 0, 0, 5,  'T'};
+            if (send(cfd, resp, sizeof(resp), 0) != (ssize_t)sizeof(resp)) break;
+        } else if (strstr(qbuf, "ROLLBACK") != NULL) {
+            /* Protocol error leaving TCP open and PQtransactionStatus == PQTRANS_INERROR ('E'). */
+            const unsigned char resp[] = {'E', 0,   0,   0,   14,  'M', 'f', 'a', 'i', 'l',
+                                          0,   'C', '4', '0', 'P', '0', '1', 0,   0,
+                                          'Z', 0,   0,   0,   5,   'E'};
+            /* Patch ErrorResponse length (bytes 1..4 = 18). */
+            unsigned char err_resp[sizeof(resp)];
+            memcpy(err_resp, resp, sizeof(resp));
+            err_resp[4] = 18;
+            if (send(cfd, err_resp, sizeof(err_resp), 0) != (ssize_t)sizeof(err_resp)) break;
+        }
+    }
+out:
+    close(cfd);
+    return NULL;
+}
+
+static void test_pool_release_aborts_dirty_tx_when_reconnect_fails(void) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(listener >= 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    assert(bind(listener, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(listener, (struct sockaddr *)&addr, &addr_len) == 0);
+    assert(listen(listener, 1) == 0);
+
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, mock_pg_tx_leak_server, &listener) == 0);
+
+    char conninfo[256];
+    snprintf(conninfo, sizeof(conninfo),
+             "host=127.0.0.1 port=%u dbname=test sslmode=disable connect_timeout=1",
+             (unsigned int)ntohs(addr.sin_port));
+    cwist_pg_pool_t *pool = cwist_pg_pool_create(conninfo, 1);
+    assert(pool != NULL);
+
+    cwist_pg_t *conn = cwist_pg_pool_acquire(pool);
+    assert(conn != NULL);
+    cwist_error_t err = cwist_pg_begin(conn);
+    assert(cwist_error_is_ok(&err));
+
+    /* Release while in transaction; mock fails ROLLBACK and listener is closed
+     * so replacement connect also fails. The pool must abort the dirty PGconn
+     * rather than returning it to idle_slots (#1895). */
+    cwist_pg_pool_release(pool, conn);
+    assert(!cwist_pg_is_connected(conn));
+
+    /* Next acquire must not hand out the dirty connection. */
+    assert(cwist_pg_pool_acquire(pool) == NULL);
+
+    cwist_pg_pool_destroy(pool);
+    pthread_join(tid, NULL);
+}
+#endif
+
 int main(void) {
     /* Invalid conninfo / NULL handling */
     assert(cwist_pg_connect(NULL) == NULL);
@@ -47,6 +165,9 @@ int main(void) {
     cwist_pg_t *pg = cwist_pg_connect("host=127.0.0.1 port=65432 dbname=nonexistent connect_timeout=1");
     assert(pg == NULL);
     test_silent_peer_times_out();
+#if defined(CWIST_HAS_LIBPQ)
+    test_pool_release_aborts_dirty_tx_when_reconnect_fails();
+#endif
 
     /* Disconnect NULL is safe */
     cwist_pg_disconnect(NULL);
