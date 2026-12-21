@@ -129,6 +129,7 @@ a positive integer nor `auto` selects one worker.
 | `CWIST_STATIC_CACHE_MAX_FILE` | tuning | bytes >= 0 | `8388608` | Largest static file copied into the in-memory static cache. Larger files are streamed from disk on each request instead of being read at startup. Read once per process. |
 | `CWIST_STATIC_ALLOW_DOTFILES` | tuning | `1` | unset | Serve files and directories whose name starts with "." (such as `.env` or `.git`) from static directories. Without it they get 404 and are not cached; `.well-known` is always served. Read once per process. |
 | `CWIST_PROXY_CONNECT_MAX_TUNNELS` | tuning | `1`-`65536` | `256` | Raw relay tunnels (CONNECT and WebSocket passthrough) one reverse-proxy process keeps open. Past it a new request is refused with 503 before the upstream is dialed. Read once per process. |
+| `CWIST_MULTIPORT_MAX_CLIENTS` | tuning | `1`-`4096` | `256` | Maximum concurrent cleartext client worker threads accepted by a multiport listener (`cwist_app_listen_multiport()`). Past the limit, incoming connections are closed immediately instead of spawning unbounded threads. Read once per process. |
 
 ## Redis
 

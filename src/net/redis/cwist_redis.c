@@ -1070,16 +1070,21 @@ fail:
  * @param username Optional ACL username; NULL selects password-only AUTH.
  * @param password Password (required).
  * @return Error value indicating success or failure. */
+static bool redis_sockaddr_is_loopback(const struct sockaddr_storage *peer, socklen_t peer_len) {
+    if (!peer || peer_len == 0) return false;
+    if (peer->ss_family == AF_INET)
+        return ntohl(((const struct sockaddr_in *)peer)->sin_addr.s_addr) == INADDR_LOOPBACK;
+    if (peer->ss_family == AF_INET6)
+        return IN6_IS_ADDR_LOOPBACK(&((const struct sockaddr_in6 *)peer)->sin6_addr);
+    return false;
+}
+
 static bool redis_peer_is_loopback(const cwist_redis_t *r) {
     struct sockaddr_storage peer;
     socklen_t peer_len = sizeof(peer);
     int fd = atomic_load_explicit(&r->fd, memory_order_acquire);
     if (fd < 0 || getpeername(fd, (struct sockaddr *)&peer, &peer_len) != 0) return false;
-    if (peer.ss_family == AF_INET)
-        return ntohl(((const struct sockaddr_in *)&peer)->sin_addr.s_addr) == INADDR_LOOPBACK;
-    if (peer.ss_family == AF_INET6)
-        return IN6_IS_ADDR_LOOPBACK(&((const struct sockaddr_in6 *)&peer)->sin6_addr);
-    return false;
+    return redis_sockaddr_is_loopback(&peer, peer_len);
 }
 
 cwist_error_t cwist_redis_auth(cwist_redis_t *r, const char *username, const char *password) {
@@ -1690,10 +1695,13 @@ void cwist_redis_pool_destroy(cwist_redis_pool_t *pool) {
         if (!busy) break;
         pthread_cond_wait(&pool->cond, &pool->mtx);
     }
+    /* Unlock pool->mtx before closing connections so pool->mtx -> r->mtx never
+     * inverts the r->mtx -> pool->mtx order used by redis_pool_apply_session().
+     * All waiters and borrowers have drained and pool->destroying is true. */
+    pthread_mutex_unlock(&pool->mtx);
     for (size_t i = 0; i < pool->max_conns; i++) {
         if (pool->conns[i]) cwist_redis_close(pool->conns[i]);
     }
-    pthread_mutex_unlock(&pool->mtx);
     if (pool->wake_rd >= 0) close(pool->wake_rd);
     if (pool->wake_wr >= 0) close(pool->wake_wr);
     pthread_mutex_destroy(&pool->mtx);
@@ -1714,6 +1722,11 @@ cwist_error_t cwist_redis_pool_set_auth(cwist_redis_pool_t *pool, const char *pa
     char *copy = NULL;
     size_t copy_len = 0;
     if (password && password[0] != '\0') {
+        const char *allow_insecure = getenv("CWIST_REDIS_ALLOW_INSECURE_AUTH");
+        if (!redis_sockaddr_is_loopback(&pool->peer, pool->peer_len) &&
+            (!allow_insecure || strcmp(allow_insecure, "1") != 0)) {
+            return redis_fail(-EPERM);
+        }
         copy_len = strlen(password);
         copy = cwist_strdup(password);
         if (!copy) return redis_fail(-ENOMEM);
