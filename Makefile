@@ -1192,9 +1192,11 @@ $(SQLITE_DIR)/sqlite3.c:
 	unzip -q -o -j "$$tmpdir/$(SQLITE_ZIP)" -d $(SQLITE_DIR) || exit 1; \
 	echo "SQLite Ready."
 
+ifeq ($(CWIST_HTTP3),1)
 # Ensure the patched lsquic source (and so its headers) exists before
 # compiling objects that include lsquic.h
 $(OBJS): | $(LSQUIC_SRC_STAMP)
+endif
 
 ifeq ($(CWIST_TLS),mbedtls)
 # Ensure the mbedTLS submodule is checked out before compiling objects that

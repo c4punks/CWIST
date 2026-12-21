@@ -107,9 +107,16 @@ static int stream_sink_adapter(void *ctx, const char *data, size_t len) {
 bool exports_c4punks_cwist_guest_dispatch(cwist_guest_stream_list_u8_t *request,
                                           cwist_guest_stream_list_u8_t *ret,
                                           exports_c4punks_cwist_guest_dispatch_error_t *err) {
+    if (!g_app) {
+        cwist_guest_stream_list_u8_free(request);
+        err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_DISPATCH_ERROR_NOT_INITIALIZED;
+        return false;
+    }
     uint8_t *res_buf = NULL;
     size_t res_len = 0;
-    if (cwist_wasm_component_dispatch(g_app, request->ptr, request->len, &res_buf, &res_len) != 0) {
+    int rc = cwist_wasm_component_dispatch(g_app, request->ptr, request->len, &res_buf, &res_len);
+    cwist_guest_stream_list_u8_free(request);
+    if (rc != 0) {
         err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_DISPATCH_ERROR_INVALID_REQUEST;
         return false;
     }
@@ -124,11 +131,13 @@ bool exports_c4punks_cwist_guest_use_session(cwist_guest_stream_string_t *maybe_
     const char *secret = NULL;
     if (maybe_secret) {
         if (maybe_secret->len >= sizeof(buf)) {
+            cwist_guest_stream_string_free(maybe_secret);
             err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_SESSION_ERROR_REJECTED;
             return false;
         }
         memcpy(buf, maybe_secret->ptr, maybe_secret->len);
         buf[maybe_secret->len] = '\0';
+        cwist_guest_stream_string_free(maybe_secret);
         secret = buf;
     }
     if (cwist_app_use_session(g_app, secret) != 0) {
@@ -141,8 +150,15 @@ bool exports_c4punks_cwist_guest_use_session(cwist_guest_stream_string_t *maybe_
 bool exports_c4punks_cwist_guest_stream_dispatch_stream(
     cwist_guest_stream_list_u8_t *request,
     exports_c4punks_cwist_guest_stream_dispatch_error_t *err) {
-    if (cwist_wasm_component_dispatch_stream(g_app, request->ptr, request->len,
-                                             stream_sink_adapter, NULL) != 0) {
+    if (!g_app) {
+        cwist_guest_stream_list_u8_free(request);
+        err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_DISPATCH_ERROR_NOT_INITIALIZED;
+        return false;
+    }
+    int rc = cwist_wasm_component_dispatch_stream(g_app, request->ptr, request->len,
+                                                  stream_sink_adapter, NULL);
+    cwist_guest_stream_list_u8_free(request);
+    if (rc != 0) {
         err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_DISPATCH_ERROR_INVALID_REQUEST;
         return false;
     }
