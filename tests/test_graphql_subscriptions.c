@@ -657,6 +657,9 @@ static void test_ws_auth_callback(void) {
 int main(void) {
     alarm(60);
     signal(SIGPIPE, SIG_IGN);
+    /* Run the fork()-based full-GC disown check while single-threaded so TSan
+     * does not abort on starting the libttak GC thread after a multi-threaded fork. */
+    test_graphql_schema_full_gc_disown();
     test_subscription_argument_validation();
 
     g_schema = cwist_graphql_schema_create();
@@ -1159,7 +1162,6 @@ int main(void) {
     test_app_route_registration();
     test_ws_auth_callback();
     test_graphql_array_limit_and_dup_budget();
-    test_graphql_schema_full_gc_disown();
     cwist_graphql_ws_destroy(g_gws);
     cwist_graphql_schema_destroy(g_schema);
 
