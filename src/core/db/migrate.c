@@ -1,5 +1,6 @@
 #include <cwist/core/db/migrate.h>
 #include <cwist/core/mem/alloc.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,33 @@ static int migrate_ensure_table(sqlite3 *db) {
 }
 
 /**
- * @brief Execute a migration and its history update inside one transaction.
+ * @brief Check whether a version is recorded in the migration history.
+ * @param db SQLite connection to inspect.
+ * @param version Migration version to look up.
+ * @param found Receives 1 when the version was applied, 0 otherwise.
+ * @return CWIST_MIGRATE_OK, or CWIST_MIGRATE_ERR_SQL when the lookup fails.
+ */
+static int migrate_is_applied(sqlite3 *db, int version, int *found) {
+    sqlite3_stmt *chk = NULL;
+    *found = 0;
+    int rc = sqlite3_prepare_v2(db, "SELECT 1 FROM _cwist_migrations WHERE version = ?;", -1, &chk,
+                                NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int(chk, 1, version);
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_step(chk);
+        if (rc == SQLITE_ROW) {
+            *found = 1;
+            rc = SQLITE_OK;
+        } else if (rc == SQLITE_DONE) {
+            rc = SQLITE_OK;
+        }
+    }
+    sqlite3_finalize(chk);
+    return rc == SQLITE_OK ? CWIST_MIGRATE_OK : CWIST_MIGRATE_ERR_SQL;
+}
+
+/**
+ * @brief Execute a migration and its history update inside one immediate transaction.
  * @param db SQLite connection to mutate.
  * @param sql SQL text for the up/down migration step.
  * @param version Migration version being applied.
@@ -43,12 +70,22 @@ static int migrate_ensure_table(sqlite3 *db) {
 static int migrate_exec_sql(sqlite3 *db, const char *sql, int version, const char *name, int up,
                             const char *direction) {
     char *errmsg = NULL;
-    int rc = sqlite3_exec(db, "BEGIN;", NULL, NULL, &errmsg);
+    int rc = sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, &errmsg);
     if (rc != SQLITE_OK) {
-        fprintf(stderr, "[migrate] BEGIN failed (v%d %s): %s\n", version, direction,
+        fprintf(stderr, "[migrate] BEGIN IMMEDIATE failed (v%d %s): %s\n", version, direction,
                 errmsg ? errmsg : "?");
         sqlite3_free(errmsg);
         return CWIST_MIGRATE_ERR_SQL;
+    }
+
+    int found = 0;
+    if (migrate_is_applied(db, version, &found) != CWIST_MIGRATE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        return CWIST_MIGRATE_ERR_SQL;
+    }
+    if ((up && found) || (!up && !found)) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        return CWIST_MIGRATE_OK;
     }
 
     rc = sqlite3_exec(db, sql, NULL, NULL, &errmsg);
@@ -100,18 +137,6 @@ static int migration_cmp_asc(const void *a, const void *b) {
 }
 
 /**
- * @brief qsort comparator that orders migrations by descending version.
- * @param a Left migration pointer.
- * @param b Right migration pointer.
- * @return Negative, zero, or positive depending on reverse version ordering.
- */
-static int migration_cmp_desc(const void *a, const void *b) {
-    const cwist_migration_t *ma = (const cwist_migration_t *)a;
-    const cwist_migration_t *mb = (const cwist_migration_t *)b;
-    return (mb->version > ma->version) - (mb->version < ma->version);
-}
-
-/**
  * @brief Query the highest applied migration version recorded in the database.
  * @param db SQLite connection to inspect.
  * @return Highest applied version, or -1 when the query fails.
@@ -131,32 +156,6 @@ int cwist_migrate_version(sqlite3 *db) {
     }
     sqlite3_finalize(stmt);
     return version;
-}
-
-/**
- * @brief Check whether a version is recorded in the migration history.
- * @param db SQLite connection to inspect.
- * @param version Migration version to look up.
- * @param found Receives 1 when the version was applied, 0 otherwise.
- * @return CWIST_MIGRATE_OK, or CWIST_MIGRATE_ERR_SQL when the lookup fails.
- */
-static int migrate_is_applied(sqlite3 *db, int version, int *found) {
-    sqlite3_stmt *chk = NULL;
-    *found = 0;
-    int rc = sqlite3_prepare_v2(db, "SELECT 1 FROM _cwist_migrations WHERE version = ?;", -1, &chk,
-                                NULL);
-    if (rc == SQLITE_OK) rc = sqlite3_bind_int(chk, 1, version);
-    if (rc == SQLITE_OK) {
-        rc = sqlite3_step(chk);
-        if (rc == SQLITE_ROW) {
-            *found = 1;
-            rc = SQLITE_OK;
-        } else if (rc == SQLITE_DONE) {
-            rc = SQLITE_OK;
-        }
-    }
-    sqlite3_finalize(chk);
-    return rc == SQLITE_OK ? CWIST_MIGRATE_OK : CWIST_MIGRATE_ERR_SQL;
 }
 
 /**
@@ -231,46 +230,72 @@ int cwist_migrate_down(sqlite3 *db, const cwist_migration_t *migrations, int cou
 
     if (migrate_ensure_table(db) != CWIST_MIGRATE_OK) return CWIST_MIGRATE_ERR_SQL;
 
-    int current = cwist_migrate_version(db);
-    if (current < 0) return CWIST_MIGRATE_ERR_SQL;
-    if (current == 0) return CWIST_MIGRATE_OK; /* nothing to roll back */
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(db, "SELECT version FROM _cwist_migrations ORDER BY version DESC;",
+                                -1, &stmt, NULL);
+    if (rc != SQLITE_OK) return CWIST_MIGRATE_ERR_SQL;
 
-    /* Sort descending so we undo in reverse order. */
-    cwist_migration_t *sorted =
-        (cwist_migration_t *)cwist_alloc_array((size_t)count, sizeof(cwist_migration_t));
-    if (!sorted) return CWIST_MIGRATE_ERR_GENERIC;
-    memcpy(sorted, migrations, sizeof(cwist_migration_t) * (size_t)count);
-    qsort(sorted, (size_t)count, sizeof(cwist_migration_t), migration_cmp_desc);
-
-    int rolled = 0;
-    int limit = (steps <= 0) ? count : steps;
-
-    for (int i = 0; i < count && rolled < limit; i++) {
-        if (sorted[i].version > current) continue;
-
-        /* Check it's actually in the history table. */
-        int found = 0;
-        int rc = migrate_is_applied(db, sorted[i].version, &found);
-        if (rc != CWIST_MIGRATE_OK) {
-            cwist_free(sorted);
-            return rc;
+    int *applied = NULL;
+    size_t applied_count = 0;
+    size_t applied_cap = 0;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        if (applied_count == applied_cap) {
+            size_t new_cap = applied_cap ? applied_cap * 2 : 16;
+            if (new_cap > SIZE_MAX / sizeof(*applied)) {
+                sqlite3_finalize(stmt);
+                cwist_free(applied);
+                return CWIST_MIGRATE_ERR_GENERIC;
+            }
+            int *next = (int *)cwist_realloc(applied, new_cap * sizeof(*applied));
+            if (!next) {
+                sqlite3_finalize(stmt);
+                cwist_free(applied);
+                return CWIST_MIGRATE_ERR_GENERIC;
+            }
+            applied = next;
+            applied_cap = new_cap;
         }
-        if (!found) continue;
+        applied[applied_count++] = sqlite3_column_int(stmt, 0);
+    }
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        cwist_free(applied);
+        return CWIST_MIGRATE_ERR_SQL;
+    }
+    if (applied_count == 0) {
+        cwist_free(applied);
+        return CWIST_MIGRATE_OK; /* nothing to roll back */
+    }
 
-        if (!sorted[i].down_sql) {
-            cwist_free(sorted);
+    size_t limit = (steps <= 0 || (size_t)steps > applied_count) ? applied_count : (size_t)steps;
+
+    for (size_t i = 0; i < limit; i++) {
+        int target_version = applied[i];
+        const cwist_migration_t *target = NULL;
+        for (int j = 0; j < count; j++) {
+            if (migrations[j].version == target_version) {
+                target = &migrations[j];
+                break;
+            }
+        }
+        if (!target) {
+            fprintf(stderr, "[migrate] cannot roll back v%d: missing from migrations list\n",
+                    target_version);
+            cwist_free(applied);
+            return CWIST_MIGRATE_ERR_GENERIC;
+        }
+        if (!target->down_sql) {
+            cwist_free(applied);
             return CWIST_MIGRATE_ERR_GENERIC;
         }
 
-        rc = migrate_exec_sql(db, sorted[i].down_sql, sorted[i].version, NULL, 0, "down");
+        rc = migrate_exec_sql(db, target->down_sql, target->version, NULL, 0, "down");
         if (rc != CWIST_MIGRATE_OK) {
-            cwist_free(sorted);
+            cwist_free(applied);
             return rc;
         }
-
-        rolled++;
     }
 
-    cwist_free(sorted);
+    cwist_free(applied);
     return CWIST_MIGRATE_OK;
 }

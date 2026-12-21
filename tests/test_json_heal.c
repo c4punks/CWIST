@@ -848,6 +848,103 @@ static void test_l1_consecutive_trailing_commas(void) {
     printf("  Passed.\n");
 }
 
+static void test_zod_rejects_duplicate_keys(void) {
+    printf("Zod: duplicate JSON object keys are rejected...\n");
+
+    const char *dup_raw = "{\"user_id\":1,\"name\":\"ok\",\"name\":123}";
+    cJSON *out = NULL;
+    cwist_zod_result_t r = cwist_zod_parse(dup_raw, &s_schema, &out);
+    assert(r.valid == false);
+    assert(r.error_count > 0);
+    assert(out == NULL);
+
+    /* Duplicate key on an undeclared field is also rejected. */
+    const char *dup_extra = "{\"user_id\":1,\"name\":\"ok\",\"extra\":1,\"extra\":2}";
+    r = cwist_zod_parse(dup_extra, &s_schema, &out);
+    assert(r.valid == false);
+    assert(out == NULL);
+
+    /* cwist_db_insert_healed rejects duplicate keys both with and without schema. */
+    cwist_db *db = NULL;
+    cwist_error_t err = cwist_db_open(&db, ":memory:");
+    assert(cwist_error_is_ok(&err));
+    err = cwist_db_exec(db, "CREATE TABLE users (user_id INTEGER, name TEXT);");
+    assert(cwist_error_is_ok(&err));
+
+    err = cwist_db_insert_healed(db, "users", dup_raw, &s_schema, NULL);
+    assert(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+
+    err = cwist_db_insert_healed(db, "users", dup_raw, NULL, NULL);
+    assert(!cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+
+    cwist_db_close(db);
+    printf("  Passed.\n");
+}
+
+static void test_db_roundtrip_bool_object_array(void) {
+    printf("DB: insert_healed -> query_strict round-trip for BOOL/OBJECT/ARRAY...\n");
+
+    static const cwist_schema_field_t rt_fields[] = {
+        {"id", {NULL}, CWIST_FIELD_INT, true},
+        {"active", {NULL}, CWIST_FIELD_BOOL, true},
+        {"meta", {NULL}, CWIST_FIELD_OBJECT, true},
+        {"tags", {NULL}, CWIST_FIELD_ARRAY, true},
+    };
+    static const cwist_schema_t rt_schema = {rt_fields, 4};
+
+    cwist_db *db = NULL;
+    cwist_error_t err = cwist_db_open(&db, ":memory:");
+    assert(cwist_error_is_ok(&err));
+
+    err = cwist_db_exec(db, "CREATE TABLE items (id INTEGER, active INTEGER, meta TEXT, tags TEXT);");
+    assert(cwist_error_is_ok(&err));
+
+    err = cwist_db_insert_healed(
+        db, "items",
+        "{\"id\":1,\"active\":true,\"meta\":{\"role\":\"admin\"},\"tags\":[\"a\",\"b\"]}",
+        &rt_schema, NULL);
+    assert(cwist_error_is_ok(&err));
+
+    err = cwist_db_insert_healed(
+        db, "items",
+        "{\"id\":2,\"active\":false,\"meta\":{\"role\":\"user\"},\"tags\":[]}",
+        &rt_schema, NULL);
+    assert(cwist_error_is_ok(&err));
+
+    /* Corrupt rows must still be filtered out by query_strict. */
+    err = cwist_db_exec(db, "INSERT INTO items VALUES (3, 2, '{\"k\":1}', '[]');"
+                            "INSERT INTO items VALUES (4, 1, 'not-json', '[]');"
+                            "INSERT INTO items VALUES (5, 1, '[1,2]', '[]');"
+                            "INSERT INTO items VALUES (6, 1, '{}', '{\"not\":\"array\"}');");
+    assert(cwist_error_is_ok(&err));
+
+    cJSON *rows = NULL;
+    err = cwist_db_query_strict(db, "SELECT id, active, meta, tags FROM items ORDER BY id;",
+                                &rows, &rt_schema);
+    assert(cwist_error_is_ok(&err));
+    assert(rows != NULL);
+    assert(cJSON_GetArraySize(rows) == 2);
+
+    cJSON *r0 = cJSON_GetArrayItem(rows, 0);
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r0, "active")));
+    cJSON *meta0 = cJSON_GetObjectItemCaseSensitive(r0, "meta");
+    assert(cJSON_IsObject(meta0));
+    assert(strcmp(cJSON_GetObjectItemCaseSensitive(meta0, "role")->valuestring, "admin") == 0);
+    cJSON *tags0 = cJSON_GetObjectItemCaseSensitive(r0, "tags");
+    assert(cJSON_IsArray(tags0) && cJSON_GetArraySize(tags0) == 2);
+
+    cJSON *r1 = cJSON_GetArrayItem(rows, 1);
+    assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(r1, "active")));
+    assert(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(r1, "meta")));
+    assert(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(r1, "tags")));
+
+    cJSON_Delete(rows);
+    cwist_db_close(db);
+    printf("  Passed.\n");
+}
+
 int main(void) {
     printf("=== L1 Syntax Healing ===\n");
     test_l1_already_valid();
@@ -882,6 +979,7 @@ int main(void) {
 #endif
     test_zod_rejects_invalid_schema();
     test_zod_and_heal_nul_precision();
+    test_zod_rejects_duplicate_keys();
 
     printf("\n=== DB Integration ===\n");
     test_db_insert_healed();
@@ -890,6 +988,7 @@ int main(void) {
     test_db_insert_healed_preserves_long_values();
     test_db_insert_healed_preserves_long_identifiers();
     test_db_query_strict();
+    test_db_roundtrip_bool_object_array();
 #ifdef CWIST_TEST_WRAP
     test_db_query_strict_allocation_failures();
 #endif

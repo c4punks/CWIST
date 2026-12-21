@@ -808,6 +808,197 @@ static void test_bind_zero_struct_size(void) {
     printf("  test_bind_zero_struct_size OK\n");
 }
 
+static void test_bind_rejects_char_pointers(void) {
+    printf("test_bind_rejects_char_pointers...\n");
+    typedef struct {
+        char *mutable_ptr;
+        const char *const_ptr;
+        char fixed_small[8];
+        char fixed_buf[32];
+    } ptr_struct_t;
+
+    static const cwist_bind_field_t ptr_fields[] = {
+        CWIST_BIND_FIELD(ptr_struct_t, mutable_ptr, "m", NULL),
+        CWIST_BIND_FIELD(ptr_struct_t, const_ptr, "c", NULL),
+        CWIST_BIND_FIELD(ptr_struct_t, fixed_small, "s", NULL),
+        CWIST_BIND_FIELD(ptr_struct_t, fixed_buf, "b", NULL),
+    };
+    assert(ptr_fields[0].target_type != CWIST_BIND_STRING);
+    assert(ptr_fields[1].target_type != CWIST_BIND_STRING);
+    assert(ptr_fields[2].target_type == CWIST_BIND_STRING);
+    assert(ptr_fields[3].target_type == CWIST_BIND_STRING);
+
+    static const cwist_bind_schema_t bad_schema = CWIST_BIND_SCHEMA(ptr_struct_t, ptr_fields);
+    char sentinel[] = "untouched";
+    ptr_struct_t out = {
+        .mutable_ptr = sentinel,
+        .const_ptr = sentinel,
+    };
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"m\":\"boom\",\"c\":\"boom\",\"s\":\"ok\",\"b\":\"hello\"}");
+    cwist_bind_result_t result;
+    assert(!cwist_app_req_bind_json(req, &bad_schema, &out, &result));
+    assert(result.error_count >= 2);
+    assert(out.mutable_ptr == sentinel);
+    assert(out.const_ptr == sentinel);
+    cwist_http_request_destroy(req);
+    printf("  OK\n");
+}
+
+static void test_bind_cjson_rollback_on_failure(void) {
+    printf("test_bind_cjson_rollback_on_failure...\n");
+    typedef struct {
+        cJSON *meta;
+        int age;
+    } partial_t;
+    CWIST_BIND_RULES(age_rules_min, CWIST_RULE_REQUIRED(), CWIST_RULE_MIN_VAL(18));
+    static const cwist_bind_field_t fields[] = {
+        CWIST_BIND_FIELD(partial_t, meta, "meta", NULL),
+        CWIST_BIND_FIELD(partial_t, age, "age", age_rules_min),
+    };
+    static const cwist_bind_schema_t schema = CWIST_BIND_SCHEMA(partial_t, fields);
+
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"meta\":{\"k\":\"v\"},\"age\":10}");
+    partial_t out = {0};
+    cwist_bind_result_t result;
+    assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(out.meta == NULL);
+    cwist_http_request_destroy(req);
+
+    /* Succeeding call still populates meta cleanly. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "{\"meta\":{\"k\":\"v\"},\"age\":25}");
+    assert(cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(out.meta != NULL && cJSON_IsObject(out.meta));
+    assert(out.age == 25);
+    cJSON_Delete(out.meta);
+    cwist_http_request_destroy(req);
+    printf("  OK\n");
+}
+
+static void test_bind_query_null_allowed_for_optional(void) {
+    printf("test_bind_query_null_allowed_for_optional...\n");
+    typedef struct {
+        char search[32];
+        int page;
+    } opt_query_t;
+    static const cwist_bind_field_t opt_fields[] = {
+        CWIST_BIND_FIELD(opt_query_t, search, "search", NULL),
+        CWIST_BIND_FIELD(opt_query_t, page, "page", NULL),
+    };
+    static const cwist_bind_schema_t opt_schema = CWIST_BIND_SCHEMA(opt_query_t, opt_fields);
+
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_destroy(req->query);
+    req->query = NULL;
+
+    opt_query_t out;
+    memset(&out, 0x55, sizeof(out));
+    cwist_bind_result_t result;
+    assert(cwist_app_req_bind_query(req, &opt_schema, &out, &result));
+    assert(out.search[0] == '\0' && out.page == 0);
+
+    /* Required query field still fails with "field is required", not "missing request body". */
+    CWIST_BIND_RULES(req_search_rules, CWIST_RULE_REQUIRED());
+    static const cwist_bind_field_t req_fields[] = {
+        CWIST_BIND_FIELD(opt_query_t, search, "search", req_search_rules),
+    };
+    static const cwist_bind_schema_t req_schema = CWIST_BIND_SCHEMA(opt_query_t, req_fields);
+    assert(!cwist_app_req_bind_query(req, &req_schema, &out, &result));
+    assert(result.error_count == 1);
+    assert(strcmp(result.errors[0].key, "search") == 0);
+    assert(strcmp(result.errors[0].message, "field is required") == 0);
+
+    cwist_http_request_destroy(req);
+    printf("  OK\n");
+}
+
+static void test_bind_strict_json_types(void) {
+    printf("test_bind_strict_json_types...\n");
+    typedef struct {
+        int age;
+        char name[32];
+        bool active;
+        double score;
+        cJSON *meta;
+    } strict_t;
+    static const cwist_bind_field_t fields[] = {
+        CWIST_BIND_FIELD(strict_t, age, "age", NULL),
+        CWIST_BIND_FIELD(strict_t, name, "name", NULL),
+        CWIST_BIND_FIELD(strict_t, active, "active", NULL),
+        CWIST_BIND_FIELD(strict_t, score, "score", NULL),
+        CWIST_BIND_FIELD(strict_t, meta, "meta", NULL),
+    };
+    static const cwist_bind_schema_t schema = CWIST_BIND_SCHEMA(strict_t, fields);
+
+    const char *wrong_types[] = {
+        "{\"age\":\"25\"}",
+        "{\"name\":123}",
+        "{\"name\":true}",
+        "{\"name\":{}}",
+        "{\"active\":\"true\"}",
+        "{\"active\":1}",
+        "{\"score\":\"9.5\"}",
+        "{\"meta\":123}",
+    };
+    for (size_t i = 0; i < sizeof(wrong_types) / sizeof(wrong_types[0]); i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, wrong_types[i]);
+        strict_t out = {0};
+        cwist_bind_result_t result;
+        assert(!cwist_app_req_bind_json(req, &schema, &out, &result));
+        assert(result.error_count > 0);
+        assert(out.meta == NULL);
+        cwist_http_request_destroy(req);
+    }
+
+    /* Valid strict JSON types pass. */
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_sstring_assign(
+        req->body, "{\"age\":25,\"name\":\"Ada\",\"active\":true,\"score\":9.5,\"meta\":{\"a\":1}}");
+    strict_t out = {0};
+    cwist_bind_result_t result;
+    assert(cwist_app_req_bind_json(req, &schema, &out, &result));
+    assert(out.age == 25 && strcmp(out.name, "Ada") == 0 && out.active == true &&
+           out.score == 9.5 && out.meta != NULL);
+    cJSON_Delete(out.meta);
+    out.meta = NULL;
+    cwist_http_request_destroy(req);
+
+    /* Form mode still parses string representations. */
+    req = cwist_http_request_create();
+    cwist_sstring_assign(req->body, "age=25&name=Ada&active=true&score=9.5");
+    assert(cwist_app_req_bind_form(req, &schema, &out, &result));
+    assert(out.age == 25 && strcmp(out.name, "Ada") == 0 && out.active == true &&
+           out.score == 9.5);
+    cwist_http_request_destroy(req);
+    printf("  OK\n");
+}
+
+static void test_bind_regex_cache_reuse(void) {
+    printf("test_bind_regex_cache_reuse...\n");
+    typedef struct {
+        char code[16];
+    } code_t;
+    CWIST_BIND_RULES(code_rules, CWIST_RULE_REQUIRED(), CWIST_RULE_REGEX("[A-Z]{2}-[0-9]{3}"));
+    static const cwist_bind_field_t code_fields[] = {
+        CWIST_BIND_FIELD(code_t, code, "code", code_rules),
+    };
+    static const cwist_bind_schema_t code_schema = CWIST_BIND_SCHEMA(code_t, code_fields);
+
+    for (int i = 0; i < 64; i++) {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_sstring_assign(req->body, (i % 2 == 0) ? "{\"code\":\"AB-123\"}" : "{\"code\":\"bad\"}");
+        code_t out = {0};
+        cwist_bind_result_t result;
+        bool ok = cwist_app_req_bind_json(req, &code_schema, &out, &result);
+        assert(ok == (i % 2 == 0));
+        cwist_http_request_destroy(req);
+    }
+    printf("  OK\n");
+}
+
 int main(void) {
     test_bind_or_400_missing_arguments();
     test_bind_small_integers();
@@ -831,6 +1022,11 @@ int main(void) {
     test_bind_query();
     test_bind_absent_optional_fields();
     test_bind_rule_count_includes_sentinel();
+    test_bind_rejects_char_pointers();
+    test_bind_cjson_rollback_on_failure();
+    test_bind_query_null_allowed_for_optional();
+    test_bind_strict_json_types();
+    test_bind_regex_cache_reuse();
     printf("All bind tests passed.\n");
     return 0;
 }

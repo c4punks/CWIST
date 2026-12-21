@@ -67,6 +67,31 @@ static void add_error(cwist_zod_result_t *r, const char *field, const char *msg)
     r->valid = false;
 }
 
+static void check_duplicate_keys(const cJSON *json, cwist_zod_result_t *r) {
+    for (const cJSON *a = json->child; a != NULL; a = a->next) {
+        if (!a->string) {
+            add_error(r, "(root)", "object member has null key");
+            continue;
+        }
+        bool seen_earlier = false;
+        for (const cJSON *prev = json->child; prev != a; prev = prev->next) {
+            if (prev->string && strcmp(prev->string, a->string) == 0) {
+                seen_earlier = true;
+                break;
+            }
+        }
+        if (seen_earlier) continue;
+        for (const cJSON *b = a->next; b != NULL; b = b->next) {
+            if (b->string && strcmp(a->string, b->string) == 0) {
+                char msg[CWIST_ZOD_MSG_MAX];
+                snprintf(msg, sizeof(msg), "duplicate field '%s'", a->string);
+                add_error(r, a->string, msg);
+                break;
+            }
+        }
+    }
+}
+
 /**
  * @brief Validate a parsed JSON object against a flat CWIST schema.
  * @param json Parsed JSON object to inspect.
@@ -91,6 +116,8 @@ cwist_zod_result_t cwist_zod_validate(const cJSON *json, const cwist_schema_t *s
         add_error(&r, "(schema)", "invalid field array");
         return r;
     }
+
+    check_duplicate_keys(json, &r);
 
     for (int fi = 0; fi < schema->field_count; fi++) {
         const cwist_schema_field_t *fd = &schema->fields[fi];
