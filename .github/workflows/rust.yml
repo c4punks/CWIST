@@ -88,6 +88,15 @@ jobs:
           fi
           python3 scripts/ci/check_rust_binding_coverage.py --bindings "$bindings" $base
 
+      # Keep the committed pregenerated bindings (generated on Linux) in sync
+      # with the API baseline so DOCS_RS and offline builds cannot drift.
+      - name: API coverage gate (pregenerated bindings)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 scripts/ci/check_rust_binding_coverage.py \
+            --bindings bindings/rust/cwist-sys/src/bindings_pregenerated.rs
+
       # What docs.rs does: no libcwist, DOCS_RS set, the committed bindings.
       - name: docs.rs-equivalent build (no libcwist)
         if: runner.os == 'Linux'

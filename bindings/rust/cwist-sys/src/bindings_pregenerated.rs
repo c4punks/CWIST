@@ -166,6 +166,9 @@ pub const CWIST_HTTP3_DATAGRAM_PROTOCOL: &[u8; 15] = b"cwist-datagram\0";
 pub const CWIST_JWT_NO_EXPIRY: i32 = -1;
 pub const CWIST_ASSET_DEFAULT_PREFIX: &[u8; 8] = b"/assets\0";
 pub const CWIST_ASSET_IMMUTABLE_CACHE: &[u8; 36] = b"public, max-age=31536000, immutable\0";
+pub const CWIST_HEALTHZ_LIVENESS: u32 = 1;
+pub const CWIST_HEALTHZ_READINESS: u32 = 2;
+pub const CWIST_HEALTHZ_ALL: u32 = 3;
 pub const CWIST_LIVEMSG_MAX_MESSAGE_BYTES: u32 = 262144;
 pub const CWIST_LIVEMSG_MAX_BUFFERED_BYTES: u32 = 4194304;
 pub type __uintmax_t = ::std::os::raw::c_ulong;
@@ -796,6 +799,12 @@ pub struct cwist_mysql {
     _unused: [u8; 0],
 }
 pub type cwist_mysql_t = cwist_mysql;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_mysql_pool {
+    _unused: [u8; 0],
+}
+pub type cwist_mysql_pool_t = cwist_mysql_pool;
 extern "C" {
     #[doc = " @brief Connect to a MySQL or MariaDB database using a connection string or URI.\n\n @param conninfo Connection string (e.g. \"host=localhost dbname=test user=root password=secret port=3306\")\n                 or URI (e.g. \"mysql://user:pass@host:port/dbname\"). Key/value\n                 connections accept connect_timeout, read_timeout, and\n                 write_timeout in seconds (defaults: 5, 30, 30).\n @return Opaque connection handle, or NULL on allocation/connection failure."]
     pub fn cwist_mysql_connect(conninfo: *const ::std::os::raw::c_char) -> *mut cwist_mysql_t;
@@ -840,6 +849,46 @@ extern "C" {
 extern "C" {
     #[doc = " @brief Get the last error message from the MySQL backend.\n\n @param mysql Connection handle.\n @return Error message string, or empty string if no error."]
     pub fn cwist_mysql_last_error(mysql: *mut cwist_mysql_t) -> *const ::std::os::raw::c_char;
+}
+extern "C" {
+    #[doc = " @brief Perform an active health check on a MySQL/MariaDB connection via mysql_ping().\n\n @param mysql Connection handle.\n @return true if the connection responds cleanly; false otherwise."]
+    pub fn cwist_mysql_ping(mysql: *mut cwist_mysql_t) -> bool;
+}
+extern "C" {
+    #[doc = " @brief Create a thread-safe MySQL/MariaDB connection pool.\n\n @param conninfo Connection string or URI (supports ssl_mode, charset, socket, timeouts).\n @param size     Number of pooled connections (>= 1).\n @return Pool handle, or NULL on invalid arguments or connection failure."]
+    pub fn cwist_mysql_pool_create(
+        conninfo: *const ::std::os::raw::c_char,
+        size: usize,
+    ) -> *mut cwist_mysql_pool_t;
+}
+extern "C" {
+    #[doc = " @brief Destroy a MySQL/MariaDB connection pool after all leased connections return.\n\n @param pool Pool handle (no-op if NULL)."]
+    pub fn cwist_mysql_pool_destroy(pool: *mut cwist_mysql_pool_t);
+}
+extern "C" {
+    #[doc = " @brief Acquire a connection from the MySQL/MariaDB pool, blocking until available.\n\n @param pool Pool handle.\n @return Connection handle to return via cwist_mysql_pool_release(), or NULL on error/shutdown."]
+    pub fn cwist_mysql_pool_acquire(pool: *mut cwist_mysql_pool_t) -> *mut cwist_mysql_t;
+}
+extern "C" {
+    #[doc = " @brief Release a leased connection back to the MySQL/MariaDB pool.\n\n Rolls back open transactions and attempts to reconnect unhealthy handles.\n\n @param pool Pool handle.\n @param conn Connection handle previously acquired from @p pool."]
+    pub fn cwist_mysql_pool_release(pool: *mut cwist_mysql_pool_t, conn: *mut cwist_mysql_t);
+}
+extern "C" {
+    #[doc = " @brief Execute a raw SQL statement using a pooled MySQL/MariaDB connection."]
+    pub fn cwist_mysql_pool_exec(
+        pool: *mut cwist_mysql_pool_t,
+        sql: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Execute a parameterized SQL query using a pooled MySQL/MariaDB connection."]
+    pub fn cwist_mysql_pool_exec_params(
+        pool: *mut cwist_mysql_pool_t,
+        sql: *const ::std::os::raw::c_char,
+        n_params: ::std::os::raw::c_int,
+        param_values: *const *const ::std::os::raw::c_char,
+        out_rows: *mut *mut cJSON,
+    ) -> cwist_error_t;
 }
 #[doc = " @brief Nuke DB Context.\n\n Logic:\n 1. Init: Load disk DB into Memory DB. Enables WAL mode on disk.\n 2. Runtime:\n    - SELECTs happen in Memory.\n    - INSERT/UPDATE/DELETE trigger immediate background sync to Disk on COMMIT.\n 3. Periodic: Background thread also performs periodic sync as a fail-safe.\n 4. Exit: Catch signals (SIGINT, SIGTERM) and force final Sync."]
 #[repr(C)]
@@ -904,6 +953,12 @@ pub struct cwist_pg {
     _unused: [u8; 0],
 }
 pub type cwist_pg_t = cwist_pg;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_pg_pool {
+    _unused: [u8; 0],
+}
+pub type cwist_pg_pool_t = cwist_pg_pool;
 extern "C" {
     #[doc = " @brief Connect to a PostgreSQL database using a connection string or URI.\n\n @param conninfo Connection string (e.g. \"host=localhost dbname=test user=postgres\")\n                 or URI (e.g. \"postgresql://user:pass@host:port/dbname\").\n                 Connection and query operations have 5-second and 30-second\n                 deadlines respectively. A transport failure closes the connection.\n @return Opaque connection handle, or NULL on allocation/connection failure."]
     pub fn cwist_pg_connect(conninfo: *const ::std::os::raw::c_char) -> *mut cwist_pg_t;
@@ -945,6 +1000,50 @@ extern "C" {
 extern "C" {
     #[doc = " @brief Get the last error message from the PostgreSQL backend.\n\n @param pg Connection handle.\n @return Error message string, or empty string if no error."]
     pub fn cwist_pg_last_error(pg: *mut cwist_pg_t) -> *const ::std::os::raw::c_char;
+}
+extern "C" {
+    #[doc = " @brief Perform an active health check on a PostgreSQL connection.\n\n Checks connection status and executes a lightweight round-trip query.\n\n @param pg Connection handle.\n @return true if the connection responds cleanly; false otherwise."]
+    pub fn cwist_pg_ping(pg: *mut cwist_pg_t) -> bool;
+}
+extern "C" {
+    #[doc = " @brief Configure the per-query timeout in milliseconds for a PostgreSQL connection.\n\n Values <= 0 restore the default 30,000 ms timeout.\n\n @param pg               Connection handle.\n @param query_timeout_ms Query timeout in milliseconds."]
+    pub fn cwist_pg_set_timeout_ms(pg: *mut cwist_pg_t, query_timeout_ms: ::std::os::raw::c_int);
+}
+extern "C" {
+    #[doc = " @brief Create a thread-safe PostgreSQL connection pool.\n\n @param conninfo libpq connection string or URI.\n @param size     Number of pooled connections (>= 1).\n @return Pool handle, or NULL on invalid arguments or connection failure."]
+    pub fn cwist_pg_pool_create(
+        conninfo: *const ::std::os::raw::c_char,
+        size: usize,
+    ) -> *mut cwist_pg_pool_t;
+}
+extern "C" {
+    #[doc = " @brief Destroy a PostgreSQL connection pool after all leased connections return.\n\n @param pool Pool handle (no-op if NULL)."]
+    pub fn cwist_pg_pool_destroy(pool: *mut cwist_pg_pool_t);
+}
+extern "C" {
+    #[doc = " @brief Acquire a connection from the PostgreSQL pool, blocking until available.\n\n @param pool Pool handle.\n @return Connection handle to return via cwist_pg_pool_release(), or NULL on error/shutdown."]
+    pub fn cwist_pg_pool_acquire(pool: *mut cwist_pg_pool_t) -> *mut cwist_pg_t;
+}
+extern "C" {
+    #[doc = " @brief Release a leased connection back to the PostgreSQL pool.\n\n Automatically rolls back open transactions and attempts to reconnect unhealthy handles.\n\n @param pool Pool handle.\n @param conn Connection handle previously acquired from @p pool."]
+    pub fn cwist_pg_pool_release(pool: *mut cwist_pg_pool_t, conn: *mut cwist_pg_t);
+}
+extern "C" {
+    #[doc = " @brief Execute a raw SQL statement using a pooled PostgreSQL connection."]
+    pub fn cwist_pg_pool_exec(
+        pool: *mut cwist_pg_pool_t,
+        sql: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Execute a parameterized SQL query using a pooled PostgreSQL connection."]
+    pub fn cwist_pg_pool_exec_params(
+        pool: *mut cwist_pg_pool_t,
+        sql: *const ::std::os::raw::c_char,
+        n_params: ::std::os::raw::c_int,
+        param_values: *const *const ::std::os::raw::c_char,
+        out_rows: *mut *mut cJSON,
+    ) -> cwist_error_t;
 }
 pub const CWIST_FIELD_STRING: cwist_field_type_t = 0;
 pub const CWIST_FIELD_INT: cwist_field_type_t = 1;
@@ -1124,6 +1223,25 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
+    #[doc = " Execute a parameterized non-query SQL statement (INSERT, UPDATE, DELETE, etc.).\n NULL entries in @p param_values are bound with sqlite3_bind_null();\n non-NULL entries are bound with sqlite3_bind_text(..., SQLITE_TRANSIENT).\n\n @param db           Open database handle.\n @param sql          Single SQL statement with ? / ?N placeholders.\n @param n_params     Number of bound parameters (>= 0).\n @param param_values Array of @p n_params nullable C strings.\n @return Tagged CWIST error; err_i16 == 0 on success."]
+    pub fn cwist_db_exec_params(
+        db: *mut cwist_db,
+        sql: *const ::std::os::raw::c_char,
+        n_params: ::std::os::raw::c_int,
+        param_values: *const *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " Execute a parameterized SQL query and return results as a cJSON Array of Objects.\n Column values follow the same representation as cwist_db_query(): non-NULL values\n become JSON strings and SQL NULL becomes JSON null.\n The `result` pointer is reset to NULL on entry and left NULL on failure.\n\n @param db           Open database handle.\n @param sql          Single SQL statement with ? / ?N placeholders.\n @param n_params     Number of bound parameters (>= 0).\n @param param_values Array of @p n_params nullable C strings.\n @param result       [out] Receives cJSON array of row objects (caller deletes).\n @return Tagged CWIST error; err_i16 == 0 on success."]
+    pub fn cwist_db_query_params(
+        db: *mut cwist_db,
+        sql: *const ::std::os::raw::c_char,
+        n_params: ::std::os::raw::c_int,
+        param_values: *const *const ::std::os::raw::c_char,
+        result: *mut *mut cJSON,
+    ) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " @brief Insert a (possibly broken) JSON object into a table with self-healing.\n\n Applies the self-healing layer to `json_str`, validates the result with the\n Zod-like strict validator (if a schema is provided), then generates and\n executes an INSERT SQL statement.\n\n Returns an error when:\n  - the JSON cannot be healed to a confidence >= cfg->threshold\n  - Zod validation rejects the healed object (missing required fields /\n    wrong types)\n  - the SQL execution fails\n\n @param db       Open database handle.\n @param table    Target table name (used verbatim in the SQL).\n @param json_str Raw (possibly malformed) JSON string.\n @param schema   Schema used for L2 healing and strict validation (may be NULL).\n @param heal_cfg Healing configuration (may be NULL for defaults).\n @return         cwist_error_t; err_i16 == 0 on success."]
     pub fn cwist_db_insert_healed(
         db: *mut cwist_db,
@@ -1198,6 +1316,25 @@ extern "C" {
     pub fn cwist_db_pool_query(
         pool: *mut cwist_db_pool_t,
         sql: *const ::std::os::raw::c_char,
+        result: *mut *mut cJSON,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Execute a parameterized non-query using a pooled connection."]
+    pub fn cwist_db_pool_exec_params(
+        pool: *mut cwist_db_pool_t,
+        sql: *const ::std::os::raw::c_char,
+        n_params: ::std::os::raw::c_int,
+        param_values: *const *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Execute a parameterized query using a pooled connection."]
+    pub fn cwist_db_pool_query_params(
+        pool: *mut cwist_db_pool_t,
+        sql: *const ::std::os::raw::c_char,
+        n_params: ::std::os::raw::c_int,
+        param_values: *const *const ::std::os::raw::c_char,
         result: *mut *mut cJSON,
     ) -> cwist_error_t;
 }
@@ -1765,9 +1902,9 @@ pub union pthread_rwlock_t {
     pub __size: [::std::os::raw::c_char; 56usize],
     pub __align: ::std::os::raw::c_long,
 }
-pub type atomic_bool = u8;
-pub type atomic_int = u32;
-pub type atomic_uintmax_t = u64;
+pub type atomic_bool = bool;
+pub type atomic_int = ::std::os::raw::c_int;
+pub type atomic_uintmax_t = uintmax_t;
 pub type ttak_rwlock_t = pthread_rwlock_t;
 #[doc = " @brief The Owner structure.\n\n Acts as a sandbox/container for resources and functions.\n Ensures isolation and enforces safety policies."]
 #[repr(C)]
@@ -2693,6 +2830,38 @@ extern "C" {
     pub fn cwist_json_add_null(b: *mut cwist_json_builder, key: *const ::std::os::raw::c_char);
 }
 extern "C" {
+    #[doc = " @brief Add a signed 64-bit integer value.\n @param b   Builder to update.\n @param key Member name; required inside an object, ignored elsewhere.\n @param val Signed 64-bit integer payload formatted in base 10.\n @return CWIST_SUCCESS on success, or an error on invalid input/OOM."]
+    pub fn cwist_json_add_int64(
+        b: *mut cwist_json_builder,
+        key: *const ::std::os::raw::c_char,
+        val: i64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Add an unsigned 64-bit integer value.\n @param b   Builder to update.\n @param key Member name; required inside an object, ignored elsewhere.\n @param val Unsigned 64-bit integer payload formatted in base 10.\n @return CWIST_SUCCESS on success, or an error on invalid input/OOM."]
+    pub fn cwist_json_add_uint64(
+        b: *mut cwist_json_builder,
+        key: *const ::std::os::raw::c_char,
+        val: u64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Add a finite IEEE-754 double value.\n\n Non-finite values (NaN, +Inf, -Inf) are rejected with\n CWIST_ERROR_INVALID_PARAM without corrupting the builder state.\n\n @param b   Builder to update.\n @param key Member name; required inside an object, ignored elsewhere.\n @param val Finite double value to format.\n @return CWIST_SUCCESS on success, or an error on invalid input/OOM."]
+    pub fn cwist_json_add_double(
+        b: *mut cwist_json_builder,
+        key: *const ::std::os::raw::c_char,
+        val: f64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Add a pre-serialized raw JSON value verbatim.\n\n NULL or blank @p raw_json is rejected with CWIST_ERROR_INVALID_PARAM\n without corrupting the builder state.\n\n @param b        Builder to update.\n @param key      Member name; required inside an object, ignored elsewhere.\n @param raw_json Pre-serialized JSON value text (object, array, primitive).\n @return CWIST_SUCCESS on success, or an error on invalid input/OOM."]
+    pub fn cwist_json_add_raw(
+        b: *mut cwist_json_builder,
+        key: *const ::std::os::raw::c_char,
+        raw_json: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " @brief Returns the raw string buffer. Invalidated on destroy.\n Returns NULL if any call failed (an allocation failure, a missing key inside\n an object, an end that does not match) and while a container is still\n open, so text that is not JSON is never returned."]
     pub fn cwist_json_get_raw(b: *mut cwist_json_builder) -> *const ::std::os::raw::c_char;
 }
@@ -2741,11 +2910,20 @@ extern "C" {
     pub fn cwist_query_map_clear(map: *mut cwist_query_map);
 }
 extern "C" {
-    #[doc = " @brief Get a value by key."]
+    #[doc = " @brief Get a value by key (last value when a key repeats)."]
     pub fn cwist_query_map_get(
         map: *mut cwist_query_map,
         key: *const ::std::os::raw::c_char,
     ) -> *const ::std::os::raw::c_char;
+}
+extern "C" {
+    #[doc = " @brief Retrieve all values stored for a key in parse order.\n\n Writes up to @p max_values pointers into @p out_values (when non-NULL) and\n returns the total number of values stored for @p key (which may exceed\n @p max_values). Returned pointers are borrowed from @p map.\n\n @param map        Query map to search.\n @param key        Decoded key to retrieve.\n @param out_values Optional output array of borrowed value pointers.\n @param max_values Capacity of @p out_values; ignored when @p out_values is NULL.\n @return Total number of values matching @p key, or 0 if absent/invalid."]
+    pub fn cwist_query_map_get_all(
+        map: *mut cwist_query_map,
+        key: *const ::std::os::raw::c_char,
+        out_values: *mut *const ::std::os::raw::c_char,
+        max_values: usize,
+    ) -> usize;
 }
 extern "C" {
     #[doc = " @brief Set a key-value pair."]
@@ -4247,6 +4425,21 @@ extern "C" {
     #[doc = " Destroy an endpoint and free all subscription field registrations. Must be called\n  only after every connection attached to the endpoint has been torn down (i.e. after\n  the owning reactors have stopped); active connections keep the endpoint alive from\n  the protocol layer's point of view and must be gone first."]
     pub fn cwist_graphql_ws_destroy(gws: *mut cwist_graphql_ws_t);
 }
+#[doc = " Connection authentication callback invoked during `connection_init`.\n @param connection_params The `payload` JSON object from `connection_init` (may be NULL).\n @param user_data Opaque user pointer registered with cwist_graphql_ws_set_auth_cb().\n @return true to accept and send `connection_ack`, false to reject with close code 4401."]
+pub type cwist_graphql_ws_auth_fn = ::std::option::Option<
+    unsafe extern "C" fn(
+        connection_params: *const cJSON,
+        user_data: *mut ::std::os::raw::c_void,
+    ) -> bool,
+>;
+extern "C" {
+    #[doc = " Register an authentication callback invoked on `connection_init`. Passing NULL disables\n  custom authentication."]
+    pub fn cwist_graphql_ws_set_auth_cb(
+        ws: *mut cwist_graphql_ws_t,
+        cb: cwist_graphql_ws_auth_fn,
+        user_data: *mut ::std::os::raw::c_void,
+    );
+}
 extern "C" {
     #[doc = " Set the limit of open subscriptions per connection (default\n  CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS; 0 removes the limit). A `subscribe`\n  beyond it receives an operation-level `error`; the connection stays open."]
     pub fn cwist_graphql_ws_set_max_operations(gws: *mut cwist_graphql_ws_t, max: usize);
@@ -5438,6 +5631,15 @@ pub type cwist_redis_msg_cb = ::std::option::Option<
         ctx: *mut ::std::os::raw::c_void,
     ),
 >;
+#[doc = " @brief Binary-safe Pub/Sub message callback carrying exact payload byte length."]
+pub type cwist_redis_msg_bin_cb = ::std::option::Option<
+    unsafe extern "C" fn(
+        channel: *const ::std::os::raw::c_char,
+        payload: *const ::std::os::raw::c_char,
+        payload_len: usize,
+        user_data: *mut ::std::os::raw::c_void,
+    ),
+>;
 extern "C" {
     #[doc = " @brief Open a TCP connection to a Redis server.\n\n @param host Hostname or IP address.\n @param port TCP port.\n @return Connection handle, or NULL on failure."]
     pub fn cwist_redis_connect(
@@ -5569,12 +5771,36 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
+    #[doc = " @brief Subscribe to channel patterns (PSUBSCRIBE) with binary-safe payload delivery.\n\n Blocks the current thread and invokes @p cb with the matched channel name,\n raw payload bytes (which may contain embedded NULs), and exact byte length.\n Stop by calling cwist_redis_close() from another thread or from @p cb.\n\n @param r          Connection. Must not be shared with other commands.\n @param patterns   Array of @p count pattern strings (e.g. \"events:*\").\n @param count      Number of patterns (must be > 0).\n @param cb         Binary-safe message callback.\n @param user_data  Opaque pointer forwarded to @p cb.\n @return 0 when stopped cleanly, negative errno on error."]
+    pub fn cwist_redis_psubscribe(
+        r: *mut cwist_redis_t,
+        patterns: *mut *const ::std::os::raw::c_char,
+        count: usize,
+        cb: cwist_redis_msg_bin_cb,
+        user_data: *mut ::std::os::raw::c_void,
+    ) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " @brief Create a Redis connection pool.\n\n @param host      Redis host.\n @param port      Redis port.\n @param max_conns Maximum connections in pool.\n @return Pool handle, or NULL on failure."]
     pub fn cwist_redis_pool_create(
         host: *const ::std::os::raw::c_char,
         port: ::std::os::raw::c_int,
         max_conns: usize,
     ) -> *mut cwist_redis_pool_t;
+}
+extern "C" {
+    #[doc = " @brief Configure AUTH password automatically applied to pooled and reconnected connections.\n\n Passing NULL or an empty string clears the stored password. The password buffer\n is cleansed with OPENSSL_cleanse() when replaced or when the pool is destroyed."]
+    pub fn cwist_redis_pool_set_auth(
+        pool: *mut cwist_redis_pool_t,
+        password: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Configure logical database index (SELECT) automatically applied to pooled\n        and reconnected connections."]
+    pub fn cwist_redis_pool_set_db(
+        pool: *mut cwist_redis_pool_t,
+        db_index: ::std::os::raw::c_int,
+    ) -> cwist_error_t;
 }
 extern "C" {
     #[doc = " @brief Destroy the pool and close all connections."]
@@ -6715,6 +6941,17 @@ extern "C" {
     ) -> ::std::os::raw::c_int;
 }
 extern "C" {
+    #[doc = " @brief Add a Set-Cookie header with optional RFC 6265 Expires and CHIPS Partitioned attributes.\n\n When @p partitioned is true, CHIPS requires @p opts to be non-NULL with\n @c opts->secure set to true; otherwise the call fails without modifying @p res.\n\n @param res               Response to modify.\n @param name              Cookie name.\n @param value             Cookie value (will be encoded).\n @param opts              Optional attributes. May be NULL unless required (e.g. partitioned).\n @param expires_http_date Optional RFC 6265 / IMF-fixdate Expires value; NULL omits Expires.\n @param partitioned       True to emit the CHIPS Partitioned attribute (requires Secure).\n @return CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on validation or allocation failure."]
+    pub fn cwist_cookie_set_ex(
+        res: *mut cwist_http_response,
+        name: *const ::std::os::raw::c_char,
+        value: *const ::std::os::raw::c_char,
+        opts: *const cwist_cookie_options,
+        expires_http_date: *const ::std::os::raw::c_char,
+        partitioned: bool,
+    ) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " @brief Add a Set-Cookie header that deletes a cookie."]
     pub fn cwist_cookie_delete(
         res: *mut cwist_http_response,
@@ -7496,6 +7733,28 @@ extern "C" {
     );
 }
 extern "C" {
+    #[doc = " @brief Set TCP/TLS connection timeout in milliseconds.\n @param client     Client handle.\n @param timeout_ms Connection timeout in milliseconds, 0 for libcurl default.\n                   Negative values are ignored."]
+    pub fn cwist_http_client_set_connect_timeout_ms(
+        client: *mut cwist_http_client,
+        timeout_ms: ::std::os::raw::c_long,
+    );
+}
+extern "C" {
+    #[doc = " @brief Configure an outbound HTTP/HTTPS/SOCKS proxy URL.\n\n Pass NULL to clear a previously configured proxy. Rejects empty URLs or\n strings containing control characters (CR/LF/CTLs).\n\n @param client    Client handle.\n @param proxy_url Proxy URL (e.g. \"http://127.0.0.1:8080\"), or NULL to clear.\n @return CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on failure."]
+    pub fn cwist_http_client_set_proxy(
+        client: *mut cwist_http_client,
+        proxy_url: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Configure a client TLS certificate and optional private key (mTLS).\n\n Pass both @p cert_path and @p key_path as NULL to clear any configured\n client certificate. Passing @p cert_path alone is permitted when the PEM\n file contains both certificate and private key; passing @p key_path without\n @p cert_path is rejected.\n\n @param client    Client handle.\n @param cert_path Filesystem path to the client certificate PEM, or NULL.\n @param key_path  Filesystem path to the client private key PEM, or NULL.\n @return CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on failure."]
+    pub fn cwist_http_client_set_client_cert(
+        client: *mut cwist_http_client,
+        cert_path: *const ::std::os::raw::c_char,
+        key_path: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " @brief Allow file:// requests only below a configured directory.\n\n File URLs are rejected by default. The root is canonicalized when set, and\n each requested file must resolve inside it. Pass NULL to disable file URLs.\n @return 0 on success, -1 for an invalid client, root, or unsupported host."]
     pub fn cwist_http_client_set_file_root(
         client: *mut cwist_http_client,
@@ -7919,6 +8178,26 @@ extern "C" {
     ) -> cwist_error_t;
 }
 extern "C" {
+    #[doc = " @brief Publish a binary payload without forcing a blocking per-message flush RTT.\n\n Call cwist_nats_flush() explicitly when batch delivery confirmation is needed."]
+    pub fn cwist_nats_publish_bytes(
+        nc: *mut cwist_nats_t,
+        subject: *const ::std::os::raw::c_char,
+        data: *const ::std::os::raw::c_void,
+        len: usize,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Flush buffered outgoing NATS messages with an optional timeout in milliseconds.\n\n A @p timeout_ms of 0 uses the library default flush timeout; negative values return\n CWIST_ERROR_INVALID_PARAM."]
+    pub fn cwist_nats_flush(
+        nc: *mut cwist_nats_t,
+        timeout_ms: ::std::os::raw::c_int,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Unsubscribe and cleanly destroy the active subscription on @p nc.\n\n Waits until any in-flight message callback returns before destroying the subscription.\n Calling on a handle with no active subscription is a no-op returning 0.\n Do not call from inside the message callback."]
+    pub fn cwist_nats_unsubscribe(nc: *mut cwist_nats_t) -> cwist_error_t;
+}
+extern "C" {
     #[doc = " @brief Dispatch incoming messages."]
     pub fn cwist_nats_dispatch(nats: *mut cwist_nats_t);
 }
@@ -8256,6 +8535,46 @@ extern "C" {
     ) -> *mut cwist_jwt_claims;
 }
 extern "C" {
+    #[doc = " @brief Verify an ES256-signed JWT token with an explicit nonnegative exp/nbf\n        clock-skew leeway in seconds."]
+    pub fn cwist_jwt_verify_es256_with_leeway(
+        token: *const ::std::os::raw::c_char,
+        public_key_pem: *const ::std::os::raw::c_char,
+        leeway_seconds: ::std::os::raw::c_long,
+    ) -> *mut cwist_jwt_claims;
+}
+extern "C" {
+    #[doc = " @brief Verify an Ed25519-signed JWT token with an explicit nonnegative exp/nbf\n        clock-skew leeway in seconds."]
+    pub fn cwist_jwt_verify_ed25519_with_leeway(
+        token: *const ::std::os::raw::c_char,
+        public_key_pem: *const ::std::os::raw::c_char,
+        leeway_seconds: ::std::os::raw::c_long,
+    ) -> *mut cwist_jwt_claims;
+}
+extern "C" {
+    #[doc = " @brief Sign a JWT token with RS256 (RSASSA-PKCS1-v1_5 using SHA-256).\n\n @param payload_json    JSON object for the payload (see cwist_jwt_sign()).\n @param private_key_pem PEM-encoded RSA private key (PKCS#1 or PKCS#8),\n                        null-terminated.\n @param exp_seconds     Seconds until expiry (see cwist_jwt_sign()).\n @return Heap-allocated null-terminated JWT string, or NULL on error.\n         Caller must free with cwist_free()."]
+    pub fn cwist_jwt_sign_rs256(
+        payload_json: *const ::std::os::raw::c_char,
+        private_key_pem: *const ::std::os::raw::c_char,
+        exp_seconds: ::std::os::raw::c_long,
+    ) -> *mut ::std::os::raw::c_char;
+}
+extern "C" {
+    #[doc = " @brief Verify an RS256-signed JWT token and return the decoded claims.\n\n The header must declare exactly \"alg\":\"RS256\" and the signature must verify\n against the public half of @p public_key_pem.\n\n @param token          Null-terminated JWT string (\"header.payload.sig\").\n @param public_key_pem PEM-encoded RSA public key (or private key; the public\n                       half is used), null-terminated.\n @return Pointer to a cwist_jwt_claims object on success, NULL on failure.\n         Caller must free with cwist_jwt_claims_destroy()."]
+    pub fn cwist_jwt_verify_rs256(
+        token: *const ::std::os::raw::c_char,
+        public_key_pem: *const ::std::os::raw::c_char,
+    ) -> *mut cwist_jwt_claims;
+}
+extern "C" {
+    #[doc = " @brief Validate standard registered claims (\"iss\", \"aud\", \"sub\").\n\n Any expected parameter passed as NULL skips validation for that claim.\n The \"aud\" claim may be either a JSON string or an array of JSON strings\n (RFC 7519 section 4.1.3).\n\n @param claims       Verified claims object.\n @param expected_iss Expected \"iss\" claim string, or NULL to skip.\n @param expected_aud Expected \"aud\" claim string, or NULL to skip.\n @param expected_sub Expected \"sub\" claim string, or NULL to skip.\n @return true if @p claims is non-NULL and every requested claim matches."]
+    pub fn cwist_jwt_claims_check(
+        claims: *const cwist_jwt_claims,
+        expected_iss: *const ::std::os::raw::c_char,
+        expected_aud: *const ::std::os::raw::c_char,
+        expected_sub: *const ::std::os::raw::c_char,
+    ) -> bool;
+}
+extern "C" {
     #[doc = " @brief Ask for Encrypted Client Hello (ECH) on the application's TLS context.\n\n ECH is not available in the TLS libraries CWIST builds against (the\n vendored BoringSSL build and the mbedTLS backend define no\n SSL_OP_ENABLE_ECH), so on those builds this call enables nothing and\n returns CWIST_FAILURE. On a TLS library that defines the option, the call\n sets it on the context created by cwist_app_use_https(), which must have\n been called first. No ECH key or ECHConfig is loaded on any build.\n\n @param app     Application to configure.\n @param ech_key Not read.\n @param ech_dir Not read.\n @return cwist_error_t with err_i16 == 0 when the option was set;\n         CWIST_ERROR_INVALID_PARAM when @p app is NULL; CWIST_FAILURE when\n         nothing was enabled (no ECH option in the TLS library, or no TLS\n         context yet)."]
     pub fn cwist_app_use_ech(
         app: *mut cwist_app,
@@ -8407,6 +8726,13 @@ extern "C" {
     #[doc = " @brief Get the CSRF token for the current request.\n\n Useful for rendering forms or meta tags. Returns NULL if the middleware\n has not yet populated the token.\n\n @param req Current request.\n @return Token string, or NULL."]
     pub fn cwist_csrf_token(req: *mut cwist_http_request) -> *const ::std::os::raw::c_char;
 }
+extern "C" {
+    #[doc = " @brief Generate a fresh signed CSRF token, update @p req, and set the cookie\n        on @p res.\n\n Useful after authentication or privilege changes to rotate the double-submit\n CSRF token. Scans all Cookie header nodes when deriving the session binding.\n\n @param req Current request (updated so cwist_csrf_token(req) returns the new token).\n @param res Outgoing response that receives the Set-Cookie header.\n @return CWIST_ERR_INT16 with err_i16 == 0 on success, or negative errno on failure."]
+    pub fn cwist_csrf_rotate_token(
+        req: *mut cwist_http_request,
+        res: *mut cwist_http_response,
+    ) -> cwist_error_t;
+}
 pub const CWIST_LOG_DEBUG: cwist_log_level_t = 0;
 pub const CWIST_LOG_INFO: cwist_log_level_t = 1;
 pub const CWIST_LOG_WARN: cwist_log_level_t = 2;
@@ -8488,6 +8814,14 @@ extern "C" {
         -> *mut ::std::os::raw::c_char;
 }
 extern "C" {
+    #[doc = " @brief Register a custom case-insensitive WAF signature pattern.\n\n Patterns are normalized (lowercased, whitespace collapsed) and compiled\n into the WAF Aho-Corasick automaton under a lock. Duplicate patterns succeed\n without growing the table.\n\n @param pattern Non-empty ASCII signature string.\n @return 0 on success, or -1 on invalid input, capacity exhaustion, or OOM."]
+    pub fn cwist_waf_add_rule(pattern: *const ::std::os::raw::c_char) -> ::std::os::raw::c_int;
+}
+extern "C" {
+    #[doc = " @brief Toggle WAF audit (detect-only) mode.\n\n When @p audit_only is true, flagged requests are logged and marked with\n `X-WAF-Audit: flagged` instead of being blocked.\n\n @param audit_only true for detect-only mode, false for blocking mode."]
+    pub fn cwist_waf_set_audit_mode(audit_only: bool);
+}
+extern "C" {
     #[doc = " @brief Request ID middleware.\n @param header_name NULL or \"X-Request-Id\".\n @return Middleware function, or NULL for an unsupported custom header name."]
     pub fn cwist_mw_request_id(header_name: *const ::std::os::raw::c_char)
         -> cwist_middleware_func;
@@ -8541,9 +8875,20 @@ extern "C" {
     pub fn cwist_mw_cors() -> cwist_middleware_func;
 }
 extern "C" {
-    #[doc = " @brief Allow one exact Origin, or every origin when @p allowed_origin is \"*\".\n\n Matching requests receive CORS headers and valid preflights return 204.\n Disallowed origins receive no CORS headers and continue through the chain.\n The origin string is copied. Eight distinct configurations are supported."]
+    #[doc = " @brief Allow one exact Origin, or every origin when @p allowed_origin is \"*\".\n\n Matching requests receive CORS headers and valid preflights return 204.\n Disallowed origins receive no CORS headers and continue through the chain.\n The origin string is copied. Sixteen distinct configurations are supported."]
     pub fn cwist_mw_cors_allow_origin(
         allowed_origin: *const ::std::os::raw::c_char,
+    ) -> cwist_middleware_func;
+}
+extern "C" {
+    #[doc = " @brief Configure CORS with an explicit origin allowlist, credentials flag,\n        allowed methods/headers, and preflight max-age.\n\n All configuration strings are copied and disowned under full-GC. Wildcard\n `\"*\"` is rejected when @p allow_credentials is true (Fetch specification).\n Passing NULL for @p allowed_methods or @p allowed_headers selects the\n standard defaults; passing a negative @p max_age_seconds selects 86400.\n\n @param allowed_origins   Array of allowed origin strings (non-NULL, non-empty).\n @param origin_count      Number of entries in @p allowed_origins (must be > 0).\n @param allow_credentials Emit Access-Control-Allow-Credentials: true when true.\n @param allowed_methods   Optional Access-Control-Allow-Methods header value.\n @param allowed_headers   Optional Access-Control-Allow-Headers header value.\n @param max_age_seconds   Preflight cache lifetime in seconds (< 0 for 86400).\n @return Middleware function pointer, or NULL on invalid config or exhausted slots."]
+    pub fn cwist_mw_cors_config(
+        allowed_origins: *const *const ::std::os::raw::c_char,
+        origin_count: usize,
+        allow_credentials: bool,
+        allowed_methods: *const ::std::os::raw::c_char,
+        allowed_headers: *const ::std::os::raw::c_char,
+        max_age_seconds: ::std::os::raw::c_int,
     ) -> cwist_middleware_func;
 }
 extern "C" {
@@ -8576,6 +8921,13 @@ extern "C" {
     pub fn cwist_mw_otel_get_trace_id(
         req: *const cwist_http_request,
     ) -> *const ::std::os::raw::c_char;
+}
+extern "C" {
+    #[doc = " @brief Attach or update a custom HTTP header sent on OTLP/HTTP span exports.\n\n Useful for collector authentication (for example\n `cwist_otel_set_header(\"Authorization\", \"Bearer <token>\")`) or tenant\n routing headers. Header names and values are validated against CR/LF and\n control-character injection. Passing NULL for @p value removes any\n previously configured header with @p name.\n\n May be called before or after cwist_mw_otel_trace(). Stored strings are\n disowned under full-GC mode and freed on process shutdown.\n\n @param name  HTTP header field name (non-empty token without CR/LF or ':').\n @param value HTTP header field value (without CR/LF), or NULL to remove.\n @return CWIST_SUCCESS on success, CWIST_ERROR_INVALID_PARAM on invalid\n         input, or CWIST_ERROR_NOMEM on allocation failure."]
+    pub fn cwist_otel_set_header(
+        name: *const ::std::os::raw::c_char,
+        value: *const ::std::os::raw::c_char,
+    ) -> cwist_error_t;
 }
 extern "C" {
     #[doc = " @brief Global running flag. Checked by all server event loops."]
@@ -8772,6 +9124,15 @@ pub type cwist_health_probe_t = cwist_health_probe;
 pub type cwist_health_probe_fn = ::std::option::Option<
     unsafe extern "C" fn(ctx: *mut ::std::os::raw::c_void) -> cwist_health_probe_t,
 >;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cwist_healthz {
+    _unused: [u8; 0],
+}
+#[doc = " @brief Opaque healthz registry handle (pass NULL for the default global registry)."]
+pub type cwist_healthz_t = cwist_healthz;
+#[doc = " @brief Alias for user-provided probe callback."]
+pub type cwist_healthz_probe_fn = cwist_health_probe_fn;
 extern "C" {
     #[doc = " @brief Register a custom probe function.\n\n Probes are evaluated in registration order when /healthz is requested.\n\n @param name Probe name exposed in the JSON response.\n @param fn   Probe callback.\n @param ctx  Opaque context forwarded to @p fn.\n @return true on success."]
     pub fn cwist_healthz_register(
@@ -8801,6 +9162,25 @@ extern "C" {
         out_count: *mut usize,
         out_overall: *mut cwist_health_status_t,
     );
+}
+extern "C" {
+    #[doc = " @brief Register a probe tagged with liveness/readiness kind flags.\n\n Pass NULL for @p hz to target the default process-wide registry. The probe\n name is copied internally and may be unregistered via\n cwist_healthz_unregister().\n\n @param hz        Registry handle (NULL for default global registry).\n @param name      Non-empty probe name; copied.\n @param fn        Probe callback.\n @param user_data Opaque context passed to @p fn.\n @param flags     Non-zero bitmask of CWIST_HEALTHZ_LIVENESS /\n                  CWIST_HEALTHZ_READINESS / CWIST_HEALTHZ_ALL.\n @return CWIST_SUCCESS on success, or an error on invalid input/OOM/full table."]
+    pub fn cwist_healthz_add_probe_ex(
+        hz: *mut cwist_healthz_t,
+        name: *const ::std::os::raw::c_char,
+        fn_: cwist_healthz_probe_fn,
+        user_data: *mut ::std::os::raw::c_void,
+        flags: ::std::os::raw::c_int,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Evaluate probes matching @p kind and optionally serialize JSON output.\n\n Runs only active probes whose flags intersect @p kind. When @p out_json is\n non-NULL and @p out_cap > 0, writes the JSON summary payload\n (`{\"status\":...,\"probes\":[...]}`) into @p out_json.\n\n @param hz       Registry handle (NULL for default global registry).\n @param kind     Non-zero bitmask of CWIST_HEALTHZ_LIVENESS /\n                 CWIST_HEALTHZ_READINESS / CWIST_HEALTHZ_ALL.\n @param out_json Optional buffer receiving the JSON response body.\n @param out_cap  Capacity of @p out_json in bytes.\n @return true when overall status is CWIST_HEALTH_OK (and JSON serialization\n         succeeded if requested), false otherwise."]
+    pub fn cwist_healthz_check_kind(
+        hz: *mut cwist_healthz_t,
+        kind: ::std::os::raw::c_int,
+        out_json: *mut ::std::os::raw::c_char,
+        out_cap: usize,
+    ) -> bool;
 }
 extern "C" {
     #[doc = " @brief Populate an HTTP response with the healthz JSON payload.\n\n Status mapping:\n  - 200 OK       when overall == CWIST_HEALTH_OK\n  - 503 Service Unavailable when overall == CWIST_HEALTH_FAIL or DEGRADED\n\n JSON shape:\n @code\n {\"status\":\"ok\",\"probes\":[{\"name\":\"database\",\"status\":\"ok\"},...]}\n @endcode\n\n @param res Response to populate."]
@@ -8879,7 +9259,6 @@ pub union io_uring_sqe__bindgen_ty_3 {
     pub futex_flags: __u32,
     pub install_fd_flags: __u32,
     pub nop_flags: __u32,
-    pub pipe_flags: __u32,
 }
 #[repr(C, packed)]
 #[derive(Copy, Clone)]
@@ -8892,10 +9271,8 @@ pub union io_uring_sqe__bindgen_ty_4 {
 pub union io_uring_sqe__bindgen_ty_5 {
     pub splice_fd_in: __s32,
     pub file_index: __u32,
-    pub zcrx_ifq_idx: __u32,
     pub optlen: __u32,
     pub __bindgen_anon_1: io_uring_sqe__bindgen_ty_5__bindgen_ty_1,
-    pub __bindgen_anon_2: io_uring_sqe__bindgen_ty_5__bindgen_ty_2,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -8904,15 +9281,8 @@ pub struct io_uring_sqe__bindgen_ty_5__bindgen_ty_1 {
     pub __pad3: [__u16; 1usize],
 }
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct io_uring_sqe__bindgen_ty_5__bindgen_ty_2 {
-    pub write_stream: __u8,
-    pub __pad4: [__u8; 3usize],
-}
-#[repr(C)]
 pub struct io_uring_sqe__bindgen_ty_6 {
     pub __bindgen_anon_1: __BindgenUnionField<io_uring_sqe__bindgen_ty_6__bindgen_ty_1>,
-    pub __bindgen_anon_2: __BindgenUnionField<io_uring_sqe__bindgen_ty_6__bindgen_ty_2>,
     pub optval: __BindgenUnionField<__u64>,
     pub cmd: __BindgenUnionField<[__u8; 0usize]>,
     pub bindgen_union_field: [u64; 2usize],
@@ -8922,12 +9292,6 @@ pub struct io_uring_sqe__bindgen_ty_6 {
 pub struct io_uring_sqe__bindgen_ty_6__bindgen_ty_1 {
     pub addr3: __u64,
     pub __pad2: [__u64; 1usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct io_uring_sqe__bindgen_ty_6__bindgen_ty_2 {
-    pub attr_ptr: __u64,
-    pub attr_type_mask: __u64,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -9068,6 +9432,34 @@ extern "C" {
     pub fn cwist_job_queue_dead_count(
         q: *mut cwist_job_queue_t,
         out_count: *mut u64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Persist a job scheduled to become claimable after @p delay_ms.\n\n On Redis, parks the job directly in the queue's delayed ZSET scored by\n `now + delay_ms`; the next claim after the deadline reaps it onto the ready\n stream with an initial attempt count of 1.\n\n @param q          Durable queue handle.\n @param type       Optional job type/tag string (NULL for none).\n @param payload    Opaque payload bytes; binary-safe.\n @param len        Length of @p payload in bytes.\n @param delay_ms   Delay in milliseconds before the job becomes claimable.\n @param out_id     Optional buffer receiving a scheduled job identifier.\n @param out_id_cap Capacity of @p out_id in bytes (ignored when @p out_id is NULL).\n @return CWIST_SUCCESS on success, or an error on invalid input/backend failure."]
+    pub fn cwist_job_queue_enqueue_delayed(
+        q: *mut cwist_job_queue_t,
+        type_: *const ::std::os::raw::c_char,
+        payload: *const ::std::os::raw::c_void,
+        len: usize,
+        delay_ms: u64,
+        out_id: *mut ::std::os::raw::c_char,
+        out_id_cap: usize,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Refresh the visibility lease of an in-flight claimed job.\n\n Prevents other workers from reclaiming a long-running job before processing\n finishes (Redis: resets pending idle timer via XCLAIM; NATS: sends\n InProgress heartbeat).\n\n @param q        Durable queue handle that owns @p job.\n @param job      Currently claimed job handle.\n @param extra_ms Requested lease extension hint in milliseconds.\n @return CWIST_SUCCESS on success, CWIST_ERROR_INVALID_PARAM on invalid args,\n         or CWIST_FAILURE if the job is no longer pending or backend failed."]
+    pub fn cwist_job_queue_extend_lease(
+        q: *mut cwist_job_queue_t,
+        job: *const cwist_job_t,
+        extra_ms: u64,
+    ) -> cwist_error_t;
+}
+extern "C" {
+    #[doc = " @brief Move up to @p max_count dead-lettered jobs back onto the ready queue.\n\n Replayed jobs receive a fresh delivery attempt counter starting at 1.\n\n @param q            Durable queue handle.\n @param max_count    Maximum number of dead-letter entries to replay.\n @param out_replayed Optional output receiving the number of replayed jobs.\n @return CWIST_SUCCESS on success, or an error on invalid input/backend failure."]
+    pub fn cwist_job_queue_replay_dead(
+        q: *mut cwist_job_queue_t,
+        max_count: usize,
+        out_replayed: *mut usize,
     ) -> cwist_error_t;
 }
 #[doc = "< Monotonically increasing counter."]
@@ -9307,9 +9699,9 @@ pub type cwist_livemsg_transport_t = ::std::os::raw::c_uint;
 pub const CWIST_LIVEMSG_CODEC_RAW: cwist_livemsg_codec_t = 0;
 pub const CWIST_LIVEMSG_CODEC_JSON: cwist_livemsg_codec_t = 1;
 pub type cwist_livemsg_codec_t = ::std::os::raw::c_uint;
-pub const CWIST_LIVEMSG_OK: _bindgen_ty_30 = 0;
-pub const CWIST_LIVEMSG_NO_REPLY: _bindgen_ty_30 = 1;
-pub type _bindgen_ty_30 = ::std::os::raw::c_uint;
+pub const CWIST_LIVEMSG_OK: _bindgen_ty_27 = 0;
+pub const CWIST_LIVEMSG_NO_REPLY: _bindgen_ty_27 = 1;
+pub type _bindgen_ty_27 = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct cwist_livemsg_peer {
