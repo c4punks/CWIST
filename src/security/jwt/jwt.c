@@ -614,13 +614,15 @@ static char *jwt_sign_common(jwt_alg_t alg, const char *payload_json, const char
     }
 
     /* #1685: a token without "exp" never expires. Without a lifetime the
-     * payload must carry its own "exp", unless the caller asks for a token
-     * that does not expire with CWIST_JWT_NO_EXPIRY. */
-    if (exp_seconds <= 0 && exp_seconds != CWIST_JWT_NO_EXPIRY &&
-        !cJSON_GetObjectItemCaseSensitive(payload, "exp")) {
-        cJSON_Delete(payload);
-        cJSON_free(header_json);
-        return NULL;
+     * payload must carry its own numeric "exp", unless the caller asks for a
+     * token that does not expire with CWIST_JWT_NO_EXPIRY. */
+    if (exp_seconds <= 0 && exp_seconds != CWIST_JWT_NO_EXPIRY) {
+        cJSON *existing_exp = cJSON_GetObjectItemCaseSensitive(payload, "exp");
+        if (!existing_exp || !cJSON_IsNumber(existing_exp)) {
+            cJSON_Delete(payload);
+            cJSON_free(header_json);
+            return NULL;
+        }
     }
 
     if (exp_seconds > 0) {
@@ -850,7 +852,7 @@ static cwist_jwt_claims *jwt_verify_common(jwt_alg_t alg, const char *token, con
         return NULL;
     }
     if (exp_item) {
-        if (now >= leeway && exp_time <= now - leeway) {
+        if (exp_time <= now && ((uintmax_t)now - (uintmax_t)exp_time) >= (uintmax_t)leeway) {
             cJSON_Delete(json);
             return NULL; /* token expired */
         }
@@ -885,6 +887,7 @@ cwist_jwt_claims *cwist_jwt_verify(const char *token, const char *secret) {
 
 cwist_jwt_claims *cwist_jwt_verify_with_leeway(const char *token, const char *secret,
                                                long leeway_seconds) {
+    if (leeway_seconds < 0 || (uintmax_t)leeway_seconds > jwt_time_max()) return NULL;
     return jwt_verify_common(JWT_ALG_HS256, token, secret, (time_t)leeway_seconds);
 }
 
