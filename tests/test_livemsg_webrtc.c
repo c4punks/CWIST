@@ -6,6 +6,7 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -91,6 +92,27 @@ static void client_message(cwist_webrtc_conn *conn, uint16_t channel, const uint
         atomic_store(&got_big, 1);
 }
 
+static void count_peer_cb(cwist_livemsg_peer *peer, void *arg) {
+    (void)peer;
+    atomic_int *cnt = (atomic_int *)arg;
+    atomic_fetch_add(cnt, 1);
+}
+
+typedef struct {
+    cwist_livemsg_ctx *server;
+    atomic_int *stop;
+    atomic_int seen_peers;
+} foreach_hammer_arg;
+
+static void *foreach_hammer_thread(void *arg) {
+    foreach_hammer_arg *a = (foreach_hammer_arg *)arg;
+    while (!atomic_load(a->stop)) {
+        cwist_livemsg_foreach_peer(a->server, count_peer_cb, &a->seen_peers);
+        usleep(100);
+    }
+    return NULL;
+}
+
 int main(void) {
     cwist_livemsg_config config;
     cwist_livemsg_config_init(&config, CWIST_LIVEMSG_TRANSPORT_WEBRTC);
@@ -124,6 +146,13 @@ int main(void) {
     struct sockaddr_in remote = {.sin_family = AF_INET,
                                  .sin_port = htons((uint16_t)port),
                                  .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    /* Concurrently walk ctx->peers from another thread while the WebRTC reactor
+     * opens channels, dispatches messages, and tears down the peer (#1865). */
+    atomic_int hammer_stop = 0;
+    foreach_hammer_arg hammer = {.server = server, .stop = &hammer_stop, .seen_peers = 0};
+    pthread_t hammer_th;
+    assert(pthread_create(&hammer_th, NULL, foreach_hammer_thread, &hammer) == 0);
+
     cwist_webrtc_conn *conn =
         cwist_webrtc_connect(client, &remote, parsed.ice_ufrag, parsed.ice_pwd, parsed.fingerprint);
     assert(conn);
@@ -142,9 +171,12 @@ int main(void) {
 
     cwist_webrtc_conn_close(conn);
     wait_flag(&disconnected);
+    atomic_store(&hammer_stop, 1);
+    assert(pthread_join(hammer_th, NULL) == 0);
+    assert(atomic_load(&hammer.seen_peers) > 0);
     cwist_webrtc_conn_release(conn);
     cwist_webrtc_ctx_free(client);
     cwist_livemsg_destroy(server);
-    puts("WebRTC external signaling, push, echo, large message, and teardown: ok");
+    puts("WebRTC external signaling, push, echo, large message, peer sync, and teardown: ok");
     return 0;
 }

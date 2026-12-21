@@ -1,5 +1,6 @@
 #include <cwist/net/graphql/graphql.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/sstring/sstring.h>
 #include <string.h>
 #include <ctype.h>
@@ -221,6 +222,7 @@ static char *gql_decode_string(const char *src, size_t len) {
 cwist_graphql_schema_t *cwist_graphql_schema_create(void) {
     cwist_graphql_schema_t *schema = (cwist_graphql_schema_t *)cwist_alloc(sizeof(*schema));
     if (schema) {
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(schema);
         schema->queries = NULL;
         schema->mutations = NULL;
     }
@@ -279,6 +281,10 @@ static bool add_field(graphql_field_t **head, const char *field, cwist_graphql_r
     if (!f->name) {
         cwist_free(f);
         return false;
+    }
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(f);
+        cwist_gc_scope_disown(f->name);
     }
     f->fn = resolver;
     f->ctx = ctx;
@@ -666,6 +672,21 @@ static bool gql_add_or_merge(cJSON *parent, const char *key, cJSON *value, unsig
     return false;
 }
 
+static cJSON *gql_dup_with_budget(const cJSON *src, size_t *dup_budget, cJSON *errors) {
+    if (!src) return cJSON_CreateNull();
+    if (dup_budget) {
+        size_t nodes = 0;
+        if (!gql_check_json_budget(src, 0, &nodes, *dup_budget)) {
+            *dup_budget = 0;
+            gql_add_error(errors, "Response expansion exceeds maximum allowed complexity");
+            return cJSON_CreateNull();
+        }
+        *dup_budget -= nodes;
+    }
+    cJSON *dup = cJSON_Duplicate(src, true);
+    return dup ? dup : cJSON_CreateNull();
+}
+
 /**
  * Parse and execute field selections recursively. parent_value is the object
  * returned by the parent resolver, or NULL at the operation root.
@@ -749,7 +770,11 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
         cJSON *args = NULL;
         p = parse_arguments(p, variables, &args, errors, validate_only, dup_budget);
 
+        p = skip_ws_comments(p);
+        bool has_subsel = (*p == '{');
+
         cJSON *val = NULL;
+        const cJSON *source_val = NULL;
         /* Root resolvers answer only at the operation root. Below it a field
          * is read from the object its parent returned (#954). */
         graphql_field_t *f = parent_value ? NULL : gql_lookup(schema_fields, field_name);
@@ -766,8 +791,16 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                 }
             }
             val = cJSON_CreateObject();
+            source_val = val;
         } else if (!f && parent_item) {
-            val = cJSON_Duplicate(parent_item, true);
+            if (has_subsel && (cJSON_IsObject(parent_item) || cJSON_IsArray(parent_item))) {
+                /* Borrow parent_item directly for sub-selection so unselected
+                 * sibling fields are neither copied nor charged to dup_budget. */
+                source_val = parent_item;
+            } else {
+                val = gql_dup_with_budget(parent_item, dup_budget, errors);
+                source_val = val;
+            }
         } else if (!f) {
             size_t err_len = strlen(field_name) + 32;
             char *err_buf = cwist_alloc(err_len);
@@ -777,45 +810,68 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                 cwist_free(err_buf);
             }
             val = cJSON_CreateNull();
+            source_val = val;
         } else {
             val = f->fn(args, variables, f->ctx);
             if (!val) val = cJSON_CreateNull();
+            source_val = val;
         }
         if (args) cJSON_Delete(args);
 
-        p = skip_ws_comments(p);
-        if (*p == '{') {
+        if (has_subsel) {
             /* The response holds only the selected fields, built from the
              * resolved value; unselected members are never copied (#953). */
-            if (cJSON_IsObject(val)) {
-                cJSON *selected = cJSON_CreateObject();
+            if (cJSON_IsObject(source_val)) {
+                bool budget_ok = true;
+                if (!validate_only && dup_budget) {
+                    if (*dup_budget == 0) {
+                        gql_add_error(errors,
+                                      "Response expansion exceeds maximum allowed complexity");
+                        budget_ok = false;
+                    } else {
+                        (*dup_budget)--;
+                    }
+                }
+                cJSON *selected = budget_ok ? cJSON_CreateObject() : NULL;
                 if (selected) {
-                    p = parse_selection_set(p, schema_fields, variables, selected, errors, val,
-                                            depth + 1, total_fields, dup_budget, validate_only);
+                    p = parse_selection_set(p, schema_fields, variables, selected, errors,
+                                            source_val, depth + 1, total_fields, dup_budget,
+                                            validate_only);
                 } else {
-                    gql_add_error(errors, "Internal memory error building selection");
+                    if (budget_ok)
+                        gql_add_error(errors, "Internal memory error building selection");
                     p = skip_selection_set(p);
                 }
                 cJSON_Delete(val);
                 val = selected ? selected : cJSON_CreateNull();
-            } else if (cJSON_IsArray(val)) {
+            } else if (cJSON_IsArray(source_val)) {
                 cJSON *list = cJSON_CreateArray();
                 const char *sel = p;
                 const char *end = skip_selection_set(p);
-                cJSON *item = NULL;
-                cJSON_ArrayForEach(item, val) {
+                size_t base_total = total_fields ? *total_fields : 0;
+                size_t max_after = base_total;
+                const cJSON *item = NULL;
+                cJSON_ArrayForEach(item, source_val) {
                     if (!list) break;
-                    if (total_fields && *total_fields >= CWIST_GRAPHQL_MAX_TOTAL_FIELDS) {
-                        gql_add_error(errors, "Total field count limit exceeded");
-                        break;
+                    if (!validate_only && dup_budget) {
+                        if (*dup_budget == 0) {
+                            gql_add_error(errors,
+                                          "Response expansion exceeds maximum allowed complexity");
+                            break;
+                        }
+                        (*dup_budget)--;
                     }
                     cJSON *entry = NULL;
                     if (cJSON_IsObject(item)) {
                         entry = cJSON_CreateObject();
-                        if (entry)
+                        if (entry) {
+                            size_t elem_total = base_total;
                             end = parse_selection_set(sel, schema_fields, variables, entry, errors,
-                                                      item, depth + 1, total_fields, dup_budget,
+                                                      item, depth + 1,
+                                                      total_fields ? &elem_total : NULL, dup_budget,
                                                       validate_only);
+                            if (elem_total > max_after) max_after = elem_total;
+                        }
                     } else if (cJSON_IsNull(item)) {
                         entry = cJSON_CreateNull();
                     } else {
@@ -827,12 +883,14 @@ static const char *parse_selection_set(const char *p, graphql_field_t *schema_fi
                         cJSON_Delete(list);
                         list = NULL;
                     }
+                    if (!validate_only && dup_budget && *dup_budget == 0) break;
                 }
+                if (total_fields) *total_fields = max_after;
                 if (!list) gql_add_error(errors, "Internal memory error building selection");
                 p = end;
                 cJSON_Delete(val);
                 val = list ? list : cJSON_CreateNull();
-            } else if (cJSON_IsNull(val)) {
+            } else if (cJSON_IsNull(source_val)) {
                 p = skip_selection_set(p);
             } else {
                 gql_add_error(errors, "Selection set cannot be applied to a scalar value");
@@ -1111,23 +1169,15 @@ static const char *validate_sub_selection_set(const char *p, const cJSON *variab
 }
 
 /**
- * @brief Extract the root field name and parsed arguments of a `subscription`
- *        operation.
- * @details Used by the experimental WS subscription layer
- *          (cwist/net/graphql/graphql_ws.h); not part of the query/mutation
- *          execute path. Only the first root field is reported, matching the
- *          single-stream model of the graphql-ws broker.
- * @param query GraphQL subscription query text.
- * @param variables Optional cJSON object of variable values.
- * @param field_out Buffer receiving the resolved root field name.
- * @param field_cap Capacity of @p field_out in bytes.
- * @param args_out Receives a newly allocated cJSON argument object (NULL when
- *                 the field carries no arguments); caller owns it.
- * @retval true The subscription field and arguments were extracted.
- * @retval false Invalid arguments or malformed subscription query.
+ * @brief Internal subscription parser preserving root alias and nested
+ *        selection set slice for graphql_ws.c (#1869).
  */
-bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables, char *field_out,
-                                      size_t field_cap, cJSON **args_out) {
+bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *variables,
+                                               char *field_out, size_t field_cap, char *alias_out,
+                                               size_t alias_cap, cJSON **args_out,
+                                               char **selection_out) {
+    if (selection_out) *selection_out = NULL;
+    if (alias_out && alias_cap > 0) alias_out[0] = '\0';
     if (!query || !field_out || field_cap == 0 || !args_out) return false;
     *args_out = NULL;
     field_out[0] = '\0';
@@ -1154,7 +1204,12 @@ bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables,
     while (*p && gql_name_char(*p, false)) p++;
     size_t name_len = (size_t)(p - name_start);
     char *token = gql_name_dup(name_start, name_len);
-    if (!token) return false;
+    char *output_key = token ? gql_name_dup(name_start, name_len) : NULL;
+    if (!token || !output_key) {
+        cwist_free(token);
+        cwist_free(output_key);
+        return false;
+    }
 
     p = skip_ws_comments(p);
     if (*p == ':') {
@@ -1163,34 +1218,44 @@ bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables,
         name_start = p;
         if (!gql_name_char(*p, true)) {
             cwist_free(token);
+            cwist_free(output_key);
             return false;
         }
         while (*p && gql_name_char(*p, false)) p++;
-        char *alias = gql_name_dup(name_start, (size_t)(p - name_start));
-        if (!alias) {
+        char *real_field = gql_name_dup(name_start, (size_t)(p - name_start));
+        if (!real_field) {
             cwist_free(token);
+            cwist_free(output_key);
             return false;
         }
         cwist_free(token);
-        token = alias;
+        token = real_field;
     }
 
     size_t out_len = strlen(token);
-    if (out_len >= field_cap) {
+    size_t key_len = strlen(output_key);
+    if (out_len >= field_cap || (alias_out && key_len >= alias_cap)) {
         cwist_free(token);
+        cwist_free(output_key);
         return false;
     }
     memcpy(field_out, token, out_len + 1);
+    if (alias_out && alias_cap > 0) memcpy(alias_out, output_key, key_len + 1);
     cwist_free(token);
+    cwist_free(output_key);
 
     cJSON *errors = cJSON_CreateArray();
     if (!errors) return false;
     size_t dup_budget = CWIST_GRAPHQL_MAX_DUP_NODES;
     const char *end = parse_arguments(p, variables, args_out, errors, false, &dup_budget);
+    const char *sel_start = NULL;
+    const char *sel_end = NULL;
     end = skip_ws_comments(end);
     if (*end == '{') {
+        sel_start = end;
         size_t total_fields = 1;
         end = validate_sub_selection_set(end, variables, 2, &total_fields, errors);
+        sel_end = end;
     }
     bool valid = end != NULL && cJSON_GetArraySize(errors) == 0;
     if (valid) {
@@ -1203,8 +1268,95 @@ bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables,
         *args_out = NULL;
         return false;
     }
+    if (selection_out && sel_start && sel_end && sel_end > sel_start) {
+        size_t sel_len = (size_t)(sel_end - sel_start);
+        char *sel_copy = cwist_alloc(sel_len + 1);
+        if (!sel_copy) {
+            cJSON_Delete(*args_out);
+            *args_out = NULL;
+            return false;
+        }
+        memcpy(sel_copy, sel_start, sel_len);
+        sel_copy[sel_len] = '\0';
+        *selection_out = sel_copy;
+    }
     /* *args_out stays NULL when the field carries no arguments. */
     return true;
+}
+
+/**
+ * @brief Filter a published subscription event payload through a validated
+ *        nested selection set slice (#1869).
+ */
+cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *payload) {
+    if (!selection || selection[0] == '\0')
+        return payload ? cJSON_Duplicate(payload, true) : cJSON_CreateNull();
+    if (!payload || cJSON_IsNull(payload)) return cJSON_CreateNull();
+
+    cJSON *errors = cJSON_CreateArray();
+    if (!errors) return NULL;
+    size_t dup_budget = CWIST_GRAPHQL_MAX_DUP_NODES;
+    cJSON *out = NULL;
+
+    if (cJSON_IsObject(payload)) {
+        out = cJSON_CreateObject();
+        if (out) {
+            size_t total_fields = 1;
+            (void)parse_selection_set(selection, NULL, NULL, out, errors, payload, 2,
+                                      &total_fields, &dup_budget, false);
+        }
+    } else if (cJSON_IsArray(payload)) {
+        out = cJSON_CreateArray();
+        const cJSON *item = NULL;
+        cJSON_ArrayForEach(item, payload) {
+            if (!out) break;
+            if (dup_budget == 0) break;
+            dup_budget--;
+            cJSON *entry = NULL;
+            if (cJSON_IsObject(item)) {
+                entry = cJSON_CreateObject();
+                if (entry) {
+                    size_t elem_fields = 1;
+                    (void)parse_selection_set(selection, NULL, NULL, entry, errors, item, 2,
+                                              &elem_fields, &dup_budget, false);
+                }
+            } else {
+                entry = cJSON_CreateNull();
+            }
+            if (!entry || !cJSON_AddItemToArray(out, entry)) {
+                cJSON_Delete(entry);
+                cJSON_Delete(out);
+                out = NULL;
+            }
+        }
+    } else {
+        out = cJSON_CreateNull();
+    }
+
+    cJSON_Delete(errors);
+    return out;
+}
+
+/**
+ * @brief Extract the root field name and parsed arguments of a `subscription`
+ *        operation.
+ * @details Used by the experimental WS subscription layer
+ *          (cwist/net/graphql/graphql_ws.h); not part of the query/mutation
+ *          execute path. Only the first root field is reported, matching the
+ *          single-stream model of the graphql-ws broker.
+ * @param query GraphQL subscription query text.
+ * @param variables Optional cJSON object of variable values.
+ * @param field_out Buffer receiving the resolved root field name.
+ * @param field_cap Capacity of @p field_out in bytes.
+ * @param args_out Receives a newly allocated cJSON argument object (NULL when
+ *                 the field carries no arguments); caller owns it.
+ * @retval true The subscription field and arguments were extracted.
+ * @retval false Invalid arguments or malformed subscription query.
+ */
+bool cwist_graphql_parse_subscription(const char *query, const cJSON *variables, char *field_out,
+                                      size_t field_cap, cJSON **args_out) {
+    return cwist_graphql_internal_parse_subscription(query, variables, field_out, field_cap, NULL,
+                                                     0, args_out, NULL);
 }
 
 /**

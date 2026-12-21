@@ -45,6 +45,7 @@
 #define SCTP_TICK_ACTIVE_MS 10      /**< usrsctp clock step after recent traffic. */
 #define SCTP_TICK_IDLE_MS 250       /**< usrsctp clock step when quiet. */
 #define SCTP_ACTIVE_WINDOW_MS 1000  /**< "Recent" for the tick choice. */
+#define DTLS_CERT_ROTATE_MARGIN_SEC (60L * 60L * 24L) /**< Rotate DTLS cert 24h before expiry. */
 /**@}*/
 
 /** Most datagrams read in one readiness callback before yielding. */
@@ -100,6 +101,7 @@ typedef struct webrtc_conn_extra {
 typedef struct webrtc_ctx_extra {
     cwist_webrtc_ctx *ctx;
     pthread_mutex_t mu;      /**< Leaf lock: guards closing, active_posts, parked_count, conn_buckets. */
+    pthread_mutex_t cert_mu; /**< Guards DTLS cert/key/SSL_CTX/fingerprint rotation (#1865). */
     pthread_cond_t posts_cv; /**< Signaled when active_posts hits 0 while closing. */
     bool closing;
     size_t active_posts;
@@ -150,6 +152,7 @@ static webrtc_ctx_extra_t *ctx_extra_create(cwist_webrtc_ctx *ctx) {
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(extra);
     extra->ctx = ctx;
     pthread_mutex_init(&extra->mu, NULL);
+    pthread_mutex_init(&extra->cert_mu, NULL);
     pthread_cond_init(&extra->posts_cv, NULL);
     uint32_t h = ptr_hash(ctx) & (WEBRTC_CTX_EXTRA_BUCKETS - 1u);
     pthread_mutex_lock(&g_ctx_extra_mu);
@@ -185,8 +188,82 @@ static void ctx_extra_destroy(cwist_webrtc_ctx *ctx) {
         victim->ufrag_buckets[i] = NULL;
     }
     pthread_cond_destroy(&victim->posts_cv);
+    pthread_mutex_destroy(&victim->cert_mu);
     pthread_mutex_destroy(&victim->mu);
     cwist_free(victim);
+}
+
+/** @brief Rotate ctx's self-signed DTLS certificate when within 24h of expiry (#1865). */
+static void ctx_maybe_rotate_cert(cwist_webrtc_ctx *ctx) {
+    webrtc_ctx_extra_t *extra = ctx_extra_get(ctx);
+    if (!extra) return;
+    pthread_mutex_lock(&extra->cert_mu);
+    bool needs = cwist_dtls_cert_needs_rotation(ctx->cert, DTLS_CERT_ROTATE_MARGIN_SEC);
+    pthread_mutex_unlock(&extra->cert_mu);
+    if (!needs) return;
+
+    X509 *new_cert = NULL;
+    EVP_PKEY *new_pkey = NULL;
+    char new_fp[128];
+    if (cwist_dtls_generate_cert(&new_cert, &new_pkey) < 0) return;
+    if (cwist_dtls_fingerprint(new_cert, new_fp, sizeof(new_fp)) < 0) {
+        X509_free(new_cert);
+        EVP_PKEY_free(new_pkey);
+        return;
+    }
+    SSL_CTX *new_srv = cwist_dtls_ctx_new(1, new_cert, new_pkey);
+    SSL_CTX *new_cli = cwist_dtls_ctx_new(0, new_cert, new_pkey);
+    if (!new_srv || !new_cli) {
+        if (new_srv) SSL_CTX_free(new_srv);
+        if (new_cli) SSL_CTX_free(new_cli);
+        X509_free(new_cert);
+        EVP_PKEY_free(new_pkey);
+        return;
+    }
+
+    X509 *old_cert = NULL;
+    EVP_PKEY *old_pkey = NULL;
+    SSL_CTX *old_srv = NULL;
+    SSL_CTX *old_cli = NULL;
+    pthread_mutex_lock(&extra->cert_mu);
+    if (cwist_dtls_cert_needs_rotation(ctx->cert, DTLS_CERT_ROTATE_MARGIN_SEC)) {
+        old_cert = ctx->cert;
+        old_pkey = ctx->pkey;
+        old_srv = ctx->server_ssl_ctx;
+        old_cli = ctx->client_ssl_ctx;
+        ctx->cert = new_cert;
+        ctx->pkey = new_pkey;
+        ctx->server_ssl_ctx = new_srv;
+        ctx->client_ssl_ctx = new_cli;
+        memcpy(ctx->fingerprint, new_fp, sizeof(ctx->fingerprint));
+        new_cert = NULL;
+        new_pkey = NULL;
+        new_srv = NULL;
+        new_cli = NULL;
+    }
+    pthread_mutex_unlock(&extra->cert_mu);
+
+    if (old_srv) SSL_CTX_free(old_srv);
+    if (old_cli) SSL_CTX_free(old_cli);
+    if (old_cert) X509_free(old_cert);
+    if (old_pkey) EVP_PKEY_free(old_pkey);
+    if (new_srv) SSL_CTX_free(new_srv);
+    if (new_cli) SSL_CTX_free(new_cli);
+    if (new_cert) X509_free(new_cert);
+    if (new_pkey) EVP_PKEY_free(new_pkey);
+}
+
+static SSL_CTX *ctx_grab_ssl_ctx(cwist_webrtc_ctx *ctx, bool is_server, char *fp_out,
+                                 size_t fp_cap) {
+    ctx_maybe_rotate_cert(ctx);
+    webrtc_ctx_extra_t *extra = ctx_extra_get(ctx);
+    if (!extra) return NULL;
+    pthread_mutex_lock(&extra->cert_mu);
+    SSL_CTX *ssl_ctx = is_server ? ctx->server_ssl_ctx : ctx->client_ssl_ctx;
+    if (ssl_ctx && SSL_CTX_up_ref(ssl_ctx) != 1) ssl_ctx = NULL;
+    if (ssl_ctx && fp_out && fp_cap > 0) snprintf(fp_out, fp_cap, "%s", ctx->fingerprint);
+    pthread_mutex_unlock(&extra->cert_mu);
+    return ssl_ctx;
 }
 
 /** @brief Post @p node to @p ctx->reactor unless teardown has started. */
@@ -409,6 +486,7 @@ void cwist_webrtc_conn_release(cwist_webrtc_conn *conn) {
     conn_drain_inbox(conn);
     conn_extra_remove(ctx, conn);
     if (conn->ssl) SSL_free(conn->ssl);
+    if (conn->dtls_ctx) SSL_CTX_free(conn->dtls_ctx);
     cwist_free(conn->ch_bits);
     cwist_free(conn->rx_partial);
     cwist_free(conn);
@@ -635,9 +713,11 @@ static struct cwist_webrtc_conn *conn_new(cwist_webrtc_ctx *ctx, const struct so
     atomic_init(&conn->refs, 1);
     atomic_init(&conn->detached, false);
     atomic_init(&conn->close_posted, false);
+    atomic_init(&conn->kick_armed, false);
     atomic_init(&conn->buffered, 0);
     conn->is_server_role = is_server_role;
     conn->state = CWIST_CONN_STUN;
+    conn->sctp_port = 5000;
     if (remote) conn->remote = *remote;
     conn->created_ns = mono_ns();
     conn->last_rx_ns = conn->created_ns;
@@ -692,8 +772,14 @@ static void conn_teardown(struct cwist_webrtc_conn *conn) {
 /** @brief Create the DTLS session on the custom datagram BIO and start it. */
 static void conn_start_dtls(struct cwist_webrtc_conn *conn) {
     cwist_webrtc_ctx *ctx = conn->ctx;
-    SSL_CTX *ssl_ctx = conn->is_server_role ? ctx->server_ssl_ctx : ctx->client_ssl_ctx;
-    conn->ssl = SSL_new(ssl_ctx);
+    SSL_CTX *ssl_ctx = conn->dtls_ctx;
+    bool temp_ref = false;
+    if (!ssl_ctx) {
+        ssl_ctx = ctx_grab_ssl_ctx(ctx, conn->is_server_role, NULL, 0);
+        temp_ref = true;
+    }
+    conn->ssl = ssl_ctx ? SSL_new(ssl_ctx) : NULL;
+    if (temp_ref && ssl_ctx) SSL_CTX_free(ssl_ctx);
     BIO *bio = conn->ssl ? cwist_dtls_bio_new(conn) : NULL;
     if (!bio) {
         conn->close_requested = true;
@@ -959,19 +1045,27 @@ static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
         char pwd[64];
         char rfrag[CWIST_WEBRTC_ICE_CREDENTIAL_CAP];
         bool nominate = cwist_ice_stun_has_use_candidate(buf, len);
-        struct cwist_webrtc_conn *conn = table_find(ctx, remote);
-        if (conn) {
-            if (!offer_creds_get(ctx, conn, ufrag, sizeof(ufrag), pwd, sizeof(pwd))) {
-                if (conn->is_server_role) return;
-                snprintf(ufrag, sizeof(ufrag), "%s", ctx->ice_ufrag);
-                snprintf(pwd, sizeof(pwd), "%s", ctx->ice_pwd);
+        struct cwist_webrtc_conn *existing = table_find(ctx, remote);
+        struct cwist_webrtc_conn *conn = NULL;
+        if (existing) {
+            bool matched = true;
+            if (!offer_creds_get(ctx, existing, ufrag, sizeof(ufrag), pwd, sizeof(pwd))) {
+                if (existing->is_server_role) {
+                    matched = false;
+                } else {
+                    snprintf(ufrag, sizeof(ufrag), "%s", ctx->ice_ufrag);
+                    snprintf(pwd, sizeof(pwd), "%s", ctx->ice_pwd);
+                }
             }
-            if (cwist_ice_stun_validate_username(buf, len, ufrag, rfrag, sizeof(rfrag)) != 0)
-                return;
-            if (strcmp(conn->peer_ufrag, rfrag) != 0) return;
-            if (!cwist_ice_stun_validate_request(buf, len, pwd))
-                return; /* bad MESSAGE-INTEGRITY: drop (RFC 8445 would send a 400) */
-        } else {
+            if (matched &&
+                cwist_ice_stun_validate_username(buf, len, ufrag, rfrag, sizeof(rfrag)) == 0 &&
+                strcmp(existing->peer_ufrag, rfrag) == 0) {
+                if (!cwist_ice_stun_validate_request(buf, len, pwd))
+                    return; /* bad MESSAGE-INTEGRITY: drop (RFC 8445 would send a 400) */
+                conn = existing;
+            }
+        }
+        if (!conn) {
             char local_ufrag[16];
             if (!stun_get_local_ufrag(buf, len, local_ufrag, sizeof(local_ufrag))) return;
             webrtc_ctx_extra_t *extra = ctx_extra_get(ctx);
@@ -1000,6 +1094,14 @@ static void handle_stun(cwist_webrtc_ctx *ctx, const uint8_t *buf, size_t len,
         if (!conn->parked) {
             conn->last_rx_ns = ctx->now_ns; /* consent check keeps it alive */
         } else if (nominate) {
+            if (existing && existing != conn) {
+                /* Retain conn across stale teardown in case close_cb closes ctx. */
+                cwist_webrtc_conn_retain(conn);
+                conn_teardown(existing);
+                bool dead = ctx->closed || atomic_load(&conn->detached);
+                cwist_webrtc_conn_release(conn);
+                if (dead) return;
+            }
             offer_unpark(ctx, conn);
             table_remove(ctx, conn); /* the parked list's reference moves */
             conn->remote = *remote;
@@ -1472,11 +1574,21 @@ int cwist_webrtc_handle_offer(cwist_webrtc_ctx *ctx, const char *offer, char *an
     char pwd[64];
     cwist_ice_random_creds(ufrag, sizeof(ufrag), pwd, sizeof(pwd));
     if (ufrag[0] == '\0' || pwd[0] == '\0') return -1;
-    if (cwist_sdp_write_answer_for_offer(answer_out, out_len, ctx->fingerprint, ufrag, pwd, &info,
-                                         ctx->host_ip, ctx->port) < 0)
+    char fp[128];
+    SSL_CTX *srv_ctx = ctx_grab_ssl_ctx(ctx, true, fp, sizeof(fp));
+    if (!srv_ctx) return -1;
+    if (cwist_sdp_write_answer_for_offer(answer_out, out_len, fp, ufrag, pwd, &info, ctx->host_ip,
+                                         ctx->port) < 0) {
+        SSL_CTX_free(srv_ctx);
         return -1;
+    }
     struct cwist_webrtc_conn *conn = conn_new(ctx, NULL, true);
-    if (!conn) return -1;
+    if (!conn) {
+        SSL_CTX_free(srv_ctx);
+        return -1;
+    }
+    conn->dtls_ctx = srv_ctx;
+    conn->sctp_port = info.sctp_port ? info.sctp_port : 5000;
     if (!offer_creds_add(ctx, conn, ufrag, pwd)) {
         cwist_webrtc_conn_release(conn);
         return -1;
@@ -1518,6 +1630,11 @@ cwist_webrtc_conn *cwist_webrtc_connect(cwist_webrtc_ctx *ctx, const struct sock
         return NULL;
     struct cwist_webrtc_conn *conn = conn_new(ctx, remote, false);
     if (!conn) return NULL;
+    conn->dtls_ctx = ctx_grab_ssl_ctx(ctx, false, NULL, 0);
+    if (!conn->dtls_ctx) {
+        cwist_webrtc_conn_release(conn);
+        return NULL;
+    }
     snprintf(conn->peer_ufrag, sizeof(conn->peer_ufrag), "%s", peer_ufrag);
     snprintf(conn->peer_pwd, sizeof(conn->peer_pwd), "%s", peer_pwd);
     snprintf(conn->peer_fingerprint, sizeof(conn->peer_fingerprint), "%s",
@@ -1575,33 +1692,42 @@ static void conn_drain_inbox(struct cwist_webrtc_conn *conn) {
 
 static void kick_post_cb(void *arg) {
     struct cwist_webrtc_conn *conn = arg;
-    /* acq_rel: producers that see the emptied inbox re-post kick_post, which
-     * must happen after the reactor's reads of it for this run. */
-    cwist_webrtc_msg *list = atomic_exchange_explicit(&conn->inbox, NULL, memory_order_acq_rel);
-    cwist_webrtc_msg *rev = NULL;
-    while (list) {
-        cwist_webrtc_msg *next = list->next;
-        list->next = rev;
-        rev = list;
-        list = next;
-    }
-    if (atomic_load(&conn->detached)) {
-        while (rev) {
-            cwist_webrtc_msg *next = rev->next;
-            conn_unreserve(conn, rev->len);
-            cwist_free(rev);
-            rev = next;
+    for (;;) {
+        cwist_webrtc_msg *list = atomic_exchange_explicit(&conn->inbox, NULL, memory_order_acq_rel);
+        cwist_webrtc_msg *rev = NULL;
+        while (list) {
+            cwist_webrtc_msg *next = list->next;
+            list->next = rev;
+            rev = list;
+            list = next;
         }
-    } else if (rev) {
-        cwist_webrtc_ctx *prev = ctx_enter(conn->ctx);
-        ctx_note_activity(conn->ctx);
-        while (rev) {
-            cwist_webrtc_msg *next = rev->next;
-            conn_enqueue(conn, rev);
-            rev = next;
+        if (atomic_load_explicit(&conn->detached, memory_order_acquire)) {
+            while (rev) {
+                cwist_webrtc_msg *next = rev->next;
+                conn_unreserve(conn, rev->len);
+                cwist_free(rev);
+                rev = next;
+            }
+        } else if (rev) {
+            cwist_webrtc_ctx *prev = ctx_enter(conn->ctx);
+            ctx_note_activity(conn->ctx);
+            while (rev) {
+                cwist_webrtc_msg *next = rev->next;
+                conn_enqueue(conn, rev);
+                rev = next;
+            }
+            conn_mark_dirty(conn);
+            ctx_leave(conn->ctx, prev);
         }
-        conn_mark_dirty(conn);
-        ctx_leave(conn->ctx, prev);
+        /* Clear kick_armed after draining inbox, then re-check inbox with seq_cst
+         * so a concurrent producer cannot miss a wakeup or double-push kick_post. */
+        atomic_store_explicit(&conn->kick_armed, false, memory_order_seq_cst);
+        if (atomic_load_explicit(&conn->inbox, memory_order_seq_cst) == NULL) break;
+        bool expected = false;
+        if (!atomic_compare_exchange_strong_explicit(&conn->kick_armed, &expected, true,
+                                                     memory_order_acq_rel, memory_order_acquire)) {
+            break; /* A producer claimed kick_armed and will post a fresh kick. */
+        }
     }
     cwist_webrtc_conn_release(conn); /* the kick's reference */
 }
@@ -1672,14 +1798,16 @@ int cwist_webrtc_conn_send(cwist_webrtc_conn *conn, uint16_t channel_id, const u
     cwist_webrtc_msg *head = atomic_load_explicit(&conn->inbox, memory_order_acquire);
     do {
         m->next = head;
-    } while (!atomic_compare_exchange_weak_explicit(&conn->inbox, &head, m, memory_order_acq_rel,
+    } while (!atomic_compare_exchange_weak_explicit(&conn->inbox, &head, m, memory_order_seq_cst,
                                                     memory_order_acquire));
-    if (head == NULL) {
-        /* First message of a batch: wake the owner.  The kick node is reused;
-         * the reactor reads its link before running it, so re-posting from
-         * here while the previous kick runs is safe. */
+    /* Claim kick_armed with a single-winner CAS so intrusive &conn->kick_post
+     * can never be pushed twice even if conn_teardown() drains inbox concurrently. */
+    bool expected = false;
+    if (atomic_compare_exchange_strong_explicit(&conn->kick_armed, &expected, true,
+                                                memory_order_seq_cst, memory_order_acquire)) {
         cwist_webrtc_conn_retain(conn);
         if (!ctx_try_post(conn->ctx, &conn->kick_post)) {
+            atomic_store_explicit(&conn->kick_armed, false, memory_order_release);
             conn_drain_inbox(conn);
             cwist_webrtc_conn_release(conn);
             return -1;

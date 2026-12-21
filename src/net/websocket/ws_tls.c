@@ -109,6 +109,9 @@ cwist_websocket *cwist_ws_internal_upgrade_tls(cwist_http_request *req, void *ht
 
 /* --- Reactor path -------------------------------------------------------- */
 
+#define WS_TLS_NB_WANT_READ ((ssize_t)-2)
+#define WS_TLS_NB_WANT_WRITE ((ssize_t)-3)
+
 static ssize_t ws_tls_recv_nb(void *tls, void *buf, size_t len) {
     cwist_https_connection *conn = (cwist_https_connection *)tls;
     ERR_clear_error();
@@ -116,9 +119,13 @@ static ssize_t ws_tls_recv_nb(void *tls, void *buf, size_t len) {
     if (n > 0) return n;
     int err = SSL_get_error(conn->ssl, n);
     if (err == SSL_ERROR_ZERO_RETURN) return 0;
-    if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+    if (err == SSL_ERROR_WANT_READ) {
         errno = EAGAIN;
-        return -1;
+        return WS_TLS_NB_WANT_READ;
+    }
+    if (err == SSL_ERROR_WANT_WRITE) {
+        errno = EAGAIN;
+        return WS_TLS_NB_WANT_WRITE;
     }
     if (err == SSL_ERROR_SYSCALL && n == 0) return 0; /* EOF without close_notify */
     if (err != SSL_ERROR_SYSCALL) errno = EPROTO;
@@ -131,9 +138,13 @@ static ssize_t ws_tls_send_nb(void *tls, const void *buf, size_t len) {
     int n = SSL_write(conn->ssl, buf, ws_tls_clamp(len));
     if (n > 0) return n;
     int err = SSL_get_error(conn->ssl, n);
-    if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+    if (err == SSL_ERROR_WANT_READ) {
         errno = EAGAIN;
-        return -1;
+        return WS_TLS_NB_WANT_READ;
+    }
+    if (err == SSL_ERROR_WANT_WRITE) {
+        errno = EAGAIN;
+        return WS_TLS_NB_WANT_WRITE;
     }
     if (err != SSL_ERROR_SYSCALL) errno = EPIPE;
     return -1;

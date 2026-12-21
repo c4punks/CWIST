@@ -15,12 +15,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 /** @brief DTLS record/link MTU assumed for the media path (bytes).
  * Used to size outgoing DTLS records so they fit typical UDP/ICE paths
  * without IP fragmentation.
  */
 #define CWIST_DTLS_MTU 1200
+#define CWIST_DTLS_CERT_BACKDATE_SEC (60L * 60L * 24L)
+#define CWIST_DTLS_CERT_LIFETIME_SEC (60L * 60L * 24L * 30L)
 
 /** @brief Generate an ephemeral self-signed ECDSA certificate for DTLS.
  * @param cert_out Receives a new X509 certificate; set to NULL on entry
@@ -59,8 +62,8 @@ int cwist_dtls_generate_cert(X509 **cert_out, EVP_PKEY **pkey_out) {
     }
     X509_set_version(cert, 2);
     ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
-    X509_gmtime_adj(X509_getm_notBefore(cert), 0);
-    X509_gmtime_adj(X509_getm_notAfter(cert), 60L * 60L * 24L * 30);
+    X509_gmtime_adj(X509_getm_notBefore(cert), -CWIST_DTLS_CERT_BACKDATE_SEC);
+    X509_gmtime_adj(X509_getm_notAfter(cert), CWIST_DTLS_CERT_LIFETIME_SEC);
     X509_set_pubkey(cert, pkey);
     X509_NAME *name = X509_get_subject_name(cert);
     X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const uint8_t *)"cwist-webrtc", -1, -1, 0);
@@ -73,6 +76,14 @@ int cwist_dtls_generate_cert(X509 **cert_out, EVP_PKEY **pkey_out) {
     *cert_out = cert;
     *pkey_out = pkey;
     return 0;
+}
+
+bool cwist_dtls_cert_needs_rotation(const X509 *cert, long margin_sec) {
+    if (!cert) return true;
+    const ASN1_TIME *not_after = X509_get0_notAfter(cert);
+    if (!not_after) return true;
+    time_t threshold = time(NULL) + (time_t)margin_sec;
+    return X509_cmp_time(not_after, &threshold) <= 0;
 }
 
 /** @brief Compute the SHA-256 fingerprint of a certificate in SDP format.

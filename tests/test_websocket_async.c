@@ -29,6 +29,7 @@
 #include <cwist/net/websocket/websocket_async.h>
 #include <cwist/sys/io/reactor.h>
 #include "../src/net/websocket/ws_async_internal.h"
+#include "../src/net/websocket/ws_tls.h"
 #include <cwist/net/http/http.h>
 #include <cwist/core/mem/alloc.h>
 #include <zlib.h>
@@ -1128,7 +1129,318 @@ static void run_reap_both_slots_child(void) {
     cwist_reactor_destroy(reactor);
 }
 
+static atomic_int g_attach_park_closed;
+
+static void attach_park_on_open(cwist_websocket_async *ws, void *user_data) {
+    (void)user_data;
+    size_t len = 512 * 1024;
+    uint8_t *big = (uint8_t *)cwist_alloc(len);
+    assert(big);
+    memset(big, 'P', len);
+    assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_BINARY, big, len) == 0);
+    cwist_free(big);
+}
+
+static void attach_park_on_close(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_fetch_add(&g_attach_park_closed, 1);
+}
+
+/* Regression for #1862 finding 1: on single-slot epoll, if on_open() queues
+ * a parked write (arming EPOLLOUT), ws_async_sweep_link_and_add() must NOT
+ * overwrite EPOLLOUT with EPOLLIN. Queued frames must drain, read must
+ * re-arm afterwards, and disconnect must fire on_close (no fd/struct leak). */
+static void run_single_slot_attach_parked_write_child(void) {
+    setenv("CWIST_REACTOR_BACKEND", "epoll", 1);
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "300", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+    atomic_store(&g_attach_park_closed, 0);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    int small = 4096;
+    assert(setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)) == 0);
+    assert(setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, &small, sizeof(small)) == 0);
+
+    cwist_websocket_async *ws = cwist_websocket_async_attach_full(
+        sv[0], reactor, on_message, attach_park_on_open, attach_park_on_close, NULL, NULL, 0, 0,
+        NULL);
+    assert(ws);
+    assert(cwist_websocket_async_buffered_amount(ws) > 0);
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Read the entire 512 KiB parked binary frame from on_open(). */
+    struct pollfd pfd = {.fd = sv[1], .events = POLLIN};
+    assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+    uint8_t head[10];
+    assert(read(sv[1], head, 2) == 2);
+    assert((head[0] & 0x0F) == CWIST_WS_FRAME_BINARY);
+    uint64_t expected_len = head[1] & 0x7F;
+    if (expected_len == 126) {
+        assert(read(sv[1], head + 2, 2) == 2);
+        expected_len = ((uint64_t)head[2] << 8) | head[3];
+    } else if (expected_len == 127) {
+        size_t got_ext = 0;
+        while (got_ext < 8) {
+            ssize_t r = read(sv[1], head + 2 + got_ext, 8 - got_ext);
+            assert(r > 0);
+            got_ext += (size_t)r;
+        }
+        expected_len = 0;
+        for (int i = 0; i < 8; i++) expected_len = (expected_len << 8) | head[2 + i];
+    }
+    assert(expected_len == 512 * 1024);
+    uint8_t *buf = (uint8_t *)cwist_alloc(65536);
+    assert(buf);
+    uint64_t got = 0;
+    while (got < expected_len) {
+        assert(poll(&pfd, 1, TIMEOUT_MS) == 1);
+        size_t want = expected_len - got < 65536 ? (size_t)(expected_len - got) : 65536;
+        ssize_t n = read(sv[1], buf, want);
+        assert(n > 0);
+        got += (uint64_t)n;
+    }
+    cwist_free(buf);
+
+    /* Read side must have re-armed after write drained. */
+    write_masked(sv[1], 0x81, (const uint8_t *)"after-park", 10);
+    recorded_msg_t msg;
+    wait_for_message(&msg);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 10 &&
+           memcmp(msg.payload, "after-park", 10) == 0);
+
+    /* Closing peer fd must tear down cleanly and invoke on_close once. */
+    close(sv[1]);
+    for (int i = 0; i < 500 && atomic_load(&g_attach_park_closed) == 0; i++) {
+        struct timespec nap = {.tv_sec = 0, .tv_nsec = 10 * 1000 * 1000};
+        nanosleep(&nap, NULL);
+    }
+    assert(atomic_load(&g_attach_park_closed) == 1);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("single-slot epoll attach with parked write (#1862): ok\n");
+}
+
+/* Mock TLS transport for #1862 findings 2 & 3 (WANT_READ/WANT_WRITE and attach budget). */
+typedef struct {
+    int fd;
+    int mode; /* 1 = send WANT_READ until peer sends 1 byte; 2 = recv WANT_WRITE once; 3 = pre-buffered burst */
+    atomic_int send_calls;
+    atomic_int recv_calls;
+    atomic_size_t recv_bytes;
+    uint8_t *burst;
+    size_t burst_len;
+    size_t burst_off;
+    bool sent_want_write_frame;
+} mock_tls_t;
+
+static ssize_t mock_tls_recv(void *tls, void *buf, size_t len) {
+    mock_tls_t *m = (mock_tls_t *)tls;
+    int call = atomic_fetch_add(&m->recv_calls, 1);
+    if (m->mode == 2) {
+        if (call == 0) {
+            errno = EAGAIN;
+            return -3; /* WS_TLS_NB_WANT_WRITE */
+        }
+        if (!m->sent_want_write_frame) {
+            m->sent_want_write_frame = true;
+            /* Masked FIN text frame carrying "want-write-ok" (13 bytes). */
+            static const char text[] = "want-write-ok";
+            uint8_t frame[2 + 4 + 13];
+            frame[0] = 0x81;
+            frame[1] = 0x80 | 13;
+            frame[2] = 0x11;
+            frame[3] = 0x22;
+            frame[4] = 0x33;
+            frame[5] = 0x44;
+            for (size_t i = 0; i < 13; i++) frame[6 + i] = (uint8_t)text[i] ^ frame[2 + (i % 4)];
+            assert(len >= sizeof(frame));
+            memcpy(buf, frame, sizeof(frame));
+            return (ssize_t)sizeof(frame);
+        }
+        return recv(m->fd, buf, len, MSG_DONTWAIT);
+    }
+    if (m->mode == 3) {
+        if (m->burst_off < m->burst_len) {
+            size_t take = m->burst_len - m->burst_off;
+            if (take > len) take = len;
+            memcpy(buf, m->burst + m->burst_off, take);
+            m->burst_off += take;
+            atomic_fetch_add(&m->recv_bytes, take);
+            return (ssize_t)take;
+        }
+        errno = EAGAIN;
+        return -2; /* WS_TLS_NB_WANT_READ */
+    }
+    ssize_t n = recv(m->fd, buf, len, MSG_DONTWAIT);
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return -2;
+    return n;
+}
+
+static ssize_t mock_tls_send(void *tls, const void *buf, size_t len) {
+    mock_tls_t *m = (mock_tls_t *)tls;
+    atomic_fetch_add(&m->send_calls, 1);
+    if (m->mode == 1) {
+        /* Require 1 trigger byte from the peer before allowing write to succeed. */
+        uint8_t trig;
+        ssize_t r = recv(m->fd, &trig, 1, MSG_DONTWAIT);
+        if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            errno = EAGAIN;
+            return -2; /* WS_TLS_NB_WANT_READ */
+        }
+        if (r <= 0) return -1;
+        m->mode = 0;
+    }
+    ssize_t n = send(m->fd, buf, len, MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return -3;
+    return n;
+}
+
+static void mock_tls_close(void *tls) {
+    mock_tls_t *m = (mock_tls_t *)tls;
+    close(m->fd);
+    free(m->burst);
+    free(m);
+}
+
+static const cwist_ws_async_tls_ops g_mock_tls_ops = {
+    .recv = mock_tls_recv,
+    .send = mock_tls_send,
+    .close = mock_tls_close,
+};
+
+static void tls_send_hello_on_open(cwist_websocket_async *ws, void *user_data) {
+    (void)user_data;
+    assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"hello-tls", 9) ==
+           0);
+}
+
+static atomic_int g_burst_msgs;
+
+static void burst_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_fetch_add(&g_burst_msgs, 1);
+    cwist_websocket_frame_destroy(frame);
+}
+
+/* Regression for #1862 findings 2 & 3:
+ * - SSL_write WANT_READ arms POLLIN (no POLLOUT busy-spin).
+ * - SSL_read WANT_WRITE arms POLLOUT (no POLLIN stall).
+ * - Initial TLS drain during attach is bounded by WS_ASYNC_READ_BUDGET (256 KiB)
+ *   and remaining buffered bytes resume on the reactor without further fd events. */
+static void run_tls_direction_and_budget_child(void) {
+    setenv("CWIST_REACTOR_BACKEND", "epoll", 1);
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+
+    /* Part A: send WANT_READ waits on POLLIN without busy-spinning. */
+    int sv_wr[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_wr) == 0);
+    mock_tls_t *m_wr = calloc(1, sizeof(*m_wr));
+    assert(m_wr);
+    m_wr->fd = sv_wr[0];
+    m_wr->mode = 1;
+    assert(cwist_websocket_async_attach_tls(sv_wr[0], m_wr, &g_mock_tls_ops, reactor, on_message,
+                                            tls_send_hello_on_open, NULL, NULL, NULL, 0, 0,
+                                            NULL) != NULL);
+
+    /* Part B: recv WANT_WRITE wakes on POLLOUT without peer sending any byte. */
+    int sv_rw[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_rw) == 0);
+    mock_tls_t *m_rw = calloc(1, sizeof(*m_rw));
+    assert(m_rw);
+    m_rw->fd = sv_rw[0];
+    m_rw->mode = 2;
+    assert(cwist_websocket_async_attach_tls(sv_rw[0], m_rw, &g_mock_tls_ops, reactor, on_message,
+                                            NULL, NULL, NULL, NULL, 0, 0, NULL) != NULL);
+
+    /* Part C: initial TLS drain capped at WS_ASYNC_READ_BUDGET (256 KiB). */
+    int sv_b[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_b) == 0);
+    mock_tls_t *m_b = calloc(1, sizeof(*m_b));
+    assert(m_b);
+    m_b->fd = sv_b[0];
+    m_b->mode = 3;
+    /* 600 frames x 1000-byte payload (> 600 KiB > 256 KiB budget). */
+    const int nframes = 600;
+    const size_t plen = 1000;
+    const size_t flen = 4 + 4 + plen; /* 2 hdr + 2 ext16 + 4 mask + payload */
+    m_b->burst_len = (size_t)nframes * flen;
+    m_b->burst = malloc(m_b->burst_len);
+    assert(m_b->burst);
+    for (int i = 0; i < nframes; i++) {
+        uint8_t *f = m_b->burst + (size_t)i * flen;
+        f[0] = 0x82; /* FIN binary */
+        f[1] = 0x80 | 126;
+        f[2] = (uint8_t)(plen >> 8);
+        f[3] = (uint8_t)(plen & 0xFF);
+        f[4] = 0x5A;
+        f[5] = 0xA5;
+        f[6] = 0x3C;
+        f[7] = 0xC3;
+        for (size_t j = 0; j < plen; j++) f[8 + j] = (uint8_t)('x' ^ f[4 + (j % 4)]);
+    }
+    atomic_store(&g_burst_msgs, 0);
+    assert(cwist_websocket_async_attach_tls(sv_b[0], m_b, &g_mock_tls_ops, reactor,
+                                            burst_on_message, NULL, NULL, NULL, NULL, 0, 0,
+                                            NULL) != NULL);
+    /* Attach must have yielded at WS_ASYNC_READ_BUDGET (256 KiB). */
+    size_t drained_at_attach = atomic_load(&m_b->recv_bytes);
+    assert(drained_at_attach > 0 && drained_at_attach <= 256u * 1024u);
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Part B succeeds immediately via POLLOUT without peer sending anything. */
+    recorded_msg_t msg;
+    wait_for_message(&msg);
+    assert(msg.opcode == CWIST_WS_FRAME_TEXT && msg.len == 13 &&
+           memcmp(msg.payload, "want-write-ok", 13) == 0);
+
+    /* Part A: sleep 100ms before sending trigger byte; send() must NOT spin! */
+    struct timespec nap = {.tv_sec = 0, .tv_nsec = 100 * 1000 * 1000};
+    nanosleep(&nap, NULL);
+    assert(atomic_load(&m_wr->send_calls) <= 2);
+    uint8_t trig = '!';
+    assert(send(sv_wr[1], &trig, 1, MSG_NOSIGNAL) == 1);
+    uint8_t op, payload[64];
+    size_t out_len;
+    read_server_frame(sv_wr[1], &op, payload, &out_len);
+    assert(op == CWIST_WS_FRAME_TEXT && out_len == 9 && memcmp(payload, "hello-tls", 9) == 0);
+
+    /* Part C: remaining buffered frames finish draining on the reactor. */
+    for (int i = 0; i < 500 && atomic_load(&g_burst_msgs) < nframes; i++) {
+        struct timespec sl = {.tv_sec = 0, .tv_nsec = 10 * 1000 * 1000};
+        nanosleep(&sl, NULL);
+    }
+    assert(atomic_load(&g_burst_msgs) == nframes);
+
+    close(sv_wr[1]);
+    close(sv_rw[1]);
+    close(sv_b[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("TLS WANT_READ/WANT_WRITE direction & attach read budget (#1862): ok\n");
+}
+
 static void test_server_close_first(void) {
+    run_in_child(run_single_slot_attach_parked_write_child);
+    run_in_child(run_tls_direction_and_budget_child);
     run_in_child(run_reap_both_slots_child);
     run_in_child(run_close_reply_child);
     run_in_child(run_close_teardown_child);

@@ -20,6 +20,8 @@
 #include "../src/net/webrtc/webrtc_internal.h"
 
 #include <assert.h>
+#include <openssl/x509.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -856,6 +858,329 @@ static void test_per_offer_creds_and_park_cap(void) {
     cwist_webrtc_ctx_free(server);
 }
 
+/* Regression for #1865: negotiated non-5000 a=sctp-port is honored by SCTP. */
+static void test_negotiated_sctp_port(void) {
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new(0);
+    assert(server);
+    test_peer *sp = calloc(1, sizeof(*sp));
+    test_peer *cp = calloc(1, sizeof(*cp));
+    assert(sp && cp);
+    cwist_webrtc_ctx_set_message_handler(server, &server_on_message, sp);
+
+    cwist_reactor_t *creactor = cwist_reactor_create();
+    assert(creactor);
+    cwist_webrtc_ctx *client = cwist_webrtc_ctx_new_on(creactor, 0);
+    assert(client);
+    cwist_webrtc_ctx_set_message_handler(client, &client_on_message, cp);
+
+    char offer[2048];
+    int n = snprintf(offer, sizeof(offer),
+                     "v=0\r\n"
+                     "o=- 337018573 2 IN IP4 127.0.0.1\r\n"
+                     "s=-\r\n"
+                     "t=0 0\r\n"
+                     "a=group:BUNDLE 0\r\n"
+                     "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                     "c=IN IP4 0.0.0.0\r\n"
+                     "a=mid:0\r\n"
+                     "a=ice-ufrag:%s\r\n"
+                     "a=ice-pwd:%s\r\n"
+                     "a=fingerprint:sha-256 %s\r\n"
+                     "a=setup:active\r\n"
+                     "a=sctp-port:5001\r\n"
+                     "a=max-message-size:262144\r\n",
+                     client->ice_ufrag, client->ice_pwd, cwist_webrtc_ctx_fingerprint(client));
+    assert(n > 0 && (size_t)n < sizeof(offer));
+
+    char answer[2048];
+    assert(cwist_webrtc_handle_offer(server, offer, answer, sizeof(answer)) == 0);
+    assert(strstr(answer, "a=sctp-port:5001\r\n") != NULL);
+    cwist_sdp_info parsed;
+    assert(cwist_sdp_parse(answer, strlen(answer), &parsed) == 0);
+    assert(parsed.sctp_port == 5001);
+
+    struct sockaddr_in remote;
+    memset(&remote, 0, sizeof(remote));
+    remote.sin_family = AF_INET;
+    remote.sin_port = htons(cwist_webrtc_ctx_port(server));
+    remote.sin_addr.s_addr = htonl(0x7F000001);
+    cwist_webrtc_conn *conn =
+        cwist_webrtc_connect(client, &remote, parsed.ice_ufrag, parsed.ice_pwd, parsed.fingerprint);
+    assert(conn);
+    /* Set negotiated port before the client reactor thread begins servicing conn. */
+    conn->sctp_port = 5001;
+
+    pthread_t th;
+    assert(pthread_create(&th, NULL, reactor_main, creactor) == 0);
+
+    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+           0);
+    assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
+    assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
+
+    cwist_webrtc_conn_close(conn);
+    cwist_webrtc_conn_release(conn);
+    cwist_webrtc_ctx_free(client);
+    cwist_reactor_stop(creactor);
+    assert(pthread_join(th, NULL) == 0);
+    cwist_reactor_destroy(creactor);
+    cwist_webrtc_ctx_free(server);
+    free(sp);
+    free(cp);
+    printf("negotiated non-5000 sctp-port (#1865): ok\n");
+}
+
+/* Regression for #1865: stale active connection at same IP:port falls back to
+ * ufrag_buckets for a newly parked offer from the same endpoint. */
+static void test_stale_conn_ufrag_fallback(void) {
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new(0);
+    assert(server);
+
+    int raw_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(raw_fd >= 0);
+    struct sockaddr_in local = {.sin_family = AF_INET,
+                                .sin_port = htons(0),
+                                .sin_addr.s_addr = htonl(0x7F000001)};
+    assert(bind(raw_fd, (struct sockaddr *)&local, sizeof(local)) == 0);
+
+    struct sockaddr_in srv_addr = {.sin_family = AF_INET,
+                                   .sin_port = htons(cwist_webrtc_ctx_port(server)),
+                                   .sin_addr.s_addr = htonl(0x7F000001)};
+
+    /* Offer 1 -> nominate from raw_fd so raw_fd is active in server->buckets. */
+    char offer1[2048], ans1[2048];
+    assert(cwist_sdp_write_offer(offer1, sizeof(offer1), cwist_webrtc_ctx_fingerprint(server),
+                                 "ufrag1", "password1111111111111111", "0") == 0);
+    assert(cwist_webrtc_handle_offer(server, offer1, ans1, sizeof(ans1)) == 0);
+    cwist_sdp_info i1;
+    assert(cwist_sdp_parse(ans1, strlen(ans1), &i1) == 0);
+
+    uint8_t req1[256], resp[256];
+    uint8_t tx1[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    char uname1[CWIST_WEBRTC_ICE_CREDENTIAL_CAP + 16];
+    snprintf(uname1, sizeof(uname1), "%s:ufrag1", i1.ice_ufrag);
+    int rlen1 = cwist_ice_stun_build_request(req1, sizeof(req1), tx1, uname1, 1);
+    assert(rlen1 > 0);
+    rlen1 = cwist_ice_stun_sign_request(req1, sizeof(req1), (size_t)rlen1, i1.ice_pwd);
+    assert(rlen1 > 0);
+    /* Retry briefly in case park_post_cb is still queued on the server reactor. */
+    bool got1 = false;
+    for (int attempt = 0; attempt < 20 && !got1; attempt++) {
+        assert(sendto(raw_fd, req1, (size_t)rlen1, 0, (struct sockaddr *)&srv_addr,
+                      sizeof(srv_addr)) == rlen1);
+        struct pollfd pfd = {.fd = raw_fd, .events = POLLIN};
+        if (poll(&pfd, 1, 100) == 1) {
+            ssize_t n = recv(raw_fd, resp, sizeof(resp), 0);
+            struct sockaddr_in mapped;
+            if (n > 0 && cwist_ice_stun_parse_response(resp, (size_t)n, tx1, i1.ice_pwd, &mapped))
+                got1 = true;
+        }
+    }
+    assert(got1);
+
+    /* Offer 2 -> nominate from the EXACT SAME raw_fd while offer 1 is still active. */
+    char offer2[2048], ans2[2048];
+    assert(cwist_sdp_write_offer(offer2, sizeof(offer2), cwist_webrtc_ctx_fingerprint(server),
+                                 "ufrag2", "password2222222222222222", "0") == 0);
+    assert(cwist_webrtc_handle_offer(server, offer2, ans2, sizeof(ans2)) == 0);
+    cwist_sdp_info i2;
+    assert(cwist_sdp_parse(ans2, strlen(ans2), &i2) == 0);
+
+    uint8_t req2[256];
+    uint8_t tx2[12] = {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    char uname2[CWIST_WEBRTC_ICE_CREDENTIAL_CAP + 16];
+    snprintf(uname2, sizeof(uname2), "%s:ufrag2", i2.ice_ufrag);
+    int rlen2 = cwist_ice_stun_build_request(req2, sizeof(req2), tx2, uname2, 2);
+    assert(rlen2 > 0);
+    rlen2 = cwist_ice_stun_sign_request(req2, sizeof(req2), (size_t)rlen2, i2.ice_pwd);
+    assert(rlen2 > 0);
+    bool got2 = false;
+    for (int attempt = 0; attempt < 20 && !got2; attempt++) {
+        assert(sendto(raw_fd, req2, (size_t)rlen2, 0, (struct sockaddr *)&srv_addr,
+                      sizeof(srv_addr)) == rlen2);
+        struct pollfd pfd = {.fd = raw_fd, .events = POLLIN};
+        if (poll(&pfd, 1, 100) == 1) {
+            ssize_t n = recv(raw_fd, resp, sizeof(resp), 0);
+            struct sockaddr_in mapped;
+            if (n > 0 && cwist_ice_stun_parse_response(resp, (size_t)n, tx2, i2.ice_pwd, &mapped))
+                got2 = true;
+        }
+    }
+    assert(got2);
+
+    close(raw_fd);
+    cwist_webrtc_ctx_free(server);
+    printf("stale active conn falls back to ufrag_buckets (#1865): ok\n");
+}
+
+/* Regression for #1865: DTLS cert backdates notBefore by 24h and rotates within 24h of expiry. */
+static void test_dtls_cert_backdate_and_rotation(void) {
+    X509 *cert = NULL;
+    EVP_PKEY *pkey = NULL;
+    assert(cwist_dtls_generate_cert(&cert, &pkey) == 0);
+    time_t half_day_ago = time(NULL) - (12L * 3600L);
+    assert(X509_cmp_time(X509_get0_notBefore(cert), &half_day_ago) < 0);
+    assert(!cwist_dtls_cert_needs_rotation(cert, 86400L));
+    X509_free(cert);
+    EVP_PKEY_free(pkey);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new_on(reactor, 0);
+    assert(server);
+
+    char old_fp[128];
+    snprintf(old_fp, sizeof(old_fp), "%s", cwist_webrtc_ctx_fingerprint(server));
+    /* Force cert to expire in 1 hour (inside the 24h rotation window). */
+    X509_gmtime_adj(X509_getm_notAfter(server->cert), 3600L);
+    assert(cwist_dtls_cert_needs_rotation(server->cert, 86400L));
+
+    char offer[2048], answer[2048];
+    assert(cwist_sdp_write_offer(offer, sizeof(offer), old_fp, "rot_u", "rot_password_1234567890",
+                                 "0") == 0);
+    assert(cwist_webrtc_handle_offer(server, offer, answer, sizeof(answer)) == 0);
+
+    const char *new_fp = cwist_webrtc_ctx_fingerprint(server);
+    assert(strcmp(old_fp, new_fp) != 0);
+    assert(strstr(answer, new_fp) != NULL);
+    assert(!cwist_dtls_cert_needs_rotation(server->cert, 86400L));
+
+    /* Clean up on the reactor thread. */
+    pthread_t th;
+    assert(pthread_create(&th, NULL, reactor_main, reactor) == 0);
+    cwist_webrtc_ctx_free(server);
+    cwist_reactor_stop(reactor);
+    assert(pthread_join(th, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("DTLS cert backdate & pre-expiry rotation (#1865): ok\n");
+}
+
+typedef struct {
+    cwist_webrtc_conn *conn;
+    int count;
+    const char *payload;
+    atomic_int *go;
+} kick_sender_arg;
+
+static void *kick_sender_thread(void *arg) {
+    kick_sender_arg *a = (kick_sender_arg *)arg;
+    while (!atomic_load(a->go)) sched_yield();
+    for (int i = 0; i < a->count; i++) {
+        (void)cwist_webrtc_conn_send(a->conn, 1, (const uint8_t *)a->payload, strlen(a->payload),
+                                     CWIST_WEBRTC_DATA_BINARY);
+    }
+    return NULL;
+}
+
+typedef struct {
+    cwist_webrtc_ctx *server;
+    atomic_int done;
+    int flush_rc;
+    uint16_t pending_after;
+} dcep_ack_probe_t;
+
+static void dcep_ack_probe_cb(void *arg) {
+    dcep_ack_probe_t *p = (dcep_ack_probe_t *)arg;
+    struct cwist_webrtc_conn *sconn = NULL;
+    for (uint32_t i = 0; i < p->server->nbuckets && !sconn; i++) sconn = p->server->buckets[i];
+    assert(sconn && sconn->ch_bits && sconn->ch_bits_len > 0);
+    /* Mark stream 1 as CH_BIT_ACK_PENDING (bit 2 of nibble 1) and flush. */
+    sconn->ch_bits[(1 * 4 + 2) / 8] |= (uint8_t)(1u << ((1 * 4 + 2) % 8));
+    sconn->dcep_ack_pending = 1;
+    p->flush_rc = cwist_sctp_flush_pending_acks(sconn);
+    p->pending_after = sconn->dcep_ack_pending;
+    atomic_store(&p->done, 1);
+}
+
+/* Regression for #1865: concurrent multi-thread kick_post + teardown + DCEP_ACK retry. */
+static void test_concurrent_kick_and_dcep_ack_retry(void) {
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new(0);
+    cwist_webrtc_ctx *client = cwist_webrtc_ctx_new(0);
+    assert(server && client);
+    test_peer *sp = calloc(1, sizeof(*sp));
+    test_peer *cp = calloc(1, sizeof(*cp));
+    assert(sp && cp);
+    cwist_webrtc_ctx_set_message_handler(server, &server_on_message, sp);
+    cwist_webrtc_ctx_set_message_handler(client, &client_on_message, cp);
+
+    cwist_webrtc_conn *conn = dial(server, client);
+    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+           0);
+    assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
+    assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
+
+    /* Phase 1: 4 threads concurrently send 50 messages each -> all 200 arrive. */
+    atomic_int go = 0;
+    pthread_t threads[4];
+    kick_sender_arg args[4];
+    for (int i = 0; i < 4; i++) {
+        args[i].conn = conn;
+        args[i].count = 50;
+        args[i].payload = "ping";
+        args[i].go = &go;
+        assert(pthread_create(&threads[i], NULL, kick_sender_thread, &args[i]) == 0);
+    }
+    atomic_store(&go, 1);
+    for (int i = 0; i < 4; i++) assert(pthread_join(threads[i], NULL) == 0);
+    assert(wait_flag(&sp->got_ping, 201, 10000) == 0);
+
+    /* Phase 2: 4 threads concurrently hammer send while close/teardown runs. */
+    atomic_store(&go, 0);
+    for (int i = 0; i < 4; i++) {
+        args[i].count = 200;
+        args[i].payload = "noop";
+        assert(pthread_create(&threads[i], NULL, kick_sender_thread, &args[i]) == 0);
+    }
+    atomic_store(&go, 1);
+    usleep(500);
+    cwist_webrtc_conn_close(conn);
+    for (int i = 0; i < 4; i++) assert(pthread_join(threads[i], NULL) == 0);
+    assert(wait_detached(conn, 10000) == 0);
+
+    cwist_webrtc_conn_release(conn);
+    cwist_webrtc_ctx_free(client);
+    cwist_webrtc_ctx_free(server);
+    free(sp);
+    free(cp);
+
+    /* Verify DCEP_ACK pending retry flushes cleanly on an established conn. */
+    cwist_reactor_t *sreactor = cwist_reactor_create();
+    assert(sreactor);
+    server = cwist_webrtc_ctx_new_on(sreactor, 0);
+    client = cwist_webrtc_ctx_new(0);
+    assert(server && client);
+    sp = calloc(1, sizeof(*sp));
+    cp = calloc(1, sizeof(*cp));
+    cwist_webrtc_ctx_set_message_handler(server, &server_on_message, sp);
+    cwist_webrtc_ctx_set_message_handler(client, &client_on_message, cp);
+    pthread_t sth;
+    assert(pthread_create(&sth, NULL, reactor_main, sreactor) == 0);
+
+    conn = dial(server, client);
+    assert(cwist_webrtc_conn_send(conn, 1, (const uint8_t *)"ping", 4, CWIST_WEBRTC_DATA_BINARY) ==
+           0);
+    assert(wait_flag(&sp->got_ping, 1, 10000) == 0);
+    assert(wait_flag(&cp->got_pong, 1, 5000) == 0);
+
+    dcep_ack_probe_t probe = {.server = server, .done = 0, .flush_rc = -1, .pending_after = 99};
+    cwist_reactor_post_t post = {.cb = dcep_ack_probe_cb, .ctx = &probe};
+    assert(cwist_reactor_post(sreactor, &post));
+    assert(wait_flag(&probe.done, 1, 5000) == 0);
+    assert(probe.flush_rc == 0);
+    assert(probe.pending_after == 0);
+
+    cwist_webrtc_conn_close(conn);
+    cwist_webrtc_conn_release(conn);
+    cwist_webrtc_ctx_free(server);
+    cwist_reactor_stop(sreactor);
+    assert(pthread_join(sth, NULL) == 0);
+    cwist_reactor_destroy(sreactor);
+    cwist_webrtc_ctx_free(client);
+    free(sp);
+    free(cp);
+    printf("concurrent kick_post & DCEP_ACK retry (#1865): ok\n");
+}
+
 int main(void) {
     unit_checks();
     test_end_to_end();
@@ -864,6 +1189,10 @@ int main(void) {
     test_send_queue_cap();
     test_external_reactor();
     test_per_offer_creds_and_park_cap();
+    test_negotiated_sctp_port();
+    test_stale_conn_ufrag_fallback();
+    test_dtls_cert_backdate_and_rotation();
+    test_concurrent_kick_and_dcep_ack_retry();
     printf("test_webrtc: all assertions passed\n");
     return 0;
 }
