@@ -181,6 +181,36 @@ void cwist_mux_router_destroy(cwist_mux_router *router) {
 }
 
 /**
+ * @brief Count literal path segments (separated by '/') before the trailing '*'.
+ */
+static size_t mux_wildcard_segment_depth(const char *path, size_t len) {
+    size_t depth = 0;
+    size_t prefix_len = (len > 0 && path[len - 1] == '*') ? len - 1 : len;
+    for (size_t i = 0; i < prefix_len; i++) {
+        if (path[i] == '/') depth++;
+    }
+    return depth;
+}
+
+/**
+ * @brief Compare two wildcard routes for specificity ordering.
+ *
+ * Deeper paths win over shallower ones (e.g., "/users/:id/files/<star>" before
+ * "/users/<star>"), non-parametric wildcards win over parametric ones at the same
+ * depth (e.g., "/users/me/<star>" before "/users/:user_id/<star>"), and longer literal
+ * prefixes win on ties. Equal specificity preserves registration order (#959).
+ */
+static bool mux_wildcard_comes_before(const cwist_mux_route *existing, size_t new_depth,
+                                      bool new_parametric, size_t new_len) {
+    if (!existing || !existing->path || !existing->path->data) return false;
+    size_t ex_len = strlen(existing->path->data);
+    size_t ex_depth = mux_wildcard_segment_depth(existing->path->data, ex_len);
+    if (ex_depth != new_depth) return ex_depth > new_depth;
+    if (existing->is_parametric != new_parametric) return !existing->is_parametric;
+    return ex_len >= new_len;
+}
+
+/**
  * @brief Register a method/path pair with a plain or a context-carrying handler.
  * @param router Router that will own the route metadata.
  * @param method HTTP method to match.
@@ -244,12 +274,13 @@ static bool mux_add_route(cwist_mux_router *router, cwist_http_method_t method, 
     route->is_wildcard = (path_len > 0 && path[path_len - 1] == '*');
 
     if (route->is_wildcard) {
-        /* Most specific first: a longer literal prefix is tried before a
-         * shorter one, so "/static/<star>" wins over "/<star>" whatever the
-         * registration order. Equal prefixes keep registration order (#959). */
+        /* Most specific first: deeper prefixes, then non-parametric over
+         * parametric at the same depth, then longer prefixes, preserving
+         * registration order on ties (#959, #1868). */
+        size_t new_depth = mux_wildcard_segment_depth(path, path_len);
         cwist_mux_route **link = &router->wildcard_routes;
-        while (*link && (*link)->path && (*link)->path->data &&
-               strlen((*link)->path->data) >= path_len)
+        while (*link &&
+               mux_wildcard_comes_before(*link, new_depth, route->is_parametric, path_len))
             link = &(*link)->param_next;
         route->param_next = *link;
         *link = route;
@@ -370,17 +401,65 @@ static bool mux_static_path_eq(const char *route_path, const char *req_path) {
 
 /**
  * @brief Test whether a request path matches a wildcard route template.
+ *
+ * Supports both plain prefix wildcards (e.g. "/static/<star>") and combined
+ * parametric + wildcard templates (e.g. "/users/:id/<star>"). Any `:param`
+ * segments appearing before the trailing '*' are matched segment-by-segment
+ * and optionally extracted into @p out_params.
+ *
  * @param route_tmpl Route template; only templates ending in '*' are treated as wildcards.
  * @param req_path Request path to test.
- * @return true when the template ends in '*' and req_path starts with the template prefix
- *         (everything before the '*'), otherwise false.
+ * @param out_params Optional output parameter map (may be NULL). Left untouched on mismatch.
+ * @return true when the template ends in '*' and req_path matches the prefix before '*'.
  */
-static bool match_wildcard_route(const char *route_tmpl, const char *req_path) {
+static bool match_wildcard_route(const char *route_tmpl, const char *req_path,
+                                 cwist_query_map **out_params) {
     size_t len = strlen(route_tmpl);
-    if (len > 0 && route_tmpl[len - 1] == '*') {
-        size_t prefix_len = len - 1;
-        return strncmp(req_path, route_tmpl, prefix_len) == 0;
+    if (len == 0 || route_tmpl[len - 1] != '*') return false;
+
+    const char *star = route_tmpl + len - 1;
+    const char *t = route_tmpl;
+    const char *p = req_path;
+    cwist_query_map *params = NULL;
+
+    while (t < star && *p) {
+        if (*t == ':' && (t == route_tmpl || t[-1] == '/')) {
+            t++;
+            const char *t_next = strchr(t, '/');
+            const char *t_end = (t_next && t_next < star) ? t_next : star;
+            size_t t_len = (size_t)(t_end - t);
+            const char *p_next = strchr(p, '/');
+            size_t p_len = p_next ? (size_t)(p_next - p) : strlen(p);
+            char *param_value = NULL;
+            if (t_len == 0 || t_len >= 256 || p_len == 0 ||
+                cwist_http_path_segment_decode(p, p_len, out_params ? &param_value : NULL) != 0) {
+                if (params) cwist_query_map_destroy(params);
+                return false;
+            }
+            if (out_params) {
+                char param_name[256] = {0};
+                memcpy(param_name, t, t_len);
+                if (!params) params = cwist_query_map_create();
+                if (params) cwist_query_map_set(params, param_name, param_value);
+                cwist_free(param_value);
+            }
+            t += t_len;
+            p += p_len;
+        } else if (*t == *p) {
+            t++;
+            p++;
+        } else {
+            if (params) cwist_query_map_destroy(params);
+            return false;
+        }
     }
+
+    if (t == star) {
+        if (out_params) *out_params = params;
+        return true;
+    }
+
+    if (params) cwist_query_map_destroy(params);
     return false;
 }
 
@@ -427,11 +506,10 @@ static void run_middleware_chain(cwist_mux_route *route, cwist_http_request *req
 
 /**
  * @brief Look up a registered route for a method/path pair without dispatching to it.
- * @param router Router whose exact and parametric routes are searched.
+ * @param router Router whose exact, parametric, and wildcard routes are searched.
  * @param method HTTP method to match.
  * @param path Request path to resolve; NULL is treated as the root.
- * @return Matching route record, or NULL when no exact or parametric route matches.
- * @note Wildcard routes are not considered by this lookup.
+ * @return Matching route record, or NULL when no route matches.
  */
 cwist_mux_route *cwist_mux_find_route(cwist_mux_router *router, cwist_http_method_t method,
                                       const char *path) {
@@ -465,6 +543,14 @@ cwist_mux_route *cwist_mux_find_route(cwist_mux_router *router, cwist_http_metho
                 if (dummy) cwist_query_map_destroy(dummy);
                 return curr;
             }
+        }
+        curr = curr->param_next;
+    }
+    curr = router->wildcard_routes;
+    while (curr) {
+        if (curr->method == method && curr->path && curr->path->data &&
+            match_wildcard_route(curr->path->data, path, NULL)) {
+            return curr;
         }
         curr = curr->param_next;
     }
@@ -640,14 +726,21 @@ static bool mux_serve_method(cwist_mux_router *router, cwist_http_request *req,
 
     curr = router->wildcard_routes;
     while (curr) {
-        if (curr->method == method && curr->path && curr->path->data &&
-            match_wildcard_route(curr->path->data, path)) {
-            if (curr->middleware) {
-                run_middleware_chain(curr, req, res);
-            } else {
-                mux_route_call(curr, req, res);
+        if (curr->method == method && curr->path && curr->path->data) {
+            cwist_query_map *extracted_params = NULL;
+            if (match_wildcard_route(curr->path->data, path,
+                                     curr->is_parametric ? &extracted_params : NULL)) {
+                if (extracted_params) {
+                    if (req->path_params) cwist_query_map_destroy(req->path_params);
+                    req->path_params = extracted_params;
+                }
+                if (curr->middleware) {
+                    run_middleware_chain(curr, req, res);
+                } else {
+                    mux_route_call(curr, req, res);
+                }
+                return true;
             }
-            return true;
         }
         curr = curr->param_next;
     }
@@ -660,7 +753,7 @@ static bool mux_method_not_allowed(cwist_mux_router *router, const char *path,
     for (cwist_mux_route *route = router->routes; route; route = route->next) {
         if (!route->path || !route->path->data || route->method >= CWIST_HTTP_UNKNOWN) continue;
         bool match = route->is_wildcard
-                         ? match_wildcard_route(route->path->data, path)
+                         ? match_wildcard_route(route->path->data, path, NULL)
                          : route->is_parametric
                                ? match_parametric_route(route->path->data, path, NULL)
                                : mux_static_path_eq(route->path->data, path);

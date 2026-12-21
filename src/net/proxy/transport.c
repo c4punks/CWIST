@@ -161,31 +161,59 @@ static int proxy_transport_upstream(const char *target_host, unsigned short targ
     return fd;
 }
 
-static bool proxy_transport_send_all(int fd, const unsigned char *buf, size_t len,
-                                     uint64_t *last_active_ms) {
-    size_t off = 0;
-    uint64_t deadline = proxy_transport_now_ms() + PROXY_TRANSPORT_IDLE_TIMEOUT_MS;
-    while (off < len && proxy_transport_active()) {
-        ssize_t n = send(fd, buf + off, len - off, MSG_NOSIGNAL);
+typedef struct proxy_tcp_buf {
+    unsigned char data[16384];
+    size_t off;
+    size_t len;
+} proxy_tcp_buf;
+
+/* Flush as many bytes as possible from @p b into non-blocking socket @p fd.
+ * Returns true if the socket remains writable (either drained or EAGAIN),
+ * false on a hard write error. */
+static bool proxy_tcp_flush_buf(int fd, proxy_tcp_buf *b, uint64_t *last_active_ms) {
+    while (b->len > 0) {
+        ssize_t n = send(fd, b->data + b->off, b->len, MSG_NOSIGNAL);
         if (n > 0) {
-            off += (size_t)n;
+            b->off += (size_t)n;
+            b->len -= (size_t)n;
+            if (b->len == 0) b->off = 0;
             *last_active_ms = proxy_transport_now_ms();
             continue;
         }
         if (n < 0 && errno == EINTR) continue;
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            uint64_t now = proxy_transport_now_ms();
-            if (now >= deadline) return false;
-            uint64_t remaining = deadline - now;
-            int timeout =
-                remaining > PROXY_TRANSPORT_POLL_MS ? PROXY_TRANSPORT_POLL_MS : (int)remaining;
-            struct pollfd pfd = {.fd = fd, .events = POLLOUT};
-            if (poll(&pfd, 1, timeout) < 0 && errno != EINTR) return false;
-            continue;
-        }
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return true;
         return false;
     }
-    return off == len;
+    return true;
+}
+
+/* Read available bytes from non-blocking socket @p fd into @p b.
+ * Sets @p *rd_open = false on EOF or hard read error. */
+static void proxy_tcp_read_buf(int fd, proxy_tcp_buf *b, bool *rd_open, uint64_t *last_active_ms) {
+    if (b->off > 0 && b->len > 0) {
+        memmove(b->data, b->data + b->off, b->len);
+        b->off = 0;
+    } else if (b->len == 0) {
+        b->off = 0;
+    }
+    size_t avail = sizeof(b->data) - b->len;
+    if (avail == 0) return;
+    for (;;) {
+        ssize_t n = recv(fd, b->data + b->len, avail, 0);
+        if (n > 0) {
+            b->len += (size_t)n;
+            *last_active_ms = proxy_transport_now_ms();
+            return;
+        }
+        if (n == 0) {
+            *rd_open = false;
+            return;
+        }
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+        *rd_open = false;
+        return;
+    }
 }
 
 static void *proxy_tcp_relay(void *arg) {
@@ -202,45 +230,97 @@ static void *proxy_tcp_relay(void *arg) {
         return NULL;
     }
     proxy_transport_set_nonblock(client_fd);
-    bool client_open = true;
-    bool upstream_open = true;
+    bool client_rd_open = true;
+    bool upstream_rd_open = true;
+    bool client_wr_closed = false;
+    bool upstream_wr_closed = false;
+    proxy_tcp_buf c2u = {.off = 0, .len = 0};
+    proxy_tcp_buf u2c = {.off = 0, .len = 0};
     uint64_t last_active_ms = proxy_transport_now_ms();
-    unsigned char buf[16384];
-    while ((client_open || upstream_open) && proxy_transport_active()) {
+
+    while (proxy_transport_active()) {
+        if (!client_rd_open && c2u.len == 0 && !upstream_wr_closed) {
+            (void)shutdown(upstream_fd, SHUT_WR);
+            upstream_wr_closed = true;
+        }
+        if (!upstream_rd_open && u2c.len == 0 && !client_wr_closed) {
+            (void)shutdown(client_fd, SHUT_WR);
+            client_wr_closed = true;
+        }
+        if (client_wr_closed && upstream_wr_closed) break;
+
         uint64_t now = proxy_transport_now_ms();
         if (now - last_active_ms >= PROXY_TRANSPORT_IDLE_TIMEOUT_MS) break;
+
         struct pollfd fds[2] = {
-            {.fd = client_open ? client_fd : -1, .events = POLLIN},
-            {.fd = upstream_open ? upstream_fd : -1, .events = POLLIN},
+            {.fd = client_fd, .events = 0},
+            {.fd = upstream_fd, .events = 0},
         };
+        if (client_rd_open && !upstream_wr_closed && c2u.len < sizeof(c2u.data)) {
+            fds[0].events |= POLLIN;
+        }
+        if (!client_wr_closed && u2c.len > 0) {
+            fds[0].events |= POLLOUT;
+        }
+        if (fds[0].events == 0) fds[0].fd = -1;
+
+        if (upstream_rd_open && !client_wr_closed && u2c.len < sizeof(u2c.data)) {
+            fds[1].events |= POLLIN;
+        }
+        if (!upstream_wr_closed && c2u.len > 0) {
+            fds[1].events |= POLLOUT;
+        }
+        if (fds[1].events == 0) fds[1].fd = -1;
+        if (fds[0].fd < 0 && fds[1].fd < 0) break;
+
         int rc = poll(fds, 2, PROXY_TRANSPORT_POLL_MS);
         if (rc < 0) {
             if (errno == EINTR) continue;
             break;
         }
         if (rc == 0) continue;
-        if (client_open && (fds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
-            ssize_t n = recv(client_fd, buf, sizeof(buf), 0);
-            if (n > 0) {
-                last_active_ms = proxy_transport_now_ms();
-                if (!proxy_transport_send_all(upstream_fd, buf, (size_t)n, &last_active_ms)) break;
-            } else if (n == 0) {
-                client_open = false;
-                (void)shutdown(upstream_fd, SHUT_WR);
-            } else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
-                break;
+
+        /* Flush pending writes first so buffer space frees up for reads. */
+        if (!client_wr_closed && u2c.len > 0 && (fds[0].revents & (POLLOUT | POLLERR | POLLHUP))) {
+            if (!proxy_tcp_flush_buf(client_fd, &u2c, &last_active_ms)) {
+                u2c.off = 0;
+                u2c.len = 0;
+                client_wr_closed = true;
+                upstream_rd_open = false;
+                (void)shutdown(upstream_fd, SHUT_RD);
             }
         }
-        if (upstream_open && (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
-            ssize_t n = recv(upstream_fd, buf, sizeof(buf), 0);
-            if (n > 0) {
-                last_active_ms = proxy_transport_now_ms();
-                if (!proxy_transport_send_all(client_fd, buf, (size_t)n, &last_active_ms)) break;
-            } else if (n == 0) {
-                upstream_open = false;
-                (void)shutdown(client_fd, SHUT_WR);
-            } else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) {
-                break;
+        if (!upstream_wr_closed && c2u.len > 0 &&
+            (fds[1].revents & (POLLOUT | POLLERR | POLLHUP))) {
+            if (!proxy_tcp_flush_buf(upstream_fd, &c2u, &last_active_ms)) {
+                c2u.off = 0;
+                c2u.len = 0;
+                upstream_wr_closed = true;
+                client_rd_open = false;
+                (void)shutdown(client_fd, SHUT_RD);
+            }
+        }
+
+        if (client_rd_open && !upstream_wr_closed && c2u.len < sizeof(c2u.data) &&
+            (fds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
+            proxy_tcp_read_buf(client_fd, &c2u, &client_rd_open, &last_active_ms);
+            if (c2u.len > 0 && !proxy_tcp_flush_buf(upstream_fd, &c2u, &last_active_ms)) {
+                c2u.off = 0;
+                c2u.len = 0;
+                upstream_wr_closed = true;
+                client_rd_open = false;
+                (void)shutdown(client_fd, SHUT_RD);
+            }
+        }
+        if (upstream_rd_open && !client_wr_closed && u2c.len < sizeof(u2c.data) &&
+            (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+            proxy_tcp_read_buf(upstream_fd, &u2c, &upstream_rd_open, &last_active_ms);
+            if (u2c.len > 0 && !proxy_tcp_flush_buf(client_fd, &u2c, &last_active_ms)) {
+                u2c.off = 0;
+                u2c.len = 0;
+                client_wr_closed = true;
+                upstream_rd_open = false;
+                (void)shutdown(upstream_fd, SHUT_RD);
             }
         }
     }
@@ -262,9 +342,15 @@ static void *proxy_tcp_listener(void *arg) {
         if (rc == 0) continue;
         int client_fd = accept(rule->listen_fd, NULL, NULL);
         if (client_fd < 0) {
-            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNABORTED)
-                continue;
-            break;
+            int err = errno;
+            if (err == EBADF || err == EINVAL || err == ENOTSOCK || err == EFAULT) {
+                break;
+            }
+            if (err == EMFILE || err == ENFILE || err == ENOBUFS || err == ENOMEM) {
+                struct timespec backoff = {.tv_sec = 0, .tv_nsec = 20000000L};
+                (void)nanosleep(&backoff, NULL);
+            }
+            continue;
         }
         size_t active = atomic_fetch_add(&g_tcp_connection_count, 1) + 1;
         if (active > PROXY_TCP_MAX_CONNECTIONS) {
@@ -304,6 +390,32 @@ static void *proxy_tcp_listener(void *arg) {
 
 static bool proxy_udp_same_client(const proxy_udp_session *session,
                                   const struct sockaddr_storage *addr, socklen_t addr_len) {
+    if (!session || !addr) return false;
+    if (session->client_len < (socklen_t)sizeof(sa_family_t) ||
+        addr_len < (socklen_t)sizeof(sa_family_t)) {
+        return false;
+    }
+    if (session->client.ss_family != addr->ss_family) return false;
+    if (addr->ss_family == AF_INET) {
+        if (session->client_len < (socklen_t)sizeof(struct sockaddr_in) ||
+            addr_len < (socklen_t)sizeof(struct sockaddr_in)) {
+            return false;
+        }
+        const struct sockaddr_in *a = (const struct sockaddr_in *)&session->client;
+        const struct sockaddr_in *b = (const struct sockaddr_in *)addr;
+        return a->sin_port == b->sin_port && a->sin_addr.s_addr == b->sin_addr.s_addr;
+    }
+    if (addr->ss_family == AF_INET6) {
+        if (session->client_len < (socklen_t)sizeof(struct sockaddr_in6) ||
+            addr_len < (socklen_t)sizeof(struct sockaddr_in6)) {
+            return false;
+        }
+        const struct sockaddr_in6 *a = (const struct sockaddr_in6 *)&session->client;
+        const struct sockaddr_in6 *b = (const struct sockaddr_in6 *)addr;
+        return a->sin6_port == b->sin6_port &&
+               memcmp(&a->sin6_addr, &b->sin6_addr, sizeof(a->sin6_addr)) == 0 &&
+               a->sin6_scope_id == b->sin6_scope_id;
+    }
     return session->client_len == addr_len && memcmp(&session->client, addr, addr_len) == 0;
 }
 
@@ -319,6 +431,7 @@ static proxy_udp_session *proxy_udp_session_new(proxy_transport_rule *rule,
         return NULL;
     }
     session->fd = fd;
+    memset(&session->client, 0, sizeof(session->client));
     memcpy(&session->client, client, client_len);
     session->client_len = client_len;
     session->last_active_ms = now;
@@ -333,10 +446,12 @@ static proxy_udp_session *proxy_udp_session_new(proxy_transport_rule *rule,
 static void proxy_udp_flush_retired(const proxy_transport_rule *rule, proxy_udp_session *session,
                                     unsigned char *buf, size_t cap) {
     for (; session; session = session->next) {
-        for (;;) {
+        for (size_t drained = 0; drained < PROXY_UDP_MAX_BATCH; drained++) {
             ssize_t n = recv(session->fd, buf, cap, MSG_DONTWAIT);
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) break;
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
             (void)sendto(rule->listen_fd, buf, (size_t)n, MSG_NOSIGNAL,
                          (struct sockaddr *)&session->client, session->client_len);
         }
@@ -376,8 +491,11 @@ static void *proxy_udp_listener(void *arg) {
             for (size_t i = 0; i < count; i++) {
                 if (!(fds[i + 1].revents & (POLLIN | POLLERR))) continue;
                 proxy_udp_session *session = owners[i];
-                ssize_t n = recv(session->fd, buf, sizeof(buf), 0);
-                if (n > 0) {
+                ssize_t n;
+                do {
+                    n = recv(session->fd, buf, sizeof(buf), 0);
+                } while (n < 0 && errno == EINTR);
+                if (n >= 0) {
                     session->last_active_ms = now;
                     (void)sendto(rule->listen_fd, buf, (size_t)n, MSG_NOSIGNAL,
                                  (struct sockaddr *)&session->client, session->client_len);

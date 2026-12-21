@@ -11,7 +11,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -74,6 +76,7 @@ static void read_all(int fd, void *data, size_t len) {
 }
 
 static void half_close_upstream(int fd);
+static void full_duplex_upstream(int fd);
 
 static void *tcp_upstream_run(void *arg) {
     (void)arg;
@@ -91,6 +94,7 @@ static void *tcp_upstream_run(void *arg) {
         close(fd);
     }
     half_close_upstream(accept(upstream_tcp_fd, NULL, NULL));
+    full_duplex_upstream(accept(upstream_tcp_fd, NULL, NULL));
     close(upstream_tcp_fd);
     return NULL;
 }
@@ -98,12 +102,12 @@ static void *tcp_upstream_run(void *arg) {
 static void *udp_upstream_run(void *arg) {
     (void)arg;
     unsigned char buf[256];
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         struct sockaddr_storage peer;
         socklen_t peer_len = sizeof(peer);
         ssize_t n =
             recvfrom(upstream_udp_fd, buf, sizeof(buf), 0, (struct sockaddr *)&peer, &peer_len);
-        assert(n > 0);
+        assert(n >= 0);
         ssize_t sent = sendto(upstream_udp_fd, buf, (size_t)n, MSG_NOSIGNAL,
                               (struct sockaddr *)&peer, peer_len);
         assert(sent == n);
@@ -184,6 +188,72 @@ static void test_upstream_half_close(void) {
     assert(shutdown(fd, SHUT_WR) == 0);
     assert(recv(fd, answer, 1, 0) == 0);
     close(fd);
+}
+
+#define FULL_DUPLEX_BYTES (512 * 1024)
+
+static void *full_duplex_upstream_writer(void *arg) {
+    int fd = *(int *)arg;
+    unsigned char *tx = malloc(FULL_DUPLEX_BYTES);
+    assert(tx != NULL);
+    for (size_t i = 0; i < FULL_DUPLEX_BYTES; i++) tx[i] = (unsigned char)((i * 7 + 3) & 0xff);
+    write_all(fd, tx, FULL_DUPLEX_BYTES);
+    assert(shutdown(fd, SHUT_WR) == 0);
+    free(tx);
+    return NULL;
+}
+
+/* #1868: upstream writes 512 KiB concurrently while draining 512 KiB from the
+ * client, whereas the client writes all 512 KiB before reading. A blocking
+ * send_all() relay deadlocks once the client's receive buffer fills up. */
+static void full_duplex_upstream(int fd) {
+    assert(fd >= 0);
+    int buf_sz = 16384;
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buf_sz, sizeof(buf_sz));
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buf_sz, sizeof(buf_sz));
+
+    pthread_t writer;
+    assert(pthread_create(&writer, NULL, full_duplex_upstream_writer, &fd) == 0);
+
+    unsigned char *rx = malloc(FULL_DUPLEX_BYTES);
+    assert(rx != NULL);
+    read_all(fd, rx, FULL_DUPLEX_BYTES);
+    for (size_t i = 0; i < FULL_DUPLEX_BYTES; i++) {
+        assert(rx[i] == (unsigned char)((i * 13 + 5) & 0xff));
+    }
+    free(rx);
+    assert(pthread_join(writer, NULL) == 0);
+    close(fd);
+}
+
+static void test_tcp_full_duplex(void) {
+    int fd = proxy_tcp_connect();
+    assert(fd >= 0);
+    int buf_sz = 16384;
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buf_sz, sizeof(buf_sz));
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buf_sz, sizeof(buf_sz));
+    struct timeval timeout = {.tv_sec = 5};
+    assert(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0);
+    assert(setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) == 0);
+
+    unsigned char *tx = malloc(FULL_DUPLEX_BYTES);
+    unsigned char *rx = malloc(FULL_DUPLEX_BYTES);
+    assert(tx != NULL && rx != NULL);
+    for (size_t i = 0; i < FULL_DUPLEX_BYTES; i++) tx[i] = (unsigned char)((i * 13 + 5) & 0xff);
+
+    /* Write entire 512 KiB before reading any upstream reply. */
+    write_all(fd, tx, FULL_DUPLEX_BYTES);
+    assert(shutdown(fd, SHUT_WR) == 0);
+    read_all(fd, rx, FULL_DUPLEX_BYTES);
+    for (size_t i = 0; i < FULL_DUPLEX_BYTES; i++) {
+        assert(rx[i] == (unsigned char)((i * 7 + 3) & 0xff));
+    }
+    char eof = 0;
+    assert(recv(fd, &eof, 1, 0) == 0);
+    free(tx);
+    free(rx);
+    close(fd);
+    puts("test_proxy_transport: TCP full-duplex non-blocking relay passed");
 }
 
 static void test_registration_validation(void) {
@@ -359,6 +429,14 @@ static void test_udp_eviction_overlap(void) {
 }
 
 int main(void) {
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur < 4096) {
+        rlim_t target = 8192;
+        if (rl.rlim_max != RLIM_INFINITY && target > rl.rlim_max) target = rl.rlim_max;
+        rl.rlim_cur = target;
+        (void)setrlimit(RLIMIT_NOFILE, &rl);
+    }
+
     test_registration_validation();
 
     upstream_tcp_fd = loopback_socket(SOCK_STREAM, &upstream_tcp_port);
@@ -384,6 +462,7 @@ int main(void) {
     tcp_exchange("CONNECT {}\r\n", "INFO {\"server_id\":\"test\"}\r\n");
     tcp_exchange("version\r\n", "VERSION 1.6.0\r\n");
     test_upstream_half_close();
+    test_tcp_full_duplex();
 
     int udp = socket(AF_INET, SOCK_DGRAM, 0);
     assert(udp >= 0);
@@ -400,6 +479,14 @@ int main(void) {
     usleep(50000);
     udp_exchange(udp, &proxy_addr, dns_query, sizeof(dns_query));
     udp_exchange(udp, &proxy_addr, ntp_query, sizeof(ntp_query));
+    /* #1868: valid 0-byte UDP datagrams must be forwarded in both directions. */
+    {
+        unsigned char dummy = 0;
+        assert(sendto(udp, &dummy, 0, MSG_NOSIGNAL, (const struct sockaddr *)&proxy_addr,
+                      sizeof(proxy_addr)) == 0);
+        assert(recv(udp, &dummy, 1, 0) == 0);
+        puts("test_proxy_transport: UDP 0-byte datagram forwarding passed");
+    }
     close(udp);
 
     assert(pthread_join(tcp_upstream, NULL) == 0);

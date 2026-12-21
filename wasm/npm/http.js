@@ -52,6 +52,7 @@ function buildRequestBytes(init) {
   let headerLines = '';
   let hasHost = false;
   let hasLength = false;
+  let hasConnection = false;
   for (const [k, v] of Object.entries(headers)) {
     if (!HTTP_TOKEN_RE.test(k)) {
       throw new TypeError('cwist-wasm: invalid HTTP header name: ' + JSON.stringify(k));
@@ -79,13 +80,16 @@ function buildRequestBytes(init) {
         );
       }
       hasLength = true;
+    } else if (lower === 'connection') {
+      hasConnection = true;
     }
     headerLines += k + ': ' + value + '\r\n';
   }
   if (!hasHost) head += 'Host: wasm\r\n';
   head += headerLines;
   if (body.length > 0 && !hasLength) head += 'Content-Length: ' + body.length + '\r\n';
-  head += 'Connection: close\r\n\r\n';
+  if (!hasConnection) head += 'Connection: close\r\n';
+  head += '\r\n';
 
   const headBytes = ENCODER.encode(head);
   const out = new Uint8Array(headBytes.length + body.length);

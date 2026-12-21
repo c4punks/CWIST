@@ -331,6 +331,13 @@ static const char *type_str(cwist_metric_type_t t) {
     "# TYPE %s_count counter\n"                 \
     "%s_count %s\n\n"
 
+#define HISTOGRAM_FMT                  \
+    "# HELP %s %s\n"                   \
+    "# TYPE %s histogram\n"            \
+    "%s_bucket{le=\"+Inf\"} %s\n"      \
+    "%s_sum %s%s.%s\n"                 \
+    "%s_count %s\n\n"
+
 /** Format @p v in decimal, zero-padded to at least @p min_digits. */
 static const char *metric_u2s(uintmax_t v, int min_digits, char out[24]) {
     char *p = out + 23;
@@ -359,7 +366,7 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
     if (!reg) return NULL;
 
     size_t cap = 4096;
-    char *buf = malloc(cap);
+    char *buf = (char *)cwist_alloc(cap);
     if (!buf) return NULL;
     size_t len = 0;
 
@@ -376,13 +383,16 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
             raw = live * 1000;
             cnt = live;
         }
+        uintmax_t sample = (m->type == CWIST_METRIC_HISTOGRAM)
+                               ? atomic_load_explicit(&m->sum, memory_order_acquire)
+                               : raw;
         const char *sign = "";
-        uintmax_t whole = raw / 1000;
-        uintmax_t fraction = raw % 1000;
+        uintmax_t whole = sample / 1000;
+        uintmax_t fraction = sample % 1000;
         if ((m->type == CWIST_METRIC_GAUGE || m->type == CWIST_METRIC_HISTOGRAM) &&
-            (intmax_t)raw < 0) {
+            (intmax_t)sample < 0) {
             sign = "-";
-            uintmax_t magnitude = (uintmax_t)(-((intmax_t)raw + 1)) + 1;
+            uintmax_t magnitude = (uintmax_t)(-((intmax_t)sample + 1)) + 1;
             whole = magnitude / 1000;
             fraction = magnitude % 1000;
         }
@@ -391,11 +401,14 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
         const char *whole_s = metric_u2s(whole, 1, whole_buf);
         const char *fraction_s = metric_u2s(fraction, 3, fraction_buf);
         const char *cnt_s = metric_u2s(cnt, 1, cnt_buf);
-        int need =
-            snprintf(NULL, 0, METRIC_FMT, m->name, m->help, m->name, type_str(m->type), m->name,
-                     sign, whole_s, fraction_s, m->name, m->name, m->name, m->name, cnt_s);
+        int need = (m->type == CWIST_METRIC_HISTOGRAM)
+                       ? snprintf(NULL, 0, HISTOGRAM_FMT, m->name, m->help, m->name, m->name,
+                                  cnt_s, m->name, sign, whole_s, fraction_s, m->name, cnt_s)
+                       : snprintf(NULL, 0, METRIC_FMT, m->name, m->help, m->name,
+                                  type_str(m->type), m->name, sign, whole_s, fraction_s, m->name,
+                                  m->name, m->name, m->name, cnt_s);
         if (need < 0) {
-            free(buf);
+            cwist_free(buf);
             return NULL;
         }
 
@@ -403,26 +416,31 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
         if (required > cap - len) {
             size_t new_cap = cap;
             while (required > new_cap - len) new_cap *= 2;
-            char *nb = realloc(buf, new_cap);
+            char *nb = (char *)cwist_realloc(buf, new_cap);
             if (!nb) {
-                free(buf);
+                cwist_free(buf);
                 return NULL;
             }
             buf = nb;
             cap = new_cap;
         }
 
-        int written =
-            snprintf(buf + len, cap - len, METRIC_FMT, m->name, m->help, m->name, type_str(m->type),
-                     m->name, sign, whole_s, fraction_s, m->name, m->name, m->name, m->name, cnt_s);
+        int written = (m->type == CWIST_METRIC_HISTOGRAM)
+                          ? snprintf(buf + len, cap - len, HISTOGRAM_FMT, m->name, m->help,
+                                     m->name, m->name, cnt_s, m->name, sign, whole_s, fraction_s,
+                                     m->name, cnt_s)
+                          : snprintf(buf + len, cap - len, METRIC_FMT, m->name, m->help, m->name,
+                                     type_str(m->type), m->name, sign, whole_s, fraction_s,
+                                     m->name, m->name, m->name, m->name, cnt_s);
         if (written < 0 || (size_t)written >= cap - len) {
-            free(buf);
+            cwist_free(buf);
             return NULL;
         }
         len += (size_t)written;
     }
 
     buf[len] = '\0';
+    cwist_gc_scope_disown(buf);
     return buf;
 }
 
@@ -446,7 +464,7 @@ void cwist_metrics_serve_http(cwist_http_response *res) {
         return;
     }
     cwist_error_t body_err = cwist_sstring_assign(res->body, text);
-    free(text);
+    cwist_free(text);
     if (!cwist_error_is_ok(&body_err)) {
         cwist_error_dispose(&body_err);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;

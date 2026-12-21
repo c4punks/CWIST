@@ -5,6 +5,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/app.h>
+#include <cwist/sys/app/otel.h>
 #include <cwist/sys/app/middleware.h>
 #include <cwist/sys/app/test_client.h>
 #include <cwist/net/http/async.h>
@@ -155,6 +156,67 @@ int main(void) {
     FAIL_IF(!is_lower_hex(id, 32), "fresh 128-bit trace id without traceparent");
     FAIL_IF(collector_receive(lfd, export, sizeof(export)) != 0, "fresh trace span exported");
 
+    /* #1877: honor traceparent sampled bit (flags & 0x01). */
+    FAIL_IF(get_trace_id(client, "00-11112222333344445555666677778888-00f067aa0ba902b7-00", id,
+                         sizeof(id)) != 0,
+            "request with unsampled traceparent");
+    FAIL_IF(strcmp(id, "11112222333344445555666677778888") != 0,
+            "unsampled traceparent still exposes trace id to handler");
+    {
+        struct pollfd unsampled_p = {.fd = lfd, .events = POLLIN};
+        FAIL_IF(poll(&unsampled_p, 1, 250) != 0,
+                "unsampled (00) traceparent must not export span");
+    }
+    FAIL_IF(get_trace_id(client, "00-11112222333344445555666677778889-00f067aa0ba902b7-02", id,
+                         sizeof(id)) != 0,
+            "request with unsampled (02) traceparent");
+    {
+        struct pollfd unsampled_p = {.fd = lfd, .events = POLLIN};
+        FAIL_IF(poll(&unsampled_p, 1, 250) != 0,
+                "unsampled (02) traceparent must not export span");
+    }
+
+    /* #1877: custom OTLP export headers, CR/LF rejection, and full-GC survival. */
+    {
+        cwist_error_t herr = cwist_otel_set_header(NULL, "val");
+        FAIL_IF(cwist_error_is_ok(&herr), "NULL header name rejected");
+        herr = cwist_otel_set_header("", "val");
+        FAIL_IF(cwist_error_is_ok(&herr), "empty header name rejected");
+        herr = cwist_otel_set_header("Bad\r\nName", "val");
+        FAIL_IF(cwist_error_is_ok(&herr), "CRLF header name rejected");
+        herr = cwist_otel_set_header("Bad:Name", "val");
+        FAIL_IF(cwist_error_is_ok(&herr), "colon header name rejected");
+        herr = cwist_otel_set_header("Authorization", "Bearer tok\r\nX-Evil: 1");
+        FAIL_IF(cwist_error_is_ok(&herr), "CRLF header value rejected");
+
+        cwist_full_gc(true);
+        herr = cwist_otel_set_header("Authorization", "Bearer initial-tok");
+        FAIL_IF(!cwist_error_is_ok(&herr), "set Authorization header");
+        herr = cwist_otel_set_header("authorization", "Bearer secret-1877");
+        FAIL_IF(!cwist_error_is_ok(&herr), "update Authorization header case-insensitively");
+        herr = cwist_otel_set_header("X-Tenant", "acme");
+        FAIL_IF(!cwist_error_is_ok(&herr), "set X-Tenant header");
+        cwist_gc_scope_flush();
+        cwist_full_gc(false);
+
+        FAIL_IF(get_trace_id(client, "00-aaaa2222333344445555666677778888-00f067aa0ba902b7-03", id,
+                             sizeof(id)) != 0,
+                "sampled (03) request with custom OTLP headers");
+        FAIL_IF(collector_receive(lfd, export, sizeof(export)) != 0,
+                "sampled (03) span exported with custom headers");
+        FAIL_IF(!strstr(export, "Authorization: Bearer secret-1877"),
+                "custom Authorization header received by collector");
+        FAIL_IF(!strstr(export, "X-Tenant: acme"), "custom X-Tenant header received by collector");
+
+        herr = cwist_otel_set_header("X-Tenant", NULL);
+        FAIL_IF(!cwist_error_is_ok(&herr), "remove X-Tenant header");
+        FAIL_IF(get_trace_id(client, NULL, id, sizeof(id)) != 0, "request after header removal");
+        FAIL_IF(collector_receive(lfd, export, sizeof(export)) != 0, "span after header removal");
+        FAIL_IF(strstr(export, "X-Tenant:") != NULL, "removed X-Tenant header no longer sent");
+        FAIL_IF(!strstr(export, "Authorization: Bearer secret-1877"),
+                "remaining Authorization header still sent");
+    }
+
     FAIL_IF(cwist_mw_otel_get_trace_id(NULL), "NULL request");
 
     cwist_http_request *deferred_req = cwist_http_request_create();
@@ -197,10 +259,16 @@ int main(void) {
     FAIL_IF(g_otel.exporter_alive || g_otel.count != 0,
             "post-shutdown otel_enqueue is a safe no-op");
 
-    /* Re-initializing after shutdown must not register duplicate atfork hooks. */
+    /* Re-initializing after shutdown must not register duplicate atfork hooks,
+     * and full-GC flushes must not free g_otel.endpoint/service_name (#1858). */
+    cwist_full_gc(true);
     cwist_middleware_func mw2 = cwist_mw_otel_trace(&cfg);
     FAIL_IF(!mw2 || !g_otel.configured || !g_otel.atfork_registered,
             "re-init after shutdown succeeds");
+    cwist_gc_scope_flush();
+    FAIL_IF(strcmp(g_otel.endpoint, endpoint) != 0 ||
+                strcmp(g_otel.service_name, "otel-test") != 0,
+            "g_otel strings survive full-GC flush");
     pid_t child = fork();
     FAIL_IF(child < 0, "fork after otel re-init");
     if (child == 0) _exit(0);
@@ -209,6 +277,29 @@ int main(void) {
                 WEXITSTATUS(cstatus) != 0,
             "child exits cleanly after otel re-init");
     otel_shutdown();
+    cwist_full_gc(false);
+
+    /* #1870: otel_shutdown() bounds total drain time across queued batches when
+     * the collector never replies (stalled socket), instead of waiting
+     * OTEL_EXPORT_TIMEOUT_MS per batch. */
+    int stall_port = 0;
+    int stall_fd = collector_listen(&stall_port);
+    FAIL_IF(stall_fd < 0, "stall socket");
+    char stall_ep[64];
+    snprintf(stall_ep, sizeof(stall_ep), "http://127.0.0.1:%d/v1/traces", stall_port);
+    cwist_otel_cfg_t stall_cfg = {
+        .endpoint = stall_ep, .service_name = "otel-stall", .queue_cap = 32, .batch_size = 1};
+    FAIL_IF(!cwist_mw_otel_trace(&stall_cfg), "stall init");
+    for (int i = 0; i < 6; i++) {
+        otel_span_t s = {.method = CWIST_HTTP_GET, .status = 200};
+        snprintf(s.path, sizeof(s.path), "/stall/%d", i);
+        otel_enqueue(&s);
+    }
+    uint64_t t0 = otel_mono_nanos();
+    otel_shutdown();
+    uint64_t elapsed_ms = (otel_mono_nanos() - t0) / 1000000ULL;
+    close(stall_fd);
+    FAIL_IF(elapsed_ms > 4500, "otel_shutdown exceeded bounded drain budget");
 
     printf("test_otel: OK\n");
     return 0;

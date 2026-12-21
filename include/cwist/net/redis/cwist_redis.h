@@ -29,6 +29,12 @@ typedef struct cwist_redis_pool cwist_redis_pool_t;
 typedef void (*cwist_redis_msg_cb)(const char *channel, const char *message, void *ctx);
 
 /**
+ * @brief Binary-safe Pub/Sub message callback carrying exact payload byte length.
+ */
+typedef void (*cwist_redis_msg_bin_cb)(const char *channel, const char *payload,
+                                       size_t payload_len, void *user_data);
+
+/**
  * @brief Open a TCP connection to a Redis server.
  *
  * @param host Hostname or IP address.
@@ -150,6 +156,23 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
                                     void *ctx);
 
 /**
+ * @brief Subscribe to channel patterns (PSUBSCRIBE) with binary-safe payload delivery.
+ *
+ * Blocks the current thread and invokes @p cb with the matched channel name,
+ * raw payload bytes (which may contain embedded NULs), and exact byte length.
+ * Stop by calling cwist_redis_close() from another thread or from @p cb.
+ *
+ * @param r          Connection. Must not be shared with other commands.
+ * @param patterns   Array of @p count pattern strings (e.g. "events:*").
+ * @param count      Number of patterns (must be > 0).
+ * @param cb         Binary-safe message callback.
+ * @param user_data  Opaque pointer forwarded to @p cb.
+ * @return 0 when stopped cleanly, negative errno on error.
+ */
+cwist_error_t cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, size_t count,
+                                     cwist_redis_msg_bin_cb cb, void *user_data);
+
+/**
  * @brief Create a Redis connection pool.
  *
  * @param host      Redis host.
@@ -158,6 +181,20 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
  * @return Pool handle, or NULL on failure.
  */
 cwist_redis_pool_t *cwist_redis_pool_create(const char *host, int port, size_t max_conns);
+
+/**
+ * @brief Configure AUTH password automatically applied to pooled and reconnected connections.
+ *
+ * Passing NULL or an empty string clears the stored password. The password buffer
+ * is cleansed with OPENSSL_cleanse() when replaced or when the pool is destroyed.
+ */
+cwist_error_t cwist_redis_pool_set_auth(cwist_redis_pool_t *pool, const char *password);
+
+/**
+ * @brief Configure logical database index (SELECT) automatically applied to pooled
+ *        and reconnected connections.
+ */
+cwist_error_t cwist_redis_pool_set_db(cwist_redis_pool_t *pool, int db_index);
 
 /**
  * @brief Destroy the pool and close all connections.

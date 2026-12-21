@@ -42,6 +42,13 @@
 #include "../websocket/ws_tls.h"
 #include "../../core/utils/json_internal.h"
 
+extern bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *variables,
+                                                      char *field_out, size_t field_cap,
+                                                      char *alias_out, size_t alias_cap,
+                                                      cJSON **args_out, char **selection_out);
+extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *variables,
+                                                     const cJSON *payload);
+
 /* graphql-ws close codes (https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md). */
 #define GQL_WS_CLOSE_BAD_REQUEST 4400
 #define GQL_WS_CLOSE_UNAUTHORIZED 4401
@@ -73,8 +80,7 @@ bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_respo
 }
 
 bool cwist_graphql_ws_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
-                                          const char *const *allowed_origins,
-                                          size_t origin_count) {
+                                          const char *const *allowed_origins, size_t origin_count) {
     if (!req || !res) return false;
     const char *offered = cwist_http_header_get(req->headers, "Sec-WebSocket-Protocol");
     if (!gql_ws_subprotocol_offered(offered)) {
@@ -83,8 +89,7 @@ bool cwist_graphql_ws_upgrade_response_ex(cwist_http_request *req, cwist_http_re
         cwist_sstring_assign(res->body, "graphql-transport-ws subprotocol required");
         return false;
     }
-    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count))
-        return false;
+    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count)) return false;
     cwist_error_t err =
         cwist_http_header_add(&res->headers, "Sec-WebSocket-Protocol", "graphql-transport-ws");
     if (!cwist_error_is_ok(&err)) {
@@ -220,6 +225,8 @@ struct cwist_graphql_ws {
     gql_sub_field_t *subs;
     atomic_int refs;
     _Atomic size_t max_ops; /* per connection; 0 means unlimited */
+    cwist_graphql_ws_auth_fn auth_cb;
+    void *auth_user_data;
 };
 
 static void gql_ws_endpoint_ref(cwist_graphql_ws_t *gws) {
@@ -254,6 +261,8 @@ cwist_graphql_ws_t *cwist_graphql_ws_create(cwist_graphql_schema_t *schema) {
         gws->subs = NULL;
         atomic_init(&gws->refs, 1);
         atomic_init(&gws->max_ops, (size_t)CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS);
+        gws->auth_cb = NULL;
+        gws->auth_user_data = NULL;
     }
     return gws;
 }
@@ -334,8 +343,11 @@ bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *fiel
 /* One live `subscribe` operation. Operations live in the global broker list
  * while active; each belongs to exactly one connection. */
 typedef struct gql_ws_op {
-    char *id;     /* client operation id (owned) */
-    char *field;  /* subscription root field name (owned) */
+    char *id;        /* client operation id (owned) */
+    char *field;     /* subscription root field name (owned) */
+    char *alias;     /* subscription response alias or field name (owned) */
+    char *selection; /* validated nested selection set slice, or NULL (owned) */
+    cJSON *variables; /* cloned operation variables for @include/@skip evaluation (owned) */
     cwist_graphql_event_source_t *src; /* topic interest (owned) */
     struct gql_ws_conn *conn;
     struct gql_ws_op *next;
@@ -369,6 +381,15 @@ typedef struct gql_ws_flush {
 
 static pthread_mutex_t g_broker_lock = PTHREAD_MUTEX_INITIALIZER;
 static gql_ws_op_t *g_broker_ops; /* all active operations, all endpoints */
+
+void cwist_graphql_ws_set_auth_cb(cwist_graphql_ws_t *ws, cwist_graphql_ws_auth_fn cb,
+                                  void *user_data) {
+    if (!ws) return;
+    pthread_mutex_lock(&g_broker_lock);
+    ws->auth_cb = cb;
+    ws->auth_user_data = user_data;
+    pthread_mutex_unlock(&g_broker_lock);
+}
 
 /**
  * @brief Take a connection reference (atomic, thread-safe).
@@ -405,6 +426,9 @@ static void gql_ws_conn_unref(gql_ws_conn_t *conn) {
 static void gql_ws_op_free(gql_ws_op_t *op) {
     cwist_free(op->id);
     cwist_free(op->field);
+    cwist_free(op->alias);
+    cwist_free(op->selection);
+    cJSON_Delete(op->variables);
     cwist_graphql_event_source_destroy(op->src);
     cwist_free(op);
 }
@@ -543,12 +567,15 @@ static char *gql_ws_build_next(const gql_ws_op_t *op, const cJSON *payload) {
     cJSON *msg = cJSON_CreateObject();
     cJSON *pl = cJSON_CreateObject();
     cJSON *data = cJSON_CreateObject();
-    cJSON *value = payload ? cJSON_Duplicate(payload, true) : cJSON_CreateNull();
+    cJSON *value = op->selection ? cwist_graphql_internal_apply_selection(op->selection,
+                                                                          op->variables, payload)
+                                 : (payload ? cJSON_Duplicate(payload, true) : cJSON_CreateNull());
+    const char *key = (op->alias && op->alias[0] != '\0') ? op->alias : op->field;
     if (!msg || !pl || !data || !value) goto out;
     if (!cJSON_AddStringToObject(msg, "type", "next") ||
         !cJSON_AddStringToObject(msg, "id", op->id))
         goto out;
-    if (!cJSON_AddItemToObject(data, op->field, value)) goto out;
+    if (!cJSON_AddItemToObject(data, key, value)) goto out;
     value = NULL;
     if (!cJSON_AddItemToObject(pl, "data", data)) goto out;
     data = NULL;
@@ -740,9 +767,12 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     }
 
     char field[128];
+    char alias[128];
     cJSON *args = NULL;
-    if (!cwist_graphql_parse_subscription(query->valuestring, variables, field, sizeof(field),
-                                          &args)) {
+    char *selection = NULL;
+    if (!cwist_graphql_internal_parse_subscription(query->valuestring, variables, field,
+                                                   sizeof(field), alias, sizeof(alias), &args,
+                                                   &selection)) {
         gql_ws_send_error(ws, op_id, "Expected a 'subscription' operation with one root field");
         return;
     }
@@ -756,6 +786,7 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     }
     if (!sf) {
         cJSON_Delete(args);
+        cwist_free(selection);
         char buf[192];
         snprintf(buf, sizeof(buf), "Cannot subscribe field '%s' on schema", field);
         gql_ws_send_error(ws, op_id, buf);
@@ -765,21 +796,29 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     cwist_graphql_event_source_t *src = sf->fn(args, variables, sf->ctx);
     cJSON_Delete(args);
     if (!src) {
+        cwist_free(selection);
         gql_ws_send_error(ws, op_id, "Subscription resolver rejected the operation");
         return;
     }
 
     gql_ws_op_t *op = (gql_ws_op_t *)cwist_alloc(sizeof(*op));
     if (!op) {
+        cwist_free(selection);
         cwist_graphql_event_source_destroy(src);
         gql_ws_send_error(ws, op_id, "Out of memory");
         return;
     }
     op->id = cwist_strdup(op_id);
     op->field = cwist_strdup(field);
-    if (!op->id || !op->field) {
+    op->alias = cwist_strdup(alias[0] ? alias : field);
+    op->selection = selection;
+    op->variables = variables ? cJSON_Duplicate(variables, true) : NULL;
+    if (!op->id || !op->field || !op->alias || (variables && !op->variables)) {
         cwist_free(op->id);
         cwist_free(op->field);
+        cwist_free(op->alias);
+        cwist_free(op->selection);
+        cJSON_Delete(op->variables);
         cwist_free(op);
         cwist_graphql_event_source_destroy(src);
         gql_ws_send_error(ws, op_id, "Out of memory");
@@ -789,6 +828,8 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
         cwist_gc_scope_disown(op);
         cwist_gc_scope_disown(op->id);
         cwist_gc_scope_disown(op->field);
+        cwist_gc_scope_disown(op->alias);
+        if (op->selection) cwist_gc_scope_disown(op->selection);
     }
     op->src = src;
     op->conn = conn;
@@ -852,6 +893,19 @@ static void gql_ws_dispatch(cwist_websocket_async *ws, gql_ws_conn_t *conn, cJSO
             if (!gql_ws_optional_record_valid(msg)) {
                 cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
                 return;
+            }
+            pthread_mutex_lock(&g_broker_lock);
+            cwist_graphql_ws_auth_fn auth_cb = conn->gws->auth_cb;
+            void *auth_user_data = conn->gws->auth_user_data;
+            pthread_mutex_unlock(&g_broker_lock);
+            if (auth_cb) {
+                const cJSON *params = cJSON_GetObjectItemCaseSensitive(msg, "payload");
+                if (params && cJSON_IsNull(params)) params = NULL;
+                if (!auth_cb(params, auth_user_data)) {
+                    cwist_reactor_timer_cancel(conn->reactor, &conn->init_timer);
+                    cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_UNAUTHORIZED);
+                    return;
+                }
             }
             cwist_reactor_timer_cancel(conn->reactor, &conn->init_timer);
             conn->init_done = true;
@@ -977,9 +1031,8 @@ static void gql_ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, 
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;
     }
-    if (frame->payload_len > 0 &&
-        (strlen((const char *)frame->payload) != frame->payload_len ||
-         cwist_json_has_nul_escape((const char *)frame->payload))) {
+    if (frame->payload_len > 0 && (strlen((const char *)frame->payload) != frame->payload_len ||
+                                   cwist_json_has_nul_escape((const char *)frame->payload))) {
         cwist_websocket_frame_destroy(frame);
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;

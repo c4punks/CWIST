@@ -56,6 +56,7 @@ typedef struct cwist_grpc_subchannel {
     uint16_t port;
     cwist_grpc_client *client;      /* NULL when not connected */
     int inflight;                   /* calls handed out */
+    int connecting;                 /* dial in progress while ch->mu is unlocked */
     uint64_t next_connect_at;       /* monotonic ms; 0 = dialable now */
     double backoff_ms;              /* current connection backoff */
 } cwist_grpc_subchannel;
@@ -220,17 +221,30 @@ static void channel_recycle_locked(cwist_grpc_channel *ch, cwist_grpc_subchannel
 static int sub_ensure_connected(cwist_grpc_channel *ch, cwist_grpc_subchannel *sub) {
     channel_recycle_locked(ch, sub);
     if (sub->client) return 0;
+    if (sub->connecting) return -1;
     uint64_t now = channel_now_ms();
     if (sub->next_connect_at && now < sub->next_connect_at) return -1;
+
+    /* Copy dial parameters and release ch->mu across network TCP/TLS/H2 connect
+     * so a slow or blackholed backend never stalls other RPCs on the channel (#1863). */
+    const char *host = sub->host;
+    uint16_t port = sub->port;
     cwist_grpc_client_options o = ch->copt;
     o.authority = ch->authority;
     o.tls_server_name = ch->tls_name;
-    cwist_grpc_client *client = cwist_grpc_client_connect(sub->host, sub->port, &o);
+    sub->connecting = 1;
+    pthread_mutex_unlock(&ch->mu);
+
+    cwist_grpc_client *client = cwist_grpc_client_connect(host, port, &o);
+
+    pthread_mutex_lock(&ch->mu);
+    sub->connecting = 0;
     if (!client) {
+        uint64_t fail_now = channel_now_ms();
         double jitter = 1.0 - GRPC_CHANNEL_CONN_BACKOFF_JITTER +
                         2.0 * GRPC_CHANNEL_CONN_BACKOFF_JITTER *
                             ((double)(channel_rand(ch) >> 11) * (1.0 / 9007199254740992.0));
-        sub->next_connect_at = now + (uint64_t)(sub->backoff_ms * jitter);
+        sub->next_connect_at = fail_now + (uint64_t)(sub->backoff_ms * jitter);
         sub->backoff_ms *= GRPC_CHANNEL_CONN_BACKOFF_MULTIPLIER;
         if (sub->backoff_ms > GRPC_CHANNEL_CONN_BACKOFF_MAX_MS)
             sub->backoff_ms = GRPC_CHANNEL_CONN_BACKOFF_MAX_MS;
@@ -287,28 +301,42 @@ static cwist_grpc_subchannel *channel_acquire(cwist_grpc_channel *ch) {
         pthread_mutex_unlock(&ch->mu);
         return s;
     }
-    if (ch->lb == CWIST_GRPC_LB_ROUND_ROBIN) {
+    cwist_grpc_lb_policy lb = ch->lb;
+    if (lb == CWIST_GRPC_LB_ROUND_ROBIN) {
+        size_t start = ch->rr_next;
         for (size_t k = 0; k < ch->nsubs; k++) {
-            size_t i = (ch->rr_next + k) % ch->nsubs;
+            size_t i = (start + k) % ch->nsubs;
             cwist_grpc_subchannel *c = &ch->subs[i];
-            if (c->inflight) continue;
+            if (c->inflight || c->connecting) continue;
             if (sub_ensure_connected(ch, c) == 0) {
                 ch->rr_next = (i + 1) % ch->nsubs;
                 c->inflight++;
                 pthread_mutex_unlock(&ch->mu);
                 return c;
             }
+            s = channel_pick_locked(ch);
+            if (s) {
+                s->inflight++;
+                pthread_mutex_unlock(&ch->mu);
+                return s;
+            }
         }
     } else {
         /* pick_first: dial the addresses one at a time, in order. */
         for (size_t i = 0; i < ch->nsubs; i++) {
             cwist_grpc_subchannel *c = &ch->subs[i];
-            if (c->inflight) continue;
+            if (c->inflight || c->connecting) continue;
             if (sub_ensure_connected(ch, c) == 0) {
                 ch->pf_index = i;
                 c->inflight++;
                 pthread_mutex_unlock(&ch->mu);
                 return c;
+            }
+            s = channel_pick_locked(ch);
+            if (s) {
+                s->inflight++;
+                pthread_mutex_unlock(&ch->mu);
+                return s;
             }
         }
     }
@@ -516,6 +544,8 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
 
     uint32_t policy_attempts = 0;  /* counts against maxAttempts (A6) */
     uint32_t wire_attempts = 0;    /* grpc-previous-rpc-attempts header */
+    uint32_t case2_retries = 0;    /* transparent retries for dead transport before send */
+    size_t max_case2_retries = ch->nsubs + GRPC_CHANNEL_MAX_ATTEMPTS_CAP;
     int case3_used = 0;            /* one immediate transparent retry (A6) */
     double backoff = policy ? (double)policy->initial_backoff_ms : 0.0;
 
@@ -566,12 +596,41 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
         cwist_grpc_call *call = cwist_grpc_call_start_ex(sub->client, method, request, request_len,
                                                          remaining, wire_attempts - 1);
         if (!call) {
-            /* A6 case 2: the RPC never left the client.  Transparent retry,
-             * uncounted, until the deadline passes. */
+            int dead = cwist_grpc_client_dead(sub->client);
             channel_recycle(ch, sub);
             channel_release(ch, sub);
+            if (!dead) {
+                /* Local start failure (peer_max_streams == 0, header block
+                 * overflow, oversized request, or OOM): do not spin in a
+                 * zero-sleep transparent retry loop (#1863). */
+                cwist_grpc_channel_call *cc =
+                    channel_synthetic(ch, CWIST_GRPC_INTERNAL, "failed to start gRPC call",
+                                      policy_attempts, has_policy, mask);
+                if (cc) cc->accounted = 1;
+                return cc;
+            }
+            /* A6 case 2: transport dropped before call could be sent.
+             * Transparent retry, uncounted, bounded so broken peers cannot
+             * spin infinitely when timeout_ms == 0 (#1863). */
             policy_attempts--;
             wire_attempts--;
+            case2_retries++;
+            if (case2_retries > max_case2_retries) {
+                cwist_grpc_channel_call *cc = channel_synthetic(
+                    ch, CWIST_GRPC_UNAVAILABLE, "transport closed before call started",
+                    policy_attempts, has_policy, mask);
+                if (cc) cc->accounted = 1;
+                return cc;
+            }
+            if (case2_retries > ch->nsubs) {
+                uint64_t delay = 20;
+                if (deadline) {
+                    now = channel_now_ms();
+                    uint64_t left = now < deadline ? deadline - now : 0;
+                    if (delay > left) delay = left;
+                }
+                channel_sleep_ms(delay);
+            }
             continue;
         }
 
@@ -628,6 +687,7 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
             if (backoff > (double)policy->max_backoff_ms) backoff = (double)policy->max_backoff_ms;
         }
         cwist_grpc_call_destroy(call);
+        channel_recycle(ch, sub);
         channel_release(ch, sub);
         if (deadline) {
             now = channel_now_ms();
@@ -923,7 +983,9 @@ static int channel_resolve_literal(cwist_grpc_channel *ch, const char *list, int
     if (rc == 0 && !ch->tls_name && ch->nsubs) ch->tls_name = channel_strdup(ch->subs[0].host);
     if (rc == 0 && !ch->authority && ch->nsubs) {
         char buf[300];
-        snprintf(buf, sizeof(buf), "%s:%u", ch->subs[0].host, (unsigned)ch->subs[0].port);
+        const char *h = ch->subs[0].host;
+        bool is_v6 = strchr(h, ':') != NULL && h[0] != '[';
+        snprintf(buf, sizeof(buf), is_v6 ? "[%s]:%u" : "%s:%u", h, (unsigned)ch->subs[0].port);
         ch->authority = channel_strdup(buf);
     }
     return rc;
@@ -1087,7 +1149,7 @@ void cwist_grpc_channel_close(cwist_grpc_channel *ch) {
 cwist_grpc_channel_state cwist_grpc_channel_get_state(cwist_grpc_channel *ch) {
     if (!ch) return CWIST_GRPC_CHANNEL_SHUTDOWN;
     uint64_t now = channel_now_ms();
-    int any_ready = 0, any_dialable = 0;
+    int any_ready = 0, any_connecting = 0, any_dialable = 0;
     pthread_mutex_lock(&ch->mu);
     for (size_t i = 0; i < ch->nsubs; i++) {
         cwist_grpc_subchannel *s = &ch->subs[i];
@@ -1095,12 +1157,15 @@ cwist_grpc_channel_state cwist_grpc_channel_get_state(cwist_grpc_channel *ch) {
             any_ready = 1;
             break;
         }
+        if (s->connecting) any_connecting = 1;
         if (!s->next_connect_at || now >= s->next_connect_at) any_dialable = 1;
     }
     pthread_mutex_unlock(&ch->mu);
     /* load-balancing.md aggregation: READY if any subchannel is READY,
-     * else IDLE while any subchannel may dial, else TRANSIENT_FAILURE. */
+     * else CONNECTING while any subchannel is dialing, else IDLE while any
+     * subchannel may dial, else TRANSIENT_FAILURE. */
     if (any_ready) return CWIST_GRPC_CHANNEL_READY;
+    if (any_connecting) return CWIST_GRPC_CHANNEL_CONNECTING;
     if (any_dialable) return CWIST_GRPC_CHANNEL_IDLE;
     return CWIST_GRPC_CHANNEL_TRANSIENT_FAILURE;
 }
@@ -1202,7 +1267,8 @@ static int grpc_json_retry_policy(const cJSON *obj, cwist_grpc_retry_policy *out
     const cJSON *max = cJSON_GetObjectItemCaseSensitive(obj, "maxBackoff");
     const cJSON *mult = cJSON_GetObjectItemCaseSensitive(obj, "backoffMultiplier");
     const cJSON *codes = cJSON_GetObjectItemCaseSensitive(obj, "retryableStatusCodes");
-    if (!cJSON_IsNumber(max_attempts) || !cwist_number_double_is_finite(max_attempts->valuedouble) ||
+    if (!cJSON_IsNumber(max_attempts) ||
+        !cwist_number_double_is_finite(max_attempts->valuedouble) ||
         max_attempts->valuedouble < 2 || max_attempts->valuedouble > 1000 ||
         max_attempts->valuedouble != (double)(int)max_attempts->valuedouble)
         return -1;
@@ -1305,14 +1371,17 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
     if (rt) {
         const cJSON *max_tokens = cJSON_GetObjectItemCaseSensitive(rt, "maxTokens");
         const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(rt, "tokenRatio");
-        if (!cJSON_IsNumber(max_tokens) || !cwist_number_double_is_finite(max_tokens->valuedouble) ||
+        if (!cJSON_IsNumber(max_tokens) ||
+            !cwist_number_double_is_finite(max_tokens->valuedouble) ||
             max_tokens->valuedouble <= 0 || max_tokens->valuedouble > 1000 ||
             !cJSON_IsNumber(ratio) || !cwist_number_double_is_finite(ratio->valuedouble) ||
-            ratio->valuedouble <= 0 || ratio->valuedouble > (double)INT_MAX / 1000.0)
+            ratio->valuedouble < 0.001 || ratio->valuedouble > (double)INT_MAX / 1000.0)
             goto invalid;
         throttle.max_tokens = max_tokens->valuedouble;
-        /* A6: decimal places beyond 3 are ignored */
-        throttle.token_ratio = ((double)(int)(ratio->valuedouble * 1000.0)) / 1000.0;
+        /* A6: decimal places beyond 3 are ignored; reject values that truncate to 0. */
+        int ratio_milli = (int)(ratio->valuedouble * 1000.0);
+        if (ratio_milli <= 0) goto invalid;
+        throttle.token_ratio = ((double)ratio_milli) / 1000.0;
         throttle_set = 1;
     }
 

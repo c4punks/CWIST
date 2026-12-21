@@ -582,12 +582,13 @@ static size_t grpc_client_enc_literal(uint8_t *dst, size_t cap, uint32_t name_in
 /* --- connection setup --- */
 
 /**
- * @brief Open a blocking TCP connection to host:port.
+ * @brief Open a non-blocking TCP connection to host:port bounded by deadline_ms.
  * @param host Hostname or address to resolve.
  * @param port TCP port number.
- * @return Connected socket fd, or -1 if resolution or every connect attempt failed.
+ * @param deadline_ms Monotonic connect deadline in ms (0 = no deadline).
+ * @return Connected non-blocking socket fd, or -1 if resolution or every connect attempt failed.
  */
-static int grpc_client_tcp_connect(const char *host, uint16_t port) {
+static int grpc_client_tcp_connect(const char *host, uint16_t port, uint64_t deadline_ms) {
     char port_str[8];
     snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
     struct addrinfo hints;
@@ -598,9 +599,55 @@ static int grpc_client_tcp_connect(const char *host, uint16_t port) {
     if (getaddrinfo(host, port_str, &hints, &res) != 0) return -1;
     int fd = -1;
     for (struct addrinfo *it = res; it; it = it->ai_next) {
+        if (deadline_ms && grpc_client_now_ms() >= deadline_ms) break;
         fd = socket(it->ai_family, it->ai_socktype, it->ai_protocol);
         if (fd < 0) continue;
-        if (connect(fd, it->ai_addr, it->ai_addrlen) == 0) {
+        int fl = fcntl(fd, F_GETFL, 0);
+        if (fl < 0 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) != 0) {
+            close(fd);
+            fd = -1;
+            continue;
+        }
+        int rc = connect(fd, it->ai_addr, it->ai_addrlen);
+        if (rc != 0) {
+            if (errno == EINPROGRESS || errno == EINTR) {
+                for (;;) {
+                    int timeout = -1;
+                    if (deadline_ms) {
+                        uint64_t now = grpc_client_now_ms();
+                        if (now >= deadline_ms) {
+                            rc = -1;
+                            break;
+                        }
+                        uint64_t rem = deadline_ms - now;
+                        timeout = rem > (uint64_t)INT_MAX ? INT_MAX : (int)rem;
+                    }
+                    struct pollfd pfd = {.fd = fd, .events = POLLOUT, .revents = 0};
+                    int prc = poll(&pfd, 1, timeout);
+                    if (prc > 0) {
+                        int so_err = 0;
+                        socklen_t so_len = sizeof(so_err);
+                        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &so_len) == 0 &&
+                            so_err == 0) {
+                            rc = 0;
+                        } else {
+                            rc = -1;
+                        }
+                        break;
+                    }
+                    if (prc == 0) {
+                        rc = -1;
+                        break;
+                    }
+                    if (errno == EINTR) continue;
+                    rc = -1;
+                    break;
+                }
+            } else {
+                rc = -1;
+            }
+        }
+        if (rc == 0) {
 #ifdef SO_NOSIGPIPE
             int one = 1;
             (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
@@ -690,9 +737,7 @@ static int grpc_client_apply_settings(cwist_grpc_client *c, const uint8_t *paylo
             case 0x2: /* ENABLE_PUSH: must be 0 for clients */
                 if (value != 0) return -1;
                 break;
-            case 0x3: /* MAX_CONCURRENT_STREAMS */
-                c->peer_max_streams = value;
-                break;
+            case 0x3: /* MAX_CONCURRENT_STREAMS */ c->peer_max_streams = value; break;
             case 0x4: /* INITIAL_WINDOW_SIZE */
                 if (value > 0x7fffffffu) return -1;
                 if (c->active) c->active->send_window += (int64_t)value - c->peer_initial_window;
@@ -745,18 +790,16 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
         if (c->authority) strcpy(c->authority, options->authority);
     } else {
         char buf[300];
-        snprintf(buf, sizeof(buf), "%s:%u", host, (unsigned)port);
+        bool is_v6 = strchr(host, ':') != NULL && host[0] != '[';
+        snprintf(buf, sizeof(buf), is_v6 ? "[%s]:%u" : "%s:%u", host, (unsigned)port);
         c->authority = cwist_alloc(strlen(buf) + 1);
         if (c->authority) strcpy(c->authority, buf);
     }
     if (!c->authority) goto fail;
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(c->authority);
 
-    c->fd = grpc_client_tcp_connect(host, port);
+    c->fd = grpc_client_tcp_connect(host, port, deadline);
     if (c->fd < 0) goto fail;
-    /* Non-blocking so poll() can enforce call deadlines. */
-    int fl = fcntl(c->fd, F_GETFL, 0);
-    if (fl < 0 || fcntl(c->fd, F_SETFL, fl | O_NONBLOCK) != 0) goto fail;
 
     if (options && options->use_tls) {
         const char *sni = options->tls_server_name ? options->tls_server_name : host;
@@ -803,7 +846,8 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
                 goto fail;
             }
             if (!(f.flags & H2_FLAG_ACK))
-                rc = grpc_client_write_frame(c, H2_FRAME_PING, H2_FLAG_ACK, 0, f.payload, 8, deadline);
+                rc = grpc_client_write_frame(c, H2_FRAME_PING, H2_FLAG_ACK, 0, f.payload, 8,
+                                             deadline);
         } else if (f.type == H2_FRAME_GOAWAY) {
             cwist_free(f.payload);
             goto fail;
@@ -1339,8 +1383,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             }
             /* Return flow-control credit for the complete wire payload. A
              * stream that END_STREAM closes needs no more stream credit. */
-            if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
-                                          call->deadline_ms) != 0 ||
+            if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len, call->deadline_ms) !=
+                    0 ||
                 (!(f.flags & H2_FLAG_END_STREAM) &&
                  grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, f.len,
                                            call->deadline_ms) != 0)) {
@@ -1507,7 +1551,6 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
     memset(call, 0, sizeof(*call));
     call->client = c;
     call->stream_id = c->next_stream_id;
-    c->next_stream_id += 2;
     call->deadline_ms = timeout_ms ? grpc_client_deadline_after(timeout_ms) : 0;
     call->send_window = c->peer_initial_window;
     call->status = CWIST_GRPC_OK;
@@ -1550,17 +1593,40 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
         if (n == 0) goto fail;
         pos += n;
     }
-    headers_attempted = 1;
-    if (grpc_client_write_frame(c, H2_FRAME_HEADERS, H2_FLAG_END_HEADERS, call->stream_id, block,
-                                (uint32_t)pos, call->deadline_ms) != 0)
-        goto fail;
 
     uint8_t *frame = NULL;
     size_t frame_len = 0;
     if (cwist_grpc_encode_message(request, request_len, 0, &frame, &frame_len) != 0) goto fail;
+
+    c->next_stream_id += 2;
+    headers_attempted = 1;
+    if (grpc_client_write_frame(c, H2_FRAME_HEADERS, H2_FLAG_END_HEADERS, call->stream_id, block,
+                                (uint32_t)pos, call->deadline_ms) != 0) {
+        cwist_free(frame);
+        goto fail;
+    }
+
     int rc = grpc_client_send_request(call, frame, frame_len);
     cwist_free(frame);
-    if (rc != 0) goto fail;
+    if (rc != 0) {
+        /* Preserve early terminal responses received during grpc_client_pump()
+         * (e.g., Trailers-Only UNAUTHENTICATED/INVALID_ARGUMENT on >64 KiB
+         * requests, RST_STREAM, GOAWAY, or deadline exceeded) so callers and
+         * the channel retry engine observe the real gRPC status (#1863). */
+        if (call->stream_ended) {
+            if (!c->dead && call->trailers) {
+                if (grpc_client_write_frame(c, H2_FRAME_RST_STREAM, 0, call->stream_id,
+                                            (uint8_t[]){0, 0, 0, 0x00}, 4,
+                                            grpc_client_now_ms() + 500) != 0) {
+                    c->dead = 1;
+                }
+            }
+            c->active = call;
+            pthread_mutex_unlock(&c->mu);
+            return call;
+        }
+        goto fail;
+    }
 
     c->active = call;
     pthread_mutex_unlock(&c->mu);
@@ -1569,6 +1635,14 @@ cwist_grpc_call *cwist_grpc_call_start_ex(cwist_grpc_client *c, const char *meth
 fail:
     if (headers_attempted) c->dead = 1;
     cwist_grpc_decoder_destroy(&call->decoder);
+    while (call->msg_head) {
+        grpc_client_msg *next = call->msg_head->next;
+        cwist_free(call->msg_head->data);
+        cwist_free(call->msg_head);
+        call->msg_head = next;
+    }
+    cwist_free(call->recv_buf);
+    cwist_free(call->status_message);
     cwist_free(call);
     pthread_mutex_unlock(&c->mu);
     return NULL;

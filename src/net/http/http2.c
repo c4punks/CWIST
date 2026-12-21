@@ -258,7 +258,8 @@ static uint32_t h2_max_rst_burst(void) {
     static _Atomic uint32_t val = 0;
     uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
     if (v == 0) {
-        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_BURST"), CWIST_HTTP2_DEFAULT_RST_BURST, 1);
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_BURST"),
+                                  CWIST_HTTP2_DEFAULT_RST_BURST, 1);
         atomic_store_explicit(&val, v, memory_order_relaxed);
     }
     return v;
@@ -274,7 +275,8 @@ static uint32_t h2_max_rst_rate(void) {
     static _Atomic uint32_t val = 0;
     uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
     if (v == 0) {
-        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"), CWIST_HTTP2_DEFAULT_RST_RATE, 1);
+        v = (uint32_t)h2_env_long(getenv("CWIST_HTTP2_MAX_RST_RATE"), CWIST_HTTP2_DEFAULT_RST_RATE,
+                                  1);
         atomic_store_explicit(&val, v, memory_order_relaxed);
     }
     return v;
@@ -347,8 +349,8 @@ static uint32_t h2_conn_handlers(void) {
     static _Atomic uint32_t val = 0;
     uint32_t v = atomic_load_explicit(&val, memory_order_relaxed);
     if (v == 0) {
-        long n = h2_env_long(getenv("CWIST_HTTP2_CONN_HANDLERS"),
-                             CWIST_HTTP2_CONN_HANDLERS_DEFAULT, 1);
+        long n =
+            h2_env_long(getenv("CWIST_HTTP2_CONN_HANDLERS"), CWIST_HTTP2_CONN_HANDLERS_DEFAULT, 1);
         if (n > CWIST_HTTP2_MAX_CONCURRENT_STREAMS) n = CWIST_HTTP2_MAX_CONCURRENT_STREAMS;
         v = (uint32_t)n;
         atomic_store_explicit(&val, v, memory_order_relaxed);
@@ -367,8 +369,8 @@ static size_t h2_handler_threads_max(void) {
     static _Atomic long val = 0;
     long v = atomic_load_explicit(&val, memory_order_relaxed);
     if (v == 0) {
-        v = h2_env_long(getenv("CWIST_HTTP2_HANDLER_THREADS"),
-                        CWIST_HTTP2_HANDLER_THREADS_DEFAULT, 1);
+        v = h2_env_long(getenv("CWIST_HTTP2_HANDLER_THREADS"), CWIST_HTTP2_HANDLER_THREADS_DEFAULT,
+                        1);
         if (v > CWIST_HTTP2_HANDLER_THREADS_CAP) v = CWIST_HTTP2_HANDLER_THREADS_CAP;
         atomic_store_explicit(&val, v, memory_order_relaxed);
     }
@@ -922,6 +924,9 @@ typedef struct h2_conn {
     uint32_t peer_initial_window_size;
     uint32_t peer_max_concurrent_streams;
     bool peer_max_concurrent_streams_set;
+    /* Peer SETTINGS_MAX_HEADER_LIST_SIZE (RFC 9113 section 6.5.2); UINT64_MAX
+     * means unlimited (the protocol default until the peer advertises 0x6). */
+    _Atomic uint64_t peer_max_header_list_size;
     bool peer_enable_push;
     /* The peer's SETTINGS arrived (the first frame must be SETTINGS, RFC 9113
      * section 3.4). */
@@ -1064,6 +1069,7 @@ static void h2_conn_init(h2_conn *hc, cwist_https_connection *conn) {
     hc->conn = conn;
     hc->peer_max_frame_size = CWIST_HTTP2_MAX_FRAME_SIZE;
     hc->peer_initial_window_size = 65535;
+    atomic_init(&hc->peer_max_header_list_size, UINT64_MAX);
     hc->peer_enable_push = true;
     hc->next_server_stream_id = 2;
     /* Start at the RFC-default 65535 on the send side; the startup code
@@ -1170,8 +1176,8 @@ static void h2_conn_destroy(h2_conn *hc) {
     }
     hc->stream_pool_count = 0;
     for (uint32_t i = 0; i < hc->hpack_count; i++)
-        cwist_free(hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) %
-                                  H2_HPACK_MAX_ENTRIES]);
+        cwist_free(
+            hc->hpack_ring[(hc->hpack_newest + H2_HPACK_MAX_ENTRIES - i) % H2_HPACK_MAX_ENTRIES]);
     hc->hpack_count = 0;
     hc->hpack_size = 0;
     if (hc->out_mu_init) pthread_mutex_destroy(&hc->out_mu);
@@ -1994,9 +2000,9 @@ static bool h2_upload_wants_credit(const h2_stream *s) {
  * leave several half-received bodies waiting for each other. Room for one
  * full body is therefore kept for the oldest upload that still needs credit,
  * so it always finishes and its share returns. The initial window of every
- * stream the client may still open is set aside as well. A budget too small for that layout gives the oldest upload all
- * the credit it asks for, and REFUSED_STREAM enforces the budget.
- * Not used for hook-taken streams and sequenced connections.
+ * stream the client may still open is set aside as well. A budget too small for that layout gives
+ * the oldest upload all the credit it asks for, and REFUSED_STREAM enforces the budget. Not used
+ * for hook-taken streams and sequenced connections.
  * @param hc Connection to serve, called on its own thread.
  * @return 0 on success, -1 on a write error, -2 when the outbound RST budget is exhausted.
  */
@@ -2035,9 +2041,8 @@ static int h2_upload_credit(h2_conn *hc) {
     int64_t unopened = hc->active_streams < CWIST_HTTP2_MAX_CONCURRENT_STREAMS
                            ? CWIST_HTTP2_MAX_CONCURRENT_STREAMS - (int64_t)hc->active_streams
                            : 0;
-    const bool small_budget =
-        budget < full_body + (int64_t)CWIST_HTTP2_MAX_CONCURRENT_STREAMS *
-                                 CWIST_HTTP2_INITIAL_STREAM_CREDIT;
+    const bool small_budget = budget < full_body + (int64_t)CWIST_HTTP2_MAX_CONCURRENT_STREAMS *
+                                                       CWIST_HTTP2_INITIAL_STREAM_CREDIT;
     uint64_t deadline = h2_now_ms() + h2_stream_timeout_ms();
     bool oldest = true;
     /* The stream list is newest first. */
@@ -2119,8 +2124,8 @@ static void h2_fc_unlock(h2_conn *hc) {
  * peak. */
 static void h2_pacing_retune(h2_conn *hc) {
     if (!hc->fc.rtt_initialized) return;
-    uint64_t window = hc->peak_send_window > hc->fc.target_window ? hc->peak_send_window
-                                                                  : hc->fc.target_window;
+    uint64_t window =
+        hc->peak_send_window > hc->fc.target_window ? hc->peak_send_window : hc->fc.target_window;
     uint64_t rate = 2 * window * 1000000U / (hc->fc.srtt_us ? hc->fc.srtt_us : 1U);
     if (rate > hc->fc.pacing_rate_bytes_per_sec) hc->fc.pacing_rate_bytes_per_sec = rate;
 }
@@ -2840,9 +2845,8 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         if (!cwist_http_host_is_valid(value, value_len)) return -1;
         if (st->seen_authority) {
             const char *authority = cwist_http_header_get(req->headers, "host");
-            if (!authority ||
-                !h2_authority_matches(authority, strlen(authority), value, value_len,
-                                      st->default_port))
+            if (!authority || !h2_authority_matches(authority, strlen(authority), value, value_len,
+                                                    st->default_port))
                 return -1;
             st->seen_host = true;
             return 0;
@@ -2858,10 +2862,10 @@ static int h2_apply_header(h2_stream *s, const char *name, size_t name_len, cons
         s->content_length = content_length;
         req->content_length = content_length;
     }
-    cwist_error_t herr = st->is_request && strcmp(name, "cookie") == 0
-                             ? cwist_http_header_add_cookie_field(&req->headers, value)
-                             : cwist_http_header_add(st->is_request ? &req->headers : &req->trailers,
-                                                     name, value);
+    cwist_error_t herr =
+        st->is_request && strcmp(name, "cookie") == 0
+            ? cwist_http_header_add_cookie_field(&req->headers, value)
+            : cwist_http_header_add(st->is_request ? &req->headers : &req->trailers, name, value);
     if (!cwist_error_is_ok(&herr)) {
         cwist_error_dispose(&herr);
         return -1;
@@ -2961,8 +2965,7 @@ static int h2_decode_header_block(h2_conn *hc, h2_stream *s, const unsigned char
                 name_len = dyn->name_len;
                 value_len = dyn->value_len;
             }
-            if (!h2_decoded_budget_ok(&decoded, name_len, value_len))
-                return H2_DECODE_TOO_LARGE;
+            if (!h2_decoded_budget_ok(&decoded, name_len, value_len)) return H2_DECODE_TOO_LARGE;
             if (apply && h2_apply_header(s, iname, name_len, ivalue, value_len, &st) != 0)
                 stream_error = true;
             continue;
@@ -3197,39 +3200,179 @@ static bool h2_status_forbids_body(int status_code) {
  * @param head The response answers a HEAD request.
  * @return Bytes written, or 0 when @p dst_cap is too small.
  */
+static bool h2_response_header_name_is_valid(const char *name, size_t len) {
+    if (!name || len == 0) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        switch (c) {
+            case '!':
+            case '#':
+            case '$':
+            case '%':
+            case '&':
+            case '\'':
+            case '*':
+            case '+':
+            case '-':
+            case '.':
+            case '^':
+            case '_':
+            case '`':
+            case '|':
+            case '~': break;
+            default: return false;
+        }
+    }
+    return true;
+}
+
+static bool h2_response_header_value_is_valid(const char *value, size_t len) {
+    if (!value) return len == 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)value[i];
+        if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
+    }
+    return true;
+}
+
+/* Materialize a cwist_http_response_stream_*() buffer (HTTP/1.1 chunked or
+ * HTTP/1.0 raw bytes stored in res->stream_buf) into res->body so HTTP/2 can
+ * announce the exact unchunked content-length and send DATA frames (#1867). */
+static bool h2_materialize_stream_body(cwist_http_response *res) {
+    if (!res || !res->stream_mode) return true;
+    if (!res->body) return false;
+    if (!res->stream_buf || !res->stream_buf->data || res->stream_buf->size == 0) {
+        res->stream_mode = false;
+        res->stream_ended = true;
+        return true;
+    }
+
+    const char *src = res->stream_buf->data;
+    size_t len = res->stream_buf->size;
+    bool http10 = res->version && res->version->data && res->version->size == 8 &&
+                  memcmp(res->version->data, "HTTP/1.0", 8) == 0;
+
+    res->body->size = 0;
+    if (res->body->data) res->body->data[0] = '\0';
+
+    if (http10) {
+        cwist_error_t err = cwist_sstring_assign_len(res->body, src, len);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        if (!ok) return false;
+    } else {
+        size_t pos = 0;
+        while (pos < len) {
+            const char *crlf = (const char *)memmem(src + pos, len - pos, "\r\n", 2);
+            if (!crlf) return false;
+            size_t line_len = (size_t)(crlf - (src + pos));
+            size_t chunk_size = 0;
+            size_t i = 0;
+            while (i < line_len && src[pos + i] != ';' && src[pos + i] != ' ' &&
+                   src[pos + i] != '\t') {
+                unsigned char c = (unsigned char)src[pos + i];
+                unsigned int digit;
+                if (c >= '0' && c <= '9')
+                    digit = c - '0';
+                else if (c >= 'a' && c <= 'f')
+                    digit = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F')
+                    digit = c - 'A' + 10;
+                else
+                    return false;
+                if (chunk_size > (SIZE_MAX - digit) / 16) return false;
+                chunk_size = chunk_size * 16 + digit;
+                i++;
+            }
+            if (i == 0) return false;
+            pos = (size_t)(crlf - src) + 2;
+            if (chunk_size == 0) break;
+            if (chunk_size > len - pos || len - pos - chunk_size < 2) return false;
+            cwist_error_t err = cwist_sstring_append_len(res->body, src + pos, chunk_size);
+            bool ok = cwist_error_is_ok(&err);
+            cwist_error_dispose(&err);
+            if (!ok) return false;
+            pos += chunk_size;
+            if (src[pos] != '\r' || src[pos + 1] != '\n') return false;
+            pos += 2;
+        }
+    }
+
+    res->stream_buf->size = 0;
+    if (res->stream_buf->data) res->stream_buf->data[0] = '\0';
+    res->stream_mode = false;
+    res->stream_ended = true;
+    return true;
+}
+
+static uint64_t h2_header_list_add(uint64_t total, size_t name_len, size_t value_len) {
+    uint64_t n = (uint64_t)name_len;
+    uint64_t v = (uint64_t)value_len;
+    if (n > UINT64_MAX - 32u || v > UINT64_MAX - 32u - n) return UINT64_MAX;
+    uint64_t entry = n + v + 32u;
+    if (entry > UINT64_MAX - total) return UINT64_MAX;
+    return total + entry;
+}
+
+static uint64_t h2_header_pairs_list_size(const cwist_http2_header *pairs, size_t count) {
+    uint64_t total = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!pairs[i].name || !pairs[i].value) continue;
+        total = h2_header_list_add(total, strlen(pairs[i].name), strlen(pairs[i].value));
+    }
+    return total;
+}
+
+static bool h2_exceeds_peer_header_list_size(const h2_conn *hc, uint64_t list_size) {
+    if (!hc) return false;
+    uint64_t limit = atomic_load_explicit(&hc->peer_max_header_list_size, memory_order_acquire);
+    return list_size > limit;
+}
+
 static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char *dst,
-                                         size_t dst_cap, bool grpc_mode, bool head) {
+                                         size_t dst_cap, bool grpc_mode, bool head,
+                                         uint64_t *out_list_size) {
+    if (!h2_materialize_stream_body(res)) return 0;
     size_t pos = 0;
+    uint64_t list_size = 0;
     const bool bodyless = h2_status_forbids_body(res->status_code);
 
     switch (res->status_code) {
         case 200:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x88;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 204:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x89;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 206:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8a;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 304:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8b;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 400:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8c;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 404:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8d;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         case 500:
             if (pos >= dst_cap) return 0;
             dst[pos++] = 0x8e;
+            list_size = h2_header_list_add(list_size, 7, 3);
             break;
         default: {
             char status_str[16];
@@ -3245,6 +3388,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             n = h2_encode_string(dst + pos, dst_cap - pos, status_str);
             if (n == 0) return 0;
             pos += n;
+            list_size = h2_header_list_add(list_size, 7, strlen(status_str));
             break;
         }
     }
@@ -3297,6 +3441,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
         size_t n = h2_encode_string(dst + pos, dst_cap - pos, cl_str);
         if (n == 0) return 0;
         pos += n;
+        list_size = h2_header_list_add(list_size, 14, strlen(cl_str));
     }
 
     bool have_date = false;
@@ -3317,6 +3462,7 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
         n = h2_encode_string(dst + pos, dst_cap - pos, date_str);
         if (n == 0) return 0;
         pos += n;
+        list_size = h2_header_list_add(list_size, 4, strlen(date_str));
     }
 
     cwist_http_header_node *curr = res->headers;
@@ -3353,21 +3499,27 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
             curr = curr->next;
             continue;
         }
-        /* NUL/CR/LF in a field value makes the response malformed; drop the
-         * offending field instead of poisoning the whole response. */
-        if (strpbrk(curr->value->data, "\r\n") || strlen(curr->value->data) != curr->value->size) {
+        /* Invalid field names (empty, ':', whitespace, CTLs, non-tchar) or
+         * control bytes/embedded NUL in values make the response malformed;
+         * drop the offending field instead of poisoning the whole response (#1867). */
+        if (!h2_response_header_name_is_valid(curr->key->data, curr->key->size) ||
+            strlen(curr->key->data) != curr->key->size ||
+            !h2_response_header_value_is_valid(curr->value->data, curr->value->size) ||
+            strlen(curr->value->data) != curr->value->size) {
             curr = curr->next;
             continue;
         }
 
-        size_t n = h2_encode_literal_header(dst + pos, dst_cap - pos, curr->key->data,
-                                            curr->value->data);
+        size_t n =
+            h2_encode_literal_header(dst + pos, dst_cap - pos, curr->key->data, curr->value->data);
         if (n == 0) return 0;
         pos += n;
+        list_size = h2_header_list_add(list_size, curr->key->size, curr->value->size);
 
         curr = curr->next;
     }
 
+    if (out_list_size) *out_list_size = list_size;
     return pos;
 }
 
@@ -3396,8 +3548,8 @@ static int h2_send_header_block_locked(h2_conn *hc, cwist_https_connection *conn
         if (chunk > cap) chunk = cap;
         uint8_t frame_flags = flags;
         if (sent + chunk == block_len) frame_flags |= CWIST_HTTP2_FLAG_END_HEADERS;
-        int rc = hc ? h2_stream_write_frame_locked(hc, type, frame_flags, stream_id,
-                                                   block + sent, (uint32_t)chunk)
+        int rc = hc ? h2_stream_write_frame_locked(hc, type, frame_flags, stream_id, block + sent,
+                                                   (uint32_t)chunk)
                     : h2_write_frame_now(conn, type, frame_flags, stream_id, block + sent,
                                          (uint32_t)chunk);
         if (rc != 0) return -1;
@@ -3416,8 +3568,8 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
                                            base_flags);
     }
     h2_out_lock(hc);
-    int rc = h2_send_header_block_locked(hc, conn, stream_id, block, block_len, max_frame,
-                                         base_flags);
+    int rc =
+        h2_send_header_block_locked(hc, conn, stream_id, block, block_len, max_frame, base_flags);
     h2_out_unlock(hc);
     return rc;
 }
@@ -3427,7 +3579,7 @@ static int h2_send_header_block(h2_conn *hc, cwist_https_connection *conn, uint3
  * with a large header set (big cookies, JWTs) abort the whole connection,
  * which browsers surface as ERR_INVALID_RESPONSE. */
 static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t *out_len,
-                                               bool grpc_mode, bool head) {
+                                               uint64_t *out_list_size, bool grpc_mode, bool head) {
     size_t cap = 16384;
     unsigned char *buf = NULL;
     while (cap <= (1u << 20)) {
@@ -3437,9 +3589,11 @@ static unsigned char *h2_encode_response_block(cwist_http_response *res, size_t 
             return NULL;
         }
         buf = nb;
-        size_t n = h2_encode_response_headers(res, buf, cap, grpc_mode, head);
+        uint64_t list_size = 0;
+        size_t n = h2_encode_response_headers(res, buf, cap, grpc_mode, head, &list_size);
         if (n > 0) {
             *out_len = n;
+            if (out_list_size) *out_list_size = list_size;
             return buf;
         }
         cap *= 2;
@@ -3455,7 +3609,8 @@ static size_t h2_encode_header_pairs(unsigned char *dst, size_t dst_cap,
     size_t pos = 0;
     for (size_t i = 0; i < count; i++) {
         if (!pairs[i].name || !pairs[i].value) continue;
-        size_t n = h2_encode_literal_header(dst + pos, dst_cap - pos, pairs[i].name, pairs[i].value);
+        size_t n =
+            h2_encode_literal_header(dst + pos, dst_cap - pos, pairs[i].name, pairs[i].value);
         if (n == 0) return 0;
         pos += n;
     }
@@ -3518,9 +3673,16 @@ static int h2_send_seq_file_body(h2_conn *hc, h2_stream *s, uint32_t stream_id, 
         cwist_scratch_t chunk_s CWIST_SCRATCH_DEFER = {0};
         unsigned char *chunk = (unsigned char *)cwist_scratch_alloc(&chunk_s, chunk_len);
         if (!chunk) return -1;
-        ssize_t r =
-            pread(fd, chunk + CWIST_SEQ_HEADER_SIZE, plen, offset + (off_t)s->response_sent);
-        if (r <= 0 || (size_t)r != plen) return -1;
+        size_t got = 0;
+        while (got < plen) {
+            ssize_t r;
+            do {
+                r = pread(fd, chunk + CWIST_SEQ_HEADER_SIZE + got, plen - got,
+                          offset + (off_t)(s->response_sent + got));
+            } while (r < 0 && errno == EINTR);
+            if (r <= 0) return -1;
+            got += (size_t)r;
+        }
         uint32_t index = s->response_chunk_index + 1;
         cwist_seq_chunk_build_header(chunk, index, (uint16_t)s->response_total_chunks,
                                      (uint16_t)plen, chunk_payload);
@@ -3621,8 +3783,8 @@ static int h2_send_seq_memory_body(h2_conn *hc, h2_stream *s, uint32_t stream_id
         s->send_xor ^= h2_xor_bytes(msg.chunks[i], chunk_len);
         h2_commit_send_raw(hc, s, (uint32_t)chunk_len);
         h2_fc_unlock(hc);
-        if (h2_stream_write_frame_locked(hc, CWIST_HTTP2_FRAME_DATA, flags, stream_id, msg.chunks[i],
-                                         (uint32_t)chunk_len) != 0) {
+        if (h2_stream_write_frame_locked(hc, CWIST_HTTP2_FRAME_DATA, flags, stream_id,
+                                         msg.chunks[i], (uint32_t)chunk_len) != 0) {
             h2_out_unlock(hc);
             goto fail;
         }
@@ -3724,6 +3886,17 @@ int cwist_http2_stream_send_headers(cwist_h2_stream *stream, int status,
                                     int end_stream) {
     if (!stream || !stream->hc) return -1;
     h2_conn *hc = stream->hc;
+    char status_str[16];
+    snprintf(status_str, sizeof(status_str), "%d", status);
+    uint64_t list_size = h2_header_list_add(0, 7, strlen(status_str));
+    uint64_t pairs_size = h2_header_pairs_list_size(headers, header_count);
+    list_size = (pairs_size > UINT64_MAX - list_size) ? UINT64_MAX : list_size + pairs_size;
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u headers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE",
+                       stream->stream_id, (unsigned long long)list_size);
+        return -1;
+    }
     h2_out_lock(hc);
     size_t block_len = 0;
     unsigned char *block = h2_encode_stream_block_locked(status, headers, header_count, &block_len);
@@ -3825,6 +3998,13 @@ int cwist_http2_stream_send_trailers(cwist_h2_stream *stream, const cwist_http2_
                                      size_t trailer_count) {
     if (!stream || !stream->hc) return -1;
     h2_conn *hc = stream->hc;
+    uint64_t list_size = h2_header_pairs_list_size(trailers, trailer_count);
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u trailers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE",
+                       stream->stream_id, (unsigned long long)list_size);
+        return -1;
+    }
     unsigned char stack_block[1024];
     size_t block_len =
         h2_encode_header_pairs(stack_block, sizeof(stack_block), trailers, trailer_count);
@@ -3920,6 +4100,13 @@ static int h2_send_grpc_trailers(h2_conn *hc, uint32_t stream_id, cwist_http_res
         pairs[count].value = pushback;
         count++;
     }
+    uint64_t list_size = h2_header_pairs_list_size(pairs, count);
+    if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+        CWIST_LOG_WARN("[HTTP/2] stream %u gRPC trailers (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                       stream_id, (unsigned long long)list_size);
+        return h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+    }
     unsigned char stack_block[1024];
     size_t block_len = h2_encode_header_pairs(stack_block, sizeof(stack_block), pairs, count);
     unsigned char *block = stack_block;
@@ -3955,7 +4142,8 @@ static int h2_send_grpc_trailers(h2_conn *hc, uint32_t stream_id, cwist_http_res
 static int h2_send_grpc_trailers_only(h2_conn *hc, uint32_t stream_id, cwist_http_response *res,
                                       uint32_t max_frame) {
     size_t base_len = 0;
-    unsigned char *block = h2_encode_response_block(res, &base_len, true, false);
+    uint64_t base_list_size = 0;
+    unsigned char *block = h2_encode_response_block(res, &base_len, &base_list_size, true, false);
     if (!block) return -1;
     const char *status = h2_grpc_header_value(res, "grpc-status");
     const char *message = h2_grpc_header_value(res, "grpc-message");
@@ -3974,6 +4162,16 @@ static int h2_send_grpc_trailers_only(h2_conn *hc, uint32_t stream_id, cwist_htt
         pairs[count].name = "grpc-retry-pushback-ms";
         pairs[count].value = pushback;
         count++;
+    }
+    uint64_t pairs_size = h2_header_pairs_list_size(pairs, count);
+    uint64_t total_list_size =
+        (pairs_size > UINT64_MAX - base_list_size) ? UINT64_MAX : base_list_size + pairs_size;
+    if (h2_exceeds_peer_header_list_size(hc, total_list_size)) {
+        cwist_free(block);
+        CWIST_LOG_WARN("[HTTP/2] stream %u gRPC trailers-only (%llu bytes) exceed peer "
+                       "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                       stream_id, (unsigned long long)total_list_size);
+        return h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
     }
     size_t cap = 4096;
     size_t tail_len = 0;
@@ -4025,6 +4223,8 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
      * main header block and the DATA frames never set END_STREAM. */
     bool grpc_mode = h2_response_is_grpc(res);
 
+    if (!grpc_mode && res->stream_mode && !h2_materialize_stream_body(res)) return -1;
+
     size_t body_len = 0;
     const unsigned char *body_data = NULL;
     if (grpc_mode) {
@@ -4060,8 +4260,17 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
             if (!grpc_mode) header_flags |= CWIST_HTTP2_FLAG_END_STREAM;
         }
         size_t block_len = 0;
-        unsigned char *block = h2_encode_response_block(res, &block_len, grpc_mode, head);
+        uint64_t list_size = 0;
+        unsigned char *block =
+            h2_encode_response_block(res, &block_len, &list_size, grpc_mode, head);
         if (!block) return -1;
+        if (h2_exceeds_peer_header_list_size(hc, list_size)) {
+            cwist_free(block);
+            CWIST_LOG_WARN("[HTTP/2] stream %u response headers (%llu bytes) exceed peer "
+                           "SETTINGS_MAX_HEADER_LIST_SIZE; resetting stream",
+                           stream_id, (unsigned long long)list_size);
+            return h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+        }
         int rc = h2_send_header_block(hc, hc->conn, stream_id, block, block_len, max_frame,
                                       header_flags);
         cwist_free(block);
@@ -4167,8 +4376,11 @@ static int h2_send_response_hc(h2_conn *hc, uint32_t stream_id, cwist_http_respo
                 h2_out_unlock(hc);
                 return -1;
             }
-            ssize_t r = pread(res->file_stream_fd, (void *)data, allowed,
-                              res->file_stream_offset + (off_t)sent);
+            ssize_t r;
+            do {
+                r = pread(res->file_stream_fd, (void *)data, allowed,
+                          res->file_stream_offset + (off_t)sent);
+            } while (r < 0 && errno == EINTR);
             if (r <= 0) {
                 h2_fc_unlock(hc);
                 h2_out_unlock(hc);
@@ -4433,8 +4645,8 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
     if (is_new && stream_id <= hc->last_processed_stream_id) {
         if (!h2_was_locally_reset(hc, stream_id)) return -1;
         if (end_headers) {
-            int rc = h2_decode_refused_headers(hc, block_len ? payload + block_offset : NULL,
-                                               block_len);
+            int rc =
+                h2_decode_refused_headers(hc, block_len ? payload + block_offset : NULL, block_len);
             return rc < 0 ? rc : 1;
         }
         if (block_len > CWIST_HTTP2_MAX_HEADER_BLOCK_SIZE) return -2;
@@ -4496,8 +4708,7 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
         if (rst_rc == -2) return -2; /* outbound budget gone, GOAWAY already sent */
         /* The block is decoded as a whole at END_HEADERS, so this fragment
          * is kept too: its table insertions count like any other. */
-        if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0)
-            return -1;
+        if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0) return -1;
         hc->expecting_continuation = true;
         hc->cont_stream_id = stream_id;
         hc->cont_end_stream = end_stream;
@@ -4592,8 +4803,7 @@ static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigne
             if (rc == 0 && is_new && s->expectation_failed) {
                 if (hc->cont_end_stream) s->remote_closed = true;
                 rc = h2_reject_expectation(hc, s);
-            }
-            else if (rc == 0 && !is_new)
+            } else if (rc == 0 && !is_new)
                 rc = h2_check_followup_headers(hc, s, hc->cont_end_stream);
         } else if (s && !is_new) {
             rc = h2_check_followup_headers(hc, s, hc->cont_end_stream);
@@ -4685,7 +4895,10 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
                 if (value < 16384 || value > 16777215) return H2_ERR_PROTOCOL_ERROR;
                 hc->peer_max_frame_size = value;
                 break;
-            case 0x6: /* SETTINGS_MAX_HEADER_LIST_SIZE */ break;
+            case 0x6: /* SETTINGS_MAX_HEADER_LIST_SIZE */
+                atomic_store_explicit(&hc->peer_max_header_list_size, (uint64_t)value,
+                                      memory_order_release);
+                break;
         }
     }
     return 0;
@@ -4978,14 +5191,10 @@ static bool h2_frame_is_progress(const h2_conn *hc, uint8_t type, uint8_t flags,
         case CWIST_HTTP2_FRAME_HEADERS:
         case CWIST_HTTP2_FRAME_CONTINUATION:
         case CWIST_HTTP2_FRAME_RST_STREAM:
-        case CWIST_HTTP2_FRAME_GOAWAY:
-            return true;
-        case CWIST_HTTP2_FRAME_DATA:
-            return len > 0 || (flags & CWIST_HTTP2_FLAG_END_STREAM);
-        case CWIST_HTTP2_FRAME_WINDOW_UPDATE:
-            return hc->streams != NULL;
-        default:
-            return false;
+        case CWIST_HTTP2_FRAME_GOAWAY: return true;
+        case CWIST_HTTP2_FRAME_DATA: return len > 0 || (flags & CWIST_HTTP2_FLAG_END_STREAM);
+        case CWIST_HTTP2_FRAME_WINDOW_UPDATE: return hc->streams != NULL;
+        default: return false;
     }
 }
 
@@ -5615,10 +5824,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     block_offset += 5;
                     block_len -= 5;
                 }
-                int hdr_rc = h2_begin_headers(hc, stream_id,
-                                              block_len ? payload + block_offset : NULL, block_len,
-                                              flags & CWIST_HTTP2_FLAG_END_HEADERS,
-                                              flags & CWIST_HTTP2_FLAG_END_STREAM);
+                int hdr_rc = h2_begin_headers(
+                    hc, stream_id, block_len ? payload + block_offset : NULL, block_len,
+                    flags & CWIST_HTTP2_FLAG_END_HEADERS, flags & CWIST_HTTP2_FLAG_END_STREAM);
                 if (hdr_rc < 0) {
                     uint32_t err = (hdr_rc == -2)                        ? H2_ERR_ENHANCE_YOUR_CALM
                                    : (hdr_rc == H2_RC_COMPRESSION_ERROR) ? H2_ERR_COMPRESSION_ERROR
@@ -5633,11 +5841,14 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     /* Stream refused or malformed: RST_STREAM already queued. */
                     break;
                 }
+                if (!(flags & CWIST_HTTP2_FLAG_END_HEADERS)) {
+                    /* Header block spans CONTINUATION frames: defer hook offer
+                     * and dispatch until END_HEADERS completes the block (#1867). */
+                    break;
+                }
                 {
                     h2_stream *s = h2_stream_find(hc, stream_id);
-                    if (s && (flags & CWIST_HTTP2_FLAG_END_STREAM) &&
-                        (flags & CWIST_HTTP2_FLAG_END_HEADERS))
-                        s->remote_closed = true;
+                    if (s && (flags & CWIST_HTTP2_FLAG_END_STREAM)) s->remote_closed = true;
                     if (s && s->hook_ctx) {
                         /* Client trailers on a hook-taken stream: END_STREAM
                          * terminates the inbound message flow. */
@@ -5691,20 +5902,31 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     /* Refused/malformed header block: RST_STREAM already sent. */
                     break;
                 }
-                if ((flags & CWIST_HTTP2_FLAG_END_HEADERS) && hc->cont_end_stream) {
+                if (flags & CWIST_HTTP2_FLAG_END_HEADERS) {
                     h2_stream *s = h2_stream_find(hc, stream_id);
-                    if (s) s->remote_closed = true;
-                    if (s && (s->req || (s->hook_ctx && !hc->sequenced_data)) &&
-                        !h2_content_length_matches(s)) {
+                    if (s && hc->cont_end_stream) s->remote_closed = true;
+                    if (s && s->hook_ctx) {
+                        if (hc->cont_end_stream && !hc->sequenced_data &&
+                            !h2_content_length_matches(s)) {
+                            if (h2_reject_content_length(hc, s) < 0) connected = false;
+                            break;
+                        }
+                        if (hooks && hooks->on_data && hc->cont_end_stream)
+                            hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
+                        break;
+                    }
+                    if (hc->cont_end_stream && s && s->req && !h2_content_length_matches(s)) {
                         if (h2_reject_content_length(hc, s) < 0) connected = false;
                         break;
                     }
                     h2_hook_offer(hc, s);
                     if (s && s->hook_ctx) {
-                        if (hooks->on_data) hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
+                        if (hooks && hooks->on_data && hc->cont_end_stream)
+                            hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
                         break;
                     }
-                    if (s && s->req && h2_dispatch(hc, s, handler, user_ctx) != 0)
+                    if (hc->cont_end_stream && s && s->req &&
+                        h2_dispatch(hc, s, handler, user_ctx) != 0)
                         connected = false;
                 }
                 break;

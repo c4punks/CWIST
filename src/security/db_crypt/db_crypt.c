@@ -1,5 +1,6 @@
 #include <cwist/security/db_crypt/db_crypt.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -141,7 +142,7 @@ unsigned char *cwist_db_crypt_seal(const cwist_db_crypt_ctx_t *ctx,
         4 + 1 + CWIST_DB_CRYPT_IV_LEN + (size_t)enc_dek_len + CWIST_DB_CRYPT_IV_LEN + 8;
     if ((size_t)ct_len > SIZE_MAX - hdr_fixed - CWIST_DB_CRYPT_AUTH_TAG_LEN) goto out;
     size_t total = hdr_fixed + (size_t)ct_len;
-    blob = (unsigned char *)malloc(total + CWIST_DB_CRYPT_AUTH_TAG_LEN);
+    blob = (unsigned char *)cwist_alloc(total + CWIST_DB_CRYPT_AUTH_TAG_LEN);
     if (!blob) goto out;
 
     size_t off = 0;
@@ -167,10 +168,11 @@ unsigned char *cwist_db_crypt_seal(const cwist_db_crypt_ctx_t *ctx,
     if (!HMAC(EVP_sha256(), keys + CWIST_DB_CRYPT_KEY_LEN, CWIST_DB_CRYPT_KEY_LEN, blob, total,
               blob + total, &tag_len) ||
         tag_len != CWIST_DB_CRYPT_AUTH_TAG_LEN) {
-        free(blob);
+        cwist_free(blob);
         blob = NULL;
         goto out;
     }
+    cwist_gc_scope_disown(blob);
     *out_len = total + CWIST_DB_CRYPT_AUTH_TAG_LEN;
 
 out:
@@ -226,7 +228,7 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
         return NULL;
     }
 
-    unsigned char *pt = (unsigned char *)malloc(ct_len + 1);
+    unsigned char *pt = (unsigned char *)cwist_alloc(ct_len + 1);
     if (!pt) {
         OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
         return NULL;
@@ -236,11 +238,12 @@ static unsigned char *db_crypt_open_decrypted(const unsigned char *wrap_key,
     OPENSSL_cleanse(dek_plain, sizeof(dek_plain));
     if (pt_len < 0 || (size_t)pt_len != expected_pt_len) {
         OPENSSL_cleanse(pt, ct_len);
-        free(pt);
+        cwist_free(pt);
         return NULL;
     }
 
     pt[expected_pt_len] = '\0';
+    cwist_gc_scope_disown(pt);
     *out_len = expected_pt_len;
     return pt;
 }

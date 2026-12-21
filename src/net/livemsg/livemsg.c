@@ -15,6 +15,7 @@
 #include "../websocket/ws_async_internal.h"
 
 #include <errno.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -43,15 +44,12 @@ struct cwist_livemsg_ctx {
     cwist_livemsg_config config;
     cwist_app *app;
     cwist_webrtc_ctx *rtc;
+    pthread_mutex_t peers_mu;
     cwist_livemsg_peer *peers;
 };
 
-static void peer_destroy(cwist_livemsg_peer *peer) {
-    if (!peer) return;
+static void peer_finish_destroy(cwist_livemsg_peer *peer) {
     cwist_livemsg_ctx *ctx = peer->ctx;
-    cwist_livemsg_peer **link = &ctx->peers;
-    while (*link && *link != peer) link = &(*link)->next;
-    if (*link) *link = peer->next;
     if (ctx->config.on_disconnect) ctx->config.on_disconnect(peer, ctx->config.user_data);
 #ifdef CWIST_WEBRTC
     if (peer->rtc) cwist_webrtc_conn_release(peer->rtc);
@@ -59,15 +57,35 @@ static void peer_destroy(cwist_livemsg_peer *peer) {
     cwist_free(peer);
 }
 
+static void peer_destroy(cwist_livemsg_peer *peer) {
+    if (!peer) return;
+    cwist_livemsg_ctx *ctx = peer->ctx;
+    pthread_mutex_lock(&ctx->peers_mu);
+    cwist_livemsg_peer **link = &ctx->peers;
+    while (*link && *link != peer) link = &(*link)->next;
+    if (*link) *link = peer->next;
+    pthread_mutex_unlock(&ctx->peers_mu);
+    peer_finish_destroy(peer);
+}
+
 #if defined(CWIST_WS) || defined(CWIST_WEBRTC)
-static cwist_livemsg_peer *peer_create(cwist_livemsg_ctx *ctx) {
+static cwist_livemsg_peer *peer_create(cwist_livemsg_ctx *ctx, cwist_websocket_async *ws,
+                                       cwist_webrtc_conn *rtc, uint16_t channel) {
     cwist_livemsg_peer *peer = cwist_alloc(sizeof(*peer));
     if (!peer) return NULL;
     memset(peer, 0, sizeof(*peer));
     peer->ctx = ctx;
+    peer->ws = ws;
+    peer->rtc = rtc;
+    peer->channel = channel;
+#ifdef CWIST_WEBRTC
+    if (rtc) cwist_webrtc_conn_retain(rtc);
+#endif
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(peer);
+    pthread_mutex_lock(&ctx->peers_mu);
     peer->next = ctx->peers;
     ctx->peers = peer;
-    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(peer);
+    pthread_mutex_unlock(&ctx->peers_mu);
     return peer;
 }
 #endif
@@ -119,11 +137,13 @@ int cwist_livemsg_send_json(cwist_livemsg_peer *peer, const cJSON *root) {
 void cwist_livemsg_foreach_peer(cwist_livemsg_ctx *ctx,
                                 void (*fn)(cwist_livemsg_peer *peer, void *arg), void *arg) {
     if (!ctx || !fn) return;
+    pthread_mutex_lock(&ctx->peers_mu);
     for (cwist_livemsg_peer *peer = ctx->peers; peer;) {
         cwist_livemsg_peer *next = peer->next;
         fn(peer, arg);
         peer = next;
     }
+    pthread_mutex_unlock(&ctx->peers_mu);
 }
 
 cwist_livemsg_ctx *cwist_livemsg_peer_ctx(cwist_livemsg_peer *peer) {
@@ -220,21 +240,26 @@ done:
 
 #ifdef CWIST_WS
 static void ws_on_open(cwist_websocket_async *ws, void *user) {
-    cwist_livemsg_peer *peer = peer_create(user);
+    cwist_livemsg_ctx *ctx = user;
+    cwist_livemsg_peer *peer = peer_create(ctx, ws, NULL, 0);
     if (!peer) {
         cwist_websocket_async_close_code(ws, 1011);
         return;
     }
-    peer->ws = ws;
-    cwist_livemsg_ctx *ctx = user;
     if (ctx->config.on_connect) ctx->config.on_connect(peer, ctx->config.user_data);
 }
 
 static cwist_livemsg_peer *find_ws_peer(cwist_livemsg_ctx *ctx, cwist_websocket_async *ws) {
+    pthread_mutex_lock(&ctx->peers_mu);
+    cwist_livemsg_peer *found = NULL;
     for (cwist_livemsg_peer *peer = ctx->peers; peer; peer = peer->next) {
-        if (peer->ws == ws) return peer;
+        if (peer->ws == ws) {
+            found = peer;
+            break;
+        }
     }
-    return NULL;
+    pthread_mutex_unlock(&ctx->peers_mu);
+    return found;
 }
 
 static void ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, void *user) {
@@ -259,25 +284,28 @@ static void ws_on_close(cwist_websocket_async *ws, void *user) {
 #ifdef CWIST_WEBRTC
 static cwist_livemsg_peer *find_rtc_peer(cwist_livemsg_ctx *ctx, cwist_webrtc_conn *conn,
                                          uint16_t channel) {
+    pthread_mutex_lock(&ctx->peers_mu);
+    cwist_livemsg_peer *found = NULL;
     for (cwist_livemsg_peer *peer = ctx->peers; peer; peer = peer->next) {
-        if (peer->rtc == conn && peer->channel == channel) return peer;
+        if (peer->rtc == conn && peer->channel == channel) {
+            found = peer;
+            break;
+        }
     }
-    return NULL;
+    pthread_mutex_unlock(&ctx->peers_mu);
+    return found;
 }
 
 static void rtc_on_channel(cwist_webrtc_conn *conn, uint16_t channel, const char *label,
                            void *user) {
     (void)label;
-    if (find_rtc_peer(user, conn, channel)) return;
-    cwist_livemsg_peer *peer = peer_create(user);
+    cwist_livemsg_ctx *ctx = user;
+    if (find_rtc_peer(ctx, conn, channel)) return;
+    cwist_livemsg_peer *peer = peer_create(ctx, NULL, conn, channel);
     if (!peer) {
         cwist_webrtc_conn_close(conn);
         return;
     }
-    peer->rtc = conn;
-    peer->channel = channel;
-    cwist_webrtc_conn_retain(conn);
-    cwist_livemsg_ctx *ctx = user;
     if (ctx->config.on_connect) ctx->config.on_connect(peer, ctx->config.user_data);
 }
 
@@ -290,11 +318,24 @@ static void rtc_on_message(cwist_webrtc_conn *conn, uint16_t channel, const uint
 
 static void rtc_on_close(cwist_webrtc_conn *conn, void *user) {
     cwist_livemsg_ctx *ctx = user;
-    cwist_livemsg_peer *peer = ctx->peers;
-    while (peer) {
-        cwist_livemsg_peer *next = peer->next;
-        if (peer->rtc == conn) peer_destroy(peer);
-        peer = next;
+    cwist_livemsg_peer *removed = NULL;
+    pthread_mutex_lock(&ctx->peers_mu);
+    cwist_livemsg_peer **link = &ctx->peers;
+    while (*link) {
+        cwist_livemsg_peer *peer = *link;
+        if (peer->rtc == conn) {
+            *link = peer->next;
+            peer->next = removed;
+            removed = peer;
+        } else {
+            link = &peer->next;
+        }
+    }
+    pthread_mutex_unlock(&ctx->peers_mu);
+    while (removed) {
+        cwist_livemsg_peer *next = removed->next;
+        peer_finish_destroy(removed);
+        removed = next;
     }
 }
 #endif
@@ -375,8 +416,14 @@ cwist_livemsg_ctx *cwist_livemsg_create(const cwist_livemsg_config *config) {
     if (!ctx) return NULL;
     memset(ctx, 0, sizeof(*ctx));
     if (cwist_full_gc_enabled()) cwist_gc_scope_disown(ctx);
+    pthread_mutexattr_t mattr;
+    pthread_mutexattr_init(&mattr);
+    pthread_mutexattr_settype(&mattr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&ctx->peers_mu, &mattr);
+    pthread_mutexattr_destroy(&mattr);
     if (!config_copy(ctx, config)) {
         int error = errno;
+        pthread_mutex_destroy(&ctx->peers_mu);
         cwist_free(ctx);
         errno = error;
         return NULL;
@@ -384,6 +431,7 @@ cwist_livemsg_ctx *cwist_livemsg_create(const cwist_livemsg_config *config) {
     ctx->app = cwist_app_create();
     if (!ctx->app) {
         config_free(&ctx->config);
+        pthread_mutex_destroy(&ctx->peers_mu);
         cwist_free(ctx);
         return NULL;
     }
@@ -433,9 +481,18 @@ void cwist_livemsg_destroy(cwist_livemsg_ctx *ctx) {
 #ifdef CWIST_WEBRTC
     if (ctx->rtc) cwist_webrtc_ctx_free(ctx->rtc);
 #endif
-    while (ctx->peers) peer_destroy(ctx->peers);
+    pthread_mutex_lock(&ctx->peers_mu);
+    cwist_livemsg_peer *removed = ctx->peers;
+    ctx->peers = NULL;
+    pthread_mutex_unlock(&ctx->peers_mu);
+    while (removed) {
+        cwist_livemsg_peer *next = removed->next;
+        peer_finish_destroy(removed);
+        removed = next;
+    }
     if (ctx->app) cwist_app_destroy(ctx->app);
     config_free(&ctx->config);
+    pthread_mutex_destroy(&ctx->peers_mu);
     cwist_free(ctx);
 }
 

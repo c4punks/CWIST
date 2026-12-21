@@ -43,6 +43,19 @@ cwist_middleware_func cwist_mw_csrf(cwist_app *app);
  */
 const char *cwist_csrf_token(cwist_http_request *req);
 
+/**
+ * @brief Generate a fresh signed CSRF token, update @p req, and set the cookie
+ *        on @p res.
+ *
+ * Useful after authentication or privilege changes to rotate the double-submit
+ * CSRF token. Scans all Cookie header nodes when deriving the session binding.
+ *
+ * @param req Current request (updated so cwist_csrf_token(req) returns the new token).
+ * @param res Outgoing response that receives the Set-Cookie header.
+ * @return CWIST_ERR_INT16 with err_i16 == 0 on success, or negative errno on failure.
+ */
+cwist_error_t cwist_csrf_rotate_token(cwist_http_request *req, cwist_http_response *res);
+
 #ifdef __cplusplus
 }
 #endif

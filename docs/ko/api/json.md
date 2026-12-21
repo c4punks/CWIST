@@ -50,6 +50,30 @@ void cwist_json_add_bool(cwist_json_builder *b, const char *key, bool value);
 void cwist_json_add_null(cwist_json_builder *b, const char *key);
 ```
 
+### `cwist_json_add_int64`
+부호 있는 64비트 정수를 10진수로 직렬화해 추가합니다. 성공하면 `CWIST_SUCCESS`, 잘못된 입력이나 메모리 할당 실패 시 에러를 반환합니다.
+```c
+cwist_error_t cwist_json_add_int64(cwist_json_builder *b, const char *key, int64_t val);
+```
+
+### `cwist_json_add_uint64`
+부호 없는 64비트 정수를 10진수로 직렬화해 추가합니다. 성공하면 `CWIST_SUCCESS`, 잘못된 입력이나 메모리 할당 실패 시 에러를 반환합니다.
+```c
+cwist_error_t cwist_json_add_uint64(cwist_json_builder *b, const char *key, uint64_t val);
+```
+
+### `cwist_json_add_double`
+유한한 IEEE-754 `double` 값을 추가합니다. 유한하지 않은 값(`NaN`, `+Inf`, `-Inf`)은 빌더 상태를 망가뜨리지 않고 `CWIST_ERROR_INVALID_PARAM`으로 거부합니다. 성공하면 `CWIST_SUCCESS`, 잘못된 입력이나 메모리 할당 실패 시 에러를 반환합니다.
+```c
+cwist_error_t cwist_json_add_double(cwist_json_builder *b, const char *key, double val);
+```
+
+### `cwist_json_add_raw`
+이미 직렬화된 JSON 값(`raw_json`, 예: 객체, 배열, 기본형)을 그대로 추가합니다. `raw_json`이 `NULL`이거나 비어 있으면 빌더 상태를 망가뜨리지 않고 `CWIST_ERROR_INVALID_PARAM`으로 거부합니다. 성공하면 `CWIST_SUCCESS`, 잘못된 입력이나 메모리 할당 실패 시 에러를 반환합니다.
+```c
+cwist_error_t cwist_json_add_raw(cwist_json_builder *b, const char *key, const char *raw_json);
+```
+
 ### `cwist_json_begin_array` / `cwist_json_end_array`
 JSON 배열 `[ ... ]`을 시작하고 끝냅니다. `key`를 넘기면 `"key": [` 형태로 추가합니다.
 ```c

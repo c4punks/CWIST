@@ -256,6 +256,63 @@ char *cwist_jwt_sign_ed25519(const char *payload_json, const char *pem_private_k
  */
 cwist_jwt_claims *cwist_jwt_verify_ed25519(const char *token, const char *pem_key);
 
+/**
+ * @brief Verify an ES256-signed JWT token with an explicit nonnegative exp/nbf
+ *        clock-skew leeway in seconds.
+ */
+cwist_jwt_claims *cwist_jwt_verify_es256_with_leeway(const char *token, const char *public_key_pem,
+                                                     long leeway_seconds);
+
+/**
+ * @brief Verify an Ed25519-signed JWT token with an explicit nonnegative exp/nbf
+ *        clock-skew leeway in seconds.
+ */
+cwist_jwt_claims *cwist_jwt_verify_ed25519_with_leeway(const char *token,
+                                                       const char *public_key_pem,
+                                                       long leeway_seconds);
+
+/**
+ * @brief Sign a JWT token with RS256 (RSASSA-PKCS1-v1_5 using SHA-256).
+ *
+ * @param payload_json    JSON object for the payload (see cwist_jwt_sign()).
+ * @param private_key_pem PEM-encoded RSA private key (PKCS#1 or PKCS#8),
+ *                        null-terminated.
+ * @param exp_seconds     Seconds until expiry (see cwist_jwt_sign()).
+ * @return Heap-allocated null-terminated JWT string, or NULL on error.
+ *         Caller must free with cwist_free().
+ */
+char *cwist_jwt_sign_rs256(const char *payload_json, const char *private_key_pem, long exp_seconds);
+
+/**
+ * @brief Verify an RS256-signed JWT token and return the decoded claims.
+ *
+ * The header must declare exactly "alg":"RS256" and the signature must verify
+ * against the public half of @p public_key_pem.
+ *
+ * @param token          Null-terminated JWT string ("header.payload.sig").
+ * @param public_key_pem PEM-encoded RSA public key (or private key; the public
+ *                       half is used), null-terminated.
+ * @return Pointer to a cwist_jwt_claims object on success, NULL on failure.
+ *         Caller must free with cwist_jwt_claims_destroy().
+ */
+cwist_jwt_claims *cwist_jwt_verify_rs256(const char *token, const char *public_key_pem);
+
+/**
+ * @brief Validate standard registered claims ("iss", "aud", "sub").
+ *
+ * Any expected parameter passed as NULL skips validation for that claim.
+ * The "aud" claim may be either a JSON string or an array of JSON strings
+ * (RFC 7519 section 4.1.3).
+ *
+ * @param claims       Verified claims object.
+ * @param expected_iss Expected "iss" claim string, or NULL to skip.
+ * @param expected_aud Expected "aud" claim string, or NULL to skip.
+ * @param expected_sub Expected "sub" claim string, or NULL to skip.
+ * @return true if @p claims is non-NULL and every requested claim matches.
+ */
+bool cwist_jwt_claims_check(const cwist_jwt_claims *claims, const char *expected_iss,
+                            const char *expected_aud, const char *expected_sub);
+
 #ifdef __cplusplus
 }
 #endif

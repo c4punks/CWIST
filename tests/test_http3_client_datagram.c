@@ -266,6 +266,27 @@ int main(void) {
     cwist_http3_client_destroy(silent);
     close(blackhole);
 
+    /* 6. Idempotent method classification and 0-RTT ticket storage (#1867). */
+    assert(h3c_method_is_idempotent(CWIST_HTTP_GET));
+    assert(h3c_method_is_idempotent(CWIST_HTTP_HEAD));
+    assert(h3c_method_is_idempotent(CWIST_HTTP_PUT));
+    assert(h3c_method_is_idempotent(CWIST_HTTP_DELETE));
+    assert(h3c_method_is_idempotent(CWIST_HTTP_OPTIONS));
+    assert(!h3c_method_is_idempotent(CWIST_HTTP_POST));
+    assert(!h3c_method_is_idempotent(CWIST_HTTP_PATCH));
+    assert(!h3c_method_is_idempotent(CWIST_HTTP_CONNECT));
+
+    cwist_http3_client *zrtt = cwist_http3_client_create();
+    assert(zrtt);
+    zrtt->zero_rtt_enabled = 1;
+    const unsigned char ticket[] = {0x11, 0x22, 0x33, 0x44};
+    h3c_store_sess_resume(zrtt, ticket, sizeof(ticket));
+    assert(zrtt->sess_resume_buf != NULL && zrtt->sess_resume_len == sizeof(ticket));
+    assert(memcmp(zrtt->sess_resume_buf, ticket, sizeof(ticket)) == 0);
+    h3c_clear_sess_resume(zrtt);
+    assert(zrtt->sess_resume_buf == NULL && zrtt->sess_resume_len == 0);
+    cwist_http3_client_destroy(zrtt);
+
     printf("test_http3_client_datagram: ok\n");
     return 0;
 }

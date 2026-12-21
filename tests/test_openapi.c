@@ -123,6 +123,69 @@ int main(void) {
             "wildcard path parameter");
     cJSON_Delete(doc);
 
+    /* #1870: re-registering param routes must not emit duplicate JSON keys,
+     * and bare "/:" empty parameter segments must be skipped cleanly. */
+    cwist_app_get(app, "/users/:id", users_handler);
+    cwist_app_get(app, "/users/:id", users_handler);
+    cwist_app_get(app, "/bad/:", users_handler);
+    cwist_app_get(app, "/bad/:/tail", users_handler);
+    {
+        cwist_http_response *raw = cwist_test_client_get(client, "/spec.json");
+        FAIL_IF(!raw || raw->status_code != CWIST_HTTP_OK || !raw->body || !raw->body->data,
+                "spec remains 200 OK after duplicate param and bare /: routes");
+        const char *u_item = strstr(raw->body->data, "\"/users/{id}\":{");
+        FAIL_IF(!u_item, "templated /users/{id} present");
+        const char *first_get = strstr(u_item, "\"get\":");
+        FAIL_IF(!first_get, "first get key present");
+        const char *next_path = strstr(first_get + 6, "\"/");
+        const char *second_get = strstr(first_get + 6, "\"get\":");
+        FAIL_IF(second_get && (!next_path || second_get < next_path),
+                "duplicate get key emitted for /users/{id}");
+        FAIL_IF(strstr(raw->body->data, "{}") != NULL, "empty {} parameter template emitted");
+        cwist_http_response_destroy(raw);
+    }
+
+    /* #1870: cwist_app_enable_swagger() pins Swagger UI version and preserves
+     * an existing dynamic /openapi.json registered by cwist_app_enable_openapi(). */
+    cwist_app *sw = cwist_app_create();
+    FAIL_IF(!sw, "swagger app create");
+    cwist_app_get(sw, "/items", users_handler);
+    cwist_app_enable_openapi(sw, "/openapi.json", &meta);
+    cwist_app_enable_swagger(sw, "/docs", "/nonexistent/should-not-overwrite.json");
+    cwist_test_client *sw_client = cwist_test_client_create(sw);
+    FAIL_IF(!sw_client, "swagger client create");
+    {
+        cwist_http_response *html = cwist_test_client_get(sw_client, "/docs");
+        FAIL_IF(!html || html->status_code != CWIST_HTTP_OK || !html->body || !html->body->data,
+                "swagger html served");
+        FAIL_IF(!strstr(html->body->data, "swagger-ui-dist@5.17.14/"),
+                "swagger UI asset version is pinned");
+        cwist_http_response_destroy(html);
+    }
+    doc = fetch_spec(sw_client, "/openapi.json");
+    FAIL_IF(!doc, "existing dynamic /openapi.json preserved when swagger is enabled");
+    FAIL_IF(!cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(doc, "paths"),
+                                              "/items"),
+            "preserved dynamic /openapi.json lists live routes");
+    cJSON_Delete(doc);
+    cwist_test_client_destroy(sw_client);
+    cwist_app_destroy(sw);
+
+    /* Calling cwist_app_enable_swagger() with NULL path enables dynamic OpenAPI. */
+    cwist_app *sw2 = cwist_app_create();
+    FAIL_IF(!sw2, "swagger2 app create");
+    cwist_app_get(sw2, "/ping", users_handler);
+    cwist_app_enable_swagger(sw2, "/docs", NULL);
+    cwist_test_client *sw2_client = cwist_test_client_create(sw2);
+    doc = fetch_spec(sw2_client, "/openapi.json");
+    FAIL_IF(!doc, "swagger with NULL spec path serves dynamic /openapi.json");
+    FAIL_IF(!cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(doc, "paths"),
+                                              "/ping"),
+            "dynamic /openapi.json lists /ping");
+    cJSON_Delete(doc);
+    cwist_test_client_destroy(sw2_client);
+    cwist_app_destroy(sw2);
+
     /* A second app keeps its own document. */
     cwist_app *other = cwist_app_create();
     FAIL_IF(!other, "second app");

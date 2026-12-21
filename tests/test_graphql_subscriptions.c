@@ -7,6 +7,7 @@
  * (ASan/LSAN gate).
  */
 #include <cwist/net/graphql/graphql_ws.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/sys/app/app.h>
 #include <assert.h>
 #include <errno.h>
@@ -19,6 +20,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 
 #ifdef CWIST_TEST_WRAP
 static _Atomic int fail_header;
@@ -440,6 +442,107 @@ static void test_subscription_argument_validation(void) {
     assert(!cwist_graphql_parse_subscription(deep, NULL, field, sizeof(field), &args));
 }
 
+/* Regression for #1869 (array field counting + dup_budget on parent_item) and #1858 (schema GC disown). */
+static cJSON *items_120_resolver(const cJSON *args, const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    cJSON *arr = cJSON_CreateArray();
+    assert(arr);
+    for (int i = 0; i < 120; i++) {
+        cJSON *obj = cJSON_CreateObject();
+        assert(obj);
+        cJSON_AddNumberToObject(obj, "id", i);
+        cJSON_AddStringToObject(obj, "name", "item");
+        cJSON_AddStringToObject(obj, "role", "user");
+        cJSON_AddStringToObject(obj, "secret", "should-not-appear");
+        cJSON_AddItemToArray(arr, obj);
+    }
+    return arr;
+}
+
+static cJSON *blob_resolver(const cJSON *args, const cJSON *variables, void *ctx) {
+    (void)args;
+    (void)variables;
+    (void)ctx;
+    cJSON *obj = cJSON_CreateObject();
+    cJSON *big = cJSON_CreateArray();
+    assert(obj && big);
+    for (int i = 0; i < 200; i++) cJSON_AddItemToArray(big, cJSON_CreateNumber(i));
+    cJSON_AddItemToObject(obj, "big", big);
+    return obj;
+}
+
+static void test_graphql_array_limit_and_dup_budget(void) {
+    cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+    assert(schema);
+    assert(cwist_graphql_add_query(schema, "items", items_120_resolver, NULL));
+    assert(cwist_graphql_add_query(schema, "blob", blob_resolver, NULL));
+
+    /* 120 items x 3 selected fields = 360 output leaves > 256, but only 4 AST fields. */
+    cwist_sstring *out = NULL;
+    cwist_error_t err =
+        cwist_graphql_execute(schema, "{\"query\":\"{ items { id name role } }\"}", &out);
+    assert(cwist_error_is_ok(&err) && out && out->data);
+    cJSON *resp = cJSON_Parse(out->data);
+    assert(resp);
+    assert(cJSON_GetObjectItemCaseSensitive(resp, "errors") == NULL);
+    cJSON *data = cJSON_GetObjectItemCaseSensitive(resp, "data");
+    cJSON *items = cJSON_GetObjectItemCaseSensitive(data, "items");
+    assert(cJSON_IsArray(items) && cJSON_GetArraySize(items) == 120);
+    cJSON *first = cJSON_GetArrayItem(items, 0);
+    assert(cJSON_GetObjectItemCaseSensitive(first, "secret") == NULL);
+    assert(cJSON_GetObjectItemCaseSensitive(first, "id")->valueint == 0);
+    cJSON_Delete(resp);
+    cwist_sstring_destroy(out);
+
+    /* Aliasing a 201-node sub-object 60 times (12,060 nodes > 8192) must hit dup_budget. */
+    char qbuf[2048];
+    size_t qpos = (size_t)snprintf(qbuf, sizeof(qbuf), "{\"query\":\"{ blob { ");
+    for (int i = 0; i < 60; i++)
+        qpos += (size_t)snprintf(qbuf + qpos, sizeof(qbuf) - qpos, "b%d: big ", i);
+    snprintf(qbuf + qpos, sizeof(qbuf) - qpos, "} }\"}");
+    out = NULL;
+    err = cwist_graphql_execute(schema, qbuf, &out);
+    assert(cwist_error_is_ok(&err) && out && out->data);
+    resp = cJSON_Parse(out->data);
+    assert(resp);
+    cJSON *errors = cJSON_GetObjectItemCaseSensitive(resp, "errors");
+    assert(cJSON_IsArray(errors) && cJSON_GetArraySize(errors) > 0);
+    cJSON_Delete(resp);
+    cwist_sstring_destroy(out);
+
+    cwist_graphql_schema_destroy(schema);
+    printf("GraphQL array field count & parent_item dup_budget (#1869): ok\n");
+}
+
+static void test_graphql_schema_full_gc_disown(void) {
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        cwist_full_gc(true);
+        size_t before = cwist_gc_scope_pending_count();
+        cwist_graphql_schema_t *schema = cwist_graphql_schema_create();
+        assert(schema);
+        assert(cwist_graphql_add_query(schema, "items", items_120_resolver, NULL));
+        assert(cwist_graphql_add_mutation(schema, "mutateItems", items_120_resolver, NULL));
+        assert(cwist_gc_scope_pending_count() == before);
+        cwist_gc_scope_flush();
+        /* Schema and fields must survive GC flush and execute cleanly. */
+        cwist_sstring *out = NULL;
+        cwist_error_t err =
+            cwist_graphql_execute(schema, "{\"query\":\"{ items { id } }\"}", &out);
+        assert(cwist_error_is_ok(&err) && out && out->data);
+        cwist_sstring_destroy(out);
+        cwist_graphql_schema_destroy(schema);
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    printf("GraphQL schema/field full-GC disown (#1858): ok\n");
+}
+
 /* cwist_app_graphql_ws(): arguments and endpoint ownership. The route holds
  * its own reference, so the caller may drop its own at once, and replacing
  * the route or destroying the app releases the route's (the sanitizer runs
@@ -478,9 +581,85 @@ static void test_app_route_registration(void) {
     printf("app route registration and endpoint ownership: ok\n");
 }
 
+static bool require_token_auth(const cJSON *connection_params, void *user_data) {
+    const char *expected = (const char *)user_data;
+    if (!connection_params || !cJSON_IsObject(connection_params)) return false;
+    const cJSON *tok = cJSON_GetObjectItemCaseSensitive(connection_params, "token");
+    return tok && cJSON_IsString(tok) && tok->valuestring && strcmp(tok->valuestring, expected) == 0;
+}
+
+static void test_ws_auth_callback(void) {
+    cwist_graphql_ws_set_auth_cb(NULL, require_token_auth, (void *)"s3cr3t");
+
+    cwist_graphql_ws_t *auth_ws = cwist_graphql_ws_create(g_schema);
+    assert(auth_ws);
+    assert(cwist_graphql_ws_add_subscription(auth_ws, "counter", counter_subscribe, NULL));
+    cwist_graphql_ws_set_auth_cb(auth_ws, require_token_auth, (void *)"s3cr3t");
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int sv_missing[2], sv_bad[2], sv_ok[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_missing) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_bad) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_ok) == 0);
+    assert(cwist_graphql_ws_attach(auth_ws, sv_missing[0], reactor, NULL, 0));
+    assert(cwist_graphql_ws_attach(auth_ws, sv_bad[0], reactor, NULL, 0));
+    assert(cwist_graphql_ws_attach(auth_ws, sv_ok[0], reactor, NULL, 0));
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Missing payload -> rejected with 4401. */
+    write_text(sv_missing[1], "{\"type\":\"connection_init\"}");
+    expect_close_code(sv_missing[1], 4401);
+    expect_eof(sv_missing[1]);
+    close(sv_missing[1]);
+
+    /* Wrong token -> rejected with 4401. */
+    write_text(sv_bad[1], "{\"type\":\"connection_init\",\"payload\":{\"token\":\"wrong\"}}");
+    expect_close_code(sv_bad[1], 4401);
+    expect_eof(sv_bad[1]);
+    close(sv_bad[1]);
+
+    /* Valid token -> accepted with connection_ack and subscription works. */
+    write_text(sv_ok[1], "{\"type\":\"connection_init\",\"payload\":{\"token\":\"s3cr3t\"}}");
+    {
+        cJSON *ack = read_json_message(sv_ok[1]);
+        cJSON *type = cJSON_GetObjectItemCaseSensitive(ack, "type");
+        assert(cJSON_IsString(type) && strcmp(type->valuestring, "connection_ack") == 0);
+        cJSON_Delete(ack);
+    }
+    write_text(sv_ok[1],
+               "{\"id\":\"auth1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { "
+               "counter(topic: \\\"auth_t\\\") }\"}}");
+    expect_silence(sv_ok[1], 150);
+    publish_and_expect_next(sv_ok[1], "auth_t", "auth1", 7);
+
+    uint8_t close_code[2] = {0x03, 0xE8};
+    write_masked(sv_ok[1], 0x88, close_code, 2);
+    uint8_t opcode, payload[16];
+    size_t len;
+    read_server_frame(sv_ok[1], &opcode, payload, &len, sizeof(payload));
+    assert(opcode == CWIST_WS_FRAME_CLOSE);
+    expect_eof(sv_ok[1]);
+    close(sv_ok[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+
+    cwist_graphql_ws_set_auth_cb(auth_ws, NULL, NULL);
+    cwist_graphql_ws_destroy(auth_ws);
+    printf("graphql-ws connection_init auth callback (4401 / ack): ok\n");
+}
+
 int main(void) {
     alarm(60);
     signal(SIGPIPE, SIG_IGN);
+    /* Run the fork()-based full-GC disown check while single-threaded so TSan
+     * does not abort on starting the libttak GC thread after a multi-threaded fork. */
+    test_graphql_schema_full_gc_disown();
     test_subscription_argument_validation();
 
     g_schema = cwist_graphql_schema_create();
@@ -722,6 +901,75 @@ int main(void) {
     publish_and_expect_next(fd, "default", "2", 3);
     printf("11. default topic subscription: ok\n");
 
+    /* 11a. Subscription root alias & nested selection set filtering (#1869). */
+    write_text(fd,
+               "{\"id\":\"sel1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { "
+               "latest: counter(topic: \\\"t_sel\\\") { value meta { ok } } }\"}}");
+    write_text(fd,
+               "{\"id\":\"sel2\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { "
+               "ev: counter(topic: \\\"t_nest\\\") { v: value info: meta { flag: ok } } }\"}}");
+    write_text(fd,
+               "{\"id\":\"sel3\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { "
+               "list: counter(topic: \\\"t_arr\\\") { id } }\"}}");
+    expect_silence(fd, 200);
+    {
+        cJSON *pl = cJSON_Parse(
+            "{\"value\":42,\"secret\":\"top-secret\",\"meta\":{\"ok\":true,\"priv\":\"x\"}}");
+        assert(pl);
+        assert(cwist_graphql_publish("t_sel", pl) == 1);
+        cJSON_Delete(pl);
+        cJSON *msg = read_json_message(fd);
+        cJSON *data = cJSON_GetObjectItemCaseSensitive(
+            cJSON_GetObjectItemCaseSensitive(msg, "payload"), "data");
+        assert(cJSON_GetObjectItemCaseSensitive(data, "counter") == NULL);
+        cJSON *latest = cJSON_GetObjectItemCaseSensitive(data, "latest");
+        assert(cJSON_IsObject(latest));
+        assert(cJSON_GetObjectItemCaseSensitive(latest, "value")->valueint == 42);
+        assert(cJSON_GetObjectItemCaseSensitive(latest, "secret") == NULL);
+        cJSON *meta = cJSON_GetObjectItemCaseSensitive(latest, "meta");
+        assert(cJSON_IsObject(meta));
+        assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(meta, "ok")));
+        assert(cJSON_GetObjectItemCaseSensitive(meta, "priv") == NULL);
+        cJSON_Delete(msg);
+
+        pl = cJSON_Parse("{\"value\":99,\"secret\":\"no\",\"meta\":{\"ok\":true,\"priv\":\"y\"}}");
+        assert(pl);
+        assert(cwist_graphql_publish("t_nest", pl) == 1);
+        cJSON_Delete(pl);
+        msg = read_json_message(fd);
+        data = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(msg, "payload"),
+                                                "data");
+        cJSON *ev = cJSON_GetObjectItemCaseSensitive(data, "ev");
+        assert(cJSON_IsObject(ev));
+        assert(cJSON_GetObjectItemCaseSensitive(ev, "v")->valueint == 99);
+        assert(cJSON_GetObjectItemCaseSensitive(ev, "value") == NULL);
+        assert(cJSON_GetObjectItemCaseSensitive(ev, "secret") == NULL);
+        cJSON *info = cJSON_GetObjectItemCaseSensitive(ev, "info");
+        assert(cJSON_IsObject(info) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(info, "flag")));
+        assert(cJSON_GetObjectItemCaseSensitive(info, "priv") == NULL);
+        cJSON_Delete(msg);
+
+        pl = cJSON_Parse("[{\"id\":1,\"secret\":\"a\"},{\"id\":2,\"secret\":\"b\"}]");
+        assert(pl);
+        assert(cwist_graphql_publish("t_arr", pl) == 1);
+        cJSON_Delete(pl);
+        msg = read_json_message(fd);
+        data = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(msg, "payload"),
+                                                "data");
+        cJSON *list = cJSON_GetObjectItemCaseSensitive(data, "list");
+        assert(cJSON_IsArray(list) && cJSON_GetArraySize(list) == 2);
+        assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(list, 0), "id")->valueint == 1);
+        assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(list, 0), "secret") == NULL);
+        assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(list, 1), "id")->valueint == 2);
+        assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(list, 1), "secret") == NULL);
+        cJSON_Delete(msg);
+    }
+    write_text(fd, "{\"id\":\"sel1\",\"type\":\"complete\"}");
+    write_text(fd, "{\"id\":\"sel2\",\"type\":\"complete\"}");
+    write_text(fd, "{\"id\":\"sel3\",\"type\":\"complete\"}");
+    expect_silence(fd, 200);
+    printf("11a. subscription alias & nested selection filtering (#1869): ok\n");
+
     /* 11b. The per-connection operation limit answers with `error` and keeps
      *      the connection; the limit counts this connection's open ops. */
     cwist_graphql_ws_set_max_operations(g_gws, 2);
@@ -912,6 +1160,8 @@ int main(void) {
 
     test_init_timeout();
     test_app_route_registration();
+    test_ws_auth_callback();
+    test_graphql_array_limit_and_dup_budget();
     cwist_graphql_ws_destroy(g_gws);
     cwist_graphql_schema_destroy(g_schema);
 

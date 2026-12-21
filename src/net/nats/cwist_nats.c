@@ -9,6 +9,7 @@
 #include <cwist/core/mem/gc.h>
 #include <nats.h>
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@ struct cwist_nats {
     pthread_cond_t done_cv;
     clockid_t done_clock;
     bool sub_done;
+    bool sub_draining;
     bool sub_tainted;
     bool cb_closing;
     size_t cb_inflight;
@@ -174,7 +176,7 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
         return err;
     }
     pthread_mutex_lock(&nats->done_mu);
-    if (nats->sub || nats->sub_tainted) {
+    if (nats->sub || nats->sub_draining || nats->sub_tainted) {
         pthread_mutex_unlock(&nats->done_mu);
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
@@ -238,6 +240,77 @@ cwist_error_t cwist_nats_publish_string(cwist_nats_t *nats, const char *subject,
     return err;
 }
 
+cwist_error_t cwist_nats_publish_bytes(cwist_nats_t *nc, const char *subject, const void *data,
+                                       size_t len) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!nc || !nc->conn || !subject || (len > 0 && !data) || len > (size_t)INT_MAX) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    natsStatus s = natsConnection_Publish(nc->conn, subject, data, (int)len);
+    err.error.err_i16 = (int16_t)s;
+    return err;
+}
+
+cwist_error_t cwist_nats_flush(cwist_nats_t *nc, int timeout_ms) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!nc || !nc->conn || timeout_ms < 0) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    natsStatus s = timeout_ms > 0 ? natsConnection_FlushTimeout(nc->conn, (int64_t)timeout_ms)
+                                  : natsConnection_Flush(nc->conn);
+    err.error.err_i16 = (int16_t)s;
+    return err;
+}
+
+cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!nc || !nc->conn) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    pthread_mutex_lock(&nc->done_mu);
+    natsSubscription *sub = nc->sub;
+    if (!sub) {
+        pthread_mutex_unlock(&nc->done_mu);
+        err.error.err_i16 = 0;
+        return err;
+    }
+    nc->sub_draining = true;
+    nc->cb_closing = true;
+    nc->sub = NULL;
+    pthread_mutex_unlock(&nc->done_mu);
+
+    natsStatus s = natsSubscription_Unsubscribe(sub);
+    struct timespec deadline;
+    clock_gettime(nc->done_clock, &deadline);
+    deadline.tv_sec += CWIST_NATS_DESTROY_WAIT_MS / 1000;
+    deadline.tv_nsec += (long)(CWIST_NATS_DESTROY_WAIT_MS % 1000) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec++;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&nc->done_mu);
+    while (!nc->sub_done || nc->cb_inflight > 0) {
+        if (pthread_cond_timedwait(&nc->done_cv, &nc->done_mu, &deadline) == ETIMEDOUT) break;
+    }
+    bool done = nc->sub_done && nc->cb_inflight == 0;
+    if (done) {
+        nc->user_cb = NULL;
+        nc->user_ctx = NULL;
+        nc->cb_closing = false;
+    } else {
+        nc->sub_tainted = true;
+    }
+    nc->sub_draining = false;
+    pthread_cond_broadcast(&nc->done_cv);
+    pthread_mutex_unlock(&nc->done_mu);
+    natsSubscription_Destroy(sub);
+    err.error.err_i16 = done ? (int16_t)s : (int16_t)NATS_TIMEOUT;
+    return err;
+}
+
 /** @brief Pump pending I/O on the connection.
  *
  * Flushes the connection, pushing buffered outgoing messages and processing
@@ -266,7 +339,11 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
     if (!nats) return;
     pthread_mutex_lock(&nats->done_mu);
     nats->cb_closing = true;
+    while (nats->sub_draining) {
+        pthread_cond_wait(&nats->done_cv, &nats->done_mu);
+    }
     natsSubscription *sub = nats->sub;
+    nats->sub = NULL;
     bool tainted = nats->sub_tainted;
     pthread_mutex_unlock(&nats->done_mu);
     if (sub) {
@@ -287,8 +364,7 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
             }
             pthread_mutex_lock(&nats->done_mu);
             while (!nats->sub_done || nats->cb_inflight > 0) {
-                if (pthread_cond_timedwait(&nats->done_cv, &nats->done_mu, &deadline) ==
-                    ETIMEDOUT)
+                if (pthread_cond_timedwait(&nats->done_cv, &nats->done_mu, &deadline) == ETIMEDOUT)
                     break;
             }
             done = nats->sub_done && nats->cb_inflight == 0;

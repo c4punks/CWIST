@@ -20,7 +20,7 @@ hello-rtc  allocs           1
 # tests/lwip/lwipopts.h (24 KB MEM_SIZE + 16-entry pbuf pool), not CWIST.
 # Retained response storage and arena caches raise the high-water mark but
 # remove repeated allocation/free traffic.
-hello-lwip flash       88064  # 85268 before this batch (gcc 13.2.1 CI); dev measured 86024 after #1585 and #1590
+hello-lwip flash       90112  # 88164 (gcc 13.2.1 CI, after #1867/#1875 HTTP/query hardening and multi-value query API)
 hello-lwip static_ram  69632  # 62432
 hello-lwip heap        79872  # 71212
 hello-lwip stack        9216  #  8316

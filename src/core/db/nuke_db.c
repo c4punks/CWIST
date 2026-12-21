@@ -230,11 +230,12 @@ static int nuke_switch_to_disk(void) {
         pthread_mutex_unlock(&g_nuke_lock);
         return 0;
     }
-    if (g_nuke.mem_db) {
-        sqlite3_db_release_memory(g_nuke.mem_db);
-    }
     g_nuke.is_disk_mode = true;
     atomic_store_explicit(&g_is_disk_mode, true, memory_order_release);
+    if (g_nuke.mem_db) {
+        sqlite3_close(g_nuke.mem_db);
+        g_nuke.mem_db = NULL;
+    }
     pthread_mutex_unlock(&g_nuke_lock);
     return 0;
 }
@@ -354,7 +355,11 @@ void cwist_nuke_close(void) {
         g_sync_thread = 0;
     }
 
-    cwist_nuke_sync();
+    pthread_mutex_lock(&g_nuke_lock);
+    if (g_nuke.disk_db) {
+        sqlite3_wal_checkpoint_v2(g_nuke.disk_db, NULL, SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL);
+    }
+    pthread_mutex_unlock(&g_nuke_lock);
     nuke_cleanup_internal();
 
     if (g_sigmask_saved) {

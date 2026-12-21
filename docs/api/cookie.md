@@ -69,6 +69,21 @@ Returns `0` on success and `-1` on failure: `res` or `name` is `NULL`, an
 allocation fails, or the header is rejected because it contains a CR or LF
 character.
 
+### `cwist_cookie_set_ex`
+```c
+cwist_error_t cwist_cookie_set_ex(cwist_http_response *res, const char *name, const char *value,
+                                  const cwist_cookie_options *opts, const char *expires_http_date,
+                                  bool partitioned);
+```
+Adds a `Set-Cookie` header like `cwist_cookie_set()`, with optional RFC 6265 /
+IMF-fixdate `Expires` (`expires_http_date`; `NULL` omits `Expires`) and the
+CHIPS `Partitioned` attribute (`partitioned`). When `partitioned` is `true`,
+CHIPS requires `opts` to be non-`NULL` with `opts->secure == true`; otherwise
+the call fails without modifying `res`.
+
+Returns a `CWIST_ERR_INT16` error with `err_i16 == 0` on success and `-1` on
+validation or allocation failure.
+
 ### `cwist_cookie_delete`
 ```c
 int cwist_cookie_delete(cwist_http_response *res, const char *name);

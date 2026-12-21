@@ -2,6 +2,9 @@
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/sys/err/cwist_err.h>
+#include <cjson/cJSON.h>
+#include "number_internal.h"
+#include <inttypes.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -365,6 +368,80 @@ void cwist_json_add_null(cwist_json_builder *b, const char *key) {
     append_key_if_present(b, key);
     jb_append(b, "null");
     b->needs_comma = true;
+}
+
+static cwist_error_t jb_err(int16_t code) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = code;
+    return err;
+}
+
+cwist_error_t cwist_json_add_int64(cwist_json_builder *b, const char *key, int64_t val) {
+    if (!b || !b->buffer) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    append_comma_if_needed(b);
+    append_key_if_present(b, key);
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%" PRId64, val);
+    jb_append(b, buf);
+    if (!b->buffer) return jb_err(CWIST_ERROR_NOMEM);
+    b->needs_comma = true;
+    return jb_err(CWIST_SUCCESS);
+}
+
+cwist_error_t cwist_json_add_uint64(cwist_json_builder *b, const char *key, uint64_t val) {
+    if (!b || !b->buffer) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    append_comma_if_needed(b);
+    append_key_if_present(b, key);
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%" PRIu64, val);
+    jb_append(b, buf);
+    if (!b->buffer) return jb_err(CWIST_ERROR_NOMEM);
+    b->needs_comma = true;
+    return jb_err(CWIST_SUCCESS);
+}
+
+cwist_error_t cwist_json_add_double(cwist_json_builder *b, const char *key, double val) {
+    if (!b || !b->buffer) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    if (!cwist_number_double_is_finite(val)) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    append_comma_if_needed(b);
+    append_key_if_present(b, key);
+    char buf[64];
+    cwist_number_format_double(buf, sizeof(buf), val);
+    jb_append(b, buf);
+    if (!b->buffer) return jb_err(CWIST_ERROR_NOMEM);
+    b->needs_comma = true;
+    return jb_err(CWIST_SUCCESS);
+}
+
+cwist_error_t cwist_json_add_raw(cwist_json_builder *b, const char *key, const char *raw_json) {
+    if (!b || !b->buffer || !raw_json) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    const char *p = raw_json;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p == '\0') return jb_err(CWIST_ERROR_INVALID_PARAM);
+    /* Validate that raw_json is exactly one syntactically valid JSON value
+     * with no trailing garbage or sibling injection (#1896). */
+    const char *parse_end = NULL;
+    cJSON *parsed = cJSON_ParseWithOpts(raw_json, &parse_end, 1);
+    if (!parsed) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    cJSON_Delete(parsed);
+    bool ok;
+    key = jb_value_key(b, key, &ok);
+    if (!ok) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    append_comma_if_needed(b);
+    append_key_if_present(b, key);
+    jb_append(b, raw_json);
+    if (!b->buffer) return jb_err(CWIST_ERROR_NOMEM);
+    b->needs_comma = true;
+    return jb_err(CWIST_SUCCESS);
 }
 
 /**

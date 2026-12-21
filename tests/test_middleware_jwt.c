@@ -246,11 +246,142 @@ static void test_jwt_middleware_empty_secret(void) {
     assert(cwist_mw_jwt_auth("") == NULL);
 }
 
+static void plain_next(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    s_handler_reached = true;
+    res->status_code = CWIST_HTTP_OK;
+}
+
+static void test_cors_config_middleware(void) {
+    printf("test_cors_config_middleware...\n");
+
+    /* Invalid configurations rejected */
+    const char *wild[] = {"*"};
+    assert(cwist_mw_cors_config(NULL, 1, false, NULL, NULL, 60) == NULL);
+    assert(cwist_mw_cors_config(wild, 0, false, NULL, NULL, 60) == NULL);
+    assert(cwist_mw_cors_config(wild, 1, true, NULL, NULL, 60) == NULL); /* wildcard + creds */
+    const char *crlf[] = {"https://ok.example\r\nX-Evil: 1"};
+    assert(cwist_mw_cors_config(crlf, 1, false, NULL, NULL, 60) == NULL);
+
+    /* Deep copy + multi-origin + credentials + custom methods/headers/max-age */
+    char o1[32] = "https://app.example";
+    char o2[32] = "https://admin.example";
+    char methods[32] = "GET, POST";
+    char headers[64] = "X-Custom, Authorization";
+    const char *origins[] = {o1, o2};
+    cwist_middleware_func mw = cwist_mw_cors_config(origins, 2, true, methods, headers, 600);
+    assert(mw != NULL);
+
+    /* Deduplication returns same wrapper */
+    assert(cwist_mw_cors_config(origins, 2, true, methods, headers, 600) == mw);
+
+    /* Mutating caller buffers must not affect stored config */
+    memset(o1, 'x', strlen(o1));
+    memset(o2, 'x', strlen(o2));
+    memset(methods, 'x', strlen(methods));
+    memset(headers, 'x', strlen(headers));
+
+    /* Preflight for second allowed origin */
+    cwist_http_request req = {0};
+    cwist_http_response res = {0};
+    res.body = cwist_sstring_create();
+    req.method = CWIST_HTTP_OPTIONS;
+    cwist_http_header_add(&req.headers, "Origin", "https://admin.example");
+    cwist_http_header_add(&req.headers, "Access-Control-Request-Method", "POST");
+    s_handler_reached = false;
+    mw(&req, &res, plain_next);
+    assert(!s_handler_reached);
+    assert(res.status_code == CWIST_HTTP_NO_CONTENT);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Allow-Origin"),
+                  "https://admin.example") == 0);
+    assert(strcmp(cwist_http_header_get(res.headers, "Vary"), "Origin") == 0);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Allow-Credentials"),
+                  "true") == 0);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Allow-Methods"),
+                  "GET, POST") == 0);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Allow-Headers"),
+                  "X-Custom, Authorization") == 0);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Max-Age"), "600") == 0);
+    free_headers(req.headers);
+    free_headers(res.headers);
+    cwist_sstring_destroy(res.body);
+
+    /* Simple GET for first allowed origin */
+    memset(&req, 0, sizeof(req));
+    memset(&res, 0, sizeof(res));
+    res.body = cwist_sstring_create();
+    req.method = CWIST_HTTP_GET;
+    cwist_http_header_add(&req.headers, "Origin", "https://app.example");
+    s_handler_reached = false;
+    mw(&req, &res, plain_next);
+    assert(s_handler_reached && res.status_code == CWIST_HTTP_OK);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Allow-Origin"),
+                  "https://app.example") == 0);
+    assert(strcmp(cwist_http_header_get(res.headers, "Access-Control-Allow-Credentials"),
+                  "true") == 0);
+    free_headers(req.headers);
+    free_headers(res.headers);
+    cwist_sstring_destroy(res.body);
+
+    /* Disallowed origin gets no CORS headers */
+    memset(&req, 0, sizeof(req));
+    memset(&res, 0, sizeof(res));
+    res.body = cwist_sstring_create();
+    req.method = CWIST_HTTP_GET;
+    cwist_http_header_add(&req.headers, "Origin", "https://evil.example");
+    s_handler_reached = false;
+    mw(&req, &res, plain_next);
+    assert(s_handler_reached);
+    assert(cwist_http_header_get(res.headers, "Access-Control-Allow-Origin") == NULL);
+    free_headers(req.headers);
+    free_headers(res.headers);
+    cwist_sstring_destroy(res.body);
+}
+
+static void test_rate_limit_headers(void) {
+    printf("test_rate_limit_headers...\n");
+    cwist_mw_rate_limit_reset();
+    cwist_middleware_func rl = cwist_mw_rate_limit_ip(2);
+    assert(rl != NULL);
+
+    for (int i = 0; i < 3; i++) {
+        cwist_http_request req = {0};
+        cwist_http_response res = {0};
+        res.body = cwist_sstring_create();
+        s_handler_reached = false;
+        rl(&req, &res, plain_next);
+
+        const char *limit = cwist_http_header_get(res.headers, "X-RateLimit-Limit");
+        const char *rem = cwist_http_header_get(res.headers, "X-RateLimit-Remaining");
+        const char *reset = cwist_http_header_get(res.headers, "X-RateLimit-Reset");
+        assert(limit && strcmp(limit, "2") == 0);
+        assert(rem != NULL);
+        assert(reset != NULL && reset[0] != '\0');
+        if (i == 0) {
+            assert(s_handler_reached && res.status_code == CWIST_HTTP_OK);
+            assert(strcmp(rem, "1") == 0);
+        } else if (i == 1) {
+            assert(s_handler_reached && res.status_code == CWIST_HTTP_OK);
+            assert(strcmp(rem, "0") == 0);
+        } else {
+            assert(!s_handler_reached && res.status_code == 429);
+            assert(strcmp(rem, "0") == 0);
+            assert(cwist_http_header_get(res.headers, "Retry-After") != NULL);
+        }
+
+        free_headers(res.headers);
+        cwist_sstring_destroy(res.body);
+    }
+    cwist_mw_rate_limit_reset();
+}
+
 int main(void) {
     test_jwt_middleware_empty_secret();
     test_jwt_middleware_secret_dedup();
     test_jwt_middleware_copies_secret();
     test_jwt_middleware_bearer_case_and_whitespace();
+    test_cors_config_middleware();
+    test_rate_limit_headers();
     printf("All test_middleware_jwt tests passed!\n");
     return 0;
 }

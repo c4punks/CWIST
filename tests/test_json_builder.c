@@ -5,6 +5,8 @@
 
 #include <cwist/core/utils/json_builder.h>
 #include <cjson/cJSON.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
@@ -203,6 +205,118 @@ static void test_json_builder_rejects_second_root(void) {
     printf("Passed JSON builder second-root rejection.\n");
 }
 
+static double make_double_bits(uint64_t bits) {
+    double d = 0.0;
+    memcpy(&d, &bits, sizeof(d));
+    return d;
+}
+
+static void test_json_builder_numeric_and_raw(void) {
+    printf("test_json_builder_numeric_and_raw...\n");
+
+    /* NULL builder guards */
+    cwist_error_t err = cwist_json_add_int64(NULL, "k", 1);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_uint64(NULL, "k", 1);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_double(NULL, "k", 1.5);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(NULL, "k", "{}");
+    assert(!cwist_error_is_ok(&err));
+
+    cwist_json_builder *b = cwist_json_builder_create();
+    assert(b != NULL);
+    cwist_json_begin_object(b);
+
+    err = cwist_json_add_int64(b, "min64", INT64_MIN);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_int64(b, "max64", INT64_MAX);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_uint64(b, "umax64", UINT64_MAX);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_double(b, "pi", 3.141592653589793);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_double(b, "whole", 1234567.0);
+    assert(cwist_error_is_ok(&err));
+
+    /* Non-finite doubles must be rejected cleanly without corrupting the builder. */
+    double d_nan = make_double_bits(UINT64_C(0x7ff8000000000000));
+    double d_inf = make_double_bits(UINT64_C(0x7ff0000000000000));
+    double d_ninf = make_double_bits(UINT64_C(0xfff0000000000000));
+    err = cwist_json_add_double(b, "nan", d_nan);
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+    err = cwist_json_add_double(b, "inf", d_inf);
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+    err = cwist_json_add_double(b, "ninf", d_ninf);
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+
+    /* NULL / blank raw JSON must also be rejected cleanly without corrupting the builder. */
+    err = cwist_json_add_raw(b, "bad1", NULL);
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+    err = cwist_json_add_raw(b, "bad2", "");
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+    err = cwist_json_add_raw(b, "bad3", "   \t\r\n");
+    assert(!cwist_error_is_ok(&err) && err.error.err_i16 == CWIST_ERROR_INVALID_PARAM);
+
+    /* Valid raw JSON values (object and array elements). */
+    err = cwist_json_add_raw(b, "meta", "{\"ok\":true,\"nums\":[1,2]}");
+    assert(cwist_error_is_ok(&err));
+    cwist_json_begin_array(b, "arr");
+    err = cwist_json_add_int64(b, NULL, -9007199254740993LL);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_uint64(b, NULL, UINT64_C(18446744073709551615));
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_double(b, NULL, -0.25);
+    assert(cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, NULL, "{\"nested\":42}");
+    assert(cwist_error_is_ok(&err));
+    cwist_json_end_array(b);
+    cwist_json_end_object(b);
+
+    const char *raw = cwist_json_get_raw(b);
+    assert(raw != NULL);
+    const char *expected =
+        "{\"min64\":-9223372036854775808,\"max64\":9223372036854775807,"
+        "\"umax64\":18446744073709551615,\"pi\":3.141592653589793,\"whole\":1234567,"
+        "\"meta\":{\"ok\":true,\"nums\":[1,2]},"
+        "\"arr\":[-9007199254740993,18446744073709551615,-0.25,{\"nested\":42}]}";
+    assert(strcmp(raw, expected) == 0);
+
+    cJSON *parsed = cJSON_Parse(raw);
+    assert(parsed != NULL);
+    cJSON_Delete(parsed);
+    cwist_json_builder_destroy(b);
+
+    /* Missing key inside object fails with CWIST_ERROR_INVALID_PARAM. */
+    b = cwist_json_builder_create();
+    cwist_json_begin_object(b);
+    err = cwist_json_add_int64(b, NULL, 1);
+    assert(!cwist_error_is_ok(&err));
+    assert(cwist_json_get_raw(b) == NULL);
+    cwist_json_builder_destroy(b);
+
+    /* #1896: cwist_json_add_raw must reject malformed JSON and sibling injection. */
+    b = cwist_json_builder_create();
+    cwist_json_begin_object(b);
+    err = cwist_json_add_raw(b, "bad", "1,\"admin\":true");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, "bad", "{unterminated");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, "bad", "not-json");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, "good", "  {\"ok\":true}  ");
+    assert(cwist_error_is_ok(&err));
+    cwist_json_end_object(b);
+    raw = cwist_json_get_raw(b);
+    assert(raw != NULL);
+    parsed = cJSON_Parse(raw);
+    assert(parsed != NULL);
+    assert(cJSON_GetObjectItem(parsed, "admin") == NULL);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetObjectItem(parsed, "good"), "ok")));
+    cJSON_Delete(parsed);
+    cwist_json_builder_destroy(b);
+}
+
 int main(void) {
     test_json_builder_key_rules();
     test_json_builder_rejects_second_root();
@@ -210,6 +324,7 @@ int main(void) {
     test_json_builder_basic();
     test_json_builder_escaping();
     test_json_builder_array_and_null_value();
+    test_json_builder_numeric_and_raw();
     printf("All test_json_builder tests passed!\n");
     return 0;
 }

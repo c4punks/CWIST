@@ -79,6 +79,7 @@
 #include <cwist/sys/app/endpoint_opts.h>
 #include <cwist/sys/app/logger.h>
 #include <cwist/sys/app/middleware.h>
+#include <cwist/sys/app/otel.h>
 #include <cwist/sys/app/shutdown.h>
 #include <cwist/sys/app/test_client.h>
 #include <cwist/sys/app/waf.h>

@@ -139,6 +139,8 @@ static void mock_set_ctx(lsquic_stream_t *s, lsquic_stream_ctx_t *ctx) {
 
 static int g_sent_ct_count;
 static char g_sent_ct[128];
+static int g_sent_cl_count;
+static char g_sent_cl[64];
 static int g_push_calls;
 
 static int mock_send_headers(lsquic_stream_t *s, const lsquic_http_headers_t *hdrs, int eos) {
@@ -146,6 +148,8 @@ static int mock_send_headers(lsquic_stream_t *s, const lsquic_http_headers_t *hd
     (void)eos;
     g_sent_ct_count = 0;
     g_sent_ct[0] = '\0';
+    g_sent_cl_count = 0;
+    g_sent_cl[0] = '\0';
     for (int i = 0; i < hdrs->count; i++) {
         const char *name = lsxpack_header_get_name(&hdrs->headers[i]);
         const char *val = lsxpack_header_get_value(&hdrs->headers[i]);
@@ -155,6 +159,12 @@ static int mock_send_headers(lsquic_stream_t *s, const lsquic_http_headers_t *hd
             memcpy(g_sent_ct, val, n);
             g_sent_ct[n] = '\0';
             g_sent_ct_count++;
+        } else if (hdrs->headers[i].name_len == 14 && memcmp(name, "content-length", 14) == 0) {
+            size_t n = hdrs->headers[i].val_len;
+            if (n >= sizeof(g_sent_cl)) n = sizeof(g_sent_cl) - 1;
+            memcpy(g_sent_cl, val, n);
+            g_sent_cl[n] = '\0';
+            g_sent_cl_count++;
         }
     }
     return 0;
@@ -551,6 +561,78 @@ static void test_early_data_lock(void) {
     report(f0, "HTTP/3 set_early_data updates under wrlock (#1719)");
 }
 
+/* #1867: case-insensitive :authority/host comparison with :443 normalization,
+ * 304 Not Modified metadata preservation, 0-byte content-type preservation,
+ * and cwist_http_response_stream_*() de-chunking on HTTP/3. */
+static void test_h3_authority_304_and_streaming(void) {
+    int f0 = g_failures;
+    lsquic_stream_t *stream = (lsquic_stream_t *)&g_mock_stream_obj;
+
+    /* 1. :authority vs host: case-insensitive + default port :443 match. */
+    h3_stream_ctx_t st;
+    memset(&st, 0, sizeof(st));
+    st.req = cwist_http_request_create();
+    CHECK(st.req != NULL, "allocate request for authority test");
+    if (st.req) {
+        CHECK(h3_apply_header(&st, ":authority", 10, "Example.COM:443", 15) == 0,
+              "accept :authority with :443");
+        CHECK(h3_apply_header(&st, "host", 4, "example.com", 11) == 0,
+              "host without :443 matches :authority with :443 case-insensitively");
+        CHECK(h3_apply_header(&st, "host", 4, "example.com:8443", 16) == -1,
+              "mismatched non-default port rejected");
+        cwist_http_request_destroy(st.req);
+    }
+
+    /* 2. 304 Not Modified preserves content-length and content-type metadata. */
+    memset(&st, 0, sizeof(st));
+    st.res = cwist_http_response_create();
+    CHECK(st.res != NULL, "allocate 304 response");
+    if (st.res) {
+        st.res->status_code = CWIST_HTTP_NOT_MODIFIED;
+        cwist_http_response_header_add(st.res, "content-length", "4096");
+        cwist_http_response_header_add(st.res, "content-type", "text/html");
+        h3_write_response_headers(stream, &st);
+        CHECK(g_sent_cl_count == 1 && strcmp(g_sent_cl, "4096") == 0,
+              "304 preserves content-length metadata");
+        CHECK(g_sent_ct_count == 1 && strcmp(g_sent_ct, "text/html") == 0,
+              "304 preserves content-type metadata");
+        cwist_http_response_destroy(st.res);
+    }
+
+    /* 3. 0-byte 200 OK preserves content-type. */
+    memset(&st, 0, sizeof(st));
+    st.res = cwist_http_response_create();
+    CHECK(st.res != NULL, "allocate empty 200 response");
+    if (st.res) {
+        st.res->status_code = CWIST_HTTP_OK;
+        cwist_http_response_header_add(st.res, "content-type", "application/json");
+        h3_write_response_headers(stream, &st);
+        CHECK(g_sent_ct_count == 1 && strcmp(g_sent_ct, "application/json") == 0,
+              "0-byte 200 preserves content-type");
+        cwist_http_response_destroy(st.res);
+    }
+
+    /* 4. cwist_http_response_stream_*() materializes payload for HTTP/3. */
+    memset(&st, 0, sizeof(st));
+    st.res = cwist_http_response_create();
+    CHECK(st.res != NULL, "allocate streaming response");
+    if (st.res) {
+        st.res->status_code = CWIST_HTTP_OK;
+        CHECK(cwist_http_response_stream_begin(st.res) == 0, "stream_begin");
+        CHECK(cwist_http_response_stream_write(st.res, "hello ", 6) == 0, "stream_write 1");
+        CHECK(cwist_http_response_stream_write(st.res, "h3-stream", 9) == 0, "stream_write 2");
+        CHECK(cwist_http_response_stream_end(st.res) == 0, "stream_end");
+        h3_write_response_headers(stream, &st);
+        CHECK(g_sent_cl_count == 1 && strcmp(g_sent_cl, "15") == 0,
+              "H3 streaming response emits unchunked content-length 15");
+        CHECK(st.res->body && st.res->body->size == 15 &&
+                  memcmp(st.res->body->data, "hello h3-stream", 15) == 0,
+              "H3 streaming response materializes unchunked payload");
+        cwist_http_response_destroy(st.res);
+    }
+    report(f0, "HTTP/3 authority normalization, 304 metadata, and response streaming (#1867)");
+}
+
 int main(void) {
 #if defined(__linux__)
     test_gso_keeps_packet_boundaries(1200, 8);
@@ -575,6 +657,7 @@ int main(void) {
     test_content_type_sanitized();
     test_push_resource_overflow();
     test_early_data_lock();
+    test_h3_authority_304_and_streaming();
 
     if (g_failures) {
         fprintf(stderr, "%d check(s) failed\n", g_failures);

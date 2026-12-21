@@ -38,7 +38,7 @@ def write_new_project(name: str, directory: Path | None) -> None:
         "entrypoint": "src/main.c",
         "build": {"command": "make", "binary": f"bin/{name}"},
         "dev": {"command": f"./bin/{name}", "debounce_ms": 150, "stop_timeout_ms": 5000},
-        "dependencies": {"cwist": ">=0.1.0"},
+        "dependencies": {"cwist": ">=4.0.0"},
         "openapi": {"source": "src", "output": "openapi.json", "title": name, "version": "0.1.0"},
     }
     (root / f"{name}.cwpro").write_text(json.dumps(project, indent=2) + "\n", encoding="utf-8")
@@ -46,8 +46,11 @@ def write_new_project(name: str, directory: Path | None) -> None:
     (root / "bin").mkdir()
     (root / ".gitignore").write_text("bin/\nopenapi.json\n", encoding="utf-8")
     (root / "Makefile").write_text(
-        f"CC ?= cc\nCFLAGS ?= -std=c17 -Wall -Wextra\nTARGET = bin/{name}\n\n"
-        "$(TARGET): src/main.c\n\tmkdir -p bin\n\t$(CC) $(CFLAGS) -o $@ $< -lcwist -lpthread\n\n"
+        f"CC ?= cc\nCFLAGS ?= -std=c17 -Wall -Wextra\n"
+        "CWIST_CFLAGS := $(shell pkg-config --cflags cwist 2>/dev/null)\n"
+        "CWIST_LIBS := $(shell pkg-config --libs cwist 2>/dev/null || printf '%s' '-lcwist -lpthread')\n"
+        f"TARGET = bin/{name}\n\n"
+        "$(TARGET): src/main.c\n\tmkdir -p bin\n\t$(CC) $(CFLAGS) $(CWIST_CFLAGS) -o $@ $< $(CWIST_LIBS)\n\n"
         "openapi:\n\tcwist openapi src --project *.cwpro\n\nclean:\n\trm -f $(TARGET)\n",
         encoding="utf-8",
     )
@@ -478,7 +481,9 @@ def generate_openapi(source: Path, output: Path, title: str, version: str) -> No
         comments = list(comment_re.finditer(text))
         for route in route_re.finditer(text):
             preceding = [comment for comment in comments if comment.end() <= route.start()]
-            doc = preceding[-1].group(0) if preceding else ""
+            doc = ""
+            if preceding and text[preceding[-1].end():route.start()].strip() == "":
+                doc = preceding[-1].group(0)
             operation = operation_from_comment(doc) if "@openapi." in doc else {"responses": {"200": {"description": "Success"}}}
             method, raw_path = route.groups()
             path = re.sub(r":([A-Za-z_][A-Za-z0-9_]*)", r"{\1}", raw_path)
@@ -502,6 +507,7 @@ PROTO_SCALAR = {
     "sint32": ("int64_t", "cwist_pb_write_int64_field", True),
     "sint64": ("int64_t", "cwist_pb_write_int64_field", True),
     "string": ("const char *", "cwist_pb_write_string_field", False),
+    "bytes": ("cwist_pb_bytes", "cwist_pb_write_bytes_field", False),
     "fixed32": ("uint32_t", "cwist_pb_write_fixed32_field", False),
     "fixed64": ("uint64_t", "cwist_pb_write_fixed64_field", False),
     "sfixed32": ("int32_t", "cwist_pb_write_fixed32_field", False),
@@ -513,6 +519,7 @@ PROTO_SCALAR = {
 PROTO_WIRE = {
     # proto scalar type -> wire shape (anything absent is a varint)
     "string": "len",
+    "bytes": "len",
     "fixed32": "32", "sfixed32": "32", "float": "32",
     "fixed64": "64", "sfixed64": "64", "double": "64",
 }
@@ -548,7 +555,25 @@ def _strip_proto_comments(text: str) -> str:
     return re.sub(r"/\*.*?\*/", "", text, flags=re.S)
 
 
+def _blank_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    if not spans:
+        return text
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    chars = list(text)
+    for start, end in merged:
+        for idx in range(start, end):
+            chars[idx] = " "
+    return "".join(chars)
+
+
 def _gen_scalar_encode(field: str, typ: str, value: str) -> str:
+    if typ == "bytes":
+        return f"if (cwist_pb_write_bytes_field(w, {field}, ({value}).data, ({value}).len) != 0) return -1;"
     writer, zigzag = PROTO_SCALAR[typ][1], PROTO_SCALAR[typ][2]
     if zigzag:
         return f"if ({writer}(w, {field}, (int64_t)cwist_pb_zigzag_encode({value})) != 0) return -1;"
@@ -582,14 +607,16 @@ def _model_from_proto_text(text: str) -> tuple:
 
     messages: list[tuple[str, list[dict]]] = []
     for name, body in raw_messages:
+        nested_spans = [(s, e) for _, _, s, e in _proto_block_spans(body, "message")]
+        nested_spans += [(s, e) for _, _, s, e in _proto_block_spans(body, "enum")]
+        body = _blank_spans(body, nested_spans)
         located: list[tuple[int, dict]] = []
         spans: list[tuple[int, int]] = []
         for oname, obody, ostart, oend in _proto_block_spans(body, "oneof"):
             spans.append((ostart, oend))
             for label, typ, field, number in PROTO_FIELD_RE.findall(obody):
                 located.append((ostart, parse_field(typ, field, number, label == "repeated", oneof=oname)))
-        for start, end in sorted(spans, reverse=True):
-            body = body[:start] + " " * (end - start) + body[end:]
+        body = _blank_spans(body, spans)
         map_spans = []
         for match in PROTO_MAP_RE.finditer(body):
             ktyp, vtyp, field, number = match.groups()
@@ -601,12 +628,11 @@ def _model_from_proto_text(text: str) -> tuple:
                  "key_type": ktyp, "val_type": vtyp, "key_kind": key_kind, "val_kind": val_kind,
                  # map keys may only be integral scalars, bool, or string
                  "kind": ("map" if key_kind == "scalar" and
-                          ktyp not in ("float", "double", "fixed32", "fixed64", "sfixed32", "sfixed64")
+                          ktyp not in ("bytes", "float", "double", "fixed32", "fixed64", "sfixed32", "sfixed64")
                           and val_kind != "unsupported" else "unsupported")}
             located.append((match.start(), f))
             map_spans.append(match.span())
-        for start, end in sorted(map_spans, reverse=True):
-            body = body[:start] + " " * (end - start) + body[end:]
+        body = _blank_spans(body, map_spans)
         for match in PROTO_FIELD_RE.finditer(body):
             label, typ, field, number = match.groups()
             located.append((match.start(), parse_field(typ, field, number, label == "repeated")))
@@ -693,13 +719,13 @@ def _pb_msgs(fields: list, num: int) -> list[list]:
 
 _PB_TYPE_NAMES = {
     1: "double", 2: "float", 3: "int64", 4: "uint64", 5: "int32",
-    6: "fixed64", 7: "fixed32", 8: "bool", 9: "string",
+    6: "fixed64", 7: "fixed32", 8: "bool", 9: "string", 12: "bytes",
     13: "uint32", 15: "sfixed32", 16: "sfixed64", 17: "sint32", 18: "sint64",
 }
 _PB_LABEL_REPEATED = 3
 
 
-def _model_from_descriptor(data: bytes) -> tuple:
+def _model_from_descriptor(data: bytes, proto_name: str | None = None) -> tuple:
     """Decode a FileDescriptorSet into (package, enums, messages, services).
 
     Nested message/enum definitions are flattened to Parent_Child names and
@@ -710,7 +736,17 @@ def _model_from_descriptor(data: bytes) -> tuple:
     files = _pb_msgs(_pb_fields(data), 1)  # FileDescriptorSet.file
     if not files:
         fail("descriptor set contains no file")
-    fdesc = files[0]
+    if proto_name:
+        matches = [fd for fd in files if _pb_str(fd, 1) == proto_name]
+        if not matches:
+            matches = [fd for fd in files if Path(_pb_str(fd, 1)).name == Path(proto_name).name]
+        if not matches:
+            avail = ", ".join(_pb_str(fd, 1) or "<unnamed>" for fd in files)
+            fail(f"proto file {proto_name!r} not found in descriptor set (available: {avail})")
+        fdesc = matches[-1]
+    else:
+        # With `protoc --include_imports`, imported files precede the primary target.
+        fdesc = files[-1]
     package_name = _pb_str(fdesc, 2) or "proto"
 
     enums: list[tuple[str, list[tuple[str, int]]]] = []
@@ -807,7 +843,7 @@ def _model_from_descriptor(data: bytes) -> tuple:
                                    "entry": entry_name, "key_type": ktyp, "val_type": vtyp,
                                    "key_kind": key_kind, "val_kind": val_kind,
                                    "kind": ("map" if key_kind == "scalar" and
-                                            ktyp not in ("float", "double", "fixed32", "fixed64",
+                                            ktyp not in ("bytes", "float", "double", "fixed32", "fixed64",
                                                          "sfixed32", "sfixed64")
                                             and val_kind != "unsupported" else "unsupported")})
                     continue
@@ -824,12 +860,13 @@ def _model_from_descriptor(data: bytes) -> tuple:
     return package_name, enums, final_messages, services
 
 
-def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -> None:
+def generate_proto(source: Path, output: Path, descriptor: bool | None = None,
+                   proto_name: str | None = None) -> None:
     """Generate a small, dependency-free C model/encoder/decoder from a proto file.
 
     Input is either proto source text or a binary FileDescriptorSet produced
     by `protoc --descriptor_set_out` (auto-detected, or forced with
-    --descriptor-set).  Covers scalar fields (varints plus
+    --descriptor-set).  Covers scalar fields (varints, string, bytes, plus
     fixed32/fixed64/sfixed32/sfixed64 and float/double), repeated fields
     (packed varints, packed fixed-width, and length-delimited), message-typed
     fields, oneof blocks (tagged union with a `_case` discriminator enum), map
@@ -852,7 +889,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
             except UnicodeDecodeError:
                 descriptor = True
     if descriptor:
-        package_name, enums, messages, services = _model_from_descriptor(raw)
+        package_name, enums, messages, services = _model_from_descriptor(raw, proto_name=proto_name)
     else:
         package_name, enums, messages, services = _model_from_proto_text(
             raw.decode("utf-8"))
@@ -907,10 +944,17 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         return [(oname, groups[oname]) for oname in order]
 
     lines = ["/* Generated by cwist proto; do not edit. */", "#pragma once",
-             "#include <cwist/net/grpc/protobuf.h>", "#include <stdint.h>", "#include <stddef.h>",
-             "#include <stdlib.h>", "#include <string.h>", "",
+             "#include <cwist/core/mem/alloc.h>", "#include <cwist/net/grpc/protobuf.h>",
+             "#include <stdint.h>", "#include <stddef.h>", "#include <string.h>", "",
              "#ifndef CWIST_PB_MAX_DEPTH",
              "#define CWIST_PB_MAX_DEPTH 64",
+             "#endif", "",
+             "#ifndef CWIST_PB_BYTES_DEFINED",
+             "#define CWIST_PB_BYTES_DEFINED",
+             "typedef struct cwist_pb_bytes {",
+             "    uint8_t *data;",
+             "    size_t len;",
+             "} cwist_pb_bytes;",
              "#endif", ""]
 
     for name, values in enums:
@@ -1052,21 +1096,35 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         return [f"{indent}if ({var}.wire_type != CWIST_PB_LEN) {{ {on_err} }}",
                 f"{indent}if ({var}.len == SIZE_MAX) {{ {on_err} }}",
                 f"{indent}{{",
-                f"{indent}    char *copy = (char *)malloc({var}.len + 1);",
+                f"{indent}    char *copy = (char *)cwist_alloc({var}.len + 1);",
                 f"{indent}    if (!copy) {{ {on_err} }}",
                 f"{indent}    memcpy(copy, {var}.bytes, {var}.len); copy[{var}.len] = '\\0';",
-                f"{indent}    free((void *){target}); {target} = copy;",
+                f"{indent}    cwist_free((void *){target}); {target} = copy;",
+                f"{indent}}}"]
+
+    def decode_bytes(target: str, indent: str, var: str = "field", on_err: str = "return -1;") -> list[str]:
+        return [f"{indent}if ({var}.wire_type != CWIST_PB_LEN) {{ {on_err} }}",
+                f"{indent}{{",
+                f"{indent}    uint8_t *copy = NULL;",
+                f"{indent}    if ({var}.len > 0) {{",
+                f"{indent}        copy = (uint8_t *)cwist_alloc({var}.len);",
+                f"{indent}        if (!copy) {{ {on_err} }}",
+                f"{indent}        memcpy(copy, {var}.bytes, {var}.len);",
+                f"{indent}    }}",
+                f"{indent}    cwist_free({target}.data);",
+                f"{indent}    {target}.data = copy;",
+                f"{indent}    {target}.len = {var}.len;",
                 f"{indent}}}"]
 
     def decode_message(typ: str, target: str, indent: str, var: str = "field", on_err: str = "return -1;") -> list[str]:
         return [f"{indent}if ({var}.wire_type != CWIST_PB_LEN) {{ {on_err} }}",
                 f"{indent}{{",
-                f"{indent}    {prefix}_{typ} *sub = ({prefix}_{typ} *)calloc(1, sizeof(*sub));",
+                f"{indent}    {prefix}_{typ} *sub = ({prefix}_{typ} *)cwist_alloc(sizeof(*sub));",
                 f"{indent}    if (!sub) {{ {on_err} }}",
                 f"{indent}    cwist_pb_reader sr;",
                 f"{indent}    cwist_pb_reader_init(&sr, {var}.bytes, {var}.len);",
-                f"{indent}    if ({prefix}_{typ}_decode_depth(&sr, sub, depth + 1) != 0) {{ {prefix}_{typ}_free_depth(sub, depth + 1); free(sub); {on_err} }}",
-                f"{indent}    if ({target}) {{ {prefix}_{typ}_free_depth({target}, depth + 1); free({target}); }}",
+                f"{indent}    if ({prefix}_{typ}_decode_depth(&sr, sub, depth + 1) != 0) {{ {prefix}_{typ}_free_depth(sub, depth + 1); cwist_free(sub); {on_err} }}",
+                f"{indent}    if ({target}) {{ {prefix}_{typ}_free_depth({target}, depth + 1); cwist_free({target}); }}",
                 f"{indent}    {target} = sub;",
                 f"{indent}}}"]
 
@@ -1077,6 +1135,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
         if f["kind"] == "scalar":
             if f["type"] == "string":
                 return [f"{indent}if ({expr}) {{ " + _gen_scalar_encode(str(number), f["type"], expr) + " }"]
+            if f["type"] == "bytes":
+                return [f"{indent}if (({expr}).data || ({expr}).len > 0) {{ " + _gen_scalar_encode(str(number), f["type"], expr) + " }"]
             return [f"{indent}" + _gen_scalar_encode(str(number), f["type"], expr)]
         return [f"{indent}if ({expr}) {{",
                 f"{indent}    cwist_pb_writer sub;",
@@ -1090,11 +1150,13 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
     def map_entry_clear(f: dict, expr: str, indent: str) -> list[str]:
         out = []
         if f["key_kind"] == "scalar" and f["key_type"] == "string":
-            out.append(f"{indent}free((void *){expr}.key);")
+            out.append(f"{indent}cwist_free((void *){expr}.key);")
         if f["val_kind"] == "scalar" and f["val_type"] == "string":
-            out.append(f"{indent}free((void *){expr}.value);")
+            out.append(f"{indent}cwist_free((void *){expr}.value);")
+        elif f["val_kind"] == "scalar" and f["val_type"] == "bytes":
+            out.append(f"{indent}cwist_free({expr}.value.data);")
         elif f["val_kind"] == "message":
-            out.append(f"{indent}if ({expr}.value) {{ {prefix}_{f['val_type']}_free_depth({expr}.value, depth + 1); free({expr}.value); }}")
+            out.append(f"{indent}if ({expr}.value) {{ {prefix}_{f['val_type']}_free_depth({expr}.value, depth + 1); cwist_free({expr}.value); }}")
         return out
 
     def append_helper_lines(cname: str, field: str, param_type: str, ptr_cast: str, assign_rhs: str) -> list[str]:
@@ -1109,7 +1171,7 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
             f"            new_cap = m->{field}_count * 2;",
             "        }",
             f"        if (new_cap > SIZE_MAX / sizeof(*m->{field})) return -1;",
-            f"        void *next = realloc(m->{field}, new_cap * sizeof(*m->{field}));",
+            f"        void *next = cwist_realloc(m->{field}, new_cap * sizeof(*m->{field}));",
             "        if (!next) return -1;",
             f"        m->{field} = ({ptr_cast})next;",
             "    }",
@@ -1150,11 +1212,15 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
             for of in ofields:
                 if of["kind"] == "scalar" and of["type"] == "string":
                     lines.append(f"    case {cname}_{oname}_CASE_{of['name']}:")
-                    lines.append(f"        free((void *)m->{oname}.{of['name']});")
+                    lines.append(f"        cwist_free((void *)m->{oname}.{of['name']});")
+                    lines.append("        break;")
+                elif of["kind"] == "scalar" and of["type"] == "bytes":
+                    lines.append(f"    case {cname}_{oname}_CASE_{of['name']}:")
+                    lines.append(f"        cwist_free(m->{oname}.{of['name']}.data);")
                     lines.append("        break;")
                 elif of["kind"] == "message":
                     lines.append(f"    case {cname}_{oname}_CASE_{of['name']}:")
-                    lines.append(f"        if (m->{oname}.{of['name']}) {{ {prefix}_{of['type']}_free_depth(m->{oname}.{of['name']}, depth + 1); free(m->{oname}.{of['name']}); }}")
+                    lines.append(f"        if (m->{oname}.{of['name']}) {{ {prefix}_{of['type']}_free_depth(m->{oname}.{of['name']}, depth + 1); cwist_free(m->{oname}.{of['name']}); }}")
                     lines.append("        break;")
             lines.extend(["    default:", "        break;", "    }",
                           f"    m->{oname}_case = {cname}_{oname}_CASE_NONE;",
@@ -1188,6 +1254,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                         stmt = to_sub(_gen_scalar_encode(str(vnum), vf["type"], expr))
                         if vf["type"] == "string":
                             return [f"        if ({expr}) {{ {stmt} }}"]
+                        if vf["type"] == "bytes":
+                            return [f"        if (({expr}).data || ({expr}).len > 0) {{ {stmt} }}"]
                         return [f"        {stmt}"]
                     if vf["kind"] == "enum":
                         return [f"        if (cwist_pb_write_uint64_field(&sub, {vnum}, (uint64_t){expr}) != 0) {{ cwist_pb_writer_free(&sub); return -1; }}"]
@@ -1224,6 +1292,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
             elif f["kind"] == "scalar" and not f["repeated"]:
                 if typ == "string":
                     lines.append(f"    if (m->{field}) {{ " + _gen_scalar_encode(str(number), typ, f"m->{field}") + " }")
+                elif typ == "bytes":
+                    lines.append(f"    if (m->{field}.data || m->{field}.len > 0) {{ " + _gen_scalar_encode(str(number), typ, f"m->{field}") + " }")
                 else:
                     lines.append("    " + _gen_scalar_encode(str(number), typ, f"m->{field}"))
             elif f["kind"] == "enum" and not f["repeated"]:
@@ -1243,6 +1313,10 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     lines.extend([
                         f"    for (size_t i = 0; i < m->{field}_count; i++)",
                         f"        if (m->{field}[i]) {{ " + _gen_scalar_encode(str(number), typ, f"m->{field}[i]") + " }"])
+                elif f["kind"] == "scalar" and typ == "bytes":
+                    lines.extend([
+                        f"    for (size_t i = 0; i < m->{field}_count; i++)",
+                        "        " + _gen_scalar_encode(str(number), typ, f"m->{field}[i]")])
                 elif wire_of(f) in ("32", "64"):  # packed fixed-width numerics
                     lines.extend([
                         f"    if (m->{field}_count > 0) {{",
@@ -1313,6 +1387,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                 lines.append("                    } else if (kv.number == 2) {")
                 if f["val_kind"] == "scalar" and f["val_type"] == "string":
                     lines.extend(decode_string("e.value", "                        ", "kv", "krc = -1; break;"))
+                elif f["val_kind"] == "scalar" and f["val_type"] == "bytes":
+                    lines.extend(decode_bytes("e.value", "                        ", "kv", "krc = -1; break;"))
                 elif f["val_kind"] == "message":
                     lines.extend(decode_message(f["val_type"], "e.value", "                        ", "kv", "krc = -1; break;"))
                 else:
@@ -1338,6 +1414,8 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                 lines.append(f"            {cname}__clear_{oname}_depth(m, depth);")
                 if f["kind"] == "scalar" and typ == "string":
                     lines.extend(decode_string(f"m->{oname}.{field}", "            "))
+                elif f["kind"] == "scalar" and typ == "bytes":
+                    lines.extend(decode_bytes(f"m->{oname}.{field}", "            "))
                 elif f["kind"] == "message":
                     lines.extend(decode_message(typ, f"m->{oname}.{field}", "            "))
                 else:
@@ -1345,11 +1423,13 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                 lines.append(f"            m->{oname}_case = {cname}_{oname}_CASE_{field};")
             elif f["kind"] == "scalar" and not f["repeated"] and typ == "string":
                 lines.extend(decode_string(f"m->{field}", "            "))
+            elif f["kind"] == "scalar" and not f["repeated"] and typ == "bytes":
+                lines.extend(decode_bytes(f"m->{field}", "            "))
             elif not f["repeated"] and f["kind"] in ("scalar", "enum"):
                 lines.extend(decode_scalar(f, f"m->{field}", "            "))
             elif f["kind"] == "message" and not f["repeated"]:
                 lines.extend(decode_message(typ, f"m->{field}", "            "))
-            elif f["repeated"] and f["kind"] in ("scalar", "enum") and not (f["kind"] == "scalar" and typ == "string"):
+            elif f["repeated"] and f["kind"] in ("scalar", "enum") and not (f["kind"] == "scalar" and typ in ("string", "bytes")):
                 ctype = PROTO_SCALAR[typ][0] if f["kind"] == "scalar" else f"{prefix}_{typ}"
                 wire = wire_of(f)
                 if wire in ("32", "64"):
@@ -1391,10 +1471,22 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     "            if (field.wire_type != CWIST_PB_LEN) return -1;",
                     "            if (field.len == SIZE_MAX) return -1;",
                     "            {",
-                    "                char *copy = (char *)malloc(field.len + 1);",
+                    "                char *copy = (char *)cwist_alloc(field.len + 1);",
                     "                if (!copy) return -1;",
                     "                memcpy(copy, field.bytes, field.len); copy[field.len] = '\\0';",
-                    f"                if ({cname}__append_{field}(m, copy) != 0) {{ free(copy); return -1; }}",
+                    f"                if ({cname}__append_{field}(m, copy) != 0) {{ cwist_free(copy); return -1; }}",
+                    "            }"])
+            elif f["repeated"] and f["kind"] == "scalar" and typ == "bytes":
+                lines.extend([
+                    "            if (field.wire_type != CWIST_PB_LEN) return -1;",
+                    "            {",
+                    "                cwist_pb_bytes item = {NULL, field.len};",
+                    "                if (field.len > 0) {",
+                    "                    item.data = (uint8_t *)cwist_alloc(field.len);",
+                    "                    if (!item.data) return -1;",
+                    "                    memcpy(item.data, field.bytes, field.len);",
+                    "                }",
+                    f"                if ({cname}__append_{field}(m, item) != 0) {{ cwist_free(item.data); return -1; }}",
                     "            }"])
             else:  # repeated message
                 lines.extend([
@@ -1430,22 +1522,27 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
                     lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) {{")
                     lines.extend(clear)
                     lines.append("    }")
-                lines.append(f"    free(m->{field});")
+                lines.append(f"    cwist_free(m->{field});")
             elif f["oneof"]:
                 pass  # released through the clear helpers below
             elif f["repeated"]:
                 if f["kind"] == "scalar" and typ == "string":
-                    lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) free((void *)m->{field}[i]);")
-                    lines.append(f"    free(m->{field});")
+                    lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) cwist_free((void *)m->{field}[i]);")
+                    lines.append(f"    cwist_free(m->{field});")
+                elif f["kind"] == "scalar" and typ == "bytes":
+                    lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) cwist_free(m->{field}[i].data);")
+                    lines.append(f"    cwist_free(m->{field});")
                 elif f["kind"] == "message":
                     lines.append(f"    for (size_t i = 0; i < m->{field}_count; i++) {prefix}_{typ}_free_depth(&m->{field}[i], depth + 1);")
-                    lines.append(f"    free(m->{field});")
+                    lines.append(f"    cwist_free(m->{field});")
                 else:
-                    lines.append(f"    free(m->{field});")
+                    lines.append(f"    cwist_free(m->{field});")
             elif f["kind"] == "scalar" and typ == "string":
-                lines.append(f"    free((void *)m->{field});")
+                lines.append(f"    cwist_free((void *)m->{field});")
+            elif f["kind"] == "scalar" and typ == "bytes":
+                lines.append(f"    cwist_free(m->{field}.data);")
             elif f["kind"] == "message":
-                lines.append(f"    if (m->{field}) {{ {prefix}_{typ}_free_depth(m->{field}, depth + 1); free(m->{field}); }}")
+                lines.append(f"    if (m->{field}) {{ {prefix}_{typ}_free_depth(m->{field}, depth + 1); cwist_free(m->{field}); }}")
         for oname, _ in groups:
             lines.append(f"    {cname}__clear_{oname}_depth(m, depth);")
         lines.extend(["    memset(m, 0, sizeof(*m));", "}", "",
@@ -1462,7 +1559,16 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None) -
 
 def project_file(value: str | None) -> Path:
     if value:
-        matches = list(Path.cwd().glob(value))
+        candidate = Path(value)
+        if candidate.is_absolute():
+            if any(ch in value for ch in "*?["):
+                anchor = Path(candidate.anchor)
+                rel = str(candidate.relative_to(anchor))
+                matches = [p for p in anchor.glob(rel) if p.is_file()]
+            else:
+                matches = [candidate] if candidate.is_file() else []
+        else:
+            matches = list(Path.cwd().glob(value))
         if len(matches) != 1: fail("--project must identify exactly one .cwpro file")
         return matches[0]
     matches = list(Path.cwd().glob("*.cwpro"))
@@ -1629,8 +1735,11 @@ class ProcessSupervisor:
     def start(self) -> bool:
         if not self.command:
             return True
+        argv = shlex.split(self.command)
+        if not argv:
+            return True
         try:
-            self.child = subprocess.Popen(shlex.split(self.command), cwd=self.root,
+            self.child = subprocess.Popen(argv, cwd=self.root,
                                           start_new_session=True)
             print(f"started: {self.command} (pid {self.child.pid})")
             return True
@@ -1660,9 +1769,14 @@ class ProcessSupervisor:
 
     def restart(self) -> bool:
         """Perform seamless overlap restart: spawn new process first then terminate old."""
+        if not self.command:
+            return True
+        argv = shlex.split(self.command)
+        if not argv:
+            return True
         old_child = self.child
         try:
-            new_child = subprocess.Popen(shlex.split(self.command), cwd=self.root,
+            new_child = subprocess.Popen(argv, cwd=self.root,
                                          start_new_session=True)
             print(f"hot-swapped: started new process {self.command} (pid {new_child.pid})")
             self.child = new_child
@@ -1770,6 +1884,8 @@ def main() -> None:
     proto.add_argument("--output", type=Path)
     proto.add_argument("--descriptor-set", action="store_true",
                        help="treat input as a binary FileDescriptorSet (protoc --descriptor_set_out); auto-detected otherwise")
+    proto.add_argument("--proto",
+                       help="select a specific .proto file inside a multi-file FileDescriptorSet (default: last file)")
     audit = sub.add_parser("audit", help="list allocation/pthread call sites by convention (cwist / gnu / bsd), "
                            "and warn about ownership-sensitive full-GC calls (see HAZARDS)")
     audit.add_argument("target", nargs="?", default=None,
@@ -1801,7 +1917,8 @@ def main() -> None:
     elif args.command == "proto":
         output = args.output or args.source.with_suffix(".cwist.pb.h")
         generate_proto(args.source, output,
-                       True if args.descriptor_set else None)
+                       True if args.descriptor_set else None,
+                       proto_name=args.proto)
     elif args.command == "audit":
         if args.gate or args.update_baseline:
             root = Path(args.target) if (args.target and not looks_like_audit_query(args.target)) else Path.cwd()

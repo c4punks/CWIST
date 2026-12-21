@@ -6,9 +6,10 @@ Zig API for CWIST (issue #36), next to the Rust bindings in `bindings/rust/`.
   (`b.addTranslateC`, see `src/cwist.h`) and available as `cwist.c`.
   `src/cwist.h` includes every canonical header (all of
   `include/cwist/<area>/`, plus `openapi.h` and `livemsg.h`; not the WASM,
-  WASI or bare-metal port headers), so `cwist.c` has 924 of the 934
+  WASI or bare-metal port headers), so `cwist.c` has 974 of the 984
   functions in `docs/api/v4.0-api-baseline.txt`. `api-unbound.txt` lists the
-  other 10 (lwIP port functions) with the reason.
+  other 10 (8 lwIP bare-metal port functions and 2 `cwist_port_*` bare-metal
+  hooks) with the reason.
 * `src/cwist.zig` (the package root) and the files it re-exports
   (`src/http.zig`, `src/html.zig`, `src/web.zig`, `src/json.zig`,
   `src/realtime.zig`, `src/client.zig`, `src/grpc.zig`, `src/data.zig`,
@@ -189,15 +190,18 @@ Everything else is accessible through the raw C translation at `cwist.c`
 
 ## Raw-only functions
 
-765 of the 924 bound functions are used by the Zig layer. `api-unwrapped.txt`
-lists the other 159 with the reason; they stay reachable through `cwist.c`.
-All 159 are raw only by design; no entry waits for a C API change:
+788 of the 974 bound functions are used by the Zig layer. `api-unwrapped.txt`
+lists the other 186 with the reason; they stay reachable through `cwist.c`.
+Of those 186 entries, 136 are raw only by design and 50 are new v4.7
+additive C APIs with idiomatic wrappers pending; no entry waits for a C API
+change:
 
-* Allocator, garbage collector and malloc
-  interception internals, reactor and io_uring primitives, HTTP/2 and QUIC
-  internals and flow control, the fast-path writer, TLS and QUIC listeners on
-  a caller-made socket, socket-level helpers, and WebTransport (declared, not
-  wrapped, and no wrapper is planned).
+* Allocator, garbage collector and malloc interception internals, reactor
+  fd/timer and io_uring primitives, HTTP/2 flow control and stream takeover
+  hooks, the fast-path writer, server accept loops behind `App.listen`, and
+  WebTransport session/stream APIs (declared, not wrapped, and no wrapper is
+  planned; `Http3Client.poll` wraps `cwist_webtransport_client_poll` because
+  it drives raw QUIC datagrams).
 * `cwist_metric_set` and `cwist_metric_observe` take a C `long double`,
   which has no portable ABI: `web.metrics.set` and `web.metrics.observe`
   call the `f64` variants (`cwist_metric_set_f64`,
@@ -273,15 +277,14 @@ in the C headers; Zig does not manage their lifetimes automatically.
   handler is a comptime function, so each registration gets its own C entry
   point and no state is kept in globals or tables. Those C forms return
   nothing, so a failed registration is not reported.
-* Realtime callbacks (`websocketAsync`, GraphQL subscription resolvers,
-  `livemsg` handlers, WebRTC callbacks) run on a CWIST reactor thread, not
-  on the thread that registered them. An `AsyncWebSocket` is valid inside
-  the callback it was passed to: CWIST's public API has no close
-  notification for that path.
-* graphql-ws connections are served on a `Reactor` the application runs,
-  from a socket the application upgraded itself
-  (`graphql.Subscriptions.upgrade`, then `attach`). CWIST has no app route
-  for that endpoint.
+* Realtime callbacks (`websocketAsync`, `websocketAsyncWith`, GraphQL
+  subscription resolvers, `livemsg` handlers, WebRTC callbacks) run on a
+  CWIST reactor thread, not on the thread that registered them. Use
+  `App.websocketAsyncWith` when you need open/close hooks or an owned
+  context.
+* graphql-ws connections can be mounted directly on an app route via
+  `graphql.Subscriptions.route`, or driven manually on a `Reactor` from an
+  upgraded socket via `graphql.Subscriptions.upgrade` and `attach`.
 * A GraphQL resolver that returns an error resolves its field to `null`;
   CWIST's resolver interface cannot add an entry to `errors`.
 * A gRPC handler that returns a Zig error answers with status INTERNAL and
@@ -289,10 +292,10 @@ in the C headers; Zig does not manage their lifetimes automatically.
 * `proxy` rules and settings are process-wide, as in C. `proxy.listen`
   serves like `cwist_app_listen` and forks workers when `CWIST_WORKERS` is
   above 1.
-* HTTP/3 server settings that act on the QUIC context (datagram callbacks,
-  timeouts, server push) are not wrapped: CWIST has no accessor for an
-  app's HTTP/3 context. They are listed in `api-unwrapped.txt` with the
-  proposed C function.
+* HTTP/3 server settings on an app's QUIC context (datagram callbacks,
+  timeouts, 0-RTT early data, server push) are configured via `App.http3()`
+  returning an `Http3Context`; standalone QUIC contexts can also be created
+  directly with `Http3Context.init` / `Http3Context.initEphemeral`.
 * `listen` serves in the calling process on the reactor server, with no
   forked workers, and returns after a graceful shutdown (`cwist.shutdown()`,
   SIGTERM or SIGINT) with every handler thread joined.

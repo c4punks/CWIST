@@ -328,13 +328,17 @@ static void expect_render(const char *text, const char *json, const char *expect
 /* The loop variable shadows any context key with its name, an outer loop
  * variable included.  Names compare without case, like every lookup. */
 static void test_loop_variable_shadows_context(void) {
+    /* The loop variable shadows any context key with its exact name, an outer loop
+     * variable included.  Lookups are case-sensitive. */
     expect_render("{% for user in users %}{{ user.name }},{% endfor %}",
                   "{\"user\":{\"name\":\"ADMIN\"},\"users\":[{\"name\":\"a\"},{\"name\":\"b\"}]}",
                   "a,b,");
     expect_render("{% for x in rows %}{% for x in x.cells %}{{ x }}{% endfor %};{% endfor %}",
                   "{\"rows\":[{\"cells\":[1,2]},{\"cells\":[3,4]}]}", "12;34;");
-    expect_render("{% for item in items %}{{ item }}{% endfor %}",
-                  "{\"Item\":\"OUTER\",\"items\":[\"a\",\"b\"]}", "ab");
+    expect_render("{% for item in items %}{{ item }}:{{ Item }},{% endfor %}",
+                  "{\"Item\":\"OUTER\",\"items\":[\"a\",\"b\"]}", "a:OUTER,b:OUTER,");
+    expect_render("{{ Name }}|{{ name }}|{{ NAME }}",
+                  "{\"Name\":\"UPPER\",\"name\":\"lower\"}", "UPPER|lower|");
     /* The outer value is back after the loop. */
     expect_render("{% for user in users %}{{ user }}{% endfor %}{{ user }}",
                   "{\"user\":\"outer\",\"users\":[\"a\"]}", "aouter");
@@ -366,6 +370,330 @@ static void test_tag_whitespace(void) {
     expect_render("{% if name\r%}Y{% else %}N{% endif %}", "{\"name\":\"n\"}", "Y");
     expect_render("{{\n  name | upper\n}}", "{\"name\":\"n\"}", "N");
     expect_render("{{\tname\t}}", "{\"name\":\"n\"}", "n");
+}
+
+static void test_override_origin_and_rooted_relpaths(void) {
+    char made[] = "/tmp/cwist-tmpl-r8-XXXXXX";
+    assert(mkdtemp(made) != NULL);
+    char base[PATH_MAX];
+    assert(realpath(made, base) != NULL);
+
+    char views[PATH_MAX], layouts[PATH_MAX], pages[PATH_MAX], outside[PATH_MAX];
+    join_path(views, sizeof(views), base, "views");
+    join_path(layouts, sizeof(layouts), views, "layouts");
+    join_path(pages, sizeof(pages), views, "pages");
+    join_path(outside, sizeof(outside), base, "outside");
+    assert(mkdir(views, 0700) == 0);
+    assert(mkdir(layouts, 0700) == 0);
+    assert(mkdir(pages, 0700) == 0);
+    assert(mkdir(outside, 0700) == 0);
+
+    char base_tpl[PATH_MAX], home_tpl[PATH_MAX], err_tpl[PATH_MAX];
+    char widget_tpl[PATH_MAX], space_partial[PATH_MAX], space_base[PATH_MAX], space_child[PATH_MAX];
+    char out_entry[PATH_MAX], out_bad[PATH_MAX], out_secret[PATH_MAX];
+    char in_link[PATH_MAX], use_in_link[PATH_MAX], missing_rel[PATH_MAX];
+    char unclosed_comment_child[PATH_MAX], unclosed_var_child[PATH_MAX], unclosed_tag_child[PATH_MAX];
+
+    join_path(base_tpl, sizeof(base_tpl), layouts, "base.html");
+    join_path(home_tpl, sizeof(home_tpl), pages, "home.html");
+    join_path(err_tpl, sizeof(err_tpl), pages, "err_home.html");
+    join_path(widget_tpl, sizeof(widget_tpl), pages, "widget.html");
+    join_path(space_partial, sizeof(space_partial), pages, "my partial.html");
+    join_path(space_base, sizeof(space_base), layouts, "my base.html");
+    join_path(space_child, sizeof(space_child), pages, "space_child.html");
+    join_path(out_entry, sizeof(out_entry), outside, "entry.html");
+    join_path(out_bad, sizeof(out_bad), outside, "entry_bad.html");
+    join_path(out_secret, sizeof(out_secret), outside, "secret.html");
+    join_path(in_link, sizeof(in_link), pages, "widget_link.html");
+    join_path(use_in_link, sizeof(use_in_link), pages, "use_in_link.html");
+    join_path(missing_rel, sizeof(missing_rel), pages, "missing_rel.html");
+    join_path(unclosed_comment_child, sizeof(unclosed_comment_child), pages, "uc_comment.html");
+    join_path(unclosed_var_child, sizeof(unclosed_var_child), pages, "uc_var.html");
+    join_path(unclosed_tag_child, sizeof(unclosed_tag_child), pages, "uc_tag.html");
+
+    write_text(base_tpl, "BASE[{% block content %}default{% endblock %}]");
+    write_text(widget_tpl, "WIDGET:{{ who }}");
+    write_text(home_tpl,
+               "{% extends \"../layouts/base.html\" %}"
+               "{% block content %}{% include \"widget.html\" %}{% endblock %}");
+    const char *err_src =
+        "{% extends \"../layouts/base.html\" %}{% block content %}ok {{ broken{% endblock %}";
+    write_text(err_tpl, err_src);
+
+    /* Quoted paths containing spaces in both extends and include. */
+    write_text(space_base, "SP[{% block body %}none{% endblock %}]");
+    write_text(space_partial, "PART:{{ who }}");
+    write_text(space_child,
+               "{% extends '../layouts/my base.html' %}"
+               "{% block body %}{% include \"my partial.html\" %}{% endblock %}");
+
+    /* Top-level file outside include_root: allowed by template.h contract,
+     * while its nested includes remain confined to views/. */
+    write_text(out_secret, "TOP_SECRET");
+    char out_entry_src[PATH_MAX + 64];
+    assert(snprintf(out_entry_src, sizeof(out_entry_src),
+                    "OUT({%% include \"%s\" %%})", widget_tpl) > 0);
+    write_text(out_entry, out_entry_src);
+    write_text(out_bad, "OUT({% include \"secret.html\" %})");
+
+    /* Intra-root symlink pointing inside root works; missing intra-root path via '..' is IO. */
+    assert(symlink(widget_tpl, in_link) == 0);
+    write_text(use_in_link, "{% include \"widget_link.html\" %}");
+    write_text(missing_rel, "{% include \"../layouts/no_such_file.html\" %}");
+
+    /* Unclosed tags in child templates extending a parent. */
+    write_text(unclosed_comment_child, "{% extends \"../layouts/base.html\" %}{# unclosed");
+    write_text(unclosed_var_child, "{% extends \"../layouts/base.html\" %}{{ unclosed");
+    write_text(unclosed_tag_child, "{% extends \"../layouts/base.html\" %}{% unclosed");
+
+    cJSON *ctx = cJSON_CreateObject();
+    assert(ctx != NULL);
+    assert(cJSON_AddStringToObject(ctx, "who", "cwist") != NULL);
+
+    cwist_template_error_t error;
+    /* 1. Intra-root '..' extends + child-relative include inside overridden block. */
+    assert_rendered(cwist_template_render_file_rooted(home_tpl, ctx, views, &error),
+                    "BASE[WIDGET:cwist]");
+    assert_error(&error, CWIST_TEMPLATE_ERROR_NONE, 0, "", NULL);
+
+    /* 2. Error inside overridden block reports child file_path and exact child offset (no UB). */
+    assert(cwist_template_render_file_rooted(err_tpl, ctx, views, &error) == NULL);
+    const char *bad_pos = strstr(err_src, "{{ broken");
+    assert(bad_pos != NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG, (size_t)(bad_pos - err_src), err_tpl,
+                 "variable");
+
+    /* 3. Spaces in quoted extends/include paths. */
+    assert_rendered(cwist_template_render_file_rooted(space_child, ctx, views, &error),
+                    "SP[PART:cwist]");
+
+    /* 4. Top-level file outside root opens as given; its includes are confined to root. */
+    assert_rendered(cwist_template_render_file_rooted(out_entry, ctx, views, &error),
+                    "OUT(WIDGET:cwist)");
+    assert(cwist_template_render_file_rooted(out_bad, ctx, views, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_FORBIDDEN, 4, out_bad, "include");
+    assert(cwist_template_render_file_rooted(NULL, ctx, views, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 0, "", NULL);
+
+    /* 5. Intra-root symlink and intra-root missing '..' classification. */
+    assert_rendered(cwist_template_render_file_rooted(use_in_link, ctx, views, &error),
+                    "WIDGET:cwist");
+    assert(cwist_template_render_file_rooted(missing_rel, ctx, views, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_IO, 0, missing_rel, "include");
+
+    /* 6. Unclosed tags in extract_child_blocks() fail cleanly instead of truncating silently. */
+    assert(cwist_template_render_file_ex(unclosed_comment_child, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+    assert(cwist_template_render_file_ex(unclosed_var_child, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+    assert(cwist_template_render_file_ex(unclosed_tag_child, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+
+    /* 7. Unknown tags fail cleanly rather than being silently dropped. */
+    assert(cwist_template_render_ex("a{% unknown %}b", ctx, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 1, "", "control");
+    assert(cwist_template_render_ex("{% if who %}yes{% bogus other %}no{% endif %}", ctx, &error) ==
+           NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+    assert(cwist_template_render_ex("{% if missing %}{% unknown %}{% endif %}", ctx, &error) ==
+           NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+
+    cJSON_Delete(ctx);
+    const char *files[] = {base_tpl,
+                           home_tpl,
+                           err_tpl,
+                           widget_tpl,
+                           space_partial,
+                           space_base,
+                           space_child,
+                           out_entry,
+                           out_bad,
+                           out_secret,
+                           in_link,
+                           use_in_link,
+                           missing_rel,
+                           unclosed_comment_child,
+                           unclosed_var_child,
+                           unclosed_tag_child};
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) assert(unlink(files[i]) == 0);
+    assert(rmdir(layouts) == 0);
+    assert(rmdir(pages) == 0);
+    assert(rmdir(views) == 0);
+    assert(rmdir(outside) == 0);
+    assert(rmdir(base) == 0);
+}
+
+static void test_elif_and_expressions(void) {
+    /* Basic if / elif / else chains */
+    const char *grade_tpl =
+        "{% if score >= 90 %}A"
+        "{% elif score >= 80 %}B"
+        "{% elif score >= 70 %}C"
+        "{% else %}F{% endif %}";
+    expect_render(grade_tpl, "{\"score\":95}", "A");
+    expect_render(grade_tpl, "{\"score\":85}", "B");
+    expect_render(grade_tpl, "{\"score\":70}", "C");
+    expect_render(grade_tpl, "{\"score\":50}", "F");
+
+    /* Comparisons: strings, numbers (incl. negative/float), booleans, vars */
+    expect_render("{% if role == \"admin\" %}ok{% else %}no{% endif %}",
+                  "{\"role\":\"admin\"}", "ok");
+    expect_render("{% if role == 'super user' %}ok{% else %}no{% endif %}",
+                  "{\"role\":\"super user\"}", "ok");
+    expect_render("{% if role != \"guest\" %}ok{% else %}no{% endif %}",
+                  "{\"role\":\"admin\"}", "ok");
+    expect_render("{% if temp < -5.5 %}cold{% elif temp <= 0 %}freezing{% else %}warm{% endif %}",
+                  "{\"temp\":-10}", "cold");
+    expect_render("{% if temp < -5.5 %}cold{% elif temp <= 0 %}freezing{% else %}warm{% endif %}",
+                  "{\"temp\":0}", "freezing");
+    expect_render("{% if a > b %}gt{% elif a == b %}eq{% else %}lt{% endif %}",
+                  "{\"a\":7,\"b\":7}", "eq");
+    expect_render("{% if a > b %}gt{% elif a == b %}eq{% else %}lt{% endif %}",
+                  "{\"a\":9,\"b\":7}", "gt");
+    expect_render("{% if flag == true %}T{% endif %}{% if other == false %}F{% endif %}",
+                  "{\"flag\":true,\"other\":false}", "TF");
+
+    /* Boolean operators: and, or, not, parentheses, precedence */
+    expect_render("{% if a == 1 and b == 2 %}yes{% else %}no{% endif %}",
+                  "{\"a\":1,\"b\":2}", "yes");
+    expect_render("{% if a == 1 and b == 3 %}yes{% else %}no{% endif %}",
+                  "{\"a\":1,\"b\":2}", "no");
+    expect_render("{% if a == 9 or b == 2 %}yes{% else %}no{% endif %}",
+                  "{\"a\":1,\"b\":2}", "yes");
+    expect_render("{% if a == 1 or b == 9 and c == 9 %}yes{% else %}no{% endif %}",
+                  "{\"a\":1,\"b\":2,\"c\":3}", "yes");
+    expect_render("{% if (a == 1 or b == 9) and c == 9 %}yes{% else %}no{% endif %}",
+                  "{\"a\":1,\"b\":2,\"c\":3}", "no");
+    expect_render("{% if not disabled and level >= 2 %}go{% endif %}",
+                  "{\"disabled\":false,\"level\":3}", "go");
+
+    /* Error cases: stray elif, elif after else, empty/broken expressions */
+    cwist_template_error_t error;
+    assert(cwist_template_render_ex("{% elif a %}x{% endif %}", NULL, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    assert(cwist_template_render_ex("{% if a %}1{% else %}2{% elif b %}3{% endif %}", NULL,
+                                    &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    assert(cwist_template_render_ex("{% if %}1{% endif %}", NULL, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+    assert(cwist_template_render_ex("{% if a == %}1{% endif %}", NULL, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+}
+
+static void test_loop_metadata(void) {
+    expect_render(
+        "{% for x in items %}"
+        "{{ loop.index }}/{{ loop.index0 }}/{{ loop.length }}:{{ x }}"
+        "{% if loop.first %}[F]{% endif %}"
+        "{% if loop.last %}[L]{% else %},{% endif %}"
+        "{% endfor %}",
+        "{\"items\":[\"a\",\"b\",\"c\"]}",
+        "1/0/3:a[F],2/1/3:b,3/2/3:c[L]");
+
+    /* Single-element array: both loop.first and loop.last are true */
+    expect_render(
+        "{% for x in items %}{% if loop.first and loop.last %}{{ x }}!{% endif %}{% endfor %}",
+        "{\"items\":[\"only\"]}", "only!");
+
+    /* Nested loops preserve and restore outer loop metadata */
+    expect_render(
+        "{% for row in rows %}"
+        "{{ loop.index }}("
+        "{% for cell in row %}{{ loop.index0 }}:{{ cell }}{% if not loop.last %},{% endif %}{% endfor %}"
+        "){{ loop.last }};"
+        "{% endfor %}",
+        "{\"rows\":[[10,20],[30]]}",
+        "1(0:10,1:20)false;2(0:30)true;");
+}
+
+static void test_block_super(void) {
+    char dir[] = "/tmp/cwist-tmpl-super-XXXXXX";
+    assert(mkdtemp(dir) != NULL);
+
+    char base_path[PATH_MAX], mid_path[PATH_MAX], child_path[PATH_MAX];
+    snprintf(base_path, sizeof(base_path), "%s/base.html", dir);
+    snprintf(mid_path, sizeof(mid_path), "%s/mid.html", dir);
+    snprintf(child_path, sizeof(child_path), "%s/child.html", dir);
+
+    write_text(base_path,
+               "{% block head %}<link href=\"base.css\">{{ title }}{% endblock %}|"
+               "{% block body %}BaseBody{% endblock %}");
+    write_text(mid_path,
+               "{% extends \"base.html\" %}"
+               "{% block head %}{{ block.super }}<link href=\"mid.css\">{% endblock %}"
+               "{% block body %}[{{ block.super }}|Mid]{% endblock %}");
+    write_text(child_path,
+               "{% extends \"mid.html\" %}"
+               "{% block head %}{{ block.super }}<link href=\"child.css\">{% endblock %}"
+               "{% block body %}<{{ block.super }}|Child>{% endblock %}");
+
+    cJSON *ctx = cJSON_CreateObject();
+    cJSON_AddStringToObject(ctx, "title", "<Hi>");
+
+    cwist_sstring *rendered = cwist_template_render_file(child_path, ctx);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data,
+                  "<link href=\"base.css\">&lt;Hi&gt;<link href=\"mid.css\"><link href=\"child.css\">|"
+                  "<[BaseBody|Mid]|Child>") == 0);
+    cwist_sstring_destroy(rendered);
+
+    /* #1896: filtered block.super must not double-escape parent HTML, and
+     * nested {% block %} overrides inside an overridden block must work. */
+    char filt_path[PATH_MAX], nest_base[PATH_MAX], nest_child[PATH_MAX];
+    snprintf(filt_path, sizeof(filt_path), "%s/filt.html", dir);
+    snprintf(nest_base, sizeof(nest_base), "%s/nest_base.html", dir);
+    snprintf(nest_child, sizeof(nest_child), "%s/nest_child.html", dir);
+
+    write_text(filt_path,
+               "{% extends \"base.html\" %}"
+               "{% block head %}{{ block.super | upper }}{% endblock %}");
+    rendered = cwist_template_render_file(filt_path, ctx);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data,
+                  "<LINK HREF=\"BASE.CSS\">&LT;HI&GT;|BaseBody") == 0);
+    cwist_sstring_destroy(rendered);
+
+    write_text(nest_base,
+               "{% block outer %}O({% block inner %}base-inner{% endblock %}){% endblock %}");
+    write_text(nest_child,
+               "{% extends \"nest_base.html\" %}"
+               "{% block outer %}[{{ block.super }}]{% if false %}{% block inner %}child-inner{% endblock %}{% endif %}{% endblock %}");
+    rendered = cwist_template_render_file(nest_child, ctx);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data, "[O(child-inner)]") == 0);
+    cwist_sstring_destroy(rendered);
+
+    cJSON_Delete(ctx);
+    assert(unlink(filt_path) == 0);
+    assert(unlink(nest_base) == 0);
+    assert(unlink(nest_child) == 0);
+    assert(unlink(base_path) == 0);
+    assert(unlink(mid_path) == 0);
+    assert(unlink(child_path) == 0);
+    assert(rmdir(dir) == 0);
+}
+
+static void test_raw_block(void) {
+    expect_render("before{% raw %}{{ name }} {% if x %}{% endif %}{# c #}{% endraw %}after",
+                  "{\"name\":\"world\"}",
+                  "before{{ name }} {% if x %}{% endif %}{# c #}after");
+    expect_render("{% raw %}{% endraw %}ok", "{}", "ok");
+    /* Raw inside taken and untaken if branches and inside for loops */
+    expect_render("{% if ok %}{% raw %}{% endif %}{{ broken{% endraw %}{% endif %}!",
+                  "{\"ok\":true}", "{% endif %}{{ broken!");
+    expect_render("{% if ok %}{% raw %}{% endif %}{{ broken{% endraw %}{% else %}fallback{% endif %}",
+                  "{\"ok\":false}", "fallback");
+    expect_render("{% for x in xs %}{% raw %}{{ x }}{% endraw %}:{{ x }};{% endfor %}",
+                  "{\"xs\":[1,2]}", "{{ x }}:1;{{ x }}:2;");
+
+    cwist_template_error_t error;
+    assert(cwist_template_render_ex("{% raw %}unclosed {{ x }}", NULL, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK, 0, "", "raw");
+    assert(cwist_template_render_ex("x{% endraw %}y", NULL, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_BLOCK);
+    assert(cwist_template_render_ex("{% raw extra %}{% endraw %}", NULL, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
 }
 
 int main(void) {
@@ -528,6 +856,11 @@ int main(void) {
     test_template_inheritance();
     test_unclosed_child_block_is_an_error();
     test_unclosed_comment_is_an_error();
+    test_override_origin_and_rooted_relpaths();
+    test_elif_and_expressions();
+    test_loop_metadata();
+    test_block_super();
+    test_raw_block();
     puts("test_template: all passed");
     return 0;
 }

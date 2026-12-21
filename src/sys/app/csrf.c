@@ -89,6 +89,16 @@ static const char *csrf_secret(const cwist_http_request *req, char **owned_secre
     return csrf_fallback_secret[0] ? csrf_fallback_secret : NULL;
 }
 
+static void csrf_parse_all_cookies(const cwist_http_request *req, cwist_query_map *cookies) {
+    if (!req || !cookies) return;
+    for (const cwist_http_header_node *node = req->headers; node; node = node->next) {
+        if (node->key && node->key->data && node->value && node->value->data &&
+            strcasecmp(node->key->data, "Cookie") == 0) {
+            cwist_cookie_parse(cookies, node->value->data);
+        }
+    }
+}
+
 static const char *csrf_session_cookie_value(const cwist_http_request *req,
                                              cwist_query_map *cookies) {
     if (!cookies) return NULL;
@@ -118,8 +128,8 @@ static const char *csrf_session_cookie_value(const cwist_http_request *req,
     return val;
 }
 
-static bool csrf_sign(const cwist_http_request *req, const char *nonce,
-                      const char *session_binding, char signature[65]) {
+static bool csrf_sign(const cwist_http_request *req, const char *nonce, const char *session_binding,
+                      char signature[65]) {
     char *owned_secret = NULL;
     const char *secret = csrf_secret(req, &owned_secret);
     if (!secret) return false;
@@ -136,8 +146,8 @@ static bool csrf_sign(const cwist_http_request *req, const char *nonce,
     static const unsigned char domain[] = "cwist-csrf-v1";
     unsigned char key[32];
     unsigned int key_len = 0;
-    unsigned char *mac = HMAC(EVP_sha256(), secret, (int)secret_len, domain, sizeof(domain) - 1,
-                              key, &key_len);
+    unsigned char *mac =
+        HMAC(EVP_sha256(), secret, (int)secret_len, domain, sizeof(domain) - 1, key, &key_len);
     if (owned_secret) {
         OPENSSL_cleanse(owned_secret, secret_len);
         cwist_free(owned_secret);
@@ -345,8 +355,7 @@ static char *csrf_form_value(const cwist_http_request *req) {
  * @param res Response to attach the cookie to.
  * @param token Token value to store in the cookie.
  */
-static void csrf_issue_cookie(cwist_http_request *req, cwist_http_response *res,
-                              const char *token) {
+static int csrf_issue_cookie(cwist_http_request *req, cwist_http_response *res, const char *token) {
     cwist_cookie_options options = {0};
     options.path = "/";
     options.max_age_seconds = 30 * 24 * 60 * 60;
@@ -355,7 +364,7 @@ static void csrf_issue_cookie(cwist_http_request *req, cwist_http_response *res,
     options.same_site = "Strict";
     const char *name =
         req && req->app && req->app->use_ssl ? "__Host-csrf" : CWIST_CSRF_COOKIE_NAME;
-    cwist_cookie_set(res, name, token, &options);
+    return cwist_cookie_set(res, name, token, &options);
 }
 
 /**
@@ -378,7 +387,6 @@ static void csrf_handler(cwist_http_request *req, cwist_http_response *res,
         cwist_sstring_assign(res->body, "CSRF origin check failed");
         return;
     }
-    const char *cookie_header = cwist_http_header_get(req->headers, "Cookie");
     /* Keep __Host-csrf when TLS is terminated by CWIST. When use_ssl is false,
      * keep csrf_token for HTTP/test compatibility (browsers reject __Host-
      * cookies over plain HTTP). */
@@ -388,7 +396,7 @@ static void csrf_handler(cwist_http_request *req, cwist_http_response *res,
     const char *cookie = NULL;
     const char *session_binding = NULL;
     if (cookies) {
-        cwist_cookie_parse(cookies, cookie_header);
+        csrf_parse_all_cookies(req, cookies);
         cookie = cwist_cookie_get(cookies, cookie_name);
         session_binding = csrf_session_cookie_value(req, cookies);
     }
@@ -460,4 +468,64 @@ cwist_middleware_func cwist_mw_csrf(cwist_app *app) {
  */
 const char *cwist_csrf_token(cwist_http_request *req) {
     return req ? req->csrf_token : NULL;
+}
+
+cwist_error_t cwist_csrf_rotate_token(cwist_http_request *req, cwist_http_response *res) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!req || !res) {
+        err.error.err_i16 = -EINVAL;
+        return err;
+    }
+
+    pthread_once(&csrf_fallback_once, csrf_fallback_init);
+
+    cwist_query_map *cookies = cwist_query_map_create();
+    if (!cookies) {
+        err.error.err_i16 = -ENOMEM;
+        return err;
+    }
+    csrf_parse_all_cookies(req, cookies);
+    const char *session_binding = NULL;
+    bool authoritative = false;
+    if (req->session) {
+        if (cwist_session_internal_csrf_binding(req->session, &session_binding, &authoritative) !=
+            0) {
+            cwist_query_map_destroy(cookies);
+            err.error.err_i16 = -ENOMEM;
+            return err;
+        }
+    }
+    if (!authoritative) {
+        session_binding = csrf_session_cookie_value(req, cookies);
+    }
+
+    char *nonce = csrf_generate_token();
+    char signature[65];
+    if (!nonce || !csrf_sign(req, nonce, session_binding, signature)) {
+        cwist_free(nonce);
+        cwist_query_map_destroy(cookies);
+        err.error.err_i16 = -EIO;
+        return err;
+    }
+
+    char token[CWIST_CSRF_TOKEN_CHARS * 2 + 2];
+    snprintf(token, sizeof(token), "%s.%s", nonce, signature);
+    cwist_free(nonce);
+    cwist_query_map_destroy(cookies);
+
+    char *dup = cwist_strdup(token);
+    if (!dup) {
+        err.error.err_i16 = -ENOMEM;
+        return err;
+    }
+    if (csrf_issue_cookie(req, res, dup) != 0) {
+        cwist_free(dup);
+        err.error.err_i16 = -ENOMEM;
+        return err;
+    }
+
+    if (req->csrf_token) cwist_free(req->csrf_token);
+    req->csrf_token = dup;
+    err.error.err_i16 = 0;
+    return err;
 }

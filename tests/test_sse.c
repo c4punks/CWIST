@@ -1,6 +1,8 @@
 #include <cwist/net/http/sse.h>
+#include <cwist/net/http/https.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/core/sstring/sstring.h>
+#include <openssl/ssl.h>
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -156,6 +158,155 @@ static void test_live_stream_server(void) {
     waitpid(pid, &status, 0);
 }
 
+typedef struct {
+    cwist_https_context *ctx;
+    int fd;
+    cwist_https_connection *conn;
+    int ok;
+} sse_tls_accept_args;
+
+static void *sse_tls_accept_thread(void *arg) {
+    sse_tls_accept_args *a = (sse_tls_accept_args *)arg;
+    cwist_error_t err = cwist_https_accept(a->ctx, a->fd, &a->conn);
+    a->ok = cwist_error_is_ok(&err) ? 1 : 0;
+    cwist_error_dispose(&err);
+    return NULL;
+}
+
+static void test_live_sse_over_https(void) {
+    char dir[] = "/tmp/cwist-sse-tls-XXXXXX";
+    assert(mkdtemp(dir) != NULL);
+    char cert[256], key[256], cmd[1024];
+    snprintf(cert, sizeof(cert), "%s/cert.pem", dir);
+    snprintf(key, sizeof(key), "%s/key.pem", dir);
+    snprintf(cmd, sizeof(cmd),
+             "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 "
+             "-keyout %s -out %s -subj /CN=localhost >/dev/null 2>&1",
+             key, cert);
+    assert(system(cmd) == 0);
+
+    cwist_https_context *hctx = NULL;
+    cwist_error_t herr = cwist_https_init_context(&hctx, cert, key);
+    assert(cwist_error_is_ok(&herr) && hctx != NULL);
+
+    /* 1. Direct TLS live SSE over a socketpair (open, send, comment, close). */
+    int pair[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    sse_tls_accept_args a = {.ctx = hctx, .fd = pair[0], .conn = NULL, .ok = 0};
+    pthread_t accept_tid;
+    assert(pthread_create(&accept_tid, NULL, sse_tls_accept_thread, &a) == 0);
+
+    SSL_CTX *cctx = SSL_CTX_new(TLS_client_method());
+    assert(cctx != NULL);
+    SSL *cssl = SSL_new(cctx);
+    assert(cssl != NULL);
+    SSL_set_fd(cssl, pair[1]);
+    assert(SSL_connect(cssl) == 1);
+    assert(pthread_join(accept_tid, NULL) == 0);
+    assert(a.ok == 1 && a.conn != NULL);
+
+    cwist_http_request *req = cwist_http_request_create();
+    assert(req != NULL);
+    req->client_fd = a.conn->fd;
+    req->https_conn = a.conn;
+    cwist_sse_stream_t *stream = cwist_sse_stream_open(req);
+    assert(stream != NULL && req->upgraded && req->ws_async_handoff);
+    assert(cwist_sse_stream_send(stream, "tls-msg", "99", 250, "encrypted").error.err_i16 == 0);
+    assert(cwist_sse_stream_comment(stream, "tls-ping").error.err_i16 == 0);
+    cwist_sse_stream_close(stream);
+    cwist_http_request_destroy(req);
+
+    char buf[4096];
+    size_t used = 0;
+    while (used < sizeof(buf) - 1) {
+        int n = SSL_read(cssl, buf + used, (int)(sizeof(buf) - 1 - used));
+        if (n <= 0) break;
+        used += (size_t)n;
+    }
+    buf[used] = '\0';
+    assert(strstr(buf, "HTTP/1.1 200 OK\r\n") != NULL);
+    assert(strstr(buf, "Content-Type: text/event-stream; charset=utf-8\r\n") != NULL);
+    assert(strstr(buf, "Connection: close\r\n") != NULL);
+    assert(strstr(buf, "id: 99\nevent: tls-msg\nretry: 250\ndata: encrypted\n\n") != NULL);
+    assert(strstr(buf, ": tls-ping\n\n") != NULL);
+    SSL_free(cssl);
+    close(pair[1]);
+
+    /* 2. End-to-end live SSE over an HTTPS CWIST server (async late sender). */
+    const int tls_port = SSE_TEST_PORT + 1;
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        setenv("CWIST_WORKERS", "1", 1);
+        cwist_app *app = cwist_app_create();
+        if (!app) _exit(1);
+        cwist_error_t uerr = cwist_app_use_https(app, cert, key);
+        if (!cwist_error_is_ok(&uerr)) _exit(2);
+        cwist_app_get(app, "/events", events_handler);
+        int rc = cwist_app_listen(app, tls_port);
+        cwist_app_destroy(app);
+        _exit(rc == 0 ? 0 : 1);
+    }
+
+    int cfd = -1;
+    for (int attempt = 0; attempt < 50; attempt++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(fd >= 0);
+        struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)tls_port)};
+        inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+            struct timeval tv = {.tv_sec = 5};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            cfd = fd;
+            break;
+        }
+        close(fd);
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    assert(cfd >= 0);
+
+    cssl = SSL_new(cctx);
+    assert(cssl != NULL);
+    SSL_set_fd(cssl, cfd);
+    assert(SSL_connect(cssl) == 1);
+    const char *get_req = "GET /events HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    assert(SSL_write(cssl, get_req, (int)strlen(get_req)) == (int)strlen(get_req));
+    used = 0;
+    while (used < sizeof(buf) - 1) {
+        int n = SSL_read(cssl, buf + used, (int)(sizeof(buf) - 1 - used));
+        if (n <= 0) break;
+        used += (size_t)n;
+    }
+    buf[used] = '\0';
+    assert(strstr(buf, "text/event-stream") != NULL);
+    assert(strstr(buf, "event: late\ndata: after-handler\n\n") != NULL);
+    SSL_free(cssl);
+    close(cfd);
+
+    kill(pid, SIGTERM);
+    int status = 0;
+    bool reaped = false;
+    for (int i = 0; i < 50; i++) {
+        if (waitpid(pid, &status, WNOHANG) == pid) {
+            reaped = true;
+            break;
+        }
+        struct timespec delay = {.tv_nsec = 100 * 1000000L};
+        nanosleep(&delay, NULL);
+    }
+    if (!reaped) {
+        kill(pid, SIGKILL);
+        waitpid(pid, &status, 0);
+    }
+
+    SSL_CTX_free(cctx);
+    cwist_https_destroy_context(hctx);
+    unlink(cert);
+    unlink(key);
+    rmdir(dir);
+}
+
 int main(void) {
     cwist_http_response *res = cwist_http_response_create();
     assert(res != NULL);
@@ -187,6 +338,8 @@ int main(void) {
     ssize_t n = read(pair[1], received, sizeof(received) - 1);
     assert(n > 0);
     assert(strstr(received, "Content-Type: text/event-stream") != NULL);
+    assert(strstr(received, "Connection: close\r\n") != NULL);
+    assert(strstr(received, "Connection: keep-alive") == NULL);
     assert(strstr(received, "id: 7\nevent: message\ndata: ok\n\n") != NULL);
     cwist_sse_event_t live_event = CWIST_SSE_EVENT("typed payload");
     assert(cwist_sse_stream_write(stream, &live_event).error.err_i16 == 0);
@@ -212,19 +365,27 @@ int main(void) {
     assert(atomic_load(&sender.done));
     cwist_http_request_destroy(req);
     close(pair[1]);
-    /* #956: live streams refuse TLS, HTTP/2 and HTTP/3 requests and write
-     * nothing to their socket. */
-    for (int kind = 0; kind < 3; kind++) {
+    /* #956 / #1875: live streams still refuse unestablished TLS, HTTP/2 (including
+     * ALPN h2 over TLS), and HTTP/3 requests without writing to their socket. */
+    for (int kind = 0; kind < 4; kind++) {
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
         req = cwist_http_request_create();
         req->client_fd = pair[0];
-        int marker = 0;
-        if (kind == 0) req->https_conn = &marker;
-        if (kind == 1) {
+        cwist_https_connection dummy_https = {0};
+        dummy_https.fd = pair[0];
+        if (kind == 0) {
+            /* Unestablished HTTPS wrapper (ssl == NULL) */
+            req->https_conn = &dummy_https;
+        } else if (kind == 1) {
+            /* Negotiated HTTP/2 over TLS */
+            dummy_https.negotiated_http2 = true;
+            req->https_conn = &dummy_https;
+        } else if (kind == 2) {
             req->stream_id = 1;
             cwist_sstring_assign(req->version, "HTTP/2");
+        } else if (kind == 3) {
+            cwist_sstring_assign(req->version, "HTTP/3");
         }
-        if (kind == 2) cwist_sstring_assign(req->version, "HTTP/3");
         assert(cwist_sse_stream_open(req) == NULL);
         assert(!req->upgraded);
         char byte;
@@ -250,7 +411,20 @@ int main(void) {
     cwist_http_request_destroy(req);
     close(pair[1]);
 
+    /* Failed header send marks the connection non-reusable (and upgraded if any
+     * bytes were written before failure) (#1867). */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    close(pair[1]);
+    req = cwist_http_request_create();
+    req->client_fd = pair[0];
+    req->keep_alive = true;
+    assert(cwist_sse_stream_open(req) == NULL);
+    assert(!req->keep_alive);
+    cwist_http_request_destroy(req);
+    close(pair[0]);
+
     test_live_stream_server();
+    test_live_sse_over_https();
     puts("All SSE tests passed.");
     return 0;
 }

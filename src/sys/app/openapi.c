@@ -120,7 +120,8 @@ static bool openapi_add_param(cJSON *params, const char *name, const char *descr
     return true;
 }
 
-static char *openapi_path(const char *route, cJSON *params) {
+static char *openapi_path(const char *route, cJSON *params, bool *invalid) {
+    if (invalid) *invalid = false;
     if (!params) return NULL;
     size_t len = strlen(route);
     char *out = cwist_alloc(len * 2 + sizeof("{wildcard}"));
@@ -143,6 +144,12 @@ static char *openapi_path(const char *route, cJSON *params) {
         }
         const char *name = ++r;
         while (*r && *r != '/') r++;
+        if (r == name) {
+            /* Bare "/:" segment has an empty parameter name; skip this route. */
+            if (invalid) *invalid = true;
+            cwist_free(out);
+            return NULL;
+        }
         *w++ = '{';
         memcpy(w, name, (size_t)(r - name));
         w += r - name;
@@ -172,8 +179,15 @@ static void add_operation(void *ctx, cwist_http_method_t method, const char *rou
     if (method == CWIST_HTTP_GET && strcmp(route, b->doc->json_path) == 0) return;
 
     cJSON *params = cJSON_CreateArray();
-    char *path = params ? openapi_path(route, params) : NULL;
-    if (!path) goto oom;
+    bool invalid = false;
+    char *path = params ? openapi_path(route, params, &invalid) : NULL;
+    if (!path) {
+        if (invalid) {
+            cJSON_Delete(params);
+            return;
+        }
+        goto oom;
+    }
     cJSON *item = cJSON_GetObjectItemCaseSensitive(b->paths, path);
     if (!item) item = cJSON_AddObjectToObject(b->paths, path);
     cwist_free(path);
@@ -181,6 +195,13 @@ static void add_operation(void *ctx, cwist_http_method_t method, const char *rou
     char verb[16];
     snprintf(verb, sizeof(verb), "%s", cwist_http_method_to_string(method));
     for (char *c = verb; *c; c++) *c = (char)(*c | 0x20);
+
+    if (item && cJSON_GetObjectItemCaseSensitive(item, verb)) {
+        /* Avoid emitting duplicate JSON keys when conflicting routes map to
+         * the same templated path and HTTP verb. */
+        cJSON_Delete(params);
+        return;
+    }
 
     cJSON *op = item ? cJSON_AddObjectToObject(item, verb) : NULL;
     if (!op) goto oom;

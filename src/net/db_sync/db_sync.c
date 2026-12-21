@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/net/db_sync/db_sync.h>
 #include <cwist/security/db_crypt/db_crypt.h>
+#include <cwist/core/mem/alloc.h>
 
 #include <sqlite3.h>
 #include <openssl/crypto.h>
@@ -306,7 +307,7 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
     /* 3. Create a non-blocking listening TCP socket. */
     int srv_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (srv_fd < 0) {
-        free(blob);
+        cwist_free(blob);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_NET;
     }
@@ -323,14 +324,14 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
     if (bind(srv_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         fprintf(stderr, "[db_sync] bind port %d failed: %s\n", port, strerror(errno));
         close(srv_fd);
-        free(blob);
+        cwist_free(blob);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_NET;
     }
 
     if (listen(srv_fd, 16) < 0 || db_sync_set_nonblock(srv_fd, true) != 0) {
         close(srv_fd);
-        free(blob);
+        cwist_free(blob);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_NET;
     }
@@ -477,7 +478,7 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
     for (size_t i = 0; i < pending_count; i++) close(pending[i].fd);
     close(srv_fd);
     if (cli_fd < 0) {
-        free(blob);
+        cwist_free(blob);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_PROTO;
     }
@@ -491,7 +492,7 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
         db_sync_mac(keys.keys[DB_SYNC_KEY_BLOB], "CWSY blob", client_nonce, server_nonce, blob,
                     blob_len, blob_auth) != 0) {
         close(cli_fd);
-        free(blob);
+        cwist_free(blob);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_CRYPTO;
     }
@@ -503,12 +504,12 @@ int cwist_db_sync_serve(sqlite3 *db, const cwist_db_crypt_ctx_t *ctx, int port) 
         db_sync_write_all(cli_fd, blob, blob_len, deadline) < 0 ||
         db_sync_write_all(cli_fd, blob_auth, sizeof(blob_auth), deadline) < 0) {
         close(cli_fd);
-        free(blob);
+        cwist_free(blob);
         return CWIST_DB_SYNC_ERR_NET;
     }
 
     close(cli_fd);
-    free(blob);
+    cwist_free(blob);
     return CWIST_DB_SYNC_OK;
 }
 
@@ -611,7 +612,7 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
         return CWIST_DB_SYNC_ERR_PROTO;
     }
     size_t blob_len = (size_t)blob_len_u64;
-    unsigned char *blob = (unsigned char *)malloc(blob_len);
+    unsigned char *blob = (unsigned char *)cwist_alloc(blob_len);
     if (!blob) {
         close(fd);
         OPENSSL_cleanse(&keys, sizeof(keys));
@@ -622,7 +623,7 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
     unsigned char blob_auth[DB_SYNC_MAC_LEN];
     if (read_all(fd, blob, blob_len, deadline) < 0 ||
         read_all(fd, blob_auth, sizeof(blob_auth), deadline) < 0) {
-        free(blob);
+        cwist_free(blob);
         close(fd);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_NET;
@@ -631,7 +632,7 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
     if (db_sync_mac(keys.keys[DB_SYNC_KEY_BLOB], "CWSY blob", client_nonce, server_nonce, blob,
                     blob_len, expected) != 0 ||
         CRYPTO_memcmp(expected, blob_auth, DB_SYNC_MAC_LEN) != 0) {
-        free(blob);
+        cwist_free(blob);
         OPENSSL_cleanse(&keys, sizeof(keys));
         return CWIST_DB_SYNC_ERR_CRYPTO;
     }
@@ -640,7 +641,7 @@ int cwist_db_sync_pull(const char *host, int port, const cwist_db_crypt_ctx_t *c
     /* 6. Decrypt. */
     size_t pt_len = 0;
     unsigned char *pt = cwist_db_crypt_open(ctx, blob, blob_len, &pt_len);
-    free(blob);
+    cwist_free(blob);
 
     if (!pt) {
         fprintf(stderr, "[db_sync] decrypt failed\n");

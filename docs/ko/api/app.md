@@ -321,6 +321,35 @@ bool cwist_healthz_register_ex(const char *name, cwist_health_probe_fn fn, void 
 프로브는 여러 스레드에서 동시에 실행될 수 있고, `destroy`는 그중 어느 스레드에서든 실행될 수
 있습니다.
 
+### `cwist_healthz_add_probe_ex` / `cwist_healthz_check_kind`
+라이브니스나 레디니스 플래그가 붙은 프로브를 등록하고 원하는 종류만 선택해 평가합니다
+(`cwist/sys/health/healthz.h`).
+
+```c
+#define CWIST_HEALTHZ_LIVENESS  1
+#define CWIST_HEALTHZ_READINESS 2
+#define CWIST_HEALTHZ_ALL       3
+
+typedef struct cwist_healthz cwist_healthz_t;
+typedef cwist_health_probe_fn cwist_healthz_probe_fn;
+
+cwist_error_t cwist_healthz_add_probe_ex(cwist_healthz_t *hz, const char *name,
+                                         cwist_healthz_probe_fn fn, void *user_data, int flags);
+bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, size_t out_cap);
+```
+
+`hz`에 `NULL`을 넘기면 기본 프로세스 전역 레지스트리를 대상으로 동작합니다. `flags`와 `kind`는
+`CWIST_HEALTHZ_LIVENESS`, `CWIST_HEALTHZ_READINESS`, `CWIST_HEALTHZ_ALL` 중 0이 아닌 비트마스크여야
+합니다.
+
+- `cwist_healthz_add_probe_ex()`는 `name`을 내부에 복사해 두며(나중에 `cwist_healthz_unregister()`로
+  해제), 성공하면 `CWIST_SUCCESS`, 잘못된 입력이나 메모리 부족, 프로브 테이블이 가득 찬 경우에는
+  에러를 반환합니다.
+- `cwist_healthz_check_kind()`는 플래그가 `kind`와 겹치는 활성 프로브만 실행합니다. `out_json`이
+  `NULL`이 아니고 `out_cap > 0`이면 JSON 요약(`{"status":...,"probes":[...]}`)을 `out_json`에
+  기록합니다. 전체 상태가 `CWIST_HEALTH_OK`이고 요청한 경우 JSON 직렬화까지 성공하면 `true`,
+  그렇지 않으면 `false`를 반환합니다.
+
 
 ## gRPC 메서드
 

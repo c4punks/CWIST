@@ -168,7 +168,8 @@ static void test_app_preflight_without_options_route(void) {
     cwist_test_client_kv ok_headers[] = {{"Origin", "https://app.example"},
                                          {"Access-Control-Request-Method", "POST"}};
     cwist_test_client_request_options opts = {.headers = ok_headers, .header_count = 2};
-    cwist_http_response *res = cwist_test_client_request_ex(client, CWIST_HTTP_OPTIONS, "/api", &opts);
+    cwist_http_response *res =
+        cwist_test_client_request_ex(client, CWIST_HTTP_OPTIONS, "/api", &opts);
     assert(res && res->status_code == CWIST_HTTP_NO_CONTENT);
     const char *acao = cwist_http_header_get(res->headers, "Access-Control-Allow-Origin");
     assert(acao && strcmp(acao, "https://app.example") == 0);
@@ -189,6 +190,39 @@ static void test_app_preflight_without_options_route(void) {
     cwist_app_destroy(app);
 }
 
+static void test_cors_vary_origin_on_unmatched_and_absent(void) {
+    const char *origins[] = {"https://allowed.example"};
+    cwist_middleware_func cors = cwist_mw_cors_config(origins, 1, false, NULL, NULL, 600);
+    assert(cors != NULL);
+
+    /* Absent Origin still emits Vary: Origin for explicit allowlists. */
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    req->method = CWIST_HTTP_GET;
+    next_called = false;
+    cors(req, res, dummy_next);
+    assert(next_called);
+    assert(!cwist_http_header_get(res->headers, "Access-Control-Allow-Origin"));
+    const char *vary = cwist_http_header_get(res->headers, "Vary");
+    assert(vary && strcmp(vary, "Origin") == 0);
+    cwist_http_request_destroy(req);
+    cwist_http_response_destroy(res);
+
+    /* Unmatched Origin also emits Vary: Origin. */
+    req = cwist_http_request_create();
+    res = cwist_http_response_create();
+    req->method = CWIST_HTTP_GET;
+    cwist_http_header_add(&req->headers, "Origin", "https://other.example");
+    next_called = false;
+    cors(req, res, dummy_next);
+    assert(next_called);
+    assert(!cwist_http_header_get(res->headers, "Access-Control-Allow-Origin"));
+    vary = cwist_http_header_get(res->headers, "Vary");
+    assert(vary && strcmp(vary, "Origin") == 0);
+    cwist_http_request_destroy(req);
+    cwist_http_response_destroy(res);
+}
+
 int main(void) {
     test_app_preflight_without_options_route();
     test_cors_options();
@@ -196,6 +230,7 @@ int main(void) {
     test_default_and_wrong_origin_are_not_allowed();
     test_explicit_wildcard();
     test_plain_options_reaches_application();
+    test_cors_vary_origin_on_unmatched_and_absent();
 #ifdef CWIST_TEST_WRAP
     test_cors_header_failure();
 #endif

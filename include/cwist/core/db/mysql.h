@@ -16,6 +16,7 @@ extern "C" {
 #endif
 
 typedef struct cwist_mysql cwist_mysql_t;
+typedef struct cwist_mysql_pool cwist_mysql_pool_t;
 
 /**
  * @brief Connect to a MySQL or MariaDB database using a connection string or URI.
@@ -90,6 +91,59 @@ cwist_error_t cwist_mysql_rollback(cwist_mysql_t *mysql);
  * @return Error message string, or empty string if no error.
  */
 const char *cwist_mysql_last_error(cwist_mysql_t *mysql);
+
+/**
+ * @brief Perform an active health check on a MySQL/MariaDB connection via mysql_ping().
+ *
+ * @param mysql Connection handle.
+ * @return true if the connection responds cleanly; false otherwise.
+ */
+bool cwist_mysql_ping(cwist_mysql_t *mysql);
+
+/**
+ * @brief Create a thread-safe MySQL/MariaDB connection pool.
+ *
+ * @param conninfo Connection string or URI (supports ssl_mode, charset, socket, timeouts).
+ * @param size     Number of pooled connections (>= 1).
+ * @return Pool handle, or NULL on invalid arguments or connection failure.
+ */
+cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size);
+
+/**
+ * @brief Destroy a MySQL/MariaDB connection pool after all leased connections return.
+ *
+ * @param pool Pool handle (no-op if NULL).
+ */
+void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool);
+
+/**
+ * @brief Acquire a connection from the MySQL/MariaDB pool, blocking until available.
+ *
+ * @param pool Pool handle.
+ * @return Connection handle to return via cwist_mysql_pool_release(), or NULL on error/shutdown.
+ */
+cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool);
+
+/**
+ * @brief Release a leased connection back to the MySQL/MariaDB pool.
+ *
+ * Rolls back open transactions and attempts to reconnect unhealthy handles.
+ *
+ * @param pool Pool handle.
+ * @param conn Connection handle previously acquired from @p pool.
+ */
+void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn);
+
+/**
+ * @brief Execute a raw SQL statement using a pooled MySQL/MariaDB connection.
+ */
+cwist_error_t cwist_mysql_pool_exec(cwist_mysql_pool_t *pool, const char *sql);
+
+/**
+ * @brief Execute a parameterized SQL query using a pooled MySQL/MariaDB connection.
+ */
+cwist_error_t cwist_mysql_pool_exec_params(cwist_mysql_pool_t *pool, const char *sql, int n_params,
+                                           const char *const *param_values, cJSON **out_rows);
 
 #ifdef __cplusplus
 }

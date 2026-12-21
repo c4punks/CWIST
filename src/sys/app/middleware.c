@@ -5,6 +5,7 @@
 #include <cwist/core/macros.h>
 #include <cwist/core/utils/json_builder.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/core/siphash/siphash.h>
 #include <cwist/sys/platform.h>
 #include <ctype.h>
@@ -294,9 +295,8 @@ static void cwist_mw_access_log_common_handler(cwist_http_request *req, cwist_ht
     char *query = access_log_escape(req->query ? req->query->data : "", false);
     if (rid_text && path && query) {
         access_log_printf("%s - %s [%s] \"%s %s%s%s %s\" %s %s\n", ip_str, rid_text, time_buf,
-                          cwist_http_method_to_string(req->method), path,
-                          query[0] ? "?" : "", query,
-                          req->version ? req->version->data : "HTTP/1.1", status, res_bytes);
+                          cwist_http_method_to_string(req->method), path, query[0] ? "?" : "",
+                          query, req->version ? req->version->data : "HTTP/1.1", status, res_bytes);
     }
     cwist_free(rid_text);
     cwist_free(path);
@@ -361,11 +361,15 @@ static void cwist_mw_access_log_combined_handler(cwist_http_request *req, cwist_
  */
 static void cwist_mw_access_log_json_handler(cwist_http_request *req, cwist_http_response *res,
                                              cwist_handler_func next) {
-    struct timeval start, end;
-    gettimeofday(&start, NULL);
+    struct timespec mono_start, mono_end;
+    clock_gettime(CLOCK_MONOTONIC, &mono_start);
     next(req, res);
+    clock_gettime(CLOCK_MONOTONIC, &mono_end);
+    struct timeval end;
     gettimeofday(&end, NULL);
-    long msec = (end.tv_sec - start.tv_sec) * 1000 + (end.tv_usec - start.tv_usec) / 1000;
+    long msec = (long)((mono_end.tv_sec - mono_start.tv_sec) * 1000 +
+                       (mono_end.tv_nsec - mono_start.tv_nsec) / 1000000);
+    if (msec < 0) msec = 0;
 
     const char *rid = access_log_request_id(req, res);
     cwist_sstring *ip = cwist_http_request_client_ip(req);
@@ -381,16 +385,17 @@ static void cwist_mw_access_log_json_handler(cwist_http_request *req, cwist_http
     char *rid_text = access_log_escape(rid, true);
     char *path = access_log_escape(req->path ? req->path->data : "-", true);
     char *query = access_log_escape(req->query ? req->query->data : "", true);
-    if (rid_text && path && query) {
+    char *version = access_log_escape(req->version ? req->version->data : "HTTP/1.1", true);
+    if (rid_text && path && query && version) {
         access_log_printf(
             "{\"time\":\"%s\",\"client\":\"%s\",\"rid\":\"%s\",\"method\":\"%s\",\"path\":\"%s%s%s\",\"protocol\":\"%s\",\"status\":%s,\"duration_ms\":%ld,\"req_bytes\":%zu,\"res_bytes\":%s}\n",
             time_buf, ip_str, rid_text, cwist_http_method_to_string(req->method), path,
-            query[0] ? "?" : "", query, req->version ? req->version->data : "HTTP/1.1", status,
-            msec, req_bytes, res_bytes);
+            query[0] ? "?" : "", query, version, status, msec, req_bytes, res_bytes);
     }
     cwist_free(rid_text);
     cwist_free(path);
     cwist_free(query);
+    cwist_free(version);
 
     if (ip) cwist_sstring_destroy(ip);
 }
@@ -495,8 +500,8 @@ static void rate_table_clear_locked(void) {
 
 #if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
 __attribute__((constructor)) static void rate_limit_table_share(void) {
-    ip_bucket_table_t *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
-                                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    ip_bucket_table_t *shared =
+        mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (shared == MAP_FAILED) return;
     pthread_mutexattr_t attr;
     bool ok = pthread_mutexattr_init(&attr) == 0;
@@ -573,8 +578,8 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
     }
     if (ip) cwist_sstring_destroy(ip);
 
-    uint64_t now = ttak_get_tick_count();
     rate_lock();
+    uint64_t now = ttak_get_tick_count();
     ip_slot_table_t *st = &ip_table->slots[slot];
     ip_bucket_t *found = NULL, *free_slot = NULL;
     for (int i = 0; i < st->count; i++) {
@@ -583,7 +588,7 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
             if (!free_slot) free_slot = entry;
             continue;
         }
-        if (now - entry->last_used_ms > IP_BUCKET_IDLE_MS) {
+        if (now >= entry->last_used_ms && now - entry->last_used_ms > IP_BUCKET_IDLE_MS) {
             entry->active = false;
             if (!free_slot) free_slot = entry;
             continue;
@@ -611,7 +616,8 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
              * this slot's shared overflow bucket instead of evicting or
              * resetting an active bucket. */
             found = &st->overflow;
-            if (!found->active || now - found->last_used_ms > IP_BUCKET_IDLE_MS) {
+            if (!found->active ||
+                (now >= found->last_used_ms && now - found->last_used_ms > IP_BUCKET_IDLE_MS)) {
                 snprintf(found->ip, sizeof(found->ip), "%s", "overflow");
                 found->slot = slot;
                 found->active = true;
@@ -623,26 +629,58 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
     found->last_used_ms = now;
 
     bool allowed = ttak_token_bucket_consume(&found->bucket, 1.0);
+    double tokens_left = found->bucket.tokens;
+    double refill_rate = found->bucket.refill_rate;
     /* Seconds until one token is back, from the bucket's own state and
      * rounded up: "60 / rpm" rounded down, so clients retried early (#989). */
     long retry_after = 1;
-    if (!allowed && found->bucket.refill_rate > 0) {
-        double missing = 1.0 - found->bucket.tokens;
-        if (missing < 0) missing = 0;
-        double secs = missing / found->bucket.refill_rate;
+    if (!allowed && refill_rate > 0.0) {
+        double missing = 1.0 - tokens_left;
+        if (missing < 0.0) missing = 0.0;
+        double secs = missing / refill_rate;
         if (secs > 86400.0) secs = 86400.0;
         retry_after = (long)secs;
         if ((double)retry_after < secs) retry_after++;
         if (retry_after < 1) retry_after = 1;
     }
+    long remaining = allowed ? (tokens_left > 0.0 ? (long)tokens_left : 0) : 0;
+    if (remaining > rpm) remaining = rpm;
+    if (remaining < 0) remaining = 0;
+    long reset_delta = 0;
+    if (refill_rate > 0.0) {
+        double deficit = (double)rpm - tokens_left;
+        if (deficit > 0.0) {
+            double secs = deficit / refill_rate;
+            if (secs > 86400.0) secs = 86400.0;
+            reset_delta = (long)secs;
+            if ((double)reset_delta < secs) reset_delta++;
+        }
+    }
+    if (!allowed && reset_delta < retry_after) reset_delta = retry_after;
     rate_unlock();
+
+    time_t now_epoch = time(NULL);
+    long long reset_epoch = (now_epoch > 0 ? (long long)now_epoch : 0) + reset_delta;
+    char limit_buf[24], rem_buf[24], reset_buf[32];
+    snprintf(limit_buf, sizeof(limit_buf), "%d", rpm);
+    snprintf(rem_buf, sizeof(rem_buf), "%ld", remaining);
+    snprintf(reset_buf, sizeof(reset_buf), "%lld", reset_epoch);
+    {
+        cwist_error_t err = cwist_http_header_add(&res->headers, "X-RateLimit-Limit", limit_buf);
+        cwist_error_dispose(&err);
+        err = cwist_http_header_add(&res->headers, "X-RateLimit-Remaining", rem_buf);
+        cwist_error_dispose(&err);
+        err = cwist_http_header_add(&res->headers, "X-RateLimit-Reset", reset_buf);
+        cwist_error_dispose(&err);
+    }
 
     if (!allowed) {
         res->status_code = 429;
         cwist_sstring_assign(res->body, "Too Many Requests");
         char retry_buf[24];
         snprintf(retry_buf, sizeof(retry_buf), "%ld", retry_after);
-        cwist_http_header_add(&res->headers, "Retry-After", retry_buf);
+        cwist_error_t err = cwist_http_header_add(&res->headers, "Retry-After", retry_buf);
+        cwist_error_dispose(&err);
         return;
     }
 
@@ -716,6 +754,23 @@ cwist_middleware_func cwist_mw_rate_limit_ip(int requests_per_minute) {
 
 /* --- CORS Middleware --- */
 
+#define CWIST_CORS_DEFAULT_METHODS "GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD"
+#define CWIST_CORS_DEFAULT_HEADERS "Content-Type, Authorization, X-Request-Id, X-CSRF-Token"
+#define CWIST_CORS_DEFAULT_MAX_AGE 86400
+
+typedef struct {
+    char **origins;
+    size_t origin_count;
+    bool allow_credentials;
+    char *allowed_methods;
+    char *allowed_headers;
+    int max_age_seconds;
+} cors_cfg_t;
+
+static bool cors_str_safe(const char *s) {
+    return s && *s && !strchr(s, '\r') && !strchr(s, '\n');
+}
+
 static bool cors_add_header(cwist_http_response *res, const char *key, const char *value) {
     cwist_error_t err = cwist_http_header_add(&res->headers, key, value);
     bool ok = cwist_error_is_ok(&err);
@@ -724,26 +779,51 @@ static bool cors_add_header(cwist_http_response *res, const char *key, const cha
     return ok;
 }
 
-static void cors_handler_with_origin(cwist_http_request *req, cwist_http_response *res,
-                                     cwist_handler_func next, const char *allowed_origin) {
+static void cors_handler_with_cfg(cwist_http_request *req, cwist_http_response *res,
+                                  cwist_handler_func next, const cors_cfg_t *cfg) {
     if (!req || !res) return;
     const char *origin = cwist_http_header_get(req->headers, "Origin");
-    if (!origin || !allowed_origin ||
-        (strcmp(allowed_origin, "*") != 0 && strcmp(origin, allowed_origin) != 0)) {
+    const char *matched_acao = NULL;
+    bool has_wildcard = false;
+    if (cfg && cfg->origins && cfg->origin_count > 0) {
+        for (size_t i = 0; i < cfg->origin_count; i++) {
+            const char *allowed = cfg->origins[i];
+            if (!allowed) continue;
+            if (strcmp(allowed, "*") == 0 && !cfg->allow_credentials) {
+                has_wildcard = true;
+                if (origin && !matched_acao) matched_acao = "*";
+                break;
+            }
+            if (origin && !matched_acao && strcmp(origin, allowed) == 0) {
+                matched_acao = allowed;
+            }
+        }
+    }
+
+    if (!matched_acao) {
+        if (cfg && cfg->origins && cfg->origin_count > 0 && !has_wildcard) {
+            if (!cors_add_header(res, "Vary", "Origin")) return;
+        }
         if (next) next(req, res);
         return;
     }
 
-    if (!cors_add_header(res, "Access-Control-Allow-Origin", allowed_origin)) return;
-    if (strcmp(allowed_origin, "*") != 0 && !cors_add_header(res, "Vary", "Origin")) return;
+    if (!cors_add_header(res, "Access-Control-Allow-Origin", matched_acao)) return;
+    if (strcmp(matched_acao, "*") != 0 && !cors_add_header(res, "Vary", "Origin")) return;
+    if (cfg->allow_credentials && !cors_add_header(res, "Access-Control-Allow-Credentials", "true"))
+        return;
 
     if (req->method == CWIST_HTTP_OPTIONS &&
         cwist_http_header_get(req->headers, "Access-Control-Request-Method")) {
-        if (!cors_add_header(res, "Access-Control-Allow-Methods",
-                             "GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD") ||
-            !cors_add_header(res, "Access-Control-Allow-Headers",
-                             "Content-Type, Authorization, X-Request-Id, X-CSRF-Token") ||
-            !cors_add_header(res, "Access-Control-Max-Age", "86400"))
+        char max_age_buf[24];
+        snprintf(max_age_buf, sizeof(max_age_buf), "%d", cfg->max_age_seconds);
+        const char *methods =
+            cfg->allowed_methods ? cfg->allowed_methods : CWIST_CORS_DEFAULT_METHODS;
+        const char *headers =
+            cfg->allowed_headers ? cfg->allowed_headers : CWIST_CORS_DEFAULT_HEADERS;
+        if (!cors_add_header(res, "Access-Control-Allow-Methods", methods) ||
+            !cors_add_header(res, "Access-Control-Allow-Headers", headers) ||
+            !cors_add_header(res, "Access-Control-Max-Age", max_age_buf))
             return;
         res->status_code = CWIST_HTTP_NO_CONTENT;
         return;
@@ -754,18 +834,18 @@ static void cors_handler_with_origin(cwist_http_request *req, cwist_http_respons
 
 void cwist_mw_cors_handler(cwist_http_request *req, cwist_http_response *res,
                            cwist_handler_func next) {
-    cors_handler_with_origin(req, res, next, NULL);
+    cors_handler_with_cfg(req, res, next, NULL);
 }
 
-#define CWIST_CORS_MAX_CFGS 8
-static char *s_cors_origins[CWIST_CORS_MAX_CFGS];
+#define CWIST_CORS_MAX_CFGS 16
+static cors_cfg_t s_cors_cfgs[CWIST_CORS_MAX_CFGS];
 static int s_cors_cfg_count;
 static pthread_mutex_t s_cors_cfg_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-#define CWIST_CORS_DEFINE_WRAPPER(N)                                                       \
+#define CWIST_CORS_DEFINE_WRAPPER(N)                                                      \
     static void cwist_mw_cors_wrap_##N(cwist_http_request *req, cwist_http_response *res, \
-                                       cwist_handler_func next) {                          \
-        cors_handler_with_origin(req, res, next, s_cors_origins[N]);                       \
+                                       cwist_handler_func next) {                         \
+        cors_handler_with_cfg(req, res, next, &s_cors_cfgs[N]);                           \
     }
 CWIST_CORS_DEFINE_WRAPPER(0)
 CWIST_CORS_DEFINE_WRAPPER(1)
@@ -775,19 +855,55 @@ CWIST_CORS_DEFINE_WRAPPER(4)
 CWIST_CORS_DEFINE_WRAPPER(5)
 CWIST_CORS_DEFINE_WRAPPER(6)
 CWIST_CORS_DEFINE_WRAPPER(7)
+CWIST_CORS_DEFINE_WRAPPER(8)
+CWIST_CORS_DEFINE_WRAPPER(9)
+CWIST_CORS_DEFINE_WRAPPER(10)
+CWIST_CORS_DEFINE_WRAPPER(11)
+CWIST_CORS_DEFINE_WRAPPER(12)
+CWIST_CORS_DEFINE_WRAPPER(13)
+CWIST_CORS_DEFINE_WRAPPER(14)
+CWIST_CORS_DEFINE_WRAPPER(15)
 
 static cwist_middleware_func s_cors_wrappers[CWIST_CORS_MAX_CFGS] = {
-    cwist_mw_cors_wrap_0, cwist_mw_cors_wrap_1, cwist_mw_cors_wrap_2, cwist_mw_cors_wrap_3,
-    cwist_mw_cors_wrap_4, cwist_mw_cors_wrap_5, cwist_mw_cors_wrap_6, cwist_mw_cors_wrap_7,
+    cwist_mw_cors_wrap_0,  cwist_mw_cors_wrap_1,  cwist_mw_cors_wrap_2,  cwist_mw_cors_wrap_3,
+    cwist_mw_cors_wrap_4,  cwist_mw_cors_wrap_5,  cwist_mw_cors_wrap_6,  cwist_mw_cors_wrap_7,
+    cwist_mw_cors_wrap_8,  cwist_mw_cors_wrap_9,  cwist_mw_cors_wrap_10, cwist_mw_cors_wrap_11,
+    cwist_mw_cors_wrap_12, cwist_mw_cors_wrap_13, cwist_mw_cors_wrap_14, cwist_mw_cors_wrap_15,
 };
 
-cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin) {
-    if (!allowed_origin || !*allowed_origin || strchr(allowed_origin, '\r') ||
-        strchr(allowed_origin, '\n'))
+static bool cors_cfg_equals(const cors_cfg_t *cfg, const char *const *origins, size_t origin_count,
+                            bool allow_credentials, const char *methods, const char *headers,
+                            int max_age_seconds) {
+    if (cfg->origin_count != origin_count || cfg->allow_credentials != allow_credentials ||
+        cfg->max_age_seconds != max_age_seconds)
+        return false;
+    if (strcmp(cfg->allowed_methods, methods) != 0 || strcmp(cfg->allowed_headers, headers) != 0)
+        return false;
+    for (size_t i = 0; i < origin_count; i++) {
+        if (strcmp(cfg->origins[i], origins[i]) != 0) return false;
+    }
+    return true;
+}
+
+cwist_middleware_func cwist_mw_cors_config(const char *const *allowed_origins, size_t origin_count,
+                                           bool allow_credentials, const char *allowed_methods,
+                                           const char *allowed_headers, int max_age_seconds) {
+    if (!allowed_origins || origin_count == 0 || origin_count > SIZE_MAX / sizeof(char *))
         return NULL;
+    for (size_t i = 0; i < origin_count; i++) {
+        if (!cors_str_safe(allowed_origins[i])) return NULL;
+        if (allow_credentials && strcmp(allowed_origins[i], "*") == 0) return NULL;
+    }
+
+    const char *methods = allowed_methods ? allowed_methods : CWIST_CORS_DEFAULT_METHODS;
+    const char *headers = allowed_headers ? allowed_headers : CWIST_CORS_DEFAULT_HEADERS;
+    if (!cors_str_safe(methods) || !cors_str_safe(headers)) return NULL;
+    int max_age = max_age_seconds < 0 ? CWIST_CORS_DEFAULT_MAX_AGE : max_age_seconds;
+
     pthread_mutex_lock(&s_cors_cfg_mutex);
     for (int i = 0; i < s_cors_cfg_count; i++) {
-        if (strcmp(s_cors_origins[i], allowed_origin) == 0) {
+        if (cors_cfg_equals(&s_cors_cfgs[i], allowed_origins, origin_count, allow_credentials,
+                            methods, headers, max_age)) {
             cwist_middleware_func existing = s_cors_wrappers[i];
             pthread_mutex_unlock(&s_cors_cfg_mutex);
             return existing;
@@ -797,16 +913,54 @@ cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin) {
         pthread_mutex_unlock(&s_cors_cfg_mutex);
         return NULL;
     }
-    char *copy = cwist_strdup(allowed_origin);
-    if (!copy) {
+
+    char **origins_copy = (char **)cwist_alloc(origin_count * sizeof(char *));
+    char *methods_copy = cwist_strdup(methods);
+    char *headers_copy = cwist_strdup(headers);
+    if (!origins_copy || !methods_copy || !headers_copy) {
+        cwist_free(origins_copy);
+        cwist_free(methods_copy);
+        cwist_free(headers_copy);
         pthread_mutex_unlock(&s_cors_cfg_mutex);
         return NULL;
     }
+    memset(origins_copy, 0, origin_count * sizeof(char *));
+    for (size_t i = 0; i < origin_count; i++) {
+        origins_copy[i] = cwist_strdup(allowed_origins[i]);
+        if (!origins_copy[i]) {
+            for (size_t j = 0; j < i; j++) cwist_free(origins_copy[j]);
+            cwist_free(origins_copy);
+            cwist_free(methods_copy);
+            cwist_free(headers_copy);
+            pthread_mutex_unlock(&s_cors_cfg_mutex);
+            return NULL;
+        }
+    }
+
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(origins_copy);
+        for (size_t i = 0; i < origin_count; i++) cwist_gc_scope_disown(origins_copy[i]);
+        cwist_gc_scope_disown(methods_copy);
+        cwist_gc_scope_disown(headers_copy);
+    }
+
     int slot = s_cors_cfg_count++;
-    s_cors_origins[slot] = copy;
+    s_cors_cfgs[slot] = (cors_cfg_t){
+        .origins = origins_copy,
+        .origin_count = origin_count,
+        .allow_credentials = allow_credentials,
+        .allowed_methods = methods_copy,
+        .allowed_headers = headers_copy,
+        .max_age_seconds = max_age,
+    };
     cwist_middleware_func middleware = s_cors_wrappers[slot];
     pthread_mutex_unlock(&s_cors_cfg_mutex);
     return middleware;
+}
+
+cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin) {
+    if (!allowed_origin) return NULL;
+    return cwist_mw_cors_config(&allowed_origin, 1, false, NULL, NULL, CWIST_CORS_DEFAULT_MAX_AGE);
 }
 
 cwist_middleware_func cwist_mw_cors(void) {
@@ -955,9 +1109,8 @@ cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
         return NULL;
     }
     if (strlen(secret) < 32) {
-        fprintf(stderr,
-                "[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes "
-                "(RFC 7518 section 3.2 requires at least 256 bits)\n");
+        fprintf(stderr, "[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes "
+                        "(RFC 7518 section 3.2 requires at least 256 bits)\n");
     }
 
     pthread_mutex_lock(&s_jwt_cfg_mutex);
@@ -984,6 +1137,7 @@ cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
         pthread_mutex_unlock(&s_jwt_cfg_mutex);
         return NULL;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     int slot = s_jwt_cfg_count;
     s_jwt_cfgs[slot].secret = copy;
     s_jwt_cfg_count = slot + 1;
