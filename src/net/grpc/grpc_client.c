@@ -737,9 +737,7 @@ static int grpc_client_apply_settings(cwist_grpc_client *c, const uint8_t *paylo
             case 0x2: /* ENABLE_PUSH: must be 0 for clients */
                 if (value != 0) return -1;
                 break;
-            case 0x3: /* MAX_CONCURRENT_STREAMS */
-                c->peer_max_streams = value;
-                break;
+            case 0x3: /* MAX_CONCURRENT_STREAMS */ c->peer_max_streams = value; break;
             case 0x4: /* INITIAL_WINDOW_SIZE */
                 if (value > 0x7fffffffu) return -1;
                 if (c->active) c->active->send_window += (int64_t)value - c->peer_initial_window;
@@ -792,7 +790,8 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
         if (c->authority) strcpy(c->authority, options->authority);
     } else {
         char buf[300];
-        snprintf(buf, sizeof(buf), "%s:%u", host, (unsigned)port);
+        bool is_v6 = strchr(host, ':') != NULL && host[0] != '[';
+        snprintf(buf, sizeof(buf), is_v6 ? "[%s]:%u" : "%s:%u", host, (unsigned)port);
         c->authority = cwist_alloc(strlen(buf) + 1);
         if (c->authority) strcpy(c->authority, buf);
     }
@@ -847,7 +846,8 @@ cwist_grpc_client *cwist_grpc_client_connect(const char *host, uint16_t port,
                 goto fail;
             }
             if (!(f.flags & H2_FLAG_ACK))
-                rc = grpc_client_write_frame(c, H2_FRAME_PING, H2_FLAG_ACK, 0, f.payload, 8, deadline);
+                rc = grpc_client_write_frame(c, H2_FRAME_PING, H2_FLAG_ACK, 0, f.payload, 8,
+                                             deadline);
         } else if (f.type == H2_FRAME_GOAWAY) {
             cwist_free(f.payload);
             goto fail;
@@ -1383,8 +1383,8 @@ static int grpc_client_pump(cwist_grpc_call *call) {
             }
             /* Return flow-control credit for the complete wire payload. A
              * stream that END_STREAM closes needs no more stream credit. */
-            if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len,
-                                          call->deadline_ms) != 0 ||
+            if (grpc_client_return_credit(c, 0, &c->conn_recv_unacked, f.len, call->deadline_ms) !=
+                    0 ||
                 (!(f.flags & H2_FLAG_END_STREAM) &&
                  grpc_client_return_credit(c, call->stream_id, &call->recv_unacked, f.len,
                                            call->deadline_ms) != 0)) {

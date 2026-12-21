@@ -46,7 +46,8 @@ extern bool cwist_graphql_internal_parse_subscription(const char *query, const c
                                                       char *field_out, size_t field_cap,
                                                       char *alias_out, size_t alias_cap,
                                                       cJSON **args_out, char **selection_out);
-extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *payload);
+extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *variables,
+                                                     const cJSON *payload);
 
 /* graphql-ws close codes (https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md). */
 #define GQL_WS_CLOSE_BAD_REQUEST 4400
@@ -79,8 +80,7 @@ bool cwist_graphql_ws_upgrade_response(cwist_http_request *req, cwist_http_respo
 }
 
 bool cwist_graphql_ws_upgrade_response_ex(cwist_http_request *req, cwist_http_response *res,
-                                          const char *const *allowed_origins,
-                                          size_t origin_count) {
+                                          const char *const *allowed_origins, size_t origin_count) {
     if (!req || !res) return false;
     const char *offered = cwist_http_header_get(req->headers, "Sec-WebSocket-Protocol");
     if (!gql_ws_subprotocol_offered(offered)) {
@@ -89,8 +89,7 @@ bool cwist_graphql_ws_upgrade_response_ex(cwist_http_request *req, cwist_http_re
         cwist_sstring_assign(res->body, "graphql-transport-ws subprotocol required");
         return false;
     }
-    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count))
-        return false;
+    if (!cwist_websocket_upgrade_response_ex(req, res, allowed_origins, origin_count)) return false;
     cwist_error_t err =
         cwist_http_header_add(&res->headers, "Sec-WebSocket-Protocol", "graphql-transport-ws");
     if (!cwist_error_is_ok(&err)) {
@@ -348,6 +347,7 @@ typedef struct gql_ws_op {
     char *field;     /* subscription root field name (owned) */
     char *alias;     /* subscription response alias or field name (owned) */
     char *selection; /* validated nested selection set slice, or NULL (owned) */
+    cJSON *variables; /* cloned operation variables for @include/@skip evaluation (owned) */
     cwist_graphql_event_source_t *src; /* topic interest (owned) */
     struct gql_ws_conn *conn;
     struct gql_ws_op *next;
@@ -428,6 +428,7 @@ static void gql_ws_op_free(gql_ws_op_t *op) {
     cwist_free(op->field);
     cwist_free(op->alias);
     cwist_free(op->selection);
+    cJSON_Delete(op->variables);
     cwist_graphql_event_source_destroy(op->src);
     cwist_free(op);
 }
@@ -566,7 +567,8 @@ static char *gql_ws_build_next(const gql_ws_op_t *op, const cJSON *payload) {
     cJSON *msg = cJSON_CreateObject();
     cJSON *pl = cJSON_CreateObject();
     cJSON *data = cJSON_CreateObject();
-    cJSON *value = op->selection ? cwist_graphql_internal_apply_selection(op->selection, payload)
+    cJSON *value = op->selection ? cwist_graphql_internal_apply_selection(op->selection,
+                                                                          op->variables, payload)
                                  : (payload ? cJSON_Duplicate(payload, true) : cJSON_CreateNull());
     const char *key = (op->alias && op->alias[0] != '\0') ? op->alias : op->field;
     if (!msg || !pl || !data || !value) goto out;
@@ -810,11 +812,13 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     op->field = cwist_strdup(field);
     op->alias = cwist_strdup(alias[0] ? alias : field);
     op->selection = selection;
-    if (!op->id || !op->field || !op->alias) {
+    op->variables = variables ? cJSON_Duplicate(variables, true) : NULL;
+    if (!op->id || !op->field || !op->alias || (variables && !op->variables)) {
         cwist_free(op->id);
         cwist_free(op->field);
         cwist_free(op->alias);
         cwist_free(op->selection);
+        cJSON_Delete(op->variables);
         cwist_free(op);
         cwist_graphql_event_source_destroy(src);
         gql_ws_send_error(ws, op_id, "Out of memory");
@@ -1027,9 +1031,8 @@ static void gql_ws_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame, 
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;
     }
-    if (frame->payload_len > 0 &&
-        (strlen((const char *)frame->payload) != frame->payload_len ||
-         cwist_json_has_nul_escape((const char *)frame->payload))) {
+    if (frame->payload_len > 0 && (strlen((const char *)frame->payload) != frame->payload_len ||
+                                   cwist_json_has_nul_escape((const char *)frame->payload))) {
         cwist_websocket_frame_destroy(frame);
         cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
         return;

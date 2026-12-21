@@ -250,14 +250,6 @@ static cwist_grpc_route *grpc_unlink_route_locked(cwist_app *app, const char *pa
     return NULL;
 }
 
-static void grpc_remove_route(cwist_app *app, const char *path) {
-    if (!app || !path) return;
-    pthread_rwlock_wrlock(&grpc_routes_lock);
-    cwist_grpc_route *route = grpc_unlink_route_locked(app, path);
-    pthread_rwlock_unlock(&grpc_routes_lock);
-    grpc_route_release(route);
-}
-
 /** @brief Current monotonic clock in milliseconds.
  *
  * @return Milliseconds elapsed since an unspecified epoch (CLOCK_MONOTONIC). */
@@ -418,8 +410,8 @@ static int grpc_gzip_deflate(const uint8_t *in, size_t in_len, uint8_t **out, si
  * @retval 0 Decompression succeeded.
  * @retval -1 zlib failure, corrupt input, or allocation failure.
  * @retval -2 Decompressed output exceeds CWIST_HTTP_MAX_BODY_SIZE. */
-static int grpc_gzip_inflate_max(const uint8_t *in, size_t in_len, size_t max_out,
-                                 uint8_t **out, size_t *out_len) {
+static int grpc_gzip_inflate_max(const uint8_t *in, size_t in_len, size_t max_out, uint8_t **out,
+                                 size_t *out_len) {
     if (in_len > UINT_MAX) return -1;
     if (max_out > (size_t)CWIST_HTTP_MAX_BODY_SIZE) max_out = (size_t)CWIST_HTTP_MAX_BODY_SIZE;
     z_stream zs;
@@ -846,9 +838,10 @@ static void grpc_dispatch_stream_route(cwist_http_request *req, cwist_http_respo
     }
 
     res->status_code = CWIST_HTTP_OK;
-    bool metadata_ok = grpc_add_header(res, "content-type", "application/grpc") &&
-                       grpc_add_header(res, "grpc-accept-encoding", "gzip, identity") &&
-                       (!grpc_client_accepts_gzip(req) || grpc_add_header(res, "grpc-encoding", "gzip"));
+    bool metadata_ok =
+        grpc_add_header(res, "content-type", "application/grpc") &&
+        grpc_add_header(res, "grpc-accept-encoding", "gzip, identity") &&
+        (!grpc_client_accepts_gzip(req) || grpc_add_header(res, "grpc-encoding", "gzip"));
     if (!metadata_ok) {
         grpc_set_internal_error(res, "failed to build gRPC metadata");
         if (owned) {
@@ -1539,30 +1532,71 @@ out:
  * @retval -1 NULL app, allocation failure, or route registration failure. */
 int cwist_app_grpc_health(cwist_app *app) {
     if (!app) return -1;
-    pthread_rwlock_rdlock(&grpc_routes_lock);
-    int exists = grpc_find_route(app, "/grpc.health.v1.Health/Check") ||
-                 grpc_find_route(app, "/grpc.health.v1.Health/Watch");
-    pthread_rwlock_unlock(&grpc_routes_lock);
-    if (exists) return -1;
+    static const char check_path_lit[] = "/grpc.health.v1.Health/Check";
+    static const char watch_path_lit[] = "/grpc.health.v1.Health/Watch";
+
     cwist_grpc_health_registry *reg = cwist_alloc(sizeof(*reg));
-    if (!reg) return -1;
+    cwist_grpc_route *check_route = (cwist_grpc_route *)cwist_alloc(sizeof(*check_route));
+    cwist_grpc_route *watch_route = (cwist_grpc_route *)cwist_alloc(sizeof(*watch_route));
+    char *check_path = cwist_strdup(check_path_lit);
+    char *watch_path = cwist_strdup(watch_path_lit);
+    if (!reg || !check_route || !watch_route || !check_path || !watch_path) {
+        cwist_free(reg);
+        cwist_free(check_route);
+        cwist_free(watch_route);
+        cwist_free(check_path);
+        cwist_free(watch_path);
+        return -1;
+    }
     cwist_gc_scope_disown(reg);
     memset(reg, 0, sizeof(*reg));
     pthread_mutex_init(&reg->mu, NULL);
     cwist_cond_init_clock(&reg->cond);
     atomic_store(&reg->watchers, 0);
     atomic_store(&reg->refs, 1); /* dropped below; each route adds its own */
+
+    memset(check_route, 0, sizeof(*check_route));
+    check_route->path = check_path;
+    check_route->streaming = 0;
+    check_route->builtin = 1;
+    check_route->handler = grpc_health_check;
+    check_route->user_ctx = reg;
+    atomic_store(&check_route->refs, 1);
+
+    memset(watch_route, 0, sizeof(*watch_route));
+    watch_route->path = watch_path;
+    watch_route->streaming = 1;
+    watch_route->builtin = 2;
+    watch_route->stream_handler = grpc_health_watch;
+    watch_route->user_ctx = reg;
+    atomic_store(&watch_route->refs, 1);
+
     int rc = -1;
-    if (grpc_register_route(app, "grpc.health.v1.Health", "Check", 0, grpc_health_check, NULL, reg,
-                            1) != 0)
-        goto out;
-    if (grpc_register_route(app, "grpc.health.v1.Health", "Watch", 1, NULL, grpc_health_watch, reg,
-                            2) != 0) {
-        grpc_remove_route(app, "/grpc.health.v1.Health/Check");
-        goto out;
+    pthread_rwlock_wrlock(&grpc_routes_lock);
+    if (!grpc_find_route(app, check_path_lit) && !grpc_find_route(app, watch_path_lit)) {
+        if (cwist_app_post_checked(app, check_path, grpc_dispatch_unary) &&
+            cwist_app_post_checked(app, watch_path, grpc_dispatch_stream)) {
+            atomic_fetch_add(&reg->refs, 2);
+            cwist_gc_scope_disown(check_route);
+            cwist_gc_scope_disown(check_path);
+            cwist_gc_scope_disown(watch_route);
+            cwist_gc_scope_disown(watch_path);
+            check_route->next = (cwist_grpc_route *)app->grpc_routes;
+            watch_route->next = check_route;
+            app->grpc_routes = watch_route;
+            check_route = NULL;
+            watch_route = NULL;
+            check_path = NULL;
+            watch_path = NULL;
+            rc = 0;
+        }
     }
-    rc = 0;
-out:
+    pthread_rwlock_unlock(&grpc_routes_lock);
+
+    cwist_free(check_route);
+    cwist_free(watch_route);
+    cwist_free(check_path);
+    cwist_free(watch_path);
     grpc_health_registry_unref(reg);
     return rc;
 }
@@ -1996,8 +2030,7 @@ int cwist_grpc_routes_clone(cwist_app *dst, const cwist_app *src) {
                         if (!snaps[idx].health_states) {
                             snap_ok = 0;
                         } else {
-                            memset(snaps[idx].health_states, 0,
-                                   hcount * sizeof(grpc_health_snap));
+                            memset(snaps[idx].health_states, 0, hcount * sizeof(grpc_health_snap));
                             size_t hi = 0;
                             for (const cwist_grpc_health_state *it = reg->states; it && snap_ok;
                                  it = it->next) {
@@ -2078,10 +2111,10 @@ int cwist_grpc_routes_clone(cwist_app *dst, const cwist_app *src) {
         memcpy(service, path + 1, service_len);
         service[service_len] = '\0';
 
-        int rc = s->streaming ? cwist_app_grpc_stream(dst, service, method_sep + 1,
-                                                      s->stream_handler, s->user_ctx)
-                              : cwist_app_grpc_unary(dst, service, method_sep + 1,
-                                                     s->handler, s->user_ctx);
+        int rc = s->streaming
+                     ? cwist_app_grpc_stream(dst, service, method_sep + 1, s->stream_handler,
+                                             s->user_ctx)
+                     : cwist_app_grpc_unary(dst, service, method_sep + 1, s->handler, s->user_ctx);
         cwist_free(service);
         if (rc != 0) {
             ret = -1;

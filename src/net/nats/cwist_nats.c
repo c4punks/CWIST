@@ -27,6 +27,7 @@ struct cwist_nats {
     pthread_cond_t done_cv;
     clockid_t done_clock;
     bool sub_done;
+    bool sub_draining;
     bool sub_tainted;
     bool cb_closing;
     size_t cb_inflight;
@@ -175,7 +176,7 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
         return err;
     }
     pthread_mutex_lock(&nats->done_mu);
-    if (nats->sub || nats->sub_tainted) {
+    if (nats->sub || nats->sub_draining || nats->sub_tainted) {
         pthread_mutex_unlock(&nats->done_mu);
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
@@ -276,6 +277,7 @@ cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc) {
         err.error.err_i16 = 0;
         return err;
     }
+    nc->sub_draining = true;
     nc->cb_closing = true;
     nc->sub = NULL;
     pthread_mutex_unlock(&nc->done_mu);
@@ -301,6 +303,8 @@ cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc) {
     } else {
         nc->sub_tainted = true;
     }
+    nc->sub_draining = false;
+    pthread_cond_broadcast(&nc->done_cv);
     pthread_mutex_unlock(&nc->done_mu);
     natsSubscription_Destroy(sub);
     err.error.err_i16 = done ? (int16_t)s : (int16_t)NATS_TIMEOUT;
@@ -335,7 +339,11 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
     if (!nats) return;
     pthread_mutex_lock(&nats->done_mu);
     nats->cb_closing = true;
+    while (nats->sub_draining) {
+        pthread_cond_wait(&nats->done_cv, &nats->done_mu);
+    }
     natsSubscription *sub = nats->sub;
+    nats->sub = NULL;
     bool tainted = nats->sub_tainted;
     pthread_mutex_unlock(&nats->done_mu);
     if (sub) {
@@ -356,8 +364,7 @@ void cwist_nats_destroy(cwist_nats_t *nats) {
             }
             pthread_mutex_lock(&nats->done_mu);
             while (!nats->sub_done || nats->cb_inflight > 0) {
-                if (pthread_cond_timedwait(&nats->done_cv, &nats->done_mu, &deadline) ==
-                    ETIMEDOUT)
+                if (pthread_cond_timedwait(&nats->done_cv, &nats->done_mu, &deadline) == ETIMEDOUT)
                     break;
             }
             done = nats->sub_done && nats->cb_inflight == 0;
