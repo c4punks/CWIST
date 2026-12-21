@@ -417,6 +417,10 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
 #if defined(LIBMARIADB) || defined(MARIADB_BASE_VERSION)
         cwist_mysql_bool_t enforce = (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) ? 1 : 0;
         if (mysql_options(mysql->conn, MYSQL_OPT_SSL_ENFORCE, &enforce) != 0) goto invalid;
+        if (ssl_mode == CWIST_MYSQL_SSL_DISABLED) {
+            cwist_mysql_bool_t verify = 0;
+            (void)mysql_options(mysql->conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify);
+        }
 #elif defined(MYSQL_VERSION_ID) && MYSQL_VERSION_ID >= 50711
         unsigned int mode = SSL_MODE_PREFERRED;
         if (ssl_mode == CWIST_MYSQL_SSL_DISABLED) {
@@ -426,7 +430,12 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
         }
         if (mysql_options(mysql->conn, MYSQL_OPT_SSL_MODE, &mode) != 0) goto invalid;
 #else
-        (void)ssl_mode;
+        /* Fail closed when client headers cannot enforce TLS (#1895). */
+        if (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) {
+            mysql_set_last_error(mysql,
+                                 "ssl_mode=REQUIRED is not supported by this MySQL client library");
+            goto invalid;
+        }
 #endif
     }
 
@@ -434,6 +443,15 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
                             password[0] ? password : NULL, dbname[0] ? dbname : NULL, port,
                             unix_socket[0] ? unix_socket : NULL, 0)) {
         mysql_set_last_error(mysql, mysql_error(mysql->conn));
+        goto invalid;
+    }
+
+    if (ssl_mode == CWIST_MYSQL_SSL_REQUIRED && !mysql_get_ssl_cipher(mysql->conn)) {
+        mysql_set_last_error(mysql, "ssl_mode=REQUIRED but connection is not encrypted");
+        goto invalid;
+    }
+    if (ssl_mode == CWIST_MYSQL_SSL_DISABLED && mysql_get_ssl_cipher(mysql->conn) != NULL) {
+        mysql_set_last_error(mysql, "ssl_mode=DISABLED but TLS was negotiated");
         goto invalid;
     }
 
@@ -803,6 +821,25 @@ void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool) {
     cwist_free(pool);
 }
 
+static void mysql_abort_connection(cwist_mysql_t *mysql) {
+    if (!mysql) return;
+    if (mysql->conn) {
+        mysql_close(mysql->conn);
+        mysql->conn = NULL;
+    }
+    mysql->in_tx = false;
+}
+
+static bool mysql_conn_in_tx(const cwist_mysql_t *conn) {
+    if (!conn) return false;
+#ifdef SERVER_STATUS_IN_TRANS
+    return conn->in_tx ||
+           (conn->conn && (conn->conn->server_status & SERVER_STATUS_IN_TRANS) != 0);
+#else
+    return conn->in_tx;
+#endif
+}
+
 cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
     if (!pool) return NULL;
     atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
@@ -816,7 +853,8 @@ cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
     pthread_mutex_unlock(&pool->mtx);
 
     if (!conn) return NULL;
-    if (!cwist_mysql_ping(conn)) {
+    bool healthy = !mysql_conn_in_tx(conn) && cwist_mysql_ping(conn) && !mysql_conn_in_tx(conn);
+    if (!healthy) {
         cwist_mysql_t *fresh = cwist_mysql_connect(pool->conninfo);
         if (fresh) {
             fresh->pool_slot = slot;
@@ -826,6 +864,7 @@ cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
             pthread_mutex_unlock(&pool->mtx);
             return fresh;
         }
+        mysql_abort_connection(conn);
         pthread_mutex_lock(&pool->mtx);
         pool->leased[slot] = false;
         pool->idle_slots[pool->idle_count++] = slot;
@@ -854,21 +893,24 @@ void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
     pthread_mutex_unlock(&pool->mtx);
 
     if (!closing) {
-#ifdef SERVER_STATUS_IN_TRANS
-        bool in_tx = conn->in_tx ||
-                     (conn->conn && (conn->conn->server_status & SERVER_STATUS_IN_TRANS) != 0);
-#else
-        bool in_tx = conn->in_tx;
-#endif
-        if (in_tx) {
-            (void)cwist_mysql_rollback(conn);
+        bool rollback_ok = true;
+        if (mysql_conn_in_tx(conn)) {
+            cwist_error_t rb_err = cwist_mysql_rollback(conn);
+            rollback_ok = cwist_error_is_ok(&rb_err);
+            cwist_error_dispose(&rb_err);
         }
-        if (!cwist_mysql_ping(conn)) {
+        bool healthy = rollback_ok && !mysql_conn_in_tx(conn) && cwist_mysql_ping(conn) &&
+                       !mysql_conn_in_tx(conn);
+        if (!healthy) {
             cwist_mysql_t *fresh = cwist_mysql_connect(pool->conninfo);
             if (fresh) {
                 fresh->pool_slot = slot;
                 cwist_mysql_disconnect(conn);
                 conn = fresh;
+            } else {
+                /* Never return a dirty or in-transaction MySQL handle to
+                 * idle_slots when rollback/ping fails and reconnect fails (#1895). */
+                mysql_abort_connection(conn);
             }
         }
     }
