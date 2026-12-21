@@ -1,5 +1,6 @@
 var NAVTREEINDEX20 =
 {
+"db/d8a/structcwist__http__async__conn.html#a7a2021aa0b378bb29b6b76c565a11ff9":[127,0,45,19],
 "db/d8a/structcwist__http__async__conn.html#a9b96713b430493a686e80bb0377f6200":[127,0,45,12],
 "db/d8a/structcwist__http__async__conn.html#a9da8ac048454f074c458a85300a857bf":[127,0,45,30],
 "db/d8a/structcwist__http__async__conn.html#a9df99f8ef2d4db0b8d53bfa8da4d8c4c":[127,0,45,16],
@@ -248,6 +249,5 @@ var NAVTREEINDEX20 =
 "dc/d5b/structcwist__metric.html":[127,0,61],
 "dc/d5b/structcwist__metric.html#a0a8619edd0750d18e26a6ae4cd30e1bf":[127,0,61,3],
 "dc/d5b/structcwist__metric.html#a2a8a8adf099ad40cca05fec6af3688eb":[127,0,61,0],
-"dc/d5b/structcwist__metric.html#a5eb0fd5541685d75fa13505ee3705876":[127,0,61,4],
-"dc/d5b/structcwist__metric.html#a861fd2503d547b1e22d624da0b50333d":[127,0,61,2]
+"dc/d5b/structcwist__metric.html#a5eb0fd5541685d75fa13505ee3705876":[127,0,61,4]
 };

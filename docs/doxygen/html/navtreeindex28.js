@@ -1,5 +1,7 @@
 var NAVTREEINDEX28 =
 {
+"df/dad/http3__client_8h.html#ad64de19673a1ea35b3eb1ee9636e1845":[128,0,1,0,2,3,8,1],
+"df/dad/http3__client_8h.html#ad8d8dca1705ea3cbec5a18788338158c":[128,0,1,0,2,3,8,5],
 "df/dad/http3__client_8h.html#adc190fd7ba244b1d89bd6462e6a96f69":[128,0,1,0,2,3,8,30],
 "df/dad/http3__client_8h.html#aea8a8ef27095585cd01b5fd290098e4e":[128,0,1,0,2,3,8,3],
 "df/dad/http3__client_8h.html#af39efad0d905367782518c8b57cb1dd7":[128,0,1,0,2,3,8,24],
@@ -247,7 +249,5 @@ var NAVTREEINDEX28 =
 "dir_d44c64559bbebec7f509842c48db8b23.html":[128,0,1],
 "dir_dd1613bb083b4b78a96eef7c705632ec.html":[128,0,2,0,6],
 "dir_dd2d28fd72df0d33d2116010ecf4f11d.html":[128,0,2,2,3],
-"dir_e04fe21c322c71eff13b3bcded2b17f6.html":[128,0,2,4,0],
-"dir_e0ef0249a20bddac66f6d5052e552e0f.html":[128,0,2,0,1],
-"dir_e1a497cca65ccf37bc42759cf68ea0a9.html":[128,0,0,8]
+"dir_e04fe21c322c71eff13b3bcded2b17f6.html":[128,0,2,4,0]
 };

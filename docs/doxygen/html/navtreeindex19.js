@@ -1,5 +1,6 @@
 var NAVTREEINDEX19 =
 {
+"db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md635":[47,2,1],
 "db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md636":[47,3],
 "db/d05/md_docs_2soak-testing.html":[117],
 "db/d05/md_docs_2soak-testing.html#autotoc_md1355":[117,0],
@@ -248,6 +249,5 @@ var NAVTREEINDEX19 =
 "db/d8a/structcwist__http__async__conn.html#a6915f0d2600e165e91c5436d9ba3e016":[127,0,45,23],
 "db/d8a/structcwist__http__async__conn.html#a6a6b8d865c65905a7abe36c31f09a9f2":[127,0,45,15],
 "db/d8a/structcwist__http__async__conn.html#a6be465c9b53a9886da069a50f9abb4ae":[127,0,45,13],
-"db/d8a/structcwist__http__async__conn.html#a6f4a42c098b344148c06000a6610e6f5":[127,0,45,22],
-"db/d8a/structcwist__http__async__conn.html#a7a2021aa0b378bb29b6b76c565a11ff9":[127,0,45,19]
+"db/d8a/structcwist__http__async__conn.html#a6f4a42c098b344148c06000a6610e6f5":[127,0,45,22]
 };

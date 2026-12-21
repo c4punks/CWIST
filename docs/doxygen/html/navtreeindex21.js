@@ -1,5 +1,6 @@
 var NAVTREEINDEX21 =
 {
+"dc/d5b/structcwist__metric.html#a861fd2503d547b1e22d624da0b50333d":[127,0,61,2],
 "dc/d5b/structcwist__metric.html#a9c22145f1a219a0898035fe87b49ac2f":[127,0,61,5],
 "dc/d5b/structcwist__metric.html#ad07ca799e62178d578aa8ca87dd75166":[127,0,61,1],
 "dc/d5f/structcwist__zod__error.html":[127,0,116],
@@ -248,6 +249,5 @@ var NAVTREEINDEX21 =
 "dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html":[102],
 "dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md1222":[102,0],
 "dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md1223":[102,0,0],
-"dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md1224":[102,1],
-"dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md1225":[102,2]
+"dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md1224":[102,1]
 };
