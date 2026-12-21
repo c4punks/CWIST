@@ -86,10 +86,17 @@ static inline int cwist_wasm_component_dispatch_stream(cwist_app *app, const uin
     bool exports_c4punks_cwist_guest_dispatch(                                               \
         cwist_guest_list_u8_t *request, cwist_guest_list_u8_t *ret,                          \
         exports_c4punks_cwist_guest_dispatch_error_t *err) {                                 \
+        if (!(app_ptr)) {                                                                    \
+            cwist_guest_list_u8_free(request);                                               \
+            err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_DISPATCH_ERROR_NOT_INITIALIZED;           \
+            return false;                                                                    \
+        }                                                                                    \
         uint8_t *res_buf = NULL;                                                             \
         size_t res_len = 0;                                                                  \
-        if (cwist_wasm_component_dispatch((app_ptr), request->ptr, request->len, &res_buf,   \
-                                          &res_len) != 0) {                                  \
+        int rc = cwist_wasm_component_dispatch((app_ptr), request->ptr, request->len,        \
+                                               &res_buf, &res_len);                          \
+        cwist_guest_list_u8_free(request);                                                   \
+        if (rc != 0) {                                                                       \
             err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_DISPATCH_ERROR_INVALID_REQUEST;           \
             return false;                                                                    \
         }                                                                                    \
@@ -103,11 +110,13 @@ static inline int cwist_wasm_component_dispatch_stream(cwist_app *app, const uin
         const char *secret = NULL;                                                           \
         if (maybe_secret) {                                                                  \
             if (maybe_secret->len >= sizeof(secret_buf)) {                                   \
+                cwist_guest_string_free(maybe_secret);                                       \
                 err->tag = EXPORTS_C4PUNKS_CWIST_GUEST_SESSION_ERROR_REJECTED;               \
                 return false;                                                                \
             }                                                                                \
             memcpy(secret_buf, maybe_secret->ptr, maybe_secret->len);                        \
             secret_buf[maybe_secret->len] = '\0';                                            \
+            cwist_guest_string_free(maybe_secret);                                           \
             secret = secret_buf;                                                             \
         }                                                                                    \
         if (cwist_app_use_session((app_ptr), secret) != 0) {                                 \
