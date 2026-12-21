@@ -89,8 +89,10 @@ pub fn build(b: *std.Build) void {
 }
 
 fn hasRepoFile(b: *std.Build, sub_path: []const u8) bool {
-    b.build_root.handle.access(b.graph.io, sub_path, .{}) catch return false;
-    return true;
+    return switch (b.runFallible(&.{ "test", "-f", sub_path }, .{ .stderr_behavior = .ignore })) {
+        .success => true,
+        else => false,
+    };
 }
 
 /// Links libcwist and its dependencies from the `cwist.pc` flags. -lc, -lm,
