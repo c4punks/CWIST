@@ -104,6 +104,12 @@ class HazardScanTests(unittest.TestCase):
         cwist.report_hazards(cwist.scan_hazards(path), out)
         self.assertEqual(out.getvalue(), "")
 
+    def test_project_file_accepts_absolute_path_and_glob(self):
+        proj = self.root / "demo.cwpro"
+        proj.write_text("[project]\nname = \"demo\"\n", encoding="utf-8")
+        self.assertEqual(cwist.project_file(str(proj)), proj)
+        self.assertEqual(cwist.project_file(str(self.root / "*.cwpro")), proj)
+
 
 if __name__ == "__main__":
     unittest.main()

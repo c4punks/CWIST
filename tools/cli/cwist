@@ -1559,7 +1559,16 @@ def generate_proto(source: Path, output: Path, descriptor: bool | None = None,
 
 def project_file(value: str | None) -> Path:
     if value:
-        matches = list(Path.cwd().glob(value))
+        candidate = Path(value)
+        if candidate.is_absolute():
+            if any(ch in value for ch in "*?["):
+                anchor = Path(candidate.anchor)
+                rel = str(candidate.relative_to(anchor))
+                matches = [p for p in anchor.glob(rel) if p.is_file()]
+            else:
+                matches = [candidate] if candidate.is_file() else []
+        else:
+            matches = list(Path.cwd().glob(value))
         if len(matches) != 1: fail("--project must identify exactly one .cwpro file")
         return matches[0]
     matches = list(Path.cwd().glob("*.cwpro"))

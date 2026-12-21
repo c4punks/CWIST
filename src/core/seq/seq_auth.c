@@ -47,8 +47,12 @@ static int seq_auth_memcmp(const uint8_t *a, const uint8_t *b, size_t len) {
     for (size_t i = 0; i < len; i++) diff |= (uint8_t)(a[i] ^ b[i]);
     return (int)diff;
 }
+static void seq_auth_cleanse(void *ptr, size_t len) {
+    volatile unsigned char *p = (volatile unsigned char *)ptr;
+    while (len--) *p++ = 0;
+}
 #define SEQ_AUTH_MEMCMP(a, b, len) seq_auth_memcmp((a), (b), (len))
-#define SEQ_AUTH_CLEANSE(ptr, len) memset((ptr), 0, (len))
+#define SEQ_AUTH_CLEANSE(ptr, len) seq_auth_cleanse((ptr), (len))
 #else
 #define SEQ_AUTH_TAG_CAP EVP_MAX_MD_SIZE
 #define SEQ_AUTH_MEMCMP(a, b, len) CRYPTO_memcmp((a), (b), (len))
@@ -59,8 +63,17 @@ static int seq_auth_memcmp(const uint8_t *a, const uint8_t *b, size_t len) {
 EM_JS(int, seq_auth_random_js, (uint8_t *buf, int len), {
     // clang-format off - JS body, not C: keep make format away from it
     if (typeof crypto === 'undefined' || !crypto.getRandomValues) return 0;
-    crypto.getRandomValues(new Uint8Array(Module.HEAPU8.buffer, buf, len));
-    return 1;
+    try {
+        var offset = 0;
+        while (offset < len) {
+            var chunk = Math.min(len - offset, 65536);
+            crypto.getRandomValues(new Uint8Array(Module.HEAPU8.buffer, buf + offset, chunk));
+            offset += chunk;
+        }
+        return 1;
+    } catch (e) {
+        return 0;
+    }
     // clang-format on
 });
 #endif
@@ -297,7 +310,14 @@ bool cwist_seq_auth_random(uint8_t *out, size_t len) {
 #if defined(__EMSCRIPTEN__)
     return seq_auth_random_js(out, (int)len) == 1;
 #elif defined(__wasi__)
-    return getentropy(out, len) == 0;
+    /* WASI getentropy() rejects lengths > 256 bytes (#1897). */
+    size_t offset = 0;
+    while (offset < len) {
+        size_t chunk = (len - offset > 256) ? 256 : (len - offset);
+        if (getentropy(out + offset, chunk) != 0) return false;
+        offset += chunk;
+    }
+    return true;
 #elif defined(CWIST_BAREMETAL)
     return cwist_port_entropy(out, len) == 0;
 #else
