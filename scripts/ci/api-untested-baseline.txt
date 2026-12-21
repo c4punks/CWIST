@@ -13,6 +13,7 @@ cwist_gc_auto_rotate
 cwist_gc_auto_rotated
 cwist_gc_raw
 cwist_gc_rotate
+cwist_gc_scope_track
 cwist_grpc_call_await_headers
 cwist_grpc_call_committed
 cwist_grpc_call_refused
@@ -56,6 +57,7 @@ cwist_nats_subscribe
 cwist_nuke_signal_handler
 cwist_nuke_sync
 cwist_reactor_add_out
+cwist_realloc_shim
 cwist_redis_pool_publish
 cwist_redis_publish
 cwist_reg_ptr
@@ -64,3 +66,4 @@ cwist_tcp_cork_enabled
 cwist_webrtc_conn_retain
 cwist_websocket_async_close
 cwist_websocket_close
+cwist_zod_validate

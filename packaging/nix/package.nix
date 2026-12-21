@@ -90,6 +90,7 @@ stdenv.mkDerivation (finalAttrs: {
     license = with lib.licenses; [
       mit
       asl20
+      bsd2
       bsd3
       publicDomain
     ];

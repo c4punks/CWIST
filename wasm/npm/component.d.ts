@@ -10,7 +10,7 @@ export interface CwistRequestInit {
 export interface CwistResponse {
   status: number;
   statusText: string;
-  headers: Record<string, string>;
+  headers: Record<string, string | string[]>;
   /** Copy of the response body; safe to keep across subsequent calls. */
   body: Uint8Array;
 }

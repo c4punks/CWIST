@@ -60,29 +60,37 @@ pub fn build(b: *std.Build) void {
     // a function in the translated module `c`, or be listed in
     // api-unbound.txt. This checks what translate-c really produced; the
     // repository's scripts/ci/check_binding_coverage.py checks the header
-    // list without a compiler. Only available inside the CWIST repository.
-    const files = b.addWriteFiles();
-    _ = files.addCopyFile(b.path("../../docs/api/v4.0-api-baseline.txt"), "baseline.txt");
-    _ = files.addCopyFile(b.path("api-unbound.txt"), "unbound.txt");
-    _ = files.addCopyFile(b.path("../platform-only.txt"), "platform-only.txt");
-    const coverage = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = files.add("coverage.zig", @embedFile("src/coverage.zig")),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{
-            .{ .name = "c", .module = translate.createModule() },
-            .{ .name = "c_atomic", .module = b.createModule(.{
-                .root_source_file = b.path("src/c_atomic.zig"),
-                .target = target,
-                .optimize = optimize,
-            }) },
-        },
-    }) });
-    // Linking checks that libcwist exports every function too.
-    linkCwist(b, coverage.root_module, target, flags);
-    const coverage_step = b.step("api-coverage", "Check that every baseline C function is translated");
-    coverage_step.dependOn(&b.addRunArtifact(coverage).step);
+    // list without a compiler. Only registered inside the CWIST repository so
+    // external `zig fetch` package consumers are not affected.
+    if (hasRepoFile(b, "../../docs/api/v4.0-api-baseline.txt") and hasRepoFile(b, "../platform-only.txt")) {
+        const files = b.addWriteFiles();
+        _ = files.addCopyFile(b.path("../../docs/api/v4.0-api-baseline.txt"), "baseline.txt");
+        _ = files.addCopyFile(b.path("api-unbound.txt"), "unbound.txt");
+        _ = files.addCopyFile(b.path("../platform-only.txt"), "platform-only.txt");
+        const coverage = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = files.add("coverage.zig", @embedFile("src/coverage.zig")),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "c", .module = translate.createModule() },
+                .{ .name = "c_atomic", .module = b.createModule(.{
+                    .root_source_file = b.path("src/c_atomic.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                }) },
+            },
+        }) });
+        // Linking checks that libcwist exports every function too.
+        linkCwist(b, coverage.root_module, target, flags);
+        const coverage_step = b.step("api-coverage", "Check that every baseline C function is translated");
+        coverage_step.dependOn(&b.addRunArtifact(coverage).step);
+    }
+}
+
+fn hasRepoFile(b: *std.Build, sub_path: []const u8) bool {
+    b.build_root.handle.access(b.graph.io, sub_path, .{}) catch return false;
+    return true;
 }
 
 /// Links libcwist and its dependencies from the `cwist.pc` flags. -lc, -lm,

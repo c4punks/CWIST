@@ -78,6 +78,7 @@ cwist_http_coalesce_append: by design: reactor write-coalescing internals
 cwist_http_coalesce_error_response: by design: reactor write-coalescing internals
 cwist_http_coalesce_flush: by design: reactor write-coalescing internals
 cwist_http_coalesce_flush_blocking: by design: reactor write-coalescing internals
+cwist_http_header_get: by design: raw header-node lookup; Request.header and Response.header cover the application use
 cwist_http_inflight_release: by design: reactor connection internals (operate on cwist_http_async_conn_t owned by the C1M loop)
 cwist_http_parse_request: by design: NUL-terminated twin of cwist_http_parse_request_len, which OwnedRequest.parse uses
 cwist_http_pool_destroy: by design: handler pool internals driven by the server loop, not by applications
@@ -141,6 +142,7 @@ cwist_release_guard_acquire: by design: GC internals; one-shot teardown guard ov
 cwist_release_guard_init: by design: GC internals; one-shot teardown guard over a C atomic, for C teardown paths
 cwist_sched_p2c_select_worker: by design: writer_fast; socket-level send path and worker selection used inside the server
 cwist_sstring_append: by design: NUL-terminated twin of cwist_sstring_append_len, which SString.append uses
+cwist_sstring_assign: by design: NUL-terminated twin of cwist_sstring_assign_len, which SString.assign uses
 cwist_sstring_copy: by design: SString.dup copies directly from this[] to preserve embedded NUL bytes
 cwist_sstring_init: by design: initializes caller-provided struct storage; SString always uses cwist_sstring_create
 cwist_sstring_seek: by design: SString.tail slices directly from this[] with bounds checking to preserve embedded NUL bytes

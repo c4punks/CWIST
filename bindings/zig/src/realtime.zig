@@ -839,6 +839,52 @@ pub const webrtc = struct {
 pub const Http3Context = struct {
     raw: *c.cwist_http3_context,
 
+    /// Creates a standalone HTTP/3 server context from PEM certificate and key
+    /// files. Destroy with `deinit` (do not call `deinit` on a borrowed
+    /// `App.http3()` context).
+    pub fn init(cert_path: [:0]const u8, key_path: [:0]const u8) Error!Http3Context {
+        var out: [*c]c.cwist_http3_context = null;
+        if (!support.consume(c.cwist_http3_init_context(&out, try z(cert_path), try z(key_path)))) return error.Config;
+        if (out == null) return error.NoMemory;
+        return .{ .raw = out };
+    }
+
+    /// Creates a standalone HTTP/3 server context with an ephemeral
+    /// self-signed certificate. Destroy with `deinit`.
+    pub fn initEphemeral() Error!Http3Context {
+        var out: [*c]c.cwist_http3_context = null;
+        if (!support.consume(c.cwist_http3_init_context_ephemeral(&out))) return error.Config;
+        if (out == null) return error.NoMemory;
+        return .{ .raw = out };
+    }
+
+    /// Destroys a standalone context created by `init` or `initEphemeral`.
+    pub fn deinit(self: Http3Context) void {
+        c.cwist_http3_destroy_context(self.raw);
+    }
+
+    /// Hot-reloads the certificate chain and private key of this context.
+    pub fn reload(self: Http3Context, cert_path: [:0]const u8, key_path: [:0]const u8) Error!void {
+        if (!support.consume(c.cwist_http3_reload_context(self.raw, try z(cert_path), try z(key_path)))) return error.Config;
+    }
+
+    /// Runs the standalone HTTP/3 server event loop on `udp_fd` until stopped.
+    pub fn serveLoop(self: Http3Context, udp_fd: c_int, context: anytype, comptime handler: anytype) Error!void {
+        const Context = @TypeOf(context);
+        checkContext(Context);
+        const T = struct {
+            fn call(user: ?*anyopaque, req_raw: [*c]c.cwist_http_request, res_raw: [*c]c.cwist_http_response) callconv(.c) void {
+                if (req_raw == null or res_raw == null) return;
+                const req: root.Request = .{ .raw = req_raw };
+                const res: root.Response = .{ .raw = res_raw };
+                if (!support.succeeded(handler(ctxCast(Context, user), req, res)) and !res.isDeferred()) {
+                    res.setStatus(500);
+                }
+            }
+        };
+        if (!support.consume(c.cwist_http3_server_loop(udp_fd, self.raw, &T.call, ctxPtr(context)))) return error.Rejected;
+    }
+
     /// Accepts 0-RTT early data (default off: early data can be
     /// replayed). The replay guard stays on unless disabled.
     pub fn setEarlyData(self: Http3Context, enabled: bool) void {

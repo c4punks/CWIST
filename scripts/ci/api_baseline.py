@@ -22,6 +22,7 @@ Usage: python3 scripts/ci/api_baseline.py [repo_root]   (writes to stdout)
 """
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
 import sys
@@ -301,5 +302,15 @@ def render(root: Path) -> str:
 
 
 if __name__ == "__main__":
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    parser = argparse.ArgumentParser(
+        description="Render the CWIST public C API baseline from include/cwist/**."
+    )
+    parser.add_argument(
+        "root",
+        nargs="?",
+        default=".",
+        help="Repository root directory (default: current directory).",
+    )
+    args = parser.parse_args()
+    root = Path(args.root).resolve()
     sys.stdout.write(render(root))

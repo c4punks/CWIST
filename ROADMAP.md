@@ -25,7 +25,7 @@
 [P4: Ecosystem]      ████████████████░░░░  80% (gRPC client retry policy and load balancing done)
 ```
 
-### v4 Line Status (as of 2026-11-30)
+### v4 Line Status (as of 2026-12-20)
 
 | Line | Released | Theme |
 |------|----------|-------|
@@ -34,10 +34,12 @@
 | v4.2 | 2026-11-05 | Protocol input validation: STUN, WebSocket, gRPC, templates, HTTP/3 DATAGRAM |
 | v4.3 | 2026-11-16 | Security and protocol correctness: lsquic QPACK fix backport, TLS client hardening, HTTP parser fixes |
 | v4.3.1 – v4.3.11 | 2026-11-17 – 2026-11-29 | Bug-fix and security releases; v4.3.10 and v4.3.11 carried the RFC compliance batches (#1306–#1342) and the first performance follow-ups (#1344–#1346) |
-| v4 LTS patches | 2026-10-31 – 2026-12-02 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting the applicable fixes, latest `v4-patch-20261202` (the v4.4 RFC conformance fixes, under the same audit and gates) |
 | v4.3.12 | 2026-11-29 | RFC 9110/9112 gap fixes (#1348–#1356), borrowed static header strings (#1347) and the sanitizer CI fixes (#1360); see below |
 | v4.4 | 2026-12-01 | Full RFC conformance after a clause-by-clause audit ([docs/conformance/rfc-audit.md](docs/conformance/rfc-audit.md)), with clean sanitizer and stress runs; replaces a first v4.4 tag (2026-11-30) that was withdrawn, see #1373 |
-| v4.4.1 | 2026-12-02 | Memory-safety fix: an async WebSocket connection is no longer freed while its write slot is armed (#1379); also in `v4-patch-20261202` |
+| v4.4.1 – v4.4.12 | 2026-12-02 – 2026-12-15 | Memory-safety, concurrency, HTTP/2/HTTP/3/WebSocket, and stress-suite hardening patches |
+| v4.5 – v4.5.1 | 2026-12-16 – 2026-12-17 | Security hardening (accept-loop buffer sizing, async WebSocket teardown, reverse-proxy CONNECT validation, default WebSocket Origin check) and supported Rust + Zig bindings |
+| v4.6 – v4.6.7 | 2026-12-17 – 2026-12-20 | Behavior-change minor version plus Round 1–7 security, concurrency, Full-GC disown, HTTP/1/2/3, TLS, WebSocket, gRPC, DB, and reliability hardening releases |
+| v4 LTS patches | 2026-10-31 – 2026-12-20 | Dated `v4-patch-YYYYMMDD[-pN]` tags backporting applicable fixes onto the `v4` LTS line, latest `v4-patch-20261220` |
 
 ### 1) Transport Layer
 
@@ -87,7 +89,7 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 - **v4.1 – v4.3 (2026-10-31 – 2026-11-16)**: embedded/WASI work (v4.1), protocol input validation (v4.2), and security plus protocol correctness (v4.3). WebTransport did not ship in v4.1 and remains open (#17).
 - **RFC compliance waves (v4.3.10, v4.3.11)**: issues #1306–#1337 (HTTP/1, HTTP/2, HTTP/3, multipart, JWT, WebSocket, proxy, WebRTC, ICE) and #1339–#1342 (HTTP/2 and HTTP/3 response validation) are fixed on main and backported to the v4 LTS line where applicable. h2spec passes 146/146.
 - **CWIST v3.9 released 2026-10-05**: TLS observability in `/metrics`, CI HTTPS performance gates, and WebRTC DataChannel support.
-- **CWIST v4.0 in preparation**: open decisions and work are listed under [CWIST v4.0 Readiness](#cwist-v40-readiness).
+- **CWIST v4.6.7 released 2026-12-20**: latest release on the v4 line (historical v4.0 readiness decisions are preserved under [CWIST v4.0 Readiness](#cwist-v40-readiness)).
 - **Landed on `dev` since v3.7.2**: HTTP close-drain correctness (#292), HTTPS connection-churn optimization (#291), Rust listen-shutdown support (#287).
 - **Performance sweep done** (issue #293): CWIST C1M already leads Axum on a single CI run; batch/yield is near-optimal; RX-uring pipelining and worker ttak warmup showed no win; HTTPS handshake shards are a real niche lever (shard=1 is a bottleneck, 4+ saturate).
 - **Deferred**: HTTP/3 connection-close correctness and the lsquic re-pin are on hold until upstream lsquic ships WebTransport client support.
@@ -208,8 +210,8 @@ Automated OS benchmark history is published in `docs/benchmark-trends.svg`. Late
 | **GraphQL** | ✅ | Full query/mutation engine, field arguments, variables, aliases, nested selection sets, error envelope, and HTTP adapter |
 | **OpenAPI / Swagger Generation** | ✅ | OpenAPI 3.1 JSON generated from Doxygen `@openapi.*` annotations on route declarations |
 | **Background Jobs / Scheduler** | ✅ | `cwist_scheduler` worker pool with immediate and delayed job execution |
-| **WebRTC** | 🔮 | Real-time media; requires separate data channel stack |
-| **Serverless / WASM Runtime** | 🔮 | Edge deployment target; WASI 0.3 component pipeline replaces the Emscripten browser bundle once the 0.3 world stabilizes (wasi-sdk / wasmtime / jco); see the v3.7 Phase 1 experiment and the tracked issue |
+| **WebRTC** | ✅ | WebRTC DataChannels (ICE-lite/STUN, DTLS, SCTP via `lib/usrsctp`, SDP signaling, and `livemsg` integration) |
+| **Serverless / WASM Runtime** | ✅ | WASI Component pipeline (`wasi-sdk` / `wasmtime` / `jco`, `wit/cwist.wit`, `wasm/npm`) replaced the legacy Emscripten browser bundle; WASI 0.2 and 0.3 component targets are built and CI-tested (see `docs/api/wasm-component.md`) |
 
 ---
 
@@ -705,17 +707,6 @@ goal moved to v4.4: after the release, `test_websocket_async` turned out to
 fail about half the time under CPU load (a race in the test's message wait),
 so v4.3.12 does not meet the gate below.
 
--------|-----|-----|
-| #1348 | HTTP/1 sent a 1xx or a non-three-digit status as the final response | Coerce an invalid final status to 500, as HTTP/2 and HTTP/3 do; 101 only with `Upgrade` |
-| #1349 | HTTP/1.0 requests with `Expect: 100-continue` received `100 Continue` | Ignore the expectation for HTTP/1.0 (RFC 9110 sections 10.1.1 and 15.2) |
-| #1350 | Static files and assets ignored `If-Match` and `If-Unmodified-Since` | Evaluate them in RFC 9110 section 13.2.2 order and answer 412 |
-| #1351 | A rejected blocking WebSocket upgrade sent two responses | Send only the 426 or 403 |
-| #1352 | An empty line before the request-line was a 400 | Ignore leading CRLFs (RFC 9112 section 2.2) |
-| #1353 | `HTTP/1.2` was a 400 and `HTTP/2.0` in a request-line was a 400 | Process HTTP/1.x as HTTP/1.1; answer other majors with 505 |
-| #1354 | HTTP/1.0 responses used an `HTTP/1.0` status-line | Send `HTTP/1.1` and keep HTTP/1.0 framing |
-| #1355 | Unsupported methods on static paths returned 404 | 405 with `Allow: GET, HEAD` |
-| #1356 | `OPTIONS *` returned 404 | 204 with the server's `Allow` set |
-
 Audited and found conforming in the same pass: HTTP/1 request parsing
 (field-name tokens, obs-fold, bare CR/LF, Content-Length and
 Transfer-Encoding rules, Host, absolute-form, chunk extensions and
@@ -807,8 +798,8 @@ The tag history (`v0.1` → `v3.3`) settles into this convention from v3 onward,
 
 ### P2 — Developer Velocity
 14. ~~**Hot Reload** for development~~ ✅
-15. ~~**CLI Tooling** (project scaffold, route generator, watcher)~~ ✅
-16. ~~**Configuration** loader (`.env`, `.toml`)~~ ✅
+15. ~~**CLI Tooling** (project scaffold, OpenAPI & `.proto` codegen, allocator/hazard auditor, watcher)~~ ✅
+16. ~~**Configuration** loader (`.env`, environment variables)~~ ✅
 17. ~~**Test Harness** with HTTP mock client~~ ✅
 18. ~~**Deferred Async Handlers** (`cwist_async_defer` cross-thread completion)~~ ✅
 

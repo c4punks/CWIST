@@ -2309,31 +2309,32 @@ test "AsyncResponse defer behavior in dispatch" {
     try testing.expectEqualStrings("in-memory dispatch refused defer", bodyOf(out));
 }
 
-fn newTestAsync() ?*AsyncResponse {
-    const req = c.cwist_http_request_create();
-    if (req == null) return null;
-    const res = c.cwist_http_response_create();
-    if (res == null) {
-        c.cwist_http_request_destroy(req);
-        return null;
-    }
-    req.*.client_fd = -1;
-    req.*.keep_alive = false;
-    const raw = c.cwist_async_defer(req, res);
-    if (raw == null) {
-        c.cwist_http_request_destroy(req);
-        c.cwist_http_response_destroy(res);
-        return null;
-    }
-    _ = c.cwist_async_retain(raw);
-    c.cwist_async_dispatch_ack(raw);
-    const self = AsyncResponse.allocator.create(AsyncResponse) catch return null;
-    self.* = .{ .raw = raw, .lock = .init(false) };
-    return self;
-}
-
 test "AsyncResponse completion consumes the handle" {
-    const maybe_async = newTestAsync();
+    const Helper = struct {
+        fn newTestAsync() ?*AsyncResponse {
+            const req = c.cwist_http_request_create();
+            if (req == null) return null;
+            const res = c.cwist_http_response_create();
+            if (res == null) {
+                c.cwist_http_request_destroy(req);
+                return null;
+            }
+            req.*.client_fd = -1;
+            req.*.keep_alive = false;
+            const raw = c.cwist_async_defer(req, res);
+            if (raw == null) {
+                c.cwist_http_request_destroy(req);
+                c.cwist_http_response_destroy(res);
+                return null;
+            }
+            _ = c.cwist_async_retain(raw);
+            c.cwist_async_dispatch_ack(raw);
+            const self = AsyncResponse.allocator.create(AsyncResponse) catch return null;
+            self.* = .{ .raw = raw, .lock = .init(false) };
+            return self;
+        }
+    };
+    const maybe_async = Helper.newTestAsync();
     try testing.expect(maybe_async != null);
     const async = maybe_async.?;
     // A copy of the handle pointer shares the state: only one completion wins.

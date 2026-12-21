@@ -694,3 +694,54 @@ pub fn serverStats() ServerStats {
         .tcp_cork = c.cwist_tcp_cork_enabled(),
     };
 }
+
+/// Reads and parses one HTTP/1.x request from `fd`, preserving any
+/// pipelined trailing bytes in `buf[0..buf_len.*]`.
+pub fn receiveRequest(
+    fd: c_int,
+    buf: []u8,
+    buf_len: *usize,
+    err_out: ?*c.cwist_http_parse_error_t,
+) ?OwnedRequest {
+    var err_local: c.cwist_http_parse_error_t = c.CWIST_HTTP_PARSE_EOF;
+    const err_ptr: [*c]c.cwist_http_parse_error_t = if (err_out) |p| p else &err_local;
+    const raw = c.cwist_http_receive_request(fd, buf.ptr, buf.len, buf_len, err_ptr);
+    if (raw == null) return null;
+    return .{ .raw = raw };
+}
+
+/// Serializes and sends an HTTP/1.x response on `fd`.
+pub fn sendResponse(fd: c_int, res: root.Response) Error!void {
+    if (!consume(c.cwist_http_send_response(fd, res.raw))) return error.Rejected;
+}
+
+/// Sends only the HTTP/1.x status line and headers of `res` on `fd` (HEAD).
+pub fn sendResponseHead(fd: c_int, res: root.Response) Error!void {
+    if (!consume(c.cwist_http_send_response_head(fd, res.raw))) return error.Rejected;
+}
+
+/// Sends a minimal HTTP/1.x error response (`Connection: close`) on `fd`.
+pub fn sendErrorResponse(fd: c_int, status: u16, msg: ?[:0]const u8) Error!void {
+    c.cwist_http_send_error_response(fd, @intCast(status), try zOpt(msg));
+}
+
+/// Returns the peer IP address string for an accepted socket `fd`, or null.
+pub fn clientIpFromFd(fd: c_int) ?SString {
+    return SString.take(c.cwist_get_client_ip_from_fd(fd));
+}
+
+/// Creates a bound, listening IPv4 TCP socket on `address:port`.
+pub fn listenIpv4(address: [:0]const u8, port: u16, backlog: u16) Error!c_int {
+    var addr: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
+    const fd = c.cwist_make_socket_ipv4(&addr, try z(address), port, backlog);
+    if (fd < 0) return error.Rejected;
+    return fd;
+}
+
+/// Creates a bound, listening dual-stack IPv6 TCP socket on `address:port`.
+pub fn listenDual(address: [:0]const u8, port: u16, backlog: u16) Error!c_int {
+    var addr: c.struct_sockaddr_in6 = std.mem.zeroes(c.struct_sockaddr_in6);
+    const fd = c.cwist_make_socket_dual(&addr, try z(address), port, backlog);
+    if (fd < 0) return error.Rejected;
+    return fd;
+}
