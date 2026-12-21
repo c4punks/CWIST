@@ -1,10 +1,8 @@
 var searchData=
 [
-  ['핸드오프로_20무중단_20재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
-  ['핸드오프_20순서_1',['핸드오프 순서',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md996',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1056',1,'핸드오프 순서']]],
-  ['핸들러가_20본문을_20청크_20단위로_20생성_2',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md973',1,'']]],
-  ['핸들러_20설정하기_3',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md1228',1,'']]],
-  ['핸들러_20예제_4',['핸들러 예제',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md716',1,'']]],
-  ['핸들러_20mux_20router_5',['2. 라우팅과 핸들러 (Mux Router)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1379',1,'']]],
-  ['핸들_20성격의_20지역_20변수에_20쓰는_20의사_20raii_6',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1086',1,'']]]
+  ['해결되지_20않는_20것_0',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1089',1,'']]],
+  ['해결됨_3a_20wasip3의_20소켓_20요청_20경로_202026_2009_2022_20조사_1',['해결됨: wasip3의 소켓 요청 경로 (2026-09-22 조사)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md1026',1,'']]],
+  ['해석하기_2',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1307',1,'']]],
+  ['해석_3',['해석',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1277',1,'실패 해석'],['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md1216',1,'출력과 해석']]],
+  ['해제_20순서_4',['해제 순서',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1060',1,'']]]
 ];

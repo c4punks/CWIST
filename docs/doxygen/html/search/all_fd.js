@@ -1,5 +1,9 @@
 var searchData=
 [
-  ['콜백_0',['콜백',['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md864',1,'타입 및 콜백'],['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md870',1,'타입 및 콜백'],['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md686',1,'핵심 타입 및 콜백']]],
-  ['콜백_20및_20컨텍스트_1',['상수, 콜백 및 컨텍스트',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md753',1,'']]]
+  ['코드가_20만들지_20않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1249',1,'']]],
+  ['코드네임_20순서_20규격_1',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['코드에서_20쓰는_20구성법_2',['2. 코드에서 쓰는 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1245',1,'']]],
+  ['코드_3',['코드',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md715',1,'반환 코드'],['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md719',1,'반환 코드'],['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md966',1,'반환 코드']]],
+  ['코어_4',['서버 코어',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md795',1,'']]],
+  ['코어_20api_5',['HTTP 코어 API',['../db/ddd/md_docs_2ko_2api_2http.html',1,'']]]
 ];

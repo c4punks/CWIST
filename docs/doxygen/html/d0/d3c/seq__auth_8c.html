@@ -181,7 +181,7 @@ Macros</h2></td></tr>
 <tr class="separator:a9da6b43920439a5cc063079a8e9f689a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab539a8228a12e7c7dd08425e89ebde22" id="r_ab539a8228a12e7c7dd08425e89ebde22"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d3c/seq__auth_8c.html#ab539a8228a12e7c7dd08425e89ebde22">SEQ_AUTH_MEMCMP</a>(a,  b,  len)&#160;&#160;&#160;seq_auth_memcmp((a), (b), (len))</td></tr>
 <tr class="separator:ab539a8228a12e7c7dd08425e89ebde22"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a35c34e9a092676522948104a37988a2b" id="r_a35c34e9a092676522948104a37988a2b"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d3c/seq__auth_8c.html#a35c34e9a092676522948104a37988a2b">SEQ_AUTH_CLEANSE</a>(ptr,  len)&#160;&#160;&#160;memset((ptr), 0, (len))</td></tr>
+<tr class="memitem:a35c34e9a092676522948104a37988a2b" id="r_a35c34e9a092676522948104a37988a2b"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d0/d3c/seq__auth_8c.html#a35c34e9a092676522948104a37988a2b">SEQ_AUTH_CLEANSE</a>(ptr,  len)&#160;&#160;&#160;seq_auth_cleanse((ptr), (len))</td></tr>
 <tr class="separator:a35c34e9a092676522948104a37988a2b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
@@ -227,12 +227,12 @@ Functions</h2></td></tr>
         <tr>
           <td></td>
           <td>)</td>
-          <td></td><td>&#160;&#160;&#160;memset((ptr), 0, (len))</td>
+          <td></td><td>&#160;&#160;&#160;seq_auth_cleanse((ptr), (len))</td>
         </tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00051">51</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00055">55</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
 </div>
 </div>
@@ -268,7 +268,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00050">50</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00054">54</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
 </div>
 </div>
@@ -349,9 +349,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>New context, or NULL on invalid arguments or allocation failure. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00239">239</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00252">252</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00273">cwist_seq_auth_context_destroy()</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00020">CWIST_SEQ_AUTH_MESSAGE_ID_SIZE</a>, and <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00021">CWIST_SEQ_AUTH_NONCE_SIZE</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00286">cwist_seq_auth_context_destroy()</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00020">CWIST_SEQ_AUTH_MESSAGE_ID_SIZE</a>, and <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00021">CWIST_SEQ_AUTH_NONCE_SIZE</a>.</p>
 
 </div>
 </div>
@@ -380,11 +380,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00273">273</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00286">286</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00051">SEQ_AUTH_CLEANSE</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00055">SEQ_AUTH_CLEANSE</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00239">cwist_seq_auth_context_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00252">cwist_seq_auth_context_create()</a>.</p>
 
 </div>
 </div>
@@ -424,7 +424,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00423">423</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00443">443</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00020">CWIST_SEQ_AUTH_MESSAGE_ID_SIZE</a>.</p>
 
@@ -473,7 +473,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00295">295</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00308">308</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../da/d00/port_8h.html#a4e3716f7c991b336200a53504327d412">cwist_port_entropy()</a>, and <a class="el" href="../../d5/d66/rand_8h_source.html#l00017">RAND_bytes</a>.</p>
 
@@ -543,9 +543,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00379">379</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00399">399</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00023">CWIST_SEQ_AUTH_HEADER_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00020">CWIST_SEQ_AUTH_MESSAGE_ID_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00021">CWIST_SEQ_AUTH_NONCE_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00022">CWIST_SEQ_AUTH_TAG_SIZE</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00029">CWIST_SEQ_HEADER_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00030">cwist_seq_auth_metadata::message_id</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00031">cwist_seq_auth_metadata::nonce</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00050">cwist_seq_chunk::payload</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00048">cwist_seq_chunk::payload_len</a>, <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00050">SEQ_AUTH_MEMCMP</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00031">SEQ_AUTH_TAG_CAP</a>.</p>
+<p class="reference">References <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00023">CWIST_SEQ_AUTH_HEADER_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00020">CWIST_SEQ_AUTH_MESSAGE_ID_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00021">CWIST_SEQ_AUTH_NONCE_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00022">CWIST_SEQ_AUTH_TAG_SIZE</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00029">CWIST_SEQ_HEADER_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00030">cwist_seq_auth_metadata::message_id</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00031">cwist_seq_auth_metadata::nonce</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00050">cwist_seq_chunk::payload</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00048">cwist_seq_chunk::payload_len</a>, <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00054">SEQ_AUTH_MEMCMP</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00031">SEQ_AUTH_TAG_CAP</a>.</p>
 
 </div>
 </div>
@@ -627,7 +627,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00328">328</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00348">348</a> of file <a class="el" href="../../d0/d3c/seq__auth_8c_source.html">seq_auth.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00023">CWIST_SEQ_AUTH_HEADER_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00020">CWIST_SEQ_AUTH_MESSAGE_ID_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00021">CWIST_SEQ_AUTH_NONCE_SIZE</a>, <a class="el" href="../../d0/dd2/seq__auth_8h_source.html#l00022">CWIST_SEQ_AUTH_TAG_SIZE</a>, <a class="el" href="../../d2/d8b/seq_8c_source.html#l00063">cwist_seq_chunk_parse()</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00029">CWIST_SEQ_HEADER_SIZE</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00050">cwist_seq_chunk::payload</a>, <a class="el" href="../../d6/d3c/seq_8h_source.html#l00048">cwist_seq_chunk::payload_len</a>, and <a class="el" href="../../d0/d3c/seq__auth_8c_source.html#l00031">SEQ_AUTH_TAG_CAP</a>.</p>
 

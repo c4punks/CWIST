@@ -1,27 +1,8 @@
 var searchData=
 [
-  ['스레드와_20프로세스_20종료_20스윕_0',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1085',1,'']]],
-  ['스레드_20안전성_1',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md616',1,'']]],
-  ['스레드_20풀_2',['Classic 스레드 풀',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md1196',1,'']]],
-  ['스레드_202개_20동시_20연결_206000개_3',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1131',1,'']]],
-  ['스마트_20문자열_4',['1. SString (스마트 문자열)',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md1165',1,'']]],
-  ['스위치_5',['1. cwist_full_gc(bool): 전역 스위치',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1083',1,'']]],
-  ['스위치_20열_20해석하기_6',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1241',1,'']]],
-  ['스윕_7',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1085',1,'']]],
-  ['스칼라_20함수_8',['타입별 단일 스칼라 함수',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md852',1,'']]],
-  ['스칼라_20select_9',['단일 스칼라 SELECT',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md850',1,'']]],
-  ['스케줄러와_20io_20큐_20소유권_10',['스케줄러와 IO 큐 소유권',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md1001',1,'']]],
-  ['스케줄러_11',['백그라운드 스케줄러',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md776',1,'']]],
-  ['스코프_20css_12',['스코프 CSS',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md705',1,'']]],
-  ['스코프_20css_20프래그먼트_20에셋_13',['HTML 컴포넌트, 스코프 CSS, 프래그먼트, 에셋',['../d1/df9/md_docs_2ko_2api_2html.html',1,'']]],
-  ['스키마_20검증_14',['3. JSON 파싱과 Zod 스키마 검증',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1380',1,'']]],
-  ['스키마_20마이그레이션_15',['스키마 마이그레이션',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md899',1,'스키마 마이그레이션'],['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md656',1,'스키마 마이그레이션']]],
-  ['스키마_20및_20실행_20함수_16',['스키마 및 실행 함수',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md676',1,'']]],
-  ['스키마_20설정_20및_20결과_20타입_17',['스키마, 설정 및 결과 타입',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md943',1,'']]],
-  ['스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_18',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md959',1,'']]],
-  ['스트리밍_19',['경계를 넘나드는 스트리밍',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md971',1,'']]],
-  ['스트리밍_20프로듀서_20핸들러가_20본문을_20청크_20단위로_20생성_20',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md973',1,'']]],
-  ['스트림_20모드_21',['스트림 모드',['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md914',1,'']]],
-  ['스트림_20우선순위_22',['0-RTT, 푸시 및 스트림 우선순위',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md755',1,'']]],
-  ['스트림_20조작_20및_20메타데이터_23',['스트림 조작 및 메타데이터',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md688',1,'']]]
+  ['순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1198',1,'']]],
+  ['순서_1',['순서',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md1060',1,'해제 순서'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md1062',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1122',1,'핸드오프 순서']]],
+  ['순서_20규격_2',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['순서_20기본_3',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1300',1,'']]],
+  ['순열_4',['2. 직교 라틴방진 순열',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1254',1,'']]]
 ];

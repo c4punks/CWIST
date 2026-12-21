@@ -1,16 +1,12 @@
 var searchData=
 [
-  ['소수_20거듭제곱_0',['2.1 유한체(소수 거듭제곱)',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1180',1,'']]],
-  ['소수_20거듭제곱_20p_20e_20e_202_1',['2.2 홀수 소수 거듭제곱 p^e, e &gt;= 2',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1181',1,'']]],
-  ['소스와_20브로커_20발행_2',['이벤트 소스와 브로커 발행',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md681',1,'']]],
-  ['소스_20위치_3',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1035',1,'']]],
-  ['소유권_4',['소유권',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md803',1,'메시지와 결과의 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md1001',1,'스케줄러와 IO 큐 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html',1,'full GC에서 deferred HTTP의 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md999',1,'HTTP/2 큐 소유권']]],
-  ['소유권_20규칙_5',['메모리 소유권 규칙',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md617',1,'']]],
-  ['소유권_20목록_6',['소유권 목록',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md997',1,'']]],
-  ['소유권_20출처_20용량_20격리하기_7',['3. 소유권, 출처, 용량 격리하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1030',1,'']]],
-  ['소켓_20서버_8',['WASI 0.2 소켓 서버',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md950',1,'']]],
-  ['소켓_20요청_20경로_202026_2009_2022_20조사_9',['해결됨: wasip3의 소켓 요청 경로 (2026-09-22 조사)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md960',1,'']]],
-  ['소켓_20전송_10',['소켓 전송',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md829',1,'']]],
-  ['소켓_20핸드오프로_20무중단_20재시작하기_11',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
-  ['소켓_20헬퍼_12',['소켓 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md582',1,'']]]
+  ['세션과_20쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md1036',1,'']]],
+  ['세션_1',['세션',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md793',1,'']]],
+  ['세션_20매니저_2',['세션 매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md616',1,'']]],
+  ['세션_20미들웨어_3',['세션 미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md878',1,'']]],
+  ['세션_20침습형_20참조_20카운트_4',['공유 세션 (침습형 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md618',1,'']]],
+  ['세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_5',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
+  ['세션_20프로토콜_20설계하기_6',['2. 세션 프로토콜 설계하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md1295',1,'']]],
+  ['세션_20핸들러_20설정하기_7',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md1294',1,'']]],
+  ['세_20글자_20확장_8',['3. 세 글자 확장',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1301',1,'']]]
 ];

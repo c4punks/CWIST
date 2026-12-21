@@ -1,12 +1,14 @@
 var searchData=
 [
-  ['인메모리_20테스트_20클라이언트_0',['인메모리 테스트 클라이언트',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md619',1,'']]],
-  ['인증서_20핫_20리로드는_20세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_1',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
-  ['인증_2',['JWT 인증',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md877',1,'']]],
-  ['인증_20미들웨어_3',['JWT 인증 미들웨어',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md819',1,'']]],
-  ['인증_20봉투_4',['시퀀스 분할 및 인증 봉투',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md888',1,'']]],
-  ['인증_20봉투_20함수_5',['시퀀싱 및 인증 봉투 함수',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md890',1,'']]],
-  ['인증_20jwt와_20db_20암호화_6',['6. 인증 (JWT와 DB 암호화)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1383',1,'']]],
-  ['인코딩_7',['인코딩',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md633',1,'']]],
-  ['인코딩_20디코딩_20및_20응답_8',['메시지 인코딩, 디코딩 및 응답',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md687',1,'']]]
+  ['이렇게_20지은_20이유_0',['이름을 이렇게 지은 이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1258',1,'']]],
+  ['이름을_20이렇게_20지은_20이유_1',['이름을 이렇게 지은 이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1258',1,'']]],
+  ['이미_20구현됨_2',['1.4 시간 캐싱: 이미 구현됨',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1206',1,'']]],
+  ['이미_20구현됨_20나머지는_20보류_3',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1204',1,'']]],
+  ['이벤트_20루프_4',['생명주기, 핫 리로드 및 이벤트 루프',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md812',1,'']]],
+  ['이벤트_20소스와_20브로커_20발행_5',['이벤트 소스와 브로커 발행',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md739',1,'']]],
+  ['이슈_2025_6',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
+  ['이슈_20297_20시스템_20호출_20절감_20감사_20로컬_2012코어_20ryzen_205600x_7',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
+  ['이슈_20407의_20결과_8',['이슈 #407의 결과',['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md1165',1,'']]],
+  ['이유_9',['이유',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1258',1,'이름을 이렇게 지은 이유'],['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1144',1,'학습 블록을 단순히 옮기지 않는 이유']]],
+  ['이_20수정으로_20해결되지_20않는_20것_10',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1089',1,'']]]
 ];

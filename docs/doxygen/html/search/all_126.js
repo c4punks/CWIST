@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['핵심_20타입_20및_20콜백_0',['핵심 타입 및 콜백',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md686',1,'']]],
-  ['핵심_20헬퍼_1',['핵심 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md573',1,'']]]
+  ['항목별_20결과_0',['항목별 결과',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1202',1,'']]],
+  ['항목_1',['측정 항목',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1275',1,'']]]
 ];

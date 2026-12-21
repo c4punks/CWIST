@@ -108,17 +108,17 @@ $(document).ready(function(){initNavTree('da/df8/md_docs_2api_2orm.html','../../
   <div class="headertitle"><div class="title">ORM API</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md285"></a> <em>Headers:</em> <code>&lt;<a class="el" href="../../d6/d9b/orm_8h.html" title="Tiny ORM over a SQL socket stream.">cwist/core/orm/orm.h</a>&gt;</code>, <code>&lt;<a class="el" href="../../d0/d11/orm__socket_8h.html">cwist/core/orm/orm_socket.h</a>&gt;</code></p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md315"></a> <em>Headers:</em> <code>&lt;<a class="el" href="../../d6/d9b/orm_8h.html" title="Tiny ORM over a SQL socket stream.">cwist/core/orm/orm.h</a>&gt;</code>, <code>&lt;<a class="el" href="../../d0/d11/orm__socket_8h.html">cwist/core/orm/orm_socket.h</a>&gt;</code></p>
 <p>Socket-backed ORM layer that communicates with a SQL backend over a Unix domain socket without requiring callers to include <code>&lt;sqlite3.h&gt;</code>.</p>
 <p>Values in <code>cJSON</code> data objects are escaped and table/column identifiers are quoted. High-level <code>WHERE</code> clauses accept comparisons joined by <code>AND</code> only; <code>OR</code>, SQL comments, subqueries, and stacked statements are rejected. <code>SELECT</code> column lists accept identifiers and commas only. Raw SQL passed to <code><a class="el" href="../../d6/d9b/orm_8h.html#ab76f4beb5566412be5ade72890ae419e" title="Execute a non-query SQL statement.">cwist_orm_exec()</a></code> and <code><a class="el" href="../../d6/d9b/orm_8h.html#a11e221d99d7e127b9402507b67965127" title="Execute a SELECT query and return the result set.">cwist_orm_query()</a></code> is sent verbatim and must not be constructed from untrusted input.</p>
-<h1><a class="anchor" id="autotoc_md286"></a>
+<h1><a class="anchor" id="autotoc_md316"></a>
 Types and Enums</h1>
-<h2><a class="anchor" id="autotoc_md287"></a>
+<h2><a class="anchor" id="autotoc_md317"></a>
 cwist_orm_t</h2>
 <div class="fragment"><div class="line"><span class="keyword">typedef</span> <span class="keyword">struct </span>cwist_orm <a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a>;</div>
 <div class="ttc" id="aorm_8h_html_aeacfe257785ac940ef6c5813dd335a0e"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a></div><div class="ttdeci">struct cwist_orm cwist_orm_t</div><div class="ttdoc">Opaque ORM session handle.</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00037">orm.h:37</a></div></div>
 </div><!-- fragment --><p> Opaque ORM session handle owning the underlying SQL socket.</p>
-<h2><a class="anchor" id="autotoc_md288"></a>
+<h2><a class="anchor" id="autotoc_md318"></a>
 cwist_orm_dialect_t</h2>
 <div class="fragment"><div class="line"><span class="keyword">typedef</span> <span class="keyword">enum</span> <a class="code hl_enumeration" href="../../d6/d9b/orm_8h.html#a8a140e98cb138fd4575440dc18836a9a">cwist_orm_dialect</a> {</div>
 <div class="line">    <a class="code hl_enumvalue" href="../../d6/d9b/orm_8h.html#a8a140e98cb138fd4575440dc18836a9aa5d3a84232701ac74aea5adcab4714ddc">CWIST_ORM_SQLITE</a>,</div>
@@ -137,7 +137,7 @@ cwist_orm_dialect_t</h2>
 <div class="ttc" id="aorm_8h_html_a8a140e98cb138fd4575440dc18836a9aacb4486637508b1de92412b06390f11ef"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a8a140e98cb138fd4575440dc18836a9aacb4486637508b1de92412b06390f11ef">CWIST_ORM_MARIADB</a></div><div class="ttdeci">@ CWIST_ORM_MARIADB</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00044">orm.h:44</a></div></div>
 <div class="ttc" id="aorm_8h_html_a934bf8f6f96b08f20e8c9de0b632fc76"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a934bf8f6f96b08f20e8c9de0b632fc76">cwist_orm_dialect_t</a></div><div class="ttdeci">enum cwist_orm_dialect cwist_orm_dialect_t</div><div class="ttdoc">Supported SQL dialects for query generation.</div></div>
 </div><!-- fragment --><p> SQL dialect used by high-level helpers for identifier quoting, boolean literals, and <code>RETURNING</code> handling. Defaults to <code>CWIST_ORM_SQLITE</code>.</p>
-<h2><a class="anchor" id="autotoc_md289"></a>
+<h2><a class="anchor" id="autotoc_md319"></a>
 cwist_orm_value_type_t</h2>
 <div class="fragment"><div class="line"><span class="keyword">typedef</span> <span class="keyword">enum</span> <a class="code hl_enumeration" href="../../d6/d9b/orm_8h.html#a84b532ec7398ed41c2ef6dbcdbf05e24">cwist_orm_value_type</a> {</div>
 <div class="line">    <a class="code hl_enumvalue" href="../../d6/d9b/orm_8h.html#a84b532ec7398ed41c2ef6dbcdbf05e24aa082003106646b20810ceeece0590cb3">CWIST_ORM_TYPE_NULL</a> = 0,</div>
@@ -154,7 +154,7 @@ cwist_orm_value_type_t</h2>
 <div class="ttc" id="aorm_8h_html_a84b532ec7398ed41c2ef6dbcdbf05e24ad9171d2169402c2d567e63ef6dbdf838"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a84b532ec7398ed41c2ef6dbcdbf05e24ad9171d2169402c2d567e63ef6dbdf838">CWIST_ORM_TYPE_TEXT</a></div><div class="ttdeci">@ CWIST_ORM_TYPE_TEXT</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00308">orm.h:308</a></div></div>
 <div class="ttc" id="aorm_8h_html_a84b532ec7398ed41c2ef6dbcdbf05e24ad9c9201b8e3047d6c8ec21e83637c9e5"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a84b532ec7398ed41c2ef6dbcdbf05e24ad9c9201b8e3047d6c8ec21e83637c9e5">CWIST_ORM_TYPE_REAL</a></div><div class="ttdeci">@ CWIST_ORM_TYPE_REAL</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00307">orm.h:307</a></div></div>
 </div><!-- fragment --><p> Storage class of a cell returned by <code><a class="el" href="../../d6/d9b/orm_8h.html#afb79a67e3a91c896fee4905549ccec69" title="Execute a SELECT-style query and return column-typed rows.">cwist_orm_query_typed()</a></code>, matching SQLite column storage classes (<code>sqlite3_column_type()</code>).</p>
-<h2><a class="anchor" id="autotoc_md290"></a>
+<h2><a class="anchor" id="autotoc_md320"></a>
 cwist_orm_value_t</h2>
 <div class="fragment"><div class="line"><span class="keyword">typedef</span> <span class="keyword">struct </span><a class="code hl_struct" href="../../d2/dd9/structcwist__orm__value.html">cwist_orm_value</a> {</div>
 <div class="line">    <a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#a256bf5598745a55067a3acac43017130">cwist_orm_value_type_t</a> <a class="code hl_variable" href="../../d2/dd9/structcwist__orm__value.html#a1928e15bdbdf591c25580d77ed2e2220">type</a>;</div>
@@ -173,7 +173,7 @@ cwist_orm_value_t</h2>
 <div class="ttc" id="astructcwist__orm__value_html_af34cb2357fb8fd9ae8381ad4891bb9b5"><div class="ttname"><a href="../../d2/dd9/structcwist__orm__value.html#af34cb2357fb8fd9ae8381ad4891bb9b5">cwist_orm_value::blob</a></div><div class="ttdeci">unsigned char * blob</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00327">orm.h:327</a></div></div>
 <div class="ttc" id="astructcwist__orm__value_html_af8235855c6c49185fde17b0ee293cf7b"><div class="ttname"><a href="../../d2/dd9/structcwist__orm__value.html#af8235855c6c49185fde17b0ee293cf7b">cwist_orm_value::i64</a></div><div class="ttdeci">int64_t i64</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00324">orm.h:324</a></div></div>
 </div><!-- fragment --><p> Single cell in a typed result set. Exactly one payload field is active for a given <code>type</code>: <code>i64</code> for <code>CWIST_ORM_TYPE_INTEGER</code> (exact above <code>2^53</code>), <code>real</code> for <code>CWIST_ORM_TYPE_REAL</code>, <code>text</code> for <code>CWIST_ORM_TYPE_TEXT</code> (never <code>NULL</code>), and <code>(blob, blob_len)</code> for <code>CWIST_ORM_TYPE_BLOB</code> (<code>blob</code> is <code>NULL</code> when empty). Owned by the parent <code>cwist_orm_result_t</code>.</p>
-<h2><a class="anchor" id="autotoc_md291"></a>
+<h2><a class="anchor" id="autotoc_md321"></a>
 cwist_orm_result_t</h2>
 <div class="fragment"><div class="line"><span class="keyword">typedef</span> <span class="keyword">struct </span><a class="code hl_struct" href="../../d8/d83/structcwist__orm__result.html">cwist_orm_result</a> {</div>
 <div class="line">    <span class="keywordtype">size_t</span>              <a class="code hl_variable" href="../../d8/d83/structcwist__orm__result.html#afd2c695c6ceca3651d551823d915cac6">column_count</a>;</div>
@@ -188,94 +188,94 @@ cwist_orm_result_t</h2>
 <div class="ttc" id="astructcwist__orm__result_html_a31b1c59e6506caafb2d2edfa456dd18a"><div class="ttname"><a href="../../d8/d83/structcwist__orm__result.html#a31b1c59e6506caafb2d2edfa456dd18a">cwist_orm_result::row_count</a></div><div class="ttdeci">size_t row_count</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00341">orm.h:341</a></div></div>
 <div class="ttc" id="astructcwist__orm__result_html_afd2c695c6ceca3651d551823d915cac6"><div class="ttname"><a href="../../d8/d83/structcwist__orm__result.html#afd2c695c6ceca3651d551823d915cac6">cwist_orm_result::column_count</a></div><div class="ttdeci">size_t column_count</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d9b/orm_8h_source.html#l00340">orm.h:340</a></div></div>
 </div><!-- fragment --><p> Row-major typed result set where cell <code>(row, column)</code> is at <code>cells[row * column_count + column]</code>. Release with <code><a class="el" href="../../d6/d9b/orm_8h.html#ad7d2e9d452adfafd39bff0b407604ae4" title="Release a result set from cwist_orm_query_typed().">cwist_orm_result_free()</a></code>.</p>
-<h1><a class="anchor" id="autotoc_md292"></a>
+<h1><a class="anchor" id="autotoc_md322"></a>
 Socket Transport</h1>
-<h2><a class="anchor" id="autotoc_md293"></a>
+<h2><a class="anchor" id="autotoc_md323"></a>
 cwist_db_transfer_sqlite_to_socket</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">int</span> <a class="code hl_function" href="../../d0/d11/orm__socket_8h.html#a075b96d77de4eb6fb2386e826379a04d">cwist_db_transfer_sqlite_to_socket</a>(<span class="keyword">const</span> <span class="keywordtype">char</span> *path);</div>
 <div class="ttc" id="aorm__socket_8h_html_a075b96d77de4eb6fb2386e826379a04d"><div class="ttname"><a href="../../d0/d11/orm__socket_8h.html#a075b96d77de4eb6fb2386e826379a04d">cwist_db_transfer_sqlite_to_socket</a></div><div class="ttdeci">int cwist_db_transfer_sqlite_to_socket(const char *path)</div><div class="ttdoc">Open a SQLite database behind an in-process SQL socket.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/dcf/orm__socket_8c_source.html#l00663">orm_socket.c:663</a></div></div>
 </div><!-- fragment --><p> Opens a SQLite database at <code>path</code> (or <code>":memory:"</code>) behind an <code>AF_UNIX</code> socket pair backed by a detached worker thread. Both ends are created close-on-exec. Returns the caller socket file descriptor, or <code>-1</code> with <code>errno</code> set on failure. Treat the descriptor as full database access and do not pass it to untrusted processes.</p>
-<h2><a class="anchor" id="autotoc_md294"></a>
+<h2><a class="anchor" id="autotoc_md324"></a>
 cwist_orm_socketpair_cloexec</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">int</span> <a class="code hl_function" href="../../d0/d11/orm__socket_8h.html#aa28eec9fd7323d02594d68cd79b4abf5">cwist_orm_socketpair_cloexec</a>(<span class="keywordtype">int</span> domain, <span class="keywordtype">int</span> type, <span class="keywordtype">int</span> protocol, <span class="keywordtype">int</span> sv[2]);</div>
 <div class="ttc" id="aorm__socket_8h_html_aa28eec9fd7323d02594d68cd79b4abf5"><div class="ttname"><a href="../../d0/d11/orm__socket_8h.html#aa28eec9fd7323d02594d68cd79b4abf5">cwist_orm_socketpair_cloexec</a></div><div class="ttdeci">int cwist_orm_socketpair_cloexec(int domain, int type, int protocol, int sv[2])</div><div class="ttdef"><b>Definition</b> <a href="../../d5/dcf/orm__socket_8c_source.html#l00638">orm_socket.c:638</a></div></div>
 </div><!-- fragment --><p> Creates a socket pair with <code>FD_CLOEXEC</code> set atomically where supported (falling back to <code>fcntl</code> otherwise). Returns <code>0</code> on success or <code>-1</code> on error.</p>
-<h1><a class="anchor" id="autotoc_md295"></a>
+<h1><a class="anchor" id="autotoc_md325"></a>
 Lifecycle and Transactions</h1>
-<h2><a class="anchor" id="autotoc_md296"></a>
+<h2><a class="anchor" id="autotoc_md326"></a>
 cwist_orm_open_socket</h2>
 <div class="fragment"><div class="line"><a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *<a class="code hl_function" href="../../d6/d9b/orm_8h.html#a8b66672c157219e4fef73126c8993fdd">cwist_orm_open_socket</a>(<span class="keywordtype">int</span> socket_fd);</div>
 <div class="ttc" id="aorm_8h_html_a8b66672c157219e4fef73126c8993fdd"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a8b66672c157219e4fef73126c8993fdd">cwist_orm_open_socket</a></div><div class="ttdeci">cwist_orm_t * cwist_orm_open_socket(int socket_fd)</div><div class="ttdoc">Create an ORM session from an existing SQL socket.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00167">orm.c:167</a></div></div>
 </div><!-- fragment --><p> Creates an ORM session taking ownership of <code>socket_fd</code>. Returns <code>NULL</code> on allocation failure.</p>
-<h2><a class="anchor" id="autotoc_md297"></a>
+<h2><a class="anchor" id="autotoc_md327"></a>
 cwist_orm_close_socket</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#ab8358b56c5396e61785186a6e0895f67">cwist_orm_close_socket</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm);</div>
 <div class="ttc" id="aorm_8h_html_ab8358b56c5396e61785186a6e0895f67"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#ab8358b56c5396e61785186a6e0895f67">cwist_orm_close_socket</a></div><div class="ttdeci">void cwist_orm_close_socket(cwist_orm_t *orm)</div><div class="ttdoc">Destroy an ORM session and close its underlying socket.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00190">orm.c:190</a></div></div>
 </div><!-- fragment --><p> Rolls back any open transaction, closes the underlying socket, and frees the session handle.</p>
-<h2><a class="anchor" id="autotoc_md298"></a>
+<h2><a class="anchor" id="autotoc_md328"></a>
 cwist_orm_immediate_commit</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#aa4c3e797acb1a132b1ad1fda614a4130">cwist_orm_immediate_commit</a>(<span class="keywordtype">bool</span> enable);</div>
 <div class="ttc" id="aorm_8h_html_aa4c3e797acb1a132b1ad1fda614a4130"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#aa4c3e797acb1a132b1ad1fda614a4130">cwist_orm_immediate_commit</a></div><div class="ttdeci">void cwist_orm_immediate_commit(bool enable)</div><div class="ttdoc">Toggle automatic commit mode.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00215">orm.c:215</a></div></div>
 </div><!-- fragment --><p> Enables or disables automatic commit mode. Disabled by default; when enabled, <code><a class="el" href="../../d6/d9b/orm_8h.html#ad29177b199f44f65ef4752e5e46dfd3f" title="Insert a JSON object into a table.">cwist_orm_insert()</a></code>, <code><a class="el" href="../../d6/d9b/orm_8h.html#ae60802ae3dc052ebe5e495bc56a81360" title="Update rows in a table.">cwist_orm_update()</a></code>, <code><a class="el" href="../../d6/d9b/orm_8h.html#a44c4c64eae50d22d4a0da07bb17938a3" title="Delete rows from a table.">cwist_orm_delete()</a></code>, and write statements in <code><a class="el" href="../../d6/d9b/orm_8h.html#ab76f4beb5566412be5ade72890ae419e" title="Execute a non-query SQL statement.">cwist_orm_exec()</a></code> automatically append a <code>COMMIT</code>.</p>
-<h2><a class="anchor" id="autotoc_md299"></a>
+<h2><a class="anchor" id="autotoc_md329"></a>
 cwist_orm_use_dialect</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#a4ad39d370435cbeccb27fda3010ae3f4">cwist_orm_use_dialect</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#a934bf8f6f96b08f20e8c9de0b632fc76">cwist_orm_dialect_t</a> dialect);</div>
 <div class="ttc" id="aorm_8h_html_a4ad39d370435cbeccb27fda3010ae3f4"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a4ad39d370435cbeccb27fda3010ae3f4">cwist_orm_use_dialect</a></div><div class="ttdeci">void cwist_orm_use_dialect(cwist_orm_t *orm, cwist_orm_dialect_t dialect)</div><div class="ttdoc">Select the SQL dialect used for query generation.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00228">orm.c:228</a></div></div>
 </div><!-- fragment --><p> Sets the SQL dialect used when generating queries for <code>orm</code>.</p>
-<h2><a class="anchor" id="autotoc_md300"></a>
+<h2><a class="anchor" id="autotoc_md330"></a>
 cwist_orm_commit</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#adc4a8786c8a4b530dd12c39219734c57">cwist_orm_commit</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm);</div>
 <div class="ttc" id="aorm_8h_html_adc4a8786c8a4b530dd12c39219734c57"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#adc4a8786c8a4b530dd12c39219734c57">cwist_orm_commit</a></div><div class="ttdeci">cwist_error_t cwist_orm_commit(cwist_orm_t *orm)</div><div class="ttdoc">Commit the current transaction.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00238">orm.c:238</a></div></div>
 <div class="ttc" id="astructcwist__error__t_html"><div class="ttname"><a href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a></div><div class="ttdoc">Integrated error structure used throughout the system.</div><div class="ttdef"><b>Definition</b> <a href="../../d3/d73/err_2cwist__err_8h_source.html#l00072">cwist_err.h:72</a></div></div>
 </div><!-- fragment --><p> Sends <code>COMMIT</code> to the backend worker. Returns <code>err_i16 == 0</code> on success, <code>CWIST_ERROR_INVALID_PARAM</code> when <code>orm</code> is <code>NULL</code>, <code>CWIST_ERROR_IO</code> on transport failure, or <code>CWIST_ERROR_PROTOCOL</code> if no transaction is open.</p>
-<h2><a class="anchor" id="autotoc_md301"></a>
+<h2><a class="anchor" id="autotoc_md331"></a>
 cwist_orm_rollback</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#aedac544d6c9a75e8fbf89f8208a1c104">cwist_orm_rollback</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm);</div>
 <div class="ttc" id="aorm_8h_html_aedac544d6c9a75e8fbf89f8208a1c104"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#aedac544d6c9a75e8fbf89f8208a1c104">cwist_orm_rollback</a></div><div class="ttdeci">cwist_error_t cwist_orm_rollback(cwist_orm_t *orm)</div><div class="ttdoc">Roll back the current transaction.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00248">orm.c:248</a></div></div>
 </div><!-- fragment --><p> Sends <code>ROLLBACK</code> to the backend worker. Returns the same error codes as <code><a class="el" href="../../d6/d9b/orm_8h.html#adc4a8786c8a4b530dd12c39219734c57" title="Commit the current transaction.">cwist_orm_commit()</a></code>.</p>
-<h1><a class="anchor" id="autotoc_md302"></a>
+<h1><a class="anchor" id="autotoc_md332"></a>
 Low-Level SQL</h1>
-<h2><a class="anchor" id="autotoc_md303"></a>
+<h2><a class="anchor" id="autotoc_md333"></a>
 cwist_orm_exec</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#ab76f4beb5566412be5ade72890ae419e">cwist_orm_exec</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *sql);</div>
 <div class="ttc" id="aorm_8h_html_ab76f4beb5566412be5ade72890ae419e"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#ab76f4beb5566412be5ade72890ae419e">cwist_orm_exec</a></div><div class="ttdeci">cwist_error_t cwist_orm_exec(cwist_orm_t *orm, const char *sql)</div><div class="ttdoc">Execute a non-query SQL statement.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00290">orm.c:290</a></div></div>
 </div><!-- fragment --><p> Executes a non-query SQL statement (<code>CREATE</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>BEGIN</code>, <code>COMMIT</code>, <code>ROLLBACK</code>, etc.). Returns <code>err_i16 == 0</code> on success or a negative error code (<code>CWIST_ERROR_IO</code>, <code>CWIST_ERROR_PROTOCOL</code>, etc.).</p>
-<h2><a class="anchor" id="autotoc_md304"></a>
+<h2><a class="anchor" id="autotoc_md334"></a>
 cwist_orm_query</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#a11e221d99d7e127b9402507b67965127">cwist_orm_query</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *sql, cJSON **result);</div>
 <div class="ttc" id="aorm_8h_html_a11e221d99d7e127b9402507b67965127"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a11e221d99d7e127b9402507b67965127">cwist_orm_query</a></div><div class="ttdeci">cwist_error_t cwist_orm_query(cwist_orm_t *orm, const char *sql, cJSON **result)</div><div class="ttdoc">Execute a SELECT query and return the result set.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00349">orm.c:349</a></div></div>
 </div><!-- fragment --><p> Executes a <code>SELECT</code> query and populates <code>*result</code> with a <code>cJSON</code> array of row objects (caller frees with <code>cJSON_Delete()</code>). On failure <code>*result</code> is set to <code>NULL</code>. Uses legacy text-based typing where canonical integer text becomes a JSON number; use <code><a class="el" href="../../d6/d9b/orm_8h.html#afb79a67e3a91c896fee4905549ccec69" title="Execute a SELECT-style query and return column-typed rows.">cwist_orm_query_typed()</a></code> when exact SQLite column storage classes are required.</p>
-<h1><a class="anchor" id="autotoc_md305"></a>
+<h1><a class="anchor" id="autotoc_md335"></a>
 High-Level CRUD Helpers</h1>
-<h2><a class="anchor" id="autotoc_md306"></a>
+<h2><a class="anchor" id="autotoc_md336"></a>
 cwist_orm_insert</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#ad29177b199f44f65ef4752e5e46dfd3f">cwist_orm_insert</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *table, <span class="keyword">const</span> cJSON *data);</div>
 <div class="ttc" id="aorm_8h_html_ad29177b199f44f65ef4752e5e46dfd3f"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#ad29177b199f44f65ef4752e5e46dfd3f">cwist_orm_insert</a></div><div class="ttdeci">cwist_error_t cwist_orm_insert(cwist_orm_t *orm, const char *table, const cJSON *data)</div><div class="ttdoc">Insert a JSON object into a table.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00694">orm.c:694</a></div></div>
 </div><!-- fragment --><p> Builds and executes an <code>INSERT</code> statement from a <code>cJSON</code> object <code>data</code>. Nested objects and arrays are serialized with <code>cJSON_PrintUnformatted()</code>.</p>
-<h2><a class="anchor" id="autotoc_md307"></a>
+<h2><a class="anchor" id="autotoc_md337"></a>
 cwist_orm_update</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#ae60802ae3dc052ebe5e495bc56a81360">cwist_orm_update</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *table, <span class="keyword">const</span> cJSON *data,</div>
 <div class="line">                               <span class="keyword">const</span> <span class="keywordtype">char</span> *where_clause);</div>
 <div class="ttc" id="aorm_8h_html_ae60802ae3dc052ebe5e495bc56a81360"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#ae60802ae3dc052ebe5e495bc56a81360">cwist_orm_update</a></div><div class="ttdeci">cwist_error_t cwist_orm_update(cwist_orm_t *orm, const char *table, const cJSON *data, const char *where_clause)</div><div class="ttdoc">Update rows in a table.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00875">orm.c:875</a></div></div>
 </div><!-- fragment --><p> Builds and executes an <code>UPDATE</code> statement from <code>data</code>. <code>where_clause</code> omits the <code>WHERE</code> keyword and may be <code>NULL</code> to update all rows.</p>
-<h2><a class="anchor" id="autotoc_md308"></a>
+<h2><a class="anchor" id="autotoc_md338"></a>
 cwist_orm_delete</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#a44c4c64eae50d22d4a0da07bb17938a3">cwist_orm_delete</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *table, <span class="keyword">const</span> <span class="keywordtype">char</span> *where_clause);</div>
 <div class="ttc" id="aorm_8h_html_a44c4c64eae50d22d4a0da07bb17938a3"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a44c4c64eae50d22d4a0da07bb17938a3">cwist_orm_delete</a></div><div class="ttdeci">cwist_error_t cwist_orm_delete(cwist_orm_t *orm, const char *table, const char *where_clause)</div><div class="ttdoc">Delete rows from a table.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l00973">orm.c:973</a></div></div>
 </div><!-- fragment --><p> Deletes rows from <code>table</code> matching <code>where_clause</code> (without the <code>WHERE</code> keyword), or all rows when <code>where_clause</code> is <code>NULL</code>.</p>
-<h2><a class="anchor" id="autotoc_md309"></a>
+<h2><a class="anchor" id="autotoc_md339"></a>
 cwist_orm_select</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#a3eac029f11400ab2a62198586e6048ce">cwist_orm_select</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *table, <span class="keyword">const</span> <span class="keywordtype">char</span> *columns,</div>
 <div class="line">                               <span class="keyword">const</span> <span class="keywordtype">char</span> *where_clause, cJSON **result);</div>
 <div class="ttc" id="aorm_8h_html_a3eac029f11400ab2a62198586e6048ce"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a3eac029f11400ab2a62198586e6048ce">cwist_orm_select</a></div><div class="ttdeci">cwist_error_t cwist_orm_select(cwist_orm_t *orm, const char *table, const char *columns, const char *where_clause, cJSON **result)</div><div class="ttdoc">Convenience SELECT helper.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l01023">orm.c:1023</a></div></div>
 </div><!-- fragment --><p> Executes <code>SELECT columns FROM table [WHERE where_clause]</code> and returns a <code>cJSON</code> array in <code>*result</code>.</p>
-<h1><a class="anchor" id="autotoc_md310"></a>
+<h1><a class="anchor" id="autotoc_md340"></a>
 INSERT with RETURNING</h1>
-<h2><a class="anchor" id="autotoc_md311"></a>
+<h2><a class="anchor" id="autotoc_md341"></a>
 cwist_orm_insert_r</h2>
 <div class="fragment"><div class="line"><span class="preprocessor">#define cwist_orm_insert_r(orm, table, data, returning_col, out) ...</span></div>
 </div><!-- fragment --><p> C11 <code>_Generic</code> macro dispatching to one of the typed <code>RETURNING</code> insert functions based on the type of <code>out</code> (<code>int *</code>, <code>long *</code>, <code>long long *</code>, or <code>cJSON **</code>).</p>
-<h2><a class="anchor" id="autotoc_md312"></a>
+<h2><a class="anchor" id="autotoc_md342"></a>
 Typed RETURNING Functions</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#a43aaa5a15c9ce87e5f62f566a1bcab4d">cwist_orm_insert_returning_json</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *table,</div>
 <div class="line">                                              <span class="keyword">const</span> cJSON *data, <span class="keyword">const</span> <span class="keywordtype">char</span> *returning_col,</div>
@@ -297,13 +297,13 @@ Typed RETURNING Functions</h2>
 <div class="ttc" id="aorm_8h_html_a6da79c3b09779f44b4c818a30a3d8720"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a6da79c3b09779f44b4c818a30a3d8720">cwist_orm_insert_returning_llong</a></div><div class="ttdeci">cwist_error_t cwist_orm_insert_returning_llong(cwist_orm_t *orm, const char *table, const cJSON *data, const char *returning_col, long long *out)</div><div class="ttdoc">Insert a row and return a column value as a long long.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l01279">orm.c:1279</a></div></div>
 <div class="ttc" id="aorm_8h_html_af57e43a5b4970bc58f1b9b29e0ae94f8"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#af57e43a5b4970bc58f1b9b29e0ae94f8">cwist_orm_insert_returning_long</a></div><div class="ttdeci">cwist_error_t cwist_orm_insert_returning_long(cwist_orm_t *orm, const char *table, const cJSON *data, const char *returning_col, long *out)</div><div class="ttdoc">Insert a row and return a column value as a long.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l01251">orm.c:1251</a></div></div>
 </div><!-- fragment --><p> <code>returning_col</code> names a single column and is quoted as an identifier (<code>*</code> and column lists are not accepted). On PostgreSQL, MariaDB, and Oracle a <code>RETURNING col</code> clause is used; on SQLite, MySQL, and MSSQL the insert is followed by a last-insert-id query. <code><a class="el" href="../../d6/d9b/orm_8h.html#a21dc130fc35ea703726d78c057c0743b" title="Insert a row and return an integer column exactly as an int64_t.">cwist_orm_insert_returning_i64()</a></code> reads integer digits directly without going through a <code>double</code>, preserving full 64-bit precision above <code>2^53</code>. With <code><a class="el" href="../../d6/d9b/orm_8h.html#a43aaa5a15c9ce87e5f62f566a1bcab4d" title="Insert a row and return a JSON value from the new row.">cwist_orm_insert_returning_json()</a></code>, <code>*out</code> receives the single returned <code>cJSON</code> value (caller frees with <code>cJSON_Delete()</code>).</p>
-<h1><a class="anchor" id="autotoc_md313"></a>
+<h1><a class="anchor" id="autotoc_md343"></a>
 Single-Scalar SELECT</h1>
-<h2><a class="anchor" id="autotoc_md314"></a>
+<h2><a class="anchor" id="autotoc_md344"></a>
 cwist_orm_select_one</h2>
 <div class="fragment"><div class="line"><span class="preprocessor">#define cwist_orm_select_one(orm, table, column, where, out) ...</span></div>
 </div><!-- fragment --><p> C11 <code>_Generic</code> macro executing <code>SELECT column FROM table [WHERE where] LIMIT 1</code> and writing the first cell into <code>out</code> (<code>int *</code>, <code>long *</code>, <code>long long *</code>, <code>double *</code>, <code>char **</code>, or <code>cJSON **</code>). Callers must free <code>char *</code> or <code>cJSON *</code> outputs.</p>
-<h2><a class="anchor" id="autotoc_md315"></a>
+<h2><a class="anchor" id="autotoc_md345"></a>
 Typed Single-Scalar Functions</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#a214ea2d56811b05e47ebc3db54a556a5">cwist_orm_select_one_json</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *table, <span class="keyword">const</span> <span class="keywordtype">char</span> *column,</div>
 <div class="line">                                        <span class="keyword">const</span> <span class="keywordtype">char</span> *where_clause, cJSON **out);</div>
@@ -327,32 +327,32 @@ Typed Single-Scalar Functions</h2>
 <div class="ttc" id="aorm_8h_html_ab6e368f24997a3b439981f72a0261c39"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#ab6e368f24997a3b439981f72a0261c39">cwist_orm_select_one_string</a></div><div class="ttdeci">cwist_error_t cwist_orm_select_one_string(cwist_orm_t *orm, const char *table, const char *column, const char *where_clause, char **out)</div><div class="ttdoc">Select a single column value from the first matching row as a string.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l01568">orm.c:1568</a></div></div>
 <div class="ttc" id="aorm_8h_html_aff436457073f7391e32a22ee1ba9a947"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#aff436457073f7391e32a22ee1ba9a947">cwist_orm_select_one_long</a></div><div class="ttdeci">cwist_error_t cwist_orm_select_one_long(cwist_orm_t *orm, const char *table, const char *column, const char *where_clause, long *out)</div><div class="ttdoc">Select a single column value from the first matching row as a long.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l01464">orm.c:1464</a></div></div>
 </div><!-- fragment --><p> <code><a class="el" href="../../d6/d9b/orm_8h.html#a9f9cc4e28af2616d893fefbb3dde261a" title="Select a single integer cell exactly as an int64_t.">cwist_orm_select_one_i64()</a></code> parses integer digits directly into <code>int64_t</code> to preserve precision above <code>2^53</code>. Returns <code>CWIST_ERROR_INVALID_PARAM</code> on invalid arguments or rejected predicates, <code>CWIST_ERROR_IO</code> on transport failure, and <code>CWIST_ERROR_PROTOCOL</code> if no row is returned or the value cannot be represented as <code>int64_t</code>. <code>*out</code> is left unchanged on failure.</p>
-<h1><a class="anchor" id="autotoc_md316"></a>
+<h1><a class="anchor" id="autotoc_md346"></a>
 Column-Typed Result Sets</h1>
-<h2><a class="anchor" id="autotoc_md317"></a>
+<h2><a class="anchor" id="autotoc_md347"></a>
 cwist_orm_query_typed</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d4/d50/structcwist__error__t.html">cwist_error_t</a> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#afb79a67e3a91c896fee4905549ccec69">cwist_orm_query_typed</a>(<a class="code hl_typedef" href="../../d6/d9b/orm_8h.html#aeacfe257785ac940ef6c5813dd335a0e">cwist_orm_t</a> *orm, <span class="keyword">const</span> <span class="keywordtype">char</span> *sql,</div>
 <div class="line">                                    <a class="code hl_struct" href="../../d8/d83/structcwist__orm__result.html">cwist_orm_result_t</a> **result);</div>
 <div class="ttc" id="aorm_8h_html_afb79a67e3a91c896fee4905549ccec69"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#afb79a67e3a91c896fee4905549ccec69">cwist_orm_query_typed</a></div><div class="ttdeci">cwist_error_t cwist_orm_query_typed(cwist_orm_t *orm, const char *sql, cwist_orm_result_t **result)</div><div class="ttdoc">Execute a SELECT-style query and return column-typed rows.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l01962">orm.c:1962</a></div></div>
 </div><!-- fragment --><p> Executes a <code>SELECT</code> query and populates <code>*result</code> with cells typed by their SQLite storage class (<code>CWIST_ORM_TYPE_TEXT</code> stays text even when containing digits, <code>CWIST_ORM_TYPE_INTEGER</code> keeps exact 64-bit values, and <code>CWIST_ORM_TYPE_NULL</code> is distinct from empty strings). Returns <code>CWIST_ERROR_INVALID_PARAM</code>, <code>CWIST_ERROR_IO</code>, or <code>CWIST_ERROR_PROTOCOL</code> on failure with <code>*result = NULL</code>.</p>
-<h2><a class="anchor" id="autotoc_md318"></a>
+<h2><a class="anchor" id="autotoc_md348"></a>
 cwist_orm_result_free</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#ad7d2e9d452adfafd39bff0b407604ae4">cwist_orm_result_free</a>(<a class="code hl_struct" href="../../d8/d83/structcwist__orm__result.html">cwist_orm_result_t</a> *result);</div>
 <div class="ttc" id="aorm_8h_html_ad7d2e9d452adfafd39bff0b407604ae4"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#ad7d2e9d452adfafd39bff0b407604ae4">cwist_orm_result_free</a></div><div class="ttdeci">void cwist_orm_result_free(cwist_orm_result_t *result)</div><div class="ttdoc">Release a result set from cwist_orm_query_typed().</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l02067">orm.c:2067</a></div></div>
 </div><!-- fragment --><p> Frees a result set returned by <code><a class="el" href="../../d6/d9b/orm_8h.html#afb79a67e3a91c896fee4905549ccec69" title="Execute a SELECT-style query and return column-typed rows.">cwist_orm_query_typed()</a></code>. Safe to call with <code>NULL</code>.</p>
-<h2><a class="anchor" id="autotoc_md319"></a>
+<h2><a class="anchor" id="autotoc_md349"></a>
 cwist_orm_result_column_index</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">size_t</span> <a class="code hl_function" href="../../d6/d9b/orm_8h.html#afc4f1bb4cfaca73817351fd9b85e82e2">cwist_orm_result_column_index</a>(<span class="keyword">const</span> <a class="code hl_struct" href="../../d8/d83/structcwist__orm__result.html">cwist_orm_result_t</a> *result,</div>
 <div class="line">                                     <span class="keyword">const</span> <span class="keywordtype">char</span> *column);</div>
 <div class="ttc" id="aorm_8h_html_afc4f1bb4cfaca73817351fd9b85e82e2"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#afc4f1bb4cfaca73817351fd9b85e82e2">cwist_orm_result_column_index</a></div><div class="ttdeci">size_t cwist_orm_result_column_index(const cwist_orm_result_t *result, const char *column)</div><div class="ttdoc">Find a column index by name in a typed result set.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l02084">orm.c:2084</a></div></div>
 </div><!-- fragment --><p> Returns the zero-based column index matching <code>column</code>, or <code>result-&gt;column_count</code> if not found (or if either argument is <code>NULL</code>).</p>
-<h2><a class="anchor" id="autotoc_md320"></a>
+<h2><a class="anchor" id="autotoc_md350"></a>
 cwist_orm_result_cell</h2>
 <div class="fragment"><div class="line"><span class="keyword">const</span> <a class="code hl_struct" href="../../d2/dd9/structcwist__orm__value.html">cwist_orm_value_t</a> *<a class="code hl_function" href="../../d6/d9b/orm_8h.html#a1ce173b162b55a29c2fde9f59aa743d4">cwist_orm_result_cell</a>(<span class="keyword">const</span> <a class="code hl_struct" href="../../d8/d83/structcwist__orm__result.html">cwist_orm_result_t</a> *result,</div>
 <div class="line">                                               <span class="keywordtype">size_t</span> row, <span class="keywordtype">size_t</span> column);</div>
 <div class="ttc" id="aorm_8h_html_a1ce173b162b55a29c2fde9f59aa743d4"><div class="ttname"><a href="../../d6/d9b/orm_8h.html#a1ce173b162b55a29c2fde9f59aa743d4">cwist_orm_result_cell</a></div><div class="ttdeci">const cwist_orm_value_t * cwist_orm_result_cell(const cwist_orm_result_t *result, size_t row, size_t column)</div><div class="ttdoc">Read one cell of a typed result set.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d03/orm_8c_source.html#l02092">orm.c:2092</a></div></div>
 </div><!-- fragment --><p> Returns a borrowed pointer to cell <code>(row, column)</code>, or <code>NULL</code> if out of range or <code>result</code> is <code>NULL</code>. Valid until <code><a class="el" href="../../d6/d9b/orm_8h.html#ad7d2e9d452adfafd39bff0b407604ae4" title="Release a result set from cwist_orm_query_typed().">cwist_orm_result_free()</a></code>.</p>
-<h1><a class="anchor" id="autotoc_md321"></a>
+<h1><a class="anchor" id="autotoc_md351"></a>
 Example</h1>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d6/d9b/orm_8h.html">cwist/core/orm/orm.h</a>&gt;</span></div>
 <div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d0/d11/orm__socket_8h.html">cwist/core/orm/orm_socket.h</a>&gt;</span></div>

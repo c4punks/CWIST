@@ -1,10 +1,7 @@
 var searchData=
 [
-  ['작업별_20가이드_0',['2. 작업별 가이드',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md1158',1,'']]],
-  ['작업_20우선순위순_1',['프로파일이 대신 권하는 작업 (우선순위순)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1141',1,'']]],
-  ['작업_20웨이크업_20회귀_2025_2',['io_uring post 작업 웨이크업 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]],
-  ['작업_20조작_3',['큐 생명주기 및 작업 조작',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md775',1,'']]],
-  ['작업_20큐_4',['영속 작업 큐',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md773',1,'']]],
-  ['작업_20큐_20비동기_20i_20o_20io_5furing_20sqpoll_20및_20lwip_20포트_20api_5',['작업 큐, 비동기 I/O, io_uring SQPOLL 및 lwIP 포트 API',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html',1,'']]],
-  ['작업_20큐_3a_20정적_20링과_20확장_20가능한_20링_20비교_6',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]]
+  ['자가_20복구_20json_20계층_0',['자가 복구 JSON 계층',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md1008',1,'']]],
+  ['자격_20경계_1',['1. 파싱을 거친 단일 자격 경계',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1094',1,'']]],
+  ['자동_20리소스_20회수_2',['Full GC: CWIST의 자동 리소스 회수',['../d1/dde/md_docs_2ko_2GC.html',1,'']]],
+  ['자료_3',['6. 참고 자료',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md1228',1,'']]]
 ];

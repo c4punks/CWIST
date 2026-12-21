@@ -1,8 +1,6 @@
 var searchData=
 [
-  ['변경은_20반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1108',1,'']]],
-  ['변경을_20명시하기_1',['4. 호환성 변경을 명시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1031',1,'']]],
-  ['변경_2',['변경',['../db/dc4/md_docs_2ko_2c1m-file-limits.html#autotoc_md1005',1,'변경'],['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md1009',1,'원인과 변경']]],
-  ['변수에_20쓰는_20의사_20raii_3',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1086',1,'']]],
-  ['변수_4',['사용하지 않는 변수',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md611',1,'']]]
+  ['벤치마크와_20측정_20방법_0',['5. 벤치마크와 측정 방법',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md1227',1,'']]],
+  ['벤치마크_20방법론_1',['웹 서버 벤치마크 방법론',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]],
+  ['벤치_20서버와_20부하_20구성_2',['벤치 서버와 부하 구성',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1274',1,'']]]
 ];

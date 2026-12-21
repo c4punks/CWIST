@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['봉투_0',['시퀀스 분할 및 인증 봉투',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md888',1,'']]],
-  ['봉투_20함수_1',['시퀀싱 및 인증 봉투 함수',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md890',1,'']]]
+  ['본문을_20청크_20단위로_20생성_0',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md1039',1,'']]]
 ];

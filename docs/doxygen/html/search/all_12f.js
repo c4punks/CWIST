@@ -1,10 +1,9 @@
 var searchData=
 [
-  ['확인된_20리비전_20빌드하기_0',['1. 확인된 리비전 빌드하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1049',1,'']]],
-  ['확인한_20사실_1',['2단계를 구현하며 확인한 사실',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md963',1,'']]],
-  ['확장하기_2',['단일 호스트에서 게이트 너머로 확장하기',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md1124',1,'']]],
-  ['확장_3',['3. 세 글자 확장',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1235',1,'']]],
-  ['확장_20가능한_20링_20비교_4',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]],
-  ['확장_20강제하기_3a_20워커_201개_20풀_20스레드_202개_20동시_20연결_206000개_5',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1131',1,'']]],
-  ['확장_20중의_20순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_6',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1132',1,'']]]
+  ['호스트에서_20게이트_20너머로_20확장하기_0',['단일 호스트에서 게이트 너머로 확장하기',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md1190',1,'']]],
+  ['호출_20절감_20감사_20로컬_2012코어_20ryzen_205600x_1',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]],
+  ['호출_20프로파일_2',['기준 시스템 호출 프로파일',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1201',1,'']]],
+  ['호출_20함수_3',['클라이언트 및 호출 함수',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md750',1,'']]],
+  ['호환성_4',['내부 API 호환성',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md1163',1,'']]],
+  ['호환성_20변경을_20명시하기_5',['4. 호환성 변경을 명시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1097',1,'']]]
 ];

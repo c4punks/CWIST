@@ -1,7 +1,9 @@
 var searchData=
 [
-  ['커넥션_20풀_0',['SQLite 커넥션 풀',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md638',1,'']]],
-  ['커넥션_20풀_20redis_20api_1',['커넥션 풀 Redis API',['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md866',1,'']]],
-  ['커버하기_2',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1185',1,'']]],
-  ['커스텀_20미들웨어_20만들기_3',['커스텀 미들웨어 만들기',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md821',1,'']]]
+  ['캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1095',1,'']]],
+  ['캐시_1',['Big Dumb Reply (BDR) 응답 캐시',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md948',1,'']]],
+  ['캐싱_20복원하기_2',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['캐싱_20설정_20openapi_20시퀀싱_20및_20아레나_20api_3',['보안, 캐싱, 설정, OpenAPI, 시퀀싱 및 아레나 API',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html',1,'']]],
+  ['캐싱_3a_20이미_20구현됨_4',['1.4 시간 캐싱: 이미 구현됨',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1206',1,'']]],
+  ['캐싱_3a_20현재_20동작_5',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]]
 ];

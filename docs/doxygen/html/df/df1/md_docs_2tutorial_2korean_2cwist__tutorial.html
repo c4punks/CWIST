@@ -108,7 +108,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
   <div class="headertitle"><div class="title">CWIST 웹 개발 튜토리얼 (A to Z)</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md1376"></a> </p><blockquote class="doxtable">
+<div class="textblock"><p><a class="anchor" id="autotoc_md1442"></a> </p><blockquote class="doxtable">
 <p>&zwj;English: <a class="el" href="../../dd/d4c/md_docs_2tutorial_2cwist__tutorial.html">../cwist_tutorial.md</a> </p>
 </blockquote>
 <p>Spring Boot나 ReactJS를 이미 알고 있다면 더욱 환영합니다! CWIST는 C로 작성한 고성능 초경량 웹 프레임워크입니다. 이 튜토리얼은 CWIST의 철학과 구조를 빠르게 파악해 실제 웹 애플리케이션 개발에 바로 쓸 수 있도록 돕습니다.</p>
@@ -116,7 +116,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <p>&zwj;<b>철학</b>: "명시적이고, 가볍고, 안전하게." CWIST는 마법을 최소화하고 C의 성능을 100% 활용하면서도 현대적인 웹 개발 경험(라우팅, JSON, DB, JWT, WebSocket)을 제공합니다. </p>
 </blockquote>
 <hr  />
-<h1><a class="anchor" id="autotoc_md1377"></a>
+<h1><a class="anchor" id="autotoc_md1443"></a>
 목차</h1>
 <ol type="1">
 <li>Hello World: 첫 서버 띄우기</li>
@@ -131,7 +131,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <li>동적 CSS Composer (WASM과 SSR)</li>
 </ol>
 <hr  />
-<h1><a class="anchor" id="autotoc_md1378"></a>
+<h1><a class="anchor" id="autotoc_md1444"></a>
 1. Hello World: 첫 서버 띄우기</h1>
 <p>CWIST의 중심은 <code><a class="el" href="../../dc/da0/structcwist__app.html" title="Main Application Context.">cwist_app</a></code> 객체입니다. Spring의 <code>ApplicationContext</code>처럼 애플리케이션의 수명 주기를 관리합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d0/d77/sys_2app_2app_8h.html">cwist/sys/app/app.h</a>&gt;</span></div>
@@ -158,19 +158,19 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="line">}</div>
 <div class="ttc" id="acore_2sstring_2sstring_8h_html"><div class="ttname"><a href="../../d4/dbd/core_2sstring_2sstring_8h.html">sstring.h</a></div><div class="ttdoc">Safe string type with helper methods.</div></div>
 <div class="ttc" id="acore_2sstring_2sstring_8h_html_a6a0c23aa9b205fc952f848cc925a1a28"><div class="ttname"><a href="../../d4/dbd/core_2sstring_2sstring_8h.html#a6a0c23aa9b205fc952f848cc925a1a28">cwist_sstring_assign</a></div><div class="ttdeci">cwist_error_t cwist_sstring_assign(cwist_sstring *str, const char *data)</div><div class="ttdoc">Assign a C string.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d79/sstring_8c_source.html#l00617">sstring.c:617</a></div></div>
-<div class="ttc" id="ahttp_8h_html_ab75bffc747ca7b55ac62f581702f1e2a"><div class="ttname"><a href="../../dd/d56/http_8h.html#ab75bffc747ca7b55ac62f581702f1e2a">cwist_http_header_add</a></div><div class="ttdeci">cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *key, const char *value)</div><div class="ttdoc">Add a header to the list.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d43/http_8c_source.html#l02446">http.c:2446</a></div></div>
+<div class="ttc" id="ahttp_8h_html_ab75bffc747ca7b55ac62f581702f1e2a"><div class="ttname"><a href="../../dd/d56/http_8h.html#ab75bffc747ca7b55ac62f581702f1e2a">cwist_http_header_add</a></div><div class="ttdeci">cwist_error_t cwist_http_header_add(cwist_http_header_node **head, const char *key, const char *value)</div><div class="ttdoc">Add a header to the list.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d43/http_8c_source.html#l02444">http.c:2444</a></div></div>
 <div class="ttc" id="astructcwist__app_html"><div class="ttname"><a href="../../dc/da0/structcwist__app.html">cwist_app</a></div><div class="ttdoc">Main Application Context.</div><div class="ttdef"><b>Definition</b> <a href="../../d0/d77/sys_2app_2app_8h_source.html#l00188">app.h:188</a></div></div>
 <div class="ttc" id="astructcwist__http__request_html"><div class="ttname"><a href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a></div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00065">http.h:65</a></div></div>
 <div class="ttc" id="astructcwist__http__response_html"><div class="ttname"><a href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a></div><div class="ttdoc">HTTP Response Object. Supports standard string body or Zero-Copy pointer body.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00082">http.h:82</a></div></div>
 <div class="ttc" id="astructcwist__http__response_html_a342acf59fe7ce906f6d80a01bfdc1e6e"><div class="ttname"><a href="../../dd/d22/structcwist__http__response.html#a342acf59fe7ce906f6d80a01bfdc1e6e">cwist_http_response::body</a></div><div class="ttdeci">cwist_sstring * body</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00087">http.h:87</a></div></div>
 <div class="ttc" id="astructcwist__http__response_html_a6cb73c494e78ce41b88b785c8c8d3e9b"><div class="ttname"><a href="../../dd/d22/structcwist__http__response.html#a6cb73c494e78ce41b88b785c8c8d3e9b">cwist_http_response::headers</a></div><div class="ttdeci">cwist_http_header_node * headers</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00086">http.h:86</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html">app.h</a></div><div class="ttdoc">Core Application Structure and Lifecycle Management.</div></div>
-<div class="ttc" id="asys_2app_2app_8h_html_a05f9a10f4d2ab307c211dd56d54fe7c3"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3">cwist_app_listen</a></div><div class="ttdeci">int cwist_app_listen(cwist_app *app, int port)</div><div class="ttdoc">Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l07145">app.c:7145</a></div></div>
+<div class="ttc" id="asys_2app_2app_8h_html_a05f9a10f4d2ab307c211dd56d54fe7c3"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a05f9a10f4d2ab307c211dd56d54fe7c3">cwist_app_listen</a></div><div class="ttdeci">int cwist_app_listen(cwist_app *app, int port)</div><div class="ttdoc">Serve app on port until SIGTERM, SIGINT or cwist_shutdown_request(); blocks the calling thread.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l07156">app.c:7156</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_a2e05d7cf1fd66d956d6928d465c3aa72"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a2e05d7cf1fd66d956d6928d465c3aa72">cwist_app_get</a></div><div class="ttdeci">void cwist_app_get(cwist_app *app, const char *path, cwist_handler_func handler)</div><div class="ttdoc">Registers a GET route handler.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03105">app.c:3105</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_a8d6f015a001b2d189ebea808de9da254"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a8d6f015a001b2d189ebea808de9da254">cwist_app_destroy</a></div><div class="ttdeci">void cwist_app_destroy(cwist_app *app)</div><div class="ttdoc">Destroys the application and frees all resources.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02307">app.c:2307</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_a9aeebb72e5908f56c1b5823ae4a773c8"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a9aeebb72e5908f56c1b5823ae4a773c8">cwist_app_create</a></div><div class="ttdeci">cwist_app * cwist_app_create(void)</div><div class="ttdoc">Creates a new CWIST application instance.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02026">app.c:2026</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1379"></a>
+<h1><a class="anchor" id="autotoc_md1445"></a>
 2. 라우팅과 핸들러 (Mux Router)</h1>
 <p>이 절에서는 동적 경로(경로 파라미터)와 쿼리 문자열(쿼리 파라미터)을 처리하는 방법을 살펴봅니다. CWIST는 React Router나 Express와 매우 비슷한 직관적인 패턴을 제공합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -198,11 +198,11 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="line">    <span class="comment">// ...</span></div>
 <div class="line">}</div>
 <div class="ttc" id="aapp_8h_html"><div class="ttname"><a href="../../d2/d39/app_8h.html">app.h</a></div><div class="ttdoc">Top-level application header.</div></div>
-<div class="ttc" id="anet_2http_2query_8h_html_a2df19e2544e3de48d2340412b2e03f32"><div class="ttname"><a href="../../d1/d7a/net_2http_2query_8h.html#a2df19e2544e3de48d2340412b2e03f32">cwist_query_map_get</a></div><div class="ttdeci">const char * cwist_query_map_get(cwist_query_map *map, const char *key)</div><div class="ttdoc">Get a value by key (last value when a key repeats).</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d7f/query_8c_source.html#l00280">query.c:280</a></div></div>
+<div class="ttc" id="anet_2http_2query_8h_html_a2df19e2544e3de48d2340412b2e03f32"><div class="ttname"><a href="../../d1/d7a/net_2http_2query_8h.html#a2df19e2544e3de48d2340412b2e03f32">cwist_query_map_get</a></div><div class="ttdeci">const char * cwist_query_map_get(cwist_query_map *map, const char *key)</div><div class="ttdoc">Get a value by key (last value when a key repeats).</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d7f/query_8c_source.html#l00277">query.c:277</a></div></div>
 <div class="ttc" id="astructcwist__http__request_html_a004b3d61d997aa7847cb3c5e9fc64e20"><div class="ttname"><a href="../../dd/d68/structcwist__http__request.html#a004b3d61d997aa7847cb3c5e9fc64e20">cwist_http_request::query_params</a></div><div class="ttdeci">cwist_query_map * query_params</div><div class="ttdoc">Parsed query parameters.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00069">http.h:69</a></div></div>
 <div class="ttc" id="astructcwist__http__request_html_a9ea74e77fc5419d5c4b83ad0ee4f84a5"><div class="ttname"><a href="../../dd/d68/structcwist__http__request.html#a9ea74e77fc5419d5c4b83ad0ee4f84a5">cwist_http_request::path_params</a></div><div class="ttdeci">cwist_query_map * path_params</div><div class="ttdoc">Parsed path parameters (e.g. :id)</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00070">http.h:70</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1380"></a>
+<h1><a class="anchor" id="autotoc_md1446"></a>
 3. JSON 파싱과 Zod 스키마 검증</h1>
 <p>TypeScript 진영의 <code>zod</code>에서 영감을 받은 강력한 런타임 스키마 검증기입니다. 클라이언트가 보낸 JSON을 안전하게 파싱하고 타입을 검증합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -261,7 +261,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="azod_8h_html"><div class="ttname"><a href="../../dc/d6e/zod_8h.html">zod.h</a></div><div class="ttdoc">Strict JSON schema validation (Zod-style) for CWIST.</div></div>
 <div class="ttc" id="azod_8h_html_ad98b0b5700360eee85097c3323cd7e29"><div class="ttname"><a href="../../dc/d6e/zod_8h.html#ad98b0b5700360eee85097c3323cd7e29">cwist_zod_parse</a></div><div class="ttdeci">cwist_zod_result_t cwist_zod_parse(const char *raw, const cwist_schema_t *schema, cJSON **out)</div><div class="ttdoc">Parse a raw JSON string and validate it in one step.</div><div class="ttdef"><b>Definition</b> <a href="../../d7/d92/zod_8c_source.html#l00191">zod.c:191</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1381"></a>
+<h1><a class="anchor" id="autotoc_md1447"></a>
 4. 미들웨어 (CORS, 로깅)</h1>
 <p>모든 요청이 거쳐 가는 파이프라인(Spring의 Interceptor, Express의 Middleware)을 쉽게 만들 수 있습니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -293,7 +293,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="asys_2app_2app_8h_html_a2a3910c6b268a4a04e17075671a4c28c"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a2a3910c6b268a4a04e17075671a4c28c">cwist_handler_func</a></div><div class="ttdeci">void(* cwist_handler_func)(cwist_http_request *req, cwist_http_response *res)</div><div class="ttdoc">Function pointer type for HTTP route handlers.</div><div class="ttdef"><b>Definition</b> <a href="../../d0/d77/sys_2app_2app_8h_source.html#l00032">app.h:32</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_a88046a9e7f5c0f069c94aefd233dd815"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a88046a9e7f5c0f069c94aefd233dd815">cwist_app_use</a></div><div class="ttdeci">void cwist_app_use(cwist_app *app, cwist_middleware_func mw)</div><div class="ttdoc">Append mw to the middleware chain.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02137">app.c:2137</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1382"></a>
+<h1><a class="anchor" id="autotoc_md1448"></a>
 5. 데이터베이스와 마이그레이션 (SQLite)</h1>
 <p>CWIST는 임베디드 SQLite를 완전히 지원하며, 앱 수명 주기에 연결된 커넥션 풀과 마이그레이션 도구를 제공합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -376,7 +376,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="asys_2app_2app_8h_html_af87347ebdea5e8226c86ae8965fa23e1"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#af87347ebdea5e8226c86ae8965fa23e1">cwist_app_get_db</a></div><div class="ttdeci">cwist_db * cwist_app_get_db(cwist_app *app)</div><div class="ttdoc">Return the active shared database wrapper for the application.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02814">app.c:2814</a></div></div>
 <div class="ttc" id="asys_2err_2cwist__err_8h_html_acafffea2368d859053b87d99f7e77aaf"><div class="ttname"><a href="../../d7/da1/sys_2err_2cwist__err_8h.html#acafffea2368d859053b87d99f7e77aaf">cwist_error_dispose</a></div><div class="ttdeci">void cwist_error_dispose(cwist_error_t *err)</div><div class="ttdoc">Release resources owned by an error value. Currently only CWIST_ERR_JSON owns memory (the cJSON paylo...</div><div class="ttdef"><b>Definition</b> <a href="../../db/dcc/error_8c_source.html#l00043">error.c:43</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1383"></a>
+<h1><a class="anchor" id="autotoc_md1449"></a>
 6. 인증 (JWT와 DB 암호화)</h1>
 <p>현대 웹에 꼭 필요한 무상태(stateless) JWT 인증을 내장 함수로 지원합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -427,7 +427,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="line">}</div>
 <div class="ttc" id="aalloc_8h_html"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html">alloc.h</a></div><div class="ttdoc">Memory allocation wrappers backed by libttak.</div></div>
 <div class="ttc" id="aalloc_8h_html_a220abeebe2823e72511d1690fc561306"><div class="ttname"><a href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306">cwist_free</a></div><div class="ttdeci">void cwist_free(void *ptr)</div><div class="ttdoc">Free memory obtained via cwist_alloc/cwist_strdup/etc.</div><div class="ttdef"><b>Definition</b> <a href="../../d9/d39/alloc_8c_source.html#l00052">alloc.c:52</a></div></div>
-<div class="ttc" id="ahttp_8h_html_a8b09daf7dd857271cac1bccc2666d2cb"><div class="ttname"><a href="../../dd/d56/http_8h.html#a8b09daf7dd857271cac1bccc2666d2cb">cwist_http_header_get</a></div><div class="ttdeci">char * cwist_http_header_get(cwist_http_header_node *head, const char *key)</div><div class="ttdoc">Find a header value by key.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d43/http_8c_source.html#l02525">http.c:2525</a></div></div>
+<div class="ttc" id="ahttp_8h_html_a8b09daf7dd857271cac1bccc2666d2cb"><div class="ttname"><a href="../../dd/d56/http_8h.html#a8b09daf7dd857271cac1bccc2666d2cb">cwist_http_header_get</a></div><div class="ttdeci">char * cwist_http_header_get(cwist_http_header_node *head, const char *key)</div><div class="ttdoc">Find a header value by key.</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d43/http_8c_source.html#l02523">http.c:2523</a></div></div>
 <div class="ttc" id="ahttp_8h_html_a99b5ad0e71431205a397a336983f4f4da174cebaff97031977a213988619cf543"><div class="ttname"><a href="../../dd/d56/http_8h.html#a99b5ad0e71431205a397a336983f4f4da174cebaff97031977a213988619cf543">CWIST_HTTP_UNAUTHORIZED</a></div><div class="ttdeci">@ CWIST_HTTP_UNAUTHORIZED</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00032">http.h:32</a></div></div>
 <div class="ttc" id="ajwt_8h_html"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html">jwt.h</a></div><div class="ttdoc">JWT (JSON Web Token) generation and verification.</div></div>
 <div class="ttc" id="ajwt_8h_html_a22f0ad8ebf932941f73e52625fbf78da"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a22f0ad8ebf932941f73e52625fbf78da">cwist_jwt_claims_destroy</a></div><div class="ttdeci">void cwist_jwt_claims_destroy(cwist_jwt_claims *claims)</div><div class="ttdoc">Free a claims object.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d80/jwt_8c_source.html#l01051">jwt.c:1051</a></div></div>
@@ -436,7 +436,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="ajwt_8h_html_a7ebdc506413955dc760508df1943b0ca"><div class="ttname"><a href="../../d5/d6c/jwt_8h.html#a7ebdc506413955dc760508df1943b0ca">cwist_jwt_verify</a></div><div class="ttdeci">cwist_jwt_claims * cwist_jwt_verify(const char *token, const char *secret)</div><div class="ttdoc">Verify a JWT token and return the decoded claims.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d80/jwt_8c_source.html#l00952">jwt.c:952</a></div></div>
 <div class="ttc" id="astructcwist__http__request_html_ac5dd8aba8a06ff00f75e5357acca3bd6"><div class="ttname"><a href="../../dd/d68/structcwist__http__request.html#ac5dd8aba8a06ff00f75e5357acca3bd6">cwist_http_request::headers</a></div><div class="ttdeci">cwist_http_header_node * headers</div><div class="ttdef"><b>Definition</b> <a href="../../dd/d56/http_8h_source.html#l00072">http.h:72</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1384"></a>
+<h1><a class="anchor" id="autotoc_md1450"></a>
 7. PQC TLS (양자 내성 하이브리드 키 교환)</h1>
 <p>CWIST는 코드 한 줄로 양자 내성(post-quantum) 하이브리드 TLS를 켤 수 있습니다. 기존 X25519 ECDH에 NIST 표준 ML-KEM-768(Kyber 계열)을 결합한 하이브리드 KEM이므로, 양자 컴퓨터를 상대로도 키 교환이 안전하게 유지됩니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d0/d77/sys_2app_2app_8h.html">cwist/sys/app/app.h</a>&gt;</span></div>
@@ -458,7 +458,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="line">}</div>
 <div class="ttc" id="asys_2app_2app_8h_html_af780881525511196767c3e61e69c652c"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#af780881525511196767c3e61e69c652c">cwist_app_use_https</a></div><div class="ttdeci">cwist_error_t cwist_app_use_https(cwist_app *app, const char *cert_path, const char *key_path)</div><div class="ttdoc">Enable TLS for the application using the supplied certificate pair.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02492">app.c:2492</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_afb8be8339f747ad1a0d0604d95e66341"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#afb8be8339f747ad1a0d0604d95e66341">cwist_app_use_pqc_layer</a></div><div class="ttdeci">void cwist_app_use_pqc_layer(cwist_app *app, bool enabled)</div><div class="ttdoc">Enable Post-Quantum Cryptography (PQC) hybrid key exchange layer.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02598">app.c:2598</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md1385"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md1451"></a>
 보안 정책 요약</h2>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -476,7 +476,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <p>&zwj;<b>참고</b>: 이 설정은 **전송 계층**의 키 교환에만 적용됩니다. 인증서 서명까지 PQC로 바꾸려면 <code>cwist_app_use_pqc_cert()</code> 같은 별도 기능이 필요한데, 현재 생태계에서는 아직 지나치게 앞선 단계로 봅니다. </p>
 </blockquote>
 <hr  />
-<h1><a class="anchor" id="autotoc_md1386"></a>
+<h1><a class="anchor" id="autotoc_md1452"></a>
 8. WebSocket 연동 (실시간 양방향 통신)</h1>
 <p>CWIST는 같은 포트에서 HTTP 트래픽을 WebSocket으로 쉽게 업그레이드할 수 있습니다. <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#ae4d097319d239ddd750eebffd027ccef" title="Register a WebSocket upgrade endpoint with default options.">cwist_app_ws()</a></code>로 경로를 등록하면 업그레이드 핸드셰이크는 프레임워크가 처리하고, 핸들러는 연결된 <code><a class="el" href="../../d9/d2c/structcwist__websocket.html">cwist_websocket</a></code>만 다룹니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -523,7 +523,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="astructcwist__ws__frame_html_aca2af0762cf197b9de8e6ef0feb516fd"><div class="ttname"><a href="../../db/d40/structcwist__ws__frame.html#aca2af0762cf197b9de8e6ef0feb516fd">cwist_ws_frame::payload</a></div><div class="ttdeci">uint8_t * payload</div><div class="ttdef"><b>Definition</b> <a href="../../dd/dec/net_2websocket_2websocket_8h_source.html#l00037">websocket.h:37</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_ae4d097319d239ddd750eebffd027ccef"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#ae4d097319d239ddd750eebffd027ccef">cwist_app_ws</a></div><div class="ttdeci">void cwist_app_ws(cwist_app *app, const char *path, cwist_ws_handler_func handler)</div><div class="ttdoc">Register a WebSocket upgrade endpoint with default options.</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03220">app.c:3220</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1387"></a>
+<h1><a class="anchor" id="autotoc_md1453"></a>
 9. 템플릿 엔진과 정적 파일 제공</h1>
 <p>HTML 기반 SSR(Server-Side Rendering) 프로젝트를 만들거나 React 빌드 결과물(정적 파일)을 제공할 때 유용합니다.</p>
 <p>기존 렌더링 함수는 실패하면 NULL을 반환합니다. <code>cwist_template_render_ex</code>나 <code>cwist_template_render_file_ex</code>에 선택 인자인 <code><a class="el" href="../../d9/d8b/structcwist__template__error__t.html" title="Optional render diagnostic, owned entirely by the caller.">cwist_template_error_t</a></code>를 넘기면 에러 코드, 0부터 세는 바이트 오프셋, 소스 경로, 태그 종류도 함께 받을 수 있습니다. include된 파일 안에서 난 에러는 그 파일을 가리키고, include I/O 에러와 깊이 에러는 부모 소스의 include 태그를 가리킵니다. 진단 구조체는 경로의 복사본을 직접 소유하므로 초기화나 정리가 필요 없습니다.</p>
@@ -544,7 +544,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="astructcwist__template__error__t_html_a8387b7652112af0af9eafb4798904e87"><div class="ttname"><a href="../../d9/d8b/structcwist__template__error__t.html#a8387b7652112af0af9eafb4798904e87">cwist_template_error_t::code</a></div><div class="ttdeci">cwist_template_error_code_t code</div><div class="ttdef"><b>Definition</b> <a href="../../de/db8/template_8h_source.html#l00041">template.h:41</a></div></div>
 <div class="ttc" id="atemplate_8h_html"><div class="ttname"><a href="../../de/db8/template_8h.html">template.h</a></div><div class="ttdoc">Simple template engine.</div></div>
 <div class="ttc" id="atemplate_8h_html_a359176508aa6d0ea909c39860d382d45a1787e77b8e024cf5d5cc850f58f41c0b"><div class="ttname"><a href="../../de/db8/template_8h.html#a359176508aa6d0ea909c39860d382d45a1787e77b8e024cf5d5cc850f58f41c0b">CWIST_TEMPLATE_ERROR_FORBIDDEN</a></div><div class="ttdeci">@ CWIST_TEMPLATE_ERROR_FORBIDDEN</div><div class="ttdef"><b>Definition</b> <a href="../../de/db8/template_8h_source.html#l00023">template.h:22</a></div></div>
-<div class="ttc" id="atemplate_8h_html_a7680d5cf55213388b5a55a0c99fdba1a"><div class="ttname"><a href="../../de/db8/template_8h.html#a7680d5cf55213388b5a55a0c99fdba1a">cwist_template_render_file_rooted</a></div><div class="ttdeci">cwist_sstring * cwist_template_render_file_rooted(const char *file_path, const cJSON *context, const char *include_root, cwist_template_error_t *error)</div><div class="ttdoc">Render a file, confining every nested {% include %} to include_root.</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d06/template_8c_source.html#l02398">template.c:2398</a></div></div>
+<div class="ttc" id="atemplate_8h_html_a7680d5cf55213388b5a55a0c99fdba1a"><div class="ttname"><a href="../../de/db8/template_8h.html#a7680d5cf55213388b5a55a0c99fdba1a">cwist_template_render_file_rooted</a></div><div class="ttdeci">cwist_sstring * cwist_template_render_file_rooted(const char *file_path, const cJSON *context, const char *include_root, cwist_template_error_t *error)</div><div class="ttdoc">Render a file, confining every nested {% include %} to include_root.</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d06/template_8c_source.html#l02446">template.c:2446</a></div></div>
 </div><!-- fragment --><p>모든 <code>{% include %}</code>는 정규화되며, root 밖의 include는 <code>CWIST_TEMPLATE_ERROR_FORBIDDEN</code>으로 실패합니다. <code>..</code> 세그먼트, 절대 경로, root 밖을 가리키는 심볼릭 링크가 모두 여기에 해당합니다. root는 include가 가리키는 파일을 바꾸지 않으며, root 밖의 파일을 거부할 뿐입니다. 메모리에 있는 템플릿에서는 상대 경로 include를 root 기준으로 해석합니다. 베어메탈 빌드에는 <code>realpath()</code>가 없으므로 모든 root를 거부합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
 <div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../de/db8/template_8h.html">cwist/core/template/template.h</a>&gt;</span></div>
@@ -595,13 +595,13 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="astructcwist__template__error__t_html_a694b474e10af5d150f7e8f50d4aadf96"><div class="ttname"><a href="../../d9/d8b/structcwist__template__error__t.html#a694b474e10af5d150f7e8f50d4aadf96">cwist_template_error_t::byte_offset</a></div><div class="ttdeci">size_t byte_offset</div><div class="ttdef"><b>Definition</b> <a href="../../de/db8/template_8h_source.html#l00042">template.h:42</a></div></div>
 <div class="ttc" id="astructcwist__template__error__t_html_a6f9405bf401688a5c6f371a0349abd64"><div class="ttname"><a href="../../d9/d8b/structcwist__template__error__t.html#a6f9405bf401688a5c6f371a0349abd64">cwist_template_error_t::tag_type</a></div><div class="ttdeci">const char * tag_type</div><div class="ttdef"><b>Definition</b> <a href="../../de/db8/template_8h_source.html#l00043">template.h:43</a></div></div>
 <div class="ttc" id="asys_2app_2app_8h_html_a20e28e85252e5fb13c3fff2c07639f21"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#a20e28e85252e5fb13c3fff2c07639f21">cwist_app_static</a></div><div class="ttdeci">cwist_error_t cwist_app_static(cwist_app *app, const char *url_prefix, const char *directory)</div><div class="ttdoc">Serves a directory of static files at a URL prefix. Files are loaded into the fixed memory pool for Z...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l02937">app.c:2937</a></div></div>
-<div class="ttc" id="atemplate_8h_html_abb5a54375acab0262e7350cebb9a8b9e"><div class="ttname"><a href="../../de/db8/template_8h.html#abb5a54375acab0262e7350cebb9a8b9e">cwist_template_render_file_ex</a></div><div class="ttdeci">cwist_sstring * cwist_template_render_file_ex(const char *file_path, const cJSON *context, cwist_template_error_t *error)</div><div class="ttdoc">Render a file with optional diagnostics, including nested includes.</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d06/template_8c_source.html#l02378">template.c:2378</a></div></div>
+<div class="ttc" id="atemplate_8h_html_abb5a54375acab0262e7350cebb9a8b9e"><div class="ttname"><a href="../../de/db8/template_8h.html#abb5a54375acab0262e7350cebb9a8b9e">cwist_template_render_file_ex</a></div><div class="ttdeci">cwist_sstring * cwist_template_render_file_ex(const char *file_path, const cJSON *context, cwist_template_error_t *error)</div><div class="ttdoc">Render a file with optional diagnostics, including nested includes.</div><div class="ttdef"><b>Definition</b> <a href="../../d6/d06/template_8c_source.html#l02426">template.c:2426</a></div></div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md1388"></a>
+<h1><a class="anchor" id="autotoc_md1454"></a>
 10. 동적 CSS Composer (WASM과 SSR)</h1>
 <p>CWIST는 단순한 백엔드를 넘어, C의 강력한 수치 연산을 바탕으로 **디자인 시스템을 런타임에 합성하는 CSS Composer**를 제공합니다. 색상의 명도(lightness)에서 Hover와 Active 상태를 수학적으로 도출하고, 곡률(roundness)과 여백(spacing)을 동적으로 계산합니다.</p>
 <p>대표적인 사용 방식 두 가지를 소개합니다.</p>
-<h2><a class="anchor" id="autotoc_md1389"></a>
+<h2><a class="anchor" id="autotoc_md1455"></a>
 방법 A: 100% 서버 사이드 렌더링 (SSR)</h2>
 <p>서버가 테마 CSS를 동적으로 생성해 렌더링 시점에 주입합니다. 사용자별 커스텀 테마를 제공할 때 매우 유용합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#include &lt;<a class="code" href="../../d2/d39/app_8h.html">cwist/app.h</a>&gt;</span></div>
@@ -647,7 +647,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 <div class="ttc" id="astructcwist__css__config_html"><div class="ttname"><a href="../../d3/dd1/structcwist__css__config.html">cwist_css_config</a></div><div class="ttdoc">Dynamic CSS configuration parameters. Contains base metrics used to extrapolate an entire design syst...</div><div class="ttdef"><b>Definition</b> <a href="../../da/d0a/css__composer_8h_source.html#l00034">css_composer.h:34</a></div></div>
 <div class="ttc" id="astructcwist__css__config_html_a8bffbf55e6a32c542a93446c294cc963"><div class="ttname"><a href="../../d3/dd1/structcwist__css__config.html#a8bffbf55e6a32c542a93446c294cc963">cwist_css_config::is_dark_mode</a></div><div class="ttdeci">bool is_dark_mode</div><div class="ttdoc">Flag to trigger dark mode palette generation.</div><div class="ttdef"><b>Definition</b> <a href="../../da/d0a/css__composer_8h_source.html#l00039">css_composer.h:39</a></div></div>
 <div class="ttc" id="astructcwist__css__config_html_ae0116284ab70b3ede5b155e641ebc784"><div class="ttname"><a href="../../d3/dd1/structcwist__css__config.html#ae0116284ab70b3ede5b155e641ebc784">cwist_css_config::primary_color</a></div><div class="ttdeci">cwist_color_rgb primary_color</div><div class="ttdoc">Base primary brand color.</div><div class="ttdef"><b>Definition</b> <a href="../../da/d0a/css__composer_8h_source.html#l00035">css_composer.h:35</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md1390"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md1456"></a>
 방법 B: React + WebAssembly (WASM)로 클라이언트 사이드 합성</h2>
 <p>CWIST의 <code><a class="el" href="../../dd/dd7/css__composer_8c.html" title="Dynamic CSS Synthesis and Color Mathematics Implementation.">css_composer.c</a></code>는 프레임워크와 독립적으로 작성되어 있습니다. 그래서 Emscripten으로 <code>.wasm</code>으로 빌드한 뒤 React 앱에 가져와 클라이언트에서 바로 연산을 실행할 수 있습니다.</p>
 <ol type="1">
@@ -689,7 +689,7 @@ $(document).ready(function(){initNavTree('df/df1/md_docs_2tutorial_2korean_2cwis
 </div><!-- fragment --></li>
 </ol>
 <hr  />
-<h2><a class="anchor" id="autotoc_md1391"></a>
+<h2><a class="anchor" id="autotoc_md1457"></a>
 마치며</h2>
 <p>C 기반 환경에서도 웹 개발이 얼마나 친숙하고 선언적일 수 있는지 이 튜토리얼에서 확인하셨기를 바랍니다. <code><a class="el" href="../../dc/da0/structcwist__app.html" title="Main Application Context.">cwist_app</a></code> 구조체가 전체 수명 주기를 소유하고 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a2e05d7cf1fd66d956d6928d465c3aa72" title="Registers a GET route handler.">cwist_app_get()</a></code> 같은 등록 함수가 라우팅을 담당한다는 점만 기억하면, 요즘 모던 프레임워크와 같은 아키텍처로 개발할 수 있습니다. </p>
 </div></div><!-- contents -->

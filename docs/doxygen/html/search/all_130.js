@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['환경_0',['환경',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1128',1,'환경'],['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1207',1,'환경']]]
+  ['홀수_20소수_20거듭제곱_20p_20e_20e_202_0',['2.2 홀수 소수 거듭제곱 p^e, e &gt;= 2',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1247',1,'']]]
 ];

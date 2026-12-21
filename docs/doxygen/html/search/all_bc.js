@@ -1,7 +1,6 @@
 var searchData=
 [
-  ['예제_0',['예제',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md636',1,'예제'],['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md947',1,'예제'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md921',1,'예제'],['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md892',1,'예제'],['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md875',1,'예제'],['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md858',1,'예제'],['../d8/d3f/md_docs_2ko_2api_2json.html#autotoc_md799',1,'예제'],['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md785',1,'예제'],['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md761',1,'예제'],['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md722',1,'예제'],['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md700',1,'예제'],['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md682',1,'예제'],['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md672',1,'예제'],['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md716',1,'핸들러 예제'],['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md1160',1,'4. 실행 가능한 예제']]],
-  ['예제_20배포하기_1',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]],
-  ['예제_3a_20othello_20web_2',['예제: Othello Web',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md1174',1,'']]],
-  ['예제_3a_20service_20worker_20앱_3',['실행 가능한 예제: Service Worker 앱',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md972',1,'']]]
+  ['영속_20미러_0',['NukeDB 영속 미러',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md718',1,'']]],
+  ['영속_20작업_20큐_1',['영속 작업 큐',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md831',1,'']]],
+  ['영속_20작업_20큐_20cwist_20sys_20job_20durable_5fqueue_20h_2',['영속 작업 큐 (&lt;cwist/sys/job/durable_queue.h&gt;)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md638',1,'']]]
 ];

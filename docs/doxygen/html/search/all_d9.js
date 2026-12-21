@@ -1,7 +1,5 @@
 var searchData=
 [
-  ['저수준_20업그레이드_20및_20리액터_20연결_0',['저수준 업그레이드 및 리액터 연결',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md680',1,'']]],
-  ['저수준_20sql_1',['저수준 SQL',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md839',1,'']]],
-  ['저장소_2',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md622',1,'']]],
-  ['저지연_20실행_3',['튜닝한 저지연 실행',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1242',1,'']]]
+  ['재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
+  ['재시작_20백업_20복원_1',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1118',1,'']]]
 ];

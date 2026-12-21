@@ -118,6 +118,7 @@ var http_8c =
     [ "cwist_http_response_stream_finalize", "dd/d43/http_8c.html#af4c862dc3e05fbac89c2f60bf9de1bd9", null ],
     [ "cwist_http_response_stream_write", "dd/d43/http_8c.html#ace06c2480b3478854284f05abb9cdca5", null ],
     [ "cwist_http_send_error_response", "dd/d43/http_8c.html#a3377a3dcb14626b4161179a67b33319e", null ],
+    [ "cwist_http_send_raw_async", "dd/d43/http_8c.html#abb3d87ecbd5cee0852e12622994ee4e1", null ],
     [ "cwist_http_send_response", "dd/d43/http_8c.html#a770973e3aeea4a05dd890982a2afc76e", null ],
     [ "cwist_http_send_response_async", "dd/d43/http_8c.html#a233e53375b8435e1630c67f378b48d05", null ],
     [ "cwist_http_send_response_coalesced", "dd/d43/http_8c.html#a1000ed391a7d93b2d907d5f940df90ec", null ],

@@ -484,7 +484,7 @@ Functions</h2></td></tr>
 
 <p>Complete the exchange with an error status and close the connection. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00614">614</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00616">616</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 </div>
 </div>
@@ -520,9 +520,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00105">105</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00106">106</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00753">tail</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00755">tail</a>.</p>
 
 </div>
 </div>
@@ -542,9 +542,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00623">623</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00625">625</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00635">cwist_async_stream_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00637">cwist_async_stream_start()</a>.</p>
 
 </div>
 </div>
@@ -577,9 +577,9 @@ Functions</h2></td></tr>
 <p>Defer the response for the current request. </p>
 <p>Call from inside a route handler and return immediately afterwards; the handler must not touch <code>req</code> or <code>res</code> after this call. Ownership of both objects transfers to the returned handle. Framework middleware may finish its synchronous posthandler work before dispatch acknowledges the transfer. A foreign producer waits for that acknowledgement before mutating or sending the exchange. Do not join or otherwise wait for a completing producer from the handler/middleware. Inline completion claims and records the response, but sending and cleanup wait until dispatch/middleware unwind. This also permits inline abort when scheduling a producer fails, without another allocation or scheduler. </p><dl class="section return"><dt>Returns</dt><dd>Handle to complete later, or NULL on allocation failure (the framework falls back to answering whatever the handler wrote). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00181">181</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00182">182</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00182">cwist_http_request::app</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00252">cwist_http_response::async</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00194">cwist_http_request::async_conn</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d0/dbc/async__tls_8c_source.html#l00038">cwist_async_record_pending()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00587">cwist_h2_async_queue_acquire()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00769">cwist_h3_async_queue_acquire()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00724">cwist_h3_pending_acquire()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00302">cwist_http_reactor_generation()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00251">cwist_http_response::deferred</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00197">cwist_http_request::h2_queue</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00196">cwist_http_request::https_conn</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00074">cwist_http_request::keep_alive</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00661">cwist_http_async_conn::reactor</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00077">cwist_http_request::stream_id</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00182">cwist_http_request::app</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00252">cwist_http_response::async</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00194">cwist_http_request::async_conn</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00075">cwist_http_request::client_fd</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d0/dbc/async__tls_8c_source.html#l00038">cwist_async_record_pending()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00589">cwist_h2_async_queue_acquire()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00769">cwist_h3_async_queue_acquire()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00724">cwist_h3_pending_acquire()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00302">cwist_http_reactor_generation()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00251">cwist_http_response::deferred</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00197">cwist_http_request::h2_queue</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00196">cwist_http_request::https_conn</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00074">cwist_http_request::keep_alive</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00661">cwist_http_async_conn::reactor</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00077">cwist_http_request::stream_id</a>.</p>
 
 </div>
 </div>
@@ -601,7 +601,7 @@ Functions</h2></td></tr>
 
 <p>Internal: on the dispatch thread, after all middleware has unwound. Call exactly once; do not touch the exchange after this release-publication. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00292">292</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00293">293</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00052">CWIST_ASYNC_ACKED</a>, <a class="el" href="../../d6/d73/async__internal_8h.html#ac18dbc06e0fd4adf751239bd5b9d1875">cwist_async_forget_handle()</a>, and <a class="el" href="../../db/d84/async_8c_source.html#l00051">CWIST_ASYNC_PUBLISHED</a>.</p>
 
@@ -623,7 +623,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00101">101</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00102">102</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 </div>
 </div>
@@ -644,7 +644,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Return whether <a class="el" href="../../de/d91/async_8h.html#aa7497b55c03864f9357f57a4d8a3a4a9" title="Defer the response for the current request.">cwist_async_defer()</a> handed an HTTP/1.1 HTTPS connection to its completion on this thread since the last call, and clear the flag (deferring an h2 stream leaves the conn with the h2 loop). The HTTPS pool worker checks this instead of conn-&gt;deferred: once the dispatch ack is published the completion owns the conn and may already have closed or resubmitted it. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00175">175</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00176">176</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 </div>
 </div>
@@ -664,7 +664,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00631">631</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00633">633</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 </div>
 </div>
@@ -686,11 +686,11 @@ Functions</h2></td></tr>
 
 <p>Release a reference acquired with <a class="el" href="../../de/d91/async_8h.html#a1ca4ddf51cd2ebb5df71fb044776c837" title="Retain a live handle for a producer that may outlive completion. Must be called while the caller alre...">cwist_async_retain()</a>. Does not complete or abort the exchange. NULL is accepted. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00254">254</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00255">255</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/d73/async__internal_8h.html#ac18dbc06e0fd4adf751239bd5b9d1875">cwist_async_forget_handle()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../de/daf/http3_8c_source.html#l00774">cwist_h3_async_queue_release()</a>, and <a class="el" href="../../de/daf/http3_8c_source.html#l00729">cwist_h3_pending_release()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00563">cwist_async_set_timeout()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00565">cwist_async_set_timeout()</a>.</p>
 
 </div>
 </div>
@@ -710,7 +710,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00097">97</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00098">98</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 </div>
 </div>
@@ -760,7 +760,7 @@ Functions</h2></td></tr>
 
 <p>Complete the exchange with a simple body response. Thread-safe and one-shot: the first of respond/respond_with/abort wins, later calls return false. <code>body</code> is copied. A winning foreign call may wait for dispatch/middleware to return. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00575">575</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00577">577</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00035">CWIST_HTTP_INTERNAL_ERROR</a>.</p>
 
@@ -794,7 +794,7 @@ Functions</h2></td></tr>
 
 <p>Complete the exchange with a caller-built response. On success the framework takes ownership of <code>res</code> (destroyed after send). On false the caller retains ownership. Build the response on the calling producer thread, or explicitly disown its GC-tracked owned allocations on their allocating thread before passing it to this producer. Borrowed data and opaque cleanup-context dependencies must remain live until destruction; the framework transfers a managed payload but cannot traverse its context. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00603">603</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00605">605</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 </div>
 </div>
@@ -816,9 +816,9 @@ Functions</h2></td></tr>
 
 <p>Retain a live handle for a producer that may outlive completion. Must be called while the caller already holds a reference, or before the dispatch handoff can complete. It cannot resurrect an expired handle. Returns <code>a</code> (NULL is accepted). Each retain requires one release. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00249">249</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00250">250</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00563">cwist_async_set_timeout()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00565">cwist_async_set_timeout()</a>.</p>
 
 </div>
 </div>
@@ -855,7 +855,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Copy <code>len</code> pipelined bytes onto <code>a</code> for the classic re-arm. Call on the dispatch thread before <a class="el" href="../../de/d91/async_8h.html#a05ff15225c324776acc3990374458c1b" title="Internal: on the dispatch thread, after all middleware has unwound. Call exactly once; do not touch t...">cwist_async_dispatch_ack()</a>. On allocation failure the exchange is downgraded to Connection: close, so the client sees the close and retries instead of waiting on requests that were dropped. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00274">274</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00275">275</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00088">cwist_http_carry::app</a>, <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00090">cwist_http_carry::bytes</a>, and <a class="el" href="../../d6/d73/async__internal_8h_source.html#l00089">cwist_http_carry::len</a>.</p>
 
@@ -889,9 +889,9 @@ Functions</h2></td></tr>
 
 <p>Answer with a 504 Gateway Timeout if the exchange is still pending after <code>ms</code> milliseconds. The timeout routes through the same completion path as a normal response. The timer holds its own handle reference until its callback runs, even if another producer wins. Default is no timeout (0). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00563">563</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00565">565</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00254">cwist_async_release()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00249">cwist_async_retain()</a>, and <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00432">cwist_scheduler_schedule()</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00255">cwist_async_release()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00250">cwist_async_retain()</a>, and <a class="el" href="../../dd/d6c/scheduler_8c_source.html#l00432">cwist_scheduler_schedule()</a>.</p>
 
 </div>
 </div>
@@ -928,9 +928,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Emit the terminating chunk (when <code>ok</code> &amp;&amp; <code>chunked</code>) and finish/release <code>a</code>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00700">700</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00709">709</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03986">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02862">cwist_https_write_raw()</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03981">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02862">cwist_https_write_raw()</a>.</p>
 
 </div>
 </div>
@@ -967,9 +967,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Claim <code>a</code> and send the status line and headers of <code>res</code> immediately. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00635">635</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00637">637</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00623">cwist_async_can_stream()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00307">cwist_async_wait_dispatched()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03951">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02819">cwist_https_send_response_head()</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, and <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>.</p>
+<p class="reference">References <a class="el" href="../../db/d84/async_8c_source.html#l00625">cwist_async_can_stream()</a>, <a class="el" href="../../db/d84/async_8c_source.html#l00308">cwist_async_wait_dispatched()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03946">cwist_http_send_response_head()</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02819">cwist_https_send_response_head()</a>, <a class="el" href="../../d4/dbd/core_2sstring_2sstring_8h_source.html#l00015">cwist_sstring::data</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00049">prim__cwist_error_t::err_i16</a>, <a class="el" href="../../d3/d73/err_2cwist__err_8h_source.html#l00074">cwist_error_t::error</a>, <a class="el" href="../../d3/db2/shutdown_8c_source.html#l00025">g_cwist_running</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00088">cwist_http_response::keep_alive</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00232">cwist_http_response::stream_mode</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00083">cwist_http_response::version</a>.</p>
 
 </div>
 </div>
@@ -1012,9 +1012,9 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Write one body chunk (chunk-framed when <code>chunked</code> is true, raw otherwise). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00663">663</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00671">671</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l04001">cwist_http_write_chunk()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03986">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02862">cwist_https_write_raw()</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l03996">cwist_http_write_chunk()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03981">cwist_http_write_raw()</a>, and <a class="el" href="../../d2/db2/https_8c_source.html#l02862">cwist_https_write_raw()</a>.</p>
 
 </div>
 </div>
@@ -1037,9 +1037,9 @@ Functions</h2></td></tr>
 <p>Wait until dispatch has acknowledged the handoff of <code>a</code>. </p>
 <p>A producer on another thread must not read or mutate the deferred request or response until dispatch and the middleware chain have unwound: until then the dispatch thread still reads the response (including res-&gt;deferred) and may send and destroy it. Call this on the producer before touching req/res directly; respond, respond_with and abort already wait on their own. Returns immediately on the dispatch thread itself (an inline producer runs before the acknowledgement by construction) and for NULL. The wait is short: dispatch acknowledges as soon as the handler and middleware return. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00307">307</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../db/d84/async_8c_source.html#l00308">308</a> of file <a class="el" href="../../db/d84/async_8c_source.html">async.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00635">cwist_async_stream_start()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../db/d84/async_8c_source.html#l00637">cwist_async_stream_start()</a>.</p>
 
 </div>
 </div>

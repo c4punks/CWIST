@@ -228,7 +228,127 @@ Shared sessions (intrusive ref count)</h2>
 Manager</h2>
 <ul>
 <li><code>void <a class="el" href="../../d7/d95/session__manager_8h.html#ace62b9475e52a9b0ffd9a43c68b5613d" title="Initialize session manager.">session_manager_init(struct session_manager *manager, uint8_t *buffer, size_t capacity)</a></code></li>
-<li><code>void <a class="el" href="../../d7/d95/session__manager_8h.html#a43b8cdaf9e6cddea3bc2562fef1d0cdb" title="Reset session manager.">session_manager_reset(struct session_manager *manager)</a></code> </li>
+<li><code>void <a class="el" href="../../d7/d95/session__manager_8h.html#a43b8cdaf9e6cddea3bc2562fef1d0cdb" title="Reset session manager.">session_manager_reset(struct session_manager *manager)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md50"></a>
+Query &amp; Cookies</h1>
+<h2><a class="anchor" id="autotoc_md51"></a>
+Query map (&lt;cwist/net/http/query.h&gt;)</h2>
+<ul>
+<li><code>size_t <a class="el" href="../../d1/d7a/net_2http_2query_8h.html#ae864f964af96dadfe3e464281a929ca9" title="Retrieve all values stored for a key in parse order.">cwist_query_map_get_all(cwist_query_map *map, const char *key, const char **out_values, size_t max_values)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md52"></a>
+Cookies (&lt;cwist/net/http/cookie.h&gt;)</h2>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d5/dfd/cookie_8h.html#aa3383c1956a9fe2ed354142f91dcf1ca" title="Add a Set-Cookie header with optional RFC 6265 Expires and CHIPS Partitioned attributes.">cwist_cookie_set_ex(cwist_http_response *res, const char *name, const char *value, const cwist_cookie_options *opts, const char *expires_http_date, bool partitioned)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md53"></a>
+JSON Builder (&lt;cwist/core/utils/json_builder.h&gt;)</h1>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a90231fc55af01ee34ea57bf678dd4f86" title="Add a signed 64-bit integer value.">cwist_json_add_int64(cwist_json_builder *b, const char *key, int64_t val)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#af88df623b4dbeb2635d09ed18ab91a0e" title="Add an unsigned 64-bit integer value.">cwist_json_add_uint64(cwist_json_builder *b, const char *key, uint64_t val)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a5ffe784e48e96f001fc51a6e7914422d" title="Add a finite IEEE-754 double value.">cwist_json_add_double(cwist_json_builder *b, const char *key, double val)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a50f66b50fe71cfdf6e84f39229353ff4" title="Add a pre-serialized raw JSON value verbatim.">cwist_json_add_raw(cwist_json_builder *b, const char *key, const char *raw_json)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md54"></a>
+Database &amp; Connection Pools</h1>
+<h2><a class="anchor" id="autotoc_md55"></a>
+SQLite (&lt;cwist/core/db/sql.h&gt;, &lt;cwist/core/db/pool.h&gt;)</h2>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a9d078c61909fe988f0ab11c2fc1afbae" title="Execute a parameterized SQL statement without returning rows.">cwist_db_exec_params(cwist_db *db, const char *sql, int n_params, const char *const *param_values)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a7f1189af0dff9d709b30508ba0cb8498" title="Execute a parameterized SQL query and collect every row into a cJSON array.">cwist_db_query_params(cwist_db *db, const char *sql, int n_params, const char *const *param_values, cJSON **result)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../db/db7/pool_8h.html#a9b716af52d3f7aa607d430a0b40846dd" title="Execute a parameterized non-query using a pooled connection.">cwist_db_pool_exec_params(cwist_db_pool_t *pool, const char *sql, int n_params, const char *const *param_values)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../db/db7/pool_8h.html#a1b85cb3145af8dab74b3b9843e44e064" title="Execute a parameterized query using a pooled connection.">cwist_db_pool_query_params(cwist_db_pool_t *pool, const char *sql, int n_params, const char *const *param_values, cJSON **result)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md56"></a>
+PostgreSQL (&lt;cwist/core/db/pg.h&gt;)</h2>
+<ul>
+<li><code>bool <a class="el" href="../../d1/da5/pg_8h.html#ac24fae2bc42a61fa36930080c8326a8b" title="Perform an active health check on a PostgreSQL connection.">cwist_pg_ping(cwist_pg_t *pg)</a></code></li>
+<li><code>void <a class="el" href="../../d1/da5/pg_8h.html#abf312f271153a71ab052861c728e659d" title="Configure the per-query timeout in milliseconds for a PostgreSQL connection.">cwist_pg_set_timeout_ms(cwist_pg_t *pg, int query_timeout_ms)</a></code></li>
+<li><code>cwist_pg_pool_t *cwist_pg_pool_create(const char *conninfo, size_t size)</code></li>
+<li><code>void <a class="el" href="../../d1/da5/pg_8h.html#a792f0872b1dc8fe6edf2e0458471b572" title="Destroy a PostgreSQL connection pool after all leased connections return.">cwist_pg_pool_destroy(cwist_pg_pool_t *pool)</a></code></li>
+<li><code>cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool)</code></li>
+<li><code>void <a class="el" href="../../d1/da5/pg_8h.html#a5468433212a0c64f92ab2bd15cb05741" title="Release a leased connection back to the PostgreSQL pool.">cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d1/da5/pg_8h.html#a656ea1735d37c77c35d352521d00a7d6" title="Execute a raw SQL statement using a pooled PostgreSQL connection.">cwist_pg_pool_exec(cwist_pg_pool_t *pool, const char *sql)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d1/da5/pg_8h.html#a7c1194f96fad15a1158f0ed61c919380" title="Execute a parameterized SQL query using a pooled PostgreSQL connection.">cwist_pg_pool_exec_params(cwist_pg_pool_t *pool, const char *sql, int n_params, const char *const *param_values, cJSON **out_rows)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md57"></a>
+MySQL / MariaDB (&lt;cwist/core/db/mysql.h&gt;)</h2>
+<ul>
+<li><code>bool <a class="el" href="../../de/d53/mysql_8h.html#a720407e62798fb7f55dc48bb826cceac" title="Perform an active health check on a MySQL/MariaDB connection via mysql_ping().">cwist_mysql_ping(cwist_mysql_t *mysql)</a></code></li>
+<li><code>cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size)</code></li>
+<li><code>void <a class="el" href="../../de/d53/mysql_8h.html#a2a9217b96d527bce1865bace6a331d91" title="Destroy a MySQL/MariaDB connection pool after all leased connections return.">cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool)</a></code></li>
+<li><code>cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool)</code></li>
+<li><code>void <a class="el" href="../../de/d53/mysql_8h.html#ae49e59eb98eb45c8c28a363fff2a5810" title="Release a leased connection back to the MySQL/MariaDB pool.">cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../de/d53/mysql_8h.html#ad9ac002a16aefc9110fa03da1478162a" title="Execute a raw SQL statement using a pooled MySQL/MariaDB connection.">cwist_mysql_pool_exec(cwist_mysql_pool_t *pool, const char *sql)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../de/d53/mysql_8h.html#a3f4dddf9ac54f31a3f90ebefd2ae7d3d" title="Execute a parameterized SQL query using a pooled MySQL/MariaDB connection.">cwist_mysql_pool_exec_params(cwist_mysql_pool_t *pool, const char *sql, int n_params, const char *const *param_values, cJSON **out_rows)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md58"></a>
+HTTP Client (&lt;cwist/net/http/http_client.h&gt;)</h1>
+<ul>
+<li><code>void <a class="el" href="../../d9/df2/http__client_8h.html#ab37657807204e9b845310749d6209564" title="Set TCP/TLS connection timeout in milliseconds.">cwist_http_client_set_connect_timeout_ms(cwist_http_client *client, long timeout_ms)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d9/df2/http__client_8h.html#ab2b0da1841c7a54c99116c2aabd056a0" title="Configure an outbound HTTP/HTTPS/SOCKS proxy URL.">cwist_http_client_set_proxy(cwist_http_client *client, const char *proxy_url)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d9/df2/http__client_8h.html#a4cc804901b459dcc6972c9cd4b9ed7c3" title="Configure a client TLS certificate and optional private key (mTLS).">cwist_http_client_set_client_cert(cwist_http_client *client, const char *cert_path, const char *key_path)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md59"></a>
+GraphQL Subscriptions (&lt;cwist/net/graphql/graphql_ws.h&gt;)</h1>
+<ul>
+<li><code>void <a class="el" href="../../da/dc7/net_2graphql_2graphql__ws_8h.html#ad01f07758da5161ab6c7ef39c152f044">cwist_graphql_ws_set_auth_cb(cwist_graphql_ws_t *ws, cwist_graphql_ws_auth_fn cb, void *user_data)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md60"></a>
+Redis &amp; NATS</h1>
+<h2><a class="anchor" id="autotoc_md61"></a>
+Redis (&lt;cwist/net/redis/cwist_redis.h&gt;)</h2>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d0/d39/cwist__redis_8h.html#a5092ce185cf57df949ab3db832bac818" title="Subscribe to channel patterns (PSUBSCRIBE) with binary-safe payload delivery.">cwist_redis_psubscribe(cwist_redis_t *r, const char **patterns, size_t count, cwist_redis_msg_bin_cb cb, void *user_data)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d0/d39/cwist__redis_8h.html#ab5061fe147a532b4644ca52e33363fbb" title="Configure AUTH password automatically applied to pooled and reconnected connections.">cwist_redis_pool_set_auth(cwist_redis_pool_t *pool, const char *password)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d0/d39/cwist__redis_8h.html#a08af792384096b235d2e08cefae7570a" title="Configure logical database index (SELECT) automatically applied to pooled and reconnected connections...">cwist_redis_pool_set_db(cwist_redis_pool_t *pool, int db_index)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md62"></a>
+NATS (&lt;cwist/net/nats/cwist_nats.h&gt;)</h2>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d1/de1/cwist__nats_8h.html#a2e3c3037b1f573556fab8bfbb3bb10eb" title="Publish a binary payload without forcing a blocking per-message flush RTT.">cwist_nats_publish_bytes(cwist_nats_t *nc, const char *subject, const void *data, size_t len)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d1/de1/cwist__nats_8h.html#afb3a08f9ba018ed442a70038c0c4af4a" title="Flush buffered outgoing NATS messages with an optional timeout in milliseconds.">cwist_nats_flush(cwist_nats_t *nc, int timeout_ms)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d1/de1/cwist__nats_8h.html#ab322ac7f6b65cfe150dcf49e663e5801" title="Unsubscribe and cleanly destroy the active subscription on nc.">cwist_nats_unsubscribe(cwist_nats_t *nc)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md63"></a>
+Security, Middleware, Telemetry &amp; Health</h1>
+<h2><a class="anchor" id="autotoc_md64"></a>
+JWT (&lt;cwist/security/jwt/jwt.h&gt;)</h2>
+<ul>
+<li><code>cwist_jwt_claims *cwist_jwt_verify_es256_with_leeway(const char *token, const char *public_key_pem, long leeway_seconds)</code></li>
+<li><code>cwist_jwt_claims *cwist_jwt_verify_ed25519_with_leeway(const char *token, const char *public_key_pem, long leeway_seconds)</code></li>
+<li><code>char *cwist_jwt_sign_rs256(const char *payload_json, const char *private_key_pem, long exp_seconds)</code></li>
+<li><code>cwist_jwt_claims *cwist_jwt_verify_rs256(const char *token, const char *public_key_pem)</code></li>
+<li><code>bool <a class="el" href="../../d5/d6c/jwt_8h.html#ad1d63be3b7c200e9253ca9c9186f8d1a" title="Validate standard registered claims (&quot;iss&quot;, &quot;aud&quot;, &quot;sub&quot;).">cwist_jwt_claims_check(const cwist_jwt_claims *claims, const char *expected_iss, const char *expected_aud, const char *expected_sub)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md65"></a>
+WAF &amp; CSRF (&lt;cwist/sys/app/waf.h&gt;, &lt;cwist/sys/app/csrf.h&gt;)</h2>
+<ul>
+<li><code>int <a class="el" href="../../d0/d2a/waf_8h.html#a1d9cf3b5dc82cf839a2ffb35d2df7790" title="Register a custom case-insensitive WAF signature pattern.">cwist_waf_add_rule(const char *pattern)</a></code></li>
+<li><code>void <a class="el" href="../../d0/d2a/waf_8h.html#aee20d6eccf784a76141db11721109e3c" title="Toggle WAF audit (detect-only) mode.">cwist_waf_set_audit_mode(bool audit_only)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../df/d1b/csrf_8h.html#a30569b00fba21688b4d0dd27f720ed6b" title="Generate a fresh signed CSRF token, update req, and set the cookie on res.">cwist_csrf_rotate_token(cwist_http_request *req, cwist_http_response *res)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md66"></a>
+CORS &amp; OpenTelemetry (&lt;cwist/sys/app/middleware.h&gt;, &lt;cwist/sys/app/otel.h&gt;)</h2>
+<ul>
+<li><code>cwist_middleware_func <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aeacf51c37e5edd3ed1c3409310b1b7e4" title="Configure CORS with an explicit origin allowlist, credentials flag, allowed methods/headers,...">cwist_mw_cors_config(const char *const *allowed_origins, size_t origin_count, bool allow_credentials, const char *allowed_methods, const char *allowed_headers, int max_age_seconds)</a></code></li>
+<li><code>cwist_middleware_func <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#accb52384a62e90d75f0c77b40a363f16" title="OpenTelemetry tracing middleware.">cwist_mw_otel_trace(const cwist_otel_cfg_t *cfg)</a></code></li>
+<li><code>const char *cwist_mw_otel_get_trace_id(const <a class="el" href="../../dd/d68/structcwist__http__request.html">cwist_http_request</a> *req)</code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d6/d4f/otel_8h.html#a3d5d38ac434a2c20f9d5ad5da46dae56" title="Attach or update a custom HTTP header sent on OTLP/HTTP span exports.">cwist_otel_set_header(const char *name, const char *value)</a></code></li>
+</ul>
+<h2><a class="anchor" id="autotoc_md67"></a>
+Health Probes (&lt;cwist/sys/health/healthz.h&gt;)</h2>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../d2/dec/healthz_8h.html#a73529a7aae5267e313032fc8b50c2033" title="Register a probe tagged with liveness/readiness kind flags.">cwist_healthz_add_probe_ex(cwist_healthz_t *hz, const char *name, cwist_healthz_probe_fn fn, void *user_data, int flags)</a></code></li>
+<li><code>bool <a class="el" href="../../d2/dec/healthz_8h.html#a78cb326e4062b26b24a2e2ca0300a211" title="Evaluate probes matching kind and optionally serialize JSON output.">cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, size_t out_cap)</a></code></li>
+</ul>
+<h1><a class="anchor" id="autotoc_md68"></a>
+Durable Job Queue (&lt;cwist/sys/job/durable_queue.h&gt;)</h1>
+<ul>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../dd/d3c/durable__queue_8h.html#a79bc9cf6cff58db40ecabcbdbe048ff1" title="Persist a job scheduled to become claimable after delay_ms.">cwist_job_queue_enqueue_delayed(cwist_job_queue_t *q, const char *type, const void *payload, size_t len, uint64_t delay_ms, char *out_id, size_t out_id_cap)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../dd/d3c/durable__queue_8h.html#ad7fa8b87bb71e1a22f726348bc051270" title="Refresh the visibility lease of an in-flight claimed job.">cwist_job_queue_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job, uint64_t extra_ms)</a></code></li>
+<li><code><a class="el" href="../../d4/d50/structcwist__error__t.html" title="Integrated error structure used throughout the system.">cwist_error_t</a> <a class="el" href="../../dd/d3c/durable__queue_8h.html#ae34cfce5dca01da633e424f6ec8130aa" title="Move up to max_count dead-lettered jobs back onto the ready queue.">cwist_job_queue_replay_dead(cwist_job_queue_t *q, size_t max_count, size_t *out_replayed)</a></code> </li>
 </ul>
 </div></div><!-- contents -->
 </div><!-- PageDoc -->

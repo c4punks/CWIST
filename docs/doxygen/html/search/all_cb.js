@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['위의_20c1m_0',['결과 (2026-10-18, dev): TLS 위의 C1M',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md1121',1,'']]],
-  ['위의_20http_1',['raw lwIP 위의 HTTP',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md1068',1,'']]],
-  ['위치_2',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1035',1,'']]]
+  ['웹_20개발_20튜토리얼_20a_20to_20z_0',['CWIST 웹 개발 튜토리얼 (A to Z)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html',1,'']]],
+  ['웹_20서버_20벤치마크_20방법론_1',['웹 서버 벤치마크 방법론',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]]
 ];

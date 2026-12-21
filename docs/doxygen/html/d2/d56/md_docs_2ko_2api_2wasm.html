@@ -108,12 +108,12 @@ $(document).ready(function(){initNavTree('d2/d56/md_docs_2ko_2api_2wasm.html','.
   <div class="headertitle"><div class="title">WebAssembly에서 동작하는 CWIST (WASI 컴포넌트 파이프라인)</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md965"></a> </p><blockquote class="doxtable">
+<div class="textblock"><p><a class="anchor" id="autotoc_md1031"></a> </p><blockquote class="doxtable">
 <p>&zwj;<b>Note:</b> 레거시 Emscripten 브라우저 번들은 은퇴했고 WASI 컴포넌트 파이프라인으로 대체되었습니다(이슈 #203). WIT 계약, WASI 0.2/0.3 세부 사항, 브라우저 및 Node 트랜스파일링 내부 구조는 <a class="el" href="../../dd/d41/md_docs_2ko_2api_2wasm-component.html">wasm-component.md</a>를, 독립형 WASI 소켓 서버는 <a class="el" href="../../d0/d3c/md_docs_2ko_2api_2wasi.html">wasi.md</a>를 참고하세요. </p>
 </blockquote>
 <p>CWIST는 <code>wasi-sdk</code>를 통해 WASI 컴포넌트(<code>wit/cwist.wit</code>, <code>world cwist-guest</code> / <code>world cwist-guest-stream</code>)로 컴파일되며, <code>jco</code> 트랜스파일링과 <code>cwist-wasm</code> 어댑터(<code>wasm/npm/</code>)를 통해 JS에서 구동됩니다. HTTP/1.1 요청이 바이트로 들어가면 라우터, 미들웨어, 핸들러가 WASM 게스트 안에서 실행되고, 직렬화한 HTTP 응답이 호스트로 돌아옵니다.</p>
 <p>이 페이지는 지원 범위, 빌드 및 테스트 방법, 그리고 인메모리 디스패치, 데이터베이스, 세션, 스트리밍 API를 설명합니다. 최소 게스트 예제는 <code>tests/wasm_component_guest.c</code>에, Service Worker 호스트 뒤에서 <code>app.component.wasm</code>으로 실행되는 전체 앱은 <code>example/wasm-service-worker/</code>에 있습니다.</p>
-<h1><a class="anchor" id="autotoc_md966"></a>
+<h1><a class="anchor" id="autotoc_md1032"></a>
 빌드</h1>
 <p><code>wasi-sdk</code>(<code>WASI_SDK</code>), <code>wit-bindgen</code>, <code>wasm-tools</code>, <code>wasmtime</code>과 <code>jco</code> 트랜스파일링 및 어댑터 테스트를 위한 <code>node</code>/<code>npm</code>이 필요합니다.</p>
 <div class="fragment"><div class="line">make component-guest     # .component-build/&lt;target&gt;/guest.component.wasm 생성</div>
@@ -122,7 +122,7 @@ $(document).ready(function(){initNavTree('d2/d56/md_docs_2ko_2api_2wasm.html','.
 <div class="line">make wasm-sw-example     # example/wasm-service-worker/build/app.component.wasm + site/ 빌드</div>
 <div class="line">make wasm-sw-smoke       # node에서 example/wasm-service-worker/smoke.js 실행</div>
 </div><!-- fragment --><p>WASI 컴포넌트 빌드는 네이티브 라이브러리와 별도이며 <code>make test</code>나 <code>make all</code>에는 포함되지 <b>않습니다</b>. WASI 0.3(<code>wasm32-wasip3</code>) 게스트와 <code>cwist-guest-stream</code> 기반 SSE 스트리밍은 <a class="el" href="../../dd/d41/md_docs_2ko_2api_2wasm-component.html">wasm-component.md</a>의 <code>make component-smoke-p3</code>, <code>make component-stream-smoke-p3</code>를 참고하세요.</p>
-<h1><a class="anchor" id="autotoc_md967"></a>
+<h1><a class="anchor" id="autotoc_md1033"></a>
 WASM 빌드에 들어가는 것</h1>
 <p>소켓에 의존하지 않는 서브시스템만 들어갑니다.</p>
 <ul>
@@ -135,7 +135,7 @@ WASM 빌드에 들어가는 것</h1>
 <li><code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>(SQLite). blob 형태의 데이터베이스에 쓰는 <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#ab408de543a0faa5192f1b58b48f4218a" title="Open a CWIST database from an in-memory SQLite image.">cwist_db_open_memory()</a></code>와 <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a36ca05771b0fb34059674d24d08a65b8" title="Serialize a CWIST database into a freshly allocated image buffer.">cwist_db_serialize()</a></code>도 포함합니다.</li>
 </ul>
 <p>의도적으로 뺀 것은 네이티브 소켓과 accept 루프, TLS와 BoringSSL, QUIC와 HTTP/3, gRPC(HTTP/2 필요), WebSocket 전송, 스레드와 스케줄러, 압축, DB 풀과 동기화 클라이언트입니다.</p>
-<h1><a class="anchor" id="autotoc_md968"></a>
+<h1><a class="anchor" id="autotoc_md1034"></a>
 JS에서 요청 디스패치하기</h1>
 <p><code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code>는 요청 하나를 통째로 앱에 통과시키고 직렬화한 HTTP 응답을 반환합니다. 요청 전체를 넣고 응답 전체를 받는 방식입니다. 스트리밍 전달은 아래의 <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a60ffdd2b16922c6cb25d22bc9e164208" title="Like cwist_app_dispatch_memory(), but streams the serialized response through write_fn instead of ret...">cwist_app_dispatch_stream()</a></code>과 <code>cwist_stream_req_begin/feed/end</code>를 참고하세요.</p>
 <div class="fragment"><div class="line"><span class="keywordtype">char</span> *res_buf = NULL;</div>
@@ -144,7 +144,7 @@ JS에서 요청 디스패치하기</h1>
 <div class="line"><span class="comment">/* res_buf는 힙에 할당됩니다. 다 쓰면 cwist_free()로 해제하세요 */</span></div>
 <div class="ttc" id="asys_2app_2app_8h_html_aeb91a66106e8a027272fb5b711ac0ba7"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a></div><div class="ttdeci">int cwist_app_dispatch_memory(cwist_app *app, const char *req_buf, size_t req_len, char **res_buf, size_t *res_len)</div><div class="ttdoc">Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03820">app.c:3820</a></div></div>
 </div><!-- fragment --><p>게스트 컴포넌트는 <code>&lt;<a class="el" href="../../d2/dce/wasm__component_8h.html" title="WASI component-model helpers for CWIST guest apps (issue #203).">cwist/wasm/wasm_component.h</a>&gt;</code>를 포함해 <code><a class="el" href="../../dc/da0/structcwist__app.html" title="Main Application Context.">cwist_app</a></code>을 <code>wit/cwist.wit</code>의 <code>dispatch</code> 및 <code>use-session</code> export에 연결합니다. JS 쪽에서는 <code>wasm/npm/component.js</code>의 <code>createCwistFromComponent()</code>가 fetch 형태의 <code>handle({ method, path, headers, body })</code> 함수를 제공합니다.</p>
-<h1><a class="anchor" id="autotoc_md969"></a>
+<h1><a class="anchor" id="autotoc_md1035"></a>
 WASM에서의 데이터베이스</h1>
 <p>SQLite가 <code>libcwist_wasip2_&lt;target&gt;.a</code>에 함께 컴파일되므로 <code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>는 WASM에서도 동작합니다. blob을 다루는 진입점이 두 개 있으며, WASM 인스턴스 밖에 상태를 저장하는 엣지 호스트에 알맞습니다.</p>
 <ul>
@@ -153,7 +153,7 @@ WASM에서의 데이터베이스</h1>
 </ul>
 <p>일반적인 왕복 흐름은 이렇습니다. <code>:memory:</code>를 열고 마이그레이션을 적용한 뒤 읽기 요청을 처리하고, 그다음 호스트로 다시 직렬화하거나 호스트 이미지의 읽기 전용 사본을 엽니다. <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a099cfcd65664bde1bdd00c161cf0032e" title="Execute a SQL query and collect every row into a cJSON array.">cwist_db_query()</a></code>는 행을 객체로 이루어진 cJSON 배열로 반환하며 값은 모두 문자열입니다. SQLite <code>exec</code> 콜백의 동작 그대로입니다.</p>
 <p>정적 아카이브 링크는 필요한 오브젝트만 끌어오고 핵심 WASM 오브젝트는 <code>cwist_db_*</code>를 참조하지 않으므로, <code>cwist_db_*</code>를 호출하지 않는 앱은 SQLite 크기 부담이 없습니다. <code>cwist_db_*</code>를 사용하는 앱만 SQLite를 링크하며 <code>-Wl,--gc-sections</code>가 미사용 섹션을 제거합니다.</p>
-<h1><a class="anchor" id="autotoc_md970"></a>
+<h1><a class="anchor" id="autotoc_md1036"></a>
 세션과 쿠키</h1>
 <p>세션은 <b>클라이언트 측 서명 쿠키</b>(base64 JSON 페이로드에 HMAC-SHA256 적용)입니다. 세션 상태가 요청과 함께 이동하므로 인스턴스 수명은 상관이 없습니다. WASM 인스턴스가 바뀌어도 유지되어야 하는 것은 서명 시크릿뿐입니다.</p>
 <ul>
@@ -163,7 +163,7 @@ WASM에서의 데이터베이스</h1>
 <li><b>쿠키는 호스트가 실어 나릅니다.</b> Service Worker나 fetch를 가로채는 호스트는 디스패치 응답의 <code>Set-Cookie</code> 헤더를 자기 쿠키 저장소에 복사해 두고, 이후 요청에는 저장해 둔 <code>Cookie</code> 헤더를 실어 보내야 합니다. 브라우저의 문서 쿠키 저장소는 Service Worker가 처리하는 fetch 이벤트에 자동으로 전달되지 않기 때문입니다.</li>
 </ul>
 <p><code>tests/test_wasm_stream.c</code>(네이티브)와 <code>make component-smoke</code>(<code>tests/wasm_component_test.js</code>, JS 쪽 <code>useSession</code> 왕복 및 교체한 시크릿 거부 확인)로 엔드투엔드 검증했습니다. 한 컴포넌트 인스턴스에서 설정한 세션은 같은 고정 시크릿을 쓰는 두 번째 인스턴스에서 그대로 읽히고, 다른 시크릿에서는 거부됩니다.</p>
-<h1><a class="anchor" id="autotoc_md971"></a>
+<h1><a class="anchor" id="autotoc_md1037"></a>
 경계를 넘나드는 스트리밍</h1>
 <p><code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code>는 요청 전체를 넣고 응답 전체를 받는 방식입니다. 경계 스트리밍은 전체 요청이나 응답을 하나의 연속 호스트 버퍼에 담지 않고 점진적으로 전달할 수 있게 합니다.</p>
 <ul>
@@ -172,7 +172,7 @@ WASM에서의 데이터베이스</h1>
 <li><code>cwist_stream_req_destroy(req)</code>는 시작만 했거나 일부만 채웠지만 디스패치하지 않을 요청을 해제합니다. 업로드가 취소되었거나 feed가 실패한 경우가 그렇습니다. <code>cwist_stream_req_dispatch</code>는 실패하더라도 항상 핸들을 소비하므로, 둘 중 하나만 호출해야 하고 디스패치한 뒤에는 <code>cwist_stream_req_destroy</code>를 호출하면 안 됩니다. NULL을 넘기면 아무 일도 하지 않습니다.</li>
 </ul>
 <p>WASI 0.3 <code>cwist-guest-stream</code> 월드(<code>wit/cwist.wit</code>)에서는 <code>dispatch-stream</code>이 비동기 호스트 import <code>c4punks:cwist/host.send-chunk</code>로 각 청크를 전달하며, <code>cwist-wasm</code> 어댑터는 이를 백프레셔가 있는 <code>handle.stream(init, onChunk)</code>으로 노출합니다(<a class="el" href="../../dd/d41/md_docs_2ko_2api_2wasm-component.html">wasm-component.md</a> 참고).</p>
-<h1><a class="anchor" id="autotoc_md972"></a>
+<h1><a class="anchor" id="autotoc_md1038"></a>
 실행 가능한 예제: Service Worker 앱</h1>
 <p><code>example/wasm-service-worker/</code>는 라우팅, zod 검증, 템플릿 렌더링, <code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>, 서명 쿠키 세션을 한데 쓰는 엔드투엔드 WASI 컴포넌트 앱이며, fetch를 가로채는 Service Worker 호스트 뒤에서 동작합니다.</p>
 <ul>
@@ -181,7 +181,7 @@ WASM에서의 데이터베이스</h1>
 <li><code>smoke.js</code>: 트랜스파일된 컴포넌트를 <code>cwist-wasm</code>으로 구동하는 Node 스모크 (<code>make wasm-sw-smoke</code>)입니다. <code>make wasm-sw-browser-test</code>는 번들된 Service Worker를 Playwright 헤드리스 Chromium에서 엔드투엔드로 검증합니다.</li>
 </ul>
 <p>CI(<code>.github/workflows/wasm.yml</code>)에서 빌드하고 실행합니다.</p>
-<h1><a class="anchor" id="autotoc_md973"></a>
+<h1><a class="anchor" id="autotoc_md1039"></a>
 스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)</h1>
 <p><code>cwist_http_response_stream_begin/write/end()</code>(이슈 #201 Phase 1)는 본문을 버퍼링해서만 만들 수 있던 한계를 없앱니다. 핸들러가 응답을 청크 모드로 전환하고, 본문을 조금씩 쓴 다음, 스트림을 끝냅니다.</p>
 <ul>

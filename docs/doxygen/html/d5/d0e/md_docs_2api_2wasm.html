@@ -108,12 +108,12 @@ $(document).ready(function(){initNavTree('d5/d0e/md_docs_2api_2wasm.html','../..
   <div class="headertitle"><div class="title">CWIST on WebAssembly (WASI Component Pipeline)</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md428"></a> </p><blockquote class="doxtable">
+<div class="textblock"><p><a class="anchor" id="autotoc_md461"></a> </p><blockquote class="doxtable">
 <p>&zwj;<b>Note:</b> The legacy Emscripten browser bundle has been retired and replaced by the WASI component pipeline (issue #203). See <a class="el" href="../../d8/d77/md_docs_2api_2wasm-component.html">wasm-component.md</a> for the WIT contract, WASI 0.2/0.3 details, and browser/Node transpilation internals, and <a class="el" href="../../d6/d26/md_docs_2api_2wasi.html">wasi.md</a> for standalone WASI socket servers. </p>
 </blockquote>
 <p>CWIST compiles to WebAssembly via <code>wasi-sdk</code> as a WASI component (<code>wit/cwist.wit</code>, <code>world cwist-guest</code> / <code>world cwist-guest-stream</code>) and is driven from JS via <code>jco</code> transpilation and the <code>cwist-wasm</code> adapter (<code>wasm/npm/</code>): an HTTP/1.1 request goes in as bytes, the router + middleware + handlers run inside the WASM guest, and the serialized HTTP response comes back to the host.</p>
 <p>This page documents what is in scope, how to build and test it, and the in-memory dispatch, database, session, and streaming APIs. See <code>tests/wasm_component_guest.c</code> for a complete minimal guest and <code>example/wasm-service-worker/</code> for a full app running behind a Service Worker host as <code>app.component.wasm</code>.</p>
-<h1><a class="anchor" id="autotoc_md429"></a>
+<h1><a class="anchor" id="autotoc_md462"></a>
 Building</h1>
 <p>Requires <code>wasi-sdk</code> (<code>WASI_SDK</code>), <code>wit-bindgen</code>, <code>wasm-tools</code>, <code>wasmtime</code>, and <code>node</code>/<code>npm</code> (for <code>jco</code> transpilation and the adapter tests).</p>
 <div class="fragment"><div class="line">make component-guest     # builds .component-build/&lt;target&gt;/guest.component.wasm</div>
@@ -122,7 +122,7 @@ Building</h1>
 <div class="line">make wasm-sw-example     # builds example/wasm-service-worker/build/app.component.wasm + site/</div>
 <div class="line">make wasm-sw-smoke       # runs example/wasm-service-worker/smoke.js under node</div>
 </div><!-- fragment --><p>The WASI component build is separate from the native library and is <b>not</b> part of <code>make test</code> or <code>make all</code>. For WASI 0.3 (<code>wasm32-wasip3</code>) guests and streaming SSE over <code>cwist-guest-stream</code>, see <code>make component-smoke-p3</code> and <code>make component-stream-smoke-p3</code> in <a class="el" href="../../d8/d77/md_docs_2api_2wasm-component.html">wasm-component.md</a>.</p>
-<h1><a class="anchor" id="autotoc_md430"></a>
+<h1><a class="anchor" id="autotoc_md463"></a>
 What is in the WASM build</h1>
 <p>Socket-independent subsystems only:</p>
 <ul>
@@ -135,7 +135,7 @@ What is in the WASM build</h1>
 <li><code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code> (SQLite) including <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#ab408de543a0faa5192f1b58b48f4218a" title="Open a CWIST database from an in-memory SQLite image.">cwist_db_open_memory()</a></code> and <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a36ca05771b0fb34059674d24d08a65b8" title="Serialize a CWIST database into a freshly allocated image buffer.">cwist_db_serialize()</a></code> for blob-shaped databases</li>
 </ul>
 <p>Deliberately excluded: native sockets and the accept loop, TLS/BoringSSL, QUIC/HTTP/3, gRPC (needs HTTP/2), WebSocket transport, threads/scheduler, compression, and the DB pool/sync clients.</p>
-<h1><a class="anchor" id="autotoc_md431"></a>
+<h1><a class="anchor" id="autotoc_md464"></a>
 Request dispatch from JS</h1>
 <p><code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code> runs one whole request through the app and returns the serialized HTTP response. It is whole-request-in, whole-response-out. For streaming delivery see <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a60ffdd2b16922c6cb25d22bc9e164208" title="Like cwist_app_dispatch_memory(), but streams the serialized response through write_fn instead of ret...">cwist_app_dispatch_stream()</a></code> and <code>cwist_stream_req_begin/feed/end</code> below.</p>
 <div class="fragment"><div class="line"><span class="keywordtype">char</span> *res_buf = NULL;</div>
@@ -144,7 +144,7 @@ Request dispatch from JS</h1>
 <div class="line"><span class="comment">/* res_buf is heap-allocated; free it with cwist_free() when done */</span></div>
 <div class="ttc" id="asys_2app_2app_8h_html_aeb91a66106e8a027272fb5b711ac0ba7"><div class="ttname"><a href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7">cwist_app_dispatch_memory</a></div><div class="ttdeci">int cwist_app_dispatch_memory(cwist_app *app, const char *req_buf, size_t req_len, char **res_buf, size_t *res_len)</div><div class="ttdoc">Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...</div><div class="ttdef"><b>Definition</b> <a href="../../df/d7f/app_8c_source.html#l03820">app.c:3820</a></div></div>
 </div><!-- fragment --><p>Guest components include <code>&lt;<a class="el" href="../../d2/dce/wasm__component_8h.html" title="WASI component-model helpers for CWIST guest apps (issue #203).">cwist/wasm/wasm_component.h</a>&gt;</code> and wire their <code><a class="el" href="../../dc/da0/structcwist__app.html" title="Main Application Context.">cwist_app</a></code> to <code>wit/cwist.wit</code>'s <code>dispatch</code> and <code>use-session</code> exports; on the JS side, <code>createCwistFromComponent()</code> in <code>wasm/npm/component.js</code> exposes a fetch-shaped <code>handle({ method, path, headers, body })</code> function.</p>
-<h1><a class="anchor" id="autotoc_md432"></a>
+<h1><a class="anchor" id="autotoc_md465"></a>
 Databases under WASM</h1>
 <p>SQLite compiles into <code>libcwist_wasip2_&lt;target&gt;.a</code>, so <code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code> works in WASM with two blob-oriented entry points suited to edge hosts that persist state outside the WASM instance:</p>
 <ul>
@@ -153,7 +153,7 @@ Databases under WASM</h1>
 </ul>
 <p>Typical round trip: open <code>:memory:</code>, apply migrations, serve reads, then either serialize back to the host or open a read-only copy of the host's image. <code><a class="el" href="../../d0/dae/core_2db_2sql_8h.html#a099cfcd65664bde1bdd00c161cf0032e" title="Execute a SQL query and collect every row into a cJSON array.">cwist_db_query()</a></code> returns rows as a cJSON array of objects with all values as strings (SQLite <code>exec</code> callback semantics).</p>
 <p>Because static archive linking pulls objects on demand and no core WASM object references <code>cwist_db_*</code>, apps that do not call <code>cwist_db_*</code> pay zero SQLite size overhead; only apps that use <code>cwist_db_*</code> pull in SQLite (<code>-Wl,--gc-sections</code> strips unreferenced sections).</p>
-<h1><a class="anchor" id="autotoc_md433"></a>
+<h1><a class="anchor" id="autotoc_md466"></a>
 Sessions and cookies</h1>
 <p>Sessions are <b>client-side signed cookies</b> (HMAC-SHA256 over a base64 JSON payload), so session state travels with the request and instance lifetime is irrelevant - what must survive across WASM instances is only the signing secret:</p>
 <ul>
@@ -163,7 +163,7 @@ Sessions and cookies</h1>
 <li><b>The host carries the cookie.</b> A Service Worker or fetch-interception host must copy the <code>Set-Cookie</code> header from the dispatch response into its cookie store and send the stored <code>Cookie</code> header on subsequent requests - the browser's document cookie jar does not feed fetch events handled by a Service Worker automatically.</li>
 </ul>
 <p>Verified end to end by <code>tests/test_wasm_stream.c</code> (native) and <code>make component-smoke</code> (<code>tests/wasm_component_test.js</code>, covering JS-side <code>useSession</code> round-trip and rotated-secret rejection): a session set on one component instance reads back on a second instance with the same pinned secret, and is rejected under a different secret.</p>
-<h1><a class="anchor" id="autotoc_md434"></a>
+<h1><a class="anchor" id="autotoc_md467"></a>
 Streaming through the boundary</h1>
 <p><code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#aeb91a66106e8a027272fb5b711ac0ba7" title="Run the full router/middleware/handler pipeline on a raw HTTP/1.x request held in a memory buffer,...">cwist_app_dispatch_memory()</a></code> is whole-request-in, whole-response-out. Boundary streaming adds incremental delivery without buffering an entire response or request in one contiguous host buffer:</p>
 <ul>
@@ -172,7 +172,7 @@ Streaming through the boundary</h1>
 <li><code>cwist_stream_req_destroy(req)</code> releases a request that was begun, and maybe fed, but will not be dispatched, for example after a cancelled upload or a failed feed. <code>cwist_stream_req_dispatch</code> always consumes the handle, also when it fails, so call exactly one of the two and never <code>cwist_stream_req_destroy</code> after a dispatch. NULL is a no-op.</li>
 </ul>
 <p>In the WASI 0.3 <code>cwist-guest-stream</code> world (<code>wit/cwist.wit</code>), <code>dispatch-stream</code> pumps each chunk through the async host import <code>c4punks:cwist/host.send-chunk</code>, exposed by the <code>cwist-wasm</code> adapter as <code>handle.stream(init, onChunk)</code> with backpressure (see <a class="el" href="../../d8/d77/md_docs_2api_2wasm-component.html">wasm-component.md</a>).</p>
-<h1><a class="anchor" id="autotoc_md435"></a>
+<h1><a class="anchor" id="autotoc_md468"></a>
 Runnable example: Service Worker app</h1>
 <p><code>example/wasm-service-worker/</code> is an end-to-end WASI component app that uses routing, zod validation, template rendering, <code><a class="el" href="../../dd/d55/structcwist__db.html" title="Wrapper for Database Operations. Currently uses SQLite3.">cwist_db</a></code>, and signed-cookie sessions together behind a Service Worker fetch-interception host:</p>
 <ul>
@@ -181,7 +181,7 @@ Runnable example: Service Worker app</h1>
 <li><code>smoke.js</code> - Node smoke (<code>make wasm-sw-smoke</code>) driving the transpiled component through <code>cwist-wasm</code>; <code>make wasm-sw-browser-test</code> runs the bundled Service Worker end to end in headless Chromium via Playwright.</li>
 </ul>
 <p>Built and run in CI (<code>.github/workflows/wasm.yml</code>).</p>
-<h1><a class="anchor" id="autotoc_md436"></a>
+<h1><a class="anchor" id="autotoc_md469"></a>
 Streaming producer (handlers generate the body chunk-by-chunk)</h1>
 <p><code>cwist_http_response_stream_begin/write/end()</code> (issue #201 Phase 1) close the buffered-producer gap: a handler switches the response to chunked mode, writes the body incrementally, and ends the stream.</p>
 <ul>

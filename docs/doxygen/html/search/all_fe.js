@@ -1,8 +1,5 @@
 var searchData=
 [
-  ['쿠키_0',['세션과 쿠키',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md970',1,'']]],
-  ['쿠키_20쓰기_1',['쿠키 쓰기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md628',1,'']]],
-  ['쿠키_20읽기_2',['쿠키 읽기',['../db/d04/md_docs_2ko_2api_2cookie.html#autotoc_md625',1,'']]],
-  ['쿠키_20저장소_3',['쿠키 저장소',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md622',1,'']]],
-  ['쿠키_20api_4',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
+  ['콜백_0',['콜백',['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md928',1,'타입 및 콜백'],['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md934',1,'타입 및 콜백'],['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md744',1,'핵심 타입 및 콜백']]],
+  ['콜백_20및_20컨텍스트_1',['상수, 콜백 및 컨텍스트',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md811',1,'']]]
 ];

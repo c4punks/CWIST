@@ -1,8 +1,8 @@
 var searchData=
 [
-  ['순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1132',1,'']]],
-  ['순서_1',['순서',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md994',1,'해제 순서'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md996',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1056',1,'핸드오프 순서']]],
-  ['순서_20규격_2',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
-  ['순서_20기본_3',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1234',1,'']]],
-  ['순열_4',['2. 직교 라틴방진 순열',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1188',1,'']]]
+  ['수정으로_20해결되지_20않는_20것_0',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1089',1,'']]],
+  ['수정은_20patches_20에_20둡니다_1',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1173',1,'']]],
+  ['수정_2',['수정',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1087',1,'']]],
+  ['수칙_3',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1114',1,'']]],
+  ['수_20있습니다_4',['dev에는 실험적인 포크를 둘 수 있습니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1175',1,'']]]
 ];

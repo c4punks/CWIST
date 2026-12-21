@@ -108,8 +108,8 @@ $(document).ready(function(){initNavTree('d1/dde/md_docs_2ko_2GC.html','../../')
   <div class="headertitle"><div class="title">Full GC: CWIST의 자동 리소스 회수</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md1080"></a> 상태: <b>지원되는 옵트인 기능</b> (<code><a class="el" href="../../d8/d16/gc_8c.html" title="Thin implementation wrapper around libttak epoch-based reclamation.">src/core/mem/gc.c</a></code>, <code><a class="el" href="../../d0/daa/gc_8h.html" title="Epoch-based garbage collection wrapper.">include/cwist/core/mem/gc.h</a></code>). <code>cwist_full_gc(true)</code>는 앞으로 나올 기능이 아니라 지금 바로 호출할 수 있는 스위치입니다. 최소 예제는 튜토리얼 30(<code>tutorials/30-graceful-shutdown/</code>)에 있습니다. 아래 설계 절 여섯 개는 5절(투명한 <code>malloc</code> 가로채기)까지 모두 구현과 테스트를 마쳤습니다. 이 문서는 이 모드가 무엇을 다루고 무엇을 다루지 않는지 정하는 설계 계약으로 계속 유지합니다. 명시적인 destroy 계열 모델은 full-GC 모드를 켜든 켜지 않든 계속 완전히 지원하며, 이쪽이 기본값입니다.</p>
-<h1><a class="anchor" id="autotoc_md1081"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md1146"></a> 상태: <b>지원되는 옵트인 기능</b> (<code><a class="el" href="../../d8/d16/gc_8c.html" title="Thin implementation wrapper around libttak epoch-based reclamation.">src/core/mem/gc.c</a></code>, <code><a class="el" href="../../d0/daa/gc_8h.html" title="Epoch-based garbage collection wrapper.">include/cwist/core/mem/gc.h</a></code>). <code>cwist_full_gc(true)</code>는 앞으로 나올 기능이 아니라 지금 바로 호출할 수 있는 스위치입니다. 최소 예제는 튜토리얼 30(<code>tutorials/30-graceful-shutdown/</code>)에 있습니다. 아래 설계 절 여섯 개는 5절(투명한 <code>malloc</code> 가로채기)까지 모두 구현과 테스트를 마쳤습니다. 이 문서는 이 모드가 무엇을 다루고 무엇을 다루지 않는지 정하는 설계 계약으로 계속 유지합니다. 명시적인 destroy 계열 모델은 full-GC 모드를 켜든 켜지 않든 계속 완전히 지원하며, 이쪽이 기본값입니다.</p>
+<h1><a class="anchor" id="autotoc_md1147"></a>
 동기</h1>
 <p>지금의 CWIST는 명시적 정리를 빠짐없이 지키는 데 의존합니다. <code><a class="el" href="../../d0/d77/sys_2app_2app_8h.html#a8d6f015a001b2d189ebea808de9da254" title="Destroys the application and frees all resources.">cwist_app_destroy()</a></code>, 전송 계층의 연결과 세션 정리, 요청 아레나와 짝을 이루는 <code><a class="el" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306" title="Free memory obtained via cwist_alloc/cwist_strdup/etc.">cwist_free()</a></code>가 그 예입니다. 그래도 빈틈이 두 가지 남습니다.</p>
 <ol type="1">
@@ -117,9 +117,9 @@ $(document).ready(function(){initNavTree('d1/dde/md_docs_2ko_2GC.html','../../')
 <li>**<code>cwist_alloc</code>은 여전히 <code>cwist_free</code>를 직접 호출해야 합니다.** 하나라도 빠뜨리면 그 객체는 소유자가 살아 있는 동안 계속 누수됩니다.</li>
 </ol>
 <p>Full-GC 모드(<code>cwist_full_gc(true)</code>)는 두 빈틈을 모두 메웁니다. 꺼 두면(기본값) 지금의 명시적 모델이 추가 비용 없이 그대로 동작합니다.</p>
-<h1><a class="anchor" id="autotoc_md1082"></a>
+<h1><a class="anchor" id="autotoc_md1148"></a>
 설계</h1>
-<h2><a class="anchor" id="autotoc_md1083"></a>
+<h2><a class="anchor" id="autotoc_md1149"></a>
 1. cwist_full_gc(bool): 전역 스위치</h2>
 <div class="fragment"><div class="line"><a class="code hl_function" href="../../d0/daa/gc_8h.html#a0d7297e8d4a073c018f97fa6e7f0a372">cwist_full_gc</a>(<span class="keyword">true</span>);   <span class="comment">/* 자동 회수를 켭니다 */</span></div>
 <div class="ttc" id="agc_8h_html_a0d7297e8d4a073c018f97fa6e7f0a372"><div class="ttname"><a href="../../d0/daa/gc_8h.html#a0d7297e8d4a073c018f97fa6e7f0a372">cwist_full_gc</a></div><div class="ttdeci">void cwist_full_gc(bool enable)</div><div class="ttdoc">Enable or disable full-GC mode process-wide.</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d16/gc_8c_source.html#l00501">gc.c:501</a></div></div>
@@ -131,7 +131,7 @@ $(document).ready(function(){initNavTree('d1/dde/md_docs_2ko_2GC.html','../../')
 <li><code>cwist_alloc</code> 객체를 회수 엔진에 등록하고, <code>cwist_free</code>를 직접 호출하지 않아도 에포크 순환으로 해제합니다.</li>
 </ul>
 <p>꺼 두면 추적 장치가 전혀 동작하지 않으며, 명시적 모델은 지금의 성능 특성을 그대로 유지합니다.</p>
-<h2><a class="anchor" id="autotoc_md1084"></a>
+<h2><a class="anchor" id="autotoc_md1150"></a>
 2. 회수 엔진: libttak 에포크 GC</h2>
 <p>엔진은 libttak의 에포크 GC입니다(<code>ttak_epoch_gc</code>, <code>lib/libttak/include/ttak/mem/epoch_gc.h</code> 참고). CWIST는 이미 <code><a class="el" href="../../d8/d16/gc_8c.html" title="Thin implementation wrapper around libttak epoch-based reclamation.">src/core/mem/gc.c</a></code>에서 이 엔진을 감싸 두었습니다(<code><a class="el" href="../../d8/d25/structcwist__gc.html" title="High-level wrapper over libttak&#39;s epoch GC.">cwist_gc</a></code>, <code>cwist_reg_ptr</code>, <code>cwist_gc_rotate</code>).</p>
 <ul>
@@ -140,7 +140,7 @@ $(document).ready(function(){initNavTree('d1/dde/md_docs_2ko_2GC.html','../../')
 <li>순환은 자동일 수도 있고 수동일 수도 있습니다. 자동은 할당 힌트에 따라 주기를 조절하는 백그라운드 순환 스레드가 맡고, 수동은 이벤트 루프에서 <code>cwist_gc_rotate</code>를 호출합니다. 기존 래퍼의 동작과 같습니다.</li>
 </ul>
 <p><b>등록하면 블록의 소유권이 넘어갑니다.</b> <code>cwist_reg_ptr</code>와 <code>cwist_reg_ptr_sized</code>는 등록한 포인터의 소유권을 컨텍스트에 넘기고, 컨텍스트는 <code>cwist_gc_shutdown</code> 시점에 <code>cwist_free</code>로 그 블록을 해제합니다. <code>cwist_free</code>로 해제할 수 있는 포인터, 즉 CWIST 할당자(<code>cwist_alloc</code> 계열)에서 받은 포인터만 등록하세요. <code>cwist_free</code>를 명시적으로 호출해도 여전히 올바르게 동작합니다. 먼저 포인터를 컨텍스트에서 자동으로 분리한 뒤 해제하므로, 아래의 "명시적 free는 등록을 일찍 해제한다"는 규칙 그대로입니다. 이 점이 중요한 이유가 있습니다. libttak은 destroy 시점에 자기 트리에 남은 것을 <code>ttak_mem_free</code>로 해제하는데, 이 함수는 ttak 블록 헤더를 검증하므로 헤더가 없는 <code>cwist_alloc</code> 블록을 만나면 abort합니다. 래퍼의 레지스트리가 두 해제 경로가 만나지 않게 막아 줍니다. libttak에서 직접 할당한 포인터(<code>ttak_mem_alloc_safe</code>)는 반대 경우입니다. 이런 포인터는 libttak의 정리 방식을 그대로 따르므로 <code>ttak_epoch_gc_register(cwist_gc_raw(gc), ptr, size)</code>로 원시 컨텍스트에 등록해야 하며, 그러면 libttak이 destroy 시점에 해제합니다(<code>example/rps-showcase</code> 참고). 같은 포인터를 두 경로로 모두 등록해서는 안 됩니다.</p>
-<h2><a class="anchor" id="autotoc_md1085"></a>
+<h2><a class="anchor" id="autotoc_md1151"></a>
 3. 스레드와 프로세스 종료 스윕</h2>
 <ul>
 <li><b>스레드 종료</b>: 연결 레지스트리는 프로세스 전체에 하나 있는 테이블이며, 추적하는 핸들마다 close 함수와 <em>소유</em> 스레드를 기록합니다. pthread TLS 소멸자는 종료하는 스레드가 아직 소유한 핸들을 닫습니다. 소유자는 핸들을 추적한 스레드이며, 다른 스레드가 <code><a class="el" href="../../d0/daa/gc_8h.html#a508dbea3a902e11b26c082674079e011" title="Make the calling thread the owner of a tracked handle.">cwist_conn_registry_adopt()</a></code>를 호출하면 그 스레드로 바뀝니다. HTTPS 풀은 재개하거나 다시 제출하는 연결을 모두 adopt하므로, 종료하는 스레드가 다른 스레드에서 처리 중인 연결을 닫지 않습니다(#345).</li>
@@ -148,14 +148,14 @@ $(document).ready(function(){initNavTree('d1/dde/md_docs_2ko_2GC.html','../../')
 <li><b>untrack**은 어느 스레드에서든 O(1)로 동작합니다. **close 함수**는 레지스트리 락을 잡지 않은 상태에서 실행되므로, 그 안에서 다른 핸들을 track하거나 untrack해도 됩니다.</b></li>
 <li><b>**fork()</b>: 자식 프로세스는 빈 레지스트리로 시작합니다. 물려받은 연결은 부모의 것이므로, 자식이 <code>exit()</code>를 호출하더라도 그 연결을 닫아서는 안 됩니다.</li>
 </ul>
-<h2><a class="anchor" id="autotoc_md1086"></a>
+<h2><a class="anchor" id="autotoc_md1152"></a>
 4. 핸들 성격의 지역 변수에 쓰는 의사 RAII</h2>
 <p>스택 범위 핸들에는 CWIST가 의사 RAII 가드를 제공합니다.</p>
 <ul>
 <li>GCC와 Clang의 <code>__attribute__((cleanup))</code> 범위 가드. 변수가 범위를 벗어날 때 짝이 되는 정리 함수를 실행합니다. C에서 RAII를 실용적으로 대신하는 방법입니다.</li>
 <li>cleanup 속성을 쓸 수 없는 곳에서는 LibTTAK의 RAII 프리미티브를 그대로 빌려 씁니다.</li>
 </ul>
-<h2><a class="anchor" id="autotoc_md1087"></a>
+<h2><a class="anchor" id="autotoc_md1153"></a>
 5. 투명한 malloc 가로채기</h2>
 <p>사용자는 습관적으로 <code>cwist_alloc</code>이 아니라 <code>malloc</code>을 씁니다. 손에 익은 습관을 고쳐 주기만 기대해서는 누수가 없다고 장담할 수 없습니다. <code>&lt;<a class="el" href="../../d7/d10/intercept_8h.html" title="Opt-in, translation-unit-scoped malloc/calloc/realloc/free interception onto the full-GC epoch pipeli...">cwist/core/mem/intercept.h</a>&gt;</code>를 번역 단위별로 옵트인하면 두 표기가 똑같이 동작합니다.</p>
 <div class="fragment"><div class="line"><span class="preprocessor">#define CWIST_INTERCEPT_MALLOC</span></div>
@@ -193,10 +193,10 @@ sqlite3) 내부도 포함되는데, 이 코드들은 CWIST 헤더를 보지도 �
 <td class="markdownTableBodyNone">shim, full-GC 켬   </td><td class="markdownTableBodyRight">24.3   </td><td class="markdownTableBodyRight">+46%   </td></tr>
 </table>
 <p>"끔" 상태의 비용은 연산마다 relaxed atomic load 한 번(<code><a class="el" href="../../d0/daa/gc_8h.html#a35e613a89ca213039b7b8b80464c223c" title="Check whether full-GC mode is currently enabled.">cwist_full_gc_enabled()</a></code>)과 함수 호출 한 번이 더 드는 정도이며, <code><a class="el" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096" title="Allocate zeroed memory tracked by libttak.">cwist_alloc()</a></code>과 <code><a class="el" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306" title="Free memory obtained via cwist_alloc/cwist_strdup/etc.">cwist_free()</a></code>가 이미 치르는 오버헤드와 같습니다. "켬" 상태의 비용은 안전망 자체의 비용입니다. <code>malloc</code>과 <code>free</code> 한 쌍마다 호출 스레드의 pending 집합에 한 번 넣고 한 번 뺍니다. 살아 있는 블록이 많고 스레드가 여럿일 때 이 비용이 어떻게 달라지는지는 아래 "알려진 성능 주의 사항"을 보세요.</p>
-<h2><a class="anchor" id="autotoc_md1088"></a>
+<h2><a class="anchor" id="autotoc_md1154"></a>
 6. cwist_alloc 내부</h2>
 <p><code><a class="el" href="../../d9/d39/alloc_8c.html">src/core/mem/alloc.c</a></code>에 등록 훅이 추가됩니다. full-GC 모드에서는 모든 <code>cwist_alloc</code> 블록을 에포크 GC에 기록하므로(<code>cwist_reg_ptr_sized</code>로 크기까지 기록) 에포크 순환이 그 블록을 회수합니다. 명시적 <code>cwist_free</code>도 여전히 올바르게 동작하며, 블록의 등록을 일찍 해제할 뿐입니다.</p>
-<h2><a class="anchor" id="autotoc_md1089"></a>
+<h2><a class="anchor" id="autotoc_md1155"></a>
 7. 명시적 플러시와 회수</h2>
 <p>다음 두 가지는 반대로 짐작하기 쉽지만, 그렇게 짐작하면 틀립니다.</p>
 <ul>
@@ -220,7 +220,7 @@ sqlite3) 내부도 포함되는데, 이 코드들은 CWIST 헤더를 보지도 �
 <div class="line"><a class="code hl_function" href="../../d0/daa/gc_8h.html#a9722c1690dcf7f4e07c62bd0d1dd8047">cwist_gc_scope_flush</a>(); <span class="comment">/* cwist-ack: cwist_gc_scope_flush */</span></div>
 <div class="ttc" id="agc_8h_html_a9722c1690dcf7f4e07c62bd0d1dd8047"><div class="ttname"><a href="../../d0/daa/gc_8h.html#a9722c1690dcf7f4e07c62bd0d1dd8047">cwist_gc_scope_flush</a></div><div class="ttdeci">void cwist_gc_scope_flush(void)</div><div class="ttdoc">Retire every block still on the current thread's pending-sweep list right now, instead of waiting for...</div><div class="ttdef"><b>Definition</b> <a href="../../d8/d16/gc_8c_source.html#l00794">gc.c:794</a></div></div>
 </div><!-- fragment --><p>표시는 호출 바로 윗줄에 달아도 됩니다. 이 절은 c4punks/CWIST#347에서 나왔습니다. 한 애플리케이션이 요청 미들웨어에서 플러시를 하고 있었는데, 그 프로세스에는 회수를 구동하는 곳이 하나도 없었기 때문에 문제가 드러나지 않았을 뿐입니다.</p>
-<h1><a class="anchor" id="autotoc_md1090"></a>
+<h1><a class="anchor" id="autotoc_md1156"></a>
 동작 요약</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -238,14 +238,14 @@ sqlite3) 내부도 포함되는데, 이 코드들은 CWIST 헤더를 보지도 �
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone">정리 안전성   </td><td class="markdownTableBodyNone">호출자가 규칙을 지켜야 함   </td><td class="markdownTableBodyNone"><code>ttak_epoch_enter()</code> 안에 있는 읽기 스레드는 에포크 지연으로 보호함. 요청 처리 스레드는 그렇지 않으므로 명시적 플러시는 7절을 따라야 함   </td></tr>
 </table>
-<h1><a class="anchor" id="autotoc_md1091"></a>
+<h1><a class="anchor" id="autotoc_md1157"></a>
 목표가 아닌 것과 참고 사항</h1>
 <ul>
 <li>Full-GC 모드는 **옵트인**입니다. 기본 빌드는 추적 오버헤드가 전혀 없는 명시적 모델을 유지합니다.</li>
 <li>추적형(tracing) 가비지 컬렉터가 아닙니다. 회수는 에포크 기반이며, 프레임워크가 관리하는 리소스(연결, <code>cwist_alloc</code> 블록, 핸들러 컨텍스트의 <code>malloc</code>)로 범위가 한정됩니다.</li>
 <li>커널 수준 리소스(파일 디스크립터, TLS 세션)는 종료 스윕이 결정적으로 닫습니다. 에포크 지연은 그 뒤에 있는 메모리 회수에만 적용됩니다.</li>
 </ul>
-<h1><a class="anchor" id="autotoc_md1092"></a>
+<h1><a class="anchor" id="autotoc_md1158"></a>
 알려진 성능 주의 사항</h1>
 <p><code>cwist_full_gc(true)</code>에서는 <code><a class="el" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096" title="Allocate zeroed memory tracked by libttak.">cwist_alloc()</a></code>을 호출할 때마다 블록을 호출 스레드의 pending 집합에 넣고, <code><a class="el" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306" title="Free memory obtained via cwist_alloc/cwist_strdup/etc.">cwist_free()</a></code>를 호출할 때마다 그 블록을 뺍니다. <code><a class="el" href="../../d2/dfe/alloc_8h.html#a59e88ae09b889a715cfdec6966d9cb43" title="Duplicate a string using libttak-backed storage.">cwist_strdup()</a></code> 결과처럼 추적한 적 없는 블록이라면 조회만 하고 찾지 못한 채 끝납니다. 이 집합은 개방 주소법 해시 테이블이므로 스레드가 블록을 몇 개 들고 있든 두 연산 모두 평균 O(1)이며, 스레드의 집합은 스레드 로컬 load 한 번으로 찾습니다. 스레드마다 자기 집합이 따로 있고 공유 락은 없습니다.</p>
 <p><code>tests/bench_full_gc_tracking.c</code>(<code>make bench_full_gc_tracking</code>)는 스레드에 추적 블록 N개를 살려 둔 상태에서 이 비용을 측정합니다. 환경은 GitHub Actions <code>ubuntu-latest</code>(AMD EPYC 7763, vCPU 4개)이고, 측정마다 200000쌍을 실행해 3회 실행의 중앙값을 냈습니다. 값은 <code><a class="el" href="../../d2/dfe/alloc_8h.html#aeba69949fe17751318e6b5fc84a74096" title="Allocate zeroed memory tracked by libttak.">cwist_alloc()</a></code>과 <code><a class="el" href="../../d2/dfe/alloc_8h.html#a220abeebe2823e72511d1690fc561306" title="Free memory obtained via cwist_alloc/cwist_strdup/etc.">cwist_free()</a></code> 한 쌍당 ns입니다.</p>

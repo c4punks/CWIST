@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['입력_20빌드하기_0',['펌웨어 입력 빌드하기',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md1066',1,'']]]
+  ['임베디드_20번들_0',['임베디드 번들',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md1213',1,'']]],
+  ['임베딩_1',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md867',1,'']]]
 ];

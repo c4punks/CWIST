@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['줄이기_3a_20이미_20구현됨_20나머지는_20보류_0',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1138',1,'']]]
+  ['주의_20사항_0',['알려진 성능 주의 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1158',1,'']]],
+  ['주장의_20범위_1',['성능 주장의 범위',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html#autotoc_md1162',1,'']]]
 ];

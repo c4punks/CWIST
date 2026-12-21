@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['엄격한_20json_20검증_20zod_0',['엄격한 JSON 검증 (Zod)',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md940',1,'']]]
+  ['언어_0',['문서 언어',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1182',1,'']]]
 ];

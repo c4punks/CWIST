@@ -1,7 +1,7 @@
 var searchData=
 [
-  ['한계_0',['한계',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md1000',1,'검증과 한계'],['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md1102',1,'한계'],['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md1012',1,'HTTP 측정과 한계']]],
-  ['한데_20묶기_1',['한데 묶기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md720',1,'']]],
-  ['한도_2',['C1M 파일 한도',['../db/dc4/md_docs_2ko_2c1m-file-limits.html',1,'']]],
-  ['한_20단계_20선형_20외삽_3',['5. 한 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1191',1,'']]]
+  ['하는_20일_0',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1142',1,'']]],
+  ['하는_20setsockopt_20제거_3a_20부정적_20되돌림_1',['1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1205',1,'']]],
+  ['하이브리드_20키_20교환_2',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1450',1,'']]],
+  ['하지_20않은_20일과_20남은_20과제_3',['하지 않은 일과 남은 과제',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1199',1,'']]]
 ];

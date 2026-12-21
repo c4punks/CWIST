@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['와이어_20응답이_20아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1029',1,'']]],
-  ['와이어_20헬퍼_1',['Protobuf 와이어 헬퍼',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md696',1,'']]],
-  ['와_20hpack_20rfc_207541_2',['HTTP/2 (RFC 9113)와 HPACK (RFC 7541)',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html#autotoc_md1015',1,'']]]
+  ['옵션_0',['옵션',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md752',1,'정책, 상태 및 옵션'],['../dc/d17/md_docs_2ko_2build-options.html',1,'컴파일 타임 빌드 옵션'],['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md832',1,'타입 및 옵션']]],
+  ['옵트인_20방식의_20wrk_20원시_20및_20보정_20지연_20시간_20히스토그램_1',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]]
 ];

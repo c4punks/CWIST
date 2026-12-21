@@ -1,8 +1,5 @@
 var searchData=
 [
-  ['해결되지_20않는_20것_0',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1023',1,'']]],
-  ['해결됨_3a_20wasip3의_20소켓_20요청_20경로_202026_2009_2022_20조사_1',['해결됨: wasip3의 소켓 요청 경로 (2026-09-22 조사)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md960',1,'']]],
-  ['해석하기_2',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1241',1,'']]],
-  ['해석_3',['해석',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1211',1,'실패 해석'],['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md1150',1,'출력과 해석']]],
-  ['해제_20순서_4',['해제 순서',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md994',1,'']]]
+  ['핫_20리로드는_20세션_20티켓_20키_20stek_20를_20바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
+  ['핫_20리로드_20및_20이벤트_20루프_1',['생명주기, 핫 리로드 및 이벤트 루프',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md812',1,'']]]
 ];
