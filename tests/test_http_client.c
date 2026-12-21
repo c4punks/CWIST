@@ -132,6 +132,12 @@ static void large_header_handler(cwist_http_request *req, cwist_http_response *r
     cwist_sstring_assign(res->body, value ? value : "missing");
 }
 
+static void put_see_other_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_SEE_OTHER;
+    cwist_http_header_add(&res->headers, "Location", "/hello");
+}
+
 static void run_server(int port) {
 #if defined(__linux__)
     /* Never outlive the test process, even if it aborts before cleanup. */
@@ -143,6 +149,8 @@ static void run_server(int port) {
     if (!app) _exit(1);
     cwist_app_get(app, "/hello", hello_handler);
     cwist_app_post(app, "/echo", echo_handler);
+    cwist_app_put(app, "/put-echo", echo_handler);
+    cwist_app_put(app, "/put-see-other", put_see_other_handler);
     cwist_app_get(app, "/get-echo", echo_handler);
     cwist_app_get(app, "/redirect", redirect_handler);
     cwist_app_post(app, "/see-other", see_other_handler);
@@ -514,7 +522,42 @@ static void test_custom_headers_not_forwarded_on_redirect(cwist_http_client *cli
               "custom-header request followed a redirect and could forward credentials");
         cwist_http_response_destroy(res);
     }
-    report(before, "custom headers are not forwarded across redirects");
+
+    /* Benign standard headers (Accept, X-Request-Id) keep redirect following active (#1868). */
+    headers = NULL;
+    cwist_http_header_add(&headers, "Accept", "application/json");
+    cwist_http_header_add(&headers, "X-Request-Id", "req-123");
+    res = NULL;
+    err = cwist_http_client_request(client, url, CWIST_HTTP_GET, headers, NULL, 0, &res);
+    CHECK(cwist_error_is_ok(&err), "benign-header redirect request failed");
+    cwist_error_dispose(&err);
+    cwist_http_header_free_all(headers);
+    if (res) {
+        CHECK(res->status_code == CWIST_HTTP_ACCEPTED,
+              "benign-header request failed to follow redirect: status %d", (int)res->status_code);
+        CHECK(body_equals(res, HELLO_BODY, strlen(HELLO_BODY)),
+              "benign-header redirect body mismatch");
+        cwist_http_response_destroy(res);
+    }
+
+    /* PUT uses native upload (no CUSTOMREQUEST), so PUT + 303 downgrades to GET (#1868). */
+    snprintf(url, sizeof(url), "%s/put-echo", base);
+    res = request(client, url, CWIST_HTTP_PUT, "putdata", 7);
+    if (res) {
+        CHECK(res->status_code == CWIST_HTTP_CREATED, "PUT echo: status %d", (int)res->status_code);
+        CHECK(body_equals(res, "len=7;putdata", 13), "PUT echo: body mismatch");
+        cwist_http_response_destroy(res);
+    }
+    snprintf(url, sizeof(url), "%s/put-see-other", base);
+    res = request(client, url, CWIST_HTTP_PUT, "putdata", 7);
+    if (res) {
+        CHECK(res->status_code == CWIST_HTTP_ACCEPTED,
+              "PUT 303 redirect did not downgrade to GET: status %d", (int)res->status_code);
+        CHECK(body_equals(res, HELLO_BODY, strlen(HELLO_BODY)),
+              "PUT 303 redirect did not reach GET target");
+        cwist_http_response_destroy(res);
+    }
+    report(before, "custom headers and PUT redirect downgrade");
 }
 
 static void test_bdr_query_isolation(cwist_http_client *client, const char *base) {

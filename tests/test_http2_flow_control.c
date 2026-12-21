@@ -202,19 +202,44 @@ static void test_window_clamping_and_overflow_guards(void) {
     assert(stream.max_window == CWIST_HTTP2_MAX_WINDOW);
     assert(stream.send_window == (int32_t)CWIST_HTTP2_MAX_WINDOW);
 
-    /* receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW must not underflow. */
+    /* receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW must not emit an
+     * unclamped WINDOW_UPDATE or desynchronize peer/local windows (#1867). */
     cwist_http2_flow_control_init(&connection, 0, CWIST_HTTP2_MAX_WINDOW);
     connection.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW + 100U;
     cwist_http2_flow_control_consume(&connection, 64U);
+    written = 99;
     assert(cwist_http2_flow_control_maybe_window_update(&connection, frame, sizeof(frame), &written,
-                                                        200, true) == 1);
+                                                        200, true) == 0);
+    assert(written == 0);
+
+    /* Near the receive ceiling, the serialized wire increment must be clamped
+     * to CWIST_HTTP2_MAX_RECEIVE_WINDOW - receive_window before writing. */
+    connection.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW - 32U;
+    connection.pending_update = 0;
+    cwist_http2_flow_control_consume(&connection, 128U);
+    assert(cwist_http2_flow_control_maybe_window_update(&connection, frame, sizeof(frame), &written,
+                                                        201, true) == 1);
+    assert(written == FRAME_SIZE);
+    assert_window_update(frame, 0, 32U);
+    assert((frame[9] & 0x80U) == 0U);
     assert(connection.receive_window == CWIST_HTTP2_MAX_RECEIVE_WINDOW);
 
     cwist_http2_stream_flow_control_init(&stream, 5, 0, CWIST_HTTP2_MAX_WINDOW);
     stream.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW + 100U;
     cwist_http2_stream_flow_control_consume(&stream, 64U);
+    written = 99;
     assert(cwist_http2_stream_flow_control_maybe_window_update(
-               &connection, &stream, frame, sizeof(frame), &written, 200, true) == 1);
+               &connection, &stream, frame, sizeof(frame), &written, 200, true) == 0);
+    assert(written == 0);
+
+    stream.receive_window = CWIST_HTTP2_MAX_RECEIVE_WINDOW - 48U;
+    stream.pending_update = 0;
+    cwist_http2_stream_flow_control_consume(&stream, 256U);
+    assert(cwist_http2_stream_flow_control_maybe_window_update(
+               &connection, &stream, frame, sizeof(frame), &written, 201, true) == 1);
+    assert(written == FRAME_SIZE);
+    assert_window_update(frame, 5, 48U);
+    assert((frame[9] & 0x80U) == 0U);
     assert(stream.receive_window == CWIST_HTTP2_MAX_RECEIVE_WINDOW);
 }
 

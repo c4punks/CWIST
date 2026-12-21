@@ -1753,6 +1753,7 @@ static void cwist_tls_setup_shared_ticket_key(SSL_CTX *ssl_ctx, void **out_key) 
 
     cwist_tls_ticket_key *key = (cwist_tls_ticket_key *)cwist_alloc(sizeof(*key));
     if (!key) return;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(key);
     if (RAND_bytes((uint8_t *)key, sizeof(*key)) != 1) {
         cwist_free(key);
         return; /* Fall back to the library-internal (per-worker) keys. */
@@ -1868,6 +1869,7 @@ cwist_error_t cwist_https_init_context_with_options(cwist_https_context **ctx,
         err.error.err_i16 = -1;
         return err;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(*ctx);
     (*ctx)->ctx = ssl_ctx;
     (*ctx)->http2_enabled = enable_http2;
     (*ctx)->http3_enabled = enable_http3;
@@ -2438,7 +2440,13 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
         if (bytes <= 0) {
             int ssl_err = SSL_get_error(conn->ssl, bytes);
             if (ssl_err == SSL_ERROR_WANT_READ || ssl_err == SSL_ERROR_WANT_WRITE) {
-                if (cwist_ssl_wait(conn->fd, ssl_err, CWIST_HTTP_TIMEOUT_MS) != 0) return NULL;
+                uint64_t now = cwist_https_now_ms();
+                if (now >= headers_deadline) return NULL;
+                uint64_t remaining = headers_deadline - now;
+                int wait_ms = remaining < (uint64_t)CWIST_HTTP_TIMEOUT_MS
+                                  ? (int)remaining
+                                  : CWIST_HTTP_TIMEOUT_MS;
+                if (cwist_ssl_wait(conn->fd, ssl_err, wait_ms) != 0) return NULL;
                 continue;
             }
             return NULL;
@@ -2513,7 +2521,17 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
             if (bytes <= 0) {
                 int ssl_err = SSL_get_error(conn->ssl, bytes);
                 if (ssl_err == SSL_ERROR_WANT_READ || ssl_err == SSL_ERROR_WANT_WRITE) {
-                    if (cwist_ssl_wait(conn->fd, ssl_err, CWIST_HTTP_TIMEOUT_MS) != 0) {
+                    uint64_t now = cwist_https_now_ms();
+                    if (now - body_idle_start >= CWIST_HTTP_BODY_IDLE_TIMEOUT_MS) {
+                        cwist_free(body);
+                        cwist_http_request_destroy(req);
+                        return NULL;
+                    }
+                    uint64_t idle_left = CWIST_HTTP_BODY_IDLE_TIMEOUT_MS - (now - body_idle_start);
+                    int wait_ms = idle_left < (uint64_t)CWIST_HTTP_TIMEOUT_MS
+                                      ? (int)idle_left
+                                      : CWIST_HTTP_TIMEOUT_MS;
+                    if (cwist_ssl_wait(conn->fd, ssl_err, wait_ms) != 0) {
                         cwist_free(body);
                         cwist_http_request_destroy(req);
                         return NULL;
@@ -2550,12 +2568,13 @@ static cwist_http_request *https_receive_request(cwist_https_connection *conn,
             cwist_http_request_destroy(req);
             return NULL;
         }
-        if (cwist_http_read_chunked_body_with(https_chunked_ssl_read, conn, conn->read_buf,
-                                             &conn->buf_len, CWIST_HTTP_READ_BUFFER_SIZE,
-                                             chunked) != 0) {
+        int chunk_rc = cwist_http_read_chunked_body_with(https_chunked_ssl_read, conn, conn->read_buf,
+                                                         &conn->buf_len, CWIST_HTTP_READ_BUFFER_SIZE,
+                                                         chunked);
+        if (chunk_rc != 0) {
             cwist_sstring_destroy(chunked);
             cwist_http_request_destroy(req);
-            *perr = CWIST_HTTP_PARSE_MALFORMED;
+            *perr = chunk_rc == -2 ? CWIST_HTTP_PARSE_BODY_TOO_LARGE : CWIST_HTTP_PARSE_MALFORMED;
             return NULL;
         }
         char *chunked_data = chunked->data;
@@ -2780,7 +2799,10 @@ cwist_error_t cwist_https_send_response(cwist_https_connection *conn, cwist_http
                 if (errno == EINTR) continue;
                 return make_ssl_error("file stream read failed");
             }
-            if (n == 0) break;
+            if (n == 0) {
+                res->file_stream_offset = offset;
+                return make_ssl_error("file stream truncated before Content-Length");
+            }
             if (cwist_ssl_write_all(conn, fbuf, (size_t)n, &write_budget) != 0) {
                 return make_ssl_error("SSL file stream write failed");
             }

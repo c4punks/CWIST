@@ -187,6 +187,8 @@ int main(void) {
     ssize_t n = read(pair[1], received, sizeof(received) - 1);
     assert(n > 0);
     assert(strstr(received, "Content-Type: text/event-stream") != NULL);
+    assert(strstr(received, "Connection: close\r\n") != NULL);
+    assert(strstr(received, "Connection: keep-alive") == NULL);
     assert(strstr(received, "id: 7\nevent: message\ndata: ok\n\n") != NULL);
     cwist_sse_event_t live_event = CWIST_SSE_EVENT("typed payload");
     assert(cwist_sse_stream_write(stream, &live_event).error.err_i16 == 0);
@@ -249,6 +251,18 @@ int main(void) {
     assert(atomic_load(&sender.done));
     cwist_http_request_destroy(req);
     close(pair[1]);
+
+    /* Failed header send marks the connection non-reusable (and upgraded if any
+     * bytes were written before failure) (#1867). */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    close(pair[1]);
+    req = cwist_http_request_create();
+    req->client_fd = pair[0];
+    req->keep_alive = true;
+    assert(cwist_sse_stream_open(req) == NULL);
+    assert(!req->keep_alive);
+    cwist_http_request_destroy(req);
+    close(pair[0]);
 
     test_live_stream_server();
     puts("All SSE tests passed.");

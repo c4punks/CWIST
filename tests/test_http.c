@@ -1426,6 +1426,86 @@ static void test_request_target_escapes(void) {
     printf("Passed request-target percent-escapes.\n");
 }
 
+/* #1867: TE without CL, strict header name/value sanitization, and 413 for
+ * oversized chunked request bodies in both blocking and non-blocking paths. */
+static void test_r8_framing_sanitization_and_chunked_413(void) {
+    printf("Testing TE/CL suppression, header sanitization, and chunked 413...\n");
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res != NULL);
+    res->status_code = CWIST_HTTP_OK;
+    cwist_error_t err = cwist_http_response_header_add(res, "Transfer-Encoding", "chunked");
+    assert(cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    cwist_sstring_assign(res->body, "5\r\nhello\r\n0\r\n\r\n");
+    cwist_sstring *wire = cwist_http_stringify_response(res);
+    assert(wire != NULL && wire->data != NULL);
+    assert(strstr(wire->data, "Transfer-Encoding: chunked\r\n") != NULL);
+    assert(strstr(wire->data, "Content-Length:") == NULL);
+    cwist_sstring_destroy(wire);
+
+    /* Invalid header names (empty, ':', space, CTL) and CTL values rejected. */
+    static const char *const bad_names[] = {"", "X:Bad", "X Bad", "X\tBad", "X\x01" "Bad", ":pseudo"};
+    for (size_t i = 0; i < sizeof(bad_names) / sizeof(bad_names[0]); i++) {
+        err = cwist_http_header_add(&res->headers, bad_names[i], "ok");
+        assert(!cwist_error_is_ok(&err));
+        cwist_error_dispose(&err);
+        err = cwist_http_response_header_add(res, bad_names[i], "ok");
+        assert(!cwist_error_is_ok(&err));
+        cwist_error_dispose(&err);
+    }
+    static const char *const bad_vals[] = {"a\x01" "b", "a\x1f" "b", "a\x7f" "b", "a\r\nb"};
+    for (size_t i = 0; i < sizeof(bad_vals) / sizeof(bad_vals[0]); i++) {
+        err = cwist_http_response_header_add(res, "X-Test", bad_vals[i]);
+        assert(!cwist_error_is_ok(&err));
+        cwist_error_dispose(&err);
+    }
+    /* Outbound serializer also drops CTL values added via generic header_add. */
+    err = cwist_http_header_add(&res->headers, "X-Ctrl-Drop", "bad\x01val");
+    assert(cwist_error_is_ok(&err));
+    cwist_error_dispose(&err);
+    wire = cwist_http_stringify_response(res);
+    assert(wire != NULL && wire->data != NULL);
+    assert(strstr(wire->data, "X-Ctrl-Drop") == NULL);
+    cwist_sstring_destroy(wire);
+    cwist_http_response_destroy(res);
+
+    /* Oversized chunked request returns CWIST_HTTP_PARSE_BODY_TOO_LARGE (413). */
+    char oversized[256];
+    snprintf(oversized, sizeof(oversized),
+             "POST /up HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n%zx\r\n",
+             (size_t)CWIST_HTTP_MAX_BODY_SIZE + 1u);
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    assert(write(sv[1], oversized, strlen(oversized)) == (ssize_t)strlen(oversized));
+    shutdown(sv[1], SHUT_WR);
+    char rbuf[CWIST_HTTP_READ_BUFFER_SIZE];
+    size_t rlen = 0;
+    cwist_http_parse_error_t perr = CWIST_HTTP_PARSE_OK;
+    cwist_http_request *parsed =
+        cwist_http_receive_request(sv[0], rbuf, sizeof(rbuf), &rlen, &perr);
+    assert(parsed == NULL && perr == CWIST_HTTP_PARSE_BODY_TOO_LARGE);
+    close(sv[0]);
+    close(sv[1]);
+
+    /* Same for the non-blocking async receiver. */
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    assert(write(sv[1], oversized, strlen(oversized)) == (ssize_t)strlen(oversized));
+    shutdown(sv[1], SHUT_WR);
+    cwist_http_async_conn_t aconn = {0};
+    aconn.fd = sv[0];
+    assert(cwist_http_async_conn_fill(&aconn) == 0);
+    perr = CWIST_HTTP_PARSE_OK;
+    cwist_http_request *nb_req = NULL;
+    cwist_recv_status_t st = cwist_http_receive_request_nb(&aconn, &nb_req, &perr);
+    assert(st == CWIST_RECV_FATAL && nb_req == NULL && perr == CWIST_HTTP_PARSE_BODY_TOO_LARGE);
+    cwist_free(aconn.rbuf);
+    cwist_free(aconn.obuf);
+    close(sv[0]);
+    close(sv[1]);
+    printf("Passed TE/CL suppression, header sanitization, and chunked 413.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1460,6 +1540,7 @@ int main() {
     test_expect_continue_with_upgrade();
     test_origin_target_octets();
     test_request_target_escapes();
+    test_r8_framing_sanitization_and_chunked_413();
     printf("All HTTP tests passed!\n");
     return 0;
 }

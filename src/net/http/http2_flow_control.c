@@ -105,7 +105,8 @@ static int cwist_http2_write_window_update(uint8_t *buffer, size_t buffer_len, s
     /* A WINDOW_UPDATE frame is 9 bytes of header + 4 bytes of payload;
      * accepting buffer_len < 13 used to write 4 bytes past the caller's
      * buffer. */
-    if (buffer == NULL || written == NULL || buffer_len < 13U || increment == 0U) {
+    if (buffer == NULL || written == NULL || buffer_len < 13U || increment == 0U ||
+        increment > CWIST_HTTP2_MAX_WINDOW) {
         return -1;
     }
 
@@ -113,7 +114,7 @@ static int cwist_http2_write_window_update(uint8_t *buffer, size_t buffer_len, s
     buffer[3] = 0x08; /* WINDOW_UPDATE */
     buffer[4] = 0;
     h2_put_u31(buffer + 5, stream_id);
-    h2_put_u32(buffer + 9, increment);
+    h2_put_u31(buffer + 9, increment);
     *written = 13U;
     return 0;
 }
@@ -409,16 +410,25 @@ int cwist_http2_flow_control_maybe_window_update(cwist_http2_flow_control *flow_
             flow_control->min_window, flow_control->max_window);
     }
 
+    if (flow_control->receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW) {
+        return 0;
+    }
     increment = cwist_http2_flow_control_increment(
         flow_control->pending_update, flow_control->receive_window, flow_control->target_window);
+    uint32_t max_increment = CWIST_HTTP2_MAX_RECEIVE_WINDOW - flow_control->receive_window;
+    if (increment > max_increment) {
+        increment = max_increment;
+    }
+    if (increment > CWIST_HTTP2_MAX_WINDOW) {
+        increment = CWIST_HTTP2_MAX_WINDOW;
+    }
+    if (increment == 0U) {
+        return 0;
+    }
     if (cwist_http2_write_window_update(buffer, buffer_len, written, 0U, increment) != 0) {
         return -1;
     }
-    flow_control->receive_window =
-        (flow_control->receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW ||
-         increment > CWIST_HTTP2_MAX_RECEIVE_WINDOW - flow_control->receive_window)
-            ? CWIST_HTTP2_MAX_RECEIVE_WINDOW
-            : flow_control->receive_window + increment;
+    flow_control->receive_window += increment;
     flow_control->pending_update = 0;
     flow_control->last_window_update_us = now_us;
     return 1;
@@ -480,18 +490,27 @@ int cwist_http2_stream_flow_control_maybe_window_update(
             stream_flow_control->max_window);
     }
 
+    if (stream_flow_control->receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW) {
+        return 0;
+    }
     increment = cwist_http2_flow_control_increment(stream_flow_control->pending_update,
                                                    stream_flow_control->receive_window,
                                                    stream_flow_control->target_window);
+    uint32_t max_increment = CWIST_HTTP2_MAX_RECEIVE_WINDOW - stream_flow_control->receive_window;
+    if (increment > max_increment) {
+        increment = max_increment;
+    }
+    if (increment > CWIST_HTTP2_MAX_WINDOW) {
+        increment = CWIST_HTTP2_MAX_WINDOW;
+    }
+    if (increment == 0U) {
+        return 0;
+    }
     if (cwist_http2_write_window_update(buffer, buffer_len, written, stream_flow_control->stream_id,
                                         increment) != 0) {
         return -1;
     }
-    stream_flow_control->receive_window =
-        (stream_flow_control->receive_window >= CWIST_HTTP2_MAX_RECEIVE_WINDOW ||
-         increment > CWIST_HTTP2_MAX_RECEIVE_WINDOW - stream_flow_control->receive_window)
-            ? CWIST_HTTP2_MAX_RECEIVE_WINDOW
-            : stream_flow_control->receive_window + increment;
+    stream_flow_control->receive_window += increment;
     stream_flow_control->pending_update = 0;
     stream_flow_control->last_window_update_us = now_us;
     return 1;
