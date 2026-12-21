@@ -5020,7 +5020,16 @@ static bool app_bdr_raw_request_needs_parser(const char *buf, const char *hdr_en
     info->host_len = 0;
     info->close = false;
     const char *line = memchr(buf, '\n', (size_t)(hdr_end - buf));
-    if (!line || line - buf < 10 || memcmp(line - 10, " HTTP/1.1\r", 10) != 0) return true;
+    if (!line || line - buf < 15 || memcmp(buf, "GET ", 4) != 0 ||
+        memcmp(line - 10, " HTTP/1.1\r", 10) != 0)
+        return true;
+    const char *target_start = buf + 4;
+    const char *target_end = line - 10;
+    if (target_start >= target_end || *target_start != '/') return true;
+    for (const char *p = target_start; p < target_end; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c <= 0x20 || c == 0x7f) return true;
+    }
     while (line && line < hdr_end) {
         line++; /* first byte of the next header line */
         size_t rest = (size_t)(hdr_end - line);
@@ -5114,29 +5123,18 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
                 cwist_http_async_conn_t *aconn = req->async_conn;
                 if (cached_len > CWIST_HTTP_COALESCE_MAX ||
                     aconn->olen + cached_len > CWIST_HTTP_COALESCE_MAX) {
-                    if (cwist_http_coalesce_flush_blocking(client_fd, aconn) != 0) {
-                        cwist_bdr_unpin(bdr_pin);
-                        cwist_http_request_destroy(req);
-                        return APP_SERVE_CLOSE;
-                    }
+                    /* Non-blocking speculative write + parked POLLOUT remainder
+                     * so a slow reader never stalls the C1M reactor thread or
+                     * holds an EBR pin across poll() (#1893). */
+                    cwist_async_send_status_t as_st = cwist_http_send_raw_async(
+                        client_fd, aconn, cached_blob, cached_len, keep_alive);
+                    cwist_bdr_unpin(bdr_pin);
+                    cwist_http_request_destroy(req);
+                    if (as_st == CWIST_ASYNC_SEND_DEFERRED) return APP_SERVE_DEFERRED;
+                    if (as_st == CWIST_ASYNC_SEND_KEEPALIVE) return APP_SERVE_KEEPALIVE;
+                    return APP_SERVE_CLOSE;
                 }
-                if (cached_len > CWIST_HTTP_COALESCE_MAX) {
-                    int write_rc;
-#ifndef CWIST_PLATFORM_NO_PROC
-                    if (req->https_conn) {
-                        write_rc = cwist_https_write_raw((cwist_https_connection *)req->https_conn,
-                                                         cached_blob, cached_len);
-                    } else
-#endif
-                    {
-                        write_rc = app_bdr_send_all(client_fd, cached_blob, cached_len, true);
-                    }
-                    if (write_rc != 0) {
-                        cwist_bdr_unpin(bdr_pin);
-                        cwist_http_request_destroy(req);
-                        return APP_SERVE_CLOSE;
-                    }
-                } else if (cwist_http_coalesce_append(aconn, cached_blob, cached_len) != 0) {
+                if (cwist_http_coalesce_append(aconn, cached_blob, cached_len) != 0) {
                     cwist_bdr_unpin(bdr_pin);
                     cwist_http_request_destroy(req);
                     return APP_SERVE_CLOSE;
@@ -5246,13 +5244,19 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
         duration_ms = (end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) / 1000000;
     }
 
+    bool handler_closed_conn = req->keep_alive && !res->keep_alive;
+    const char *resp_conn = cwist_http_header_get(res->headers, "Connection");
+    if (resp_conn && app_bdr_connection_has_close(resp_conn, resp_conn + strlen(resp_conn))) {
+        handler_closed_conn = true;
+    }
     bool keep_alive = req->keep_alive && res->keep_alive;
     res->keep_alive = keep_alive;
     bool upgraded = req->upgraded;
 
     /* During shutdown, answer in flight but mark the connection as closing
      * so the client does not race another request onto it. */
-    if (!atomic_load(&g_cwist_running)) {
+    bool server_running = atomic_load(&g_cwist_running);
+    if (!server_running) {
         res->keep_alive = false;
         keep_alive = false;
     }
@@ -5308,10 +5312,17 @@ static app_serve_result_t app_serve_parsed_request(cwist_app *app, int client_fd
             bool varies = cwist_http_header_get(res->headers, "Vary") != NULL;
             bool http11 = req->version && req->version->size == 8 &&
                           memcmp(req->version->data, "HTTP/1.1", 8) == 0;
-            if (res->status_code == CWIST_HTTP_OK && http11 && !endpoint_file && !varies &&
-                !res->use_file_stream && !res->stream_mode &&
-                (endpoint_fixed || duration_ms > threshold) && !app_bdr_response_is_private(res)) {
+            if (res->status_code == CWIST_HTTP_OK && http11 && server_running &&
+                !handler_closed_conn && !endpoint_file && !varies && !res->use_file_stream &&
+                !res->stream_mode && (endpoint_fixed || duration_ms > threshold) &&
+                !app_bdr_response_is_private(res)) {
+                /* Serialize shared BDR blobs with keep-alive so a single
+                 * client sending Connection: close never poisons the cached
+                 * wire image for keep-alive callers (#1893). */
+                bool saved_keep_alive = res->keep_alive;
+                res->keep_alive = true;
                 bdr_learned = cwist_http_stringify_response(res);
+                res->keep_alive = saved_keep_alive;
             }
         }
 

@@ -4939,6 +4939,123 @@ cwist_http_coalesce_flush(int client_fd, cwist_http_async_conn_t *conn, bool kee
     return CWIST_COALESCE_FLUSH_ERROR;
 }
 
+cwist_async_send_status_t cwist_http_send_raw_async(int client_fd, cwist_http_async_conn_t *conn,
+                                                    const void *data, size_t len, bool keep_alive) {
+    if (client_fd < 0 || !conn || (!data && len > 0)) return CWIST_ASYNC_SEND_CLOSE;
+    if (conn->olen == 0 && len == 0) {
+        return keep_alive ? CWIST_ASYNC_SEND_KEEPALIVE : CWIST_ASYNC_SEND_CLOSE;
+    }
+    if (conn->olen > SIZE_MAX - len) {
+        conn->olen = 0;
+        return CWIST_ASYNC_SEND_CLOSE;
+    }
+
+    if (atomic_load(&g_http_pool_stopping)) {
+        int rc = 0;
+        if (conn->olen > 0) {
+            rc = http_async_write_raw(conn, client_fd, conn->obuf, conn->olen);
+            conn->olen = 0;
+        }
+        if (rc == 0 && len > 0) {
+            rc = http_async_write_raw(conn, client_fd, data, len);
+        }
+        return (rc == 0 && keep_alive) ? CWIST_ASYNC_SEND_KEEPALIVE : CWIST_ASYNC_SEND_CLOSE;
+    }
+
+    int flags = 0;
+#if defined(MSG_NOSIGNAL)
+    flags |= MSG_NOSIGNAL;
+#endif
+#if defined(MSG_DONTWAIT)
+    flags |= MSG_DONTWAIT;
+#endif
+
+    size_t total = conn->olen + len;
+    if (conn->https_conn) {
+        /* Copy into a stable owned buffer before the first SSL_write so any
+         * parked TLS retry passes the exact same buffer address and slice. */
+        char *buf = cwist_alloc(total);
+        if (!buf) {
+            conn->olen = 0;
+            return CWIST_ASYNC_SEND_CLOSE;
+        }
+        if (conn->olen > 0) memcpy(buf, conn->obuf, conn->olen);
+        if (len > 0) memcpy(buf + conn->olen, data, len);
+        conn->olen = 0;
+
+        struct iovec iov = {.iov_base = buf, .iov_len = total};
+        size_t sent = 0;
+        cwist_write_status_t st = http_async_write_speculative(conn, &iov, 1, flags, &sent);
+        if (st == CWIST_WRITE_DONE) {
+            cwist_free(buf);
+            return keep_alive ? CWIST_ASYNC_SEND_KEEPALIVE : CWIST_ASYNC_SEND_CLOSE;
+        }
+        if (st == CWIST_WRITE_PENDING) {
+            http_parked_write_t w = {
+                .reactor = conn->reactor,
+                .conn = conn,
+                .buf = buf,
+                .off = sent,
+                .len = total,
+                .deadline_sec = http_parked_write_deadline(),
+                .keep_alive = keep_alive,
+            };
+            if (http_parked_rearm(client_fd, &w)) return CWIST_ASYNC_SEND_DEFERRED;
+        }
+        cwist_free(buf);
+        return CWIST_ASYNC_SEND_CLOSE;
+    }
+
+    struct iovec iov[2];
+    int iov_cnt = 0;
+    if (conn->olen > 0) {
+        iov[iov_cnt].iov_base = conn->obuf;
+        iov[iov_cnt].iov_len = conn->olen;
+        iov_cnt++;
+    }
+    if (len > 0) {
+        iov[iov_cnt].iov_base = (void *)data;
+        iov[iov_cnt].iov_len = len;
+        iov_cnt++;
+    }
+
+    size_t sent = 0;
+    cwist_write_status_t st = http_async_write_speculative(conn, iov, iov_cnt, flags, &sent);
+    if (st == CWIST_WRITE_DONE) {
+        conn->olen = 0;
+        return keep_alive ? CWIST_ASYNC_SEND_KEEPALIVE : CWIST_ASYNC_SEND_CLOSE;
+    }
+    if (st == CWIST_WRITE_PENDING) {
+        size_t left = total - sent;
+        char *buf = cwist_alloc(left);
+        if (buf) {
+            if (sent < conn->olen) {
+                size_t ob_left = conn->olen - sent;
+                memcpy(buf, conn->obuf + sent, ob_left);
+                if (len > 0) memcpy(buf + ob_left, data, len);
+            } else {
+                size_t d_off = sent - conn->olen;
+                memcpy(buf, (const char *)data + d_off, len - d_off);
+            }
+            conn->olen = 0;
+            http_parked_write_t w = {
+                .reactor = conn->reactor,
+                .conn = conn,
+                .buf = buf,
+                .off = 0,
+                .len = left,
+                .deadline_sec = http_parked_write_deadline(),
+                .keep_alive = keep_alive,
+            };
+            if (http_parked_rearm(client_fd, &w)) return CWIST_ASYNC_SEND_DEFERRED;
+            cwist_free(buf);
+            return CWIST_ASYNC_SEND_CLOSE;
+        }
+    }
+    conn->olen = 0;
+    return CWIST_ASYNC_SEND_CLOSE;
+}
+
 /**
  * @brief Flush the coalesced-output stash, blocking in poll() until drained.
  * @return 0 on success, -1 on send failure.
