@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['매기기_0',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md888',1,'']]],
-  ['매니저_1',['매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md411',1,'매니저'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md408',1,'세션 매니저']]],
-  ['매크로_2',['매크로',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md448',1,'테스트 단언 매크로'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md583',1,'편의 매크로']]]
+  ['링과_20확장_20가능한_20링_20비교_0',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]],
+  ['링_20비교_1',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]],
+  ['링_20확장_20강제하기_3a_20워커_201개_20풀_20스레드_202개_20동시_20연결_206000개_2',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1131',1,'']]]
 ];

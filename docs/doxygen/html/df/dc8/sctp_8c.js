@@ -17,6 +17,7 @@ var sctp_8c =
     [ "cwist_sctp_conn_drain", "df/dc8/sctp_8c.html#a46bd31a35778a7d9e031d542947b185c", null ],
     [ "cwist_sctp_conn_input", "df/dc8/sctp_8c.html#affa113261ada5faeb9e7691f3810f719", null ],
     [ "cwist_sctp_conn_open", "df/dc8/sctp_8c.html#a1a2a5b4ed96f1ef3305acece26a9631f", null ],
+    [ "cwist_sctp_flush_pending_acks", "df/dc8/sctp_8c.html#adaeb7667f028d54b43c83462a13a6aec", null ],
     [ "cwist_sctp_global_init", "df/dc8/sctp_8c.html#a313741506d044ab7cf9eeee03f20f803", null ],
     [ "cwist_sctp_rx_partial_append", "df/dc8/sctp_8c.html#a2c10e29379e68fddd9eba391e678ab2b", null ],
     [ "cwist_sctp_send", "df/dc8/sctp_8c.html#ab5d0e757cb672a87251900f24dca1735", null ],

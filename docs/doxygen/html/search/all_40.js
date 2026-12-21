@@ -1,11 +1,5 @@
 var searchData=
 [
-  ['기능_0',['기능',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md795',1,'CWIST_TLS=mbedtls에서 강제로 꺼지는 기능'],['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md796',1,'CWIST_TLS=mbedtls에서 제한되는 기능'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md823',1,'LibTTAK 메모리 기능']]],
-  ['기록하는_20메타데이터_1',['기록하는 메타데이터',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md898',1,'']]],
-  ['기록_2',['검증 (과거 기록)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md600',1,'']]],
-  ['기반_20공유_20속도_20제한_3',['Redis 기반 공유 속도 제한',['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md546',1,'']]],
-  ['기본_4',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md884',1,'']]],
-  ['기아_20상태_2025_20후속_5',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]],
-  ['기준_6',['PASS와 FAIL 기준',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md860',1,'']]],
-  ['기준_20시스템_20호출_20프로파일_7',['기준 시스템 호출 프로파일',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md785',1,'']]]
+  ['근거와_20소스_20위치_0',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1035',1,'']]],
+  ['근거_1',['근거',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1077',1,'']]]
 ];

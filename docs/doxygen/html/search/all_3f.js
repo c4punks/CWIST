@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['글자_20순서_20기본_0',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md884',1,'']]],
-  ['글자_20확장_1',['3. 세 글자 확장',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md885',1,'']]]
+  ['그_20밖에_20export한_20inline_20헬퍼_0',['그 밖에 export한 inline 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md570',1,'']]]
 ];

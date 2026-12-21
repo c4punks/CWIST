@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['옵션_0',['컴파일 타임 빌드 옵션',['../dc/d17/md_docs_2ko_2build-options.html',1,'']]],
-  ['옵트인_20방식의_20wrk_20원시_20및_20보정_20지연_20시간_20히스토그램_1',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]]
+  ['업그레이드_20및_20리액터_20연결_0',['저수준 업그레이드 및 리액터 연결',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md680',1,'']]],
+  ['업스트림_20릴리스를_20따릅니다_1',['main과 LTS는 공식 업스트림 릴리스를 따릅니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1106',1,'']]]
 ];

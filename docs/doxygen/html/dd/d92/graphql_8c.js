@@ -14,6 +14,8 @@ var graphql_8c =
     [ "cwist_graphql_add_mutation", "dd/d92/graphql_8c.html#a29a32f1de6afeb671c35a24ebc11b7d8", null ],
     [ "cwist_graphql_add_query", "dd/d92/graphql_8c.html#a8d77f5660b9ae4bb9519778028ff385e", null ],
     [ "cwist_graphql_execute", "dd/d92/graphql_8c.html#ad95cc529195e192da4d756c8a3d2ca04", null ],
+    [ "cwist_graphql_internal_apply_selection", "dd/d92/graphql_8c.html#a9eb930a1d47a7428c3889219d1a24c61", null ],
+    [ "cwist_graphql_internal_parse_subscription", "dd/d92/graphql_8c.html#adbd2e3c15acd03a6dfe703bc3c59b07c", null ],
     [ "cwist_graphql_parse_subscription", "dd/d92/graphql_8c.html#a693bf250b425aac6b6bd211e30a443b9", null ],
     [ "cwist_graphql_schema_create", "dd/d92/graphql_8c.html#adac75f0155455b477bddd6182c4baf59", null ],
     [ "cwist_graphql_schema_destroy", "dd/d92/graphql_8c.html#ac1c75490929296ac38afe227fe4776f7", null ],

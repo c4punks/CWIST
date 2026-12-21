@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['웹_20개발_20튜토리얼_20a_20to_20z_0',['CWIST 웹 개발 튜토리얼 (A to Z)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html',1,'']]],
-  ['웹_20서버_20벤치마크_20방법론_1',['웹 서버 벤치마크 방법론',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]]
+  ['와이어_20응답이_20아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1029',1,'']]],
+  ['와이어_20헬퍼_1',['Protobuf 와이어 헬퍼',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md696',1,'']]],
+  ['와_20hpack_20rfc_207541_2',['HTTP/2 (RFC 9113)와 HPACK (RFC 7541)',['../d4/de8/md_docs_2ko_2conformance_2rfc-audit.html#autotoc_md1015',1,'']]]
 ];

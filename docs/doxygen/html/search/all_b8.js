@@ -1,6 +1,4 @@
 var searchData=
 [
-  ['외부_20상태_0',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md648',1,'']]],
-  ['외부_20시그널링과_20임베딩_1',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md536',1,'']]],
-  ['외삽_2',['5. 한 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md841',1,'']]]
+  ['역사적_20표_3a_20gusuryak의_20차수_209_20쌍_0',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1184',1,'']]]
 ];

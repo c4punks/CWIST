@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['티켓_20키_20stek_20를_20바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
+  ['크기_20값_20다듬기_0',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1190',1,'']]],
+  ['크기_20산정_1',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md1069',1,'']]]
 ];

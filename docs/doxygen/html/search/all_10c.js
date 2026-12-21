@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['플랫폼_20지원_20범위_0',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md693',1,'']]],
-  ['플러시와_20회수_1',['7. 명시적 플러시와 회수',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md739',1,'']]]
+  ['툴체인_20현황_202026_2009_2021_20측정_0',['툴체인 현황 (2026-09-21 측정)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md957',1,'']]]
 ];

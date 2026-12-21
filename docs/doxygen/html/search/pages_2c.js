@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['로컬_2012코어_20ryzen_205600x_0',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]]
+  ['런타임_20설정_0',['런타임 설정',['../d5/d08/md_docs_2ko_2runtime-config.html',1,'']]],
+  ['런타임_20실험적_1',['라이브 메시지 런타임(실험적)',['../d2/daa/md_docs_2ko_2api_2livemsg.html',1,'']]]
 ];

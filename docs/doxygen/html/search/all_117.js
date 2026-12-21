@@ -1,10 +1,6 @@
 var searchData=
 [
-  ['핸드오프로_20무중단_20재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
-  ['핸드오프_20순서_1',['핸드오프 순서',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md646',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md706',1,'핸드오프 순서']]],
-  ['핸들러가_20본문을_20청크_20단위로_20생성_2',['스트리밍 프로듀서 (핸들러가 본문을 청크 단위로 생성)',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md623',1,'']]],
-  ['핸들러_20설정하기_3',['1. HTTP/3과 세션 핸들러 설정하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md878',1,'']]],
-  ['핸들러_20예제_4',['핸들러 예제',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md477',1,'']]],
-  ['핸들러_20mux_20router_5',['2. 라우팅과 핸들러 (Mux Router)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1029',1,'']]],
-  ['핸들_20성격의_20지역_20변수에_20쓰는_20의사_20raii_6',['4. 핸들 성격의 지역 변수에 쓰는 의사 RAII',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md736',1,'']]]
+  ['표기_0',['4. 표기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1236',1,'']]],
+  ['표현을_20캐시하기_1',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1029',1,'']]],
+  ['표_3a_20gusuryak의_20차수_209_20쌍_2',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1184',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['핵심_20헬퍼_0',['핵심 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md398',1,'']]]
+  ['폼_20데이터_20파서_0',['멀티파트 폼 데이터 파서',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md945',1,'']]]
 ];

@@ -108,6 +108,7 @@ $(document).ready(function(){initNavTree('d3/d99/reactor_8c.html','../../'); ini
   <div class="summary">
 <a href="#define-members">Macros</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
+<a href="#enum-members">Enumerations</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">reactor.c File Reference</div></div>
 </div><!--header-->
@@ -222,8 +223,19 @@ Macros</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
+<tr class="memitem:a51a6b8fa60f0ea9f1a251538bb5f01db" id="r_a51a6b8fa60f0ea9f1a251538bb5f01db"><td class="memItemLeft" align="right" valign="top">typedef struct reactor_event_ctx&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d99/reactor_8c.html#a51a6b8fa60f0ea9f1a251538bb5f01db">reactor_event_ctx_t</a></td></tr>
+<tr class="separator:a51a6b8fa60f0ea9f1a251538bb5f01db"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8e1a1b9f6e49aae5933a35ce4145a2e0" id="r_a8e1a1b9f6e49aae5933a35ce4145a2e0"><td class="memItemLeft" align="right" valign="top">typedef struct reactor_slot_chunk&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d99/reactor_8c.html#a8e1a1b9f6e49aae5933a35ce4145a2e0">reactor_slot_chunk_t</a></td></tr>
 <tr class="separator:a8e1a1b9f6e49aae5933a35ce4145a2e0"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
+Enumerations</h2></td></tr>
+<tr class="memitem:a1b1d203c67a087b3edfce98fe109de69" id="r_a1b1d203c67a087b3edfce98fe109de69"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69">reactor_slot_state_t</a> { <a class="el" href="../../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69a403cdb3033af00bf92a6882c365dc490">REACTOR_SLOT_FREE</a> = 0
+, <a class="el" href="../../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69abbfa188e7fa8b83ab87a3b7c5d56e66d">REACTOR_SLOT_ACTIVE</a> = 1
+, <a class="el" href="../../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69af8a8079368286c3d19003a258da512d5">REACTOR_SLOT_DISPATCHING</a> = 2
+, <a class="el" href="../../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69a2e25838a1caadbd1e9e3a39fe1283e71">REACTOR_SLOT_RETIRED</a> = 3
+ }</td></tr>
+<tr class="separator:a1b1d203c67a087b3edfce98fe109de69"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -299,7 +311,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00247">247</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00260">260</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -318,7 +330,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01760">1760</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01993">1993</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -334,11 +346,25 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00995">995</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01161">1161</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
 <h2 class="groupheader">Typedef Documentation</h2>
+<a id="a51a6b8fa60f0ea9f1a251538bb5f01db" name="a51a6b8fa60f0ea9f1a251538bb5f01db"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a51a6b8fa60f0ea9f1a251538bb5f01db">&#9670;&#160;</a></span>reactor_event_ctx_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct reactor_event_ctx <a class="el" href="../../d3/d99/reactor_8c.html#a51a6b8fa60f0ea9f1a251538bb5f01db">reactor_event_ctx_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="a8e1a1b9f6e49aae5933a35ce4145a2e0" name="a8e1a1b9f6e49aae5933a35ce4145a2e0"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a8e1a1b9f6e49aae5933a35ce4145a2e0">&#9670;&#160;</a></span>reactor_slot_chunk_t</h2>
 
@@ -350,6 +376,29 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<h2 class="groupheader">Enumeration Type Documentation</h2>
+<a id="a1b1d203c67a087b3edfce98fe109de69" name="a1b1d203c67a087b3edfce98fe109de69"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1b1d203c67a087b3edfce98fe109de69">&#9670;&#160;</a></span>reactor_slot_state_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="../../d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69">reactor_slot_state_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a1b1d203c67a087b3edfce98fe109de69a403cdb3033af00bf92a6882c365dc490" name="a1b1d203c67a087b3edfce98fe109de69a403cdb3033af00bf92a6882c365dc490"></a>REACTOR_SLOT_FREE&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a1b1d203c67a087b3edfce98fe109de69abbfa188e7fa8b83ab87a3b7c5d56e66d" name="a1b1d203c67a087b3edfce98fe109de69abbfa188e7fa8b83ab87a3b7c5d56e66d"></a>REACTOR_SLOT_ACTIVE&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a1b1d203c67a087b3edfce98fe109de69af8a8079368286c3d19003a258da512d5" name="a1b1d203c67a087b3edfce98fe109de69af8a8079368286c3d19003a258da512d5"></a>REACTOR_SLOT_DISPATCHING&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a1b1d203c67a087b3edfce98fe109de69a2e25838a1caadbd1e9e3a39fe1283e71" name="a1b1d203c67a087b3edfce98fe109de69a2e25838a1caadbd1e9e3a39fe1283e71"></a>REACTOR_SLOT_RETIRED&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00220">220</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -398,9 +447,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01617">1617</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01812">1812</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, and <a class="el" href="../../d3/d99/reactor_8c_source.html#l01131">cwist_reactor_create()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, and <a class="el" href="../../d3/d99/reactor_8c_source.html#l01297">cwist_reactor_create()</a>.</p>
 
 </div>
 </div>
@@ -448,7 +497,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01622">1622</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01817">1817</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -468,11 +517,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01131">1131</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01297">1297</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d3/d99/reactor_8c_source.html#l01617">cwist_reactor_add()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d3/d99/reactor_8c_source.html#l01812">cwist_reactor_add()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01261">cwist_webrtc_ctx_new()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01363">cwist_webrtc_ctx_new()</a>.</p>
 
 </div>
 </div>
@@ -502,7 +551,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01677">1677</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01900">1900</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -522,11 +571,11 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01254">1254</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01420">1420</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00953">cwist_http_pool_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01334">cwist_webrtc_ctx_free()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01261">cwist_webrtc_ctx_new()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00953">cwist_http_pool_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>, <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01436">cwist_webrtc_ctx_free()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01363">cwist_webrtc_ctx_new()</a>.</p>
 
 </div>
 </div>
@@ -566,7 +615,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00987">987</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01153">1153</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -586,7 +635,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01608">1608</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01803">1803</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 </div>
 </div>
@@ -634,7 +683,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01627">1627</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01822">1822</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+
+<p class="reference">References <a class="el" href="../../d3/d99/reactor_8c_source.html#l00222">REACTOR_SLOT_ACTIVE</a>.</p>
 
 </div>
 </div>
@@ -664,7 +715,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l00940">940</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01106">1106</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00099">cwist_reactor_post::cb</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">head</a>, and <a class="el" href="../../dc/d85/reactor_8h_source.html#l00098">cwist_reactor_post::next</a>.</p>
 
@@ -686,9 +737,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01902">1902</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l02135">2135</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">head</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01760">reactor_cpu_relax</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00753">tail</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l00752">head</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01993">reactor_cpu_relax</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l00222">REACTOR_SLOT_ACTIVE</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l00223">REACTOR_SLOT_DISPATCHING</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l00753">tail</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../d0/d3d/async__server_8c_source.html#l00292">cwist_async_server_loop()</a>.</p>
 
@@ -710,9 +761,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l02245">2245</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l02526">2526</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l00953">cwist_http_pool_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01334">cwist_webrtc_ctx_free()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l00953">cwist_http_pool_destroy()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>, and <a class="el" href="../../d3/d90/webrtc_8c_source.html#l01436">cwist_webrtc_ctx_free()</a>.</p>
 
 </div>
 </div>
@@ -748,9 +799,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01054">1054</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01220">1220</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00116">cwist_reactor_timer::cb</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00114">cwist_reactor_timer::deadline_ns</a>, and <a class="el" href="../../dc/d85/reactor_8h_source.html#l00115">cwist_reactor_timer::heap_slot</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">cap</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00116">cwist_reactor_timer::cb</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00114">cwist_reactor_timer::deadline_ns</a>, and <a class="el" href="../../dc/d85/reactor_8h_source.html#l00115">cwist_reactor_timer::heap_slot</a>.</p>
 
 <p class="reference">Referenced by <a class="el" href="../../dd/d43/http_8c_source.html#l00751">cwist_http_pool_init_mode()</a>.</p>
 
@@ -772,7 +823,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01085">1085</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01251">1251</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00115">cwist_reactor_timer::heap_slot</a>.</p>
 
@@ -804,7 +855,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01080">1080</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01246">1246</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00115">cwist_reactor_timer::heap_slot</a>.</p>
 
@@ -842,7 +893,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01046">1046</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/d99/reactor_8c_source.html#l01212">1212</a> of file <a class="el" href="../../d3/d99/reactor_8c_source.html">reactor.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../dc/d85/reactor_8h_source.html#l00116">cwist_reactor_timer::cb</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00117">cwist_reactor_timer::ctx</a>, <a class="el" href="../../dc/d85/reactor_8h_source.html#l00114">cwist_reactor_timer::deadline_ns</a>, and <a class="el" href="../../dc/d85/reactor_8h_source.html#l00115">cwist_reactor_timer::heap_slot</a>.</p>
 

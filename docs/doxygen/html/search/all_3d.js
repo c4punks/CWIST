@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['그_20밖에_20export한_20inline_20헬퍼_0',['그 밖에 export한 inline 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md395',1,'']]]
+  ['권장_20처리_20방법_0',['권장 처리 방법',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1079',1,'']]],
+  ['권하는_20작업_20우선순위순_1',['프로파일이 대신 권하는 작업 (우선순위순)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1141',1,'']]]
 ];

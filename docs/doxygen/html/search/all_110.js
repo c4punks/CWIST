@@ -1,7 +1,11 @@
 var searchData=
 [
-  ['한계_0',['한계',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md650',1,'검증과 한계'],['../d3/d83/md_docs_2ko_2http3-migration.html#autotoc_md752',1,'한계'],['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md662',1,'HTTP 측정과 한계']]],
-  ['한데_20묶기_1',['한데 묶기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md481',1,'']]],
-  ['한도_2',['C1M 파일 한도',['../db/dc4/md_docs_2ko_2c1m-file-limits.html',1,'']]],
-  ['한_20단계_20선형_20외삽_3',['5. 한 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md841',1,'']]]
+  ['파서_0',['멀티파트 폼 데이터 파서',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md945',1,'']]],
+  ['파싱과_20zod_20스키마_20검증_1',['3. JSON 파싱과 Zod 스키마 검증',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1380',1,'']]],
+  ['파싱을_20거친_20단일_20자격_20경계_2',['1. 파싱을 거친 단일 자격 경계',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1028',1,'']]],
+  ['파싱_3',['4. 쿼리 파싱',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md1168',1,'']]],
+  ['파이프라인_4',['파이프라인',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md717',1,'에셋 파이프라인'],['../d2/d56/md_docs_2ko_2api_2wasm.html',1,'WebAssembly에서 동작하는 CWIST (WASI 컴포넌트 파이프라인)']]],
+  ['파이프라인_20공정성과_20프레이밍_5',['HTTP/1.1 파이프라인 공정성과 프레이밍',['../d4/dd7/md_docs_2ko_2http-reactor-fairness.html',1,'']]],
+  ['파일_20제공_6',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1387',1,'']]],
+  ['파일_20한도_7',['C1M 파일 한도',['../db/dc4/md_docs_2ko_2c1m-file-limits.html',1,'']]]
 ];

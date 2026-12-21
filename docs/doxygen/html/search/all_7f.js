@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['벤치마크와_20측정_20방법_0',['5. 벤치마크와 측정 방법',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md811',1,'']]],
-  ['벤치마크_20방법론_1',['웹 서버 벤치마크 방법론',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html',1,'']]],
-  ['벤치_20서버와_20부하_20구성_2',['벤치 서버와 부하 구성',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md858',1,'']]]
+  ['배경_0',['배경',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md955',1,'배경'],['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1019',1,'배경'],['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1026',1,'배경'],['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html#autotoc_md1037',1,'배경']]],
+  ['배치와_20io_5furing_5fenter_20줄이기_3a_20이미_20구현됨_20나머지는_20보류_1',['1.2 더 큰 SQE 배치와 io_uring_enter 줄이기: 이미 구현됨, 나머지는 보류',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1138',1,'']]],
+  ['배치_20드레인의_20협력적_20큐잉_20이슈_2025_2',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]],
+  ['배포하기_3',['Wasmtime으로 WASI 0.2 예제 배포하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html',1,'']]],
+  ['배포_20검증_4',['배포 검증',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1059',1,'']]]
 ];

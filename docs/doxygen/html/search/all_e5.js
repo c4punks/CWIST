@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['체크리스트_0',['3. 신뢰성 체크리스트',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html#autotoc_md870',1,'']]],
-  ['체크아웃에서_20빌드하기_1',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md799',1,'']]]
+  ['중의_20순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1132',1,'']]]
 ];

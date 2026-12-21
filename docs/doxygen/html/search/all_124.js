@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['훅과_20런타임_20계약_0',['포트 훅과 런타임 계약',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md717',1,'']]]
+  ['항목별_20결과_0',['항목별 결과',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1136',1,'']]],
+  ['항목_1',['측정 항목',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1209',1,'']]]
 ];

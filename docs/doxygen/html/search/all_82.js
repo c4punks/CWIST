@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['복사_0',['덧붙이기와 복사',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md400',1,'']]],
-  ['복원하기_1',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
-  ['복원_2',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md702',1,'']]]
+  ['번들_0',['임베디드 번들',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md1147',1,'']]],
+  ['번들_20사용하기_1',['fat 번들 사용하기',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md1044',1,'']]],
+  ['번호_20매기기_2',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1238',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['낙서_20마방진_20lo_20shu_20洛書_0',['1. 낙서 마방진(Lo Shu, 洛書)',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md837',1,'']]]
+  ['꺼지는_20기능_0',['CWIST_TLS=mbedtls에서 강제로 꺼지는 기능',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md1145',1,'']]]
 ];

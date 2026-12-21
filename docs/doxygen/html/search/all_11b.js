@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['현재_20동작_0',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]],
-  ['현황_202026_2009_2021_20측정_1',['툴체인 현황 (2026-09-21 측정)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md604',1,'']]]
+  ['플랫폼_20독립_20비동기_20i_20o_20큐_0',['플랫폼 독립 비동기 I/O 큐',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md778',1,'']]],
+  ['플랫폼_20지원_20범위_1',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md1043',1,'']]],
+  ['플러시와_20회수_2',['7. 명시적 플러시와 회수',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1089',1,'']]]
 ];

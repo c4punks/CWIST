@@ -108,6 +108,7 @@ $(document).ready(function(){initNavTree('d9/dba/grpc_8c.html','../../'); initRe
   <div class="summary">
 <a href="#define-members">Macros</a> &#124;
 <a href="#typedef-members">Typedefs</a> &#124;
+<a href="#enum-members">Enumerations</a> &#124;
 <a href="#func-members">Functions</a>  </div>
   <div class="headertitle"><div class="title">grpc.c File Reference</div></div>
 </div><!--header-->
@@ -336,8 +337,31 @@ Typedefs</h2></td></tr>
 <tr class="separator:a772139c0354322e4d8ee3bdf8e7e562d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a079d16355f3697861c3e01e82857aae1" id="r_a079d16355f3697861c3e01e82857aae1"><td class="memItemLeft" align="right" valign="top">typedef struct cwist_grpc_session&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a079d16355f3697861c3e01e82857aae1">cwist_grpc_session</a></td></tr>
 <tr class="separator:a079d16355f3697861c3e01e82857aae1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0e5ffe2f92216c39aab081c5dfe3affa" id="r_a0e5ffe2f92216c39aab081c5dfe3affa"><td class="memItemLeft" align="right" valign="top">typedef enum <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507">grpc_decode_err</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a0e5ffe2f92216c39aab081c5dfe3affa">grpc_decode_err_t</a></td></tr>
+<tr class="memdesc:a0e5ffe2f92216c39aab081c5dfe3affa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Feed bytes into an incremental gRPC message decoder.  <br /></td></tr>
+<tr class="separator:a0e5ffe2f92216c39aab081c5dfe3affa"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:acbcb9a166732083d8b47bc976a459503" id="r_acbcb9a166732083d8b47bc976a459503"><td class="memItemLeft" align="right" valign="top">typedef struct grpc_health_snap&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#acbcb9a166732083d8b47bc976a459503">grpc_health_snap</a></td></tr>
+<tr class="memdesc:acbcb9a166732083d8b47bc976a459503"><td class="mdescLeft">&#160;</td><td class="mdescRight">Copy all gRPC routes (and built-in service state) to another app.  <br /></td></tr>
+<tr class="separator:acbcb9a166732083d8b47bc976a459503"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa68fea4d36d92057acc3aa012faf3875" id="r_aa68fea4d36d92057acc3aa012faf3875"><td class="memItemLeft" align="right" valign="top">typedef struct grpc_route_snap&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#aa68fea4d36d92057acc3aa012faf3875">grpc_route_snap</a></td></tr>
+<tr class="separator:aa68fea4d36d92057acc3aa012faf3875"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8f4ad33e1ecc8ed43795a10e818fa394" id="r_a8f4ad33e1ecc8ed43795a10e818fa394"><td class="memItemLeft" align="right" valign="top">typedef struct cwist_grpc_h2_conn_ctx&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a8f4ad33e1ecc8ed43795a10e818fa394">cwist_grpc_h2_conn_ctx</a></td></tr>
 <tr class="separator:a8f4ad33e1ecc8ed43795a10e818fa394"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
+Enumerations</h2></td></tr>
+<tr class="memitem:a90796f87865d1398b2f4d1cf8b12d507" id="r_a90796f87865d1398b2f4d1cf8b12d507"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507">grpc_decode_err</a> { <br />
+&#160;&#160;<a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507ae8c28d1982737071e4d5a852fac4774e">GRPC_DECODE_OK</a> = 0
+, <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507ae8bd6ac8f90502426c2ad588bf4d44a7">GRPC_DECODE_INVALID_ARG</a> = 1
+, <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507ac1c68da0d47158f4b5cb9cfd630c2103">GRPC_DECODE_BAD_COMPRESSED</a> = 2
+, <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507ae72dd13d646c8a089fa93dee0c4a2db4">GRPC_DECODE_TOO_LARGE</a> = 3
+, <br />
+&#160;&#160;<a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507a6dfdc4fbd3bdc8038d46b2b4552f707b">GRPC_DECODE_OOM</a> = 4
+, <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507af6ec81eeecb859493ae3b6db2885421b">GRPC_DECODE_CALLBACK_FAIL</a> = 5
+<br />
+ }</td></tr>
+<tr class="memdesc:a90796f87865d1398b2f4d1cf8b12d507"><td class="mdescLeft">&#160;</td><td class="mdescRight">Feed bytes into an incremental gRPC message decoder.  <a href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507">More...</a><br /></td></tr>
+<tr class="separator:a90796f87865d1398b2f4d1cf8b12d507"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -369,7 +393,6 @@ Functions</h2></td></tr>
 <tr class="memdesc:ab258f530cf5685a72a5a07d626529ceb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Release all resources held by a decoder and reset it to zero.  <br /></td></tr>
 <tr class="separator:ab258f530cf5685a72a5a07d626529ceb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4fb80caa1415dea8763f283f6545f3bc" id="r_a4fb80caa1415dea8763f283f6545f3bc"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a4fb80caa1415dea8763f283f6545f3bc">cwist_grpc_decoder_feed</a> (<a class="el" href="../../de/d52/structcwist__grpc__decoder.html">cwist_grpc_decoder</a> *decoder, const void *data, size_t len, <a class="el" href="../../d6/dbb/grpc_8h.html#a378f8f934f1ebfd151157336bc029437">cwist_grpc_message_callback</a> callback, void *ctx)</td></tr>
-<tr class="memdesc:a4fb80caa1415dea8763f283f6545f3bc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Feed bytes into an incremental gRPC message decoder.  <br /></td></tr>
 <tr class="separator:a4fb80caa1415dea8763f283f6545f3bc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a393c9e476159d0804a68c9d47aaee672" id="r_a393c9e476159d0804a68c9d47aaee672"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a393c9e476159d0804a68c9d47aaee672">cwist_grpc_set_response</a> (<a class="el" href="../../dd/d22/structcwist__http__response.html">cwist_http_response</a> *res, <a class="el" href="../../d6/dbb/grpc_8h.html#aad89e9df63216e14db383247d98a7c7c">cwist_grpc_status_t</a> status, const char *message, const void *payload, size_t payload_len)</td></tr>
 <tr class="memdesc:a393c9e476159d0804a68c9d47aaee672"><td class="mdescLeft">&#160;</td><td class="mdescRight">Build a complete buffered unary gRPC response.  <br /></td></tr>
@@ -419,7 +442,6 @@ Functions</h2></td></tr>
 <tr class="memdesc:a82d743a64d2fc07fcaa1cf0af095a083"><td class="mdescLeft">&#160;</td><td class="mdescRight">Remove a registered gRPC method.  <br /></td></tr>
 <tr class="separator:a82d743a64d2fc07fcaa1cf0af095a083"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab614ff7635f8c9b40ee73a8973561f4d" id="r_ab614ff7635f8c9b40ee73a8973561f4d"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#ab614ff7635f8c9b40ee73a8973561f4d">cwist_grpc_routes_clone</a> (<a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *dst, const <a class="el" href="../../dc/da0/structcwist__app.html">cwist_app</a> *src)</td></tr>
-<tr class="memdesc:ab614ff7635f8c9b40ee73a8973561f4d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Copy all gRPC routes (and built-in service state) to another app.  <br /></td></tr>
 <tr class="separator:ab614ff7635f8c9b40ee73a8973561f4d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5549b1d690dd333ec8ab0dbb6ff6ddfe" id="r_a5549b1d690dd333ec8ab0dbb6ff6ddfe"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d9/dba/grpc_8c.html#a5549b1d690dd333ec8ab0dbb6ff6ddfe">cwist_grpc_stream_recv</a> (<a class="el" href="../../dc/df5/structcwist__grpc__stream.html">cwist_grpc_stream</a> *stream, <a class="el" href="../../d3/dec/structcwist__grpc__message.html">cwist_grpc_message</a> *out)</td></tr>
 <tr class="memdesc:a5549b1d690dd333ec8ab0dbb6ff6ddfe"><td class="mdescLeft">&#160;</td><td class="mdescRight">Receive the next inbound message on a stream.  <br /></td></tr>
@@ -467,7 +489,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01979">1979</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02164">2164</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -483,7 +505,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01980">1980</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02165">2165</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -560,6 +582,64 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a0e5ffe2f92216c39aab081c5dfe3affa" name="a0e5ffe2f92216c39aab081c5dfe3affa"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0e5ffe2f92216c39aab081c5dfe3affa">&#9670;&#160;</a></span>grpc_decode_err_t</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef enum <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507">grpc_decode_err</a> <a class="el" href="../../d9/dba/grpc_8c.html#a0e5ffe2f92216c39aab081c5dfe3affa">grpc_decode_err_t</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Feed bytes into an incremental gRPC message decoder. </p>
+<p>Buffers partial frames internally and invokes <code>callback</code> with each fully decoded message. The message payload pointer passed to the callback is owned by the decoder and is only valid for the duration of the call.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">decoder</td><td>Decoder state. </td></tr>
+    <tr><td class="paramname">data</td><td>Incoming bytes; may be NULL only when <code>len</code> is 0. </td></tr>
+    <tr><td class="paramname">len</td><td>Number of incoming bytes. </td></tr>
+    <tr><td class="paramname">callback</td><td>Invoked per completed message; a nonzero return aborts. </td></tr>
+    <tr><td class="paramname">ctx</td><td>Opaque pointer passed through to <code>callback</code>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="retval"><dt>Return values</dt><dd>
+  <table class="retval">
+    <tr><td class="paramname">0</td><td>All input consumed. </td></tr>
+    <tr><td class="paramname">-1</td><td>Invalid argument, frame too large or malformed, allocation failure, or the callback returned nonzero (decoder state is then unusable). </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="acbcb9a166732083d8b47bc976a459503" name="acbcb9a166732083d8b47bc976a459503"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acbcb9a166732083d8b47bc976a459503">&#9670;&#160;</a></span>grpc_health_snap</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct grpc_health_snap grpc_health_snap</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Copy all gRPC routes (and built-in service state) to another app. </p>
+<p>Re-registers every route from <code>src</code> on <code>dst</code>. The built-in health service is re-created on <code>dst</code> with its recorded statuses, and the reflection service is re-registered. Routes already present on <code>dst</code> with the same path are replaced by grpc_register_route().</p>
+<dl class="retval"><dt>Return values</dt><dd>
+  <table class="retval">
+    <tr><td class="paramname">0</td><td>All routes cloned. </td></tr>
+    <tr><td class="paramname">-1</td><td>NULL argument, allocation failure, malformed route path, or a registration failure part-way through (dst may hold partial state). </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a772139c0354322e4d8ee3bdf8e7e562d" name="a772139c0354322e4d8ee3bdf8e7e562d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a772139c0354322e4d8ee3bdf8e7e562d">&#9670;&#160;</a></span>grpc_qnode</h2>
 
@@ -568,6 +648,20 @@ Functions</h2></td></tr>
       <table class="memname">
         <tr>
           <td class="memname">typedef struct grpc_qnode grpc_qnode</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="aa68fea4d36d92057acc3aa012faf3875" name="aa68fea4d36d92057acc3aa012faf3875"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa68fea4d36d92057acc3aa012faf3875">&#9670;&#160;</a></span>grpc_route_snap</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct grpc_route_snap grpc_route_snap</td>
         </tr>
       </table>
 </div><div class="memdoc">
@@ -585,6 +679,51 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+
+</div>
+</div>
+<h2 class="groupheader">Enumeration Type Documentation</h2>
+<a id="a90796f87865d1398b2f4d1cf8b12d507" name="a90796f87865d1398b2f4d1cf8b12d507"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a90796f87865d1398b2f4d1cf8b12d507">&#9670;&#160;</a></span>grpc_decode_err</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="../../d9/dba/grpc_8c.html#a90796f87865d1398b2f4d1cf8b12d507">grpc_decode_err</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Feed bytes into an incremental gRPC message decoder. </p>
+<p>Buffers partial frames internally and invokes <code>callback</code> with each fully decoded message. The message payload pointer passed to the callback is owned by the decoder and is only valid for the duration of the call.</p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">decoder</td><td>Decoder state. </td></tr>
+    <tr><td class="paramname">data</td><td>Incoming bytes; may be NULL only when <code>len</code> is 0. </td></tr>
+    <tr><td class="paramname">len</td><td>Number of incoming bytes. </td></tr>
+    <tr><td class="paramname">callback</td><td>Invoked per completed message; a nonzero return aborts. </td></tr>
+    <tr><td class="paramname">ctx</td><td>Opaque pointer passed through to <code>callback</code>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="retval"><dt>Return values</dt><dd>
+  <table class="retval">
+    <tr><td class="paramname">0</td><td>All input consumed. </td></tr>
+    <tr><td class="paramname">-1</td><td>Invalid argument, frame too large or malformed, allocation failure, or the callback returned nonzero (decoder state is then unusable). </td></tr>
+  </table>
+  </dd>
+</dl>
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a90796f87865d1398b2f4d1cf8b12d507ae8c28d1982737071e4d5a852fac4774e" name="a90796f87865d1398b2f4d1cf8b12d507ae8c28d1982737071e4d5a852fac4774e"></a>GRPC_DECODE_OK&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a90796f87865d1398b2f4d1cf8b12d507ae8bd6ac8f90502426c2ad588bf4d44a7" name="a90796f87865d1398b2f4d1cf8b12d507ae8bd6ac8f90502426c2ad588bf4d44a7"></a>GRPC_DECODE_INVALID_ARG&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a90796f87865d1398b2f4d1cf8b12d507ac1c68da0d47158f4b5cb9cfd630c2103" name="a90796f87865d1398b2f4d1cf8b12d507ac1c68da0d47158f4b5cb9cfd630c2103"></a>GRPC_DECODE_BAD_COMPRESSED&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a90796f87865d1398b2f4d1cf8b12d507ae72dd13d646c8a089fa93dee0c4a2db4" name="a90796f87865d1398b2f4d1cf8b12d507ae72dd13d646c8a089fa93dee0c4a2db4"></a>GRPC_DECODE_TOO_LARGE&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a90796f87865d1398b2f4d1cf8b12d507a6dfdc4fbd3bdc8038d46b2b4552f707b" name="a90796f87865d1398b2f4d1cf8b12d507a6dfdc4fbd3bdc8038d46b2b4552f707b"></a>GRPC_DECODE_OOM&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a90796f87865d1398b2f4d1cf8b12d507af6ec81eeecb859493ae3b6db2885421b" name="a90796f87865d1398b2f4d1cf8b12d507af6ec81eeecb859493ae3b6db2885421b"></a>GRPC_DECODE_CALLBACK_FAIL&#160;</td><td class="fielddoc"></td></tr>
+</table>
+
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01018">1018</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -621,11 +760,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01478">1478</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01540">1540</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01867">cwist_grpc_routes_clone()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">cwist_grpc_routes_clone()</a>.</p>
 
 </div>
 </div>
@@ -661,9 +800,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01523">1523</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01585">1585</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01867">cwist_grpc_routes_clone()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">cwist_grpc_routes_clone()</a>.</p>
 
 </div>
 </div>
@@ -698,7 +837,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01573">1573</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01635">1635</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -734,9 +873,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01651">1651</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01713">1713</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01867">cwist_grpc_routes_clone()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">cwist_grpc_routes_clone()</a>.</p>
 
 </div>
 </div>
@@ -803,9 +942,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01795">1795</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01857">1857</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01867">cwist_grpc_routes_clone()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">cwist_grpc_routes_clone()</a>.</p>
 
 </div>
 </div>
@@ -863,7 +1002,7 @@ Functions</h2></td></tr>
 <p>Ownership, lifetime and thread safety are those of <a class="el" href="../../d6/dbb/grpc_8h.html#abb2fc5f5b22d28c03160d6611faf502c" title="cwist_app_grpc_unary() with a release hook for user_ctx.">cwist_app_grpc_unary_ex()</a>. A streaming handler runs on its own thread for the length of the call, and <code>release</code> waits for every such thread.</p>
 <dl class="section return"><dt>Returns</dt><dd>0 when registered, -1 for NULL or empty arguments, an allocation failure, or a name that belongs to a built-in service. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01800">1800</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01862">1862</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -930,9 +1069,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01775">1775</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01837">1837</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01867">cwist_grpc_routes_clone()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">cwist_grpc_routes_clone()</a>.</p>
 
 </div>
 </div>
@@ -1009,7 +1148,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 when registered, -1 for NULL or empty arguments, an allocation failure, or a name that belongs to a built-in service. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01780">1780</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01842">1842</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -1066,7 +1205,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 when the method was removed, -1 for NULL/empty arguments, an allocation failure, or a method that is not registered. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01825">1825</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01887">1887</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, and <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>.</p>
 
@@ -1121,7 +1260,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00873">873</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00904">904</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00042">cwist_grpc_message::compressed</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00043">cwist_grpc_message::data</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00044">cwist_grpc_message::len</a>.</p>
 
@@ -1184,7 +1323,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00901">901</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00932">932</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00042">cwist_grpc_message::compressed</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00043">cwist_grpc_message::data</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00044">cwist_grpc_message::len</a>.</p>
 
@@ -1215,11 +1354,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00966">966</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00997">997</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00073">cwist_grpc_decoder::payload</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01706">cwist_grpc_call_destroy()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01485">cwist_grpc_call_start_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01780">cwist_grpc_call_destroy()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01529">cwist_grpc_call_start_ex()</a>.</p>
 
 </div>
 </div>
@@ -1266,30 +1405,9 @@ Functions</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+<p>Feed a partial HTTP/2 DATA payload. Calls <code>callback</code> for every complete frame. </p>
 
-<p>Feed bytes into an incremental gRPC message decoder. </p>
-<p>Buffers partial frames internally and invokes <code>callback</code> with each fully decoded message. The message payload pointer passed to the callback is owned by the decoder and is only valid for the duration of the call.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">decoder</td><td>Decoder state. </td></tr>
-    <tr><td class="paramname">data</td><td>Incoming bytes; may be NULL only when <code>len</code> is 0. </td></tr>
-    <tr><td class="paramname">len</td><td>Number of incoming bytes. </td></tr>
-    <tr><td class="paramname">callback</td><td>Invoked per completed message; a nonzero return aborts. </td></tr>
-    <tr><td class="paramname">ctx</td><td>Opaque pointer passed through to <code>callback</code>. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="retval"><dt>Return values</dt><dd>
-  <table class="retval">
-    <tr><td class="paramname">0</td><td>All input consumed. </td></tr>
-    <tr><td class="paramname">-1</td><td>Invalid argument, frame too large or malformed, allocation failure, or the callback returned nonzero (decoder state is then unusable). </td></tr>
-  </table>
-  </dd>
-</dl>
-
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00987">987</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
-
-<p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00076">cwist_grpc_decoder::compressed</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00071">cwist_grpc_decoder::header</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00072">cwist_grpc_decoder::header_len</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00077">cwist_grpc_decoder::max_message_size</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00073">cwist_grpc_decoder::payload</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00074">cwist_grpc_decoder::payload_len</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00075">cwist_grpc_decoder::payload_used</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01104">1104</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -1328,11 +1446,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00954">954</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00985">985</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00077">cwist_grpc_decoder::max_message_size</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01485">cwist_grpc_call_start_ex()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01529">cwist_grpc_call_start_ex()</a>.</p>
 
 </div>
 </div>
@@ -1399,11 +1517,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00930">930</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l00961">961</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01485">cwist_grpc_call_start_ex()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01066">cwist_grpc_set_response()</a>, and <a class="el" href="../../d9/dba/grpc_8c_source.html#l01133">cwist_grpc_stream_send()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01529">cwist_grpc_call_start_ex()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01128">cwist_grpc_set_response()</a>, and <a class="el" href="../../d9/dba/grpc_8c_source.html#l01195">cwist_grpc_stream_send()</a>.</p>
 
 </div>
 </div>
@@ -1426,7 +1544,7 @@ Functions</h2></td></tr>
 <p>Access the gRPC HTTP/2 stream hooks table. </p>
 <dl class="section return"><dt>Returns</dt><dd>Static hooks structure wiring the incremental gRPC streaming engine into the HTTP/2 transport. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02704">2704</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02897">2897</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 </div>
 </div>
@@ -1610,19 +1728,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p>Copy all gRPC routes (and built-in service state) to another app. </p>
-<p>Re-registers every route from <code>src</code> on <code>dst</code>. The built-in health service is re-created on <code>dst</code> with its recorded statuses, and the reflection service is re-registered. Routes already present on <code>dst</code> with the same path are replaced by grpc_register_route().</p>
-<dl class="retval"><dt>Return values</dt><dd>
-  <table class="retval">
-    <tr><td class="paramname">0</td><td>All routes cloned. </td></tr>
-    <tr><td class="paramname">-1</td><td>NULL argument, allocation failure, malformed route path, or a registration failure part-way through (dst may hold partial state). </td></tr>
-  </table>
-  </dd>
-</dl>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">1959</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01867">1867</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
-
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01478">cwist_app_grpc_health()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01523">cwist_app_grpc_health_set_status()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01651">cwist_app_grpc_reflection()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01795">cwist_app_grpc_stream()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01775">cwist_app_grpc_unary()</a>, <a class="el" href="../../d2/dfe/alloc_8h_source.html#l00101">CWIST_DEFER_FREE</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00252">cwist_app::grpc_routes</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00063">count</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01540">cwist_app_grpc_health()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01585">cwist_app_grpc_health_set_status()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01713">cwist_app_grpc_reflection()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01857">cwist_app_grpc_stream()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01837">cwist_app_grpc_unary()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, and <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00252">cwist_app::grpc_routes</a>.</p>
 
 </div>
 </div>
@@ -1651,11 +1759,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01812">1812</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01874">1874</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d0/d77/sys_2app_2app_8h_source.html#l00252">cwist_app::grpc_routes</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02275">cwist_app_destroy()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../df/d7f/app_8c_source.html#l02307">cwist_app_destroy()</a>.</p>
 
 </div>
 </div>
@@ -1702,9 +1810,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01116">1116</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01178">1178</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dba/grpc_8c_source.html#l01066">cwist_grpc_set_response()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dba/grpc_8c_source.html#l01128">cwist_grpc_set_response()</a>.</p>
 
 </div>
 </div>
@@ -1765,11 +1873,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01066">1066</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01128">1128</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l00930">cwist_grpc_encode_message()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00093">cwist_sstring_assign_len()</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l00961">cwist_grpc_encode_message()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00028">CWIST_HTTP_OK</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00093">cwist_sstring_assign_len()</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01116">cwist_grpc_set_error()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/dba/grpc_8c_source.html#l01178">cwist_grpc_set_error()</a>.</p>
 
 </div>
 </div>
@@ -1805,7 +1913,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02367">2367</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02558">2558</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00060">cwist_grpc_stream::cancelled</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>.</p>
 
@@ -1854,9 +1962,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01230">1230</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01292">1292</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00054">cwist_grpc_stream::closed</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02395">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00049">cwist_grpc_stream::res</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00052">cwist_grpc_stream::status</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00053">cwist_grpc_stream::status_message</a>.</p>
+<p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00054">cwist_grpc_stream::closed</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02446">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00049">cwist_grpc_stream::res</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00052">cwist_grpc_stream::status</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00053">cwist_grpc_stream::status_message</a>.</p>
 
 </div>
 </div>
@@ -1885,7 +1993,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Milliseconds left, 0 when the deadline has passed, or UINT64_MAX when no deadline was set. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02387">2387</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02578">2578</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00061">cwist_grpc_stream::deadline_ms</a>.</p>
 
@@ -1935,7 +2043,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02291">2291</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l02482">2482</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00060">cwist_grpc_stream::cancelled</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00042">cwist_grpc_message::compressed</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00026">CWIST_GRPC_DEADLINE_EXCEEDED</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00043">cwist_grpc_message::data</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00061">cwist_grpc_stream::deadline_ms</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00044">cwist_grpc_message::len</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00051">cwist_grpc_stream::message_count</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00050">cwist_grpc_stream::messages</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00062">cwist_grpc_stream::recv_pos</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>.</p>
 
@@ -1991,9 +2099,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01133">1133</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01195">1195</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l00930">cwist_grpc_encode_message()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00036">CWIST_GRPC_UNAVAILABLE</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00255">cwist_sstring_append_len()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00048">cwist_grpc_stream::req</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00049">cwist_grpc_stream::res</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00052">cwist_grpc_stream::status</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00053">cwist_grpc_stream::status_message</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00055">cwist_grpc_stream::write_frame</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00056">cwist_grpc_stream::write_frame_ctx</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d56/http_8h_source.html#l00087">cwist_http_response::body</a>, <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l00961">cwist_grpc_encode_message()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00036">CWIST_GRPC_UNAVAILABLE</a>, <a class="el" href="../../dd/d79/sstring_8c_source.html#l00255">cwist_sstring_append_len()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00048">cwist_grpc_stream::req</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00049">cwist_grpc_stream::res</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00052">cwist_grpc_stream::status</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00053">cwist_grpc_stream::status_message</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00055">cwist_grpc_stream::write_frame</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00056">cwist_grpc_stream::write_frame_ctx</a>.</p>
 
 </div>
 </div>
@@ -2033,9 +2141,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01264">1264</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01326">1326</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l02395">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00049">cwist_grpc_stream::res</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00066">cwist_grpc_stream::retry_pushback_ms</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00065">cwist_grpc_stream::retry_pushback_set</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>.</p>
+<p class="reference">References <a class="el" href="../../dd/d43/http_8c_source.html#l02446">cwist_http_header_add()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00086">cwist_http_response::headers</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00049">cwist_grpc_stream::res</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00066">cwist_grpc_stream::retry_pushback_ms</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00065">cwist_grpc_stream::retry_pushback_set</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00059">cwist_grpc_stream::session</a>.</p>
 
 </div>
 </div>
@@ -2082,7 +2190,7 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01213">1213</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dba/grpc_8c_source.html#l01275">1275</a> of file <a class="el" href="../../d9/dba/grpc_8c_source.html">grpc.c</a>.</p>
 
 <p class="reference">References <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00055">cwist_grpc_stream::write_frame</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00056">cwist_grpc_stream::write_frame_ctx</a>.</p>
 
@@ -2123,7 +2231,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>0 when the whole payload was queued/written, -1 on send failure or stream/connection teardown. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03759">3759</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d2/db0/http2_8c_source.html#l03879">3879</a> of file <a class="el" href="../../d2/db0/http2_8c_source.html">http2.c</a>.</p>
 
 </div>
 </div>

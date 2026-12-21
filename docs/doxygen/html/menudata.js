@@ -154,7 +154,9 @@ var menudata={children:[
 {text:"j",url:"globals_enum.html#index_j"},
 {text:"l",url:"globals_enum.html#index_l"},
 {text:"q",url:"globals_enum.html#index_q"},
-{text:"t",url:"globals_enum.html#index_t"}]},
+{text:"r",url:"globals_enum.html#index_r"},
+{text:"t",url:"globals_enum.html#index_t"},
+{text:"w",url:"globals_enum.html#index_w"}]},
 {text:"Enumerator",url:"globals_eval.html",children:[
 {text:"a",url:"globals_eval.html#index_a"},
 {text:"c",url:"globals_eval_c.html#index_c"},
@@ -166,7 +168,9 @@ var menudata={children:[
 {text:"l",url:"globals_eval_l.html#index_l"},
 {text:"p",url:"globals_eval_p.html#index_p"},
 {text:"q",url:"globals_eval_q.html#index_q"},
-{text:"t",url:"globals_eval_t.html#index_t"}]},
+{text:"r",url:"globals_eval_r.html#index_r"},
+{text:"t",url:"globals_eval_t.html#index_t"},
+{text:"w",url:"globals_eval_w.html#index_w"}]},
 {text:"Macros",url:"globals_defs.html",children:[
 {text:"_",url:"globals_defs.html#index__5F"},
 {text:"a",url:"globals_defs_a.html#index_a"},

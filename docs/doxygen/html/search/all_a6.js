@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['애플리케이션에서_20http_203_20사용하기_0',['애플리케이션에서 HTTP/3 사용하기',['../d2/d2f/md_docs_2ko_2api_2https.html#autotoc_md514',1,'']]],
-  ['애플리케이션_1',['애플리케이션',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md853',1,'']]],
-  ['애플리케이션_20만들기_2',['1. 애플리케이션 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md863',1,'']]]
+  ['쌍_0',['3. 역사적 표: Gusuryak의 차수 9 쌍',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1184',1,'']]],
+  ['쌍_20커버하기_1',['4. CWIST에서의 쓰임: 테스트에서 런타임 설정값 쌍 커버하기',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1185',1,'']]]
 ];

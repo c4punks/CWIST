@@ -1,11 +1,8 @@
 var searchData=
 [
-  ['빌더_20api_0',['JSON 빌더 API',['../d8/d3f/md_docs_2ko_2api_2json.html',1,'']]],
-  ['빌드에서_20달랐던_20점_1',['preview1 빌드에서 달랐던 점',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md599',1,'']]],
-  ['빌드에_20들어가는_20것_2',['WASM 빌드에 들어가는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md614',1,'']]],
-  ['빌드하기_3',['빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md799',1,'버려도 되는 wrk 체크아웃에서 빌드하기'],['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md716',1,'펌웨어 입력 빌드하기'],['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md699',1,'1. 확인된 리비전 빌드하기']]],
-  ['빌드_4',['빌드',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md613',1,'빌드'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md826',1,'빌드'],['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md877',1,'빌드']]],
-  ['빌드_20릴리스_20에셋_5',['사전 빌드 릴리스 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]],
-  ['빌드_20옵션_6',['컴파일 타임 빌드 옵션',['../dc/d17/md_docs_2ko_2build-options.html',1,'']]],
-  ['빌린_20상태와_20외부_20상태_7',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md648',1,'']]]
+  ['부정적_20되돌림_0',['부정적 되돌림',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1137',1,'1.1 io_uring multishot accept: 부정적 (되돌림)'],['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md1139',1,'1.3 accept마다 하는 setsockopt 제거: 부정적 (되돌림)']]],
+  ['부하와_20churn_20부하_203라운드_20교차_20실행_1',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1130',1,'']]],
+  ['부하_20구성_2',['벤치 서버와 부하 구성',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md1208',1,'']]],
+  ['부하_20프로파일_3',['부하 프로파일',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1240',1,'']]],
+  ['부하_203라운드_20교차_20실행_4',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1130',1,'']]]
 ];

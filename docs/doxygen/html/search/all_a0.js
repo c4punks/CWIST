@@ -1,8 +1,8 @@
 var searchData=
 [
-  ['아니라_20표현을_20캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md679',1,'']]],
-  ['아닌_20것과_20참고_20사항_1',['목표가 아닌 것과 참고 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md741',1,'']]],
-  ['아레나_2',['아레나',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md409',1,'아레나'],['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md720',1,'요청 아레나']]],
-  ['아직_20다루지_20않는_20것_3',['아직 다루지 않는 것',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md622',1,'']]],
-  ['아티팩트와_20상태_20분리하기_4',['2. 아티팩트와 상태 분리하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md700',1,'']]]
+  ['수정으로_20해결되지_20않는_20것_0',['이 수정으로 해결되지 않는 것',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1023',1,'']]],
+  ['수정은_20patches_20에_20둡니다_1',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1107',1,'']]],
+  ['수정_2',['수정',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1021',1,'']]],
+  ['수칙_3',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1048',1,'']]],
+  ['수_20있습니다_4',['dev에는 실험적인 포크를 둘 수 있습니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1109',1,'']]]
 ];

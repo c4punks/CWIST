@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['전에_0',['프로덕션용으로 바꾸기 전에',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md703',1,'']]],
-  ['전역_20스위치_1',['1. cwist_full_gc(bool): 전역 스위치',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md733',1,'']]]
+  ['일과_20남은_20과제_0',['하지 않은 일과 남은 과제',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1133',1,'']]],
+  ['일_1',['지금 런타임이 실제로 하는 일',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md1076',1,'']]]
 ];

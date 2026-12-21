@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['목록_0',['소유권 목록',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md647',1,'']]],
-  ['목차_1',['목차',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1027',1,'']]],
-  ['목표가_20아닌_20것과_20참고_20사항_2',['목표가 아닌 것과 참고 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md741',1,'']]]
+  ['매기기_0',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1238',1,'']]],
+  ['매니저_1',['매니저',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md586',1,'매니저'],['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md583',1,'세션 매니저']]],
+  ['매크로_2',['매크로',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md935',1,'오류 결과 타입 및 매크로'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md623',1,'테스트 단언 매크로'],['../d3/df7/md_docs_2ko_2api_2sse.html#autotoc_md920',1,'편의 매크로']]]
 ];

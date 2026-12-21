@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['긴급_20수정은_20patches_20에_20둡니다_0',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md757',1,'']]]
+  ['글자_20순서_20기본_0',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1234',1,'']]],
+  ['글자_20확장_1',['3. 세 글자 확장',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1235',1,'']]]
 ];

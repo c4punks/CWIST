@@ -1,8 +1,6 @@
 var searchData=
 [
-  ['문서화하기_0',['OpenAPI와 Swagger UI로 API 문서화하기',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html',1,'']]],
-  ['문서_1',['CWIST API 문서',['../dc/d79/md_docs_2ko_2API.html',1,'']]],
-  ['문서_20언어_2',['문서 언어',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md766',1,'']]],
-  ['문자열_3',['1. SString (스마트 문자열)',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md815',1,'']]],
-  ['문헌_4',['문헌',['../da/d05/md_docs_2ko_2references_2latin__square__references.html',1,'라틴방진 참고 문헌'],['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'Mux 알고리즘 참고 문헌']]]
+  ['명시적인_20공개_20fixed_20계약으로_20http_20응답_20캐싱_20복원하기_0',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
+  ['명시적_20플러시와_20회수_1',['7. 명시적 플러시와 회수',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1089',1,'']]],
+  ['명시하기_2',['4. 호환성 변경을 명시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md1031',1,'']]]
 ];

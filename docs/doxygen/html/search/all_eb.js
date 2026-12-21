@@ -1,7 +1,7 @@
 var searchData=
 [
-  ['캐시하기_0',['2. 와이어 응답이 아니라 표현을 캐시하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md679',1,'']]],
-  ['캐싱_20복원하기_1',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]],
-  ['캐싱_3a_20이미_20구현됨_2',['1.4 시간 캐싱: 이미 구현됨',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md790',1,'']]],
-  ['캐싱_3a_20현재_20동작_3',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]]
+  ['참고_20문헌_0',['참고 문헌',['../da/d05/md_docs_2ko_2references_2latin__square__references.html',1,'라틴방진 참고 문헌'],['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'Mux 알고리즘 참고 문헌']]],
+  ['참고_20사항_1',['목표가 아닌 것과 참고 사항',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1091',1,'']]],
+  ['참고_20자료_2',['6. 참고 자료',['..//home/runner/work/CWIST/CWIST/docs/ko/README.md#autotoc_md1162',1,'']]],
+  ['참조_20카운트_3',['공유 세션 (침습형 참조 카운트)',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md585',1,'']]]
 ];

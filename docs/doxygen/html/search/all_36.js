@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['곳_0',['메모리가 쓰이는 곳',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md773',1,'']]]
+  ['곱_0',['2.3 합성수 차수: MacNeish 곱',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md1182',1,'']]]
 ];

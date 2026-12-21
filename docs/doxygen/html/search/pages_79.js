@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['협력적_20큐잉_20이슈_2025_0',['C1M 리액터 배치 드레인의 협력적 큐잉 (이슈 #25)',['../da/d90/md_docs_2ko_2cooperative-queuing.html',1,'']]]
+  ['포트_20api_0',['작업 큐, 비동기 I/O, io_uring SQPOLL 및 lwIP 포트 API',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html',1,'']]]
 ];

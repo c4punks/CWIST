@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['쿼리와_20uri_20api_0',['쿼리와 URI API',['../dd/da8/md_docs_2ko_2api_2query.html',1,'']]],
-  ['쿼리_20파싱_1',['4. 쿼리 파싱',['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md818',1,'']]]
+  ['체크리스트_0',['3. 신뢰성 체크리스트',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html#autotoc_md1220',1,'']]],
+  ['체크아웃에서_20빌드하기_1',['버려도 되는 wrk 체크아웃에서 빌드하기',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html#autotoc_md1149',1,'']]]
 ];

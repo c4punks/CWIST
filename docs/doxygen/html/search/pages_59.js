@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['웨이크업_20회귀_2025_0',['io_uring post 작업 웨이크업 회귀 (#25)',['../dc/dd4/md_docs_2ko_2reactor-wakeup-regression.html',1,'']]]
+  ['엔드포인트_20캐싱_3a_20현재_20동작_0',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]]
 ];

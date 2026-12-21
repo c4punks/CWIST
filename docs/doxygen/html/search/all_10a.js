@@ -1,7 +1,8 @@
 var searchData=
 [
-  ['풀의_20버스트_20기아_20상태_2025_20후속_0',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]],
-  ['풀_1',['풀',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md846',1,'Classic 스레드 풀'],['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md722',1,'lwIP 풀']]],
-  ['풀_20스레드_202개_20동시_20연결_206000개_2',['3. 링 확장 강제하기: 워커 1개, 풀 스레드 2개, 동시 연결 6000개',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md781',1,'']]],
-  ['풀_20작업_20큐_3a_20정적_20링과_20확장_20가능한_20링_20비교_3',['HTTPS 풀 작업 큐: 정적 링과 확장 가능한 링 비교',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html',1,'']]]
+  ['통계_20타입_0',['설정, 상태 및 통계 타입',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md783',1,'']]],
+  ['통신_1',['8. WebSocket 연동 (실시간 양방향 통신)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1386',1,'']]],
+  ['통합_2',['systemd 통합',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1057',1,'']]],
+  ['통합_20게이트_3',['격리된 통합 게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html#autotoc_md1062',1,'']]],
+  ['통합_20http_201_201_20및_20http_202_20클라이언트_4',['통합 HTTP/1.1 및 HTTP/2 클라이언트',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md759',1,'']]]
 ];

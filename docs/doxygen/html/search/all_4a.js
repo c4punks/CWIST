@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['노트의_20플랫폼_20지원_20범위_0',['릴리스 노트의 플랫폼 지원 범위',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md693',1,'']]]
+  ['넘나드는_20스트리밍_0',['경계를 넘나드는 스트리밍',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md971',1,'']]]
 ];

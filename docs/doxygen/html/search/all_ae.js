@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['엔드포인트_20캐싱_3a_20현재_20동작_0',['FIXED 엔드포인트 캐싱: 현재 동작',['../d7/dab/md_docs_2ko_2fixed-cache-status.html',1,'']]],
-  ['엔진과_20정적_20파일_20제공_1',['9. 템플릿 엔진과 정적 파일 제공',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1037',1,'']]],
-  ['엔진_3a_20libttak_20에포크_20gc_2',['2. 회수 엔진: libttak 에포크 GC',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md734',1,'']]]
+  ['애플리케이션에서_20http_203_20사용하기_0',['애플리케이션에서 HTTP/3 사용하기',['../d2/d2f/md_docs_2ko_2api_2https.html#autotoc_md769',1,'']]],
+  ['애플리케이션_1',['애플리케이션',['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md1203',1,'']]],
+  ['애플리케이션_20만들기_2',['1. 애플리케이션 만들기',['../d6/d25/md_docs_2ko_2tutorials_2blog-crud.html#autotoc_md1213',1,'']]]
 ];

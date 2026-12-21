@@ -1,7 +1,8 @@
 var searchData=
 [
-  ['안전성_0',['동시성과 스레드 안전성',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md441',1,'']]],
-  ['안전하게_20운영하기_1',['3. 안전하게 운영하기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md881',1,'']]],
-  ['안전_20수칙_2',['범위와 안전 수칙',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md698',1,'']]],
-  ['안정성_20게이트_20v4_20lts부터_3',['5. API 안정성 게이트(v4 LTS부터)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md887',1,'']]]
+  ['순서와_20유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1132',1,'']]],
+  ['순서_1',['순서',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md994',1,'해제 순서'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md996',1,'핸드오프 순서'],['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html#autotoc_md1056',1,'핸드오프 순서']]],
+  ['순서_20규격_2',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['순서_20기본_3',['2. 두 글자 순서(기본)',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1234',1,'']]],
+  ['순열_4',['2. 직교 라틴방진 순열',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1188',1,'']]]
 ];

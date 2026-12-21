@@ -9,6 +9,7 @@ var transport_8c =
     [ "PROXY_UDP_MAX_DGRAM", "d2/d62/transport_8c.html#a84156430fbd5da09674529bdb15d30d1", null ],
     [ "PROXY_UDP_MAX_RETIRED", "d2/d62/transport_8c.html#a416dc53e0ff622ff60e149aa35ac2c9a", null ],
     [ "PROXY_UDP_MAX_SESSIONS", "d2/d62/transport_8c.html#ac1a2251d9b7a3d5ef88957bd0a5d1ce8", null ],
+    [ "proxy_tcp_buf", "d2/d62/transport_8c.html#ae9653e9d3a64263a150046b4516085f2", null ],
     [ "proxy_tcp_conn", "d2/d62/transport_8c.html#ae4a791647c4192ee864e8e818bca6eec", null ],
     [ "proxy_transport_rule", "d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19", null ],
     [ "proxy_udp_session", "d2/d62/transport_8c.html#aa82ce75088aaa26e381d90c473a993ef", null ],

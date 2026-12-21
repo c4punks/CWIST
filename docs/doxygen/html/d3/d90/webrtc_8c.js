@@ -1,5 +1,6 @@
 var webrtc_8c =
 [
+    [ "DTLS_CERT_ROTATE_MARGIN_SEC", "d3/d90/webrtc_8c.html#aed85e49584188556a430a94cc01f4d59", null ],
     [ "HANDSHAKE_TIMEOUT_MS", "d3/d90/webrtc_8c.html#ad35ce1cbe49f969f6abe2ab1eb16781d", null ],
     [ "LIVENESS_TIMEOUT_MS", "d3/d90/webrtc_8c.html#ac7f343253bd234aa0375359e9d256c0d", null ],
     [ "PARK_TIMEOUT_MS", "d3/d90/webrtc_8c.html#af42836f4b825b9a5cb961fc9dfc2c5f6", null ],

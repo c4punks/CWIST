@@ -1,9 +1,5 @@
 var searchData=
 [
-  ['코드가_20만들지_20않는_20것_0',['2.4 코드가 만들지 않는 것',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md833',1,'']]],
-  ['코드네임_20순서_20규격_1',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
-  ['코드에서_20쓰는_20구성법_2',['2. 코드에서 쓰는 구성법',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md829',1,'']]],
-  ['코드_3',['반환 코드',['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md563',1,'']]],
-  ['코어_4',['서버 코어',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md498',1,'']]],
-  ['코어_20api_5',['HTTP 코어 API',['../db/ddd/md_docs_2ko_2api_2http.html',1,'']]]
+  ['첫_20번호_20매기기_0',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md1238',1,'']]],
+  ['첫_20서버_20띄우기_1',['1. Hello World: 첫 서버 띄우기',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1378',1,'']]]
 ];

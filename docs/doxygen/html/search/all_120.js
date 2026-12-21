@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['환경_0',['환경',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md778',1,'환경'],['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md857',1,'환경']]]
+  ['할당기_0',['요청 단위 아레나 할당기',['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md891',1,'']]]
 ];

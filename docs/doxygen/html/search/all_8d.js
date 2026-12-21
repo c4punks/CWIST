@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['산정_0',['메모리 크기 산정',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md719',1,'']]]
+  ['뷰_20렌더링하기_0',['WASM에서 같은 뷰 렌더링하기',['../d1/df9/md_docs_2ko_2api_2html.html#autotoc_md721',1,'']]]
 ];

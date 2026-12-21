@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['항목별_20결과_0',['항목별 결과',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md786',1,'']]],
-  ['항목_1',['측정 항목',['../db/d9c/md_docs_2ko_2soak-testing.html#autotoc_md859',1,'']]]
+  ['평가_20완료_3a_20preview3_20shim_202026_2009_2023_0',['평가 완료: preview3-shim (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md958',1,'']]]
 ];

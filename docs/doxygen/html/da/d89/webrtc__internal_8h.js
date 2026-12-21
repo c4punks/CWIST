@@ -23,6 +23,7 @@ var webrtc__internal_8h =
       [ "CWIST_CONN_CLOSED", "da/d89/webrtc__internal_8h.html#a10a14be09341b49070886b8b546607fea3fa523e23b5d7de4df768bd9226185af", null ]
     ] ],
     [ "cwist_dtls_bio_new", "da/d89/webrtc__internal_8h.html#ad6a38bc47800ac44c3116212e04aad51", null ],
+    [ "cwist_dtls_cert_needs_rotation", "da/d89/webrtc__internal_8h.html#a906575e6d74f6b81d12c5ded061beb14", null ],
     [ "cwist_dtls_ctx_new", "da/d89/webrtc__internal_8h.html#aa463341c32e1b6cc887637102739f91d", null ],
     [ "cwist_dtls_fingerprint", "da/d89/webrtc__internal_8h.html#a0d60a73cbeb8877b16726af6280da623", null ],
     [ "cwist_dtls_generate_cert", "da/d89/webrtc__internal_8h.html#aefaae4860a9f7e83be891d6a56b795c8", null ],
@@ -44,6 +45,7 @@ var webrtc__internal_8h =
     [ "cwist_sctp_conn_drain", "da/d89/webrtc__internal_8h.html#a46bd31a35778a7d9e031d542947b185c", null ],
     [ "cwist_sctp_conn_input", "da/d89/webrtc__internal_8h.html#affa113261ada5faeb9e7691f3810f719", null ],
     [ "cwist_sctp_conn_open", "da/d89/webrtc__internal_8h.html#a1a2a5b4ed96f1ef3305acece26a9631f", null ],
+    [ "cwist_sctp_flush_pending_acks", "da/d89/webrtc__internal_8h.html#adaeb7667f028d54b43c83462a13a6aec", null ],
     [ "cwist_sctp_global_init", "da/d89/webrtc__internal_8h.html#a313741506d044ab7cf9eeee03f20f803", null ],
     [ "cwist_sctp_rx_partial_append", "da/d89/webrtc__internal_8h.html#a2c10e29379e68fddd9eba391e678ab2b", null ],
     [ "cwist_sctp_send", "da/d89/webrtc__internal_8h.html#ab5d0e757cb672a87251900f24dca1735", null ],

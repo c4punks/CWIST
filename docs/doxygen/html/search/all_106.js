@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['평가_20완료_3a_20preview3_20shim_202026_2009_2023_0',['평가 완료: preview3-shim (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md605',1,'']]]
+  ['태그_0',['어노테이션 태그',['../dc/dbf/md_docs_2ko_2tutorials_2openapi-swagger.html#autotoc_md1223',1,'']]],
+  ['태그_20만들기_1',['main 릴리스 태그 만들기',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1113',1,'']]]
 ];

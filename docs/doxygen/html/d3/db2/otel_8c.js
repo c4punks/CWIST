@@ -6,6 +6,7 @@ var otel_8c =
     [ "OTEL_DEFAULT_QUEUE", "d3/db2/otel_8c.html#a4ca0dd613f5f30377134a6c70b688dda", null ],
     [ "OTEL_DEFAULT_SERVICE", "d3/db2/otel_8c.html#a2ed0cd4563f809bc8756063e2288ffba", null ],
     [ "OTEL_EXPORT_TIMEOUT_MS", "d3/db2/otel_8c.html#a73952a282d16f74d0c65a096226d4352", null ],
+    [ "OTEL_SHUTDOWN_BUDGET_MS", "d3/db2/otel_8c.html#ae5c676337d877f132924b821fef1b518", null ],
     [ "OTEL_SPAN_ID_HEX", "d3/db2/otel_8c.html#ab02643e8ad182aa5982d6757d0520186", null ],
     [ "OTEL_TRACE_ID_HEX", "d3/db2/otel_8c.html#a96d3cfd7af0b0f6d291e9aded85d4d1a", null ],
     [ "otel_ctx", "d3/db2/otel_8c.html#a2bc7da473debf14f2eb772d5a06d9826", null ],
@@ -23,5 +24,6 @@ var otel_8c =
     [ "exporter_stop", "d3/db2/otel_8c.html#a5beeaa45e9bcf6c090279d76d529241d", null ],
     [ "head", "d3/db2/otel_8c.html#a75844ce74940ef333d11ae090e07c9af", null ],
     [ "ring", "d3/db2/otel_8c.html#adb7c8680d4b2f5791cebac52cc8149a2", null ],
-    [ "service_name", "d3/db2/otel_8c.html#a70d80d309fe5b70a30b7b81efb093484", null ]
+    [ "service_name", "d3/db2/otel_8c.html#a70d80d309fe5b70a30b7b81efb093484", null ],
+    [ "stop_deadline_ns", "d3/db2/otel_8c.html#a3bf6cc333c5dae6c688f0c8e91b2e87f", null ]
 ];

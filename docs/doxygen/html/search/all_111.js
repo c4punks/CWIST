@@ -1,6 +1,4 @@
 var searchData=
 [
-  ['함께_20보기_0',['함께 보기',['../dc/d79/md_docs_2ko_2API.html#autotoc_md414',1,'']]],
-  ['함께_20쓰기_1',['WebTransport와 raw 데이터그램 함께 쓰기',['../df/d10/md_docs_2ko_2tutorials_2webtransport-server.html#autotoc_md880',1,'']]],
-  ['함수_2',['함수',['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md494',1,'요청과 응답 필드 접근 함수'],['../d8/d3f/md_docs_2ko_2api_2json.html#autotoc_md519',1,'함수'],['../d5/d3e/md_docs_2ko_2api_2middleware.html#autotoc_md539',1,'함수'],['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md625',1,'함수']]]
+  ['패치_20릴리스_0',['LTS 패치 릴리스',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1114',1,'']]]
 ];

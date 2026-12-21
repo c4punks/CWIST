@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['선형_20외삽_0',['5. 한 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md841',1,'']]]
+  ['빈틈_0',['빈틈',['../da/d90/md_docs_2ko_2cooperative-queuing.html#autotoc_md1020',1,'']]]
 ];

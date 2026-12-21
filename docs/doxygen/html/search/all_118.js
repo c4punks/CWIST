@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['행렬과_20연립일차방정식_20솔버_0',['3. 계수 행렬과 연립일차방정식 솔버',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md839',1,'']]]
+  ['푸시_20및_20스트림_20우선순위_0',['0-RTT, 푸시 및 스트림 우선순위',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md755',1,'']]],
+  ['푸시_20백프레셔_1',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md804',1,'']]]
 ];

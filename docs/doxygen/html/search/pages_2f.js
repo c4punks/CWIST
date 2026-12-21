@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['릴리스_20에셋_0',['사전 빌드 릴리스 에셋',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html',1,'']]],
-  ['릴리스_20코드네임_20순서_20규격_1',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]]
+  ['를_20바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
 ];

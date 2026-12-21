@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['컨텍스트_20스위치_20열_20해석하기_0',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md891',1,'']]]
+  ['책임_20나누기_0',['1. 요청과 워커의 책임 나누기',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html#autotoc_md1218',1,'']]]
 ];

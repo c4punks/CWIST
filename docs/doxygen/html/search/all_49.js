@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['네이티브_20async_202026_2009_2023_0',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md606',1,'']]]
+  ['너머로_20확장하기_0',['단일 호스트에서 게이트 너머로 확장하기',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md1124',1,'']]]
 ];

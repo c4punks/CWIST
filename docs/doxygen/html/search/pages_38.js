@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['미들웨어_20api_0',['미들웨어 API',['../d5/d3e/md_docs_2ko_2api_2middleware.html',1,'']]]
+  ['모델에서_20동작하는_20cwist_0',['WASM 컴포넌트 모델에서 동작하는 CWIST',['../dd/d41/md_docs_2ko_2api_2wasm-component.html',1,'']]]
 ];

@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['디스패치하기_0',['JS에서 요청 디스패치하기',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md615',1,'']]]
+  ['둡니다_0',['긴급 수정은 patches/에 둡니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1107',1,'']]]
 ];

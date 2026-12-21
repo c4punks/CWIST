@@ -1,6 +1,8 @@
 var searchData=
 [
-  ['백업_20복원_0',['4. 재시작, 백업, 복원',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md702',1,'']]],
-  ['백엔드_20cwist_5ftls_1',['교체 가능한 TLS 백엔드 (CWIST_TLS)',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html',1,'']]],
-  ['백프레셔_2',['응답, 푸시, 백프레셔',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md535',1,'']]]
+  ['바꾸기_20전에_0',['프로덕션용으로 바꾸기 전에',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1053',1,'']]],
+  ['바꾸지_20않는다_1',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]],
+  ['바뀐_20점_2',['바뀐 점',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1127',1,'']]],
+  ['바인딩_3',['선언적 요청 바인딩',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md933',1,'']]],
+  ['바인딩_20함수_4',['바인딩 함수',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md936',1,'']]]
 ];

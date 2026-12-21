@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['권장_20처리_20방법_0',['권장 처리 방법',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md729',1,'']]],
-  ['권하는_20작업_20우선순위순_1',['프로파일이 대신 권하는 작업 (우선순위순)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html#autotoc_md791',1,'']]]
+  ['교차_20실행_0',['2. 워커 4개, 정상 부하와 churn 부하 (3라운드 교차 실행)',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md1130',1,'']]],
+  ['교체_20가능한_20tls_20백엔드_20cwist_5ftls_1',['교체 가능한 TLS 백엔드 (CWIST_TLS)',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html',1,'']]],
+  ['교환_2',['7. PQC TLS (양자 내성 하이브리드 키 교환)',['../df/df1/md_docs_2tutorial_2korean_2cwist__tutorial.html#autotoc_md1384',1,'']]]
 ];

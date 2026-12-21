@@ -2,6 +2,8 @@ var compress_8c =
 [
     [ "_POSIX_C_SOURCE", "d0/d6b/compress_8c.html#a3024ccd4a9af5109d24e6c57565d74a1", null ],
     [ "CWIST_BROTLI_RESPONSE_QUALITY", "d0/d6b/compress_8c.html#aefe898332a0afaa29389868b2697d36c", null ],
+    [ "CWIST_COMPRESS_DEFINE_WRAPPER", "d0/d6b/compress_8c.html#aba064d0b7e6c762a5ca9db223d2adbf3", null ],
+    [ "CWIST_COMPRESS_MAX_CFGS", "d0/d6b/compress_8c.html#a5573a81d633a241d3ccd5107eb33aed1", null ],
     [ "CWIST_MAX_BACKENDS", "d0/d6b/compress_8c.html#ac8e91b35d87f4dddf6d937cd2390ed16", null ],
     [ "cwist_compress_backend_brotli", "d0/d6b/compress_8c.html#a61f0495c65b6e9a71ddbc224699d06f2", null ],
     [ "cwist_compress_backend_deflate", "d0/d6b/compress_8c.html#a0c3f9fa4779047ccee5dee85989a7153", null ],

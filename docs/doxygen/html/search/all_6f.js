@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['무중단_20재시작하기_0',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]]
+  ['멀티파트_20폼_20데이터_20파서_0',['멀티파트 폼 데이터 파서',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md945',1,'']]],
+  ['멀티파트_20api_1',['검증, 템플릿, JSON 복구 및 멀티파트 API',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html',1,'']]]
 ];

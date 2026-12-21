@@ -421,7 +421,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for access logging. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00403">403</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00409">409</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -461,7 +461,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01082">1082</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01143">1143</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
 
 </div>
 </div>
@@ -498,7 +498,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>Create compression middleware with an independent threshold per registration. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01089">1089</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d0/d6b/compress_8c_source.html#l01166">1166</a> of file <a class="el" href="../../d0/d6b/compress_8c_source.html">compress.c</a>.</p>
 
 </div>
 </div>
@@ -521,9 +521,9 @@ Functions</h2></td></tr>
 <p>Same-origin-only middleware with no cross-origin access by default. </p>
 <p>This compatibility entry point emits no Access-Control-Allow-Origin header. Use <a class="el" href="../../d3/d30/sys_2app_2middleware_8h.html#aa29700344d0115bb9b1f817bd41ec763" title="Allow one exact Origin, or every origin when allowed_origin is &quot;*&quot;.">cwist_mw_cors_allow_origin()</a> to opt in to a specific origin or "*". </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00812">812</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00819">819</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00755">cwist_mw_cors_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00761">cwist_mw_cors_handler()</a>.</p>
 
 </div>
 </div>
@@ -546,9 +546,9 @@ Functions</h2></td></tr>
 <p>Allow one exact Origin, or every origin when <code>allowed_origin</code> is "*". </p>
 <p>Matching requests receive CORS headers and valid preflights return 204. Disallowed origins receive no CORS headers and continue through the chain. The origin string is copied. Eight distinct configurations are supported. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00784">784</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00790">790</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00760">CWIST_CORS_MAX_CFGS</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00766">CWIST_CORS_MAX_CFGS</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -587,9 +587,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware wrapper bound to the supplied secret, or NULL on overflow, allocation failure, or when the JWT module is compiled out (CWIST_JWT=0). </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00948">948</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00955">955</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
+<p class="reference">References <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, and <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>.</p>
 
 </div>
 </div>
@@ -627,7 +627,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Active decoded claims, or NULL when the request is not inside JWT auth on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l01006">1006</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l01014">1014</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -651,9 +651,9 @@ Functions</h2></td></tr>
 <p>Prometheus metrics collection middleware.</p>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for request metrics. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00440">440</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00446">446</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00422">cwist_mw_metrics_handler()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00428">cwist_mw_metrics_handler()</a>.</p>
 
 </div>
 </div>
@@ -682,7 +682,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>32 lowercase hex characters (the caller's trace id when the request carried a valid <code>traceparent</code>, a fresh one otherwise), or NULL when <code>req</code> is not running behind the middleware on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00422">422</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00450">450</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -714,9 +714,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The middleware, or NULL when memory could not be had. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00382">382</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00405">405</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00158">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00154">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00056">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00157">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00156">cwist_otel_cfg_t::service_name</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00059">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00158">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00154">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00057">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00157">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00156">cwist_otel_cfg_t::service_name</a>.</p>
 
 </div>
 </div>
@@ -749,7 +749,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer for per-IP rate limiting, or NULL. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00700">700</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00706">706</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -798,7 +798,7 @@ Functions</h2></td></tr>
 <p>Reset the process-local IP table; Redis configs and keys are unchanged. </p>
 <p>Reset the process-local IP table; Redis configs and keys are unchanged. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00684">684</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00690">690</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>
@@ -836,7 +836,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Middleware function pointer, or NULL for an unsupported header name. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00128">128</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d9/dc9/middleware_8c_source.html#l00129">129</a> of file <a class="el" href="../../d9/dc9/middleware_8c_source.html">middleware.c</a>.</p>
 
 </div>
 </div>

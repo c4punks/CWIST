@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['계약으로_20http_20응답_20캐싱_20복원하기_0',['ADR-0001: 명시적인 공개 FIXED 계약으로 HTTP 응답 캐싱 복원하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html',1,'']]]
+  ['게이트_0',['게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'durable 큐 필수 게이트'],['../dc/d25/md_docs_2ko_2performance_2https-c100k.html',1,'HTTPS C100k 게이트']]]
 ];

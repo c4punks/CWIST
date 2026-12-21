@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['게이트_0',['게이트',['../dd/dd4/md_docs_2ko_2durable-queue-gate.html',1,'durable 큐 필수 게이트'],['../dc/d25/md_docs_2ko_2performance_2https-c100k.html',1,'HTTPS C100k 게이트']]]
+  ['검증_20템플릿_20json_20복구_20및_20멀티파트_20api_0',['검증, 템플릿, JSON 복구 및 멀티파트 API',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html',1,'']]]
 ];

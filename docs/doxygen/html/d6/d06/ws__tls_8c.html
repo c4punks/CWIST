@@ -276,6 +276,10 @@ Include dependency graph for ws_tls.c:</div>
 Macros</h2></td></tr>
 <tr class="memitem:a369266c24eacffb87046522897a570d5" id="r_a369266c24eacffb87046522897a570d5"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/ws__tls_8c.html#a369266c24eacffb87046522897a570d5">_GNU_SOURCE</a></td></tr>
 <tr class="separator:a369266c24eacffb87046522897a570d5"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5087f68b91eef82b9533857de39f80e5" id="r_a5087f68b91eef82b9533857de39f80e5"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/ws__tls_8c.html#a5087f68b91eef82b9533857de39f80e5">WS_TLS_NB_WANT_READ</a>&#160;&#160;&#160;((ssize_t)-2)</td></tr>
+<tr class="separator:a5087f68b91eef82b9533857de39f80e5"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aa477b6dfdcad3ad5674bd0e2a26b5056" id="r_aa477b6dfdcad3ad5674bd0e2a26b5056"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d6/d06/ws__tls_8c.html#aa477b6dfdcad3ad5674bd0e2a26b5056">WS_TLS_NB_WANT_WRITE</a>&#160;&#160;&#160;((ssize_t)-3)</td></tr>
+<tr class="separator:aa477b6dfdcad3ad5674bd0e2a26b5056"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -307,6 +311,38 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a5087f68b91eef82b9533857de39f80e5" name="a5087f68b91eef82b9533857de39f80e5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5087f68b91eef82b9533857de39f80e5">&#9670;&#160;</a></span>WS_TLS_NB_WANT_READ</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WS_TLS_NB_WANT_READ&#160;&#160;&#160;((ssize_t)-2)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00112">112</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
+
+</div>
+</div>
+<a id="aa477b6dfdcad3ad5674bd0e2a26b5056" name="aa477b6dfdcad3ad5674bd0e2a26b5056"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa477b6dfdcad3ad5674bd0e2a26b5056">&#9670;&#160;</a></span>WS_TLS_NB_WANT_WRITE</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define WS_TLS_NB_WANT_WRITE&#160;&#160;&#160;((ssize_t)-3)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00113">113</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
+
+</div>
+</div>
 <h2 class="groupheader">Function Documentation</h2>
 <a id="a13fa58514172e8d89fad57f41c173f8d" name="a13fa58514172e8d89fad57f41c173f8d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a13fa58514172e8d89fad57f41c173f8d">&#9670;&#160;</a></span>cwist_ws_internal_async_tls_ops()</h2>
@@ -325,7 +361,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>The non-blocking TLS I/O functions for <code>https_conn's</code> async path. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00152">152</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00163">163</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
 
 </div>
 </div>
@@ -367,7 +403,7 @@ Functions</h2></td></tr>
 
 <p class="definition">Definition at line <a class="el" href="../../d6/d06/ws__tls_8c_source.html#l00074">74</a> of file <a class="el" href="../../d6/d06/ws__tls_8c_source.html">ws_tls.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02953">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l02977">cwist_http_response_destroy()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02714">cwist_https_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01404">cwist_websocket_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00479">cwist_ws_internal_bind_request()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00414">cwist_ws_internal_bind_tls()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00728">cwist_ws_internal_new()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00551">cwist_ws_internal_request_copy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00372">cwist_ws_internal_upgrade_response()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00089">cwist_ws_upgrade_policy::tls</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
+<p class="reference">References <a class="el" href="../../db/dcc/error_8c_source.html#l00043">cwist_error_dispose()</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00033">CWIST_HTTP_FORBIDDEN</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03003">cwist_http_response_create()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l03027">cwist_http_response_destroy()</a>, <a class="el" href="../../d9/dab/net_2http_2http_8h_source.html#l00102">CWIST_HTTP_UPGRADE_REQUIRED</a>, <a class="el" href="../../d2/db2/https_8c_source.html#l02733">cwist_https_send_response()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01404">cwist_websocket_destroy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00479">cwist_ws_internal_bind_request()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00414">cwist_ws_internal_bind_tls()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00728">cwist_ws_internal_new()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00551">cwist_ws_internal_request_copy()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l00372">cwist_ws_internal_upgrade_response()</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00022">cwist_https_connection::fd</a>, <a class="el" href="../../d7/d95/https_8h_source.html#l00023">cwist_https_connection::ssl</a>, <a class="el" href="../../dd/d56/http_8h_source.html#l00084">cwist_http_response::status_code</a>, <a class="el" href="../../d3/de4/ws__tls_8h_source.html#l00089">cwist_ws_upgrade_policy::tls</a>, and <a class="el" href="../../dd/d56/http_8h_source.html#l00076">cwist_http_request::upgraded</a>.</p>
 
 </div>
 </div>

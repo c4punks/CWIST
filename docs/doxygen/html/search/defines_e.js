@@ -11,6 +11,7 @@ var searchData=
   ['otel_5fdefault_5fqueue_8',['OTEL_DEFAULT_QUEUE',['../d3/db2/otel_8c.html#a4ca0dd613f5f30377134a6c70b688dda',1,'otel.c']]],
   ['otel_5fdefault_5fservice_9',['OTEL_DEFAULT_SERVICE',['../d3/db2/otel_8c.html#a2ed0cd4563f809bc8756063e2288ffba',1,'otel.c']]],
   ['otel_5fexport_5ftimeout_5fms_10',['OTEL_EXPORT_TIMEOUT_MS',['../d3/db2/otel_8c.html#a73952a282d16f74d0c65a096226d4352',1,'otel.c']]],
-  ['otel_5fspan_5fid_5fhex_11',['OTEL_SPAN_ID_HEX',['../d3/db2/otel_8c.html#ab02643e8ad182aa5982d6757d0520186',1,'otel.c']]],
-  ['otel_5ftrace_5fid_5fhex_12',['OTEL_TRACE_ID_HEX',['../d3/db2/otel_8c.html#a96d3cfd7af0b0f6d291e9aded85d4d1a',1,'otel.c']]]
+  ['otel_5fshutdown_5fbudget_5fms_11',['OTEL_SHUTDOWN_BUDGET_MS',['../d3/db2/otel_8c.html#ae5c676337d877f132924b821fef1b518',1,'otel.c']]],
+  ['otel_5fspan_5fid_5fhex_12',['OTEL_SPAN_ID_HEX',['../d3/db2/otel_8c.html#ab02643e8ad182aa5982d6757d0520186',1,'otel.c']]],
+  ['otel_5ftrace_5fid_5fhex_13',['OTEL_TRACE_ID_HEX',['../d3/db2/otel_8c.html#a96d3cfd7af0b0f6d291e9aded85d4d1a',1,'otel.c']]]
 ];

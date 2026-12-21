@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['발행하기_0',['2. 라우트에서 발행하기',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html#autotoc_md869',1,'']]]
+  ['뮤테이션_0',['쿼리 및 뮤테이션',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md674',1,'']]]
 ];

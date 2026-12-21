@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['백엔드_20cwist_5ftls_0',['교체 가능한 TLS 백엔드 (CWIST_TLS)',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html',1,'']]]
+  ['바꾸지_20않는다_0',['ADR-0002: TLS 인증서 핫 리로드는 세션 티켓 키(STEK)를 바꾸지 않는다',['../d1/d8f/md_docs_2ko_2decisions_20002-tls-hot-reload-stek.html',1,'']]]
 ];

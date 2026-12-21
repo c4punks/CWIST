@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['시간_20히스토그램_0',['옵트인 방식의 wrk 원시 및 보정 지연 시간 히스토그램',['../d2/de4/md_docs_2ko_2performance_2wrk-dual-histogram.html',1,'']]],
-  ['시스템_20호출_20절감_20감사_20로컬_2012코어_20ryzen_205600x_1',['이슈 #297 시스템 호출 절감 감사 (로컬, 12코어 Ryzen 5600X)',['../dd/d27/md_docs_2ko_2performance_2issue-297-syscall-audit.html',1,'']]]
+  ['소유권_0',['full GC에서 deferred HTTP의 소유권',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html',1,'']]],
+  ['소켓_20핸드오프로_20무중단_20재시작하기_1',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]]
 ];

@@ -1,5 +1,6 @@
 var searchData=
 [
-  ['유실_3a_20tests_20test_5fhttps_5fpool_5fqueue_20c_0',['4. 확장 중의 순서와 유실: tests/test_https_pool_queue.c',['../da/dd2/md_docs_2ko_2performance_2https-pool-dynamic-queue.html#autotoc_md782',1,'']]],
-  ['유한체_20소수_20거듭제곱_1',['2.1 유한체(소수 거듭제곱)',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md830',1,'']]]
+  ['외부_20상태_0',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md998',1,'']]],
+  ['외부_20시그널링과_20임베딩_1',['외부 시그널링과 임베딩',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md805',1,'']]],
+  ['외삽_2',['5. 한 단계 선형 외삽',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1191',1,'']]]
 ];

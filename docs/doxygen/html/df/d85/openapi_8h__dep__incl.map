@@ -1,5 +1,7 @@
 <map id="include/cwist/openapi.h" name="include/cwist/openapi.h">
-<area shape="rect" id="Node000001" title="OpenAPI 3.1 generation — source annotations and runtime serving." alt="" coords="5,5,180,31"/>
-<area shape="rect" id="Node000002" href="$d3/d8f/openapi_8c.html" title="Runtime OpenAPI 3.1 endpoint (#408)." alt="" coords="11,79,174,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="95,44,95,79,90,79,90,44"/>
+<area shape="rect" id="Node000001" title="OpenAPI 3.1 generation — source annotations and runtime serving." alt="" coords="72,5,247,31"/>
+<area shape="rect" id="Node000002" href="$df/d7f/app_8c.html" title=" " alt="" coords="5,79,140,104"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="137,41,89,81,85,76,133,37"/>
+<area shape="rect" id="Node000003" href="$d3/d8f/openapi_8c.html" title="Runtime OpenAPI 3.1 endpoint (#408)." alt="" coords="165,79,327,104"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="185,37,234,76,230,81,182,41"/>
 </map>

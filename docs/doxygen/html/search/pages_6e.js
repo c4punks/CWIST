@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['테스트_0',['soak 테스트',['../db/d9c/md_docs_2ko_2soak-testing.html',1,'']]]
+  ['쿠키_20api_0',['쿠키 API',['../db/d04/md_docs_2ko_2api_2cookie.html',1,'']]]
 ];

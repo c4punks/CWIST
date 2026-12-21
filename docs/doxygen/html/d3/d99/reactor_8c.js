@@ -4,7 +4,14 @@ var reactor_8c =
     [ "REACTOR_CHUNK_EVENTS", "d3/d99/reactor_8c.html#a68e30fb245e8d8625ef6b0500d8acfc9", null ],
     [ "reactor_cpu_relax", "d3/d99/reactor_8c.html#ab07ddcd7951f46911f013db77e2bbc96", null ],
     [ "REACTOR_IDLE_WAIT_NS", "d3/d99/reactor_8c.html#a68ce423571de7595079eb22c297295c6", null ],
+    [ "reactor_event_ctx_t", "d3/d99/reactor_8c.html#a51a6b8fa60f0ea9f1a251538bb5f01db", null ],
     [ "reactor_slot_chunk_t", "d3/d99/reactor_8c.html#a8e1a1b9f6e49aae5933a35ce4145a2e0", null ],
+    [ "reactor_slot_state_t", "d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69", [
+      [ "REACTOR_SLOT_FREE", "d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69a403cdb3033af00bf92a6882c365dc490", null ],
+      [ "REACTOR_SLOT_ACTIVE", "d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69abbfa188e7fa8b83ab87a3b7c5d56e66d", null ],
+      [ "REACTOR_SLOT_DISPATCHING", "d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69af8a8079368286c3d19003a258da512d5", null ],
+      [ "REACTOR_SLOT_RETIRED", "d3/d99/reactor_8c.html#a1b1d203c67a087b3edfce98fe109de69a2e25838a1caadbd1e9e3a39fe1283e71", null ]
+    ] ],
     [ "cwist_reactor_add", "d3/d99/reactor_8c.html#a36ad427aab3be386e5dcc81cfc9f1103", null ],
     [ "cwist_reactor_add_out", "d3/d99/reactor_8c.html#aff14d90bc843e993808c68cf41c3cad2", null ],
     [ "cwist_reactor_create", "d3/d99/reactor_8c.html#a9ff56888792460aa778107dde4e91bbe", null ],

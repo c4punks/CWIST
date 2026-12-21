@@ -1,5 +1,7 @@
 var searchData=
 [
-  ['처리_0',['처리',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md392',1,'에러 처리'],['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md433',1,'에러 처리'],['../d3/d19/md_docs_2ko_2REFERENCE.html#autotoc_md821',1,'7. 에러 처리'],['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md499',1,'Keep-alive 처리']]],
-  ['처리_20방법_1',['권장 처리 방법',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md729',1,'']]]
+  ['종료_0',['WASI preview1 (지원 종료)',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md951',1,'']]],
+  ['종료_20스윕_1',['3. 스레드와 프로세스 종료 스윕',['../d1/dde/md_docs_2ko_2GC.html#autotoc_md1085',1,'']]],
+  ['종류_2',['Opcode 종류',['../d7/dec/md_docs_2ko_2api_2websocket.html#autotoc_md982',1,'']]],
+  ['종류_20감지_3',['종류 감지',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md949',1,'']]]
 ];

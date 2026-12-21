@@ -108,48 +108,48 @@ $(document).ready(function(){initNavTree('d8/d3f/md_docs_2ko_2api_2json.html','.
   <div class="headertitle"><div class="title">JSON 빌더 API</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md517"></a> JSON 빌더를 쓰면 완전한 DOM 파서의 오버헤드 없이 JSON 문자열을 가볍게 만들 수 있습니다.</p>
-<h1><a class="anchor" id="autotoc_md518"></a>
+<div class="textblock"><p><a class="anchor" id="autotoc_md786"></a> JSON 빌더를 쓰면 완전한 DOM 파서의 오버헤드 없이 JSON 문자열을 가볍게 만들 수 있습니다.</p>
+<h1><a class="anchor" id="autotoc_md787"></a>
 키</h1>
 <p>모든 <code>add_*</code>, <code>begin_*</code> 호출은 <code>key</code>를 받습니다. 객체 안에서는 키가 반드시 있어야 하며, 키가 <code>NULL</code>이면 빌더가 실패 상태가 됩니다. 배열 안과 가장 바깥 값에서는 키를 무시합니다. 끝내는 호출이 열려 있는 컨테이너와 맞지 않을 때, 그리고 컨테이너가 256단계를 넘게 중첩될 때도 빌더가 실패 상태가 됩니다.</p>
-<h1><a class="anchor" id="autotoc_md519"></a>
+<h1><a class="anchor" id="autotoc_md788"></a>
 함수</h1>
-<h2><a class="anchor" id="autotoc_md520"></a>
+<h2><a class="anchor" id="autotoc_md789"></a>
 cwist_json_builder_create</h2>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *<a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#abc5bd58d0eb39778e6f35b3a3b37a9aa">cwist_json_builder_create</a>(<span class="keywordtype">void</span>);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_abc5bd58d0eb39778e6f35b3a3b37a9aa"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#abc5bd58d0eb39778e6f35b3a3b37a9aa">cwist_json_builder_create</a></div><div class="ttdeci">cwist_json_builder * cwist_json_builder_create(void)</div><div class="ttdoc">Create a new JSON builder.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00096">json_builder.c:96</a></div></div>
 <div class="ttc" id="astructcwist__json__builder_html"><div class="ttname"><a href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a></div><div class="ttdoc">Simple JSON string builder utility.</div><div class="ttdef"><b>Definition</b> <a href="../../d3/dc7/core_2utils_2json__builder_8h_source.html#l00037">json_builder.h:37</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md521"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md790"></a>
 cwist_json_begin_object / cwist_json_end_object</h2>
 <p>JSON 객체 <code>{ ... }</code>를 시작하고 끝냅니다.</p>
-<h2><a class="anchor" id="autotoc_md522"></a>
+<h2><a class="anchor" id="autotoc_md791"></a>
 cwist_json_begin_object_key</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#af06d409fc2eece4e6c8061e5c288529a">cwist_json_begin_object_key</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, <span class="keyword">const</span> <span class="keywordtype">char</span> *key);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_af06d409fc2eece4e6c8061e5c288529a"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#af06d409fc2eece4e6c8061e5c288529a">cwist_json_begin_object_key</a></div><div class="ttdeci">void cwist_json_begin_object_key(cwist_json_builder *b, const char *key)</div><div class="ttdoc">Begin a JSON object as the value of member key (inside an object). A NULL key begins a bare object,...</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00250">json_builder.c:250</a></div></div>
 </div><!-- fragment --><p> 객체 안에서 멤버 <code>key</code>의 값이 되는 JSON 객체를 시작하며, <code>"key": {</code> 형태로 씁니다. <code><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a5e8aaa71594a0a6f5f202c4a895012dd" title="End a JSON object.">cwist_json_end_object()</a></code>로 닫습니다. <code>key</code>가 NULL이면 <code><a class="el" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a49cc54211811685e921b8f399044ca2f" title="Begin a JSON object.">cwist_json_begin_object()</a></code>와 똑같이 동작합니다.</p>
-<h2><a class="anchor" id="autotoc_md523"></a>
+<h2><a class="anchor" id="autotoc_md792"></a>
 cwist_json_add_string</h2>
 <p>값이 문자열인 키-값 쌍을 추가합니다. </p><div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a2acb8de34cc2e48ea4b4fe45fd7b74b7">cwist_json_add_string</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, <span class="keyword">const</span> <span class="keywordtype">char</span> *key, <span class="keyword">const</span> <span class="keywordtype">char</span> *value);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_a2acb8de34cc2e48ea4b4fe45fd7b74b7"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a2acb8de34cc2e48ea4b4fe45fd7b74b7">cwist_json_add_string</a></div><div class="ttdeci">void cwist_json_add_string(cwist_json_builder *b, const char *key, const char *value)</div><div class="ttdoc">Add a string value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00303">json_builder.c:303</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md524"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md793"></a>
 cwist_json_add_int</h2>
 <p>값이 정수인 키-값 쌍을 추가합니다. </p><div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a88a116a0cf5bb638deb16291e02717ce">cwist_json_add_int</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, <span class="keyword">const</span> <span class="keywordtype">char</span> *key, <span class="keywordtype">int</span> value);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_a88a116a0cf5bb638deb16291e02717ce"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a88a116a0cf5bb638deb16291e02717ce">cwist_json_add_int</a></div><div class="ttdeci">void cwist_json_add_int(cwist_json_builder *b, const char *key, int value)</div><div class="ttdoc">Add an integer value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00324">json_builder.c:324</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md525"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md794"></a>
 cwist_json_add_bool</h2>
 <p>값이 불리언인 키-값 쌍을 추가합니다. </p><div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#ab3302e0dcb0d2385c380cd9b41fc3e40">cwist_json_add_bool</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, <span class="keyword">const</span> <span class="keywordtype">char</span> *key, <span class="keywordtype">bool</span> value);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_ab3302e0dcb0d2385c380cd9b41fc3e40"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#ab3302e0dcb0d2385c380cd9b41fc3e40">cwist_json_add_bool</a></div><div class="ttdeci">void cwist_json_add_bool(cwist_json_builder *b, const char *key, bool value)</div><div class="ttdoc">Add a boolean value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00343">json_builder.c:343</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md526"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md795"></a>
 cwist_json_add_null</h2>
 <p>값이 null인 키-값 쌍을 추가합니다. </p><div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#aded50302f028667d839072607b89a3bd">cwist_json_add_null</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, <span class="keyword">const</span> <span class="keywordtype">char</span> *key);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_aded50302f028667d839072607b89a3bd"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#aded50302f028667d839072607b89a3bd">cwist_json_add_null</a></div><div class="ttdeci">void cwist_json_add_null(cwist_json_builder *b, const char *key)</div><div class="ttdoc">Add a null value.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00359">json_builder.c:359</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md527"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md796"></a>
 cwist_json_begin_array / cwist_json_end_array</h2>
 <p>JSON 배열 <code>[ ... ]</code>을 시작하고 끝냅니다. <code>key</code>를 넘기면 <code>"key": [</code> 형태로 추가합니다. </p><div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#ae6897f9fe2ef632c9872e005f6d24546">cwist_json_begin_array</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b, <span class="keyword">const</span> <span class="keywordtype">char</span> *key);</div>
 <div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#afc15f6448f7ac87b93f7a2d1b469603b">cwist_json_end_array</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_ae6897f9fe2ef632c9872e005f6d24546"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#ae6897f9fe2ef632c9872e005f6d24546">cwist_json_begin_array</a></div><div class="ttdeci">void cwist_json_begin_array(cwist_json_builder *b, const char *key)</div><div class="ttdoc">Begin a JSON array.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00276">json_builder.c:276</a></div></div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_afc15f6448f7ac87b93f7a2d1b469603b"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#afc15f6448f7ac87b93f7a2d1b469603b">cwist_json_end_array</a></div><div class="ttdeci">void cwist_json_end_array(cwist_json_builder *b)</div><div class="ttdoc">End a JSON array.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00291">json_builder.c:291</a></div></div>
-</div><!-- fragment --><h2><a class="anchor" id="autotoc_md528"></a>
+</div><!-- fragment --><h2><a class="anchor" id="autotoc_md797"></a>
 cwist_json_get_raw</h2>
 <p>완성된 JSON 문자열을 <code>const char *</code>로 반환합니다. </p><div class="fragment"><div class="line"><span class="keyword">const</span> <span class="keywordtype">char</span> *<a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5">cwist_json_get_raw</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_a0432f1c0583865e2374694c60e868eb5"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#a0432f1c0583865e2374694c60e868eb5">cwist_json_get_raw</a></div><div class="ttdeci">const char * cwist_json_get_raw(cwist_json_builder *b)</div><div class="ttdoc">Returns the raw string buffer. Invalidated on destroy. Returns NULL if any call failed (an allocation...</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00376">json_builder.c:376</a></div></div>
@@ -157,12 +157,12 @@ cwist_json_get_raw</h2>
 <li><b>소유권:</b> 문자열은 빌더가 소유하며 빌더가 파괴될 때까지 유효합니다. 이 포인터를 해제하면 안 됩니다.</li>
 <li><b>실패:</b> 앞선 호출이 하나라도 실패했다면(할당 실패, 객체 안에서 키 누락, 열린 컨테이너와 맞지 않는 끝내기 호출) NULL을 반환하며, 컨테이너가 아직 열려 있을 때도 NULL을 반환합니다. 실패한 빌더는 이후 호출을 무시하므로, JSON이 아닌 텍스트를 반환하는 일은 없습니다.</li>
 </ul>
-<h2><a class="anchor" id="autotoc_md529"></a>
+<h2><a class="anchor" id="autotoc_md798"></a>
 cwist_json_builder_destroy</h2>
 <div class="fragment"><div class="line"><span class="keywordtype">void</span> <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#aab53471747464d76028ea4641e26925c">cwist_json_builder_destroy</a>(<a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *b);</div>
 <div class="ttc" id="acore_2utils_2json__builder_8h_html_aab53471747464d76028ea4641e26925c"><div class="ttname"><a href="../../d3/dc7/core_2utils_2json__builder_8h.html#aab53471747464d76028ea4641e26925c">cwist_json_builder_destroy</a></div><div class="ttdeci">void cwist_json_builder_destroy(cwist_json_builder *b)</div><div class="ttdoc">Destroy a JSON builder.</div><div class="ttdef"><b>Definition</b> <a href="../../d5/d7f/json__builder_8c_source.html#l00114">json_builder.c:114</a></div></div>
 </div><!-- fragment --><p> <code>cwist_json_get_raw</code>가 반환한 내부 버퍼를 포함해 빌더가 소유한 메모리를 모두 해제합니다. 빌더를 더 쓰지 않게 되면 반드시 한 번 호출해야 합니다.</p>
-<h1><a class="anchor" id="autotoc_md530"></a>
+<h1><a class="anchor" id="autotoc_md799"></a>
 예제</h1>
 <div class="fragment"><div class="line"><a class="code hl_struct" href="../../d7/ddf/structcwist__json__builder.html">cwist_json_builder</a> *jb = <a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#abc5bd58d0eb39778e6f35b3a3b37a9aa">cwist_json_builder_create</a>();</div>
 <div class="line"><a class="code hl_function" href="../../d3/dc7/core_2utils_2json__builder_8h.html#a49cc54211811685e921b8f399044ca2f">cwist_json_begin_object</a>(jb);</div>

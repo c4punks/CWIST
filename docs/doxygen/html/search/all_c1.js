@@ -1,6 +1,5 @@
 var searchData=
 [
-  ['위의_20c1m_0',['결과 (2026-10-18, dev): TLS 위의 C1M',['../dc/d25/md_docs_2ko_2performance_2https-c100k.html#autotoc_md771',1,'']]],
-  ['위의_20http_1',['raw lwIP 위의 HTTP',['../d4/dc9/md_docs_2ko_2embedded_2stm32.html#autotoc_md718',1,'']]],
-  ['위치_2',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md685',1,'']]]
+  ['완료_3a_20스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_0',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md959',1,'']]],
+  ['완료_3a_20preview3_20shim_202026_2009_2023_1',['평가 완료: preview3-shim (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md958',1,'']]]
 ];

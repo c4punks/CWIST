@@ -335,6 +335,8 @@ Macros</h2></td></tr>
 <tr class="separator:a36715453168322a8752caef6cc1e78ba"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a73952a282d16f74d0c65a096226d4352" id="r_a73952a282d16f74d0c65a096226d4352"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/db2/otel_8c.html#a73952a282d16f74d0c65a096226d4352">OTEL_EXPORT_TIMEOUT_MS</a>&#160;&#160;&#160;2000</td></tr>
 <tr class="separator:a73952a282d16f74d0c65a096226d4352"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae5c676337d877f132924b821fef1b518" id="r_ae5c676337d877f132924b821fef1b518"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/db2/otel_8c.html#ae5c676337d877f132924b821fef1b518">OTEL_SHUTDOWN_BUDGET_MS</a>&#160;&#160;&#160;2000</td></tr>
+<tr class="separator:ae5c676337d877f132924b821fef1b518"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a96d3cfd7af0b0f6d291e9aded85d4d1a" id="r_a96d3cfd7af0b0f6d291e9aded85d4d1a"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/db2/otel_8c.html#a96d3cfd7af0b0f6d291e9aded85d4d1a">OTEL_TRACE_ID_HEX</a>&#160;&#160;&#160;32U</td></tr>
 <tr class="separator:a96d3cfd7af0b0f6d291e9aded85d4d1a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab02643e8ad182aa5982d6757d0520186" id="r_ab02643e8ad182aa5982d6757d0520186"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="../../d3/db2/otel_8c.html#ab02643e8ad182aa5982d6757d0520186">OTEL_SPAN_ID_HEX</a>&#160;&#160;&#160;16U</td></tr>
@@ -457,6 +459,22 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="ae5c676337d877f132924b821fef1b518" name="ae5c676337d877f132924b821fef1b518"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae5c676337d877f132924b821fef1b518">&#9670;&#160;</a></span>OTEL_SHUTDOWN_BUDGET_MS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define OTEL_SHUTDOWN_BUDGET_MS&#160;&#160;&#160;2000</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00038">38</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+
+</div>
+</div>
 <a id="ab02643e8ad182aa5982d6757d0520186" name="ab02643e8ad182aa5982d6757d0520186"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab02643e8ad182aa5982d6757d0520186">&#9670;&#160;</a></span>OTEL_SPAN_ID_HEX</h2>
 
@@ -469,7 +487,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00039">39</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00040">40</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -485,7 +503,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00038">38</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00039">39</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -530,7 +548,7 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>32 lowercase hex characters (the caller's trace id when the request carried a valid <code>traceparent</code>, a fresh one otherwise), or NULL when <code>req</code> is not running behind the middleware on this thread. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00422">422</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00450">450</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -562,9 +580,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>The middleware, or NULL when memory could not be had. </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00382">382</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00405">405</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00158">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00154">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00056">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00157">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00156">cwist_otel_cfg_t::service_name</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/db2/otel_8c_source.html#l00059">batch</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00158">cwist_otel_cfg_t::batch_size</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">cap</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00533">cwist_full_gc_enabled()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00032">cwist_strdup()</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00154">cwist_otel_cfg_t::endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00057">endpoint</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00036">OTEL_DEFAULT_BATCH</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00033">OTEL_DEFAULT_ENDPOINT</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00035">OTEL_DEFAULT_QUEUE</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00034">OTEL_DEFAULT_SERVICE</a>, <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00157">cwist_otel_cfg_t::queue_cap</a>, and <a class="el" href="../../d3/d30/sys_2app_2middleware_8h_source.html#l00156">cwist_otel_cfg_t::service_name</a>.</p>
 
 </div>
 </div>
@@ -581,7 +599,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00066">66</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00068">68</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -597,7 +615,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00067">67</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00069">69</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -613,9 +631,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">58</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00059">59</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/db2/otel_8c_source.html#l00382">cwist_mw_otel_trace()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/db2/otel_8c_source.html#l00405">cwist_mw_otel_trace()</a>.</p>
 
 </div>
 </div>
@@ -631,9 +649,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">60</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">61</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/d05/assets_8c_source.html#l00364">cwist_app_asset_add_file()</a>, <a class="el" href="../../d9/d68/dtls_8c_source.html#l00091">cwist_dtls_fingerprint()</a>, <a class="el" href="../../d1/d43/builder_8c_source.html#l00093">cwist_html_element_destroy()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l03824">cwist_http2_stream_send_trailers()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00337">cwist_ice_stun_build_request()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00266">cwist_ice_stun_build_response()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00532">cwist_ice_stun_get_remote_ufrag()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00449">cwist_ice_stun_sign_request()</a>, <a class="el" href="../../da/df2/livemsg_8c_source.html#l00138">cwist_livemsg_reply_write()</a>, <a class="el" href="../../db/d59/metrics_8c_source.html#l00358">cwist_metrics_render_prometheus()</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00382">cwist_mw_otel_trace()</a>, <a class="el" href="../../d5/da8/protobuf_8c_source.html#l00042">cwist_pb_writer_reserve()</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00803">cwist_proxy_body_grow()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01054">cwist_reactor_timer_arm()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00351">cwist_sctp_rx_partial_append()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00291">cwist_sdp_write_answer()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00233">cwist_sdp_write_answer_for_offer()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00319">cwist_sdp_write_offer()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l02408">h2_huffman_decode()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00542">ws_deflate_compress_message()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/d05/assets_8c_source.html#l00369">cwist_app_asset_add_file()</a>, <a class="el" href="../../d9/d68/dtls_8c_source.html#l00102">cwist_dtls_fingerprint()</a>, <a class="el" href="../../d1/d43/builder_8c_source.html#l00093">cwist_html_element_destroy()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l03944">cwist_http2_stream_send_trailers()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00337">cwist_ice_stun_build_request()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00266">cwist_ice_stun_build_response()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00532">cwist_ice_stun_get_remote_ufrag()</a>, <a class="el" href="../../db/dba/ice_8c_source.html#l00449">cwist_ice_stun_sign_request()</a>, <a class="el" href="../../da/df2/livemsg_8c_source.html#l00158">cwist_livemsg_reply_write()</a>, <a class="el" href="../../db/d59/metrics_8c_source.html#l00365">cwist_metrics_render_prometheus()</a>, <a class="el" href="../../d3/db2/otel_8c_source.html#l00405">cwist_mw_otel_trace()</a>, <a class="el" href="../../d5/da8/protobuf_8c_source.html#l00042">cwist_pb_writer_reserve()</a>, <a class="el" href="../../dc/da0/proxy_8c_source.html#l00803">cwist_proxy_body_grow()</a>, <a class="el" href="../../d3/d99/reactor_8c_source.html#l01220">cwist_reactor_timer_arm()</a>, <a class="el" href="../../df/dc8/sctp_8c_source.html#l00369">cwist_sctp_rx_partial_append()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00292">cwist_sdp_write_answer()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00234">cwist_sdp_write_answer_for_offer()</a>, <a class="el" href="../../d6/d9d/sdp_8c_source.html#l00320">cwist_sdp_write_offer()</a>, <a class="el" href="../../d2/db0/http2_8c_source.html#l02408">h2_huffman_decode()</a>, and <a class="el" href="../../d4/d9b/ws__deflate_8c_source.html#l00542">ws_deflate_compress_message()</a>.</p>
 
 </div>
 </div>
@@ -649,7 +667,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00063">63</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00064">64</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -665,9 +683,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">62</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00063">63</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03468">cwist_app_ws_allow_origins()</a>, <a class="el" href="../../dd/dd7/css__composer_8c_source.html#l00710">cwist_css_bundle()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00226">cwist_db_pool_in_use()</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00210">cwist_healthz_run()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l07884">cwist_http_server_loop()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00980">cwist_jwt_chunks_free()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00995">cwist_jwt_join_chunks()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00943">cwist_jwt_split_chunks()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l01064">cwist_jwt_verify_chunks()</a>, <a class="el" href="../../d3/da8/latin__square_8c_source.html#l00149">cwist_latin_family_create()</a>, <a class="el" href="../../d7/d5d/lwip_8c_source.html#l01077">cwist_lwip_get_connection_info()</a>, <a class="el" href="../../d7/da4/migrate_8c_source.html#l00224">cwist_migrate_down()</a>, <a class="el" href="../../d7/da4/migrate_8c_source.html#l00169">cwist_migrate_up()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00538">cwist_proxy_transport_count()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01014">cwist_redis_command_argv()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00855">cwist_redis_command_argv_reply()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01235">cwist_redis_subscribe()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01237">cwist_websocket_send_fragments()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00111">get_cpu_cores()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00171">get_optimal_thread_count()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l02546">h2_static_header()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d9/d39/alloc_8c_source.html#l00021">cwist_alloc_array()</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00265">cwist_app_healthz()</a>, <a class="el" href="../../df/d7f/app_8c_source.html#l03514">cwist_app_ws_allow_origins()</a>, <a class="el" href="../../dd/dd7/css__composer_8c_source.html#l00744">cwist_css_bundle()</a>, <a class="el" href="../../d4/de5/pool_8c_source.html#l00237">cwist_db_pool_in_use()</a>, <a class="el" href="../../d9/dba/grpc_8c_source.html#l01959">cwist_grpc_routes_clone()</a>, <a class="el" href="../../da/d6c/healthz_8c_source.html#l00210">cwist_healthz_run()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l07961">cwist_http_server_loop()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00983">cwist_jwt_chunks_free()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00998">cwist_jwt_join_chunks()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l00946">cwist_jwt_split_chunks()</a>, <a class="el" href="../../d8/d80/jwt_8c_source.html#l01067">cwist_jwt_verify_chunks()</a>, <a class="el" href="../../d3/da8/latin__square_8c_source.html#l00149">cwist_latin_family_create()</a>, <a class="el" href="../../d7/d5d/lwip_8c_source.html#l01077">cwist_lwip_get_connection_info()</a>, <a class="el" href="../../d7/da4/migrate_8c_source.html#l00223">cwist_migrate_down()</a>, <a class="el" href="../../d7/da4/migrate_8c_source.html#l00168">cwist_migrate_up()</a>, <a class="el" href="../../d2/d62/transport_8c_source.html#l00656">cwist_proxy_transport_count()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01016">cwist_redis_command_argv()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l00857">cwist_redis_command_argv_reply()</a>, <a class="el" href="../../d4/dca/cwist__redis_8c_source.html#l01237">cwist_redis_subscribe()</a>, <a class="el" href="../../d4/de6/websocket_8c_source.html#l01237">cwist_websocket_send_fragments()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00111">get_cpu_cores()</a>, <a class="el" href="../../dd/d43/http_8c_source.html#l00171">get_optimal_thread_count()</a>, and <a class="el" href="../../d2/db0/http2_8c_source.html#l02546">h2_static_header()</a>.</p>
 
 </div>
 </div>
@@ -683,9 +701,9 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00056">56</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00057">57</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d3/db2/otel_8c_source.html#l00382">cwist_mw_otel_trace()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d3/db2/otel_8c_source.html#l00405">cwist_mw_otel_trace()</a>.</p>
 
 </div>
 </div>
@@ -701,7 +719,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00068">68</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00070">70</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -717,7 +735,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00064">64</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00065">65</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -733,7 +751,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00065">65</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00066">66</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -749,7 +767,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00061">61</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00062">62</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -765,7 +783,7 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00059">59</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00060">60</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>
@@ -781,7 +799,23 @@ Functions</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00057">57</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00058">58</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
+
+</div>
+</div>
+<a id="a3bf6cc333c5dae6c688f0c8e91b2e87f" name="a3bf6cc333c5dae6c688f0c8e91b2e87f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3bf6cc333c5dae6c688f0c8e91b2e87f">&#9670;&#160;</a></span>stop_deadline_ns</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint64_t stop_deadline_ns</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="../../d3/db2/otel_8c_source.html#l00067">67</a> of file <a class="el" href="../../d3/db2/otel_8c_source.html">otel.c</a>.</p>
 
 </div>
 </div>

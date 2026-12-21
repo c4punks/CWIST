@@ -108,9 +108,9 @@ $(document).ready(function(){initNavTree('d6/de8/md_docs_2ko_2versioning.html','
   <div class="headertitle"><div class="title">릴리스 코드네임 순서 규격</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md882"></a> CWIST LTS 릴리스의 코드네임은 상태 식별자입니다. 코드네임에는 아무 의미도, 메이저나 마이너 같은 등급도 담겨 있지 않으며, 알파벳의 <b>꼬리 진입 순차 전파(tail-in sequential propagation)</b> 규칙만 따릅니다.</p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md1232"></a> CWIST LTS 릴리스의 코드네임은 상태 식별자입니다. 코드네임에는 아무 의미도, 메이저나 마이너 같은 등급도 담겨 있지 않으며, 알파벳의 <b>꼬리 진입 순차 전파(tail-in sequential propagation)</b> 규칙만 따릅니다.</p>
 <hr  />
-<h1><a class="anchor" id="autotoc_md883"></a>
+<h1><a class="anchor" id="autotoc_md1233"></a>
 1. 원칙</h1>
 <ul>
 <li>코드네임은 ASCII 대문자로 이루어집니다.</li>
@@ -119,7 +119,7 @@ $(document).ready(function(){initNavTree('d6/de8/md_docs_2ko_2versioning.html','
 <li>어느 자리에도 기능적 의미나 버전 가중치는 없습니다.</li>
 </ul>
 <hr  />
-<h1><a class="anchor" id="autotoc_md884"></a>
+<h1><a class="anchor" id="autotoc_md1234"></a>
 2. 두 글자 순서(기본)</h1>
 <p>$$\text{AA} \rightarrow \text{AB} \rightarrow \text{BA} \rightarrow \text{BB} \rightarrow \text{BC} \rightarrow \text{CB} \rightarrow \text{CC} \rightarrow \text{CD} \rightarrow \dots$$</p>
 <ol type="1">
@@ -132,7 +132,7 @@ $(document).ready(function(){initNavTree('d6/de8/md_docs_2ko_2versioning.html','
 <li><code>CC</code>(<code>C</code> 완료)</li>
 </ol>
 <hr  />
-<h1><a class="anchor" id="autotoc_md885"></a>
+<h1><a class="anchor" id="autotoc_md1235"></a>
 3. 세 글자 확장</h1>
 <p>코드네임은 두 글자 순서를 모두 소진했을 때만 세 글자로 확장합니다. 세 글자 코드네임도 두 글자일 때와 같은 방식으로 늘어납니다. 새 글자는 항상 꼬리(맨 오른쪽 자리)로 들어오고, 모든 자리를 채울 때까지 릴리스마다 왼쪽으로 한 자리씩 전파됩니다. 그런 다음 다음 글자가 꼬리로 들어옵니다.</p>
 <p>$$\text{AAA} \rightarrow \text{AAB} \rightarrow \text{ABB} \rightarrow \text{BBB} \rightarrow \text{BBC} \rightarrow \text{BCC} \rightarrow \text{CCC} \rightarrow \dots$$</p>
@@ -146,13 +146,13 @@ $(document).ready(function(){initNavTree('d6/de8/md_docs_2ko_2versioning.html','
 <li><code>CCC</code>(<code>C</code> 완료)</li>
 </ol>
 <hr  />
-<h1><a class="anchor" id="autotoc_md886"></a>
+<h1><a class="anchor" id="autotoc_md1236"></a>
 4. 표기</h1>
 <p>코드네임은 빌드 바이너리와 CLI 출력에서 릴리스 식별자 옆에 함께 표시합니다.</p>
 <div class="fragment"><div class="line">$ cwist --version</div>
 <div class="line">cwist 4.0.0-LTS (AA)</div>
 </div><!-- fragment --><hr  />
-<h1><a class="anchor" id="autotoc_md887"></a>
+<h1><a class="anchor" id="autotoc_md1237"></a>
 5. API 안정성 게이트(v4 LTS부터)</h1>
 <p>코드네임과는 별개로, v4부터 기존 공개 API는 바뀌지 않습니다(ROADMAP.md "API stability from v4.0"). CI는 <code>scripts/ci/check_api_baseline.py</code>로 이를 검사합니다.</p>
 <ul>
@@ -161,7 +161,7 @@ $(document).ready(function(){initNavTree('d6/de8/md_docs_2ko_2versioning.html','
 <li>LTS 태그 <code>v4</code>가 생긴 뒤에는, 그 태그의 베이스라인에서 보장한 항목이 제거되거나 바뀌면 베이스라인을 다시 생성했더라도 CI가 실패합니다. 새 API는 통과하며, 실험적(WebTransport) 섹션은 검사하지 않습니다.</li>
 </ul>
 <hr  />
-<h1><a class="anchor" id="autotoc_md888"></a>
+<h1><a class="anchor" id="autotoc_md1238"></a>
 6. 메이저 버전의 첫 번호 매기기</h1>
 <p>메이저 버전 라인이 처음 열리면, 즉 메이저 번호가 올라가면 그 라인의 릴리스에는 <code>v1</code>부터 순서대로 이름을 붙입니다. <code>v1 → v2 → v3 → v4 → …</code> 순서입니다. 카운터는 항상 1에서 시작하며 번호를 건너뛰지 않습니다.</p>
 <p>이 규칙은 새 메이저 라인마다 독립적으로 적용합니다. 다음 메이저의 첫 번호는 이전 라인이 어디까지 셌든 상관없이 다시 <code>v1</code>에서 시작합니다. 이전 라인의 카운터를 이어받지 마세요. 편집기나 자동 완성이 제안했다는 이유로 <code>.0</code> 형식의 이름 같은 것으로 건너뛰지도 마세요. </p>

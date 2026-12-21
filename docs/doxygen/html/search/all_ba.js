@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['용량_20격리하기_0',['3. 소유권, 출처, 용량 격리하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md680',1,'']]]
+  ['열거형_0',['타입 및 열거형',['../dd/d0e/md_docs_2ko_2api_2orm.html#autotoc_md823',1,'']]],
+  ['열_20해석하기_1',['컨텍스트 스위치 열 해석하기',['../d8/d7e/md_docs_2ko_2webserver-benchmark.html#autotoc_md1241',1,'']]]
 ];

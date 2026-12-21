@@ -1,14 +1,12 @@
 var searchData=
 [
-  ['소수_20거듭제곱_0',['2.1 유한체(소수 거듭제곱)',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md830',1,'']]],
-  ['소수_20거듭제곱_20p_20e_20e_202_1',['2.2 홀수 소수 거듭제곱 p^e, e &gt;= 2',['../da/d05/md_docs_2ko_2references_2latin__square__references.html#autotoc_md831',1,'']]],
-  ['소스_20위치_2',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md685',1,'']]],
-  ['소유권_3',['소유권',['../d2/daa/md_docs_2ko_2api_2livemsg.html#autotoc_md534',1,'메시지와 결과의 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md651',1,'스케줄러와 IO 큐 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html',1,'full GC에서 deferred HTTP의 소유권'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md649',1,'HTTP/2 큐 소유권']]],
-  ['소유권_20규칙_4',['메모리 소유권 규칙',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md442',1,'']]],
-  ['소유권_20목록_5',['소유권 목록',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md647',1,'']]],
-  ['소유권_20출처_20용량_20격리하기_6',['3. 소유권, 출처, 용량 격리하기',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md680',1,'']]],
-  ['소켓_20서버_7',['WASI 0.2 소켓 서버',['../d0/d3c/md_docs_2ko_2api_2wasi.html#autotoc_md597',1,'']]],
-  ['소켓_20요청_20경로_202026_2009_2022_20조사_8',['해결됨: wasip3의 소켓 요청 경로 (2026-09-22 조사)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md607',1,'']]],
-  ['소켓_20핸드오프로_20무중단_20재시작하기_9',['소켓 핸드오프로 무중단 재시작하기',['../d1/d45/md_docs_2ko_2deployment_2zero-downtime-restart.html',1,'']]],
-  ['소켓_20헬퍼_10',['소켓 헬퍼',['../d3/d38/md_docs_2ko_2api-quickref.html#autotoc_md407',1,'']]]
+  ['상수_0',['상수',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md666',1,'상수'],['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md670',1,'상수'],['../db/ddd/md_docs_2ko_2api_2http.html#autotoc_md724',1,'상수'],['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md697',1,'타입 및 상수'],['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md878',1,'타입 및 상수']]],
+  ['상수_20및_20타입_1',['상수 및 타입',['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md678',1,'상수 및 타입'],['../dc/dc8/md_docs_2ko_2api_2security-and-ops.html#autotoc_md889',1,'상수 및 타입'],['../d9/d3a/md_docs_2ko_2api_2graphql.html#autotoc_md675',1,'제한 상수 및 타입']]],
+  ['상수_20콜백_20및_20컨텍스트_2',['상수, 콜백 및 컨텍스트',['../d0/d31/md_docs_2ko_2api_2http3-client.html#autotoc_md753',1,'']]],
+  ['상태와_20외부_20상태_3',['빌린 상태와 외부 상태',['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md998',1,'']]],
+  ['상태_4',['상태',['../da/d07/md_docs_2ko_2classic-pool-starvation.html#autotoc_md1011',1,'검증 상태'],['../d3/dcc/md_docs_2ko_2async-gc-ownership.html#autotoc_md998',1,'빌린 상태와 외부 상태'],['../d5/d08/md_docs_2ko_2runtime-config.html#autotoc_md1194',1,'상태']]],
+  ['상태_20및_20옵션_5',['정책, 상태 및 옵션',['../d7/d3b/md_docs_2ko_2api_2grpc.html#autotoc_md694',1,'']]],
+  ['상태_20및_20통계_20타입_6',['설정, 상태 및 통계 타입',['../dd/dee/md_docs_2ko_2api_2jobs-and-io.html#autotoc_md783',1,'']]],
+  ['상태_20분리하기_7',['2. 아티팩트와 상태 분리하기',['../d1/dc3/md_docs_2ko_2deployment_2wasmtime-appliance.html#autotoc_md1050',1,'']]],
+  ['상태_2025_20후속_8',['Classic 풀의 버스트 기아 상태 (#25 후속)',['../da/d07/md_docs_2ko_2classic-pool-starvation.html',1,'']]]
 ];

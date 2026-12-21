@@ -1,7 +1,7 @@
 var searchData=
 [
-  ['번들_0',['임베디드 번들',['../d4/dda/md_docs_2ko_2performance_2tls-backends.html#autotoc_md797',1,'']]],
-  ['번들_20사용하기_1',['fat 번들 사용하기',['../da/dcd/md_docs_2ko_2deployment_2release-assets.html#autotoc_md694',1,'']]],
-  ['번들_20크기에_20미치는_20영향_2',['cwist_db가 번들 크기에 미치는 영향',['../d2/d56/md_docs_2ko_2api_2wasm.html#autotoc_md618',1,'']]],
-  ['번호_20매기기_3',['6. 메이저 버전의 첫 번호 매기기',['../d6/de8/md_docs_2ko_2versioning.html#autotoc_md888',1,'']]]
+  ['반드시_20알립니다_0',['고정 버전 변경은 반드시 알립니다',['../d4/df1/md_docs_2ko_2maintaining.html#autotoc_md1108',1,'']]],
+  ['반복법으로_20크기_20값_20다듬기_1',['4. 반복법으로 크기 값 다듬기',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html#autotoc_md1190',1,'']]],
+  ['반영_20완료_3a_20스트리밍과_20sse용_20네이티브_20async_202026_2009_2023_2',['반영 완료: 스트리밍과 SSE용 네이티브 async (2026-09-23)',['../dd/d41/md_docs_2ko_2api_2wasm-component.html#autotoc_md959',1,'']]],
+  ['반환_20코드_3',['반환 코드',['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md657',1,'반환 코드'],['../d7/d31/md_docs_2ko_2api_2db-drivers.html#autotoc_md661',1,'반환 코드'],['../d5/d75/md_docs_2ko_2api_2sql.html#autotoc_md900',1,'반환 코드']]]
 ];

@@ -1,5 +1,4 @@
 var searchData=
 [
-  ['연결_20마이그레이션_0',['HTTP/3 연결 마이그레이션',['../d3/d83/md_docs_2ko_2http3-migration.html',1,'']]],
-  ['연동하기_1',['CWIST와 NATS 연동하기',['../dd/d38/md_docs_2ko_2tutorials_2nats-integration.html',1,'']]]
+  ['알고리즘_20참고_20문헌_0',['Mux 알고리즘 참고 문헌',['../d4/d7c/md_docs_2ko_2references_2mux__algorithm__references.html',1,'']]]
 ];

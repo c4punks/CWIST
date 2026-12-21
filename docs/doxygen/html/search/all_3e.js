@@ -1,5 +1,7 @@
 var searchData=
 [
-  ['근거와_20소스_20위치_0',['근거와 소스 위치',['../d6/dda/md_docs_2ko_2decisions_20001-safe-public-fixed-response-cache.html#autotoc_md685',1,'']]],
-  ['근거_1',['근거',['../d7/dab/md_docs_2ko_2fixed-cache-status.html#autotoc_md727',1,'']]]
+  ['규격_0',['릴리스 코드네임 순서 규격',['../d6/de8/md_docs_2ko_2versioning.html',1,'']]],
+  ['규칙_1',['메모리 소유권 규칙',['../da/dc3/md_docs_2ko_2api_2app.html#autotoc_md617',1,'']]],
+  ['규칙_20등록_20및_20생명주기_2',['규칙 등록 및 생명주기',['../d2/db0/md_docs_2ko_2api_2realtime-messaging.html#autotoc_md874',1,'']]],
+  ['규칙_20및_20필드_20타입_3',['규칙 및 필드 타입',['../d4/d6a/md_docs_2ko_2api_2validation-and-templates.html#autotoc_md934',1,'']]]
 ];
