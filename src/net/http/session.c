@@ -428,9 +428,9 @@ static bool verify_signature(cwist_app *app, const char *payload_b64, const char
     if (base64_decode(sig_b64, sig, sizeof(sig)) != 32) return false;
     uint8_t expected[32];
     pthread_mutex_lock(&g_session_config_lock);
-    bool hmac_ok = app->session_secret &&
-                   session_hmac_sha256(app->session_secret, strlen(app->session_secret),
-                                       payload_b64, strlen(payload_b64), expected);
+    bool hmac_ok =
+        app->session_secret && session_hmac_sha256(app->session_secret, strlen(app->session_secret),
+                                                   payload_b64, strlen(payload_b64), expected);
     pthread_mutex_unlock(&g_session_config_lock);
     if (!hmac_ok) {
         return false;
@@ -634,8 +634,7 @@ static bool revocation_rehash(size_t nbuckets) {
     g_revocations.by_id = by_id;
     g_revocations.by_sig = by_sig;
     g_revocations.nbuckets = nbuckets;
-    for (size_t i = 0; i < g_revocations.count; i++)
-        revocation_chain_link(g_revocations.heap[i]);
+    for (size_t i = 0; i < g_revocations.count; i++) revocation_chain_link(g_revocations.heap[i]);
     return true;
 }
 
@@ -751,8 +750,7 @@ void cwist_session_app_destroy(cwist_app *app) {
         for (size_t i = kept / 2; i-- > 0;) revocation_heap_down(i);
         if (g_revocations.nbuckets) {
             memset(g_revocations.by_id, 0, g_revocations.nbuckets * sizeof(*g_revocations.by_id));
-            memset(g_revocations.by_sig, 0,
-                   g_revocations.nbuckets * sizeof(*g_revocations.by_sig));
+            memset(g_revocations.by_sig, 0, g_revocations.nbuckets * sizeof(*g_revocations.by_sig));
             for (size_t i = 0; i < kept; i++) revocation_chain_link(g_revocations.heap[i]);
         }
     }
@@ -818,8 +816,12 @@ cwist_session_t *cwist_session_start(cwist_app *app, cwist_http_request *req,
 
     cwist_query_map *cookies = cwist_query_map_create();
     if (cookies) {
-        const char *cookie_header = cwist_http_header_get(req->headers, "Cookie");
-        cwist_cookie_parse(cookies, cookie_header);
+        for (const cwist_http_header_node *node = req->headers; node; node = node->next) {
+            if (node->key && node->key->data && node->value && node->value->data &&
+                strcasecmp(node->key->data, "Cookie") == 0) {
+                cwist_cookie_parse(cookies, node->value->data);
+            }
+        }
         const char *raw = NULL;
         if (app->use_ssl && strncasecmp(session_name, "__Host-", 7) != 0) {
             char host_name[128];
@@ -993,7 +995,8 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
          * __Secure- name needs Secure, and some browsers keep a cookie whose
          * deletion does not match its Path/Secure attributes (#957). */
         pthread_mutex_lock(&g_session_config_lock);
-        char *del_name = session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+        char *del_name =
+            session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
         pthread_mutex_unlock(&g_session_config_lock);
         if (!del_name) return -1;
         cwist_cookie_options del = {0};
@@ -1014,7 +1017,8 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
     if (!session->session_id) return -1;
 
     pthread_mutex_lock(&g_session_config_lock);
-    char *commit_name = session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
+    char *commit_name =
+        session->app->session_name ? cwist_strdup(session->app->session_name) : NULL;
     int commit_max_age = session->app->session_max_age;
     pthread_mutex_unlock(&g_session_config_lock);
     if (!commit_name) return -1;
@@ -1059,10 +1063,10 @@ int cwist_session_commit(cwist_session_t *session, cwist_http_response *res) {
 
     uint8_t sig[32];
     pthread_mutex_lock(&g_session_config_lock);
-    bool hmac_ok = session->app->session_secret &&
-                   session_hmac_sha256(session->app->session_secret,
-                                       strlen(session->app->session_secret), payload_b64,
-                                       strlen(payload_b64), sig);
+    bool hmac_ok =
+        session->app->session_secret &&
+        session_hmac_sha256(session->app->session_secret, strlen(session->app->session_secret),
+                            payload_b64, strlen(payload_b64), sig);
     pthread_mutex_unlock(&g_session_config_lock);
     if (!hmac_ok) {
         cwist_free(payload_b64);
@@ -1227,18 +1231,38 @@ cwist_middleware_func cwist_mw_session(cwist_app *app) {
 }
 
 const char *cwist_session_internal_id(const cwist_session_t *session) {
-    if (!session || !session->loaded || !session->session_id || !session->session_id[0]) {
+    if (!session || session->invalidated || !session->loaded || !session->session_id ||
+        !session->session_id[0]) {
         return NULL;
     }
     return session->session_id;
 }
 
+int cwist_session_internal_csrf_binding(cwist_session_t *session, const char **out_binding,
+                                        bool *out_authoritative) {
+    if (out_binding) *out_binding = NULL;
+    if (out_authoritative) *out_authoritative = false;
+    if (!session) return 0;
+    if (session->invalidated) {
+        if (out_authoritative) *out_authoritative = true;
+        return 0;
+    }
+    if (session->loaded || session->modified) {
+        if (!session->session_id) {
+            session->session_id = generate_secret(16);
+            if (!session->session_id) return -1;
+        }
+        if (out_binding) *out_binding = session->session_id;
+        if (out_authoritative) *out_authoritative = true;
+    }
+    return 0;
+}
+
 char *cwist_session_internal_dup_secret(const cwist_app *app) {
     if (!app) return NULL;
     pthread_mutex_lock(&g_session_config_lock);
-    char *copy = (app->session_secret && app->session_secret[0])
-                     ? cwist_strdup(app->session_secret)
-                     : NULL;
+    char *copy =
+        (app->session_secret && app->session_secret[0]) ? cwist_strdup(app->session_secret) : NULL;
     pthread_mutex_unlock(&g_session_config_lock);
     return copy;
 }

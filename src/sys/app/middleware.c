@@ -295,9 +295,8 @@ static void cwist_mw_access_log_common_handler(cwist_http_request *req, cwist_ht
     char *query = access_log_escape(req->query ? req->query->data : "", false);
     if (rid_text && path && query) {
         access_log_printf("%s - %s [%s] \"%s %s%s%s %s\" %s %s\n", ip_str, rid_text, time_buf,
-                          cwist_http_method_to_string(req->method), path,
-                          query[0] ? "?" : "", query,
-                          req->version ? req->version->data : "HTTP/1.1", status, res_bytes);
+                          cwist_http_method_to_string(req->method), path, query[0] ? "?" : "",
+                          query, req->version ? req->version->data : "HTTP/1.1", status, res_bytes);
     }
     cwist_free(rid_text);
     cwist_free(path);
@@ -501,8 +500,8 @@ static void rate_table_clear_locked(void) {
 
 #if defined(CWIST_PLATFORM_HOSTED) && !defined(CWIST_PLATFORM_NO_PROC)
 __attribute__((constructor)) static void rate_limit_table_share(void) {
-    ip_bucket_table_t *shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
-                                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    ip_bucket_table_t *shared =
+        mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (shared == MAP_FAILED) return;
     pthread_mutexattr_t attr;
     bool ok = pthread_mutexattr_init(&attr) == 0;
@@ -579,8 +578,8 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
     }
     if (ip) cwist_sstring_destroy(ip);
 
-    uint64_t now = ttak_get_tick_count();
     rate_lock();
+    uint64_t now = ttak_get_tick_count();
     ip_slot_table_t *st = &ip_table->slots[slot];
     ip_bucket_t *found = NULL, *free_slot = NULL;
     for (int i = 0; i < st->count; i++) {
@@ -589,7 +588,7 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
             if (!free_slot) free_slot = entry;
             continue;
         }
-        if (now - entry->last_used_ms > IP_BUCKET_IDLE_MS) {
+        if (now >= entry->last_used_ms && now - entry->last_used_ms > IP_BUCKET_IDLE_MS) {
             entry->active = false;
             if (!free_slot) free_slot = entry;
             continue;
@@ -617,7 +616,8 @@ static void cwist_mw_rate_limit_ip_handler(cwist_http_request *req, cwist_http_r
              * this slot's shared overflow bucket instead of evicting or
              * resetting an active bucket. */
             found = &st->overflow;
-            if (!found->active || now - found->last_used_ms > IP_BUCKET_IDLE_MS) {
+            if (!found->active ||
+                (now >= found->last_used_ms && now - found->last_used_ms > IP_BUCKET_IDLE_MS)) {
                 snprintf(found->ip, sizeof(found->ip), "%s", "overflow");
                 found->slot = slot;
                 found->active = true;
@@ -784,30 +784,33 @@ static void cors_handler_with_cfg(cwist_http_request *req, cwist_http_response *
     if (!req || !res) return;
     const char *origin = cwist_http_header_get(req->headers, "Origin");
     const char *matched_acao = NULL;
-    if (origin && cfg && cfg->origins && cfg->origin_count > 0) {
+    bool has_wildcard = false;
+    if (cfg && cfg->origins && cfg->origin_count > 0) {
         for (size_t i = 0; i < cfg->origin_count; i++) {
             const char *allowed = cfg->origins[i];
             if (!allowed) continue;
             if (strcmp(allowed, "*") == 0 && !cfg->allow_credentials) {
-                matched_acao = "*";
+                has_wildcard = true;
+                if (origin && !matched_acao) matched_acao = "*";
                 break;
             }
-            if (strcmp(origin, allowed) == 0) {
+            if (origin && !matched_acao && strcmp(origin, allowed) == 0) {
                 matched_acao = allowed;
-                break;
             }
         }
     }
 
     if (!matched_acao) {
+        if (cfg && cfg->origins && cfg->origin_count > 0 && !has_wildcard) {
+            if (!cors_add_header(res, "Vary", "Origin")) return;
+        }
         if (next) next(req, res);
         return;
     }
 
     if (!cors_add_header(res, "Access-Control-Allow-Origin", matched_acao)) return;
     if (strcmp(matched_acao, "*") != 0 && !cors_add_header(res, "Vary", "Origin")) return;
-    if (cfg->allow_credentials &&
-        !cors_add_header(res, "Access-Control-Allow-Credentials", "true"))
+    if (cfg->allow_credentials && !cors_add_header(res, "Access-Control-Allow-Credentials", "true"))
         return;
 
     if (req->method == CWIST_HTTP_OPTIONS &&
@@ -1106,9 +1109,8 @@ cwist_middleware_func cwist_mw_jwt_auth(const char *secret) {
         return NULL;
     }
     if (strlen(secret) < 32) {
-        fprintf(stderr,
-                "[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes "
-                "(RFC 7518 section 3.2 requires at least 256 bits)\n");
+        fprintf(stderr, "[CWIST] cwist_mw_jwt_auth: warning: HS256 secret is shorter than 32 bytes "
+                        "(RFC 7518 section 3.2 requires at least 256 bits)\n");
     }
 
     pthread_mutex_lock(&s_jwt_cfg_mutex);

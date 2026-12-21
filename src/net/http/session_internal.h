@@ -3,6 +3,7 @@
 
 /* Library-internal session hooks; not part of the public API. */
 
+#include <stdbool.h>
 #include <stddef.h>
 
 struct cwist_app;
@@ -10,6 +11,15 @@ struct cwist_session;
 
 /** Return the loaded session's stable ID (__cwist_jti), or NULL if none. */
 const char *cwist_session_internal_id(const struct cwist_session *session);
+
+/**
+ * Resolve the CSRF session binding for the outgoing response state of @p session.
+ * Sets *out_authoritative = true when the session is being invalidated (binding NULL)
+ * or loaded/modified (ensuring a stable __cwist_jti exists before commit).
+ * Returns 0 on success or -1 on allocation failure.
+ */
+int cwist_session_internal_csrf_binding(struct cwist_session *session, const char **out_binding,
+                                        bool *out_authoritative);
 
 /** Return a cwist_strdup() copy of @p app->session_secret, or NULL if unset. */
 char *cwist_session_internal_dup_secret(const struct cwist_app *app);
