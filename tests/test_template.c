@@ -328,13 +328,17 @@ static void expect_render(const char *text, const char *json, const char *expect
 /* The loop variable shadows any context key with its name, an outer loop
  * variable included.  Names compare without case, like every lookup. */
 static void test_loop_variable_shadows_context(void) {
+    /* The loop variable shadows any context key with its exact name, an outer loop
+     * variable included.  Lookups are case-sensitive. */
     expect_render("{% for user in users %}{{ user.name }},{% endfor %}",
                   "{\"user\":{\"name\":\"ADMIN\"},\"users\":[{\"name\":\"a\"},{\"name\":\"b\"}]}",
                   "a,b,");
     expect_render("{% for x in rows %}{% for x in x.cells %}{{ x }}{% endfor %};{% endfor %}",
                   "{\"rows\":[{\"cells\":[1,2]},{\"cells\":[3,4]}]}", "12;34;");
-    expect_render("{% for item in items %}{{ item }}{% endfor %}",
-                  "{\"Item\":\"OUTER\",\"items\":[\"a\",\"b\"]}", "ab");
+    expect_render("{% for item in items %}{{ item }}:{{ Item }},{% endfor %}",
+                  "{\"Item\":\"OUTER\",\"items\":[\"a\",\"b\"]}", "a:OUTER,b:OUTER,");
+    expect_render("{{ Name }}|{{ name }}|{{ NAME }}",
+                  "{\"Name\":\"UPPER\",\"name\":\"lower\"}", "UPPER|lower|");
     /* The outer value is back after the loop. */
     expect_render("{% for user in users %}{{ user }}{% endfor %}{{ user }}",
                   "{\"user\":\"outer\",\"users\":[\"a\"]}", "aouter");
@@ -366,6 +370,158 @@ static void test_tag_whitespace(void) {
     expect_render("{% if name\r%}Y{% else %}N{% endif %}", "{\"name\":\"n\"}", "Y");
     expect_render("{{\n  name | upper\n}}", "{\"name\":\"n\"}", "N");
     expect_render("{{\tname\t}}", "{\"name\":\"n\"}", "n");
+}
+
+static void test_override_origin_and_rooted_relpaths(void) {
+    char made[] = "/tmp/cwist-tmpl-r8-XXXXXX";
+    assert(mkdtemp(made) != NULL);
+    char base[PATH_MAX];
+    assert(realpath(made, base) != NULL);
+
+    char views[PATH_MAX], layouts[PATH_MAX], pages[PATH_MAX], outside[PATH_MAX];
+    join_path(views, sizeof(views), base, "views");
+    join_path(layouts, sizeof(layouts), views, "layouts");
+    join_path(pages, sizeof(pages), views, "pages");
+    join_path(outside, sizeof(outside), base, "outside");
+    assert(mkdir(views, 0700) == 0);
+    assert(mkdir(layouts, 0700) == 0);
+    assert(mkdir(pages, 0700) == 0);
+    assert(mkdir(outside, 0700) == 0);
+
+    char base_tpl[PATH_MAX], home_tpl[PATH_MAX], err_tpl[PATH_MAX];
+    char widget_tpl[PATH_MAX], space_partial[PATH_MAX], space_base[PATH_MAX], space_child[PATH_MAX];
+    char out_entry[PATH_MAX], out_bad[PATH_MAX], out_secret[PATH_MAX];
+    char in_link[PATH_MAX], use_in_link[PATH_MAX], missing_rel[PATH_MAX];
+    char unclosed_comment_child[PATH_MAX], unclosed_var_child[PATH_MAX], unclosed_tag_child[PATH_MAX];
+
+    join_path(base_tpl, sizeof(base_tpl), layouts, "base.html");
+    join_path(home_tpl, sizeof(home_tpl), pages, "home.html");
+    join_path(err_tpl, sizeof(err_tpl), pages, "err_home.html");
+    join_path(widget_tpl, sizeof(widget_tpl), pages, "widget.html");
+    join_path(space_partial, sizeof(space_partial), pages, "my partial.html");
+    join_path(space_base, sizeof(space_base), layouts, "my base.html");
+    join_path(space_child, sizeof(space_child), pages, "space_child.html");
+    join_path(out_entry, sizeof(out_entry), outside, "entry.html");
+    join_path(out_bad, sizeof(out_bad), outside, "entry_bad.html");
+    join_path(out_secret, sizeof(out_secret), outside, "secret.html");
+    join_path(in_link, sizeof(in_link), pages, "widget_link.html");
+    join_path(use_in_link, sizeof(use_in_link), pages, "use_in_link.html");
+    join_path(missing_rel, sizeof(missing_rel), pages, "missing_rel.html");
+    join_path(unclosed_comment_child, sizeof(unclosed_comment_child), pages, "uc_comment.html");
+    join_path(unclosed_var_child, sizeof(unclosed_var_child), pages, "uc_var.html");
+    join_path(unclosed_tag_child, sizeof(unclosed_tag_child), pages, "uc_tag.html");
+
+    write_text(base_tpl, "BASE[{% block content %}default{% endblock %}]");
+    write_text(widget_tpl, "WIDGET:{{ who }}");
+    write_text(home_tpl,
+               "{% extends \"../layouts/base.html\" %}"
+               "{% block content %}{% include \"widget.html\" %}{% endblock %}");
+    const char *err_src =
+        "{% extends \"../layouts/base.html\" %}{% block content %}ok {{ broken{% endblock %}";
+    write_text(err_tpl, err_src);
+
+    /* Quoted paths containing spaces in both extends and include. */
+    write_text(space_base, "SP[{% block body %}none{% endblock %}]");
+    write_text(space_partial, "PART:{{ who }}");
+    write_text(space_child,
+               "{% extends '../layouts/my base.html' %}"
+               "{% block body %}{% include \"my partial.html\" %}{% endblock %}");
+
+    /* Top-level file outside include_root: allowed by template.h contract,
+     * while its nested includes remain confined to views/. */
+    write_text(out_secret, "TOP_SECRET");
+    char out_entry_src[PATH_MAX + 64];
+    assert(snprintf(out_entry_src, sizeof(out_entry_src),
+                    "OUT({%% include \"%s\" %%})", widget_tpl) > 0);
+    write_text(out_entry, out_entry_src);
+    write_text(out_bad, "OUT({% include \"secret.html\" %})");
+
+    /* Intra-root symlink pointing inside root works; missing intra-root path via '..' is IO. */
+    assert(symlink(widget_tpl, in_link) == 0);
+    write_text(use_in_link, "{% include \"widget_link.html\" %}");
+    write_text(missing_rel, "{% include \"../layouts/no_such_file.html\" %}");
+
+    /* Unclosed tags in child templates extending a parent. */
+    write_text(unclosed_comment_child, "{% extends \"../layouts/base.html\" %}{# unclosed");
+    write_text(unclosed_var_child, "{% extends \"../layouts/base.html\" %}{{ unclosed");
+    write_text(unclosed_tag_child, "{% extends \"../layouts/base.html\" %}{% unclosed");
+
+    cJSON *ctx = cJSON_CreateObject();
+    assert(ctx != NULL);
+    assert(cJSON_AddStringToObject(ctx, "who", "cwist") != NULL);
+
+    cwist_template_error_t error;
+    /* 1. Intra-root '..' extends + child-relative include inside overridden block. */
+    assert_rendered(cwist_template_render_file_rooted(home_tpl, ctx, views, &error),
+                    "BASE[WIDGET:cwist]");
+    assert_error(&error, CWIST_TEMPLATE_ERROR_NONE, 0, "", NULL);
+
+    /* 2. Error inside overridden block reports child file_path and exact child offset (no UB). */
+    assert(cwist_template_render_file_rooted(err_tpl, ctx, views, &error) == NULL);
+    const char *bad_pos = strstr(err_src, "{{ broken");
+    assert(bad_pos != NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG, (size_t)(bad_pos - err_src), err_tpl,
+                 "variable");
+
+    /* 3. Spaces in quoted extends/include paths. */
+    assert_rendered(cwist_template_render_file_rooted(space_child, ctx, views, &error),
+                    "SP[PART:cwist]");
+
+    /* 4. Top-level file outside root opens as given; its includes are confined to root. */
+    assert_rendered(cwist_template_render_file_rooted(out_entry, ctx, views, &error),
+                    "OUT(WIDGET:cwist)");
+    assert(cwist_template_render_file_rooted(out_bad, ctx, views, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_FORBIDDEN, 4, out_bad, "include");
+    assert(cwist_template_render_file_rooted(NULL, ctx, views, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 0, "", NULL);
+
+    /* 5. Intra-root symlink and intra-root missing '..' classification. */
+    assert_rendered(cwist_template_render_file_rooted(use_in_link, ctx, views, &error),
+                    "WIDGET:cwist");
+    assert(cwist_template_render_file_rooted(missing_rel, ctx, views, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_IO, 0, missing_rel, "include");
+
+    /* 6. Unclosed tags in extract_child_blocks() fail cleanly instead of truncating silently. */
+    assert(cwist_template_render_file_ex(unclosed_comment_child, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+    assert(cwist_template_render_file_ex(unclosed_var_child, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+    assert(cwist_template_render_file_ex(unclosed_tag_child, ctx, &error) == NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
+
+    /* 7. Unknown tags fail cleanly rather than being silently dropped. */
+    assert(cwist_template_render_ex("a{% unknown %}b", ctx, &error) == NULL);
+    assert_error(&error, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT, 1, "", "control");
+    assert(cwist_template_render_ex("{% if who %}yes{% elif other %}no{% endif %}", ctx, &error) ==
+           NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+    assert(cwist_template_render_ex("{% if missing %}{% unknown %}{% endif %}", ctx, &error) ==
+           NULL);
+    assert(error.code == CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
+
+    cJSON_Delete(ctx);
+    const char *files[] = {base_tpl,
+                           home_tpl,
+                           err_tpl,
+                           widget_tpl,
+                           space_partial,
+                           space_base,
+                           space_child,
+                           out_entry,
+                           out_bad,
+                           out_secret,
+                           in_link,
+                           use_in_link,
+                           missing_rel,
+                           unclosed_comment_child,
+                           unclosed_var_child,
+                           unclosed_tag_child};
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) assert(unlink(files[i]) == 0);
+    assert(rmdir(layouts) == 0);
+    assert(rmdir(pages) == 0);
+    assert(rmdir(views) == 0);
+    assert(rmdir(outside) == 0);
+    assert(rmdir(base) == 0);
 }
 
 int main(void) {
@@ -528,6 +684,7 @@ int main(void) {
     test_template_inheritance();
     test_unclosed_child_block_is_an_error();
     test_unclosed_comment_is_an_error();
+    test_override_origin_and_rooted_relpaths();
     puts("test_template: all passed");
     return 0;
 }

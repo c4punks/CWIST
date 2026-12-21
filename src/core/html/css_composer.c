@@ -5,6 +5,7 @@
 
 #include <cwist/core/html/css_composer.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include "../utils/number_internal.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -200,7 +201,10 @@ static bool append_ok(cwist_sstring *s, const char *text);
  */
 cwist_sstring *cwist_css_generate_variables(const cwist_css_config *cfg) {
     if (!cfg || !cwist_number_double_is_finite(cfg->roundness_px) ||
-        !cwist_number_double_is_finite(cfg->spacing_base_px))
+        !cwist_number_double_is_finite(cfg->spacing_base_px) ||
+        cfg->roundness_px < 0.0f || cfg->spacing_base_px < 0.0f ||
+        !cwist_number_double_is_finite(cfg->roundness_px * 1.5f) ||
+        !cwist_number_double_is_finite(cfg->spacing_base_px * 8.0f))
         return NULL;
     cwist_sstring *css = cwist_sstring_create();
     if (!css) return NULL;
@@ -217,34 +221,36 @@ cwist_sstring *cwist_css_generate_variables(const cwist_css_config *cfg) {
     get_shifted_hex(cfg->secondary_color, cfg->is_dark_mode ? 0.15f : -0.15f, s_active);
 
     char buf[1024];
-    snprintf(buf, sizeof(buf),
-             ":root {\n"
-             "  --color-primary: %s;\n"
-             "  --color-primary-hover: %s;\n"
-             "  --color-primary-active: %s;\n"
-             "  --color-secondary: %s;\n"
-             "  --color-secondary-hover: %s;\n"
-             "  --color-secondary-active: %s;\n"
-             "  --bg-body: %s;\n"
-             "  --bg-surface: %s;\n"
-             "  --text-main: %s;\n"
-             "  --text-muted: %s;\n"
-             "  --radius-sm: %.1fpx;\n"
-             "  --radius-md: %.1fpx;\n"
-             "  --radius-lg: %.1fpx;\n"
-             "  --space-1: %.1fpx;\n"
-             "  --space-2: %.1fpx;\n"
-             "  --space-4: %.1fpx;\n"
-             "  --space-8: %.1fpx;\n"
-             "}\n",
-             p_hex, p_hover, p_active, s_hex, s_hover, s_active,
-             cfg->is_dark_mode ? "#121212" : "#FFFFFF", cfg->is_dark_mode ? "#1E1E1E" : "#F3F4F6",
-             cfg->is_dark_mode ? "#F9FAFB" : "#111827", cfg->is_dark_mode ? "#9CA3AF" : "#6B7280",
-             cfg->roundness_px * 0.5f, cfg->roundness_px, cfg->roundness_px * 1.5f,
-             cfg->spacing_base_px, cfg->spacing_base_px * 2.0f, cfg->spacing_base_px * 4.0f,
-             cfg->spacing_base_px * 8.0f);
+    int n = snprintf(buf, sizeof(buf),
+                     ":root {\n"
+                     "  --color-primary: %s;\n"
+                     "  --color-primary-hover: %s;\n"
+                     "  --color-primary-active: %s;\n"
+                     "  --color-secondary: %s;\n"
+                     "  --color-secondary-hover: %s;\n"
+                     "  --color-secondary-active: %s;\n"
+                     "  --bg-body: %s;\n"
+                     "  --bg-surface: %s;\n"
+                     "  --text-main: %s;\n"
+                     "  --text-muted: %s;\n"
+                     "  --radius-sm: %.1fpx;\n"
+                     "  --radius-md: %.1fpx;\n"
+                     "  --radius-lg: %.1fpx;\n"
+                     "  --space-1: %.1fpx;\n"
+                     "  --space-2: %.1fpx;\n"
+                     "  --space-4: %.1fpx;\n"
+                     "  --space-8: %.1fpx;\n"
+                     "}\n",
+                     p_hex, p_hover, p_active, s_hex, s_hover, s_active,
+                     cfg->is_dark_mode ? "#121212" : "#FFFFFF",
+                     cfg->is_dark_mode ? "#1E1E1E" : "#F3F4F6",
+                     cfg->is_dark_mode ? "#F9FAFB" : "#111827",
+                     cfg->is_dark_mode ? "#9CA3AF" : "#6B7280",
+                     cfg->roundness_px * 0.5f, cfg->roundness_px, cfg->roundness_px * 1.5f,
+                     cfg->spacing_base_px, cfg->spacing_base_px * 2.0f,
+                     cfg->spacing_base_px * 4.0f, cfg->spacing_base_px * 8.0f);
 
-    if (!append_ok(css, buf)) {
+    if (n < 0 || (size_t)n >= sizeof(buf) || !append_ok(css, buf)) {
         cwist_sstring_destroy(css);
         return NULL;
     }
@@ -391,6 +397,7 @@ static struct cwist_css_scope_entry *scope_get_or_add(cwist_css_scope *scope,
         struct cwist_css_scope_entry *grown = (struct cwist_css_scope_entry *)cwist_realloc(
             scope->entries, new_capacity * sizeof(*grown));
         if (!grown) return NULL;
+        if (cwist_full_gc_enabled()) cwist_gc_scope_disown(grown);
         scope->entries = grown;
         scope->capacity = new_capacity;
     }
@@ -402,6 +409,14 @@ static struct cwist_css_scope_entry *scope_get_or_add(cwist_css_scope *scope,
         cwist_free(base_copy);
         cwist_sstring_destroy(scoped);
         return NULL;
+    }
+
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(base_copy);
+        cwist_gc_scope_disown(scoped);
+        if (scoped->data && !scoped->borrows_buffer) {
+            cwist_gc_scope_disown(scoped->base ? scoped->base : scoped->data);
+        }
     }
 
     entry = &scope->entries[scope->count++];
@@ -509,6 +524,7 @@ int cwist_css_scope_add_rule(cwist_css_scope *scope, const char *base_class,
         cwist_free(copy);
         return -1;
     }
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
     cwist_free(entry->declarations);
     entry->declarations = copy;
     return 0;
@@ -590,6 +606,17 @@ static bool css_starts_url(const char *p) {
            (p[2] == 'l' || p[2] == 'L') && p[3] == '(';
 }
 
+static bool css_is_custom_prop_colon(const char *out, size_t o, size_t verbatim_end) {
+    if (o < 3 || o == verbatim_end || out[o - 1] != ':') return false;
+    size_t pos = o - 1;
+    while (pos > 0 && out[pos - 1] != '{' && out[pos - 1] != ';') pos--;
+    if (o - 1 - pos < 2 || out[pos] != '-' || out[pos + 1] != '-') return false;
+    for (size_t k = pos + 2; k < o - 1; k++) {
+        if (css_is_space(out[k]) || out[k] == ':' || out[k] == '{' || out[k] == '}') return false;
+    }
+    return true;
+}
+
 /**
  * @brief Minify CSS source by stripping comments and collapsing whitespace.
  * @param css CSS source text; must not be NULL.
@@ -637,9 +664,12 @@ cwist_sstring *cwist_css_minify(const char *css) {
         }
 
         if (pending_space) {
+            bool keep_custom_empty =
+                (c == ';' || c == '}') && css_is_custom_prop_colon(out, o, verbatim_end);
             bool after_structural = o > 0 && o != verbatim_end && strchr("{};,:>(", out[o - 1]);
             bool before_structural = strchr("{};,>)", c) != NULL;
-            if (o > 0 && !after_structural && !before_structural) out[o++] = ' ';
+            if (keep_custom_empty || (o > 0 && !after_structural && !before_structural))
+                out[o++] = ' ';
             pending_space = false;
         }
 
@@ -667,9 +697,13 @@ cwist_sstring *cwist_css_minify(const char *css) {
             size_t j = i + 4;
             while (j < n && css_is_space(css[j])) j++;
             if (j < n && css[j] != '"' && css[j] != '\'') {
-                /* Unquoted url(): copy the whole argument as written. */
-                const char *close = strchr(css + j, ')');
-                size_t stop = close ? (size_t)(close - css) + 1 : n;
+                /* Unquoted url(): copy the whole argument as written,
+                 * honoring backslash escapes such as '\)'. */
+                size_t k = j;
+                while (k < n && css[k] != ')') {
+                    k += (css[k] == '\\' && k + 1 < n) ? 2 : 1;
+                }
+                size_t stop = k < n ? k + 1 : n;
                 memcpy(out + o, css + i, stop - i);
                 o += stop - i;
                 verbatim_end = o;

@@ -15,6 +15,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <math.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -869,6 +870,166 @@ static void test_safe_sql_fragments(void) {
     cwist_orm_close_socket(orm);
 }
 
+static void assert_select_one_sql(cwist_orm_dialect_t dialect, const char *where_clause,
+                                  const char *expected_sql) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        close(sv[0]);
+        uint32_t net_len;
+        if (peer_read_exact(sv[1], &net_len, sizeof(net_len)) != 0) _exit(2);
+        uint32_t len = ntohl(net_len);
+        char sql[256];
+        if (len >= sizeof(sql) || peer_read_exact(sv[1], sql, len) != 0) _exit(3);
+        sql[len] = '\0';
+        int match = strcmp(sql, expected_sql) == 0;
+        static const char payload[] = "{\"status\":0,\"rows\":[{\"id\":7}]}";
+        uint32_t response_len = htonl(sizeof(payload) - 1);
+        int io_fail = peer_write_exact(sv[1], &response_len, sizeof(response_len)) != 0 ||
+                      peer_write_exact(sv[1], payload, sizeof(payload) - 1) != 0;
+        close(sv[1]);
+        _exit((match && !io_fail) ? 0 : 4);
+    }
+    close(sv[1]);
+    cwist_orm_t *orm = cwist_orm_open_socket(sv[0]);
+    assert(orm != NULL);
+    cwist_orm_use_dialect(orm, dialect);
+    int out = 0;
+    assert(rc(cwist_orm_select_one_int(orm, "items", "id", where_clause, &out)) == 0);
+    assert(out == 7);
+    cwist_orm_close_socket(orm);
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+typedef struct {
+    cwist_orm_t *orm;
+    int done;
+} busy_writer_arg_t;
+
+static void *delayed_commit_thread(void *arg) {
+    busy_writer_arg_t *w = (busy_writer_arg_t *)arg;
+    usleep(80000);
+    assert(rc(cwist_orm_commit(w->orm)) == 0);
+    w->done = 1;
+    return NULL;
+}
+
+static void test_r8_orm_regressions(void) {
+    /* 1. Empty SQL is rejected client-side without killing the worker/socket. */
+    cwist_orm_t *orm = open_memdb();
+    assert(rc(cwist_orm_exec(orm, "")) == CWIST_ERROR_INVALID_PARAM);
+    cJSON *rows = (cJSON *)1;
+    assert(rc(cwist_orm_query(orm, "", &rows)) == CWIST_ERROR_INVALID_PARAM && rows == NULL);
+    cwist_orm_result_t *res = (cwist_orm_result_t *)1;
+    assert(rc(cwist_orm_query_typed(orm, "", &res)) == CWIST_ERROR_INVALID_PARAM && res == NULL);
+    assert(rc(cwist_orm_query(orm, "SELECT 1 AS ok;", &rows)) == 0);
+    assert(rows && cJSON_GetArraySize(rows) == 1);
+    cJSON_Delete(rows);
+
+    /* 2. Non-finite SQLITE_FLOAT round-trips through cwist_orm_query_typed(). */
+    res = NULL;
+    assert(rc(cwist_orm_query_typed(orm, "SELECT 1e999 AS pinf, -1e999 AS ninf;", &res)) == 0);
+    assert(res && res->row_count == 1 && res->column_count == 2);
+    const cwist_orm_value_t *c0 = cwist_orm_result_cell(res, 0, 0);
+    const cwist_orm_value_t *c1 = cwist_orm_result_cell(res, 0, 1);
+    assert(c0 && c0->type == CWIST_ORM_TYPE_REAL && isinf(c0->real) && c0->real > 0);
+    assert(c1 && c1->type == CWIST_ORM_TYPE_REAL && isinf(c1->real) && c1->real < 0);
+    cwist_orm_result_free(res);
+
+    /* 3. out == NULL is rejected BEFORE executing SQL (no phantom rows inserted). */
+    assert(rc(cwist_orm_exec(orm, "CREATE TABLE guard_t(id INTEGER PRIMARY KEY, name TEXT);")) ==
+           0);
+    cJSON *row = cJSON_CreateObject();
+    cJSON_AddStringToObject(row, "name", "never_inserted");
+    assert(rc(cwist_orm_insert_returning_int(orm, "guard_t", row, "id", NULL)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    assert(rc(cwist_orm_insert_returning_long(orm, "guard_t", row, "id", NULL)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    assert(rc(cwist_orm_insert_returning_llong(orm, "guard_t", row, "id", NULL)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    assert(rc(cwist_orm_select_one_int(orm, "guard_t", "id", NULL, NULL)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    cJSON_Delete(row);
+    rows = NULL;
+    assert(rc(cwist_orm_query(orm, "SELECT COUNT(*) AS n FROM guard_t;", &rows)) == 0);
+    assert(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "n")->valueint == 0);
+    cJSON_Delete(rows);
+
+    /* 4. select_one rejects multi-column lists and wildcard '*'. */
+    cJSON *j = (cJSON *)1;
+    int64_t i64 = 0;
+    assert(rc(cwist_orm_select_one_json(orm, "guard_t", "*", NULL, &j)) ==
+               CWIST_ERROR_INVALID_PARAM &&
+           j == NULL);
+    assert(rc(cwist_orm_select_one_json(orm, "guard_t", "id, name", NULL, &j)) ==
+               CWIST_ERROR_INVALID_PARAM &&
+           j == NULL);
+    assert(rc(cwist_orm_select_one_i64(orm, "guard_t", "*", NULL, &i64)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    assert(rc(cwist_orm_select_one_i64(orm, "guard_t", "id, name", NULL, &i64)) ==
+           CWIST_ERROR_INVALID_PARAM);
+    cwist_orm_close_socket(orm);
+
+    /* 5. Dialect-appropriate single-row syntax in orm_build_select_one_sql(). */
+    assert_select_one_sql(CWIST_ORM_MSSQL, "id = 1",
+                          "SELECT TOP 1 [id] FROM [items] WHERE id = 1;");
+    assert_select_one_sql(CWIST_ORM_MSSQL, NULL, "SELECT TOP 1 [id] FROM [items];");
+    assert_select_one_sql(CWIST_ORM_ORACLE, "id = 1",
+                          "SELECT \"id\" FROM \"items\" WHERE id = 1 FETCH FIRST 1 ROWS ONLY;");
+    assert_select_one_sql(CWIST_ORM_ORACLE, NULL,
+                          "SELECT \"id\" FROM \"items\" FETCH FIRST 1 ROWS ONLY;");
+    assert_select_one_sql(CWIST_ORM_SQLITE, "id = 1",
+                          "SELECT `id` FROM `items` WHERE id = 1 LIMIT 1;");
+
+    /* 6. auto_commit is honored in insert_returning_json() and insert_returning_i64(). */
+    next_shared_db();
+    cwist_orm_immediate_commit(true);
+    cwist_orm_t *writer = open_shared_memdb();
+    cwist_orm_immediate_commit(false);
+    cwist_orm_t *reader = open_shared_memdb();
+    assert(rc(cwist_orm_exec(writer, "CREATE TABLE ac(id INTEGER PRIMARY KEY, name TEXT);")) == 0);
+
+    assert(rc(cwist_orm_exec(writer, "BEGIN;")) == 0);
+    row = cJSON_CreateObject();
+    cJSON_AddStringToObject(row, "name", "first");
+    cJSON *ret_json = NULL;
+    assert(rc(cwist_orm_insert_returning_json(writer, "ac", row, "id", &ret_json)) == 0);
+    assert(cJSON_IsNumber(ret_json) && ret_json->valuedouble == 1);
+    cJSON_Delete(ret_json);
+    rows = NULL;
+    assert(rc(cwist_orm_query(reader, "SELECT COUNT(*) AS n FROM ac;", &rows)) == 0);
+    assert(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "n")->valueint == 1);
+    cJSON_Delete(rows);
+
+    assert(rc(cwist_orm_exec(writer, "BEGIN;")) == 0);
+    int64_t ret_i64 = 0;
+    assert(rc(cwist_orm_insert_returning_i64(writer, "ac", row, "id", &ret_i64)) == 0);
+    assert(ret_i64 == 2);
+    cJSON_Delete(row);
+    rows = NULL;
+    assert(rc(cwist_orm_query(reader, "SELECT COUNT(*) AS n FROM ac;", &rows)) == 0);
+    assert(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "n")->valueint == 2);
+    cJSON_Delete(rows);
+
+    /* 7. sqlite3_busy_timeout allows a contending writer to wait instead of failing SQLITE_BUSY. */
+    cwist_orm_t *writer_a = open_shared_memdb();
+    assert(rc(cwist_orm_exec(writer_a, "BEGIN IMMEDIATE;")) == 0);
+    assert(rc(cwist_orm_exec(writer_a, "INSERT INTO ac(name) VALUES ('from_a');")) == 0);
+    busy_writer_arg_t arg = {.orm = writer_a, .done = 0};
+    pthread_t th;
+    assert(pthread_create(&th, NULL, delayed_commit_thread, &arg) == 0);
+    assert(rc(cwist_orm_exec(reader, "INSERT INTO ac(name) VALUES ('from_b');")) == 0);
+    assert(pthread_join(th, NULL) == 0);
+    assert(arg.done == 1);
+
+    cwist_orm_close_socket(writer_a);
+    cwist_orm_close_socket(writer);
+    cwist_orm_close_socket(reader);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_json_print_failure_is_not_sql_null();
@@ -890,6 +1051,7 @@ int main(void) {
     test_malformed_rows_shape();
     test_status_and_blob_validation();
     test_safe_sql_fragments();
+    test_r8_orm_regressions();
 #ifdef CWIST_TEST_WRAP
     test_db_open_allocation_failure();
 #endif
