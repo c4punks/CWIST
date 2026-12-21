@@ -2080,6 +2080,41 @@ static int h3_parse_content_length(const char *value, size_t len, size_t *out) {
     return 0;
 }
 
+static void h3_authority_split(const char *a, size_t len, size_t *host_len, const char **port,
+                               size_t *port_len) {
+    size_t start = 0;
+    if (len > 0 && a[0] == '[') {
+        const char *close = (const char *)memchr(a, ']', len);
+        if (close) start = (size_t)(close - a + 1);
+    }
+    const char *colon = start < len ? (const char *)memchr(a + start, ':', len - start) : NULL;
+    *host_len = colon ? (size_t)(colon - a) : len;
+    *port = colon ? colon + 1 : NULL;
+    *port_len = colon ? len - *host_len - 1 : 0;
+}
+
+static bool h3_port_is_default(const char *port, size_t len, uint16_t default_port) {
+    if (len == 0) return true;
+    if (default_port == 0) return false;
+    char buf[8];
+    int n = snprintf(buf, sizeof(buf), "%u", (unsigned)default_port);
+    return n > 0 && (size_t)n == len && memcmp(buf, port, len) == 0;
+}
+
+/* Compare Host and :authority per RFC 3986 section 6.2 / RFC 9114 section 4.3.1:
+ * host names case-insensitively and omitted port equal to default port 443 (#1867). */
+static bool h3_authority_matches(const char *a, size_t a_len, const char *b, size_t b_len,
+                                 uint16_t default_port) {
+    size_t ah, bh, ap_len, bp_len;
+    const char *ap, *bp;
+    h3_authority_split(a, a_len, &ah, &ap, &ap_len);
+    h3_authority_split(b, b_len, &bh, &bp, &bp_len);
+    if (ah != bh || strncasecmp(a, b, ah) != 0) return false;
+    if (ap_len == bp_len && (ap_len == 0 || memcmp(ap, bp, ap_len) == 0)) return true;
+    return h3_port_is_default(ap, ap_len, default_port) &&
+           h3_port_is_default(bp, bp_len, default_port);
+}
+
 static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_len,
                            const char *value, size_t value_len) {
     if (!h3_field_name_is_valid(name, name_len) || !h3_field_value_is_valid(value, value_len))
@@ -2105,7 +2140,7 @@ static int h3_apply_header(h3_stream_ctx_t *st, const char *name, size_t name_le
     if (strcmp(name, ":authority") == 0 || strcmp(name, "host") == 0) {
         if (!cwist_http_host_is_valid(value, value_len)) return -1;
         const char *existing = cwist_http_header_get(req->headers, "host");
-        if (existing && (strlen(existing) != value_len || memcmp(existing, value, value_len) != 0))
+        if (existing && !h3_authority_matches(existing, strlen(existing), value, value_len, 443))
             return -1;
         if (!existing) {
             cwist_error_t err = cwist_http_header_add(&req->headers, "host", value);
@@ -3443,12 +3478,86 @@ static int h3_add_user_header(h3_hdr_out *hdrs, const cwist_http_header_node *no
  * block is sized to fit them rather than silently truncated. On failure the
  * stream is reset.
  */
+/* Materialize a cwist_http_response_stream_*() buffer (HTTP/1.1 chunked or
+ * HTTP/1.0 raw bytes stored in res->stream_buf) into res->body so HTTP/3 can
+ * announce the exact unchunked content-length and send DATA frames (#1867). */
+static bool h3_materialize_stream_body(cwist_http_response *res) {
+    if (!res || !res->stream_mode) return true;
+    if (!res->body) return false;
+    if (!res->stream_buf || !res->stream_buf->data || res->stream_buf->size == 0) {
+        res->stream_mode = false;
+        res->stream_ended = true;
+        return true;
+    }
+
+    const char *src = res->stream_buf->data;
+    size_t len = res->stream_buf->size;
+    bool http10 = res->version && res->version->data && res->version->size == 8 &&
+                  memcmp(res->version->data, "HTTP/1.0", 8) == 0;
+
+    res->body->size = 0;
+    if (res->body->data) res->body->data[0] = '\0';
+
+    if (http10) {
+        cwist_error_t err = cwist_sstring_assign_len(res->body, src, len);
+        bool ok = cwist_error_is_ok(&err);
+        cwist_error_dispose(&err);
+        if (!ok) return false;
+    } else {
+        size_t pos = 0;
+        while (pos < len) {
+            const char *crlf = (const char *)memmem(src + pos, len - pos, "\r\n", 2);
+            if (!crlf) return false;
+            size_t line_len = (size_t)(crlf - (src + pos));
+            size_t chunk_size = 0;
+            size_t i = 0;
+            while (i < line_len && src[pos + i] != ';' && src[pos + i] != ' ' &&
+                   src[pos + i] != '\t') {
+                unsigned char c = (unsigned char)src[pos + i];
+                unsigned int digit;
+                if (c >= '0' && c <= '9')
+                    digit = c - '0';
+                else if (c >= 'a' && c <= 'f')
+                    digit = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F')
+                    digit = c - 'A' + 10;
+                else
+                    return false;
+                if (chunk_size > (SIZE_MAX - digit) / 16) return false;
+                chunk_size = chunk_size * 16 + digit;
+                i++;
+            }
+            if (i == 0) return false;
+            pos = (size_t)(crlf - src) + 2;
+            if (chunk_size == 0) break;
+            if (chunk_size > len - pos || len - pos - chunk_size < 2) return false;
+            cwist_error_t err = cwist_sstring_append_len(res->body, src + pos, chunk_size);
+            bool ok = cwist_error_is_ok(&err);
+            cwist_error_dispose(&err);
+            if (!ok) return false;
+            pos += chunk_size;
+            if (src[pos] != '\r' || src[pos + 1] != '\n') return false;
+            pos += 2;
+        }
+    }
+
+    res->stream_buf->size = 0;
+    if (res->stream_buf->data) res->stream_buf->data[0] = '\0';
+    res->stream_mode = false;
+    res->stream_ended = true;
+    return true;
+}
+
 static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *st) {
     /* Small responses build their header block on the stack; anything
      * bigger (many Set-Cookie fields, a large CSP) gets a heap block sized
      * to fit, instead of dropping the fields that do not fit. */
     struct lsxpack_header stack_arr[H3_MAX_RESPONSE_HEADERS];
     char stack_buf[H3_RESPONSE_HEADER_BUF_SIZE];
+    if (st->res && st->res->stream_mode && !h3_materialize_stream_body(st->res)) {
+        lsquic_stream_close(stream);
+        return;
+    }
     size_t need_count = 0, need_bytes = 0;
     h3_response_header_need(st->res, &need_count, &need_bytes);
     h3_hdr_out hdrs = {
@@ -3544,10 +3653,16 @@ static void h3_write_response_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
         }
         if (cl_val[0] != '\0' && !h3_hdr_out_add_str(&hdrs, "content-length", cl_val))
             goto overflow;
+    } else if (status_code == CWIST_HTTP_NOT_MODIFIED && user_cl &&
+               h3_content_length_is_valid(user_cl)) {
+        /* RFC 9110 section 15.4.5: 304 Not Modified preserves representation
+         * metadata such as Content-Length without sending a message body. */
+        if (!h3_hdr_out_add_str(&hdrs, "content-length", user_cl)) goto overflow;
     }
 
-    /* content-type (if body is present or HEAD request) */
-    if (st->res->headers && (body_len > 0 || is_head)) {
+    /* content-type (preserve on non-bodyless responses including 0-byte bodies,
+     * on HEAD requests, and on 304 Not Modified metadata per RFC 9110 §15.4.5) */
+    if (st->res->headers && (!bodyless || status_code == CWIST_HTTP_NOT_MODIFIED || is_head)) {
         char *ct = cwist_http_header_get(st->res->headers, "content-type");
         if (ct && cwist_http3_response_header_value_is_safe(ct)) {
             size_t ct_len = strlen(ct);
@@ -3694,6 +3809,10 @@ static void cwist_h3_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
     }
 
     if (st->write_state == 1 && st->res) {
+        if (st->res->stream_mode && !h3_materialize_stream_body(st->res)) {
+            lsquic_stream_close(stream);
+            return;
+        }
         bool bodyless = h3_status_forbids_body(st->res->status_code);
         bool is_head = st->req && st->req->method == CWIST_HTTP_HEAD;
         size_t body_len = 0;
@@ -3724,7 +3843,10 @@ static void cwist_h3_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *st_h
                 off_t offset = st->res->file_stream_offset + (off_t)st->body_sent;
                 size_t to_read = st->res->file_stream_len - st->body_sent;
                 if (to_read > sizeof(file_buf)) to_read = sizeof(file_buf);
-                ssize_t nr = pread(st->res->file_stream_fd, file_buf, to_read, offset);
+                ssize_t nr;
+                do {
+                    nr = pread(st->res->file_stream_fd, file_buf, to_read, offset);
+                } while (nr < 0 && errno == EINTR);
                 if (nr > 0) {
                     chunks_this_tick++;
                     ssize_t nw = lsquic_stream_write(stream, file_buf, (size_t)nr);

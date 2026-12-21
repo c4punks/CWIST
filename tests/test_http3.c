@@ -941,13 +941,24 @@ int main(void) {
     assert(res == NULL);
     printf("[PASS] HTTP/3 client rejects a response above the body limit.\n");
 
-    /* Unknown pseudo-header: malformed, 400, handler must not run. */
+    /* Unknown pseudo-header: rejected by cwist_http_header_add() AND by the
+     * HTTP/3 client if passed in a manually constructed header node. */
     g_handler_called = 0;
     cwist_http_header_node *hdrs = NULL;
-    cwist_http_header_add(&hdrs, ":bogus", "1");
+    cwist_error_t bad_hdr_err = cwist_http_header_add(&hdrs, ":bogus", "1");
+    assert(!cwist_error_is_ok(&bad_hdr_err));
+    cwist_error_dispose(&bad_hdr_err);
+    assert(hdrs == NULL);
+    cwist_sstring *bogus_k = cwist_sstring_create();
+    cwist_sstring *bogus_v = cwist_sstring_create();
+    assert(bogus_k && bogus_v);
+    cwist_sstring_assign(bogus_k, ":bogus");
+    cwist_sstring_assign(bogus_v, "1");
+    cwist_http_header_node bogus_node = {.key = bogus_k, .value = bogus_v, .next = NULL};
     res = NULL;
-    err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, hdrs, NULL, 0, &res);
-    cwist_http_header_free_all(hdrs);
+    err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, &bogus_node, NULL, 0, &res);
+    cwist_sstring_destroy(bogus_k);
+    cwist_sstring_destroy(bogus_v);
     assert(err.error.err_i16 != 0);
     assert(res == NULL);
     assert(g_handler_called == 0);
@@ -977,7 +988,10 @@ int main(void) {
         {"upgrade", "websocket", NULL, false},
         {"te", "gzip", NULL, false},
         {"content-length", "0", "x", false},
-        {"X-Uppercase", "value", NULL, false},
+        {"Connection", "close", NULL, false},
+        {"X-Uppercase", "value", NULL, true},
+        {"Content-Type", "text/plain", NULL, true},
+        {"Authorization", "Bearer tok", NULL, true},
         {"te", "trailers", NULL, true},
         {"content-length", "1", "x", true},
     };
