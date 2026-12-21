@@ -294,6 +294,27 @@ static void test_json_builder_numeric_and_raw(void) {
     assert(!cwist_error_is_ok(&err));
     assert(cwist_json_get_raw(b) == NULL);
     cwist_json_builder_destroy(b);
+
+    /* #1896: cwist_json_add_raw must reject malformed JSON and sibling injection. */
+    b = cwist_json_builder_create();
+    cwist_json_begin_object(b);
+    err = cwist_json_add_raw(b, "bad", "1,\"admin\":true");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, "bad", "{unterminated");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, "bad", "not-json");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_json_add_raw(b, "good", "  {\"ok\":true}  ");
+    assert(cwist_error_is_ok(&err));
+    cwist_json_end_object(b);
+    raw = cwist_json_get_raw(b);
+    assert(raw != NULL);
+    parsed = cJSON_Parse(raw);
+    assert(parsed != NULL);
+    assert(cJSON_GetObjectItem(parsed, "admin") == NULL);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetObjectItem(parsed, "good"), "ok")));
+    cJSON_Delete(parsed);
+    cwist_json_builder_destroy(b);
 }
 
 int main(void) {

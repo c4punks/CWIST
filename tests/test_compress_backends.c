@@ -222,6 +222,48 @@ static void test_ptr_body_compression(void) {
     printf("  OK\n");
 }
 
+static void test_zstd_empty_and_large_stream(const cwist_compress_backend *zstd) {
+    printf("test_zstd_empty_and_large_stream...\n");
+    void *state = NULL;
+    assert(zstd->init(&state) == 0 && state != NULL);
+
+    /* #1896: empty flush must not hit malloc(0) failure and must emit a valid frame. */
+    char out[256];
+    size_t out_len = sizeof(out);
+    assert(zstd->compress(state, NULL, 0, out, &out_len, 1) == 0);
+    assert(out_len > 0);
+    size_t tail = sizeof(out);
+    assert(zstd->finish(state, out, &tail) == 0);
+
+    /* Large multi-chunk stream (>128 KiB) must drain all frame bytes cleanly. */
+    const size_t total_in = 200 * 1024;
+    char *in_buf = malloc(total_in);
+    assert(in_buf != NULL);
+    for (size_t i = 0; i < total_in; i++) in_buf[i] = (char)((i * 31u + (i >> 7)) & 0xffu);
+
+    assert(zstd->compress(state, in_buf, total_in / 2, out, &(size_t){sizeof(out)}, 0) == 0);
+    size_t comp_cap = total_in + 4096;
+    char *comp = malloc(comp_cap);
+    assert(comp != NULL);
+    size_t comp_len = comp_cap;
+    assert(zstd->compress(state, in_buf + total_in / 2, total_in - total_in / 2, comp, &comp_len,
+                          1) == 0);
+    size_t total_comp = comp_len;
+    for (;;) {
+        size_t chunk = comp_cap - total_comp;
+        if (chunk == 0) break;
+        assert(zstd->finish(state, comp + total_comp, &chunk) == 0);
+        if (chunk == 0) break;
+        total_comp += chunk;
+    }
+    assert(total_comp > 0);
+
+    free(comp);
+    free(in_buf);
+    zstd->cleanup(state);
+    printf("  OK\n");
+}
+
 int main(void) {
     const cwist_compress_backend *deflate = cwist_compress_backend_deflate();
     const cwist_compress_backend *zstd    = cwist_compress_backend_zstd();
@@ -231,6 +273,7 @@ int main(void) {
 
     test_round_trip(deflate, "deflate");
     test_round_trip(zstd,    "zstd");
+    test_zstd_empty_and_large_stream(zstd);
 
     test_distinct_names();
     test_register_unregister();

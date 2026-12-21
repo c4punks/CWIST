@@ -638,7 +638,36 @@ static void test_block_super(void) {
                   "<[BaseBody|Mid]|Child>") == 0);
     cwist_sstring_destroy(rendered);
 
+    /* #1896: filtered block.super must not double-escape parent HTML, and
+     * nested {% block %} overrides inside an overridden block must work. */
+    char filt_path[PATH_MAX], nest_base[PATH_MAX], nest_child[PATH_MAX];
+    snprintf(filt_path, sizeof(filt_path), "%s/filt.html", dir);
+    snprintf(nest_base, sizeof(nest_base), "%s/nest_base.html", dir);
+    snprintf(nest_child, sizeof(nest_child), "%s/nest_child.html", dir);
+
+    write_text(filt_path,
+               "{% extends \"base.html\" %}"
+               "{% block head %}{{ block.super | upper }}{% endblock %}");
+    rendered = cwist_template_render_file(filt_path, ctx);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data,
+                  "<LINK HREF=\"BASE.CSS\">&LT;HI&GT;|BaseBody") == 0);
+    cwist_sstring_destroy(rendered);
+
+    write_text(nest_base,
+               "{% block outer %}O({% block inner %}base-inner{% endblock %}){% endblock %}");
+    write_text(nest_child,
+               "{% extends \"nest_base.html\" %}"
+               "{% block outer %}[{{ block.super }}]{% if false %}{% block inner %}child-inner{% endblock %}{% endif %}{% endblock %}");
+    rendered = cwist_template_render_file(nest_child, ctx);
+    assert(rendered != NULL);
+    assert(strcmp(rendered->data, "[O(child-inner)]") == 0);
+    cwist_sstring_destroy(rendered);
+
     cJSON_Delete(ctx);
+    assert(unlink(filt_path) == 0);
+    assert(unlink(nest_base) == 0);
+    assert(unlink(nest_child) == 0);
     assert(unlink(base_path) == 0);
     assert(unlink(mid_path) == 0);
     assert(unlink(child_path) == 0);

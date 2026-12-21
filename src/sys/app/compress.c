@@ -500,12 +500,13 @@ static int zstd_compress(void *state, const char *in, size_t in_len, char *out, 
 
     if (in_len > SIZE_MAX - zs->accum_len) return -1;
     size_t total_in_len = zs->accum_len + in_len;
-    char *total_in = (char *)malloc(total_in_len);
+    char *total_in = (char *)malloc(total_in_len > 0 ? total_in_len : 1);
     if (!total_in) return -1;
     if (zs->accum_len > 0) memcpy(total_in, zs->accum, zs->accum_len);
     if (in_len > 0) memcpy(total_in + zs->accum_len, in, in_len);
 
     size_t out_cap = ZSTD_compressBound(total_in_len);
+    if (out_cap < 64) out_cap = 64;
     char *out_buf = (char *)malloc(out_cap);
     if (!out_buf) {
         free(total_in);
@@ -513,22 +514,46 @@ static int zstd_compress(void *state, const char *in, size_t in_len, char *out, 
     }
 
     ZSTD_inBuffer ib = {total_in, total_in_len, 0};
-    ZSTD_outBuffer ob = {out_buf, out_cap, 0};
-
-    size_t rc = ZSTD_compressStream2(zs->cstream, &ob, &ib, ZSTD_e_end);
-    free(total_in);
-    if (ZSTD_isError(rc)) {
-        free(out_buf);
-        return -1;
+    size_t out_pos = 0;
+    for (;;) {
+        if (out_pos == out_cap) {
+            if (out_cap > SIZE_MAX / 2) {
+                ZSTD_CCtx_reset(zs->cstream, ZSTD_reset_session_only);
+                free(out_buf);
+                free(total_in);
+                return -1;
+            }
+            size_t next_cap = out_cap * 2;
+            char *grown = (char *)realloc(out_buf, next_cap);
+            if (!grown) {
+                ZSTD_CCtx_reset(zs->cstream, ZSTD_reset_session_only);
+                free(out_buf);
+                free(total_in);
+                return -1;
+            }
+            out_buf = grown;
+            out_cap = next_cap;
+        }
+        ZSTD_outBuffer ob = {out_buf + out_pos, out_cap - out_pos, 0};
+        size_t rc = ZSTD_compressStream2(zs->cstream, &ob, &ib, ZSTD_e_end);
+        out_pos += ob.pos;
+        if (ZSTD_isError(rc)) {
+            ZSTD_CCtx_reset(zs->cstream, ZSTD_reset_session_only);
+            free(out_buf);
+            free(total_in);
+            return -1;
+        }
+        if (rc == 0) break;
     }
+    free(total_in);
 
     zs->accum_len = 0;
     free(zs->out);
     zs->out = out_buf;
-    zs->out_len = ob.pos;
+    zs->out_len = out_pos;
     zs->out_pos = 0;
 
-    size_t to_copy = (ob.pos < *out_len) ? ob.pos : *out_len;
+    size_t to_copy = (out_pos < *out_len) ? out_pos : *out_len;
     memcpy(out, out_buf, to_copy);
     zs->out_pos = to_copy;
     *out_len = to_copy;
