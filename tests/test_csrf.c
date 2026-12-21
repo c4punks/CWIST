@@ -2,6 +2,7 @@
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/app/csrf.h>
 #include <cwist/net/http/http.h>
+#include <cwist/net/http/session.h>
 #include <openssl/hmac.h>
 #include <stdio.h>
 #include <string.h>
@@ -420,6 +421,131 @@ static void test_csrf_multi_cookie_headers_and_rotation(void) {
     printf("[csrf] multi-cookie headers and token rotation OK\n");
 }
 
+static void extract_set_cookie_val(cwist_http_response *res, const char *name, char *out,
+                                   size_t out_cap) {
+    out[0] = '\0';
+    size_t nlen = strlen(name);
+    for (cwist_http_header_node *curr = res->headers; curr; curr = curr->next) {
+        if (curr->key && curr->value && strcasecmp(curr->key->data, "Set-Cookie") == 0 &&
+            strncmp(curr->value->data, name, nlen) == 0 && curr->value->data[nlen] == '=') {
+            const char *val = curr->value->data + nlen + 1;
+            const char *semi = strchr(val, ';');
+            size_t len = semi ? (size_t)(semi - val) : strlen(val);
+            if (len >= out_cap) len = out_cap - 1;
+            memcpy(out, val, len);
+            out[len] = '\0';
+        }
+    }
+}
+
+static void login_rotate_handler(cwist_http_request *req, cwist_http_response *res) {
+    assert(req->session != NULL);
+    assert(cwist_session_set(req->session, "uid", "42") == 0);
+    cwist_error_t err = cwist_csrf_rotate_token(req, res);
+    assert(cwist_error_is_ok(&err));
+    res->status_code = CWIST_HTTP_OK;
+    next_called = 1;
+}
+
+static void logout_rotate_handler(cwist_http_request *req, cwist_http_response *res) {
+    assert(req->session != NULL);
+    cwist_session_invalidate(req->session);
+    cwist_error_t err = cwist_csrf_rotate_token(req, res);
+    assert(cwist_error_is_ok(&err));
+    res->status_code = CWIST_HTTP_OK;
+    next_called = 1;
+}
+
+static cwist_middleware_func g_chain_csrf_mw = NULL;
+static cwist_handler_func g_chain_leaf = NULL;
+static void session_to_csrf_bridge(cwist_http_request *req, cwist_http_response *res) {
+    g_chain_csrf_mw(req, res, g_chain_leaf);
+}
+
+static void test_csrf_rotate_login_and_logout_with_session(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "csrf-session-rotate-secret-012345") == 0);
+    cwist_middleware_func sess_mw = cwist_mw_session(app);
+    cwist_middleware_func csrf_mw = cwist_mw_csrf(app);
+    g_chain_csrf_mw = csrf_mw;
+
+    /* 1. Anonymous GET seeds initial CSRF token. */
+    cwist_http_request *get_req = cwist_http_request_create();
+    cwist_http_response *get_res = cwist_http_response_create();
+    get_req->app = app;
+    get_req->method = CWIST_HTTP_GET;
+    g_chain_leaf = test_next;
+    next_called = 0;
+    sess_mw(get_req, get_res, session_to_csrf_bridge);
+    assert(next_called == 1);
+    char anon_tok[256];
+    extract_set_cookie_val(get_res, "csrf_token", anon_tok, sizeof(anon_tok));
+    assert(strlen(anon_tok) == 129);
+    cwist_http_response_destroy(get_res);
+    cwist_http_request_destroy(get_req);
+
+    /* 2. Login POST sets session data + rotates CSRF before commit. */
+    cwist_http_request *login_req = cwist_http_request_create();
+    cwist_http_response *login_res = cwist_http_response_create();
+    login_req->app = app;
+    login_req->method = CWIST_HTTP_POST;
+    char hdr[512];
+    snprintf(hdr, sizeof(hdr), "csrf_token=%s", anon_tok);
+    cwist_http_header_add(&login_req->headers, "Cookie", hdr);
+    cwist_http_header_add(&login_req->headers, "X-CSRF-Token", anon_tok);
+    g_chain_leaf = login_rotate_handler;
+    next_called = 0;
+    sess_mw(login_req, login_res, session_to_csrf_bridge);
+    assert(next_called == 1 && login_res->status_code == CWIST_HTTP_OK);
+    char sess_cookie[4096];
+    char login_tok[256];
+    extract_set_cookie_val(login_res, "cwist_session", sess_cookie, sizeof(sess_cookie));
+    extract_set_cookie_val(login_res, "csrf_token", login_tok, sizeof(login_tok));
+    assert(sess_cookie[0] != '\0' && strlen(login_tok) == 129 && strcmp(login_tok, anon_tok) != 0);
+    cwist_http_response_destroy(login_res);
+    cwist_http_request_destroy(login_req);
+
+    /* 3. Authenticated POST with split H2 Cookie headers succeeds, then logs out + rotates CSRF. */
+    cwist_http_request *logout_req = cwist_http_request_create();
+    cwist_http_response *logout_res = cwist_http_response_create();
+    logout_req->app = app;
+    logout_req->method = CWIST_HTTP_POST;
+    snprintf(hdr, sizeof(hdr), "csrf_token=%s", login_tok);
+    cwist_http_header_add(&logout_req->headers, "Cookie", hdr);
+    char sess_hdr[4200];
+    snprintf(sess_hdr, sizeof(sess_hdr), "cwist_session=%s", sess_cookie);
+    cwist_http_header_add(&logout_req->headers, "Cookie", sess_hdr);
+    cwist_http_header_add(&logout_req->headers, "X-CSRF-Token", login_tok);
+    g_chain_leaf = logout_rotate_handler;
+    next_called = 0;
+    sess_mw(logout_req, logout_res, session_to_csrf_bridge);
+    assert(next_called == 1 && logout_res->status_code == CWIST_HTTP_OK);
+    char post_logout_tok[256];
+    extract_set_cookie_val(logout_res, "csrf_token", post_logout_tok, sizeof(post_logout_tok));
+    assert(strlen(post_logout_tok) == 129 && strcmp(post_logout_tok, login_tok) != 0);
+    cwist_http_response_destroy(logout_res);
+    cwist_http_request_destroy(logout_req);
+
+    /* 4. Subsequent anonymous POST with post-logout rotated CSRF token succeeds. */
+    cwist_http_request *anon_post = cwist_http_request_create();
+    cwist_http_response *anon_post_res = cwist_http_response_create();
+    anon_post->app = app;
+    anon_post->method = CWIST_HTTP_POST;
+    snprintf(hdr, sizeof(hdr), "csrf_token=%s", post_logout_tok);
+    cwist_http_header_add(&anon_post->headers, "Cookie", hdr);
+    cwist_http_header_add(&anon_post->headers, "X-CSRF-Token", post_logout_tok);
+    g_chain_leaf = test_next;
+    next_called = 0;
+    sess_mw(anon_post, anon_post_res, session_to_csrf_bridge);
+    assert(next_called == 1 && anon_post_res->status_code == CWIST_HTTP_OK);
+    cwist_http_response_destroy(anon_post_res);
+    cwist_http_request_destroy(anon_post);
+
+    cwist_app_destroy(app);
+    printf("[csrf] login/logout rotation with session middleware OK\n");
+}
+
 int main(void) {
     test_csrf_safe_issues_cookie();
     test_csrf_unsafe_missing_rejected();
@@ -429,6 +555,7 @@ int main(void) {
     test_csrf_rejects_unsigned_cookie();
     test_csrf_session_binding_and_origin_checks();
     test_csrf_multi_cookie_headers_and_rotation();
+    test_csrf_rotate_login_and_logout_with_session();
     printf("All CSRF tests passed.\n");
     return 0;
 }

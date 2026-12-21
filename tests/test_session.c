@@ -822,6 +822,41 @@ static void test_session_shared_refcount_and_overflow(void) {
     puts("[session] shared refcount and UINT32_MAX overflow abort OK");
 }
 
+static void test_session_split_cookie_headers(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_use_session(app, "split-cookie-session-secret-0123") == 0);
+
+    cwist_http_request *req1 = cwist_http_request_create();
+    cwist_http_response *res1 = cwist_http_response_create();
+    cwist_session_t *s1 = cwist_session_start(app, req1, res1);
+    assert(s1 != NULL);
+    assert(cwist_session_set(s1, "user", "h2alice") == 0);
+    assert(cwist_session_commit(s1, res1) == 0);
+
+    char cookie[4096];
+    session_cookie_value(res1, cookie, sizeof(cookie));
+    assert(cookie[0] != '\0');
+
+    cwist_http_request *req2 = cwist_http_request_create();
+    cwist_http_response *res2 = cwist_http_response_create();
+    cwist_http_header_add(&req2->headers, "Cookie", "csrf_token=dummy");
+    char second_cookie[4200];
+    snprintf(second_cookie, sizeof(second_cookie), "cwist_session=%s", cookie);
+    cwist_http_header_add(&req2->headers, "Cookie", second_cookie);
+    cwist_session_t *s2 = cwist_session_start(app, req2, res2);
+    assert(s2 != NULL);
+    const char *u = cwist_session_get(s2, "user");
+    assert(u != NULL && strcmp(u, "h2alice") == 0);
+
+    cwist_http_response_destroy(res2);
+    cwist_http_request_destroy(req2);
+    cwist_http_response_destroy(res1);
+    cwist_http_request_destroy(req1);
+    cwist_app_destroy(app);
+    puts("[session] split HTTP/2 Cookie header nodes OK");
+}
+
 int main(void) {
     test_entropy_short_reads();
 #ifdef CWIST_TEST_WRAP
@@ -841,6 +876,7 @@ int main(void) {
     test_session_revocation_set_bounded();
     test_session_concurrent_lazy_init();
     test_session_shared_refcount_and_overflow();
+    test_session_split_cookie_headers();
     printf("All session tests passed.\n");
     return 0;
 }
