@@ -536,6 +536,64 @@ static void test_non_numeric_exp_and_large_leeway(void) {
     printf("  Passed non-numeric exp and large leeway checks.\n");
 }
 
+static void test_claims_check(void) {
+    printf("Testing cwist_jwt_claims_check...\n");
+    const char *secret = "claims-check-secret";
+
+    assert(!cwist_jwt_claims_check(NULL, NULL, NULL, NULL));
+
+    /* String aud + iss + sub */
+    char *tok1 = cwist_jwt_sign(
+        "{\"iss\":\"https://auth.example\",\"aud\":\"api\",\"sub\":\"user-7\"}", secret, 3600);
+    assert(tok1 != NULL);
+    cwist_jwt_claims *c1 = cwist_jwt_verify(tok1, secret);
+    assert(c1 != NULL);
+    assert(cwist_jwt_claims_check(c1, NULL, NULL, NULL));
+    assert(cwist_jwt_claims_check(c1, "https://auth.example", "api", "user-7"));
+    assert(cwist_jwt_claims_check(c1, "https://auth.example", NULL, NULL));
+    assert(cwist_jwt_claims_check(c1, NULL, "api", NULL));
+    assert(cwist_jwt_claims_check(c1, NULL, NULL, "user-7"));
+    assert(!cwist_jwt_claims_check(c1, "https://other.example", "api", "user-7"));
+    assert(!cwist_jwt_claims_check(c1, "https://auth.example", "web", "user-7"));
+    assert(!cwist_jwt_claims_check(c1, "https://auth.example", "api", "user-8"));
+    cwist_jwt_claims_destroy(c1);
+    cwist_free(tok1);
+
+    /* Array aud */
+    char *tok2 = cwist_jwt_sign(
+        "{\"iss\":\"issuer\",\"aud\":[\"svc-a\",\"svc-b\"],\"sub\":\"alice\"}", secret, 3600);
+    assert(tok2 != NULL);
+    cwist_jwt_claims *c2 = cwist_jwt_verify(tok2, secret);
+    assert(c2 != NULL);
+    assert(cwist_jwt_claims_check(c2, "issuer", "svc-a", "alice"));
+    assert(cwist_jwt_claims_check(c2, "issuer", "svc-b", "alice"));
+    assert(!cwist_jwt_claims_check(c2, "issuer", "svc-c", "alice"));
+    cwist_jwt_claims_destroy(c2);
+    cwist_free(tok2);
+
+    /* Empty aud array and non-string aud/iss/sub rejected */
+    char *tok3 = cwist_jwt_sign("{\"iss\":123,\"aud\":[],\"sub\":true}", secret, 3600);
+    assert(tok3 != NULL);
+    cwist_jwt_claims *c3 = cwist_jwt_verify(tok3, secret);
+    assert(c3 != NULL);
+    assert(!cwist_jwt_claims_check(c3, "123", NULL, NULL));
+    assert(!cwist_jwt_claims_check(c3, NULL, "any", NULL));
+    assert(!cwist_jwt_claims_check(c3, NULL, NULL, "true"));
+    cwist_jwt_claims_destroy(c3);
+    cwist_free(tok3);
+
+    /* Mixed non-string element in aud array rejected */
+    char *tok4 = cwist_jwt_sign("{\"aud\":[\"svc-a\",42]}", secret, 3600);
+    assert(tok4 != NULL);
+    cwist_jwt_claims *c4 = cwist_jwt_verify(tok4, secret);
+    assert(c4 != NULL);
+    assert(!cwist_jwt_claims_check(c4, NULL, "svc-a", NULL));
+    cwist_jwt_claims_destroy(c4);
+    cwist_free(tok4);
+
+    printf("  Passed cwist_jwt_claims_check.\n");
+}
+
 int main(void) {
     test_empty_secret_rejected();
 #ifdef CWIST_TEST_WRAP
@@ -544,6 +602,7 @@ int main(void) {
     test_input_shape_and_time_bounds();
     test_malformed_time_claim_types();
     test_non_numeric_exp_and_large_leeway();
+    test_claims_check();
     test_sign_and_verify();
     test_wrong_secret();
     test_tampered_payload();

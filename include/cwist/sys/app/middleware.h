@@ -88,9 +88,30 @@ cwist_middleware_func cwist_mw_cors(void);
  *
  * Matching requests receive CORS headers and valid preflights return 204.
  * Disallowed origins receive no CORS headers and continue through the chain.
- * The origin string is copied. Eight distinct configurations are supported.
+ * The origin string is copied. Sixteen distinct configurations are supported.
  */
 cwist_middleware_func cwist_mw_cors_allow_origin(const char *allowed_origin);
+
+/**
+ * @brief Configure CORS with an explicit origin allowlist, credentials flag,
+ *        allowed methods/headers, and preflight max-age.
+ *
+ * All configuration strings are copied and disowned under full-GC. Wildcard
+ * `"*"` is rejected when @p allow_credentials is true (Fetch specification).
+ * Passing NULL for @p allowed_methods or @p allowed_headers selects the
+ * standard defaults; passing a negative @p max_age_seconds selects 86400.
+ *
+ * @param allowed_origins   Array of allowed origin strings (non-NULL, non-empty).
+ * @param origin_count      Number of entries in @p allowed_origins (must be > 0).
+ * @param allow_credentials Emit Access-Control-Allow-Credentials: true when true.
+ * @param allowed_methods   Optional Access-Control-Allow-Methods header value.
+ * @param allowed_headers   Optional Access-Control-Allow-Headers header value.
+ * @param max_age_seconds   Preflight cache lifetime in seconds (< 0 for 86400).
+ * @return Middleware function pointer, or NULL on invalid config or exhausted slots.
+ */
+cwist_middleware_func cwist_mw_cors_config(const char *const *allowed_origins, size_t origin_count,
+                                           bool allow_credentials, const char *allowed_methods,
+                                           const char *allowed_headers, int max_age_seconds);
 
 /**
  * @brief JWT authentication middleware factory.

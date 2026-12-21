@@ -10,9 +10,11 @@
 #include <stdatomic.h>
 #include <errno.h>
 #include <unistd.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 
 #define REDIS_RATE_SLOTS 8
 #define REDIS_RATE_PREFIX_MAX 128
@@ -37,6 +39,80 @@ static const char rate_script[] = "local n=redis.call('INCR',KEYS[1]);"
                                   "local t=redis.call('PTTL',KEYS[1]);"
                                   "if n==1 or t<0 then "
                                   "redis.call('PEXPIRE',KEYS[1],60000);t=60000;end;return {n,t}";
+
+static pthread_once_t rate_sha1_once = PTHREAD_ONCE_INIT;
+static char rate_script_sha1[41];
+
+static uint32_t sha1_rol(uint32_t v, unsigned bits) {
+    return (v << bits) | (v >> (32U - bits));
+}
+
+static void redis_rate_sha1_block(uint32_t h[5], const uint8_t block[64]) {
+    uint32_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint32_t)block[4 * i] << 24) | ((uint32_t)block[4 * i + 1] << 16) |
+               ((uint32_t)block[4 * i + 2] << 8) | (uint32_t)block[4 * i + 3];
+    }
+    for (int i = 16; i < 80; i++) {
+        w[i] = sha1_rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    }
+    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+    for (int i = 0; i < 80; i++) {
+        uint32_t f, k;
+        if (i < 20) {
+            f = (b & c) | ((~b) & d);
+            k = 0x5A827999U;
+        } else if (i < 40) {
+            f = b ^ c ^ d;
+            k = 0x6ED9EBA1U;
+        } else if (i < 60) {
+            f = (b & c) | (b & d) | (c & d);
+            k = 0x8F1BBCDCU;
+        } else {
+            f = b ^ c ^ d;
+            k = 0xCA62C1D6U;
+        }
+        uint32_t temp = sha1_rol(a, 5) + f + e + k + w[i];
+        e = d;
+        d = c;
+        c = sha1_rol(b, 30);
+        b = a;
+        a = temp;
+    }
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+}
+
+static void redis_rate_sha1_hex(const uint8_t *data, size_t len, char out_hex[41]) {
+    uint32_t h[5] = {0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U};
+    size_t offset = 0;
+    while (len - offset >= 64) {
+        redis_rate_sha1_block(h, data + offset);
+        offset += 64;
+    }
+    uint8_t tail[64];
+    size_t rem = len - offset;
+    memset(tail, 0, sizeof(tail));
+    if (rem > 0) memcpy(tail, data + offset, rem);
+    tail[rem] = 0x80U;
+    if (rem >= 56) {
+        redis_rate_sha1_block(h, tail);
+        memset(tail, 0, sizeof(tail));
+    }
+    uint64_t bit_len = (uint64_t)len * 8U;
+    for (int i = 0; i < 8; i++) {
+        tail[63 - i] = (uint8_t)(bit_len >> (8 * i));
+    }
+    redis_rate_sha1_block(h, tail);
+    snprintf(out_hex, 41, "%08x%08x%08x%08x%08x", h[0], h[1], h[2], h[3], h[4]);
+}
+
+static void rate_sha1_init(void) {
+    redis_rate_sha1_hex((const uint8_t *)rate_script, sizeof(rate_script) - 1, rate_script_sha1);
+}
 
 /* IPv6 clients usually control a whole /64, so they share one counter, as in
  * the in-memory limiter. IPv4 and unparsable input are used as given. */
@@ -86,11 +162,27 @@ static void redis_rate_handler(size_t slot, cwist_http_request *req, cwist_http_
      * share a prefix must not share a counter. */
     char key[REDIS_RATE_PREFIX_MAX + 16 + INET6_ADDRSTRLEN];
     snprintf(key, sizeof(key), "%s%d:%s", cfg->prefix, cfg->rpm, grouped);
-    const void *args[] = {"EVAL", rate_script, "1", key};
-    size_t lengths[] = {4, sizeof(rate_script) - 1, 1, strlen(key)};
+    pthread_once(&rate_sha1_once, rate_sha1_init);
+    const void *sha_args[] = {"EVALSHA", rate_script_sha1, "1", key};
+    size_t sha_lengths[] = {7, 40, 1, strlen(key)};
     cwist_redis_reply_t *reply = NULL;
-    cwist_error_t err = cwist_redis_pool_command_argv_reply_timeout(cfg->pool, 4, args, lengths,
-                                                                    cfg->timeout_ms, &reply);
+    cwist_error_t err = cwist_redis_pool_command_argv_reply_timeout(cfg->pool, 4, sha_args,
+                                                                    sha_lengths, cfg->timeout_ms,
+                                                                    &reply);
+    if ((reply && reply->type == '-' && reply->str && strncmp(reply->str, "NOSCRIPT", 8) == 0) ||
+        (!cwist_error_is_ok(&err) && err.errtype == CWIST_ERR_INT16 &&
+         err.error.err_i16 == -EBADMSG)) {
+        /* cwist_redis_pool_command_argv_reply_timeout() translates a Redis '-'
+         * error (including NOSCRIPT) into -EBADMSG with reply == NULL. Fall
+         * back to EVAL to load the script into Redis's cache and execute it. */
+        cwist_error_dispose(&err);
+        cwist_redis_reply_free(reply);
+        reply = NULL;
+        const void *eval_args[] = {"EVAL", rate_script, "1", key};
+        size_t eval_lengths[] = {4, sizeof(rate_script) - 1, 1, strlen(key)};
+        err = cwist_redis_pool_command_argv_reply_timeout(cfg->pool, 4, eval_args, eval_lengths,
+                                                          cfg->timeout_ms, &reply);
+    }
     if (!cwist_error_is_ok(&err) || !reply || reply->type != '*' || reply->elements != 2 ||
         !reply->element || !reply->element[0] || reply->element[0]->type != ':' ||
         reply->element[0]->integer <= 0 || !reply->element[1] || reply->element[1]->type != ':') {
@@ -100,23 +192,44 @@ static void redis_rate_handler(size_t slot, cwist_http_request *req, cwist_http_
         backend_failure(cfg, req, res, next, code);
         return;
     }
-    bool allowed = reply->element[0]->integer <= cfg->rpm;
+    long long count = reply->element[0]->integer;
+    bool allowed = count <= cfg->rpm;
     long long ttl_ms = reply->element[1]->integer;
+    cwist_error_dispose(&err);
     cwist_redis_reply_free(reply);
+
+    /* Seconds until the window ends, rounded up (RFC 9110 section 10.2.3). */
+    long long retry = 1;
+    if (ttl_ms > 0) {
+        retry = ttl_ms >= 60000 ? 60 : (ttl_ms + 999) / 1000;
+    }
+    long long remaining = (long long)cfg->rpm - count;
+    if (remaining < 0) remaining = 0;
+    time_t now_epoch = time(NULL);
+    long long reset_epoch = (now_epoch > 0 ? (long long)now_epoch : 0) + retry;
+    char limit_buf[24], rem_buf[24], reset_buf[32];
+    snprintf(limit_buf, sizeof(limit_buf), "%d", cfg->rpm);
+    snprintf(rem_buf, sizeof(rem_buf), "%lld", remaining);
+    snprintf(reset_buf, sizeof(reset_buf), "%lld", reset_epoch);
+    {
+        cwist_error_t herr = cwist_http_header_add(&res->headers, "X-RateLimit-Limit", limit_buf);
+        cwist_error_dispose(&herr);
+        herr = cwist_http_header_add(&res->headers, "X-RateLimit-Remaining", rem_buf);
+        cwist_error_dispose(&herr);
+        herr = cwist_http_header_add(&res->headers, "X-RateLimit-Reset", reset_buf);
+        cwist_error_dispose(&herr);
+    }
+
     if (allowed) {
         next(req, res);
         return;
     }
     res->status_code = 429;
     cwist_sstring_assign(res->body, "Too Many Requests");
-    /* Seconds until the window ends, rounded up (RFC 9110 section 10.2.3). */
-    long long retry = 1;
-    if (ttl_ms > 0) {
-        retry = ttl_ms >= 60000 ? 60 : (ttl_ms + 999) / 1000;
-    }
     char retry_buf[24];
     snprintf(retry_buf, sizeof(retry_buf), "%lld", retry);
-    cwist_http_header_add(&res->headers, "Retry-After", retry_buf);
+    cwist_error_t herr = cwist_http_header_add(&res->headers, "Retry-After", retry_buf);
+    cwist_error_dispose(&herr);
 }
 
 #define REDIS_RATE_WRAPPER(N)                                                          \

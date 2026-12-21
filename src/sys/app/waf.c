@@ -1,11 +1,15 @@
 /** @file waf.c @brief Bounded, case-insensitive WAF-lite checks. */
+#define _POSIX_C_SOURCE 200809L
 #include <cwist/sys/app/waf.h>
 #include <cwist/net/http/http.h>
 #include <cwist/net/http/multipart.h>
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <string.h>
 #include <strings.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -49,43 +53,88 @@ static const waf_signature waf_signatures[] = {{"<script", 7},
                                                {"' or '1'='1", 11},
                                                {"'or '1'='1", 10},
                                                {"' or 'a'='a", 11},
-                                               {"\" or \"1\"=\"1", 11}};
+                                               {"\" or \"1\"=\"1", 11},
+                                               /* XSS event handlers */
+                                               {"onerror=", 8},
+                                               {"onload=", 7},
+                                               {"onmouseover=", 12},
+                                               {"onfocus=", 8},
+                                               /* Path traversal */
+                                               {"../", 3},
+                                               {"..\\", 3},
+                                               /* Command injection */
+                                               {";cat ", 5},
+                                               {"; cat ", 6},
+                                               {"|cat ", 5},
+                                               {";sh ", 4},
+                                               {"|sh ", 4},
+                                               {";bash ", 6},
+                                               {"$(", 2},
+                                               {"`cat ", 5},
+                                               {"`id`", 4},
+                                               {"`sh ", 4},
+                                               {"`bash ", 6},
+                                               {"`whoami`", 8},
+                                               {"`uname", 6},
+                                               {"`curl ", 6},
+                                               {"`wget ", 6},
+                                               /* SSTI */
+                                               {"{{", 2},
+                                               {"${", 2}};
 
 #define WAF_MAX_PATTERNS 64
+#define WAF_MAX_CUSTOM_RULES 256
+#define WAF_MAX_RULE_LEN 256
 #define WAF_MAX_TEXT 4096
 #define WAF_ALPHABET 128
+
+typedef struct {
+    char *text;
+    size_t length;
+} waf_custom_rule;
+
+static waf_custom_rule waf_custom_rules[WAF_MAX_CUSTOM_RULES];
+static size_t waf_custom_count = 0;
 
 static uint16_t waf_goto[WAF_MAX_TEXT][WAF_ALPHABET];
 static uint16_t waf_fail[WAF_MAX_TEXT];
 static bool waf_out[WAF_MAX_TEXT];
 static uint16_t waf_states;
-static pthread_once_t waf_once = PTHREAD_ONCE_INIT;
+static bool waf_built = false;
+static pthread_rwlock_t waf_rwlock = PTHREAD_RWLOCK_INITIALIZER;
+static atomic_bool waf_audit_mode = false;
 
-/** @brief Build the Aho-Corasick automaton from the signature table.
+static void waf_insert_pattern_locked(const char *text, size_t length) {
+    uint16_t s = 0;
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)text[i];
+        if (c >= WAF_ALPHABET) return;
+        if (waf_goto[s][c] == 0) {
+            if (waf_states >= WAF_MAX_TEXT) return;
+            waf_goto[s][c] = waf_states++;
+        }
+        s = waf_goto[s][c];
+    }
+    waf_out[s] = true;
+}
+
+/** @brief Build the Aho-Corasick automaton from built-in and custom signatures.
  *
- * Runs once via pthread_once. Inserts every signature into the goto table,
- * then computes BFS failure links and folds them into the goto table so the
- * scan loop is a single table index per byte. Not thread-safe by itself;
- * callers must synchronize via pthread_once.
- *
- * Fails open: if the state space exceeds 256 states the build is abandoned
- * and waf_states is left incomplete, in which case cwist_waf_is_safe()
- * simply never reports a match for deeper patterns. */
-static void waf_build(void) {
+ * Caller must hold @c waf_rwlock for writing. Inserts every signature into the
+ * goto table, then computes BFS failure links and folds them into the goto
+ * table so the scan loop is a single table index per byte. */
+static void waf_build_locked(void) {
     uint16_t queue[WAF_MAX_TEXT];
+    memset(waf_goto, 0, sizeof(waf_goto));
+    memset(waf_fail, 0, sizeof(waf_fail));
+    memset(waf_out, 0, sizeof(waf_out));
     waf_states = 1; /* state 0: root */
 
     for (size_t rule = 0; rule < sizeof(waf_signatures) / sizeof(waf_signatures[0]); ++rule) {
-        uint16_t s = 0;
-        for (size_t i = 0; i < waf_signatures[rule].length; ++i) {
-            unsigned char c = (unsigned char)waf_signatures[rule].text[i];
-            if (waf_goto[s][c] == 0) {
-                if (waf_states >= WAF_MAX_TEXT) return;
-                waf_goto[s][c] = waf_states++;
-            }
-            s = waf_goto[s][c];
-        }
-        waf_out[s] = true;
+        waf_insert_pattern_locked(waf_signatures[rule].text, waf_signatures[rule].length);
+    }
+    for (size_t rule = 0; rule < waf_custom_count; ++rule) {
+        waf_insert_pattern_locked(waf_custom_rules[rule].text, waf_custom_rules[rule].length);
     }
 
     /* BFS failure links, then fold them into the goto table so the scan
@@ -109,6 +158,74 @@ static void waf_build(void) {
             }
         }
     }
+    waf_built = true;
+}
+
+int cwist_waf_add_rule(const char *pattern) {
+    if (!pattern || pattern[0] == '\0') return -1;
+
+    char norm[WAF_MAX_RULE_LEN + 1];
+    size_t norm_len = 0;
+    bool last_space = false;
+    for (size_t i = 0; pattern[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)pattern[i];
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+        if (c < 0x20U || c >= WAF_ALPHABET) return -1;
+        if (c == ' ') {
+            if (last_space) continue;
+            last_space = true;
+        } else {
+            last_space = false;
+        }
+        if (norm_len >= WAF_MAX_RULE_LEN) return -1;
+        norm[norm_len++] = (char)ascii_lower(c);
+    }
+    if (norm_len == 0) return -1;
+    norm[norm_len] = '\0';
+
+    pthread_rwlock_wrlock(&waf_rwlock);
+    for (size_t i = 0; i < sizeof(waf_signatures) / sizeof(waf_signatures[0]); ++i) {
+        if (waf_signatures[i].length == norm_len &&
+            memcmp(waf_signatures[i].text, norm, norm_len) == 0) {
+            pthread_rwlock_unlock(&waf_rwlock);
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < waf_custom_count; ++i) {
+        if (waf_custom_rules[i].length == norm_len &&
+            memcmp(waf_custom_rules[i].text, norm, norm_len) == 0) {
+            pthread_rwlock_unlock(&waf_rwlock);
+            return 0;
+        }
+    }
+    if (waf_custom_count >= WAF_MAX_CUSTOM_RULES) {
+        pthread_rwlock_unlock(&waf_rwlock);
+        return -1;
+    }
+    if (!waf_built) waf_build_locked();
+    if ((size_t)waf_states + norm_len >= WAF_MAX_TEXT) {
+        pthread_rwlock_unlock(&waf_rwlock);
+        return -1;
+    }
+
+    char *copy = (char *)cwist_alloc(norm_len + 1);
+    if (!copy) {
+        pthread_rwlock_unlock(&waf_rwlock);
+        return -1;
+    }
+    memcpy(copy, norm, norm_len + 1);
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(copy);
+
+    waf_custom_rules[waf_custom_count].text = copy;
+    waf_custom_rules[waf_custom_count].length = norm_len;
+    waf_custom_count++;
+    waf_build_locked();
+    pthread_rwlock_unlock(&waf_rwlock);
+    return 0;
+}
+
+void cwist_waf_set_audit_mode(bool audit_only) {
+    atomic_store_explicit(&waf_audit_mode, audit_only, memory_order_release);
 }
 
 /** @brief Run one Aho-Corasick pass over @p input.
@@ -212,12 +329,21 @@ static bool waf_scan(const char *input, size_t length, bool strip_block_comments
  *         disallowed control byte is found. NULL input is considered safe. */
 bool cwist_waf_is_safe(const char *input, size_t length) {
     if (!input) return true;
-    pthread_once(&waf_once, waf_build);
-    return waf_scan(input, length, false, false, false) &&
-           waf_scan(input, length, true, true, true) &&
-           waf_scan(input, length, true, false, true) &&
-           waf_scan(input, length, true, true, false) &&
-           waf_scan(input, length, true, false, false);
+    pthread_rwlock_rdlock(&waf_rwlock);
+    if (!waf_built) {
+        pthread_rwlock_unlock(&waf_rwlock);
+        pthread_rwlock_wrlock(&waf_rwlock);
+        if (!waf_built) waf_build_locked();
+        pthread_rwlock_unlock(&waf_rwlock);
+        pthread_rwlock_rdlock(&waf_rwlock);
+    }
+    bool safe = waf_scan(input, length, false, false, false) &&
+                waf_scan(input, length, true, true, true) &&
+                waf_scan(input, length, true, false, true) &&
+                waf_scan(input, length, true, true, false) &&
+                waf_scan(input, length, true, false, false);
+    pthread_rwlock_unlock(&waf_rwlock);
+    return safe;
 }
 
 /** @brief Escape HTML-special characters in a NUL-terminated string.
@@ -306,9 +432,18 @@ invalid:
     return false;
 }
 
+static bool waf_header_value_inspected(const char *name) {
+    return name && (strcasecmp(name, "User-Agent") == 0 || strcasecmp(name, "Referer") == 0 ||
+                    strcasecmp(name, "X-Forwarded-For") == 0);
+}
+
 static bool waf_headers_safe(const cwist_http_header_node *header) {
     for (; header; header = header->next) {
         if (header->key && !cwist_waf_is_safe(header->key->data, header->key->size)) return false;
+        if (header->key && header->value && waf_header_value_inspected(header->key->data) &&
+            !cwist_waf_is_safe(header->value->data, header->value->size)) {
+            return false;
+        }
     }
     return true;
 }
@@ -487,11 +622,21 @@ static void waf_handler(cwist_http_request *req, cwist_http_response *res,
     bool safe = req && waf_url_safe(req->path, false) && waf_url_safe(req->query, true) &&
                 waf_body_safe(req) && waf_headers_safe(req->headers);
     if (!safe) {
+        if (atomic_load_explicit(&waf_audit_mode, memory_order_acquire)) {
+            const char *path = (req && req->path && req->path->data) ? req->path->data : "-";
+            fprintf(stderr, "[CWIST][WAF][AUDIT] suspicious request flagged on %s\n", path);
+            if (res) {
+                cwist_error_t err = cwist_http_header_add(&res->headers, "X-WAF-Audit", "flagged");
+                cwist_error_dispose(&err);
+            }
+            if (next) next(req, res);
+            return;
+        }
         res->status_code = CWIST_HTTP_BAD_REQUEST;
         cwist_sstring_assign(res->body, "Request rejected by WAF");
         return;
     }
-    next(req, res);
+    if (next) next(req, res);
 }
 
 /** @brief Construct the WAF-lite middleware.
