@@ -83,6 +83,39 @@ static void test_pool_full_gc_disown(void) {
     cwist_full_gc(false);
 }
 
+static void test_pool_release_rolls_back_uncommitted_tx(void) {
+    cwist_db_pool_t *pool = cwist_db_pool_create(":memory:", 1);
+    assert(pool != NULL);
+    cwist_error_t err = cwist_db_pool_exec(pool, "CREATE TABLE tx_t (id INTEGER PRIMARY KEY);");
+    assert(cwist_error_is_ok(&err));
+
+    /* Borrower opens a transaction and releases without COMMIT/ROLLBACK. */
+    cwist_db *c1 = cwist_db_pool_acquire(pool);
+    assert(c1 != NULL);
+    err = cwist_db_exec(c1, "BEGIN; INSERT INTO tx_t VALUES (42);");
+    assert(cwist_error_is_ok(&err));
+    assert(sqlite3_get_autocommit(c1->conn) == 0);
+    cwist_db_pool_release(pool, c1);
+
+    /* Next borrower gets the same handle back in clean autocommit state. */
+    cwist_db *c2 = cwist_db_pool_acquire(pool);
+    assert(c2 == c1);
+    assert(sqlite3_get_autocommit(c2->conn) != 0);
+
+    cJSON *rows = NULL;
+    err = cwist_db_query(c2, "SELECT count(*) AS n FROM tx_t;", &rows);
+    assert(cwist_error_is_ok(&err));
+    assert(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(rows, 0), "n")->valuestring, "0") == 0);
+    cJSON_Delete(rows);
+
+    /* A fresh transaction on the reused handle succeeds. */
+    err = cwist_db_exec(c2, "BEGIN; INSERT INTO tx_t VALUES (7); COMMIT;");
+    assert(cwist_error_is_ok(&err));
+    cwist_db_pool_release(pool, c2);
+
+    cwist_db_pool_destroy(pool);
+}
+
 int main(void) {
     /* An unopenable path must fail cleanly instead of crashing. */
     assert(cwist_db_pool_create("/cwist-no-such-dir/pool.db", 4) == NULL);
@@ -153,6 +186,7 @@ int main(void) {
     assert(cwist_db_pool_destroy_timeout(pool, 100));
     test_destroy_with_waiters();
     test_pool_full_gc_disown();
+    test_pool_release_rolls_back_uncommitted_tx();
     printf("All DB pool tests passed.\n");
     return 0;
 }

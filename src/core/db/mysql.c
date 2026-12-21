@@ -54,7 +54,6 @@ static void mysql_set_last_error(cwist_mysql_t *mysql, const char *msg) {
 static bool mysql_parse_kv_field(const char *conninfo, const char *key, char *out, size_t out_cap,
                                  bool *present) {
     size_t key_len = strlen(key);
-    out[0] = '\0';
     *present = false;
     const char *p = conninfo;
     while (*p) {
@@ -257,7 +256,7 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
         if (dbname[0] == '\0' &&
             !mysql_parse_kv_field(conninfo, "database", dbname, sizeof(dbname), &present))
             goto invalid;
-        char number[16];
+        char number[16] = "";
         if (!mysql_parse_kv_field(conninfo, "port", number, sizeof(number), &present)) goto invalid;
         if (present && !mysql_parse_uint(number, strlen(number), 65535, &port)) goto invalid;
         if (!mysql_parse_kv_field(conninfo, "connect_timeout", number, sizeof(number), &present))
@@ -354,6 +353,7 @@ cwist_error_t cwist_mysql_exec_params(cwist_mysql_t *mysql, const char *sql, int
 
     if (out_rows) *out_rows = NULL;
     if (!mysql || !mysql->conn || !sql || n_params < 0 || (n_params > 0 && !param_values)) {
+        if (mysql) mysql_set_last_error(mysql, "invalid parameter");
         err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
         return err;
     }
@@ -366,6 +366,16 @@ cwist_error_t cwist_mysql_exec_params(cwist_mysql_t *mysql, const char *sql, int
     }
 
     if (mysql_stmt_prepare(stmt, sql, (unsigned long)strlen(sql)) != 0) goto driver_error;
+
+    unsigned long expected_params = mysql_stmt_param_count(stmt);
+    if (expected_params != (unsigned long)n_params) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "parameter count mismatch: expected %lu, got %d",
+                 expected_params, n_params);
+        mysql_set_last_error(mysql, msg);
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        goto cleanup;
+    }
 
     if (n_params > 0) {
         param_binds = (MYSQL_BIND *)cwist_alloc_array((size_t)n_params, sizeof(MYSQL_BIND));

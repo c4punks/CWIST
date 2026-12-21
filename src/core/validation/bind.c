@@ -7,6 +7,7 @@
 #include "../utils/number_internal.h"
 #include "../utils/json_internal.h"
 #include <cwist/core/mem/alloc.h>
+#include <pthread.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -116,6 +117,110 @@ static bool utf8_length(const char *s, size_t len, size_t *count) {
     return true;
 }
 
+#define BIND_REGEX_CACHE_SIZE 32
+#define BIND_REGEX_PATTERN_MAX 256
+
+typedef struct {
+    bool used;
+    char pattern[BIND_REGEX_PATTERN_MAX];
+    regex_t re;
+    uint64_t last_used;
+    size_t refcount;
+} bind_regex_cache_entry_t;
+
+static pthread_mutex_t g_regex_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t g_regex_cache_once = PTHREAD_ONCE_INIT;
+static bind_regex_cache_entry_t g_regex_cache[BIND_REGEX_CACHE_SIZE];
+static uint64_t g_regex_cache_clock = 0;
+
+static void bind_regex_cache_cleanup(void) {
+    pthread_mutex_lock(&g_regex_cache_mtx);
+    for (size_t i = 0; i < BIND_REGEX_CACHE_SIZE; i++) {
+        if (g_regex_cache[i].used && g_regex_cache[i].refcount == 0) {
+            regfree(&g_regex_cache[i].re);
+            g_regex_cache[i].used = false;
+            g_regex_cache[i].pattern[0] = '\0';
+        }
+    }
+    pthread_mutex_unlock(&g_regex_cache_mtx);
+}
+
+static void bind_regex_cache_register_atexit(void) {
+    atexit(bind_regex_cache_cleanup);
+}
+
+static bool bind_regex_match(const char *pattern, const char *value, size_t len,
+                             bool *invalid_pattern) {
+    *invalid_pattern = false;
+    size_t pat_len = strlen(pattern);
+    if (pat_len < BIND_REGEX_PATTERN_MAX) {
+        pthread_once(&g_regex_cache_once, bind_regex_cache_register_atexit);
+        pthread_mutex_lock(&g_regex_cache_mtx);
+        size_t hit = BIND_REGEX_CACHE_SIZE;
+        for (size_t i = 0; i < BIND_REGEX_CACHE_SIZE; i++) {
+            if (g_regex_cache[i].used && strcmp(g_regex_cache[i].pattern, pattern) == 0) {
+                hit = i;
+                break;
+            }
+        }
+        if (hit == BIND_REGEX_CACHE_SIZE) {
+            size_t victim = BIND_REGEX_CACHE_SIZE;
+            uint64_t oldest = UINT64_MAX;
+            for (size_t i = 0; i < BIND_REGEX_CACHE_SIZE; i++) {
+                if (!g_regex_cache[i].used) {
+                    victim = i;
+                    break;
+                }
+                if (g_regex_cache[i].refcount == 0 && g_regex_cache[i].last_used < oldest) {
+                    oldest = g_regex_cache[i].last_used;
+                    victim = i;
+                }
+            }
+            if (victim < BIND_REGEX_CACHE_SIZE) {
+                if (g_regex_cache[victim].used) {
+                    regfree(&g_regex_cache[victim].re);
+                    g_regex_cache[victim].used = false;
+                    g_regex_cache[victim].pattern[0] = '\0';
+                }
+                if (regcomp(&g_regex_cache[victim].re, pattern, REG_EXTENDED) != 0) {
+                    pthread_mutex_unlock(&g_regex_cache_mtx);
+                    *invalid_pattern = true;
+                    return false;
+                }
+                memcpy(g_regex_cache[victim].pattern, pattern, pat_len + 1);
+                g_regex_cache[victim].used = true;
+                g_regex_cache[victim].refcount = 0;
+                hit = victim;
+            }
+        }
+        if (hit < BIND_REGEX_CACHE_SIZE) {
+            g_regex_cache[hit].last_used = ++g_regex_cache_clock;
+            g_regex_cache[hit].refcount++;
+            pthread_mutex_unlock(&g_regex_cache_mtx);
+
+            regmatch_t match;
+            int rc = regexec(&g_regex_cache[hit].re, value, 1, &match, 0);
+
+            pthread_mutex_lock(&g_regex_cache_mtx);
+            g_regex_cache[hit].refcount--;
+            pthread_mutex_unlock(&g_regex_cache_mtx);
+
+            return rc == 0 && match.rm_so == 0 && (size_t)match.rm_eo == len;
+        }
+        pthread_mutex_unlock(&g_regex_cache_mtx);
+    }
+
+    regex_t re;
+    if (regcomp(&re, pattern, REG_EXTENDED) != 0) {
+        *invalid_pattern = true;
+        return false;
+    }
+    regmatch_t match;
+    int rc = regexec(&re, value, 1, &match, 0);
+    regfree(&re);
+    return rc == 0 && match.rm_so == 0 && (size_t)match.rm_eo == len;
+}
+
 /**
  * @brief Run a single rule against a string value.
  * @return true when the rule passes.
@@ -201,16 +306,13 @@ static bool check_rule(const cwist_bind_rule_t *rule, const char *value, size_t 
                 bind_add_error(r, key, "invalid regex pattern");
                 return false;
             }
-            regex_t re;
-            int rc = regcomp(&re, rule->u.pattern, REG_EXTENDED);
-            if (rc != 0) {
+            bool invalid_pattern = false;
+            bool matched = bind_regex_match(rule->u.pattern, value, len, &invalid_pattern);
+            if (invalid_pattern) {
                 bind_add_error(r, key, "invalid regex pattern");
                 return false;
             }
-            regmatch_t match;
-            rc = regexec(&re, value, 1, &match, 0);
-            regfree(&re);
-            if (rc != 0 || match.rm_so != 0 || (size_t)match.rm_eo != len) {
+            if (!matched) {
                 snprintf(buf, sizeof(buf), "%s",
                          rule->error_message ? rule->error_message
                                              : "value does not match pattern");
@@ -550,6 +652,22 @@ static cwist_query_map *bind_parse_form(const char *payload) {
     return map;
 }
 
+static bool bind_target_type_valid(cwist_bind_field_type_t t) {
+    switch (t) {
+        case CWIST_BIND_BOOL:
+        case CWIST_BIND_INT:
+        case CWIST_BIND_UINT:
+        case CWIST_BIND_FLOAT:
+        case CWIST_BIND_DOUBLE:
+        case CWIST_BIND_STRING:
+        case CWIST_BIND_SSTRING:
+        case CWIST_BIND_JSON_OBJECT:
+            return true;
+        default:
+            return false;
+    }
+}
+
 /**
  * @brief Core binding logic shared between JSON and Form parsers.
  */
@@ -599,10 +717,16 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
         }
     }
 
+    size_t written_fields = 0;
+
     for (size_t i = 0; i < schema->field_count; ++i) {
         const cwist_bind_field_t *f = &schema->fields[i];
         if (!f->json_key || f->json_key[0] == '\0') {
             bind_add_error(result, "(schema)", "schema field key is missing");
+            continue;
+        }
+        if (!bind_target_type_valid(f->target_type)) {
+            bind_add_error(result, f->json_key, "unsupported bind target type");
             continue;
         }
         if (f->target_offset >= schema->struct_size ||
@@ -617,39 +741,71 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
 
         if (is_json && root) {
             const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, f->json_key);
-            if (item) {
-                if (cJSON_IsString(item)) {
-                    raw_value = item->valuestring;
-                } else if (cJSON_IsNumber(item)) {
-                    /* Keep number as string for uniform validation then convert */
-                    double intpart;
-                    if ((f->target_type == CWIST_BIND_INT || f->target_type == CWIST_BIND_UINT) &&
-                        modf(item->valuedouble, &intpart) == 0.0 &&
-                        (item->valuedouble > 9007199254740991.0 ||
-                         item->valuedouble < -9007199254740991.0)) {
-                        bind_add_error(result, f->json_key, "integer is not exactly representable");
-                        continue;
+            if (item && !cJSON_IsNull(item)) {
+                switch (f->target_type) {
+                    case CWIST_BIND_BOOL:
+                        if (!cJSON_IsBool(item)) {
+                            bind_add_error(result, f->json_key, "expected boolean");
+                            continue;
+                        }
+                        raw_value = cJSON_IsTrue(item) ? "true" : "false";
+                        break;
+                    case CWIST_BIND_INT:
+                    case CWIST_BIND_UINT:
+                    case CWIST_BIND_FLOAT:
+                    case CWIST_BIND_DOUBLE: {
+                        if (!cJSON_IsNumber(item)) {
+                            bind_add_error(result, f->json_key, "expected number");
+                            continue;
+                        }
+                        double intpart;
+                        if ((f->target_type == CWIST_BIND_INT ||
+                             f->target_type == CWIST_BIND_UINT) &&
+                            modf(item->valuedouble, &intpart) == 0.0 &&
+                            (item->valuedouble > 9007199254740991.0 ||
+                             item->valuedouble < -9007199254740991.0)) {
+                            bind_add_error(result, f->json_key,
+                                           "integer is not exactly representable");
+                            continue;
+                        }
+                        if (modf(item->valuedouble, &intpart) == 0.0 &&
+                            item->valuedouble >= -9223372036854775808.0 &&
+                            item->valuedouble < 9223372036854775808.0) {
+                            snprintf(numbuf, sizeof(numbuf), "%lld", (long long)item->valuedouble);
+                            raw_value = numbuf;
+                        } else if (cwist_number_long_double_is_finite(item->valuedouble)) {
+                            cwist_number_format_double(numbuf, sizeof(numbuf), item->valuedouble);
+                            raw_value = numbuf;
+                        } else {
+                            bind_add_error(result, f->json_key,
+                                           "number is outside the supported range");
+                            continue;
+                        }
+                        break;
                     }
-                    if (modf(item->valuedouble, &intpart) == 0.0 &&
-                        item->valuedouble >= -9223372036854775808.0 &&
-                        item->valuedouble < 9223372036854775808.0) {
-                        snprintf(numbuf, sizeof(numbuf), "%lld", (long long)item->valuedouble);
-                        raw_value = numbuf;
-                    } else if (cwist_number_long_double_is_finite(item->valuedouble)) {
-                        cwist_number_format_double(numbuf, sizeof(numbuf), item->valuedouble);
-                        raw_value = numbuf;
-                    } else {
-                        bind_add_error(result, f->json_key,
-                                       "number is outside the supported range");
+                    case CWIST_BIND_STRING:
+                    case CWIST_BIND_SSTRING:
+                        if (!cJSON_IsString(item)) {
+                            bind_add_error(result, f->json_key, "expected string");
+                            continue;
+                        }
+                        raw_value = item->valuestring;
+                        break;
+                    case CWIST_BIND_JSON_OBJECT:
+                        if (!cJSON_IsObject(item) && !cJSON_IsArray(item)) {
+                            bind_add_error(result, f->json_key, "expected JSON object or array");
+                            continue;
+                        }
+                        allocated_json = cJSON_PrintUnformatted(item);
+                        if (!allocated_json) {
+                            bind_add_error(result, f->json_key, "out of memory");
+                            continue;
+                        }
+                        raw_value = allocated_json;
+                        break;
+                    default:
+                        bind_add_error(result, f->json_key, "unsupported bind target type");
                         continue;
-                    }
-                } else if (cJSON_IsBool(item)) {
-                    raw_value = cJSON_IsTrue(item) ? "true" : "false";
-                } else if (cJSON_IsNull(item)) {
-                    raw_value = NULL;
-                } else if (cJSON_IsObject(item) || cJSON_IsArray(item)) {
-                    allocated_json = cJSON_PrintUnformatted(item);
-                    raw_value = allocated_json;
                 }
             }
         } else {
@@ -662,13 +818,31 @@ static bool cwist_bind_generic(const cwist_bind_schema_t *schema, const char *pa
             /* continue to collect more errors */
         }
 
-        if (result->error_count == 0 || result->ok) {
+        if (result->error_count == 0) {
             if (!write_value(f, raw_value, out, result)) {
                 result->ok = false;
+            } else {
+                written_fields = i + 1;
             }
         }
 
         cJSON_free(allocated_json);
+    }
+
+    if (result->error_count > 0) {
+        for (size_t k = 0; k < written_fields; ++k) {
+            const cwist_bind_field_t *wf = &schema->fields[k];
+            if (wf->target_type == CWIST_BIND_JSON_OBJECT &&
+                wf->target_offset < schema->struct_size &&
+                wf->target_size <= schema->struct_size - wf->target_offset &&
+                wf->target_size >= sizeof(cJSON *)) {
+                cJSON **pp = (cJSON **)((char *)out + wf->target_offset);
+                if (*pp) {
+                    cJSON_Delete(*pp);
+                    *pp = NULL;
+                }
+            }
+        }
     }
 
     if (root) cJSON_Delete(root);
@@ -756,7 +930,10 @@ bool cwist_app_req_bind_query(cwist_http_request *req, const cwist_bind_schema_t
         bind_add_error(result, "(root)", "embedded NUL is not allowed");
         return false;
     }
-    const char *payload = (req && req->query && req->query->data) ? req->query->data : NULL;
+    const char *payload = NULL;
+    if (req) {
+        payload = (req->query && req->query->data) ? req->query->data : "";
+    }
     return cwist_bind_generic(schema, payload, false, out, result);
 }
 

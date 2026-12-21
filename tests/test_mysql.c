@@ -7,6 +7,7 @@
 #if defined(CWIST_HAS_MYSQL)
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -38,6 +39,35 @@ static void test_silent_peer_times_out(void) {
 #endif
 }
 
+static void test_kv_defaults_preserved(void) {
+#if defined(CWIST_HAS_MYSQL)
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(listener >= 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    assert(bind(listener, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(listener, (struct sockaddr *)&addr, &addr_len) == 0);
+    assert(listen(listener, 1) == 0);
+
+    /* Omit host= and user= so defaults ("127.0.0.1" / "root") must be preserved. */
+    char conninfo[256];
+    snprintf(conninfo, sizeof(conninfo), "port=%u connect_timeout=1 dbname=test",
+             (unsigned int)ntohs(addr.sin_port));
+    cwist_mysql_t *mysql = cwist_mysql_connect(conninfo);
+    assert(mysql == NULL);
+
+    struct pollfd pfd = {.fd = listener, .events = POLLIN};
+    assert(poll(&pfd, 1, 0) == 1 && (pfd.revents & POLLIN));
+    int accepted = accept(listener, NULL, NULL);
+    if (accepted >= 0) close(accepted);
+    close(listener);
+#endif
+}
+
 int main(void) {
     /* Invalid conninfo / NULL handling */
     assert(cwist_mysql_connect(NULL) == NULL);
@@ -60,6 +90,7 @@ int main(void) {
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
         assert(cwist_mysql_connect(invalid[i]) == NULL);
     test_silent_peer_times_out();
+    test_kv_defaults_preserved();
 
     /* Disconnect NULL is safe */
     cwist_mysql_disconnect(NULL);

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static char g_tmpdir[64];
@@ -136,6 +137,12 @@ int main(void) {
     assert(sqlite3_exec(handle, "INSERT INTO stable_state VALUES (2);", NULL, NULL, NULL) ==
            SQLITE_OK);
 
+    /* Serialize still works cleanly after mem_db has been closed in disk mode. */
+    sqlite3_int64 ser_len = 0;
+    unsigned char *ser = cwist_nuke_serialize(&ser_len);
+    assert(ser != NULL && ser_len > 0);
+    sqlite3_free(ser);
+
     printf("[NukeDB] Missing-record safety tests passed.\n");
 
     cwist_nuke_close();
@@ -145,13 +152,26 @@ int main(void) {
     assert(pthread_sigmask(SIG_SETMASK, NULL, &mask_after) == 0);
     assert((sigismember(&mask_after, SIGTERM) == 1) == term_was_blocked);
 
+    /* Verify normal-mode close also checkpoints WAL frames to the main DB file. */
+    assert(cwist_nuke_init(db_path, 0) == 0);
+    handle = cwist_nuke_get_db();
+    assert(handle != NULL);
+    assert(sqlite3_exec(handle, "INSERT INTO stable_state VALUES (3);", NULL, NULL, NULL) ==
+           SQLITE_OK);
+    cwist_nuke_close();
+
+    char wal_path[96];
+    snprintf(wal_path, sizeof(wal_path), "%s-wal", db_path);
+    struct stat wal_st;
+    assert(stat(wal_path, &wal_st) != 0 || wal_st.st_size == 0);
+
     setup = NULL;
     assert(sqlite3_open(db_path, &setup) == SQLITE_OK);
     sqlite3_stmt *stmt = NULL;
     assert(sqlite3_prepare_v2(setup, "SELECT count(*) FROM stable_state;", -1, &stmt, NULL) ==
            SQLITE_OK);
     assert(sqlite3_step(stmt) == SQLITE_ROW);
-    assert(sqlite3_column_int(stmt, 0) == 2);
+    assert(sqlite3_column_int(stmt, 0) == 3);
     sqlite3_finalize(stmt);
     sqlite3_close(setup);
     unlink(db_path);

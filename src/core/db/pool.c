@@ -210,13 +210,24 @@ void cwist_db_pool_release(cwist_db_pool_t *pool, cwist_db *conn) {
     if (!pool || !conn) return;
     pthread_mutex_lock(&pool->mtx);
     size_t slot = conn->pool_slot;
-    if (slot < pool->max_conns && pool->conns[slot] == conn && pool->leased[slot] &&
-        pool->idle_count < pool->max_conns) {
-        pool->leased[slot] = false;
-        pool->idle_slots[pool->idle_count++] = slot;
-        --pool->in_use;
-        pthread_cond_signal(&pool->cond);
+    if (slot >= pool->max_conns || pool->conns[slot] != conn || !pool->leased[slot] ||
+        pool->idle_count >= pool->max_conns) {
+        pthread_mutex_unlock(&pool->mtx);
+        return;
     }
+    if (conn->conn && !sqlite3_get_autocommit(conn->conn)) {
+        pthread_mutex_unlock(&pool->mtx);
+        sqlite3_exec(conn->conn, "ROLLBACK;", NULL, NULL, NULL);
+        pthread_mutex_lock(&pool->mtx);
+        if (!pool->leased[slot] || pool->idle_count >= pool->max_conns) {
+            pthread_mutex_unlock(&pool->mtx);
+            return;
+        }
+    }
+    pool->leased[slot] = false;
+    pool->idle_slots[pool->idle_count++] = slot;
+    --pool->in_use;
+    pthread_cond_signal(&pool->cond);
     pthread_mutex_unlock(&pool->mtx);
 }
 

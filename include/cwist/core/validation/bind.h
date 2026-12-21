@@ -231,11 +231,35 @@ bool cwist_app_req_bind_query_or_400(cwist_http_request *req, cwist_http_respons
  * Uses C11 _Generic to map common C types to the binding enum.  This is the
  * core mechanism that makes the macro API type-safe.
  */
+#if defined(__GNUC__) || defined(__clang__)
+#define CWIST_BIND_TYPEOF(x)                                            \
+    ((__builtin_types_compatible_p(__typeof__(x), char *) ||            \
+      __builtin_types_compatible_p(__typeof__(x), const char *))        \
+         ? (cwist_bind_field_type_t)-1                                  \
+         : _Generic((x),                                                \
+               bool: CWIST_BIND_BOOL,                                   \
+               char *: CWIST_BIND_STRING,                               \
+               signed char: CWIST_BIND_INT,                             \
+               unsigned char: CWIST_BIND_UINT,                          \
+               short: CWIST_BIND_INT,                                   \
+               unsigned short: CWIST_BIND_UINT,                         \
+               int: CWIST_BIND_INT,                                     \
+               unsigned int: CWIST_BIND_UINT,                           \
+               long: CWIST_BIND_INT,                                    \
+               unsigned long: CWIST_BIND_UINT,                          \
+               long long: CWIST_BIND_INT,                               \
+               unsigned long long: CWIST_BIND_UINT,                     \
+               float: CWIST_BIND_FLOAT,                                 \
+               double: CWIST_BIND_DOUBLE,                               \
+               long double: CWIST_BIND_DOUBLE,                          \
+               cwist_sstring *: CWIST_BIND_SSTRING,                     \
+               cJSON *: CWIST_BIND_JSON_OBJECT,                         \
+               default: (cwist_bind_field_type_t)-1))
+#else
 #define CWIST_BIND_TYPEOF(x)                 \
     _Generic((x),                            \
         bool: CWIST_BIND_BOOL,               \
         char *: CWIST_BIND_STRING,           \
-        const char *: CWIST_BIND_STRING,     \
         signed char: CWIST_BIND_INT,         \
         unsigned char: CWIST_BIND_UINT,      \
         short: CWIST_BIND_INT,               \
@@ -251,7 +275,8 @@ bool cwist_app_req_bind_query_or_400(cwist_http_request *req, cwist_http_respons
         long double: CWIST_BIND_DOUBLE,      \
         cwist_sstring *: CWIST_BIND_SSTRING, \
         cJSON *: CWIST_BIND_JSON_OBJECT,     \
-        default: CWIST_BIND_STRING)
+        default: (cwist_bind_field_type_t)-1)
+#endif
 
 /**
  * @brief Compute the byte offset of a member inside a struct type.
@@ -301,11 +326,16 @@ bool cwist_app_req_bind_query_or_400(cwist_http_request *req, cwist_http_respons
  * };
  * @endcode
  */
-#define CWIST_BIND_FIELD(StructType, MemberName, JsonKey, RulesArray) \
-    {.json_key = (JsonKey),                                           \
-     .target_type = CWIST_BIND_TYPEOF(((StructType *)0)->MemberName), \
-     .target_offset = CWIST_BIND_OFFSET(StructType, MemberName),      \
-     .target_size = CWIST_BIND_SIZEOF(StructType, MemberName),        \
+#define CWIST_BIND_FIELD(StructType, MemberName, JsonKey, RulesArray)       \
+    {.json_key = (JsonKey),                                                 \
+     .target_type = _Generic(&(((StructType *)0)->MemberName),              \
+         char **: (cwist_bind_field_type_t)-1,                              \
+         const char **: (cwist_bind_field_type_t)-1,                        \
+         char *const *: (cwist_bind_field_type_t)-1,                        \
+         const char *const *: (cwist_bind_field_type_t)-1,                  \
+         default: CWIST_BIND_TYPEOF(((StructType *)0)->MemberName)),        \
+     .target_offset = CWIST_BIND_OFFSET(StructType, MemberName),            \
+     .target_size = CWIST_BIND_SIZEOF(StructType, MemberName),              \
      .rules = (RulesArray)}
 
 /**
