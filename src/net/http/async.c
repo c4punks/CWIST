@@ -73,6 +73,7 @@ struct cwist_async {
     bool final_res_owned;         /* final_res came from respond_with. */
     bool streamed;                /* Response streamed incrementally by winner. */
     bool stream_ok;               /* Stream completed without write errors. */
+    bool stream_chunked;          /* True only when wire Transfer-Encoding: chunked is active. */
     bool r_apply;                 /* Apply r_* onto res at delivery. */
     cwist_http_status_t r_status;
     const char *r_body;           /* NULL keeps the handler's body. */
@@ -365,7 +366,8 @@ static void cwist_async_apply_result(cwist_async *a) {
     cwist_http_header_remove(&res->headers, "Content-Type");
     res->status_code = a->r_status;
     bool ok = true;
-    cwist_error_t status_err = cwist_sstring_assign(res->status_text, (char *)cwist_async_reason(a->r_status));
+    cwist_error_t status_err =
+        cwist_sstring_assign(res->status_text, (char *)cwist_async_reason(a->r_status));
     ok = ok && cwist_error_is_ok(&status_err);
     cwist_error_dispose(&status_err);
     if (a->r_body && a->r_len > 0) {
@@ -642,9 +644,15 @@ bool cwist_async_stream_start(cwist_async *a, cwist_http_response *res, bool chu
     a->final_res_owned = res != a->res;
     cwist_http_async_disown_response(res);
 
-    bool keep = a->keep_alive && atomic_load(&g_cwist_running);
+    bool http10 = res->version && res->version->data && strcmp(res->version->data, "HTTP/1.0") == 0;
+    if (http10 && chunked) {
+        /* RFC 9112 section 6.1: never send chunked framing to HTTP/1.0 clients. */
+        chunked = false;
+    }
+    bool keep = a->keep_alive && atomic_load(&g_cwist_running) && !(http10 && !chunked);
     res->keep_alive = keep;
     res->stream_mode = chunked;
+    a->stream_chunked = chunked;
 
 #ifndef CWIST_PLATFORM_NO_PROC
     if (a->https_conn) {
@@ -667,10 +675,11 @@ bool cwist_async_stream_write(cwist_async *a, const void *data, size_t len, bool
         a->stream_ok = false;
         return false;
     }
+    bool use_chunked = chunked && a->stream_chunked;
 #ifndef CWIST_PLATFORM_NO_PROC
     if (a->https_conn) {
         cwist_https_connection *conn = (cwist_https_connection *)a->https_conn;
-        if (chunked) {
+        if (use_chunked) {
             char hdr[24];
             int hlen = snprintf(hdr, sizeof(hdr), "%zx\r\n", len);
             if (hlen <= 0 || (size_t)hlen >= sizeof(hdr) ||
@@ -687,8 +696,8 @@ bool cwist_async_stream_write(cwist_async *a, const void *data, size_t len, bool
     } else
 #endif
     {
-        int rc = chunked ? cwist_http_write_chunk(a->client_fd, data, len)
-                         : cwist_http_write_raw(a->client_fd, data, len);
+        int rc = use_chunked ? cwist_http_write_chunk(a->client_fd, data, len)
+                             : cwist_http_write_raw(a->client_fd, data, len);
         if (rc != 0) {
             a->stream_ok = false;
             return false;
@@ -700,7 +709,7 @@ bool cwist_async_stream_write(cwist_async *a, const void *data, size_t len, bool
 void cwist_async_stream_finish(cwist_async *a, bool ok, bool chunked) {
     if (!a || !a->streamed) return;
     bool final_ok = ok && a->stream_ok;
-    if (final_ok && chunked) {
+    if (final_ok && chunked && a->stream_chunked) {
 #ifndef CWIST_PLATFORM_NO_PROC
         if (a->https_conn) {
             cwist_https_connection *conn = (cwist_https_connection *)a->https_conn;
