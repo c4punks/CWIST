@@ -480,6 +480,166 @@ static void test_resp_node_budget(void) {
     mock_join(&server);
 }
 
+static void test_subscribe_error_reply_fails_immediately(void) {
+    /* #1864: -NOAUTH / -ERR reply to SUBSCRIBE must immediately return an error
+     * instead of silently entering the message loop or hanging for 30s on
+     * multi-channel subscriptions. */
+    static const char err_wire[] = "-NOAUTH Authentication required.\r\n";
+    {
+        mock_server server;
+        mock_start_mode(&server, err_wire, 1);
+        cwist_redis_t *redis = mock_connect(&server);
+        const char *channels[] = {"x", NULL};
+        subscription_capture capture = {0};
+        cwist_error_t err = cwist_redis_subscribe(redis, channels, capture_message, &capture);
+        assert(err.error.err_i16 == -EPROTO);
+        assert(capture.count == 0);
+        cwist_redis_close(redis);
+        mock_join(&server);
+    }
+    {
+        mock_server server;
+        mock_start_mode(&server, err_wire, 1);
+        cwist_redis_t *redis = mock_connect(&server);
+        const char *channels[] = {"x", "y", "z", NULL};
+        subscription_capture capture = {0};
+        cwist_error_t err = cwist_redis_subscribe(redis, channels, capture_message, &capture);
+        assert(err.error.err_i16 == -EPROTO);
+        assert(capture.count == 0);
+        cwist_redis_close(redis);
+        mock_join(&server);
+    }
+}
+
+typedef struct {
+    int listen_fd;
+    uint16_t port;
+    pthread_t thread;
+} delayed_sub_server;
+
+static void *delayed_sub_main(void *arg) {
+    delayed_sub_server *s = (delayed_sub_server *)arg;
+    int fd = accept(s->listen_fd, NULL, NULL);
+    if (fd >= 0) {
+        char req[1024];
+        (void)recv(fd, req, sizeof(req), 0);
+        static const char confirm[] = "*3\r\n$9\r\nsubscribe\r\n$1\r\nx\r\n:1\r\n";
+        (void)send_all(fd, confirm, sizeof(confirm) - 1);
+        /* Stay idle well past client's 60ms SO_RCVTIMEO before publishing. */
+        struct timespec ts = {0, 220 * 1000 * 1000L};
+        nanosleep(&ts, NULL);
+        static const char msg[] = "*3\r\n$7\r\nmessage\r\n$1\r\nx\r\n$5\r\nafter\r\n";
+        (void)send_all(fd, msg, sizeof(msg) - 1);
+        close(fd);
+    }
+    close(s->listen_fd);
+    return NULL;
+}
+
+static void test_subscribe_idle_beyond_rcvtimeo(void) {
+    /* #1864: idle Pub/Sub must NOT exit/poison when SO_RCVTIMEO elapses. */
+    delayed_sub_server s;
+    memset(&s, 0, sizeof(s));
+    s.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(s.listen_fd >= 0);
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    assert(bind(s.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    assert(getsockname(s.listen_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    s.port = ntohs(addr.sin_port);
+    assert(listen(s.listen_fd, 1) == 0);
+    assert(pthread_create(&s.thread, NULL, delayed_sub_main, &s) == 0);
+
+    cwist_redis_t *redis = cwist_redis_connect("127.0.0.1", s.port);
+    assert(redis != NULL);
+    assert(cwist_redis_set_timeout_ms(redis, 60) == 0);
+    const char *channels[] = {"x", NULL};
+    subscription_capture capture = {0};
+    cwist_error_t err = cwist_redis_subscribe(redis, channels, capture_message, &capture);
+    assert(err.error.err_i16 == 0);
+    assert(capture.count == 1 && strcmp(capture.messages[0], "after") == 0);
+    cwist_redis_close(redis);
+    assert(pthread_join(s.thread, NULL) == 0);
+}
+
+typedef struct {
+    int listen_fd;
+    uint16_t port;
+    pthread_t thread;
+    atomic_int in_get;
+} slow_get_server;
+
+static void *slow_get_main(void *arg) {
+    slow_get_server *s = (slow_get_server *)arg;
+    int fd = accept(s->listen_fd, NULL, NULL);
+    if (fd >= 0) {
+        char req[1024];
+        ssize_t n = recv(fd, req, sizeof(req), 0);
+        if (n > 0) {
+            atomic_store(&s->in_get, 1);
+            struct timespec ts = {0, 25 * 1000 * 1000L};
+            nanosleep(&ts, NULL);
+            static const char ok[] = "$2\r\nok\r\n";
+            (void)send_all(fd, ok, sizeof(ok) - 1);
+        }
+        close(fd);
+    }
+    close(s->listen_fd);
+    return NULL;
+}
+
+typedef struct {
+    cwist_redis_pool_t *pool;
+} pool_get_arg;
+
+static void *pool_get_worker(void *arg) {
+    pool_get_arg *a = (pool_get_arg *)arg;
+    char *val = NULL;
+    (void)cwist_redis_pool_get(a->pool, "k", &val);
+    cwist_free(val);
+    return NULL;
+}
+
+static void test_pool_destroy_with_blocked_acquirer(void) {
+    /* #1864: cwist_redis_pool_destroy() must wait for threads blocked in
+     * redis_pool_acquire() via pool->waiters instead of freeing pool early. */
+    for (int round = 0; round < 15; round++) {
+        slow_get_server s;
+        memset(&s, 0, sizeof(s));
+        atomic_init(&s.in_get, 0);
+        s.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+        assert(s.listen_fd >= 0);
+        struct sockaddr_in addr = {.sin_family = AF_INET,
+                                   .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        assert(bind(s.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+        socklen_t addr_len = sizeof(addr);
+        assert(getsockname(s.listen_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+        s.port = ntohs(addr.sin_port);
+        assert(listen(s.listen_fd, 4) == 0);
+        assert(pthread_create(&s.thread, NULL, slow_get_main, &s) == 0);
+
+        cwist_redis_pool_t *pool = cwist_redis_pool_create("127.0.0.1", s.port, 1);
+        assert(pool != NULL);
+
+        pool_get_arg arg = {.pool = pool};
+        pthread_t t_holder, t_waiter;
+        assert(pthread_create(&t_holder, NULL, pool_get_worker, &arg) == 0);
+        while (!atomic_load(&s.in_get)) {
+            struct timespec ts = {0, 1000 * 1000L};
+            nanosleep(&ts, NULL);
+        }
+        /* t_waiter blocks in redis_pool_acquire() because slot 0 is held by t_holder. */
+        assert(pthread_create(&t_waiter, NULL, pool_get_worker, &arg) == 0);
+        struct timespec ts = {0, 5 * 1000 * 1000L};
+        nanosleep(&ts, NULL);
+
+        cwist_redis_pool_destroy(pool);
+        assert(pthread_join(t_holder, NULL) == 0);
+        assert(pthread_join(t_waiter, NULL) == 0);
+        assert(pthread_join(s.thread, NULL) == 0);
+    }
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_command_allocation_failure();
@@ -493,6 +653,9 @@ int main(void) {
     test_subscribe_closed_from_callback();
     test_subscribe_closed_from_other_thread();
     test_subscribe_closed_during_confirm();
+    test_subscribe_error_reply_fails_immediately();
+    test_subscribe_idle_beyond_rcvtimeo();
+    test_pool_destroy_with_blocked_acquirer();
     test_resp_node_budget();
     puts("strict RESP and pub/sub framing: ok");
     return 0;

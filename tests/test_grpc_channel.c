@@ -747,6 +747,13 @@ static void test_json_service_config(test_backend *a, test_backend *b, uint16_t 
     assert(cwist_grpc_channel_apply_service_config_json(ch, huge_attempts) == -1);
     static const char huge_ratio[] = "{\"retryThrottling\":{\"maxTokens\":10,\"tokenRatio\":1e300}}";
     assert(cwist_grpc_channel_apply_service_config_json(ch, huge_ratio) == -1);
+    /* #1863: tokenRatio in (0, 0.001) must be rejected instead of truncating to 0.0. */
+    static const char tiny_ratio1[] = "{\"retryThrottling\":{\"maxTokens\":10,\"tokenRatio\":0.0005}}";
+    static const char tiny_ratio2[] = "{\"retryThrottling\":{\"maxTokens\":10,\"tokenRatio\":0.000999}}";
+    static const char min_ratio[] = "{\"retryThrottling\":{\"maxTokens\":10,\"tokenRatio\":0.001}}";
+    assert(cwist_grpc_channel_apply_service_config_json(ch, tiny_ratio1) == -1);
+    assert(cwist_grpc_channel_apply_service_config_json(ch, tiny_ratio2) == -1);
+    assert(cwist_grpc_channel_apply_service_config_json(ch, min_ratio) == 0);
     assert(cwist_grpc_channel_apply_service_config_json(ch, "{} trailing") == -1);
 
     cwist_grpc_channel_close(ch);
@@ -922,6 +929,253 @@ static void test_connect_rejects_invalid_retry_options(void) {
     cwist_grpc_channel_close(ch);
 }
 
+typedef struct {
+    int listen_fd;
+    pthread_t tid;
+    atomic_int accepted;
+    int mode; /* 0 = silent/stall, 1 = max_streams=0, 2 = early reject >64KiB */
+} special_fake;
+
+static void *special_fake_thread(void *arg) {
+    special_fake *sf = (special_fake *)arg;
+    for (;;) {
+        int fd = accept(sf->listen_fd, NULL, NULL);
+        if (fd < 0) break;
+        atomic_fetch_add(&sf->accepted, 1);
+        struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        if (sf->mode == 0) {
+            /* Silent peer: hold connection open past connect_timeout_ms. */
+            struct timespec ts = {0, 450 * 1000 * 1000L};
+            nanosleep(&ts, NULL);
+            close(fd);
+            break;
+        }
+        uint8_t preface[24];
+        if (fake_read_all(fd, preface, sizeof(preface)) != 0) {
+            close(fd);
+            continue;
+        }
+        uint8_t hdr[9];
+        if (fake_read_all(fd, hdr, sizeof(hdr)) != 0) {
+            close(fd);
+            continue;
+        }
+        uint32_t len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+        uint8_t payload[16384];
+        if (len > sizeof(payload) || (len && fake_read_all(fd, payload, len) != 0)) {
+            close(fd);
+            continue;
+        }
+        if (sf->mode == 1) {
+            /* Advertise SETTINGS_MAX_CONCURRENT_STREAMS = 0 + SETTINGS ACK. */
+            static const uint8_t s0[] = {0, 3, 0, 0, 0, 0};
+            fake_send_frame(fd, 0x04, 0, 0, s0, sizeof(s0));
+            fake_send_frame(fd, 0x04, 0x01, 0, NULL, 0);
+            struct timespec ts = {0, 300 * 1000 * 1000L};
+            nanosleep(&ts, NULL);
+            close(fd);
+            break;
+        }
+        /* mode == 2: normal SETTINGS, then on HEADERS immediately send
+         * Trailers-Only UNAUTHENTICATED without sending WINDOW_UPDATE. */
+        fake_send_frame(fd, 0x04, 0, 0, NULL, 0);
+        fake_send_frame(fd, 0x04, 0x01, 0, NULL, 0);
+        for (;;) {
+            if (fake_read_all(fd, hdr, sizeof(hdr)) != 0) break;
+            len = ((uint32_t)hdr[0] << 16) | ((uint32_t)hdr[1] << 8) | hdr[2];
+            uint8_t type = hdr[3];
+            uint32_t sid = (((uint32_t)hdr[5] & 0x7f) << 24) | ((uint32_t)hdr[6] << 16) |
+                           ((uint32_t)hdr[7] << 8) | hdr[8];
+            if (len > sizeof(payload) || (len && fake_read_all(fd, payload, len) != 0)) break;
+            if (type == 0x01) {
+                /* :status: 200, grpc-status: 16 (UNAUTHENTICATED), grpc-message: bad token */
+                static const uint8_t trailers[] = {
+                    0x88,
+                    0x00, 0x0b, 'g', 'r', 'p', 'c', '-', 's', 't', 'a', 't', 'u', 's',
+                    0x02, '1', '6',
+                    0x00, 0x0c, 'g', 'r', 'p', 'c', '-', 'm', 'e', 's', 's', 'a', 'g', 'e',
+                    0x09, 'b', 'a', 'd', ' ', 't', 'o', 'k', 'e', 'n',
+                };
+                fake_send_frame(fd, 0x01, 0x05, sid, trailers, sizeof(trailers));
+                /* Keep socket open briefly so client receives trailers cleanly. */
+                struct timespec ts = {0, 150 * 1000 * 1000L};
+                nanosleep(&ts, NULL);
+                break;
+            }
+        }
+        close(fd);
+    }
+    return NULL;
+}
+
+static uint16_t start_special_fake(special_fake *sf, int mode) {
+    memset(sf, 0, sizeof(*sf));
+    sf->mode = mode;
+    sf->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(sf->listen_fd >= 0);
+    int one = 1;
+    setsockopt(sf->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    assert(bind(sf->listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    assert(listen(sf->listen_fd, 4) == 0);
+    socklen_t alen = sizeof(addr);
+    assert(getsockname(sf->listen_fd, (struct sockaddr *)&addr, &alen) == 0);
+    assert(pthread_create(&sf->tid, NULL, special_fake_thread, sf) == 0);
+    return ntohs(addr.sin_port);
+}
+
+static void stop_special_fake(special_fake *sf) {
+    shutdown(sf->listen_fd, SHUT_RDWR);
+    close(sf->listen_fd);
+    pthread_join(sf->tid, NULL);
+}
+
+typedef struct {
+    cwist_grpc_channel *ch;
+    uint64_t elapsed_ms;
+    cwist_grpc_status_t status;
+} slow_dial_arg;
+
+static void *slow_dial_rpc_thread(void *arg) {
+    slow_dial_arg *a = (slow_dial_arg *)arg;
+    uint64_t t0 = test_now_ms();
+    char buf[64];
+    a->status = channel_who(a->ch, "/cwist.test.Bk/Who", buf, sizeof(buf), NULL);
+    a->elapsed_ms = test_now_ms() - t0;
+    return NULL;
+}
+
+/* #1863 Finding 1: channel_acquire() must release ch->mu across slow connect
+ * so concurrent calls on ready subchannels or state queries are not stalled. */
+static void test_connect_does_not_hold_channel_mutex(uint16_t port_a) {
+    printf("  connect: ch->mu unlocked during slow dial + connect_timeout_ms enforced...\n");
+    special_fake silent;
+    uint16_t silent_port = start_special_fake(&silent, 0);
+
+    char target[128];
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u,127.0.0.1:%u", (unsigned)silent_port,
+             (unsigned)port_a);
+    cwist_grpc_channel_options opts = {0};
+    opts.lb_policy = CWIST_GRPC_LB_PICK_FIRST;
+    opts.connect_timeout_ms = 250;
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+
+    /* Thread 1 starts an RPC: pick_first dials silent_port first (~250ms), then
+     * fails over to port_a. While Thread 1 is dialing silent_port, calling
+     * cwist_grpc_channel_get_state() from main must NOT block on ch->mu! */
+    slow_dial_arg arg = {.ch = ch, .elapsed_ms = 0, .status = CWIST_GRPC_UNKNOWN};
+    pthread_t th;
+    assert(pthread_create(&th, NULL, slow_dial_rpc_thread, &arg) == 0);
+    while (atomic_load(&silent.accepted) == 0) {
+        struct timespec ts = {0, 5 * 1000 * 1000L};
+        nanosleep(&ts, NULL);
+    }
+    uint64_t t0 = test_now_ms();
+    cwist_grpc_channel_state st = cwist_grpc_channel_get_state(ch);
+    uint64_t lock_ms = test_now_ms() - t0;
+    assert(st == CWIST_GRPC_CHANNEL_CONNECTING || st == CWIST_GRPC_CHANNEL_READY);
+    assert(lock_ms < 80); /* would have blocked ~250ms if ch->mu were held */
+
+    pthread_join(th, NULL);
+    assert(arg.status == CWIST_GRPC_OK);
+    assert(arg.elapsed_ms >= 200 && arg.elapsed_ms < 1500);
+
+    cwist_grpc_channel_close(ch);
+    stop_special_fake(&silent);
+}
+
+/* #1863 Finding 2A: peer_max_streams == 0 and header block overflow must fail
+ * promptly with timeout_ms == 0 instead of spinning at 100% CPU forever. */
+static void test_local_start_error_no_spin(uint16_t port_a) {
+    printf("  retry: local start error (max_streams=0 / header overflow) does not spin...\n");
+    special_fake ms0;
+    uint16_t ms0_port = start_special_fake(&ms0, 1);
+
+    char target[96];
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u", (unsigned)ms0_port);
+    cwist_grpc_channel_options opts = {0};
+    opts.retry_policy = &RETRY_UNAVAIL;
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+
+    uint64_t t0 = test_now_ms();
+    uint8_t *resp = NULL;
+    size_t resp_len = 0;
+    cwist_grpc_status_t status =
+        cwist_grpc_channel_unary(ch, "/svc/M", "x", 1, 0, &resp, &resp_len, NULL);
+    uint64_t elapsed = test_now_ms() - t0;
+    assert(status == CWIST_GRPC_INTERNAL);
+    assert(resp == NULL && elapsed < 1000);
+    cwist_grpc_channel_close(ch);
+    stop_special_fake(&ms0);
+
+    /* Header block overflow (> 4096 bytes) against healthy backend with timeout_ms == 0. */
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u", (unsigned)port_a);
+    ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+    char huge_method[4300];
+    huge_method[0] = '/';
+    memset(huge_method + 1, 'a', sizeof(huge_method) - 4);
+    huge_method[sizeof(huge_method) - 3] = '/';
+    huge_method[sizeof(huge_method) - 2] = 'M';
+    huge_method[sizeof(huge_method) - 1] = '\0';
+
+    t0 = test_now_ms();
+    status = cwist_grpc_channel_unary(ch, huge_method, "x", 1, 0, &resp, &resp_len, NULL);
+    elapsed = test_now_ms() - t0;
+    assert(status == CWIST_GRPC_INTERNAL);
+    assert(resp == NULL && elapsed < 1000);
+    cwist_grpc_channel_close(ch);
+}
+
+/* #1863 Finding 2B: >64 KiB request rejected early with Trailers-Only
+ * UNAUTHENTICATED must propagate UNAUTHENTICATED in 1 attempt (not retry). */
+static void test_early_reject_large_request_no_retry(void) {
+    printf("  retry: >64 KiB early Trailers-Only UNAUTHENTICATED is not retried...\n");
+    special_fake rej;
+    uint16_t rej_port = start_special_fake(&rej, 2);
+
+    char target[96];
+    snprintf(target, sizeof(target), "ipv4:127.0.0.1:%u", (unsigned)rej_port);
+    cwist_grpc_channel_options opts = {0};
+    opts.retry_policy = &RETRY_UNAVAIL;
+    cwist_grpc_channel *ch = cwist_grpc_channel_connect(target, &opts);
+    assert(ch != NULL);
+
+    size_t big_len = 100 * 1024; /* > 65535 initial HTTP/2 flow-control window */
+    uint8_t *big_req = cwist_alloc(big_len);
+    assert(big_req != NULL);
+    memset(big_req, 'A', big_len);
+
+    uint8_t *resp = NULL;
+    size_t resp_len = 0;
+    char *msg = NULL;
+    cwist_grpc_channel_call *cc =
+        cwist_grpc_channel_call_start(ch, "/cwist.test.Bk/Auth", big_req, big_len, 0);
+    assert(cc != NULL);
+    uint32_t attempts = cwist_grpc_channel_call_attempts(cc);
+    const char *sm = NULL;
+    cwist_grpc_status_t status = cwist_grpc_channel_call_finish(cc, &sm);
+    assert(status == CWIST_GRPC_UNAUTHENTICATED);
+    assert(sm != NULL && strcmp(sm, "bad token") == 0);
+    assert(attempts == 1);
+    assert(atomic_load(&rej.accepted) == 1);
+    cwist_grpc_channel_call_destroy(cc);
+    (void)resp;
+    (void)resp_len;
+    (void)msg;
+
+    cwist_free(big_req);
+    cwist_grpc_channel_close(ch);
+    stop_special_fake(&rej);
+}
+
 int main(void) {
     printf("Testing gRPC channel (LB + retry)...\n");
 
@@ -948,6 +1202,9 @@ int main(void) {
     test_graceful_goaway();
     test_target_schemes(port_a);
     test_connect_rejects_invalid_retry_options();
+    test_connect_does_not_hold_channel_mutex(port_a);
+    test_local_start_error_no_spin(port_a);
+    test_early_reject_large_request_no_retry();
 
     stop_backend(&a);
     stop_backend(&b);

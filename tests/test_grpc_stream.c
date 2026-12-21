@@ -1070,6 +1070,55 @@ static void test_oversized_frame_split_data(cwist_app *app) {
     stop_server(cfd, &ctx, tid);
 }
 
+/* --- 11. malformed compressed flag & oversized frame status codes (#1863) --- */
+static void test_decoder_error_statuses(cwist_app *app) {
+    printf("  streaming decoder error status codes (INVALID_ARGUMENT vs RESOURCE_EXHAUSTED)...\n");
+    /* 1) compressed flag == 2 without grpc-encoding: gzip must be INVALID_ARGUMENT (3),
+     * not UNIMPLEMENTED (12). */
+    {
+        server_ctx ctx;
+        pthread_t tid;
+        int cfd = start_server(app, &ctx, &tid);
+
+        uint8_t block[4096];
+        size_t blen = build_request_block(block, "/cwist.test.Wire/Live", NULL, 0);
+        fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+        static const uint8_t bad_comp[9] = {2, 0, 0, 0, 4, 't', 'e', 's', 't'};
+        fd_send_frame(cfd, 0x00, 0x01, 1, bad_comp, sizeof(bad_comp));
+
+        test_frame f;
+        assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+        assert(f.flags & 0x01);
+        assert(frame_payload_contains(&f, "grpc-status"));
+        assert(frame_payload_contains(&f, "3")); /* INVALID_ARGUMENT */
+
+        stop_server(cfd, &ctx, tid);
+    }
+    /* 2) payload_len > 16 MiB without grpc-encoding: gzip must be RESOURCE_EXHAUSTED (8),
+     * not UNIMPLEMENTED (12). */
+    {
+        server_ctx ctx;
+        pthread_t tid;
+        int cfd = start_server(app, &ctx, &tid);
+
+        uint8_t block[4096];
+        size_t blen = build_request_block(block, "/cwist.test.Wire/Live", NULL, 0);
+        fd_send_frame(cfd, 0x01, 0x04, 1, block, (uint32_t)blen);
+
+        static const uint8_t huge_hdr[5] = {0, 0x01, 0x00, 0x00, 0x01}; /* 16 MiB + 1 */
+        fd_send_frame(cfd, 0x00, 0x01, 1, huge_hdr, sizeof(huge_hdr));
+
+        test_frame f;
+        assert(fd_read_stream_frame(cfd, &f, 0x01, 1, 5000) == 0);
+        assert(f.flags & 0x01);
+        assert(frame_payload_contains(&f, "grpc-status"));
+        assert(frame_payload_contains(&f, "8")); /* RESOURCE_EXHAUSTED */
+
+        stop_server(cfd, &ctx, tid);
+    }
+}
+
 int main(void) {
     printf("Testing gRPC HTTP/2 streaming...\n");
 
@@ -1122,6 +1171,7 @@ int main(void) {
     test_response_gzip(app, &gzip_st);
     test_unsupported_encoding(app);
     test_oversized_frame_split_data(app);
+    test_decoder_error_statuses(app);
     test_stream_queue_bound(app);
     test_health_watch_extra_message(app);
     test_unregister_in_flight(app);

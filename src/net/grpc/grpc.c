@@ -600,6 +600,21 @@ static void grpc_dispatch_unary_route(cwist_http_request *req, cwist_http_respon
         return;
     }
 
+    uint64_t deadline_ms = 0;
+    int has_deadline = 0;
+    const char *timeout = grpc_header_get(req, "grpc-timeout");
+    if (timeout) {
+        uint64_t timeout_ms = 0;
+        if (cwist_grpc_parse_timeout(timeout, &timeout_ms) == 0) {
+            has_deadline = 1;
+            if (timeout_ms == 0) {
+                cwist_grpc_set_error(res, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
+                return;
+            }
+            deadline_ms = grpc_deadline_after(timeout_ms);
+        }
+    }
+
     const char *ct = cwist_http_header_get(req->headers, "content-type");
     if (!grpc_content_type_is_grpc(ct)) {
         ct = cwist_http_header_get(req->headers, "Content-Type");
@@ -636,8 +651,24 @@ static void grpc_dispatch_unary_route(cwist_http_request *req, cwist_http_respon
         return;
     }
 
+    if (has_deadline && grpc_now_ms() >= deadline_ms) {
+        cwist_free(inflated);
+        cwist_grpc_set_error(res, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
+        return;
+    }
+
     route->handler(req, res, &message, route->user_ctx);
     cwist_free(inflated);
+
+    if (has_deadline && grpc_now_ms() >= deadline_ms) {
+        cwist_http_header_remove(&res->headers, "content-type");
+        cwist_http_header_remove(&res->headers, "grpc-accept-encoding");
+        cwist_http_header_remove(&res->headers, "grpc-encoding");
+        cwist_http_header_remove(&res->headers, "grpc-status");
+        cwist_http_header_remove(&res->headers, "grpc-message");
+        cwist_grpc_set_error(res, CWIST_GRPC_DEADLINE_EXCEEDED, "deadline exceeded");
+        return;
+    }
 
     if (grpc_client_accepts_gzip(req) && res->body && res->body->size >= 5) {
         cwist_grpc_message resp_msg;
@@ -984,9 +1015,23 @@ void cwist_grpc_decoder_destroy(cwist_grpc_decoder *decoder) {
  * @retval -1 Invalid argument, frame too large or malformed, allocation
  *         failure, or the callback returned nonzero (decoder state is then
  *         unusable). */
-int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_t len,
-                            cwist_grpc_message_callback callback, void *ctx) {
-    if (!decoder || (!data && len) || !callback) return -1;
+typedef enum grpc_decode_err {
+    GRPC_DECODE_OK = 0,
+    GRPC_DECODE_INVALID_ARG = 1,
+    GRPC_DECODE_BAD_COMPRESSED = 2,
+    GRPC_DECODE_TOO_LARGE = 3,
+    GRPC_DECODE_OOM = 4,
+    GRPC_DECODE_CALLBACK_FAIL = 5,
+} grpc_decode_err_t;
+
+static int grpc_decoder_feed_ex(cwist_grpc_decoder *decoder, const void *data, size_t len,
+                                cwist_grpc_message_callback callback, void *ctx,
+                                grpc_decode_err_t *out_err) {
+    if (out_err) *out_err = GRPC_DECODE_OK;
+    if (!decoder || (!data && len) || !callback) {
+        if (out_err) *out_err = GRPC_DECODE_INVALID_ARG;
+        return -1;
+    }
     const uint8_t *input = data;
     while (len) {
         if (decoder->header_len < sizeof(decoder->header)) {
@@ -1002,6 +1047,10 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
                                    ((size_t)decoder->header[2] << 16) |
                                    ((size_t)decoder->header[3] << 8) | (size_t)decoder->header[4];
             if (decoder->compressed > 1 || decoder->payload_len > decoder->max_message_size) {
+                if (out_err) {
+                    *out_err = decoder->compressed > 1 ? GRPC_DECODE_BAD_COMPRESSED
+                                                       : GRPC_DECODE_TOO_LARGE;
+                }
                 decoder->header_len = 0;
                 decoder->payload_len = 0;
                 decoder->payload_used = 0;
@@ -1011,17 +1060,22 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
             if (decoder->payload_len) {
                 decoder->payload = cwist_alloc(decoder->payload_len);
                 if (!decoder->payload) {
+                    if (out_err) *out_err = GRPC_DECODE_OOM;
                     decoder->header_len = 0;
                     decoder->payload_len = 0;
                     decoder->payload_used = 0;
                     decoder->compressed = 0;
                     return -1;
                 }
+                /* Disown so cross-thread teardown in grpc_session_release()
+                 * cannot double-free under full-GC (#1858). */
+                cwist_gc_scope_disown(decoder->payload);
             }
         }
         size_t take = decoder->payload_len - decoder->payload_used;
         if (take > len) take = len;
         if (take && !decoder->payload) {
+            if (out_err) *out_err = GRPC_DECODE_INVALID_ARG;
             decoder->header_len = 0;
             decoder->payload_len = 0;
             decoder->payload_used = 0;
@@ -1039,9 +1093,17 @@ int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_
         decoder->payload = NULL;
         decoder->payload_len = decoder->payload_used = decoder->header_len = 0;
         decoder->compressed = 0;
-        if (cb_rc != 0) return -1;
+        if (cb_rc != 0) {
+            if (out_err) *out_err = GRPC_DECODE_CALLBACK_FAIL;
+            return -1;
+        }
     }
     return 0;
+}
+
+int cwist_grpc_decoder_feed(cwist_grpc_decoder *decoder, const void *data, size_t len,
+                            cwist_grpc_message_callback callback, void *ctx) {
+    return grpc_decoder_feed_ex(decoder, data, len, callback, ctx, NULL);
 }
 
 static void grpc_set_internal_error(cwist_http_response *res, const char *message) {
@@ -1864,48 +1926,171 @@ int cwist_app_grpc_unregister(cwist_app *app, const char *service, const char *m
  * @retval 0 All routes cloned.
  * @retval -1 NULL argument, allocation failure, malformed route path, or a
  *         registration failure part-way through (dst may hold partial state). */
+typedef struct grpc_health_snap {
+    char *service;
+    int serving;
+} grpc_health_snap;
+
+typedef struct grpc_route_snap {
+    int builtin;
+    int streaming;
+    char *path;
+    cwist_grpc_unary_handler_func handler;
+    cwist_grpc_stream_handler_func stream_handler;
+    void *user_ctx;
+    grpc_health_snap *health_states;
+    size_t health_count;
+} grpc_route_snap;
+
+static void grpc_route_snaps_free(grpc_route_snap *snaps, size_t count) {
+    if (!snaps) return;
+    for (size_t i = 0; i < count; i++) {
+        cwist_free(snaps[i].path);
+        if (snaps[i].health_states) {
+            for (size_t j = 0; j < snaps[i].health_count; j++) {
+                cwist_free(snaps[i].health_states[j].service);
+            }
+            cwist_free(snaps[i].health_states);
+        }
+    }
+    cwist_free(snaps);
+}
+
 int cwist_grpc_routes_clone(cwist_app *dst, const cwist_app *src) {
     if (!dst || !src) return -1;
-    const cwist_grpc_route *route = (const cwist_grpc_route *)src->grpc_routes;
-    while (route) {
-        if (route->builtin == 1) {
-            if (cwist_app_grpc_health(dst) != 0) return -1;
-            const cwist_grpc_health_registry *reg = route->user_ctx;
-            for (const cwist_grpc_health_state *it = reg->states; it; it = it->next)
-                if (it->service &&
-                    cwist_app_grpc_health_set_status(dst, it->service, it->serving) != 0)
-                    return -1;
-            route = route->next;
+
+    /* Snapshot src routes and health states under grpc_routes_lock and each
+     * reg->mu, then release all locks before registering onto dst (registration
+     * takes grpc_routes_lock exclusively). */
+    grpc_route_snap *snaps = NULL;
+    size_t count = 0;
+    int snap_ok = 1;
+
+    pthread_rwlock_rdlock(&grpc_routes_lock);
+    for (const cwist_grpc_route *r = (const cwist_grpc_route *)src->grpc_routes; r; r = r->next)
+        count++;
+    if (count > 0) {
+        snaps = (grpc_route_snap *)cwist_alloc(count * sizeof(*snaps));
+        if (!snaps) {
+            snap_ok = 0;
+        } else {
+            memset(snaps, 0, count * sizeof(*snaps));
+            size_t idx = 0;
+            for (const cwist_grpc_route *r = (const cwist_grpc_route *)src->grpc_routes;
+                 r && snap_ok; r = r->next, idx++) {
+                snaps[idx].builtin = r->builtin;
+                snaps[idx].streaming = r->streaming;
+                snaps[idx].handler = r->handler;
+                snaps[idx].stream_handler = r->stream_handler;
+                snaps[idx].user_ctx = r->user_ctx;
+                if (r->builtin == 1) {
+                    cwist_grpc_health_registry *reg = (cwist_grpc_health_registry *)r->user_ctx;
+                    pthread_mutex_lock(&reg->mu);
+                    size_t hcount = 0;
+                    for (const cwist_grpc_health_state *it = reg->states; it; it = it->next) {
+                        if (it->service) hcount++;
+                    }
+                    if (hcount > 0) {
+                        snaps[idx].health_states =
+                            (grpc_health_snap *)cwist_alloc(hcount * sizeof(grpc_health_snap));
+                        if (!snaps[idx].health_states) {
+                            snap_ok = 0;
+                        } else {
+                            memset(snaps[idx].health_states, 0,
+                                   hcount * sizeof(grpc_health_snap));
+                            size_t hi = 0;
+                            for (const cwist_grpc_health_state *it = reg->states; it && snap_ok;
+                                 it = it->next) {
+                                if (!it->service) continue;
+                                snaps[idx].health_states[hi].service = cwist_strdup(it->service);
+                                if (!snaps[idx].health_states[hi].service) {
+                                    snap_ok = 0;
+                                } else {
+                                    snaps[idx].health_states[hi].serving = it->serving;
+                                    hi++;
+                                }
+                            }
+                            snaps[idx].health_count = hi;
+                        }
+                    }
+                    pthread_mutex_unlock(&reg->mu);
+                } else if (r->builtin == 0) {
+                    if (!r->path) {
+                        snap_ok = 0;
+                    } else {
+                        snaps[idx].path = cwist_strdup(r->path);
+                        if (!snaps[idx].path) snap_ok = 0;
+                    }
+                }
+            }
+        }
+    }
+    pthread_rwlock_unlock(&grpc_routes_lock);
+
+    if (!snap_ok) {
+        grpc_route_snaps_free(snaps, count);
+        return -1;
+    }
+
+    int ret = 0;
+    for (size_t i = 0; i < count; i++) {
+        const grpc_route_snap *s = &snaps[i];
+        if (s->builtin == 1) {
+            if (cwist_app_grpc_health(dst) != 0) {
+                ret = -1;
+                break;
+            }
+            for (size_t j = 0; j < s->health_count; j++) {
+                if (cwist_app_grpc_health_set_status(dst, s->health_states[j].service,
+                                                     s->health_states[j].serving) != 0) {
+                    ret = -1;
+                    break;
+                }
+            }
+            if (ret != 0) break;
             continue;
         }
-        if (route->builtin == 2) {
-            route = route->next;
+        if (s->builtin == 2) continue;
+        if (s->builtin == 3) {
+            if (cwist_app_grpc_reflection(dst) != 0) {
+                ret = -1;
+                break;
+            }
             continue;
         }
-        if (route->builtin == 3) {
-            if (cwist_app_grpc_reflection(dst) != 0) return -1;
-            route = route->next;
-            continue;
+        const char *path = s->path;
+        if (!path || path[0] != '/') {
+            ret = -1;
+            break;
         }
-        const char *path = route->path;
-        if (!path || path[0] != '/') return -1;
         const char *method_sep = strrchr(path + 1, '/');
-        if (!method_sep || method_sep == path + 1 || method_sep[1] == '\0') return -1;
+        if (!method_sep || method_sep == path + 1 || method_sep[1] == '\0') {
+            ret = -1;
+            break;
+        }
 
         size_t service_len = (size_t)(method_sep - (path + 1));
-        char *service CWIST_DEFER_FREE = (char *)cwist_alloc(service_len + 1);
-        if (!service) return -1;
+        char *service = (char *)cwist_alloc(service_len + 1);
+        if (!service) {
+            ret = -1;
+            break;
+        }
         memcpy(service, path + 1, service_len);
         service[service_len] = '\0';
 
-        int rc = route->streaming ? cwist_app_grpc_stream(dst, service, method_sep + 1,
-                                                          route->stream_handler, route->user_ctx)
-                                  : cwist_app_grpc_unary(dst, service, method_sep + 1,
-                                                         route->handler, route->user_ctx);
-        if (rc != 0) return -1;
-        route = route->next;
+        int rc = s->streaming ? cwist_app_grpc_stream(dst, service, method_sep + 1,
+                                                      s->stream_handler, s->user_ctx)
+                              : cwist_app_grpc_unary(dst, service, method_sep + 1,
+                                                     s->handler, s->user_ctx);
+        cwist_free(service);
+        if (rc != 0) {
+            ret = -1;
+            break;
+        }
     }
-    return 0;
+
+    grpc_route_snaps_free(snaps, count);
+    return ret;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2069,7 +2254,13 @@ static int grpc_session_decoded(void *ctx, const cwist_grpc_message *message) {
     uint8_t *copy;
     size_t len;
     if (message->compressed) {
-        if (session->encoding != 1) return -1; /* rejected by on_data */
+        if (session->encoding != 1) {
+            pthread_mutex_lock(&session->mu);
+            session->push_status = CWIST_GRPC_UNIMPLEMENTED;
+            session->push_message = "compressed gRPC message without grpc-encoding: gzip";
+            pthread_mutex_unlock(&session->mu);
+            return -1;
+        }
         size_t max_out = (size_t)CWIST_HTTP_MAX_BODY_SIZE;
         size_t limit = grpc_session_queue_limit();
         pthread_mutex_lock(&session->mu);
@@ -2547,20 +2738,22 @@ static int grpc_h2_on_data(void *conn_ctx, void *stream_ctx, const unsigned char
     if (decode_failed) return 0;
 
     if (data && len > 0) {
-        if (cwist_grpc_decoder_feed(&session->decoder, data, len, grpc_session_decoded, session) !=
-            0) {
+        grpc_decode_err_t derr = GRPC_DECODE_OK;
+        if (grpc_decoder_feed_ex(&session->decoder, data, len, grpc_session_decoded, session,
+                                 &derr) != 0) {
             pthread_mutex_lock(&session->mu);
             session->decode_failed = 1;
             cwist_grpc_status_t push_status = session->push_status;
             const char *push_message = session->push_message;
             pthread_mutex_unlock(&session->mu);
             if (push_status != CWIST_GRPC_OK) {
-                /* Queue bound or message-count violation (#1503). */
+                /* Queue bound, message-count, or encoding violation (#1503, #1863). */
                 grpc_session_fail(session, push_status, push_message);
-            } else if (session->encoding != 1) {
-                /* Compressed flag set without grpc-encoding: gzip. */
-                grpc_session_fail(session, CWIST_GRPC_UNIMPLEMENTED,
-                                  "compressed gRPC message without grpc-encoding: gzip");
+            } else if (derr == GRPC_DECODE_TOO_LARGE || derr == GRPC_DECODE_OOM) {
+                grpc_session_fail(session, CWIST_GRPC_RESOURCE_EXHAUSTED,
+                                  derr == GRPC_DECODE_TOO_LARGE
+                                      ? "gRPC message exceeds maximum size"
+                                      : "failed to allocate gRPC message buffer");
             } else {
                 grpc_session_fail(session, CWIST_GRPC_INVALID_ARGUMENT,
                                   "malformed gRPC message frame");
