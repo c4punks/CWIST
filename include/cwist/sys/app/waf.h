@@ -28,6 +28,28 @@ cwist_middleware_func cwist_mw_waf_lite(void);
 bool cwist_waf_is_safe(const char *input, size_t length);
 char *cwist_sanitize_html(const char *input);
 
+/**
+ * @brief Register a custom case-insensitive WAF signature pattern.
+ *
+ * Patterns are normalized (lowercased, whitespace collapsed) and compiled
+ * into the WAF Aho-Corasick automaton under a lock. Duplicate patterns succeed
+ * without growing the table.
+ *
+ * @param pattern Non-empty ASCII signature string.
+ * @return 0 on success, or -1 on invalid input, capacity exhaustion, or OOM.
+ */
+int cwist_waf_add_rule(const char *pattern);
+
+/**
+ * @brief Toggle WAF audit (detect-only) mode.
+ *
+ * When @p audit_only is true, flagged requests are logged and marked with
+ * `X-WAF-Audit: flagged` instead of being blocked.
+ *
+ * @param audit_only true for detect-only mode, false for blocking mode.
+ */
+void cwist_waf_set_audit_mode(bool audit_only);
+
 #ifdef __cplusplus
 }
 #endif

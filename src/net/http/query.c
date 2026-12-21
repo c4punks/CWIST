@@ -133,9 +133,70 @@ static void query_map_grow(cwist_query_map *map) {
             curr = next;
         }
     }
+    /* Reverse each bucket once so relative insertion order is preserved across
+     * rehashes (keeping multi-value order and last-value-wins get() stable). */
+    for (size_t i = 0; i < new_size; i++) {
+        cwist_query_bucket *prev = NULL;
+        cwist_query_bucket *curr = buckets[i];
+        while (curr) {
+            cwist_query_bucket *next = curr->next;
+            curr->next = prev;
+            prev = curr;
+            curr = next;
+        }
+        buckets[i] = prev;
+    }
     query_release(map->arena, map->buckets);
     map->buckets = buckets;
     map->size = new_size;
+}
+
+/**
+ * @brief Append a decoded query parameter, preserving duplicate keys in order.
+ * @param map Query map that owns the entry storage.
+ * @param key Decoded query-string key.
+ * @param value Decoded query-string value.
+ * @return 0 on success, -1 on invalid arguments or allocation failure.
+ */
+static int query_map_append_checked(cwist_query_map *map, const char *key, const char *value) {
+    if (!map || !key || !value) return -1;
+    if (!map->size) {
+        query_map_grow(map);
+        if (!map->size) return -1;
+    }
+
+    uint64_t hash = siphash24(key, strlen(key), map->seed);
+    size_t index = hash % map->size;
+
+    bool seen_key = false;
+    cwist_query_bucket **tail = &map->buckets[index];
+    while (*tail) {
+        if (strcmp((*tail)->key, key) == 0) seen_key = true;
+        tail = &(*tail)->next;
+    }
+
+    if (!seen_key && map->count + 1 > map->size - map->size / 4) {
+        query_map_grow(map);
+        index = hash % map->size;
+        tail = &map->buckets[index];
+        while (*tail) tail = &(*tail)->next;
+    }
+
+    cwist_query_bucket *node =
+        (cwist_query_bucket *)query_alloc(map->arena, sizeof(cwist_query_bucket));
+    if (!node) return -1;
+    node->key = query_strdup(map->arena, key);
+    node->value = query_strdup(map->arena, value);
+    if (!node->key || !node->value) {
+        query_release(map->arena, node->key);
+        query_release(map->arena, node->value);
+        query_release(map->arena, node);
+        return -1;
+    }
+    node->next = NULL;
+    *tail = node;
+    if (!seen_key) map->count++;
+    return 0;
 }
 
 /**
@@ -155,20 +216,39 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
     size_t index = hash % map->size;
 
     cwist_query_bucket *curr = map->buckets[index];
+    cwist_query_bucket **tail = &map->buckets[index];
     while (curr) {
         if (strcmp(curr->key, key) == 0) {
             char *copy = query_strdup(map->arena, value);
             if (!copy) return -1;
             query_release(map->arena, curr->value);
             curr->value = copy;
+            /* Collapse any subsequent duplicate entries for this key. */
+            cwist_query_bucket *prev = curr;
+            cwist_query_bucket *scan = curr->next;
+            while (scan) {
+                cwist_query_bucket *next = scan->next;
+                if (strcmp(scan->key, key) == 0) {
+                    prev->next = next;
+                    query_release(map->arena, scan->key);
+                    query_release(map->arena, scan->value);
+                    query_release(map->arena, scan);
+                } else {
+                    prev = scan;
+                }
+                scan = next;
+            }
             return 0;
         }
+        tail = &curr->next;
         curr = curr->next;
     }
 
     if (map->count + 1 > map->size - map->size / 4) {
         query_map_grow(map);
         index = hash % map->size;
+        tail = &map->buckets[index];
+        while (*tail) tail = &(*tail)->next;
     }
     cwist_query_bucket *node =
         (cwist_query_bucket *)query_alloc(map->arena, sizeof(cwist_query_bucket));
@@ -181,8 +261,8 @@ static int query_map_set_checked(cwist_query_map *map, const char *key, const ch
         query_release(map->arena, node);
         return -1;
     }
-    node->next = map->buckets[index];
-    map->buckets[index] = node;
+    node->next = NULL;
+    *tail = node;
     map->count++;
     return 0;
 }
@@ -192,7 +272,7 @@ void cwist_query_map_set(cwist_query_map *map, const char *key, const char *valu
 }
 
 /**
- * @brief Look up a decoded query parameter by key.
+ * @brief Look up a decoded query parameter by key (last value wins).
  * @param map Query map to search.
  * @param key Decoded key to retrieve.
  * @return Stored value, or NULL when the key is absent.
@@ -203,18 +283,46 @@ const char *cwist_query_map_get(cwist_query_map *map, const char *key) {
     uint64_t hash = siphash24(key, strlen(key), map->seed);
     size_t index = hash % map->size;
 
+    const char *last = NULL;
     cwist_query_bucket *curr = map->buckets[index];
     while (curr) {
         if (strcmp(curr->key, key) == 0) {
-            return curr->value;
+            last = curr->value;
         }
         curr = curr->next;
     }
-    return NULL;
+    return last;
 }
 
 /**
- * @brief Remove a key/value pair from the map if present.
+ * @brief Retrieve all decoded values stored for a query parameter in parse order.
+ * @param map        Query map to search.
+ * @param key        Decoded key to retrieve.
+ * @param out_values Optional array receiving borrowed value pointers.
+ * @param max_values Maximum number of pointers to write into @p out_values.
+ * @return Total number of values stored for @p key.
+ */
+size_t cwist_query_map_get_all(cwist_query_map *map, const char *key, const char **out_values,
+                               size_t max_values) {
+    if (!map || !key || !map->size) return 0;
+
+    uint64_t hash = siphash24(key, strlen(key), map->seed);
+    size_t index = hash % map->size;
+
+    size_t total = 0;
+    for (cwist_query_bucket *curr = map->buckets[index]; curr; curr = curr->next) {
+        if (strcmp(curr->key, key) == 0) {
+            if (out_values && total < max_values) {
+                out_values[total] = curr->value;
+            }
+            total++;
+        }
+    }
+    return total;
+}
+
+/**
+ * @brief Remove all entries for a key from the map if present.
  * @param map Query map to modify; NULL is a no-op.
  * @param key Key to delete; NULL is a no-op.
  * @retval In heap-managed maps the node and its strings are freed.
@@ -228,22 +336,25 @@ void cwist_query_map_delete(cwist_query_map *map, const char *key) {
 
     cwist_query_bucket *curr = map->buckets[index];
     cwist_query_bucket *prev = NULL;
+    bool removed = false;
     while (curr) {
+        cwist_query_bucket *next = curr->next;
         if (strcmp(curr->key, key) == 0) {
             if (prev) {
-                prev->next = curr->next;
+                prev->next = next;
             } else {
-                map->buckets[index] = curr->next;
+                map->buckets[index] = next;
             }
             query_release(map->arena, curr->key);
             query_release(map->arena, curr->value);
             query_release(map->arena, curr);
-            map->count--;
-            return;
+            removed = true;
+        } else {
+            prev = curr;
         }
-        prev = curr;
-        curr = curr->next;
+        curr = next;
     }
+    if (removed) map->count--;
 }
 
 /**
@@ -344,7 +455,7 @@ int cwist_query_map_parse_checked(cwist_query_map *map, const char *raw_query) {
 
         char *key = url_decode_in_place(token);
         value = url_decode_in_place(value);
-        if (!key || !value || query_map_set_checked(map, key, value) != 0) {
+        if (!key || !value || query_map_append_checked(map, key, value) != 0) {
             status = -1;
             break;
         }

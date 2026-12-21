@@ -914,6 +914,52 @@ static int compress_body_builtin(const cwist_compress_backend *backend, const ch
  * @param res Response produced by @p next; modified in place on success.
  * @param next Next handler in the chain.
  */
+static bool compress_apply_result(cwist_http_response *res, const char *encoding_name,
+                                  const char *buf, size_t len) {
+    bool created_body = false;
+    if (!res->body) {
+        res->body = cwist_sstring_create();
+        if (!res->body) return false;
+        created_body = true;
+    }
+    cwist_error_t hdr_err = cwist_http_header_add(&res->headers, "Content-Encoding", encoding_name);
+    if (!cwist_error_is_ok(&hdr_err)) {
+        cwist_error_dispose(&hdr_err);
+        if (created_body) {
+            cwist_sstring_destroy(res->body);
+            res->body = NULL;
+        }
+        return false;
+    }
+    cwist_error_dispose(&hdr_err);
+
+    cwist_error_t body_err = cwist_sstring_assign_len(res->body, buf, len);
+    if (!cwist_error_is_ok(&body_err)) {
+        cwist_error_dispose(&body_err);
+        remove_header(&res->headers, "Content-Encoding");
+        if (created_body) {
+            cwist_sstring_destroy(res->body);
+            res->body = NULL;
+        }
+        return false;
+    }
+    cwist_error_dispose(&body_err);
+
+    if (res->is_ptr_body) {
+        if (res->ptr_body_cleanup && res->ptr_body) {
+            res->ptr_body_cleanup(res->ptr_body, res->ptr_body_len, res->ptr_body_cleanup_ctx);
+        }
+        res->is_ptr_body = false;
+        res->ptr_body = NULL;
+        res->ptr_body_len = 0;
+        res->ptr_body_cleanup = NULL;
+        res->ptr_body_cleanup_ctx = NULL;
+    }
+    weaken_strong_etag(res->headers);
+    remove_header(&res->headers, "Content-Length");
+    return true;
+}
+
 static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_response *res,
                                            cwist_handler_func next, size_t min_body_size) {
     const char *accept = cwist_http_header_get(req->headers, "Accept-Encoding");
@@ -925,41 +971,40 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
      * be writing it on another thread right now (cwist_async_respond(), the
      * timeout job); leave it alone. */
     if (cwist_async_res_deferred(res)) return;
+    if (res->use_file_stream || res->stream_mode) return;
     if (res->status_code == CWIST_HTTP_PARTIAL_CONTENT ||
         cwist_http_header_get(req->headers, "Range") ||
         cwist_http_header_get(res->headers, "Content-Encoding") ||
         content_type_is_precompressed(cwist_http_header_get(res->headers, "Content-Type")))
         return;
-    if (res->body && res->body->size >= min_body_size && res->body->size > 0 && !res->is_ptr_body &&
-        !res->use_file_stream && res->status_code >= 200 && res->status_code < 300)
+
+    const char *src_data = NULL;
+    size_t src_len = 0;
+    if (res->is_ptr_body) {
+        src_data = (const char *)res->ptr_body;
+        src_len = res->ptr_body_len;
+    } else if (res->body) {
+        src_data = res->body->data;
+        src_len = res->body->size;
+    }
+
+    if (src_data && src_len > 0 && src_len >= min_body_size && res->status_code >= 200 &&
+        res->status_code < 300)
         add_vary_accept_encoding(res);
     if (!backend) return;
-    if (!res->body || res->body->size == 0) return;
-    if (res->is_ptr_body || res->use_file_stream) return;
+    if (!src_data || src_len == 0) return;
     if (res->status_code < 200 || res->status_code >= 300) return;
-    if (res->body->size < min_body_size) return;
+    if (src_len < min_body_size) return;
 
-    compress_out_t bout = {.limit = res->body->size};
-    bout.cap = res->body->size / 4 + 4096;
+    compress_out_t bout = {.limit = src_len};
+    bout.cap = src_len / 4 + 4096;
     if (bout.cap > bout.limit) bout.cap = bout.limit;
     bout.buf = (char *)cwist_malloc(bout.cap);
     if (!bout.buf) return;
-    int builtin = compress_body_builtin(backend, res->body->data, res->body->size, &bout);
+    int builtin = compress_body_builtin(backend, src_data, src_len, &bout);
     if (builtin >= 0) {
         if (builtin == 1) {
-            cwist_error_t hdr_err =
-                cwist_http_header_add(&res->headers, "Content-Encoding", backend->encoding_name);
-            if (cwist_error_is_ok(&hdr_err)) {
-                cwist_error_t body_err = cwist_sstring_assign_len(res->body, bout.buf, bout.len);
-                if (cwist_error_is_ok(&body_err)) {
-                    weaken_strong_etag(res->headers);
-                    remove_header(&res->headers, "Content-Length");
-                } else {
-                    remove_header(&res->headers, "Content-Encoding");
-                }
-                cwist_error_dispose(&body_err);
-            }
-            cwist_error_dispose(&hdr_err);
+            (void)compress_apply_result(res, backend->encoding_name, bout.buf, bout.len);
         }
         cwist_free(bout.buf);
         return;
@@ -969,11 +1014,11 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
     void *state = NULL;
     if (backend->init(&state) != 0) return;
 
-    if (res->body->size > SIZE_MAX - 256) {
+    if (src_len > SIZE_MAX - 256) {
         backend->cleanup(state);
         return;
     }
-    size_t out_cap = res->body->size + 256;
+    size_t out_cap = src_len + 256;
     char *out_buf = (char *)cwist_malloc(out_cap);
     if (!out_buf) {
         backend->cleanup(state);
@@ -985,8 +1030,8 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
 
     /* Stream the entire body through the compressor */
     size_t in_offset = 0;
-    while (in_offset < res->body->size && ok) {
-        size_t chunk_in = res->body->size - in_offset;
+    while (in_offset < src_len && ok) {
+        size_t chunk_in = src_len - in_offset;
         size_t chunk_out = out_cap - total_out;
         if (chunk_out == 0) {
             /* Grow output buffer */
@@ -1004,9 +1049,9 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
             out_cap = new_cap;
             chunk_out = out_cap - total_out;
         }
-        int flush = (in_offset + chunk_in >= res->body->size) ? 1 : 0;
+        int flush = (in_offset + chunk_in >= src_len) ? 1 : 0;
         size_t written = chunk_out;
-        if (backend->compress(state, res->body->data + in_offset, chunk_in, out_buf + total_out,
+        if (backend->compress(state, src_data + in_offset, chunk_in, out_buf + total_out,
                               &written, flush) != 0) {
             ok = 0;
             break;
@@ -1048,23 +1093,8 @@ static void cwist_mw_compress_handler_core(cwist_http_request *req, cwist_http_r
 
     backend->cleanup(state);
 
-    if (ok && total_out > 0 && total_out < res->body->size) {
-        cwist_error_t hdr_err =
-            cwist_http_header_add(&res->headers, "Content-Encoding", backend->encoding_name);
-        if (cwist_error_is_ok(&hdr_err)) {
-            cwist_error_t body_err = cwist_sstring_assign_len(res->body, out_buf, total_out);
-            if (cwist_error_is_ok(&body_err)) {
-                weaken_strong_etag(res->headers);
-                remove_header(&res->headers, "Content-Length");
-            } else {
-                remove_header(&res->headers, "Content-Encoding");
-                ok = 0;
-            }
-            cwist_error_dispose(&body_err);
-        } else {
-            ok = 0;
-        }
-        cwist_error_dispose(&hdr_err);
+    if (ok && total_out > 0 && total_out < src_len) {
+        (void)compress_apply_result(res, backend->encoding_name, out_buf, total_out);
     }
     cwist_free(out_buf);
 }

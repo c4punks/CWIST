@@ -4605,6 +4605,87 @@ static void test_http2_split_trailer_headers_continuation(void) {
     printf("Passed HTTP/2 split trailing HEADERS + CONTINUATION.\n");
 }
 
+static void http2_max_hdr_list_handler(void *ctx, cwist_http_request *req, cwist_http_response *res) {
+    (void)ctx;
+    res->status_code = CWIST_HTTP_OK;
+    if (req->path && req->path->data && strcmp(req->path->data, "/big") == 0) {
+        char big[301];
+        memset(big, 'a', 300);
+        big[300] = '\0';
+        cwist_http_header_add(&res->headers, "X-Big", big);
+        cwist_sstring_assign(res->body, "big");
+    } else {
+        cwist_sstring_assign(res->body, "ok");
+    }
+}
+
+/* #1875: peer SETTINGS_MAX_HEADER_LIST_SIZE (0x6) must be honored on outbound
+ * response headers using the RFC 9113 section 6.5.2 formula (name+value+32). */
+static void test_http2_peer_max_header_list_size(void) {
+    static const unsigned char preface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /* SETTINGS_MAX_HEADER_LIST_SIZE (0x0006) = 256 (0x00000100) */
+    static const unsigned char settings[] = {0x00, 0x06, 0x00, 0x00, 0x01, 0x00};
+    /* Stream 1: GET /big */
+    static const unsigned char req_big[] = {
+        0x82, 0x87, 0x04, 0x04, '/', 'b', 'i', 'g', 0x01, 0x01, 'h',
+    };
+    /* Stream 3: GET / */
+    static const unsigned char req_small[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    test_http2_server_ctx server = {
+        .fd = sv[0], .handler = http2_max_hdr_list_handler, .standard_data = true};
+    pthread_t tid;
+    SSL *client = test_http2_start_client(sv, &server, &tid);
+    assert(ssl_write_all(client, preface, sizeof(preface) - 1) == 0);
+    test_http2_write_frame(client, 0x4, 0, 0, settings, sizeof(settings));
+    test_http2_write_frame(client, 0x1, 0x5, 1, req_big, sizeof(req_big));
+    test_http2_write_frame(client, 0x1, 0x5, 3, req_small, sizeof(req_small));
+
+    bool stream1_reset = false;
+    bool stream1_headers = false;
+    bool stream3_headers = false;
+    bool stream3_end = false;
+    unsigned char body3[64] = {0};
+    size_t body3_len = 0;
+
+    for (int i = 0; i < 64 && !(stream1_reset && stream3_end); i++) {
+        unsigned char fh[9];
+        assert(ssl_read_exact(client, fh, sizeof(fh)) == 0);
+        uint32_t flen = ((uint32_t)fh[0] << 16) | ((uint32_t)fh[1] << 8) | fh[2];
+        uint32_t sid = (((uint32_t)fh[5] & 0x7f) << 24) | ((uint32_t)fh[6] << 16) |
+                       ((uint32_t)fh[7] << 8) | fh[8];
+        unsigned char payload[4096];
+        assert(flen <= sizeof(payload));
+        if (flen) assert(ssl_read_exact(client, payload, flen) == 0);
+        assert(fh[3] != 0x7); /* must not GOAWAY the whole connection */
+        if (sid == 1 && fh[3] == 0x1) stream1_headers = true;
+        if (sid == 1 && fh[3] == 0x3 && flen == 4) {
+            uint32_t err = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) |
+                           ((uint32_t)payload[2] << 8) | payload[3];
+            assert(err == 0x2); /* INTERNAL_ERROR */
+            stream1_reset = true;
+        }
+        if (sid == 3 && fh[3] == 0x1) {
+            stream3_headers = true;
+            if (fh[4] & 0x1) stream3_end = true;
+        }
+        if (sid == 3 && fh[3] == 0x0) {
+            assert(body3_len + flen <= sizeof(body3));
+            memcpy(body3 + body3_len, payload, flen);
+            body3_len += flen;
+            if (fh[4] & 0x1) stream3_end = true;
+        }
+    }
+    assert(stream1_reset && !stream1_headers);
+    assert(stream3_headers && stream3_end);
+    assert(body3_len == 2 && memcmp(body3, "ok", 2) == 0);
+
+    test_http2_stop_client(client, sv[1], tid);
+    printf("Passed HTTP/2 peer SETTINGS_MAX_HEADER_LIST_SIZE enforcement.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     test_hpack_integer_boundaries();
@@ -4692,6 +4773,7 @@ int main(void) {
     test_http2_head_long_content_length();
     test_http2_response_stream_and_sanitization();
     test_http2_split_trailer_headers_continuation();
+    test_http2_peer_max_header_list_size();
     printf("All HTTP/2 tests passed!\n");
     return 0;
 }

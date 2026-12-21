@@ -86,15 +86,37 @@ int main(void) {
         "password=\"secret",         "password='secret",        "password=\"secret\"junk",
         "password=secret junk",      "host=127.0.0.1 port=abc", "host=127.0.0.1 port=0",
         "host=127.0.0.1 port=65536",
+        "host=127.0.0.1 ssl_mode=INVALID",
+        "host=127.0.0.1 ssl_mode=",
+        "host=127.0.0.1 charset=utf8;drop",
+        "host=127.0.0.1 charset=",
+        "host=127.0.0.1 socket=",
+        "mysql://root:secret@127.0.0.1:65432/nonexistent?unknown=1",
+        "mysql://root:secret@127.0.0.1:65432/nonexistent?ssl_mode=BOGUS",
+        "mysql://root:secret@127.0.0.1:65432/nonexistent?charset=bad!name",
     };
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
         assert(cwist_mysql_connect(invalid[i]) == NULL);
+
+    /* Valid KV and URI conninfo with ssl_mode, charset, and socket to unreachable targets */
+    assert(cwist_mysql_connect("host=127.0.0.1 port=65432 user=root dbname=nonexistent "
+                               "ssl_mode=REQUIRED charset=utf8mb4 connect_timeout=1") == NULL);
+    assert(cwist_mysql_connect("host=127.0.0.1 port=65432 user=root dbname=nonexistent "
+                               "ssl_mode=DISABLED charset=utf8mb4 connect_timeout=1") == NULL);
+    assert(cwist_mysql_connect("socket=/tmp/cwist-nonexistent-mysql.sock user=root "
+                               "dbname=nonexistent ssl_mode=PREFERRED charset=utf8mb4") == NULL);
+    assert(cwist_mysql_connect("mysql://root:secret@127.0.0.1:65432/nonexistent"
+                               "?ssl_mode=REQUIRED&charset=utf8mb4&connect_timeout=1") == NULL);
+    assert(cwist_mysql_connect("mysql://root@localhost/nonexistent"
+                               "?socket=%2Ftmp%2Fcwist-nonexistent-mysql.sock&charset=utf8mb4") == NULL);
+
     test_silent_peer_times_out();
     test_kv_defaults_preserved();
 
     /* Disconnect NULL is safe */
     cwist_mysql_disconnect(NULL);
     assert(!cwist_mysql_is_connected(NULL));
+    assert(!cwist_mysql_ping(NULL));
 
     /* NULL mysql handle for query operations should return invalid param */
     cwist_error_t err = cwist_mysql_exec(NULL, "SELECT 1;");
@@ -121,6 +143,33 @@ int main(void) {
     assert(!cwist_error_is_ok(&err));
 
     assert(cwist_mysql_last_error(NULL) != NULL);
+
+    /* Connection pool validation and NULL safety */
+    assert(cwist_mysql_pool_create(NULL, 2) == NULL);
+    assert(cwist_mysql_pool_create("", 2) == NULL);
+    assert(cwist_mysql_pool_create("host=127.0.0.1 port=65432 user=root", 0) == NULL);
+    assert(cwist_mysql_pool_create("host=127.0.0.1 port=65432 user=root dbname=nonexistent "
+                                   "connect_timeout=1", 2) == NULL);
+
+    cwist_mysql_pool_destroy(NULL);
+    assert(cwist_mysql_pool_acquire(NULL) == NULL);
+    cwist_mysql_pool_release(NULL, NULL);
+
+    err = cwist_mysql_pool_exec(NULL, "SELECT 1;");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_mysql_pool_exec(NULL, NULL);
+    assert(!cwist_error_is_ok(&err));
+
+    rows = (cJSON *)1;
+    err = cwist_mysql_pool_exec_params(NULL, "SELECT ?;", 0, NULL, &rows);
+    assert(!cwist_error_is_ok(&err));
+    assert(rows == NULL);
+    err = cwist_mysql_pool_exec_params(NULL, "SELECT ?;", -1, NULL, &rows);
+    assert(!cwist_error_is_ok(&err));
+    assert(rows == NULL);
+    err = cwist_mysql_pool_exec_params(NULL, "SELECT ?;", 1, NULL, &rows);
+    assert(!cwist_error_is_ok(&err));
+    assert(rows == NULL);
 
     puts("test_mysql: all passed");
     return 0;

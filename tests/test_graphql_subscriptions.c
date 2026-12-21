@@ -581,9 +581,85 @@ static void test_app_route_registration(void) {
     printf("app route registration and endpoint ownership: ok\n");
 }
 
+static bool require_token_auth(const cJSON *connection_params, void *user_data) {
+    const char *expected = (const char *)user_data;
+    if (!connection_params || !cJSON_IsObject(connection_params)) return false;
+    const cJSON *tok = cJSON_GetObjectItemCaseSensitive(connection_params, "token");
+    return tok && cJSON_IsString(tok) && tok->valuestring && strcmp(tok->valuestring, expected) == 0;
+}
+
+static void test_ws_auth_callback(void) {
+    cwist_graphql_ws_set_auth_cb(NULL, require_token_auth, (void *)"s3cr3t");
+
+    cwist_graphql_ws_t *auth_ws = cwist_graphql_ws_create(g_schema);
+    assert(auth_ws);
+    assert(cwist_graphql_ws_add_subscription(auth_ws, "counter", counter_subscribe, NULL));
+    cwist_graphql_ws_set_auth_cb(auth_ws, require_token_auth, (void *)"s3cr3t");
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+    int sv_missing[2], sv_bad[2], sv_ok[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_missing) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_bad) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv_ok) == 0);
+    assert(cwist_graphql_ws_attach(auth_ws, sv_missing[0], reactor, NULL, 0));
+    assert(cwist_graphql_ws_attach(auth_ws, sv_bad[0], reactor, NULL, 0));
+    assert(cwist_graphql_ws_attach(auth_ws, sv_ok[0], reactor, NULL, 0));
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Missing payload -> rejected with 4401. */
+    write_text(sv_missing[1], "{\"type\":\"connection_init\"}");
+    expect_close_code(sv_missing[1], 4401);
+    expect_eof(sv_missing[1]);
+    close(sv_missing[1]);
+
+    /* Wrong token -> rejected with 4401. */
+    write_text(sv_bad[1], "{\"type\":\"connection_init\",\"payload\":{\"token\":\"wrong\"}}");
+    expect_close_code(sv_bad[1], 4401);
+    expect_eof(sv_bad[1]);
+    close(sv_bad[1]);
+
+    /* Valid token -> accepted with connection_ack and subscription works. */
+    write_text(sv_ok[1], "{\"type\":\"connection_init\",\"payload\":{\"token\":\"s3cr3t\"}}");
+    {
+        cJSON *ack = read_json_message(sv_ok[1]);
+        cJSON *type = cJSON_GetObjectItemCaseSensitive(ack, "type");
+        assert(cJSON_IsString(type) && strcmp(type->valuestring, "connection_ack") == 0);
+        cJSON_Delete(ack);
+    }
+    write_text(sv_ok[1],
+               "{\"id\":\"auth1\",\"type\":\"subscribe\",\"payload\":{\"query\":\"subscription { "
+               "counter(topic: \\\"auth_t\\\") }\"}}");
+    expect_silence(sv_ok[1], 150);
+    publish_and_expect_next(sv_ok[1], "auth_t", "auth1", 7);
+
+    uint8_t close_code[2] = {0x03, 0xE8};
+    write_masked(sv_ok[1], 0x88, close_code, 2);
+    uint8_t opcode, payload[16];
+    size_t len;
+    read_server_frame(sv_ok[1], &opcode, payload, &len, sizeof(payload));
+    assert(opcode == CWIST_WS_FRAME_CLOSE);
+    expect_eof(sv_ok[1]);
+    close(sv_ok[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+
+    cwist_graphql_ws_set_auth_cb(auth_ws, NULL, NULL);
+    cwist_graphql_ws_destroy(auth_ws);
+    printf("graphql-ws connection_init auth callback (4401 / ack): ok\n");
+}
+
 int main(void) {
     alarm(60);
     signal(SIGPIPE, SIG_IGN);
+    /* Run the fork()-based full-GC disown check while single-threaded so TSan
+     * does not abort on starting the libttak GC thread after a multi-threaded fork. */
+    test_graphql_schema_full_gc_disown();
     test_subscription_argument_validation();
 
     g_schema = cwist_graphql_schema_create();
@@ -1084,8 +1160,8 @@ int main(void) {
 
     test_init_timeout();
     test_app_route_registration();
+    test_ws_auth_callback();
     test_graphql_array_limit_and_dup_budget();
-    test_graphql_schema_full_gc_disown();
     cwist_graphql_ws_destroy(g_gws);
     cwist_graphql_schema_destroy(g_schema);
 

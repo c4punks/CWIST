@@ -51,6 +51,10 @@ int main(void) {
     /* Disconnect NULL is safe */
     cwist_pg_disconnect(NULL);
     assert(!cwist_pg_is_connected(NULL));
+    assert(!cwist_pg_ping(NULL));
+    cwist_pg_set_timeout_ms(NULL, 5000);
+    cwist_pg_set_timeout_ms(NULL, 0);
+    cwist_pg_set_timeout_ms(NULL, -1);
 
     /* NULL pg handle for query operations should return invalid param */
     cwist_error_t err = cwist_pg_exec(NULL, "SELECT 1;");
@@ -77,6 +81,32 @@ int main(void) {
     assert(!cwist_error_is_ok(&err));
 
     assert(cwist_pg_last_error(NULL) != NULL);
+
+    /* Connection pool validation and NULL safety */
+    assert(cwist_pg_pool_create(NULL, 2) == NULL);
+    assert(cwist_pg_pool_create("", 2) == NULL);
+    assert(cwist_pg_pool_create("host=127.0.0.1 port=65432 dbname=nonexistent", 0) == NULL);
+    assert(cwist_pg_pool_create("host=127.0.0.1 port=65432 dbname=nonexistent connect_timeout=1", 2) == NULL);
+
+    cwist_pg_pool_destroy(NULL);
+    assert(cwist_pg_pool_acquire(NULL) == NULL);
+    cwist_pg_pool_release(NULL, NULL);
+
+    err = cwist_pg_pool_exec(NULL, "SELECT 1;");
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_pg_pool_exec(NULL, NULL);
+    assert(!cwist_error_is_ok(&err));
+
+    rows = (cJSON *)1;
+    err = cwist_pg_pool_exec_params(NULL, "SELECT $1::text;", 0, NULL, &rows);
+    assert(!cwist_error_is_ok(&err));
+    assert(rows == NULL);
+    err = cwist_pg_pool_exec_params(NULL, "SELECT $1::text;", -1, NULL, &rows);
+    assert(!cwist_error_is_ok(&err));
+    assert(rows == NULL);
+    err = cwist_pg_pool_exec_params(NULL, "SELECT $1::text;", 1, NULL, &rows);
+    assert(!cwist_error_is_ok(&err));
+    assert(rows == NULL);
 
     puts("test_pg: all passed");
     return 0;

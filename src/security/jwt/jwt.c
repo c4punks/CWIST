@@ -180,6 +180,7 @@ typedef enum {
     JWT_ALG_HS256,
     JWT_ALG_ES256,
     JWT_ALG_ED25519,
+    JWT_ALG_RS256,
 } jwt_alg_t;
 
 static const char *jwt_alg_name(jwt_alg_t alg) {
@@ -187,6 +188,7 @@ static const char *jwt_alg_name(jwt_alg_t alg) {
         case JWT_ALG_HS256: return "HS256";
         case JWT_ALG_ES256: return "ES256";
         case JWT_ALG_ED25519: return "EdDSA";
+        case JWT_ALG_RS256: return "RS256";
     }
     return NULL;
 }
@@ -298,6 +300,52 @@ static bool jwt_mbedtls_es256_verify(const char *key, const unsigned char *hash,
     return ok;
 }
 
+/** RS256: sign the 32-byte SHA-256 hash using RSA PKCS#1 v1.5. */
+static unsigned char *jwt_mbedtls_rs256_sign(const char *key, const unsigned char *hash,
+                                             size_t *out_len) {
+    mbedtls_pk_context pk;
+    if (!jwt_load_private_key(&pk, key)) return NULL;
+    if (mbedtls_pk_get_type(&pk) != MBEDTLS_PK_RSA) {
+        mbedtls_pk_free(&pk);
+        return NULL;
+    }
+    size_t sig_size = mbedtls_pk_get_len(&pk);
+    if (sig_size == 0) {
+        mbedtls_pk_free(&pk);
+        return NULL;
+    }
+    unsigned char *sig = (unsigned char *)cwist_alloc(sig_size);
+    if (!sig) {
+        mbedtls_pk_free(&pk);
+        return NULL;
+    }
+    size_t sig_len = 0;
+    if (mbedtls_pk_sign(&pk, MBEDTLS_MD_SHA256, hash, 32, sig, sig_size, &sig_len, jwt_mbedtls_rng,
+                        NULL) != 0) {
+        cwist_free(sig);
+        mbedtls_pk_free(&pk);
+        return NULL;
+    }
+    mbedtls_pk_free(&pk);
+    *out_len = sig_len;
+    return sig;
+}
+
+/** RS256: verify an RSA PKCS#1 v1.5 signature against the 32-byte SHA-256 hash. */
+static bool jwt_mbedtls_rs256_verify(const char *key, const unsigned char *hash,
+                                     const unsigned char *sig, size_t sig_len) {
+    if (!sig || sig_len == 0) return false;
+    mbedtls_pk_context pk;
+    if (!jwt_load_public_key(&pk, key)) return false;
+    if (mbedtls_pk_get_type(&pk) != MBEDTLS_PK_RSA) {
+        mbedtls_pk_free(&pk);
+        return false;
+    }
+    bool ok = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hash, 32, sig, sig_len) == 0;
+    mbedtls_pk_free(&pk);
+    return ok;
+}
+
 #else /* BoringSSL backend */
 
 /** Load a PEM-encoded private key, or NULL. */
@@ -358,6 +406,11 @@ static unsigned char *jwt_sign_bytes(jwt_alg_t alg, const char *key, const char 
         if (!jwt_sha256(msg, msg_len, hash)) return NULL;
         return jwt_mbedtls_es256_sign(key, hash, out_len);
     }
+    if (alg == JWT_ALG_RS256) {
+        unsigned char hash[32];
+        if (!jwt_sha256(msg, msg_len, hash)) return NULL;
+        return jwt_mbedtls_rs256_sign(key, hash, out_len);
+    }
     /* EdDSA: mbedTLS 3.6 LTS has no Ed25519; report signing failure rather
      * than emitting an unverifiable token. */
     return NULL;
@@ -372,13 +425,17 @@ static unsigned char *jwt_sign_bytes(jwt_alg_t alg, const char *key, const char 
         EVP_PKEY_free(pkey);
         return NULL;
     }
+    if (alg == JWT_ALG_RS256 && EVP_PKEY_id(pkey) != EVP_PKEY_RSA) {
+        EVP_PKEY_free(pkey);
+        return NULL;
+    }
 
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
     if (!ctx) {
         EVP_PKEY_free(pkey);
         return NULL;
     }
-    const EVP_MD *md = (alg == JWT_ALG_ES256) ? EVP_sha256() : NULL;
+    const EVP_MD *md = (alg == JWT_ALG_ES256 || alg == JWT_ALG_RS256) ? EVP_sha256() : NULL;
     unsigned char *sig = NULL;
     if (EVP_DigestSignInit(ctx, NULL, md, NULL, pkey) != 1) goto fail;
 
@@ -391,8 +448,8 @@ static unsigned char *jwt_sign_bytes(jwt_alg_t alg, const char *key, const char 
             cwist_free(raw);
             goto fail;
         }
-        if (alg == JWT_ALG_ED25519) {
-            sig = raw; /* Ed25519 signs directly in JOSE form (64 bytes) */
+        if (alg == JWT_ALG_ED25519 || alg == JWT_ALG_RS256) {
+            sig = raw; /* Ed25519 and RS256 signatures are already in JOSE form */
             *out_len = raw_len;
         } else {
             /* Convert the ASN.1 DER ECDSA signature to raw 32-byte R||S. */
@@ -458,6 +515,11 @@ static bool jwt_verify_bytes(jwt_alg_t alg, const char *key, const char *msg, si
         if (!jwt_sha256(msg, msg_len, hash)) return false;
         return jwt_mbedtls_es256_verify(key, hash, sig, sig_len);
     }
+    if (alg == JWT_ALG_RS256) {
+        unsigned char hash[32];
+        if (!jwt_sha256(msg, msg_len, hash)) return false;
+        return jwt_mbedtls_rs256_verify(key, hash, sig, sig_len);
+    }
     /* EdDSA: mbedTLS 3.6 LTS has no Ed25519; verification always fails. */
     return false;
 #else
@@ -467,13 +529,14 @@ static bool jwt_verify_bytes(jwt_alg_t alg, const char *key, const char *msg, si
     if (!pkey) return false;
     if (alg == JWT_ALG_ES256 && !jwt_key_is_p256(pkey)) goto fail;
     if (alg == JWT_ALG_ED25519 && EVP_PKEY_id(pkey) != EVP_PKEY_ED25519) goto fail;
+    if (alg == JWT_ALG_RS256 && EVP_PKEY_id(pkey) != EVP_PKEY_RSA) goto fail;
 
     ctx = EVP_MD_CTX_new();
     if (!ctx) goto fail;
-    const EVP_MD *md = (alg == JWT_ALG_ES256) ? EVP_sha256() : NULL;
+    const EVP_MD *md = (alg == JWT_ALG_ES256 || alg == JWT_ALG_RS256) ? EVP_sha256() : NULL;
     if (EVP_DigestVerifyInit(ctx, NULL, md, NULL, pkey) != 1) goto out_ctx;
 
-    if (alg == JWT_ALG_ED25519) {
+    if (alg == JWT_ALG_ED25519 || alg == JWT_ALG_RS256) {
         ok = EVP_DigestVerify(ctx, sig, sig_len, (const unsigned char *)msg, msg_len) == 1;
     } else {
         /* Re-encode raw R||S as the ASN.1 DER the EVP interface expects. */
@@ -735,6 +798,11 @@ char *cwist_jwt_sign_ed25519(const char *payload_json, const char *pem_private_k
     return jwt_sign_common(JWT_ALG_ED25519, payload_json, pem_private_key, kid, exp_seconds);
 }
 
+char *cwist_jwt_sign_rs256(const char *payload_json, const char *private_key_pem,
+                           long exp_seconds) {
+    return jwt_sign_common(JWT_ALG_RS256, payload_json, private_key_pem, NULL, exp_seconds);
+}
+
 /**
  * @brief Verify a JWT with @p alg, parse its payload, and enforce exp/nbf when present.
  * @param alg Signature algorithm the token header must declare exactly.
@@ -895,8 +963,66 @@ cwist_jwt_claims *cwist_jwt_verify_es256(const char *token, const char *pem_key)
     return jwt_verify_common(JWT_ALG_ES256, token, pem_key, 0);
 }
 
+cwist_jwt_claims *cwist_jwt_verify_es256_with_leeway(const char *token, const char *public_key_pem,
+                                                     long leeway_seconds) {
+    if (leeway_seconds < 0 || (uintmax_t)leeway_seconds > jwt_time_max()) return NULL;
+    return jwt_verify_common(JWT_ALG_ES256, token, public_key_pem, (time_t)leeway_seconds);
+}
+
 cwist_jwt_claims *cwist_jwt_verify_ed25519(const char *token, const char *pem_key) {
     return jwt_verify_common(JWT_ALG_ED25519, token, pem_key, 0);
+}
+
+cwist_jwt_claims *cwist_jwt_verify_ed25519_with_leeway(const char *token,
+                                                       const char *public_key_pem,
+                                                       long leeway_seconds) {
+    if (leeway_seconds < 0 || (uintmax_t)leeway_seconds > jwt_time_max()) return NULL;
+    return jwt_verify_common(JWT_ALG_ED25519, token, public_key_pem, (time_t)leeway_seconds);
+}
+
+cwist_jwt_claims *cwist_jwt_verify_rs256(const char *token, const char *public_key_pem) {
+    return jwt_verify_common(JWT_ALG_RS256, token, public_key_pem, 0);
+}
+
+bool cwist_jwt_claims_check(const cwist_jwt_claims *claims, const char *expected_iss,
+                            const char *expected_aud, const char *expected_sub) {
+    if (!claims || !claims->json) return false;
+
+    if (expected_iss) {
+        const cJSON *iss = cJSON_GetObjectItemCaseSensitive(claims->json, "iss");
+        if (!iss || !cJSON_IsString(iss) || !iss->valuestring ||
+            strcmp(iss->valuestring, expected_iss) != 0) {
+            return false;
+        }
+    }
+
+    if (expected_sub) {
+        const cJSON *sub = cJSON_GetObjectItemCaseSensitive(claims->json, "sub");
+        if (!sub || !cJSON_IsString(sub) || !sub->valuestring ||
+            strcmp(sub->valuestring, expected_sub) != 0) {
+            return false;
+        }
+    }
+
+    if (expected_aud) {
+        const cJSON *aud = cJSON_GetObjectItemCaseSensitive(claims->json, "aud");
+        if (!aud) return false;
+        if (cJSON_IsString(aud)) {
+            if (!aud->valuestring || strcmp(aud->valuestring, expected_aud) != 0) return false;
+        } else if (cJSON_IsArray(aud)) {
+            bool matched = false;
+            const cJSON *el = NULL;
+            cJSON_ArrayForEach(el, aud) {
+                if (!cJSON_IsString(el) || !el->valuestring) return false;
+                if (strcmp(el->valuestring, expected_aud) == 0) matched = true;
+            }
+            if (!matched) return false;
+        } else {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**

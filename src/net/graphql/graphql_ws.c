@@ -226,6 +226,8 @@ struct cwist_graphql_ws {
     gql_sub_field_t *subs;
     atomic_int refs;
     _Atomic size_t max_ops; /* per connection; 0 means unlimited */
+    cwist_graphql_ws_auth_fn auth_cb;
+    void *auth_user_data;
 };
 
 static void gql_ws_endpoint_ref(cwist_graphql_ws_t *gws) {
@@ -260,6 +262,8 @@ cwist_graphql_ws_t *cwist_graphql_ws_create(cwist_graphql_schema_t *schema) {
         gws->subs = NULL;
         atomic_init(&gws->refs, 1);
         atomic_init(&gws->max_ops, (size_t)CWIST_GRAPHQL_WS_DEFAULT_MAX_OPERATIONS);
+        gws->auth_cb = NULL;
+        gws->auth_user_data = NULL;
     }
     return gws;
 }
@@ -377,6 +381,15 @@ typedef struct gql_ws_flush {
 
 static pthread_mutex_t g_broker_lock = PTHREAD_MUTEX_INITIALIZER;
 static gql_ws_op_t *g_broker_ops; /* all active operations, all endpoints */
+
+void cwist_graphql_ws_set_auth_cb(cwist_graphql_ws_t *ws, cwist_graphql_ws_auth_fn cb,
+                                  void *user_data) {
+    if (!ws) return;
+    pthread_mutex_lock(&g_broker_lock);
+    ws->auth_cb = cb;
+    ws->auth_user_data = user_data;
+    pthread_mutex_unlock(&g_broker_lock);
+}
 
 /**
  * @brief Take a connection reference (atomic, thread-safe).
@@ -876,6 +889,19 @@ static void gql_ws_dispatch(cwist_websocket_async *ws, gql_ws_conn_t *conn, cJSO
             if (!gql_ws_optional_record_valid(msg)) {
                 cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_BAD_REQUEST);
                 return;
+            }
+            pthread_mutex_lock(&g_broker_lock);
+            cwist_graphql_ws_auth_fn auth_cb = conn->gws->auth_cb;
+            void *auth_user_data = conn->gws->auth_user_data;
+            pthread_mutex_unlock(&g_broker_lock);
+            if (auth_cb) {
+                const cJSON *params = cJSON_GetObjectItemCaseSensitive(msg, "payload");
+                if (params && cJSON_IsNull(params)) params = NULL;
+                if (!auth_cb(params, auth_user_data)) {
+                    cwist_reactor_timer_cancel(conn->reactor, &conn->init_timer);
+                    cwist_websocket_async_close_code(ws, GQL_WS_CLOSE_UNAUTHORIZED);
+                    return;
+                }
             }
             cwist_reactor_timer_cancel(conn->reactor, &conn->init_timer);
             conn->init_done = true;

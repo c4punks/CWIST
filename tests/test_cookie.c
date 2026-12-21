@@ -240,6 +240,66 @@ static void test_cookie_value_trimmed(void) {
     printf("Passed cookie value trimming.\n");
 }
 
+static void test_cookie_set_ex(void) {
+    printf("Testing cwist_cookie_set_ex (Expires and CHIPS Partitioned)...\n");
+    cwist_http_response *res = cwist_http_response_create();
+    assert(res != NULL);
+
+    /* Expires only (without Partitioned) works with NULL opts. */
+    cwist_error_t err =
+        cwist_cookie_set_ex(res, "legacy", "v1", NULL, "Wed, 21 Oct 2026 07:28:00 GMT", false);
+    assert(cwist_error_is_ok(&err));
+    const char *hdr = cwist_http_header_get(res->headers, "Set-Cookie");
+    assert(hdr != NULL);
+    assert(strstr(hdr, "legacy=v1") != NULL);
+    assert(strstr(hdr, "; Expires=Wed, 21 Oct 2026 07:28:00 GMT") != NULL);
+    assert(strstr(hdr, "Partitioned") == NULL);
+
+    /* CHIPS Partitioned requires Secure: NULL opts or secure=false must fail. */
+    err = cwist_cookie_set_ex(res, "part_no_opts", "v", NULL, NULL, true);
+    assert(!cwist_error_is_ok(&err));
+
+    cwist_cookie_options insecure_opts = {.path = "/", .http_only = true, .secure = false};
+    err = cwist_cookie_set_ex(res, "part_insecure", "v", &insecure_opts, NULL, true);
+    assert(!cwist_error_is_ok(&err));
+
+    /* Invalid Expires (empty, semicolon injection, CR/LF) must fail. */
+    cwist_cookie_options secure_opts = {
+        .path = "/",
+        .http_only = true,
+        .secure = true,
+        .same_site = "None",
+    };
+    err = cwist_cookie_set_ex(res, "bad_exp", "v", &secure_opts, "", false);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_cookie_set_ex(res, "bad_exp", "v", &secure_opts,
+                              "Wed, 21 Oct 2026 07:28:00 GMT; Path=/evil", false);
+    assert(!cwist_error_is_ok(&err));
+    err = cwist_cookie_set_ex(res, "bad_exp", "v", &secure_opts,
+                              "Wed, 21 Oct 2026 07:28:00 GMT\r\nX-Injected: 1", false);
+    assert(!cwist_error_is_ok(&err));
+
+    /* Valid Expires + CHIPS Partitioned with Secure. */
+    cwist_http_response *chips_res = cwist_http_response_create();
+    assert(chips_res != NULL);
+    err = cwist_cookie_set_ex(chips_res, "__Host-chips", "tok 1", &secure_opts,
+                              "Wed, 21 Oct 2026 07:28:00 GMT", true);
+    assert(cwist_error_is_ok(&err));
+    const char *chips_hdr = cwist_http_header_get(chips_res->headers, "Set-Cookie");
+    assert(chips_hdr != NULL);
+    assert(strstr(chips_hdr, "__Host-chips=tok%201") != NULL);
+    assert(strstr(chips_hdr, "; Path=/") != NULL);
+    assert(strstr(chips_hdr, "; Expires=Wed, 21 Oct 2026 07:28:00 GMT") != NULL);
+    assert(strstr(chips_hdr, "; HttpOnly") != NULL);
+    assert(strstr(chips_hdr, "; Secure") != NULL);
+    assert(strstr(chips_hdr, "; SameSite=None") != NULL);
+    assert(strstr(chips_hdr, "; Partitioned") != NULL);
+
+    cwist_http_response_destroy(chips_res);
+    cwist_http_response_destroy(res);
+    printf("  Passed cwist_cookie_set_ex.\n");
+}
+
 int main(void) {
     test_cookie_value_trimmed();
     test_cookie_encode();
@@ -249,6 +309,7 @@ int main(void) {
     test_cookie_large_value_and_attributes();
     test_cookie_rejects_invalid_attributes();
     test_cookie_scopes_and_prefixes();
+    test_cookie_set_ex();
     printf("All cookie tests passed!\n");
     return 0;
 }

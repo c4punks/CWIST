@@ -366,7 +366,7 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
     if (!reg) return NULL;
 
     size_t cap = 4096;
-    char *buf = malloc(cap);
+    char *buf = (char *)cwist_alloc(cap);
     if (!buf) return NULL;
     size_t len = 0;
 
@@ -408,7 +408,7 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
                                   type_str(m->type), m->name, sign, whole_s, fraction_s, m->name,
                                   m->name, m->name, m->name, cnt_s);
         if (need < 0) {
-            free(buf);
+            cwist_free(buf);
             return NULL;
         }
 
@@ -416,9 +416,9 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
         if (required > cap - len) {
             size_t new_cap = cap;
             while (required > new_cap - len) new_cap *= 2;
-            char *nb = realloc(buf, new_cap);
+            char *nb = (char *)cwist_realloc(buf, new_cap);
             if (!nb) {
-                free(buf);
+                cwist_free(buf);
                 return NULL;
             }
             buf = nb;
@@ -433,13 +433,14 @@ char *cwist_metrics_render_prometheus(const cwist_metrics_registry_t *reg) {
                                      type_str(m->type), m->name, sign, whole_s, fraction_s,
                                      m->name, m->name, m->name, m->name, cnt_s);
         if (written < 0 || (size_t)written >= cap - len) {
-            free(buf);
+            cwist_free(buf);
             return NULL;
         }
         len += (size_t)written;
     }
 
     buf[len] = '\0';
+    cwist_gc_scope_disown(buf);
     return buf;
 }
 
@@ -463,7 +464,7 @@ void cwist_metrics_serve_http(cwist_http_response *res) {
         return;
     }
     cwist_error_t body_err = cwist_sstring_assign(res->body, text);
-    free(text);
+    cwist_free(text);
     if (!cwist_error_is_ok(&body_err)) {
         cwist_error_dispose(&body_err);
         res->status_code = CWIST_HTTP_INTERNAL_ERROR;

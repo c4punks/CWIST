@@ -6,6 +6,9 @@
 #include <cwist/core/db/mysql.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/core/mem/gc.h>
+#include <ctype.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,9 +40,32 @@
 
 typedef __typeof__(*((MYSQL_BIND *)0)->is_null) cwist_mysql_bool_t;
 
+typedef enum {
+    CWIST_MYSQL_SSL_UNSET = 0,
+    CWIST_MYSQL_SSL_DISABLED = 1,
+    CWIST_MYSQL_SSL_PREFERRED = 2,
+    CWIST_MYSQL_SSL_REQUIRED = 3,
+} cwist_mysql_ssl_mode_t;
+
 struct cwist_mysql {
     MYSQL *conn;
     char last_error[512];
+    size_t pool_slot;
+    bool in_tx;
+};
+
+struct cwist_mysql_pool {
+    char *conninfo;
+    size_t size;
+    size_t idle_count;
+    size_t in_use;
+    cwist_mysql_t **conns;
+    size_t *idle_slots;
+    bool *leased;
+    bool closing;
+    _Atomic size_t acquire_refs;
+    pthread_mutex_t mtx;
+    pthread_cond_t cond;
 };
 
 static void mysql_set_last_error(cwist_mysql_t *mysql, const char *msg) {
@@ -94,11 +120,47 @@ static bool mysql_is_known_kv_key(const char *key, size_t len) {
     static const char *const known[] = {
         "host", "user", "password", "pass", "dbname", "database",
         "port", "connect_timeout", "read_timeout", "write_timeout",
+        "ssl_mode", "charset", "socket",
     };
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
         if (strlen(known[i]) == len && strncmp(known[i], key, len) == 0) return true;
     }
     return false;
+}
+
+static bool mysql_streq_ci(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static bool mysql_parse_ssl_mode(const char *val, cwist_mysql_ssl_mode_t *out_mode) {
+    if (!val || val[0] == '\0') return false;
+    if (mysql_streq_ci(val, "DISABLED")) {
+        *out_mode = CWIST_MYSQL_SSL_DISABLED;
+        return true;
+    }
+    if (mysql_streq_ci(val, "PREFERRED")) {
+        *out_mode = CWIST_MYSQL_SSL_PREFERRED;
+        return true;
+    }
+    if (mysql_streq_ci(val, "REQUIRED")) {
+        *out_mode = CWIST_MYSQL_SSL_REQUIRED;
+        return true;
+    }
+    return false;
+}
+
+static bool mysql_validate_charset(const char *charset) {
+    if (!charset || charset[0] == '\0') return false;
+    for (const char *p = charset; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (!isalnum(c) && c != '_' && c != '-') return false;
+    }
+    return true;
 }
 
 static bool mysql_validate_kv_keys(const char *conninfo) {
@@ -167,6 +229,49 @@ static bool mysql_parse_uint(const char *start, size_t len, unsigned int max, un
     return true;
 }
 
+static bool mysql_parse_uri_query(const char *query, cwist_mysql_ssl_mode_t *ssl_mode,
+                                  char *charset, size_t charset_cap,
+                                  char *unix_socket, size_t unix_socket_cap,
+                                  unsigned int *connect_timeout, unsigned int *read_timeout,
+                                  unsigned int *write_timeout) {
+    const char *p = query;
+    while (*p) {
+        const char *amp = strchr(p, '&');
+        size_t seg_len = amp ? (size_t)(amp - p) : strlen(p);
+        if (seg_len == 0) return false;
+        const char *eq = memchr(p, '=', seg_len);
+        if (!eq || eq == p) return false;
+        size_t key_len = (size_t)(eq - p);
+        const char *val_start = eq + 1;
+        size_t val_len = seg_len - key_len - 1;
+        char decoded[256];
+        if (!mysql_uri_component(decoded, sizeof(decoded), val_start, val_len)) return false;
+
+        if (key_len == 8 && strncmp(p, "ssl_mode", 8) == 0) {
+            if (!mysql_parse_ssl_mode(decoded, ssl_mode)) return false;
+        } else if (key_len == 7 && strncmp(p, "charset", 7) == 0) {
+            if (!mysql_validate_charset(decoded) || strlen(decoded) >= charset_cap) return false;
+            snprintf(charset, charset_cap, "%s", decoded);
+        } else if (key_len == 6 && strncmp(p, "socket", 6) == 0) {
+            if (decoded[0] == '\0' || strlen(decoded) >= unix_socket_cap) return false;
+            snprintf(unix_socket, unix_socket_cap, "%s", decoded);
+        } else if (key_len == 15 && strncmp(p, "connect_timeout", 15) == 0) {
+            if (!mysql_parse_uint(decoded, strlen(decoded), 86400, connect_timeout)) return false;
+        } else if (key_len == 12 && strncmp(p, "read_timeout", 12) == 0) {
+            if (!mysql_parse_uint(decoded, strlen(decoded), 86400, read_timeout)) return false;
+        } else if (key_len == 13 && strncmp(p, "write_timeout", 13) == 0) {
+            if (!mysql_parse_uint(decoded, strlen(decoded), 86400, write_timeout)) return false;
+        } else {
+            return false;
+        }
+
+        if (!amp) break;
+        p = amp + 1;
+        if (*p == '\0') return false;
+    }
+    return true;
+}
+
 cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
     if (!conninfo || conninfo[0] == '\0') return NULL;
 
@@ -184,10 +289,14 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
     char user[128] = "root";
     char password[128] = "";
     char dbname[128] = "";
+    char charset[64] = "";
+    char unix_socket[256] = "";
+    cwist_mysql_ssl_mode_t ssl_mode = CWIST_MYSQL_SSL_UNSET;
     unsigned int port = 3306;
     unsigned int connect_timeout = 5;
     unsigned int read_timeout = 30;
     unsigned int write_timeout = 30;
+    bool host_present = false;
     bool present;
 
     if (strncmp(conninfo, "mysql://", 8) == 0 || strncmp(conninfo, "mariadb://", 10) == 0) {
@@ -212,6 +321,7 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
             const char *close = memchr(p + 1, ']', (size_t)(authority_end - p - 1));
             if (!close || !mysql_uri_component(host, sizeof(host), p + 1, (size_t)(close - p - 1)))
                 goto invalid;
+            host_present = host[0] != '\0';
             if (close + 1 < authority_end) {
                 if (close[1] != ':' ||
                     !mysql_parse_uint(close + 2, (size_t)(authority_end - close - 2), 65535, &port))
@@ -225,6 +335,7 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
                  !mysql_parse_uint(colon + 1, (size_t)(authority_end - colon - 1), 65535, &port)))
                 goto invalid;
             if (!mysql_uri_component(host, sizeof(host), p, (size_t)(host_end - p))) goto invalid;
+            host_present = host[0] != '\0';
         }
         const char *query = NULL;
         if (slash && slash[1]) {
@@ -236,15 +347,19 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
             query = authority_end + 1;
         }
         if (query && *query != '\0') {
-            mysql_set_last_error(mysql, "unsupported MySQL URI query parameter");
-            goto invalid;
+            if (!mysql_parse_uri_query(query, &ssl_mode, charset, sizeof(charset),
+                                       unix_socket, sizeof(unix_socket),
+                                       &connect_timeout, &read_timeout, &write_timeout)) {
+                mysql_set_last_error(mysql, "unsupported MySQL URI query parameter");
+                goto invalid;
+            }
         }
     } else {
         if (!mysql_validate_kv_keys(conninfo)) {
             mysql_set_last_error(mysql, "unsupported MySQL connection option");
             goto invalid;
         }
-        if (!mysql_parse_kv_field(conninfo, "host", host, sizeof(host), &present) ||
+        if (!mysql_parse_kv_field(conninfo, "host", host, sizeof(host), &host_present) ||
             !mysql_parse_kv_field(conninfo, "user", user, sizeof(user), &present) ||
             !mysql_parse_kv_field(conninfo, "password", password, sizeof(password), &present))
             goto invalid;
@@ -271,6 +386,16 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
             goto invalid;
         if (present && !mysql_parse_uint(number, strlen(number), 86400, &write_timeout))
             goto invalid;
+        char ssl_buf[32] = "";
+        if (!mysql_parse_kv_field(conninfo, "ssl_mode", ssl_buf, sizeof(ssl_buf), &present))
+            goto invalid;
+        if (present && !mysql_parse_ssl_mode(ssl_buf, &ssl_mode)) goto invalid;
+        if (!mysql_parse_kv_field(conninfo, "charset", charset, sizeof(charset), &present))
+            goto invalid;
+        if (present && !mysql_validate_charset(charset)) goto invalid;
+        if (!mysql_parse_kv_field(conninfo, "socket", unix_socket, sizeof(unix_socket), &present))
+            goto invalid;
+        if (present && unix_socket[0] == '\0') goto invalid;
     }
 
     if (mysql_options(mysql->conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout) != 0 ||
@@ -278,9 +403,36 @@ cwist_mysql_t *cwist_mysql_connect(const char *conninfo) {
         mysql_options(mysql->conn, MYSQL_OPT_WRITE_TIMEOUT, &write_timeout) != 0)
         goto invalid;
 
+    if (charset[0] != '\0') {
+        if (mysql_options(mysql->conn, MYSQL_SET_CHARSET_NAME, charset) != 0) goto invalid;
+    }
+
+    if (unix_socket[0] != '\0') {
+        unsigned int proto = MYSQL_PROTOCOL_SOCKET;
+        if (mysql_options(mysql->conn, MYSQL_OPT_PROTOCOL, &proto) != 0) goto invalid;
+        if (!host_present) host[0] = '\0';
+    }
+
+    if (ssl_mode != CWIST_MYSQL_SSL_UNSET) {
+#if defined(LIBMARIADB) || defined(MARIADB_BASE_VERSION)
+        cwist_mysql_bool_t enforce = (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) ? 1 : 0;
+        if (mysql_options(mysql->conn, MYSQL_OPT_SSL_ENFORCE, &enforce) != 0) goto invalid;
+#elif defined(MYSQL_VERSION_ID) && MYSQL_VERSION_ID >= 50711
+        unsigned int mode = SSL_MODE_PREFERRED;
+        if (ssl_mode == CWIST_MYSQL_SSL_DISABLED) {
+            mode = SSL_MODE_DISABLED;
+        } else if (ssl_mode == CWIST_MYSQL_SSL_REQUIRED) {
+            mode = SSL_MODE_REQUIRED;
+        }
+        if (mysql_options(mysql->conn, MYSQL_OPT_SSL_MODE, &mode) != 0) goto invalid;
+#else
+        (void)ssl_mode;
+#endif
+    }
+
     if (!mysql_real_connect(mysql->conn, host[0] ? host : NULL, user[0] ? user : NULL,
-                            password[0] ? password : NULL, dbname[0] ? dbname : NULL, port, NULL,
-                            0)) {
+                            password[0] ? password : NULL, dbname[0] ? dbname : NULL, port,
+                            unix_socket[0] ? unix_socket : NULL, 0)) {
         mysql_set_last_error(mysql, mysql_error(mysql->conn));
         goto invalid;
     }
@@ -528,20 +680,244 @@ cleanup:
 }
 
 cwist_error_t cwist_mysql_begin(cwist_mysql_t *mysql) {
-    return cwist_mysql_exec(mysql, "START TRANSACTION;");
+    cwist_error_t err = cwist_mysql_exec(mysql, "START TRANSACTION;");
+    if (mysql && cwist_error_is_ok(&err)) mysql->in_tx = true;
+    return err;
 }
 
 cwist_error_t cwist_mysql_commit(cwist_mysql_t *mysql) {
-    return cwist_mysql_exec(mysql, "COMMIT;");
+    cwist_error_t err = cwist_mysql_exec(mysql, "COMMIT;");
+    if (mysql && cwist_error_is_ok(&err)) mysql->in_tx = false;
+    return err;
 }
 
 cwist_error_t cwist_mysql_rollback(cwist_mysql_t *mysql) {
-    return cwist_mysql_exec(mysql, "ROLLBACK;");
+    cwist_error_t err = cwist_mysql_exec(mysql, "ROLLBACK;");
+    if (mysql && cwist_error_is_ok(&err)) mysql->in_tx = false;
+    return err;
 }
 
 const char *cwist_mysql_last_error(cwist_mysql_t *mysql) {
     if (!mysql) return "";
     return mysql->last_error;
+}
+
+bool cwist_mysql_ping(cwist_mysql_t *mysql) {
+    if (!mysql || !mysql->conn) return false;
+    if (mysql_ping(mysql->conn) != 0) {
+        mysql_set_last_error(mysql, mysql_error(mysql->conn));
+        return false;
+    }
+    mysql_set_last_error(mysql, NULL);
+    return true;
+}
+
+static cwist_mysql_t *mysql_pool_acquire_locked(cwist_mysql_pool_t *pool, size_t *out_slot) {
+    if (pool->closing || pool->idle_count == 0) return NULL;
+    size_t slot = pool->idle_slots[--pool->idle_count];
+    pool->leased[slot] = true;
+    ++pool->in_use;
+    *out_slot = slot;
+    return pool->conns[slot];
+}
+
+static void mysql_pool_acquire_leave_locked(cwist_mysql_pool_t *pool) {
+    atomic_fetch_sub_explicit(&pool->acquire_refs, 1, memory_order_release);
+    if (pool->closing && atomic_load_explicit(&pool->acquire_refs, memory_order_acquire) == 0) {
+        pthread_cond_broadcast(&pool->cond);
+    }
+}
+
+cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size) {
+    if (!conninfo || conninfo[0] == '\0' || size == 0) return NULL;
+
+    cwist_mysql_pool_t *pool = (cwist_mysql_pool_t *)cwist_alloc(sizeof(*pool));
+    if (!pool) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pool);
+    memset(pool, 0, sizeof(*pool));
+
+    pool->conninfo = cwist_strdup(conninfo);
+    pool->conns = (cwist_mysql_t **)cwist_alloc_array(size, sizeof(*pool->conns));
+    pool->idle_slots = (size_t *)cwist_alloc_array(size, sizeof(*pool->idle_slots));
+    pool->leased = (bool *)cwist_alloc_array(size, sizeof(*pool->leased));
+    if (pool->conninfo && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->conninfo);
+    if (pool->conns && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->conns);
+    if (pool->idle_slots && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->idle_slots);
+    if (pool->leased && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->leased);
+
+    bool mutex_ready = false;
+    bool cond_ready = false;
+    if (!pool->conninfo || !pool->conns || !pool->idle_slots || !pool->leased) goto fail;
+
+    memset(pool->conns, 0, size * sizeof(*pool->conns));
+    memset(pool->idle_slots, 0, size * sizeof(*pool->idle_slots));
+    memset(pool->leased, 0, size * sizeof(*pool->leased));
+
+    if (pthread_mutex_init(&pool->mtx, NULL) != 0) goto fail;
+    mutex_ready = true;
+    if (pthread_cond_init(&pool->cond, NULL) != 0) goto fail;
+    cond_ready = true;
+
+    pool->size = size;
+    for (size_t i = 0; i < size; ++i) {
+        cwist_mysql_t *conn = cwist_mysql_connect(pool->conninfo);
+        if (!conn) goto fail;
+        conn->pool_slot = i;
+        pool->conns[i] = conn;
+        pool->idle_slots[pool->idle_count++] = i;
+    }
+    return pool;
+
+fail:
+    if (pool->conns) {
+        for (size_t i = 0; i < size; ++i) cwist_mysql_disconnect(pool->conns[i]);
+    }
+    if (cond_ready) pthread_cond_destroy(&pool->cond);
+    if (mutex_ready) pthread_mutex_destroy(&pool->mtx);
+    cwist_free(pool->leased);
+    cwist_free(pool->idle_slots);
+    cwist_free(pool->conns);
+    cwist_free(pool->conninfo);
+    cwist_free(pool);
+    return NULL;
+}
+
+void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool) {
+    if (!pool) return;
+    pthread_mutex_lock(&pool->mtx);
+    pool->closing = true;
+    pthread_cond_broadcast(&pool->cond);
+    while (pool->in_use != 0 ||
+           atomic_load_explicit(&pool->acquire_refs, memory_order_acquire) != 0) {
+        pthread_cond_wait(&pool->cond, &pool->mtx);
+    }
+    pthread_mutex_unlock(&pool->mtx);
+
+    for (size_t i = 0; i < pool->size; ++i) cwist_mysql_disconnect(pool->conns[i]);
+    pthread_cond_destroy(&pool->cond);
+    pthread_mutex_destroy(&pool->mtx);
+    cwist_free(pool->leased);
+    cwist_free(pool->idle_slots);
+    cwist_free(pool->conns);
+    cwist_free(pool->conninfo);
+    cwist_free(pool);
+}
+
+cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
+    if (!pool) return NULL;
+    atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
+    pthread_mutex_lock(&pool->mtx);
+    while (!pool->closing && pool->idle_count == 0) {
+        pthread_cond_wait(&pool->cond, &pool->mtx);
+    }
+    size_t slot = 0;
+    cwist_mysql_t *conn = mysql_pool_acquire_locked(pool, &slot);
+    mysql_pool_acquire_leave_locked(pool);
+    pthread_mutex_unlock(&pool->mtx);
+
+    if (!conn) return NULL;
+    if (!cwist_mysql_ping(conn)) {
+        cwist_mysql_t *fresh = cwist_mysql_connect(pool->conninfo);
+        if (fresh) {
+            fresh->pool_slot = slot;
+            cwist_mysql_disconnect(conn);
+            pthread_mutex_lock(&pool->mtx);
+            pool->conns[slot] = fresh;
+            pthread_mutex_unlock(&pool->mtx);
+            return fresh;
+        }
+        pthread_mutex_lock(&pool->mtx);
+        pool->leased[slot] = false;
+        pool->idle_slots[pool->idle_count++] = slot;
+        --pool->in_use;
+        if (pool->closing) {
+            pthread_cond_broadcast(&pool->cond);
+        } else {
+            pthread_cond_signal(&pool->cond);
+        }
+        pthread_mutex_unlock(&pool->mtx);
+        return NULL;
+    }
+    return conn;
+}
+
+void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
+    if (!pool || !conn) return;
+    pthread_mutex_lock(&pool->mtx);
+    size_t slot = conn->pool_slot;
+    if (slot >= pool->size || pool->conns[slot] != conn || !pool->leased[slot] ||
+        pool->idle_count >= pool->size) {
+        pthread_mutex_unlock(&pool->mtx);
+        return;
+    }
+    bool closing = pool->closing;
+    pthread_mutex_unlock(&pool->mtx);
+
+    if (!closing) {
+#ifdef SERVER_STATUS_IN_TRANS
+        bool in_tx = conn->in_tx ||
+                     (conn->conn && (conn->conn->server_status & SERVER_STATUS_IN_TRANS) != 0);
+#else
+        bool in_tx = conn->in_tx;
+#endif
+        if (in_tx) {
+            (void)cwist_mysql_rollback(conn);
+        }
+        if (!cwist_mysql_ping(conn)) {
+            cwist_mysql_t *fresh = cwist_mysql_connect(pool->conninfo);
+            if (fresh) {
+                fresh->pool_slot = slot;
+                cwist_mysql_disconnect(conn);
+                conn = fresh;
+            }
+        }
+    }
+
+    pthread_mutex_lock(&pool->mtx);
+    pool->conns[slot] = conn;
+    pool->leased[slot] = false;
+    pool->idle_slots[pool->idle_count++] = slot;
+    --pool->in_use;
+    if (pool->closing) {
+        pthread_cond_broadcast(&pool->cond);
+    } else {
+        pthread_cond_signal(&pool->cond);
+    }
+    pthread_mutex_unlock(&pool->mtx);
+}
+
+cwist_error_t cwist_mysql_pool_exec(cwist_mysql_pool_t *pool, const char *sql) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!pool || !sql) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    cwist_mysql_t *conn = cwist_mysql_pool_acquire(pool);
+    if (!conn) {
+        err.error.err_i16 = CWIST_ERROR_IO;
+        return err;
+    }
+    err = cwist_mysql_exec(conn, sql);
+    cwist_mysql_pool_release(pool, conn);
+    return err;
+}
+
+cwist_error_t cwist_mysql_pool_exec_params(cwist_mysql_pool_t *pool, const char *sql, int n_params,
+                                           const char *const *param_values, cJSON **out_rows) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (out_rows) *out_rows = NULL;
+    if (!pool || !sql || n_params < 0 || (n_params > 0 && !param_values)) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    cwist_mysql_t *conn = cwist_mysql_pool_acquire(pool);
+    if (!conn) {
+        err.error.err_i16 = CWIST_ERROR_IO;
+        return err;
+    }
+    err = cwist_mysql_exec_params(conn, sql, n_params, param_values, out_rows);
+    cwist_mysql_pool_release(pool, conn);
+    return err;
 }
 
 #else
@@ -605,6 +981,51 @@ cwist_error_t cwist_mysql_rollback(cwist_mysql_t *mysql) {
 const char *cwist_mysql_last_error(cwist_mysql_t *mysql) {
     (void)mysql;
     return "mysql support is disabled";
+}
+
+bool cwist_mysql_ping(cwist_mysql_t *mysql) {
+    (void)mysql;
+    return false;
+}
+
+cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size) {
+    (void)conninfo;
+    (void)size;
+    return NULL;
+}
+
+void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool) {
+    (void)pool;
+}
+
+cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool) {
+    (void)pool;
+    return NULL;
+}
+
+void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn) {
+    (void)pool;
+    (void)conn;
+}
+
+cwist_error_t cwist_mysql_pool_exec(cwist_mysql_pool_t *pool, const char *sql) {
+    (void)pool;
+    (void)sql;
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    return err;
+}
+
+cwist_error_t cwist_mysql_pool_exec_params(cwist_mysql_pool_t *pool, const char *sql, int n_params,
+                                           const char *const *param_values, cJSON **out_rows) {
+    (void)pool;
+    (void)sql;
+    (void)n_params;
+    (void)param_values;
+    if (out_rows) *out_rows = NULL;
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    return err;
 }
 
 #endif

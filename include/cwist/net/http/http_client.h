@@ -67,6 +67,42 @@ void cwist_http_client_set_follow_redirects(cwist_http_client *client, int follo
 void cwist_http_client_set_timeout_ms(cwist_http_client *client, int timeout_ms);
 
 /**
+ * @brief Set TCP/TLS connection timeout in milliseconds.
+ * @param client     Client handle.
+ * @param timeout_ms Connection timeout in milliseconds, 0 for libcurl default.
+ *                   Negative values are ignored.
+ */
+void cwist_http_client_set_connect_timeout_ms(cwist_http_client *client, long timeout_ms);
+
+/**
+ * @brief Configure an outbound HTTP/HTTPS/SOCKS proxy URL.
+ *
+ * Pass NULL to clear a previously configured proxy. Rejects empty URLs or
+ * strings containing control characters (CR/LF/CTLs).
+ *
+ * @param client    Client handle.
+ * @param proxy_url Proxy URL (e.g. "http://127.0.0.1:8080"), or NULL to clear.
+ * @return CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on failure.
+ */
+cwist_error_t cwist_http_client_set_proxy(cwist_http_client *client, const char *proxy_url);
+
+/**
+ * @brief Configure a client TLS certificate and optional private key (mTLS).
+ *
+ * Pass both @p cert_path and @p key_path as NULL to clear any configured
+ * client certificate. Passing @p cert_path alone is permitted when the PEM
+ * file contains both certificate and private key; passing @p key_path without
+ * @p cert_path is rejected.
+ *
+ * @param client    Client handle.
+ * @param cert_path Filesystem path to the client certificate PEM, or NULL.
+ * @param key_path  Filesystem path to the client private key PEM, or NULL.
+ * @return CWIST_ERR_INT16 with err_i16 == 0 on success, -1 on failure.
+ */
+cwist_error_t cwist_http_client_set_client_cert(cwist_http_client *client, const char *cert_path,
+                                                const char *key_path);
+
+/**
  * @brief Allow file:// requests only below a configured directory.
  *
  * File URLs are rejected by default. The root is canonicalized when set, and

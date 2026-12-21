@@ -39,6 +39,31 @@ cwist_error_t cwist_nats_subscribe(cwist_nats_t *nats, const char *subject, cwis
 cwist_error_t cwist_nats_publish_string(cwist_nats_t *nats, const char *subject, const char *data);
 
 /**
+ * @brief Publish a binary payload without forcing a blocking per-message flush RTT.
+ *
+ * Call cwist_nats_flush() explicitly when batch delivery confirmation is needed.
+ */
+cwist_error_t cwist_nats_publish_bytes(cwist_nats_t *nc, const char *subject, const void *data,
+                                       size_t len);
+
+/**
+ * @brief Flush buffered outgoing NATS messages with an optional timeout in milliseconds.
+ *
+ * A @p timeout_ms of 0 uses the library default flush timeout; negative values return
+ * CWIST_ERROR_INVALID_PARAM.
+ */
+cwist_error_t cwist_nats_flush(cwist_nats_t *nc, int timeout_ms);
+
+/**
+ * @brief Unsubscribe and cleanly destroy the active subscription on @p nc.
+ *
+ * Waits until any in-flight message callback returns before destroying the subscription.
+ * Calling on a handle with no active subscription is a no-op returning 0.
+ * Do not call from inside the message callback.
+ */
+cwist_error_t cwist_nats_unsubscribe(cwist_nats_t *nc);
+
+/**
  * @brief Dispatch incoming messages.
  */
 void cwist_nats_dispatch(cwist_nats_t *nats);

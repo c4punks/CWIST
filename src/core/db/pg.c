@@ -11,6 +11,8 @@
 #include <string.h>
 #include <errno.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 
 #if defined(CWIST_HAS_LIBPQ)
@@ -33,10 +35,27 @@
 #define CWIST_PG_MAX_FIELDS 4096
 #define CWIST_PG_MAX_ROWS 100000
 #define CWIST_PG_MAX_CELL_BYTES (16U * 1024U * 1024U)
+#define CWIST_PG_DEFAULT_QUERY_TIMEOUT_MS 30000
 
 struct cwist_pg {
     PGconn *conn;
     char last_error[512];
+    int query_timeout_ms;
+    size_t pool_slot;
+};
+
+struct cwist_pg_pool {
+    char *conninfo;
+    size_t size;
+    size_t idle_count;
+    size_t in_use;
+    cwist_pg_t **conns;
+    size_t *idle_slots;
+    bool *leased;
+    bool closing;
+    _Atomic size_t acquire_refs;
+    pthread_mutex_t mtx;
+    pthread_cond_t cond;
 };
 
 static void set_last_error(cwist_pg_t *pg, const char *msg) {
@@ -95,7 +114,9 @@ static int pg_flush(cwist_pg_t *pg, long long deadline) {
 
 static PGresult *pg_results(cwist_pg_t *pg, const char *sql, int n_params,
                             const char *const *param_values) {
-    long long deadline = pg_now_ms() + 30000;
+    int timeout_ms = pg->query_timeout_ms > 0 ? pg->query_timeout_ms
+                                              : CWIST_PG_DEFAULT_QUERY_TIMEOUT_MS;
+    long long deadline = pg_now_ms() + timeout_ms;
     int sent = n_params >= 0 ? PQsendQueryParams(pg->conn, sql, n_params, NULL,
                                                  param_values, NULL, NULL, 0)
                              : PQsendQuery(pg->conn, sql);
@@ -139,6 +160,7 @@ cwist_pg_t *cwist_pg_connect(const char *conninfo) {
     cwist_pg_t *pg = (cwist_pg_t *)cwist_alloc(sizeof(*pg));
     if (!pg) return NULL;
     memset(pg, 0, sizeof(*pg));
+    pg->query_timeout_ms = CWIST_PG_DEFAULT_QUERY_TIMEOUT_MS;
 
     pg->conn = PQconnectStart(conninfo);
     if (!pg->conn) {
@@ -317,6 +339,245 @@ const char *cwist_pg_last_error(cwist_pg_t *pg) {
     return pg->last_error;
 }
 
+bool cwist_pg_ping(cwist_pg_t *pg) {
+    if (!pg || !pg->conn) return false;
+    if (PQstatus(pg->conn) != CONNECTION_OK) {
+        set_last_error(pg, PQerrorMessage(pg->conn));
+        return false;
+    }
+    PGresult *res = pg_results(pg, "SELECT 1;", -1, NULL);
+    if (!res) {
+        pg_abort_connection(pg);
+        return false;
+    }
+    ExecStatusType status = PQresultStatus(res);
+    bool ok = (status == PGRES_TUPLES_OK || status == PGRES_COMMAND_OK);
+    if (!ok) {
+        set_last_error(pg, PQresultErrorMessage(res));
+    } else {
+        set_last_error(pg, NULL);
+    }
+    PQclear(res);
+    return ok;
+}
+
+void cwist_pg_set_timeout_ms(cwist_pg_t *pg, int query_timeout_ms) {
+    if (!pg) return;
+    pg->query_timeout_ms = query_timeout_ms > 0 ? query_timeout_ms
+                                                : CWIST_PG_DEFAULT_QUERY_TIMEOUT_MS;
+}
+
+static cwist_pg_t *pg_pool_acquire_locked(cwist_pg_pool_t *pool, size_t *out_slot) {
+    if (pool->closing || pool->idle_count == 0) return NULL;
+    size_t slot = pool->idle_slots[--pool->idle_count];
+    pool->leased[slot] = true;
+    ++pool->in_use;
+    *out_slot = slot;
+    return pool->conns[slot];
+}
+
+static void pg_pool_acquire_leave_locked(cwist_pg_pool_t *pool) {
+    atomic_fetch_sub_explicit(&pool->acquire_refs, 1, memory_order_release);
+    if (pool->closing && atomic_load_explicit(&pool->acquire_refs, memory_order_acquire) == 0) {
+        pthread_cond_broadcast(&pool->cond);
+    }
+}
+
+cwist_pg_pool_t *cwist_pg_pool_create(const char *conninfo, size_t size) {
+    if (!conninfo || conninfo[0] == '\0' || size == 0) return NULL;
+
+    cwist_pg_pool_t *pool = (cwist_pg_pool_t *)cwist_alloc(sizeof(*pool));
+    if (!pool) return NULL;
+    if (cwist_full_gc_enabled()) cwist_gc_scope_disown(pool);
+    memset(pool, 0, sizeof(*pool));
+
+    pool->conninfo = cwist_strdup(conninfo);
+    pool->conns = (cwist_pg_t **)cwist_alloc_array(size, sizeof(*pool->conns));
+    pool->idle_slots = (size_t *)cwist_alloc_array(size, sizeof(*pool->idle_slots));
+    pool->leased = (bool *)cwist_alloc_array(size, sizeof(*pool->leased));
+    if (pool->conninfo && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->conninfo);
+    if (pool->conns && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->conns);
+    if (pool->idle_slots && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->idle_slots);
+    if (pool->leased && cwist_full_gc_enabled()) cwist_gc_scope_disown(pool->leased);
+
+    bool mutex_ready = false;
+    bool cond_ready = false;
+    if (!pool->conninfo || !pool->conns || !pool->idle_slots || !pool->leased) goto fail;
+
+    memset(pool->conns, 0, size * sizeof(*pool->conns));
+    memset(pool->idle_slots, 0, size * sizeof(*pool->idle_slots));
+    memset(pool->leased, 0, size * sizeof(*pool->leased));
+
+    if (pthread_mutex_init(&pool->mtx, NULL) != 0) goto fail;
+    mutex_ready = true;
+    if (pthread_cond_init(&pool->cond, NULL) != 0) goto fail;
+    cond_ready = true;
+
+    pool->size = size;
+    for (size_t i = 0; i < size; ++i) {
+        cwist_pg_t *conn = cwist_pg_connect(pool->conninfo);
+        if (!conn) goto fail;
+        conn->pool_slot = i;
+        pool->conns[i] = conn;
+        pool->idle_slots[pool->idle_count++] = i;
+    }
+    return pool;
+
+fail:
+    if (pool->conns) {
+        for (size_t i = 0; i < size; ++i) cwist_pg_disconnect(pool->conns[i]);
+    }
+    if (cond_ready) pthread_cond_destroy(&pool->cond);
+    if (mutex_ready) pthread_mutex_destroy(&pool->mtx);
+    cwist_free(pool->leased);
+    cwist_free(pool->idle_slots);
+    cwist_free(pool->conns);
+    cwist_free(pool->conninfo);
+    cwist_free(pool);
+    return NULL;
+}
+
+void cwist_pg_pool_destroy(cwist_pg_pool_t *pool) {
+    if (!pool) return;
+    pthread_mutex_lock(&pool->mtx);
+    pool->closing = true;
+    pthread_cond_broadcast(&pool->cond);
+    while (pool->in_use != 0 ||
+           atomic_load_explicit(&pool->acquire_refs, memory_order_acquire) != 0) {
+        pthread_cond_wait(&pool->cond, &pool->mtx);
+    }
+    pthread_mutex_unlock(&pool->mtx);
+
+    for (size_t i = 0; i < pool->size; ++i) cwist_pg_disconnect(pool->conns[i]);
+    pthread_cond_destroy(&pool->cond);
+    pthread_mutex_destroy(&pool->mtx);
+    cwist_free(pool->leased);
+    cwist_free(pool->idle_slots);
+    cwist_free(pool->conns);
+    cwist_free(pool->conninfo);
+    cwist_free(pool);
+}
+
+cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
+    if (!pool) return NULL;
+    atomic_fetch_add_explicit(&pool->acquire_refs, 1, memory_order_acquire);
+    pthread_mutex_lock(&pool->mtx);
+    while (!pool->closing && pool->idle_count == 0) {
+        pthread_cond_wait(&pool->cond, &pool->mtx);
+    }
+    size_t slot = 0;
+    cwist_pg_t *conn = pg_pool_acquire_locked(pool, &slot);
+    pg_pool_acquire_leave_locked(pool);
+    pthread_mutex_unlock(&pool->mtx);
+
+    if (!conn) return NULL;
+    if (!cwist_pg_is_connected(conn)) {
+        int saved_timeout = conn->query_timeout_ms;
+        cwist_pg_t *fresh = cwist_pg_connect(pool->conninfo);
+        if (fresh) {
+            fresh->query_timeout_ms = saved_timeout;
+            fresh->pool_slot = slot;
+            cwist_pg_disconnect(conn);
+            pthread_mutex_lock(&pool->mtx);
+            pool->conns[slot] = fresh;
+            pthread_mutex_unlock(&pool->mtx);
+            return fresh;
+        }
+        pthread_mutex_lock(&pool->mtx);
+        pool->leased[slot] = false;
+        pool->idle_slots[pool->idle_count++] = slot;
+        --pool->in_use;
+        if (pool->closing) {
+            pthread_cond_broadcast(&pool->cond);
+        } else {
+            pthread_cond_signal(&pool->cond);
+        }
+        pthread_mutex_unlock(&pool->mtx);
+        return NULL;
+    }
+    return conn;
+}
+
+void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
+    if (!pool || !conn) return;
+    pthread_mutex_lock(&pool->mtx);
+    size_t slot = conn->pool_slot;
+    if (slot >= pool->size || pool->conns[slot] != conn || !pool->leased[slot] ||
+        pool->idle_count >= pool->size) {
+        pthread_mutex_unlock(&pool->mtx);
+        return;
+    }
+    bool closing = pool->closing;
+    pthread_mutex_unlock(&pool->mtx);
+
+    if (!closing) {
+        if (conn->conn && PQstatus(conn->conn) == CONNECTION_OK) {
+            PGTransactionStatusType tx = PQtransactionStatus(conn->conn);
+            if (tx == PQTRANS_INTRANS || tx == PQTRANS_INERROR) {
+                (void)cwist_pg_rollback(conn);
+            }
+        }
+        bool healthy = cwist_pg_is_connected(conn) &&
+                       PQtransactionStatus(conn->conn) == PQTRANS_IDLE;
+        if (!healthy) {
+            int saved_timeout = conn->query_timeout_ms;
+            cwist_pg_t *fresh = cwist_pg_connect(pool->conninfo);
+            if (fresh) {
+                fresh->query_timeout_ms = saved_timeout;
+                fresh->pool_slot = slot;
+                cwist_pg_disconnect(conn);
+                conn = fresh;
+            }
+        }
+    }
+
+    pthread_mutex_lock(&pool->mtx);
+    pool->conns[slot] = conn;
+    pool->leased[slot] = false;
+    pool->idle_slots[pool->idle_count++] = slot;
+    --pool->in_use;
+    if (pool->closing) {
+        pthread_cond_broadcast(&pool->cond);
+    } else {
+        pthread_cond_signal(&pool->cond);
+    }
+    pthread_mutex_unlock(&pool->mtx);
+}
+
+cwist_error_t cwist_pg_pool_exec(cwist_pg_pool_t *pool, const char *sql) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (!pool || !sql) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    cwist_pg_t *conn = cwist_pg_pool_acquire(pool);
+    if (!conn) {
+        err.error.err_i16 = CWIST_ERROR_IO;
+        return err;
+    }
+    err = cwist_pg_exec(conn, sql);
+    cwist_pg_pool_release(pool, conn);
+    return err;
+}
+
+cwist_error_t cwist_pg_pool_exec_params(cwist_pg_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values, cJSON **out_rows) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    if (out_rows) *out_rows = NULL;
+    if (!pool || !sql || n_params < 0 || (n_params > 0 && !param_values)) {
+        err.error.err_i16 = CWIST_ERROR_INVALID_PARAM;
+        return err;
+    }
+    cwist_pg_t *conn = cwist_pg_pool_acquire(pool);
+    if (!conn) {
+        err.error.err_i16 = CWIST_ERROR_IO;
+        return err;
+    }
+    err = cwist_pg_exec_params(conn, sql, n_params, param_values, out_rows);
+    cwist_pg_pool_release(pool, conn);
+    return err;
+}
+
 #else
 
 /* Stubs when CWIST_HAS_LIBPQ is not enabled or libpq header is absent */
@@ -374,6 +635,56 @@ cwist_error_t cwist_pg_rollback(cwist_pg_t *pg) {
 const char *cwist_pg_last_error(cwist_pg_t *pg) {
     (void)pg;
     return "libpq support is disabled";
+}
+
+bool cwist_pg_ping(cwist_pg_t *pg) {
+    (void)pg;
+    return false;
+}
+
+void cwist_pg_set_timeout_ms(cwist_pg_t *pg, int query_timeout_ms) {
+    (void)pg;
+    (void)query_timeout_ms;
+}
+
+cwist_pg_pool_t *cwist_pg_pool_create(const char *conninfo, size_t size) {
+    (void)conninfo;
+    (void)size;
+    return NULL;
+}
+
+void cwist_pg_pool_destroy(cwist_pg_pool_t *pool) {
+    (void)pool;
+}
+
+cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
+    (void)pool;
+    return NULL;
+}
+
+void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
+    (void)pool;
+    (void)conn;
+}
+
+cwist_error_t cwist_pg_pool_exec(cwist_pg_pool_t *pool, const char *sql) {
+    (void)pool;
+    (void)sql;
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    return err;
+}
+
+cwist_error_t cwist_pg_pool_exec_params(cwist_pg_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values, cJSON **out_rows) {
+    (void)pool;
+    (void)sql;
+    (void)n_params;
+    (void)param_values;
+    if (out_rows) *out_rows = NULL;
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = -1;
+    return err;
 }
 
 #endif

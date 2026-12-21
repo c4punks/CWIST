@@ -12,6 +12,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <zlib.h>
 
 /* Output buffer shared by all round-trip tests. */
 #define OUT_CAP 65536
@@ -118,6 +119,109 @@ static void test_independent_mw_thresholds(void) {
     printf("  OK\n");
 }
 
+static char g_static_asset[512];
+static char g_static_asset_copy[512];
+static int g_ptr_cleanup_calls;
+static const char *g_ptr_mime = "text/css";
+
+static void ptr_asset_cleanup(const void *ptr, size_t len, void *ctx) {
+    (void)ptr;
+    (void)len;
+    (void)ctx;
+    g_ptr_cleanup_calls++;
+}
+
+static void ptr_body_handler(cwist_http_request *req, cwist_http_response *res) {
+    (void)req;
+    res->status_code = CWIST_HTTP_OK;
+    cwist_http_header_add(&res->headers, "Content-Type", g_ptr_mime);
+    cwist_http_header_add(&res->headers, "ETag", "\"asset-v1\"");
+    cwist_http_header_add(&res->headers, "Content-Length", "512");
+    res->is_ptr_body = true;
+    res->ptr_body = g_static_asset;
+    res->ptr_body_len = sizeof(g_static_asset);
+    res->ptr_body_cleanup = ptr_asset_cleanup;
+    res->ptr_body_cleanup_ctx = NULL;
+}
+
+static void test_ptr_body_compression(void) {
+    printf("test_ptr_body_compression...\n");
+    for (size_t i = 0; i < sizeof(g_static_asset); ++i) {
+        g_static_asset[i] = (char)('a' + (i % 26));
+    }
+    memcpy(g_static_asset_copy, g_static_asset, sizeof(g_static_asset));
+
+    cwist_compress_unregister_all();
+    cwist_compress_register_backend(cwist_compress_backend_gzip());
+    cwist_middleware_func mw = cwist_mw_compress(64);
+    assert(mw != NULL);
+
+    /* 1. Eligible text/css ptr_body compresses into res->body without mutating source. */
+    g_ptr_mime = "text/css";
+    g_ptr_cleanup_calls = 0;
+    cwist_http_request *req = cwist_http_request_create();
+    cwist_http_response *res = cwist_http_response_create();
+    cwist_http_header_add(&req->headers, "Accept-Encoding", "gzip");
+    mw(req, res, ptr_body_handler);
+
+    const char *ce = cwist_http_header_get(res->headers, "Content-Encoding");
+    assert(ce != NULL && strcmp(ce, "gzip") == 0);
+    assert(!res->is_ptr_body);
+    assert(res->body != NULL && res->body->size > 0 && res->body->size < sizeof(g_static_asset));
+    assert(g_ptr_cleanup_calls == 1);
+    assert(memcmp(g_static_asset, g_static_asset_copy, sizeof(g_static_asset)) == 0);
+    assert(cwist_http_header_get(res->headers, "Content-Length") == NULL);
+    const char *etag = cwist_http_header_get(res->headers, "ETag");
+    assert(etag != NULL && strcmp(etag, "W/\"asset-v1\"") == 0);
+
+    /* Verify decompressed payload matches original borrowed buffer byte-for-byte. */
+    z_stream zs = {0};
+    assert(inflateInit2(&zs, 15 + 16) == Z_OK);
+    unsigned char out[1024];
+    zs.next_in = (Bytef *)res->body->data;
+    zs.avail_in = (uInt)res->body->size;
+    zs.next_out = out;
+    zs.avail_out = sizeof(out);
+    assert(inflate(&zs, Z_FINISH) == Z_STREAM_END);
+    size_t out_len = sizeof(out) - zs.avail_out;
+    inflateEnd(&zs);
+    assert(out_len == sizeof(g_static_asset));
+    assert(memcmp(out, g_static_asset_copy, sizeof(g_static_asset)) == 0);
+
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    /* 2. Precompressed MIME type (image/png) leaves ptr_body untouched. */
+    g_ptr_mime = "image/png";
+    g_ptr_cleanup_calls = 0;
+    req = cwist_http_request_create();
+    res = cwist_http_response_create();
+    cwist_http_header_add(&req->headers, "Accept-Encoding", "gzip");
+    mw(req, res, ptr_body_handler);
+    assert(cwist_http_header_get(res->headers, "Content-Encoding") == NULL);
+    assert(res->is_ptr_body && res->ptr_body == g_static_asset);
+    assert(g_ptr_cleanup_calls == 0);
+    cwist_http_response_destroy(res);
+    assert(g_ptr_cleanup_calls == 1); /* cleanup runs on response destroy */
+    cwist_http_request_destroy(req);
+
+    /* 3. Below min_size leaves ptr_body untouched. */
+    g_ptr_mime = "text/css";
+    g_ptr_cleanup_calls = 0;
+    cwist_middleware_func mw_high = cwist_mw_compress(1024);
+    req = cwist_http_request_create();
+    res = cwist_http_response_create();
+    cwist_http_header_add(&req->headers, "Accept-Encoding", "gzip");
+    mw_high(req, res, ptr_body_handler);
+    assert(cwist_http_header_get(res->headers, "Content-Encoding") == NULL);
+    assert(res->is_ptr_body && res->ptr_body == g_static_asset);
+    cwist_http_response_destroy(res);
+    cwist_http_request_destroy(req);
+
+    cwist_compress_unregister_all();
+    printf("  OK\n");
+}
+
 int main(void) {
     const cwist_compress_backend *deflate = cwist_compress_backend_deflate();
     const cwist_compress_backend *zstd    = cwist_compress_backend_zstd();
@@ -131,6 +235,7 @@ int main(void) {
     test_distinct_names();
     test_register_unregister();
     test_independent_mw_thresholds();
+    test_ptr_body_compression();
 
     printf("All test_compress_backends tests passed.\n");
     return 0;

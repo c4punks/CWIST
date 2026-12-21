@@ -2146,6 +2146,35 @@ void cwist_http3_client_get_datagram_stats(cwist_http3_client *client,
  *        result is checked with cwist_error_is_ok() and then released.
  */
 static bool h3c_header_add(cwist_http_header_node **headers, const char *key, const char *value) {
+    if (!headers || !key || !value) return false;
+    if (strcmp(key, ":protocol") == 0) {
+        if (!h3c_field_value_valid(value, strlen(value))) return false;
+        cwist_http_header_node *node = (cwist_http_header_node *)cwist_alloc(sizeof(*node));
+        if (!node) return false;
+        node->key = cwist_sstring_create();
+        node->value = cwist_sstring_create();
+        if (!node->key || !node->value) {
+            cwist_sstring_destroy(node->key);
+            cwist_sstring_destroy(node->value);
+            cwist_free(node);
+            return false;
+        }
+        cwist_error_t ke = cwist_sstring_assign(node->key, key);
+        cwist_error_t ve = cwist_sstring_assign(node->value, value);
+        bool ok = cwist_error_is_ok(&ke) && cwist_error_is_ok(&ve);
+        cwist_error_dispose(&ke);
+        cwist_error_dispose(&ve);
+        if (!ok) {
+            cwist_sstring_destroy(node->key);
+            cwist_sstring_destroy(node->value);
+            cwist_free(node);
+            return false;
+        }
+        node->arena_owned = false;
+        node->next = *headers;
+        *headers = node;
+        return true;
+    }
     cwist_error_t err = cwist_http_header_add(headers, key, value);
     bool ok = cwist_error_is_ok(&err);
     cwist_error_dispose(&err);

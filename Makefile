@@ -1677,7 +1677,8 @@ TEST_TARGETS = test_worker_affinity \
                test_css_composer \
                test_multipart \
                test_http_wave5 \
-               test_tls_chain_ssrf
+               test_tls_chain_ssrf \
+               test_api_coverage_burn
 
 FUZZ_TARGETS = fuzz_seq fuzz_http1 fuzz_http2 fuzz_http3 fuzz_websocket fuzz_proxy
 
@@ -2158,6 +2159,10 @@ test_https: $(LIB_NAME) tests/test_https.c
 test_http_wave5: $(LIB_NAME) tests/test_http_wave5.c
 	$(CC) $(CFLAGS) -o test_http_wave5 tests/test_http_wave5.c $(LIB_NAME) $(LIBS)
 	./test_http_wave5
+
+test_api_coverage_burn: $(LIB_NAME) tests/test_api_coverage_burn.c
+	$(CC) $(CFLAGS) -o test_api_coverage_burn tests/test_api_coverage_burn.c $(LIB_NAME) $(LIBS)
+	./test_api_coverage_burn
 
 ifneq ($(CWIST_TLS),mbedtls)
 test_tls_chain_ssrf: $(LIB_NAME) tests/test_tls_chain_ssrf.c

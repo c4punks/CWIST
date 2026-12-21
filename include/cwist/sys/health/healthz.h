@@ -10,7 +10,9 @@
 #define __CWIST_HEALTHZ_H__
 
 #include <cwist/net/http/http.h>
+#include <cwist/sys/err/cwist_err.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +38,17 @@ typedef struct cwist_health_probe {
 
 /** @brief User-provided probe callback. */
 typedef cwist_health_probe_t (*cwist_health_probe_fn)(void *ctx);
+
+/** @brief Probe kind bitmask flags for liveness and readiness filtering. */
+#define CWIST_HEALTHZ_LIVENESS  1
+#define CWIST_HEALTHZ_READINESS 2
+#define CWIST_HEALTHZ_ALL       3
+
+/** @brief Opaque healthz registry handle (pass NULL for the default global registry). */
+typedef struct cwist_healthz cwist_healthz_t;
+
+/** @brief Alias for user-provided probe callback. */
+typedef cwist_health_probe_fn cwist_healthz_probe_fn;
 
 /* -------------------------------------------------------------------------
  * Registry
@@ -118,6 +131,41 @@ void cwist_healthz_unregister(const char *name);
  */
 void cwist_healthz_run(cwist_health_probe_t *out_probes, size_t max_probes, size_t *out_count,
                        cwist_health_status_t *out_overall);
+
+/**
+ * @brief Register a probe tagged with liveness/readiness kind flags.
+ *
+ * Pass NULL for @p hz to target the default process-wide registry. The probe
+ * name is copied internally and may be unregistered via
+ * cwist_healthz_unregister().
+ *
+ * @param hz        Registry handle (NULL for default global registry).
+ * @param name      Non-empty probe name; copied.
+ * @param fn        Probe callback.
+ * @param user_data Opaque context passed to @p fn.
+ * @param flags     Non-zero bitmask of CWIST_HEALTHZ_LIVENESS /
+ *                  CWIST_HEALTHZ_READINESS / CWIST_HEALTHZ_ALL.
+ * @return CWIST_SUCCESS on success, or an error on invalid input/OOM/full table.
+ */
+cwist_error_t cwist_healthz_add_probe_ex(cwist_healthz_t *hz, const char *name,
+                                         cwist_healthz_probe_fn fn, void *user_data, int flags);
+
+/**
+ * @brief Evaluate probes matching @p kind and optionally serialize JSON output.
+ *
+ * Runs only active probes whose flags intersect @p kind. When @p out_json is
+ * non-NULL and @p out_cap > 0, writes the JSON summary payload
+ * (`{"status":...,"probes":[...]}`) into @p out_json.
+ *
+ * @param hz       Registry handle (NULL for default global registry).
+ * @param kind     Non-zero bitmask of CWIST_HEALTHZ_LIVENESS /
+ *                 CWIST_HEALTHZ_READINESS / CWIST_HEALTHZ_ALL.
+ * @param out_json Optional buffer receiving the JSON response body.
+ * @param out_cap  Capacity of @p out_json in bytes.
+ * @return true when overall status is CWIST_HEALTH_OK (and JSON serialization
+ *         succeeded if requested), false otherwise.
+ */
+bool cwist_healthz_check_kind(cwist_healthz_t *hz, int kind, char *out_json, size_t out_cap);
 
 /* -------------------------------------------------------------------------
  * HTTP integration

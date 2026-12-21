@@ -320,6 +320,96 @@ static void test_preamble_and_padding(void) {
     for (size_t i = 0; i < 2; i++) assert(cwist_multipart_parse(bad[i], strlen(bad[i]), "xyz") == NULL);
 }
 
+static void test_rfc5987_filename_star(void) {
+    printf("Testing RFC 5987/8187 filename* decoding...\n");
+
+    /* filename* preferred over fallback filename, UTF-8 multi-byte + space. */
+    static const char prefer_ext[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"doc\"; filename=\"fallback.txt\"; "
+        "filename*=UTF-8''%E2%9C%93%20report%2B1.txt\r\n"
+        "\r\n"
+        "ok\r\n"
+        "--" B "--\r\n";
+    cwist_multipart_result *r = cwist_multipart_parse(prefer_ext, sizeof(prefer_ext) - 1, B);
+    assert(r != NULL && r->fields != NULL);
+    assert(r->fields->filename != NULL);
+    assert(strcmp(r->fields->filename, "\xE2\x9C\x93 report+1.txt") == 0);
+    cwist_multipart_result_destroy(r);
+
+    /* Reverse parameter order + language tag still prefers filename*. */
+    static const char reverse_order[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"doc\"; FILENAME*=utf-8'ko'%ED%95%9C%EA%B8%80.pdf; "
+        "filename=\"ascii.pdf\"\r\n"
+        "\r\n"
+        "pdf\r\n"
+        "--" B "--\r\n";
+    r = cwist_multipart_parse(reverse_order, sizeof(reverse_order) - 1, B);
+    assert(r != NULL && r->fields != NULL && r->fields->filename != NULL);
+    assert(strcmp(r->fields->filename, "\xED\x95\x9C\xEA\xB8\x80.pdf") == 0);
+    cwist_multipart_result_destroy(r);
+
+    /* filename* alone (without plain filename) works. */
+    static const char ext_only[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"only\"; filename*=UTF-8''my%20file.txt\r\n"
+        "\r\n"
+        "x\r\n"
+        "--" B "--\r\n";
+    r = cwist_multipart_parse(ext_only, sizeof(ext_only) - 1, B);
+    assert(r != NULL && r->fields != NULL && r->fields->filename != NULL);
+    assert(strcmp(r->fields->filename, "my file.txt") == 0);
+    cwist_multipart_result_destroy(r);
+
+    /* ISO-8859-1 converts high bytes to UTF-8. */
+    static const char latin1[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"lat\"; filename*=ISO-8859-1''%A3%20rates.txt\r\n"
+        "\r\n"
+        "x\r\n"
+        "--" B "--\r\n";
+    r = cwist_multipart_parse(latin1, sizeof(latin1) - 1, B);
+    assert(r != NULL && r->fields != NULL && r->fields->filename != NULL);
+    assert(strcmp(r->fields->filename, "\xC2\xA3 rates.txt") == 0);
+    cwist_multipart_result_destroy(r);
+
+    /* Malformed filename* forms are rejected cleanly. */
+    static const char bad_nul[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"f\"; filename*=UTF-8''evil%00.txt\r\n"
+        "\r\n"
+        "x\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(bad_nul, sizeof(bad_nul) - 1, B) == NULL);
+
+    static const char bad_hex[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"f\"; filename*=UTF-8''bad%ZZ.txt\r\n"
+        "\r\n"
+        "x\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(bad_hex, sizeof(bad_hex) - 1, B) == NULL);
+
+    static const char bad_missing_quotes[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"f\"; filename*=UTF-8_no_quotes.txt\r\n"
+        "\r\n"
+        "x\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(bad_missing_quotes, sizeof(bad_missing_quotes) - 1, B) == NULL);
+
+    static const char bad_charset[] =
+        "--" B "\r\n"
+        "Content-Disposition: form-data; name=\"f\"; filename*=UTF-16''a.txt\r\n"
+        "\r\n"
+        "x\r\n"
+        "--" B "--\r\n";
+    assert(cwist_multipart_parse(bad_charset, sizeof(bad_charset) - 1, B) == NULL);
+
+    printf("  Passed.\n");
+}
+
 int main(void) {
     test_preamble_and_padding();
     test_basic_two_fields();
@@ -329,6 +419,7 @@ int main(void) {
     test_long_disposition_parameters();
     test_disposition_parameter_forms();
     test_extract_boundary();
+    test_rfc5987_filename_star();
     printf("All multipart tests passed.\n");
     return 0;
 }

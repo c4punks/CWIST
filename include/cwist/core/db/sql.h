@@ -73,6 +73,36 @@ cwist_error_t cwist_db_exec(cwist_db *db, const char *sql);
 cwist_error_t cwist_db_query(cwist_db *db, const char *sql, cJSON **result);
 
 /**
+ * Execute a parameterized non-query SQL statement (INSERT, UPDATE, DELETE, etc.).
+ * NULL entries in @p param_values are bound with sqlite3_bind_null();
+ * non-NULL entries are bound with sqlite3_bind_text(..., SQLITE_TRANSIENT).
+ *
+ * @param db           Open database handle.
+ * @param sql          Single SQL statement with ? / ?N placeholders.
+ * @param n_params     Number of bound parameters (>= 0).
+ * @param param_values Array of @p n_params nullable C strings.
+ * @return Tagged CWIST error; err_i16 == 0 on success.
+ */
+cwist_error_t cwist_db_exec_params(cwist_db *db, const char *sql, int n_params,
+                                   const char *const *param_values);
+
+/**
+ * Execute a parameterized SQL query and return results as a cJSON Array of Objects.
+ * Column values follow the same representation as cwist_db_query(): non-NULL values
+ * become JSON strings and SQL NULL becomes JSON null.
+ * The `result` pointer is reset to NULL on entry and left NULL on failure.
+ *
+ * @param db           Open database handle.
+ * @param sql          Single SQL statement with ? / ?N placeholders.
+ * @param n_params     Number of bound parameters (>= 0).
+ * @param param_values Array of @p n_params nullable C strings.
+ * @param result       [out] Receives cJSON array of row objects (caller deletes).
+ * @return Tagged CWIST error; err_i16 == 0 on success.
+ */
+cwist_error_t cwist_db_query_params(cwist_db *db, const char *sql, int n_params,
+                                    const char *const *param_values, cJSON **result);
+
+/**
  * @brief Insert a (possibly broken) JSON object into a table with self-healing.
  *
  * Applies the self-healing layer to `json_str`, validates the result with the

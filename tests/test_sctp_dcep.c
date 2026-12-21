@@ -8,6 +8,7 @@
 #define cwist_sctp_conn_close test_sctp_conn_close
 #define cwist_sctp_conn_input test_sctp_conn_input
 #define cwist_sctp_rx_partial_append test_sctp_rx_partial_append
+#define cwist_sctp_flush_pending_acks test_sctp_flush_pending_acks
 #define cwist_sctp_conn_drain test_sctp_conn_drain
 #define cwist_sctp_assoc_established test_sctp_assoc_established
 #define cwist_sctp_send test_sctp_send
