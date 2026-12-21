@@ -55,20 +55,23 @@ typedef struct cwist_graphql_event_source cwist_graphql_event_source_t;
 typedef cwist_graphql_event_source_t *(*cwist_graphql_subscribe_fn)(const cJSON *args,
                                                                     const cJSON *variables,
                                                                     void *ctx);
+typedef bool (*cwist_graphql_ws_auth_fn)(const cJSON *connection_params, void *user_data);
 ```
-A subscription resolver runs on the reactor thread when `subscribe` arrives. Returning `NULL` rejects the operation with a GraphQL `error` message.
+A subscription resolver runs on the reactor thread when `subscribe` arrives. Returning `NULL` rejects the operation with a GraphQL `error` message. `cwist_graphql_ws_auth_fn` runs during `connection_init` with the `payload` JSON object (`connection_params`, may be `NULL`); returning `true` sends `connection_ack` and returning `false` closes the connection with code `4401`.
 
 ### Endpoint Lifecycle and Registration
 ```c
 cwist_graphql_ws_t *cwist_graphql_ws_create(cwist_graphql_schema_t *schema);
 void cwist_graphql_ws_destroy(cwist_graphql_ws_t *gws);
+void cwist_graphql_ws_set_auth_cb(cwist_graphql_ws_t *ws, cwist_graphql_ws_auth_fn cb,
+                                  void *user_data);
 void cwist_graphql_ws_set_max_operations(cwist_graphql_ws_t *gws, size_t max);
 bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *field,
                                        cwist_graphql_subscribe_fn subscribe_fn, void *ctx);
 cwist_error_t cwist_app_graphql_ws(struct cwist_app *app, const char *path,
                                    cwist_graphql_ws_t *gws);
 ```
-`cwist_graphql_ws_create()` binds an endpoint to `schema` (not owned; `schema` must outlive the endpoint and all active connections). `cwist_graphql_ws_set_max_operations()` limits concurrent subscriptions per connection (default `100`; `0` disables the limit). `cwist_app_graphql_ws()` registers a `GET` WebSocket route on `app` in reactor (`C1M`) mode (returns `501` in classic mode, `400` if `graphql-transport-ws` is not offered, closes with `4408` if `connection_init` does not complete within 5 seconds). The route and each connection hold internal references to `gws`, so the caller may release its own reference with `cwist_graphql_ws_destroy()` after registering.
+`cwist_graphql_ws_create()` binds an endpoint to `schema` (not owned; `schema` must outlive the endpoint and all active connections). `cwist_graphql_ws_set_auth_cb()` registers an authentication callback invoked on `connection_init` (passing `NULL` disables custom authentication). `cwist_graphql_ws_set_max_operations()` limits concurrent subscriptions per connection (default `100`; `0` disables the limit). `cwist_app_graphql_ws()` registers a `GET` WebSocket route on `app` in reactor (`C1M`) mode (returns `501` in classic mode, `400` if `graphql-transport-ws` is not offered, closes with `4408` if `connection_init` does not complete within 5 seconds). The route and each connection hold internal references to `gws`, so the caller may release its own reference with `cwist_graphql_ws_destroy()` after registering.
 
 ### Low-Level Upgrade and Reactor Attach
 ```c

@@ -51,6 +51,30 @@ Adds a key-value pair where the value is null.
 void cwist_json_add_null(cwist_json_builder *b, const char *key);
 ```
 
+### `cwist_json_add_int64`
+Adds a signed 64-bit integer value formatted in base 10. Returns `CWIST_SUCCESS` on success, or an error on invalid input or allocation failure.
+```c
+cwist_error_t cwist_json_add_int64(cwist_json_builder *b, const char *key, int64_t val);
+```
+
+### `cwist_json_add_uint64`
+Adds an unsigned 64-bit integer value formatted in base 10. Returns `CWIST_SUCCESS` on success, or an error on invalid input or allocation failure.
+```c
+cwist_error_t cwist_json_add_uint64(cwist_json_builder *b, const char *key, uint64_t val);
+```
+
+### `cwist_json_add_double`
+Adds a finite IEEE-754 `double` value. Non-finite values (`NaN`, `+Inf`, `-Inf`) are rejected with `CWIST_ERROR_INVALID_PARAM` without corrupting the builder state. Returns `CWIST_SUCCESS` on success, or an error on invalid input or allocation failure.
+```c
+cwist_error_t cwist_json_add_double(cwist_json_builder *b, const char *key, double val);
+```
+
+### `cwist_json_add_raw`
+Adds a pre-serialized JSON value (`raw_json`, such as an object, array, or primitive) verbatim. `NULL` or blank `raw_json` is rejected with `CWIST_ERROR_INVALID_PARAM` without corrupting the builder state. Returns `CWIST_SUCCESS` on success, or an error on invalid input or allocation failure.
+```c
+cwist_error_t cwist_json_add_raw(cwist_json_builder *b, const char *key, const char *raw_json);
+```
+
 ### `cwist_json_begin_array` / `cwist_json_end_array`
 Starts and ends a JSON array `[ ... ]`. If `key` is provided, it's added as `"key": [`.
 ```c

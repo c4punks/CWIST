@@ -63,6 +63,20 @@ int cwist_cookie_set(cwist_http_response *res, const char *name, const char *val
 성공하면 `0`, 실패하면 `-1`을 반환합니다. `res`나 `name`이 `NULL`일 때, 할당에 실패했을 때,
 헤더에 CR이나 LF 문자가 들어 있어 거부되었을 때 실패합니다.
 
+### `cwist_cookie_set_ex`
+```c
+cwist_error_t cwist_cookie_set_ex(cwist_http_response *res, const char *name, const char *value,
+                                  const cwist_cookie_options *opts, const char *expires_http_date,
+                                  bool partitioned);
+```
+`cwist_cookie_set()`처럼 `Set-Cookie` 헤더를 추가하되, 선택적인 RFC 6265 / IMF-fixdate 형식의
+`Expires`(`expires_http_date`, `NULL`이면 `Expires` 생략)와 CHIPS `Partitioned` 속성(`partitioned`)을
+함께 지정할 수 있습니다. `partitioned`가 `true`이면 CHIPS 규칙에 따라 `opts`가 `NULL`이 아니고
+`opts->secure`가 `true`여야 하며, 이를 만족하지 않으면 `res`를 수정하지 않고 실패합니다.
+
+성공하면 `err_i16 == 0`인 `CWIST_ERR_INT16` 오류 구조체를, 검증 실패나 할당 실패 시에는 `-1`을
+반환합니다.
+
 ### `cwist_cookie_delete`
 ```c
 int cwist_cookie_delete(cwist_http_response *res, const char *name);

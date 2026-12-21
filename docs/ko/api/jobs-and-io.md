@@ -34,7 +34,12 @@ cwist_job_queue_t *cwist_job_queue_create_nats(cwist_nats_t *nats,
 void cwist_job_queue_destroy(cwist_job_queue_t *q);
 cwist_error_t cwist_job_queue_enqueue(cwist_job_queue_t *q, const void *payload, size_t payload_len,
                                       const char *type);
+cwist_error_t cwist_job_queue_enqueue_delayed(cwist_job_queue_t *q, const char *type,
+                                              const void *payload, size_t len, uint64_t delay_ms,
+                                              char *out_id, size_t out_id_cap);
 cwist_error_t cwist_job_queue_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cwist_job_t **job);
+cwist_error_t cwist_job_queue_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job,
+                                           uint64_t extra_ms);
 cwist_error_t cwist_job_queue_ack(cwist_job_queue_t *q, cwist_job_t *job);
 cwist_error_t cwist_job_queue_nack(cwist_job_queue_t *q, cwist_job_t *job);
 void cwist_job_destroy(cwist_job_t *job);
@@ -43,8 +48,10 @@ const char *cwist_job_type(const cwist_job_t *job);
 const char *cwist_job_id(const cwist_job_t *job);
 uint32_t cwist_job_attempts(const cwist_job_t *job);
 cwist_error_t cwist_job_queue_dead_count(cwist_job_queue_t *q, uint64_t *out_count);
+cwist_error_t cwist_job_queue_replay_dead(cwist_job_queue_t *q, size_t max_count,
+                                          size_t *out_replayed);
 ```
-두 생성 함수 모두 `conn`/`nats`의 소유권을 가져가지 않으므로 하부 클라이언트가 큐보다 오래 생존해야 합니다. NATS에서는 `name`의 `[A-Za-z0-9_-]` 외 문자가 스트림 이름에서 `_`로 치환되며 다른 큐의 스트림과 충돌하면 `NULL`을 반환합니다. `cwist_job_queue_claim()`은 `timeout_ms`(`0`은 1회 폴링) 내에 작업이 없으면 `CWIST_ERROR_TIMEOUT`을 반환합니다. 가져온 작업은 반드시 `cwist_job_queue_ack()`, `cwist_job_queue_nack()`, 또는 `cwist_job_destroy()`로 마무리해야 합니다.
+두 생성 함수 모두 `conn`/`nats`의 소유권을 가져가지 않으므로 하부 클라이언트가 큐보다 오래 생존해야 합니다. NATS에서는 `name`의 `[A-Za-z0-9_-]` 외 문자가 스트림 이름에서 `_`로 치환되며 다른 큐의 스트림과 충돌하면 `NULL`을 반환합니다. `cwist_job_queue_enqueue_delayed()`는 `delay_ms` 밀리초 뒤에 가져갈 수 있도록 바이너리 안전한 작업을 예약합니다(Redis에서는 `now + delay_ms` 점수로 지연 ZSET에 보관했다가 만료 후 다음 claim 시 시도 횟수 `1`로 준비 스트림에 옮기며, `out_id`가 주어지면 최대 `out_id_cap` 바이트로 예약 ID를 기록). `cwist_job_queue_claim()`은 `timeout_ms`(`0`은 1회 폴링) 내에 작업이 없으면 `CWIST_ERROR_TIMEOUT`을 반환합니다. `cwist_job_queue_extend_lease()`는 처리 중인 작업의 가시성 임대를 연장합니다(`extra_ms` 힌트, Redis는 `XCLAIM`으로 유휴 타이머를 재설정하고 NATS는 `InProgress` 하트비트를 전송하며 `CWIST_SUCCESS`, `CWIST_ERROR_INVALID_PARAM`, `CWIST_FAILURE` 중 하나를 반환). `cwist_job_queue_replay_dead()`는 최대 `max_count`개의 데드레터 작업을 시도 횟수 `1`로 초기화해 준비 큐로 되돌리며 선택적으로 재처리 개수를 `*out_replayed`에 기록합니다. 가져온 작업은 반드시 `cwist_job_queue_ack()`, `cwist_job_queue_nack()`, 또는 `cwist_job_destroy()`로 마무리해야 합니다.
 
 ## 백그라운드 스케줄러
 

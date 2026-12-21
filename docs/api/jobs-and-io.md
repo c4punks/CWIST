@@ -34,7 +34,12 @@ cwist_job_queue_t *cwist_job_queue_create_nats(cwist_nats_t *nats,
 void cwist_job_queue_destroy(cwist_job_queue_t *q);
 cwist_error_t cwist_job_queue_enqueue(cwist_job_queue_t *q, const void *payload, size_t payload_len,
                                       const char *type);
+cwist_error_t cwist_job_queue_enqueue_delayed(cwist_job_queue_t *q, const char *type,
+                                              const void *payload, size_t len, uint64_t delay_ms,
+                                              char *out_id, size_t out_id_cap);
 cwist_error_t cwist_job_queue_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cwist_job_t **job);
+cwist_error_t cwist_job_queue_extend_lease(cwist_job_queue_t *q, const cwist_job_t *job,
+                                           uint64_t extra_ms);
 cwist_error_t cwist_job_queue_ack(cwist_job_queue_t *q, cwist_job_t *job);
 cwist_error_t cwist_job_queue_nack(cwist_job_queue_t *q, cwist_job_t *job);
 void cwist_job_destroy(cwist_job_t *job);
@@ -43,8 +48,10 @@ const char *cwist_job_type(const cwist_job_t *job);
 const char *cwist_job_id(const cwist_job_t *job);
 uint32_t cwist_job_attempts(const cwist_job_t *job);
 cwist_error_t cwist_job_queue_dead_count(cwist_job_queue_t *q, uint64_t *out_count);
+cwist_error_t cwist_job_queue_replay_dead(cwist_job_queue_t *q, size_t max_count,
+                                          size_t *out_replayed);
 ```
-Neither creation function takes ownership of `conn` / `nats`; the underlying client must outlive the queue. For NATS, characters outside `[A-Za-z0-9_-]` in `name` map to `_` in the stream name, and creation returns `NULL` on stream name collision with another queue. `cwist_job_queue_claim()` returns `CWIST_ERROR_TIMEOUT` when no job arrives within `timeout_ms` (`0` performs a single poll). Every claimed job must be passed to `cwist_job_queue_ack()`, `cwist_job_queue_nack()`, or `cwist_job_destroy()`.
+Neither creation function takes ownership of `conn` / `nats`; the underlying client must outlive the queue. For NATS, characters outside `[A-Za-z0-9_-]` in `name` map to `_` in the stream name, and creation returns `NULL` on stream name collision with another queue. `cwist_job_queue_enqueue_delayed()` persists a binary-safe job scheduled to become claimable after `delay_ms` (on Redis, parked in the queue's delayed ZSET scored by `now + delay_ms` and reaped onto the ready stream with attempt count `1` on the next claim after the deadline; optionally writes a scheduled job ID into `out_id` up to `out_id_cap`). `cwist_job_queue_claim()` returns `CWIST_ERROR_TIMEOUT` when no job arrives within `timeout_ms` (`0` performs a single poll). `cwist_job_queue_extend_lease()` refreshes the visibility lease of an in-flight claimed job (`extra_ms` hint; Redis resets the pending idle timer via `XCLAIM`, NATS sends an `InProgress` heartbeat; returns `CWIST_SUCCESS`, `CWIST_ERROR_INVALID_PARAM`, or `CWIST_FAILURE`). `cwist_job_queue_replay_dead()` moves up to `max_count` dead-lettered jobs back onto the ready queue with a fresh attempt counter starting at `1`, optionally writing the replayed count to `*out_replayed`. Every claimed job must be passed to `cwist_job_queue_ack()`, `cwist_job_queue_nack()`, or `cwist_job_destroy()`.
 
 ## Background Scheduler
 

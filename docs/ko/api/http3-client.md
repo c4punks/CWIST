@@ -175,6 +175,10 @@ cwist_http_client *cwist_http_client_create(void);
 void cwist_http_client_destroy(cwist_http_client *client);
 void cwist_http_client_set_follow_redirects(cwist_http_client *client, int follow);
 void cwist_http_client_set_timeout_ms(cwist_http_client *client, int timeout_ms);
+void cwist_http_client_set_connect_timeout_ms(cwist_http_client *client, long timeout_ms);
+cwist_error_t cwist_http_client_set_proxy(cwist_http_client *client, const char *proxy_url);
+cwist_error_t cwist_http_client_set_client_cert(cwist_http_client *client, const char *cert_path,
+                                                const char *key_path);
 int cwist_http_client_set_file_root(cwist_http_client *client, const char *root_dir);
 void cwist_http_client_set_ca_bundle(cwist_http_client *client, const char *path);
 void cwist_http_client_enable_altsvc(cwist_http_client *client, int enabled);
@@ -184,7 +188,7 @@ cwist_error_t cwist_http_client_request(cwist_http_client *client, const char *u
                                         const char *body, size_t body_len,
                                         cwist_http_response **out_response);
 ```
-리다이렉트 추적은 기본 활성화(`1`)이지만 사용자 지정 헤더가 포함된 요청에서는 다른 출처로 자격 증명이 전달되지 않도록 리다이렉트를 따라가지 않습니다. `file://` URL은 `cwist_http_client_set_file_root()`로 정규화된 루트 디렉터리를 지정하지 않으면 거부됩니다. 호출자는 `*out_response`를 `cwist_http_response_destroy()`로 해제해야 합니다.
+리다이렉트 추적은 기본 활성화(`1`)이지만 사용자 지정 헤더가 포함된 요청에서는 다른 출처로 자격 증명이 전달되지 않도록 리다이렉트를 따라가지 않습니다. `cwist_http_client_set_connect_timeout_ms()`는 TCP/TLS 연결 타임아웃을 밀리초 단위로 설정합니다(`0`은 `libcurl` 기본값, 음수는 무시). `cwist_http_client_set_proxy()`는 아웃바운드 HTTP/HTTPS/SOCKS 프록시 URL을 설정하며 `NULL`을 넘기면 해제합니다(빈 문자열이나 제어 문자는 거부하며 성공 시 `err_i16 == 0`, 실패 시 `-1` 반환). `cwist_http_client_set_client_cert()`는 mTLS용 클라이언트 PEM 인증서와 선택적 개인 키 경로를 설정합니다(둘 다 `NULL`이면 해제, PEM 파일에 인증서와 키가 함께 있으면 `cert_path`만 지정 가능, `cert_path` 없이 `key_path`만 지정하면 거부, 성공 시 `err_i16 == 0`, 실패 시 `-1` 반환). `file://` URL은 `cwist_http_client_set_file_root()`로 정규화된 루트 디렉터리를 지정하지 않으면 거부됩니다. 호출자는 `*out_response`를 `cwist_http_response_destroy()`로 해제해야 합니다.
 
 ## 예제
 

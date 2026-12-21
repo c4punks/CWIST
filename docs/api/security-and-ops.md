@@ -2,7 +2,7 @@
 
 *Headers:* `<cwist/security/jwt/jwt.h>`, `<cwist/sys/app/waf.h>`, `<cwist/sys/app/csrf.h>`, `<cwist/sys/app/config.h>`, `<cwist/sys/app/big_dumb_reply.h>`, `<cwist/openapi.h>`, `<cwist/core/seq/seq.h>`, `<cwist/core/seq/seq_auth.h>`, `<cwist/core/mem/arena.h>`
 
-JWT signing and verification (HS256, ES256, EdDSA), request WAF and HTML sanitization, double-submit CSRF protection, `.env`/environment configuration, Big Dumb Reply (BDR) lock-free response caching, OpenAPI 3.1 serving, sequenced fragmentation with HMAC authentication, and request-scoped arena allocation.
+JWT signing and verification (HS256, ES256, EdDSA, RS256), request WAF and HTML sanitization, double-submit CSRF protection, `.env`/environment configuration, Big Dumb Reply (BDR) lock-free response caching, OpenAPI 3.1 serving, sequenced fragmentation with HMAC authentication, and request-scoped arena allocation.
 
 ## JWT Authentication
 
@@ -28,15 +28,24 @@ cwist_jwt_claims *cwist_jwt_verify_with_leeway(const char *token, const char *se
                                                long leeway_seconds);
 const char *cwist_jwt_claims_get(const cwist_jwt_claims *claims, const char *key);
 const cJSON *cwist_jwt_claims_json(const cwist_jwt_claims *claims);
+bool cwist_jwt_claims_check(const cwist_jwt_claims *claims, const char *expected_iss,
+                            const char *expected_aud, const char *expected_sub);
 void cwist_jwt_claims_destroy(cwist_jwt_claims *claims);
 char *cwist_jwt_sign_es256(const char *payload_json, const char *pem_private_key, const char *kid,
                            long exp_seconds);
 cwist_jwt_claims *cwist_jwt_verify_es256(const char *token, const char *pem_key);
+cwist_jwt_claims *cwist_jwt_verify_es256_with_leeway(const char *token, const char *public_key_pem,
+                                                     long leeway_seconds);
 char *cwist_jwt_sign_ed25519(const char *payload_json, const char *pem_private_key, const char *kid,
                              long exp_seconds);
 cwist_jwt_claims *cwist_jwt_verify_ed25519(const char *token, const char *pem_key);
+cwist_jwt_claims *cwist_jwt_verify_ed25519_with_leeway(const char *token,
+                                                       const char *public_key_pem,
+                                                       long leeway_seconds);
+char *cwist_jwt_sign_rs256(const char *payload_json, const char *private_key_pem, long exp_seconds);
+cwist_jwt_claims *cwist_jwt_verify_rs256(const char *token, const char *public_key_pem);
 ```
-`cwist_jwt_sign()` signs with HS256 (empty secret is rejected; free the token with `cwist_free()`). When `exp_seconds > 0`, `"exp"` and `"iat"` are added unless already present in `payload_json`. When `exp_seconds <= 0` (other than `CWIST_JWT_NO_EXPIRY`), `payload_json` must already contain `"exp"`. `cwist_jwt_verify_es256()` requires `"alg":"ES256"` (P-256) and `cwist_jwt_verify_ed25519()` requires `"alg":"EdDSA"` (Ed25519), preventing algorithm confusion. `cwist_jwt_claims_get()` returns string claims; `cwist_jwt_claims_json()` borrows the full verified `cJSON` payload object (valid until `cwist_jwt_claims_destroy()`).
+`cwist_jwt_sign()` signs with HS256 (empty secret is rejected; free the token with `cwist_free()`). When `exp_seconds > 0`, `"exp"` and `"iat"` are added unless already present in `payload_json`. When `exp_seconds <= 0` (other than `CWIST_JWT_NO_EXPIRY`), `payload_json` must already contain `"exp"`. `cwist_jwt_verify_es256()` requires `"alg":"ES256"` (P-256), `cwist_jwt_verify_ed25519()` requires `"alg":"EdDSA"` (Ed25519), and `cwist_jwt_sign_rs256()` / `cwist_jwt_verify_rs256()` sign and verify RSASSA-PKCS1-v1_5 SHA-256 tokens using PKCS#1 or PKCS#8 PEM RSA keys (requiring `"alg":"RS256"`), preventing algorithm confusion. `cwist_jwt_verify_es256_with_leeway()` and `cwist_jwt_verify_ed25519_with_leeway()` accept an explicit nonnegative `exp`/`nbf` clock-skew leeway in seconds. `cwist_jwt_claims_get()` returns string claims; `cwist_jwt_claims_json()` borrows the full verified `cJSON` payload object (valid until `cwist_jwt_claims_destroy()`). `cwist_jwt_claims_check()` validates standard registered `"iss"`, `"aud"` (JSON string or array of strings per RFC 7519 section 4.1.3), and `"sub"` claims, skipping any expected parameter passed as `NULL`.
 
 ### Sequenced JWT Chunks
 ```c
@@ -60,8 +69,10 @@ Splits large tokens into 8-byte-header sequenced chunks for out-of-order transmi
 cwist_middleware_func cwist_mw_waf_lite(void);
 bool cwist_waf_is_safe(const char *input, size_t length);
 char *cwist_sanitize_html(const char *input);
+int cwist_waf_add_rule(const char *pattern);
+void cwist_waf_set_audit_mode(bool audit_only);
 ```
-`cwist_mw_waf_lite()` screens decoded path/query, header names, form bodies, non-binary bodies, and multipart names/non-binary fields, rejecting matches with `400` while passing opaque binary bodies through bounded by body-size limits. It is a best-effort tripwire; still use parameterized queries and escape HTML output via `cwist_sanitize_html()` (free returned string with `cwist_free()`).
+`cwist_mw_waf_lite()` screens decoded path/query, header names, form bodies, non-binary bodies, and multipart names/non-binary fields, rejecting matches with `400` while passing opaque binary bodies through bounded by body-size limits. `cwist_waf_add_rule()` registers a custom case-insensitive non-empty ASCII signature pattern (lowercased, whitespace collapsed, compiled into the Aho-Corasick automaton under a lock; duplicates succeed without growing the table; returns `0` on success or `-1` on invalid input, capacity exhaustion, or OOM). `cwist_waf_set_audit_mode()` toggles detect-only mode: when `audit_only` is `true`, flagged requests are logged and marked with `X-WAF-Audit: flagged` instead of being blocked. WAF-lite is a best-effort tripwire; still use parameterized queries and escape HTML output via `cwist_sanitize_html()` (free returned string with `cwist_free()`).
 
 ## CSRF Protection
 
@@ -70,8 +81,9 @@ char *cwist_sanitize_html(const char *input);
 ```c
 cwist_middleware_func cwist_mw_csrf(cwist_app *app);
 const char *cwist_csrf_token(cwist_http_request *req);
+cwist_error_t cwist_csrf_rotate_token(cwist_http_request *req, cwist_http_response *res);
 ```
-Implements the double-submit cookie pattern: issues a signed `csrf_token` cookie on safe requests (`GET`/`HEAD`/`OPTIONS`) and requires `X-CSRF-Token`, `_csrf`, or `csrf_token` form fields to match on unsafe requests (query-string tokens are rejected). Call `cwist_mw_csrf()` before starting the server and configure `cwist_app_use_session(app, secret)` so tokens remain valid across restarts. `cwist_csrf_token()` returns the active request token for templates, or `NULL` if not populated.
+Implements the double-submit cookie pattern: issues a signed `csrf_token` cookie on safe requests (`GET`/`HEAD`/`OPTIONS`) and requires `X-CSRF-Token`, `_csrf`, or `csrf_token` form fields to match on unsafe requests (query-string tokens are rejected). Call `cwist_mw_csrf()` before starting the server and configure `cwist_app_use_session(app, secret)` so tokens remain valid across restarts. `cwist_csrf_token()` returns the active request token for templates, or `NULL` if not populated. `cwist_csrf_rotate_token()` generates a fresh signed CSRF token (scanning all `Cookie` header nodes when deriving session binding), updates `req` so `cwist_csrf_token(req)` returns the new token, and emits the `Set-Cookie` header on `res` (returning `CWIST_ERR_INT16` with `err_i16 == 0` on success or negative errno on failure).
 
 ## Configuration Management
 

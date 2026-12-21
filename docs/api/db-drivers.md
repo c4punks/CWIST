@@ -50,18 +50,23 @@ Returns a checked-out connection to `pool`, or queries the count of currently ch
 ```c
 cwist_error_t cwist_db_pool_exec(cwist_db_pool_t *pool, const char *sql);
 cwist_error_t cwist_db_pool_query(cwist_db_pool_t *pool, const char *sql, cJSON **result);
+cwist_error_t cwist_db_pool_exec_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values);
+cwist_error_t cwist_db_pool_query_params(cwist_db_pool_t *pool, const char *sql, int n_params,
+                                         const char *const *param_values, cJSON **result);
 ```
-Acquires a pooled connection, executes the statement or query, and automatically releases the connection back to `pool`.
+Acquires a pooled connection, executes the statement or query, and automatically releases the connection back to `pool`. The `_params` variants bind `n_params` nullable text parameters (`?` / `?N` placeholders) via `cwist_db_exec_params()` and `cwist_db_query_params()`.
 
 ## PostgreSQL Client Driver
 
 *Header:* `<cwist/core/db/pg.h>`
 
-### `cwist_pg_t`
+### `cwist_pg_t` / `cwist_pg_pool_t`
 ```c
 typedef struct cwist_pg cwist_pg_t;
+typedef struct cwist_pg_pool cwist_pg_pool_t;
 ```
-Opaque PostgreSQL connection handle backed by `libpq`.
+Opaque PostgreSQL connection and thread-safe connection pool handles backed by `libpq`.
 
 ### `cwist_pg_connect` / `cwist_pg_disconnect` / `cwist_pg_is_connected`
 ```c
@@ -88,15 +93,35 @@ const char *cwist_pg_last_error(cwist_pg_t *pg);
 ```
 Controls explicit transactions and retrieves the most recent PostgreSQL backend error message (or empty string if none).
 
+### `cwist_pg_ping` / `cwist_pg_set_timeout_ms`
+```c
+bool cwist_pg_ping(cwist_pg_t *pg);
+void cwist_pg_set_timeout_ms(cwist_pg_t *pg, int query_timeout_ms);
+```
+`cwist_pg_ping()` performs an active health check by verifying connection status and running a lightweight round-trip query (returns `true` if responsive). `cwist_pg_set_timeout_ms()` configures the per-query timeout in milliseconds; values `<= 0` restore the default `30000` ms timeout.
+
+### PostgreSQL Connection Pool
+```c
+cwist_pg_pool_t *cwist_pg_pool_create(const char *conninfo, size_t size);
+void cwist_pg_pool_destroy(cwist_pg_pool_t *pool);
+cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool);
+void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn);
+cwist_error_t cwist_pg_pool_exec(cwist_pg_pool_t *pool, const char *sql);
+cwist_error_t cwist_pg_pool_exec_params(cwist_pg_pool_t *pool, const char *sql, int n_params,
+                                        const char *const *param_values, cJSON **out_rows);
+```
+`cwist_pg_pool_create()` opens `size` (`>= 1`) pooled `libpq` connections using `conninfo` (returns `NULL` on invalid arguments or connection failure). `cwist_pg_pool_acquire()` blocks until a connection is available (returns `NULL` on error or shutdown). `cwist_pg_pool_release()` automatically rolls back open transactions and attempts to reconnect unhealthy handles before returning `conn` to `pool`. `cwist_pg_pool_destroy()` waits for all leased connections to return and is a no-op on `NULL`. `cwist_pg_pool_exec()` and `cwist_pg_pool_exec_params()` acquire, execute, and release a pooled connection in one call.
+
 ## MySQL / MariaDB Client Driver
 
 *Header:* `<cwist/core/db/mysql.h>`
 
-### `cwist_mysql_t`
+### `cwist_mysql_t` / `cwist_mysql_pool_t`
 ```c
 typedef struct cwist_mysql cwist_mysql_t;
+typedef struct cwist_mysql_pool cwist_mysql_pool_t;
 ```
-Opaque MySQL/MariaDB connection handle.
+Opaque MySQL/MariaDB connection and thread-safe connection pool handles.
 
 ### `cwist_mysql_connect` / `cwist_mysql_disconnect` / `cwist_mysql_is_connected`
 ```c
@@ -122,6 +147,24 @@ cwist_error_t cwist_mysql_rollback(cwist_mysql_t *mysql);
 const char *cwist_mysql_last_error(cwist_mysql_t *mysql);
 ```
 Transaction control and backend error string retrieval.
+
+### `cwist_mysql_ping`
+```c
+bool cwist_mysql_ping(cwist_mysql_t *mysql);
+```
+Performs an active health check via `mysql_ping()`. Returns `true` if the connection responds cleanly, `false` otherwise.
+
+### MySQL / MariaDB Connection Pool
+```c
+cwist_mysql_pool_t *cwist_mysql_pool_create(const char *conninfo, size_t size);
+void cwist_mysql_pool_destroy(cwist_mysql_pool_t *pool);
+cwist_mysql_t *cwist_mysql_pool_acquire(cwist_mysql_pool_t *pool);
+void cwist_mysql_pool_release(cwist_mysql_pool_t *pool, cwist_mysql_t *conn);
+cwist_error_t cwist_mysql_pool_exec(cwist_mysql_pool_t *pool, const char *sql);
+cwist_error_t cwist_mysql_pool_exec_params(cwist_mysql_pool_t *pool, const char *sql, int n_params,
+                                           const char *const *param_values, cJSON **out_rows);
+```
+`cwist_mysql_pool_create()` creates a thread-safe pool of `size` (`>= 1`) connections (`conninfo` supports `ssl_mode`, `charset`, `socket`, and timeout options; returns `NULL` on invalid arguments or connection failure). `cwist_mysql_pool_acquire()` blocks until a connection is available (returns `NULL` on error or shutdown). `cwist_mysql_pool_release()` rolls back open transactions and attempts to reconnect unhealthy handles before returning `conn` to `pool`. `cwist_mysql_pool_destroy()` waits for all leased connections to return and is a no-op on `NULL`. `cwist_mysql_pool_exec()` and `cwist_mysql_pool_exec_params()` run statements and parameterized queries on a pooled connection automatically.
 
 ## Schema Migrations
 
