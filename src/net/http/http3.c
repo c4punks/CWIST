@@ -2575,16 +2575,28 @@ static bool h3_process_stream_headers(lsquic_stream_t *stream, h3_stream_ctx_t *
     return ok;
 }
 
+static bool h3_trailer_is_prohibited(const char *name) {
+    static const char *const fields[] = {
+        "host",          "authorization",   "proxy-authorization", "cookie",
+        "set-cookie",    "content-length",  "content-type",        "content-encoding",
+        "cache-control", "expect",          "max-forwards",        "te",
+        "forwarded",     "x-forwarded-for",
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        if (strcmp(name, fields[i]) == 0) return true;
+    }
+    return false;
+}
+
 /**
- * @brief Check a trailer section (RFC 9114 section 4.1) and drop it.
- * @retval true The section is well formed; the request goes on.
+ * @brief Validate a trailer section (RFC 9114 section 4.1) and store allowed
+ *        fields on st->req->trailers.
+ * @retval true The section is well formed; allowed trailer fields were added
+ *         to st->req->trailers and the request goes on.
  * @retval false The section is malformed (a pseudo-header, an invalid or a
  *         connection-specific field: RFC 9114 sections 4.1.2, 4.2 and 4.3)
  *         and the stream was reset with H3_MESSAGE_ERROR, or it is too
- *         large and the request is answered 431.
- *
- * cwist_http_request has no place for trailer fields, so a valid section
- * is discarded; RFC 9110 section 6.5.2 lets a recipient do that.
+ *         large and the request is answered 431, or allocation failed (500).
  */
 static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
                               const cwist_h3_hset_t *hs) {
@@ -2593,18 +2605,43 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
         h3_reject_header_too_large(stream, st);
         return false;
     }
+    char name_scratch[H3_MAX_HEADER_NAME_LEN + 1];
+    char value_scratch[H3_DECODE_BUF_SIZE];
     for (size_t i = 0; i < hs->count; ++i) {
         const struct lsxpack_header *xhdr = &hs->headers[i];
         const char *name = lsxpack_header_get_name(xhdr);
         const char *value = lsxpack_header_get_value(xhdr);
         size_t name_len = xhdr->name_len;
         size_t value_len = xhdr->val_len;
-        if (!name || !value || name_len == 0 || name[0] == ':' ||
-            !h3_field_name_is_valid(name, name_len) || !h3_field_value_is_valid(value, value_len) ||
+        if (name_len > H3_MAX_HEADER_NAME_LEN) {
+            h3_body_release(st);
+            h3_reject_header_too_large(stream, st);
+            return false;
+        }
+        if (!name || !value || name_len == 0 || value_len > H3_DECODE_BUF_SIZE - 1 ||
+            name[0] == ':' || !h3_field_name_is_valid(name, name_len) ||
+            !h3_field_value_is_valid(value, value_len) ||
             h3_field_is_connection_specific(name, name_len, value, value_len)) {
             h3_body_release(st);
             h3_reject_malformed_request(stream, st);
             return false;
+        }
+        memcpy(name_scratch, name, name_len);
+        name_scratch[name_len] = '\0';
+        memcpy(value_scratch, value, value_len);
+        value_scratch[value_len] = '\0';
+        /* RFC 9110 section 6.5.1: prohibited trailer fields are dropped
+         * rather than resetting the stream (matching HTTP/2). */
+        if (h3_trailer_is_prohibited(name_scratch)) continue;
+        if (st->req) {
+            cwist_error_t terr =
+                cwist_http_header_add(&st->req->trailers, name_scratch, value_scratch);
+            if (!cwist_error_is_ok(&terr)) {
+                cwist_error_dispose(&terr);
+                h3_body_release(st);
+                h3_reject_internal_error(stream, st);
+                return false;
+            }
         }
     }
     return true;
@@ -2621,8 +2658,8 @@ static bool h3_apply_trailers(lsquic_stream_t *stream, h3_stream_ctx_t *st,
  * lsquic queues a second HEADERS frame (trailers) as another header set and
  * fails every read until the application takes it with
  * lsquic_stream_get_hset(); that failure leaves errno as it was. The
- * trailers are checked and dropped here and the read is retried, so the
- * request reaches its end of stream.
+ * trailers are validated and stored on st->req->trailers here and the read
+ * is retried, so the request reaches its end of stream.
  * @return lsquic_stream_read()'s result, or H3_READ_REFUSED.
  */
 static ssize_t h3_read_body(lsquic_stream_t *stream, h3_stream_ctx_t *st, unsigned char *buf,

@@ -69,9 +69,25 @@ void cwist_query_map_clear(cwist_query_map *map);
 /** @{ */
 
 /**
- * @brief Get a value by key.
+ * @brief Get a value by key (last value when a key repeats).
  */
 const char *cwist_query_map_get(cwist_query_map *map, const char *key);
+
+/**
+ * @brief Retrieve all values stored for a key in parse order.
+ *
+ * Writes up to @p max_values pointers into @p out_values (when non-NULL) and
+ * returns the total number of values stored for @p key (which may exceed
+ * @p max_values). Returned pointers are borrowed from @p map.
+ *
+ * @param map        Query map to search.
+ * @param key        Decoded key to retrieve.
+ * @param out_values Optional output array of borrowed value pointers.
+ * @param max_values Capacity of @p out_values; ignored when @p out_values is NULL.
+ * @return Total number of values matching @p key, or 0 if absent/invalid.
+ */
+size_t cwist_query_map_get_all(cwist_query_map *map, const char *key, const char **out_values,
+                               size_t max_values);
 
 /**
  * @brief Set a key-value pair.

@@ -1506,6 +1506,83 @@ static void test_r8_framing_sanitization_and_chunked_413(void) {
     printf("Passed TE/CL suppression, header sanitization, and chunked 413.\n");
 }
 
+static void test_multi_value_query_params(void) {
+    printf("Testing multi-value query parameters...\n");
+
+    cwist_query_map *map = cwist_query_map_create();
+    assert(map != NULL);
+    assert(cwist_query_map_parse_checked(map, "tag=alpha&single=one&tag=beta%20two&tag=gamma") == 0);
+    /* Unique key count stays 2 ("tag", "single") while all duplicate values are retained. */
+    assert(map->count == 2);
+    /* Existing get() semantics remain last-value-wins. */
+    assert(strcmp(cwist_query_map_get(map, "tag"), "gamma") == 0);
+    assert(strcmp(cwist_query_map_get(map, "single"), "one") == 0);
+
+    /* Query total count with NULL output array. */
+    assert(cwist_query_map_get_all(map, "tag", NULL, 0) == 3);
+    assert(cwist_query_map_get_all(map, "missing", NULL, 0) == 0);
+    assert(cwist_query_map_get_all(NULL, "tag", NULL, 0) == 0);
+
+    /* Retrieve all values in parse order. */
+    const char *vals[4] = {0};
+    size_t total = cwist_query_map_get_all(map, "tag", vals, 4);
+    assert(total == 3);
+    assert(strcmp(vals[0], "alpha") == 0);
+    assert(strcmp(vals[1], "beta two") == 0);
+    assert(strcmp(vals[2], "gamma") == 0);
+
+    /* Truncated output buffer still returns total count without overflowing. */
+    const char *small[2] = {0};
+    assert(cwist_query_map_get_all(map, "tag", small, 2) == 3);
+    assert(strcmp(small[0], "alpha") == 0);
+    assert(strcmp(small[1], "beta two") == 0);
+
+    /* Trigger multiple bucket rehashes and verify order + get() remain intact. */
+    for (int i = 0; i < 40; i++) {
+        char k[16], v[16];
+        snprintf(k, sizeof(k), "k%d", i);
+        snprintf(v, sizeof(v), "v%d", i);
+        cwist_query_map_set(map, k, v);
+    }
+    assert(strcmp(cwist_query_map_get(map, "tag"), "gamma") == 0);
+    total = cwist_query_map_get_all(map, "tag", vals, 4);
+    assert(total == 3);
+    assert(strcmp(vals[0], "alpha") == 0);
+    assert(strcmp(vals[1], "beta two") == 0);
+    assert(strcmp(vals[2], "gamma") == 0);
+
+    /* cwist_query_map_set() collapses duplicates to a single value. */
+    cwist_query_map_set(map, "tag", "only");
+    assert(cwist_query_map_get_all(map, "tag", vals, 4) == 1);
+    assert(strcmp(vals[0], "only") == 0);
+    assert(strcmp(cwist_query_map_get(map, "tag"), "only") == 0);
+
+    /* cwist_query_map_delete() removes all duplicate values for a key. */
+    cwist_query_map_clear(map);
+    assert(cwist_query_map_parse_checked(map, "tag=a&tag=b&keep=yes") == 0);
+    assert(cwist_query_map_get_all(map, "tag", NULL, 0) == 2);
+    cwist_query_map_delete(map, "tag");
+    assert(cwist_query_map_get(map, "tag") == NULL);
+    assert(cwist_query_map_get_all(map, "tag", NULL, 0) == 0);
+    assert(map->count == 1);
+    assert(strcmp(cwist_query_map_get(map, "keep"), "yes") == 0);
+    cwist_query_map_destroy(map);
+
+    /* End-to-end HTTP request parsing preserves multi-value query params. */
+    const char *raw = "GET /search?tag=a&tag=b&tag=c HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    cwist_http_request *req = cwist_http_parse_request(raw);
+    assert(req != NULL && req->query_params != NULL);
+    assert(strcmp(cwist_query_map_get(req->query_params, "tag"), "c") == 0);
+    total = cwist_query_map_get_all(req->query_params, "tag", vals, 4);
+    assert(total == 3);
+    assert(strcmp(vals[0], "a") == 0);
+    assert(strcmp(vals[1], "b") == 0);
+    assert(strcmp(vals[2], "c") == 0);
+    cwist_http_request_destroy(req);
+
+    printf("Passed multi-value query parameters.\n");
+}
+
 int main() {
     test_methods();
     test_client_ip_validation();
@@ -1541,6 +1618,7 @@ int main() {
     test_origin_target_octets();
     test_request_target_escapes();
     test_r8_framing_sanitization_and_chunked_413();
+    test_multi_value_query_params();
     printf("All HTTP tests passed!\n");
     return 0;
 }

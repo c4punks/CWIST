@@ -248,13 +248,13 @@ static void upstream_echo(cwist_http_request *req, cwist_http_response *res) {
         snprintf(tls, sizeof(tls), "tls=%04x group=%04x", ti.version, ti.group);
     }
     snprintf(buf, sizeof(buf),
-             "%s method=%s path=%s query=%s host=%s xff=%s xfh=%s xfp=%s secret=%s keepalive=%s "
-             "accept=%s ctype=%s via=%s mf=%s body=%s",
+             "%s method=%s path=%s query=%s host=%s xff=%s xfh=%s xfp=%s fwd=%s secret=%s "
+             "keepalive=%s accept=%s ctype=%s via=%s mf=%s body=%s",
              tls, cwist_http_method_to_string(req->method), req->path->data,
              (req->query && req->query->data && req->query->data[0]) ? req->query->data : "-",
              hdr(req, "host"), hdr(req, "x-forwarded-for"), hdr(req, "x-forwarded-host"),
-             hdr(req, "x-forwarded-proto"), hdr(req, "x-secret"), hdr(req, "keep-alive"),
-             hdr(req, "accept"), hdr(req, "content-type"), hdr(req, "via"),
+             hdr(req, "x-forwarded-proto"), hdr(req, "forwarded"), hdr(req, "x-secret"),
+             hdr(req, "keep-alive"), hdr(req, "accept"), hdr(req, "content-type"), hdr(req, "via"),
              hdr(req, "max-forwards"),
              (req->body && req->body->data && req->body->size) ? req->body->data : "-");
     cwist_http_header_add(&res->headers, "Content-Type", "text/plain");
@@ -366,7 +366,9 @@ static void add_tls_routes(const char *origin) {
     cwist_proxy.key_path = g_key;
     cwist_proxy.upstream_ca_path = g_cert; /* self-signed: the cert is its own CA */
     cwist_proxy.h2_enabled = true;
+#ifdef CWIST_HTTP3
     cwist_proxy.h3_enabled = true;
+#endif
 }
 
 static void run_tls_mirror_proxy(void) {
@@ -426,12 +428,13 @@ static void run_ws_upstream(void) {
                 continue;
             }
             static const char *const forbidden[] = {
-                "Proxy-Authorization:", "Forwarded:", "X-Real-IP:", "Keep-Alive:",
+                "Proxy-Authorization:", "Forwarded: for=6.6.6.6", "X-Real-IP:", "Keep-Alive:",
                 "TE:", "Trailer:", "Transfer-Encoding:", "X-Secret:",
             };
             for (size_t i = 0; i < sizeof(forbidden) / sizeof(forbidden[0]); i++) {
                 if (strstr(buf, forbidden[i])) _exit(40 + (int)i);
             }
+            if (!strstr(buf, "Forwarded: for=127.0.0.1;proto=http;")) _exit(49);
             if (!strstr(buf, "Sec-WebSocket-Key:") || !strstr(buf, "Upgrade: websocket") ||
                 !strstr(buf, "Connection: Upgrade"))
                 _exit(50);
@@ -640,7 +643,9 @@ static void run_multiport_proxy(void) {
     cwist_proxy_port_forward(FWD_PORT, UPSTREAM_PORT);
     cwist_proxy_route("http://only.test:19964", "/", "http://127.0.0.1:19961", "/fwd");
     cwist_proxy.http_auto_promote = true;
+#ifdef CWIST_HTTP3
     cwist_proxy.h3_enabled = true; /* ephemeral HTTP/3 next to cleartext TCP */
+#endif
     _exit(cwist_proxy_listen() == 0 ? 0 : 3);
 }
 
@@ -723,6 +728,7 @@ static void test_end_to_end(void) {
     char *r;
 
     r = exchange(PROXY_PORT, "GET /api/echo?a=1 HTTP/1.1\r\nHost: front.test:19962\r\n"
+                             "Forwarded: for=6.6.6.6\r\n"
                              "X-Forwarded-For: 6.6.6.6\r\nX-Real-IP: 6.6.6.6\r\n"
                              "Connection: close, X-Secret\r\nX-Secret: s3cr3t\r\n"
                              "Keep-Alive: timeout=99\r\n\r\n");
@@ -732,6 +738,8 @@ static void test_end_to_end(void) {
     CHECK(has(r, "xff=127.0.0.1 "), "X-Forwarded-For overwritten");
     CHECK(has(r, "xfh=front.test:19962"), "X-Forwarded-Host");
     CHECK(has(r, "xfp=http"), "X-Forwarded-Proto");
+    CHECK(has(r, "fwd=for=127.0.0.1;proto=http;host=\"front.test:19962\""),
+          "RFC 7239 Forwarded generated and spoofed value overwritten");
     CHECK(has(r, "via=1.1 cwist"), "request Via added");
     CHECK(has_header_ci(r, "Via"), "response Via added");
     CHECK(has(r, "secret=-"), "Connection-listed request header dropped");
@@ -857,7 +865,9 @@ static void test_end_to_end(void) {
     printf("end-to-end (multiport, port forward, auto promote)\n");
     r = exchange(FWD_PORT, "GET /fwd/echo HTTP/1.1\r\nHost: anything\r\nConnection: close\r\n\r\n");
     CHECK(status_is(r, 200) && has(r, "path=/fwd/echo"), "port forward keeps the path");
+#ifdef CWIST_HTTP3
     CHECK(has(r, "Alt-Svc: h3=\":19963\""), "auto promote advertises h3 on the origin port");
+#endif
     free(r);
 
     r = exchange(FWD_PORT2,
@@ -956,8 +966,10 @@ static void test_tls_levels(void) {
         free(b);
     }
     st = tls_get(TLS_MIRROR_PORT, "/plain/echo", "X25519", false, &b);
-    CHECK(st == 200 && has(b, "tls=none") && has(b, "xfp=https"),
-          "http:// target: TLS stripped, X-Forwarded-Proto https");
+    CHECK(st == 200 && has(b, "tls=none") && has(b, "xfp=https") &&
+              (has(b, "fwd=for=127.0.0.1;proto=https;host=\"localhost:19974\"") ||
+               has(b, "fwd=for=\"[::1]\";proto=https;host=\"localhost:19974\"")),
+          "http:// target: TLS stripped, X-Forwarded-Proto https, RFC 7239 Forwarded");
     free(b);
 
     printf("TLS auto promotion\n");
@@ -982,6 +994,7 @@ static void test_tls_levels(void) {
 
 /* --- HTTP/3 front ------------------------------------------------------------ */
 
+#ifdef CWIST_HTTP3
 static int h3_get(int port, const char *authority_host, const char *path, char *out, size_t cap) {
     cwist_http3_client *c = cwist_http3_client_create();
     cwist_http3_client_set_insecure(c, 1);
@@ -1013,6 +1026,11 @@ static void test_h3_front(void) {
     st = h3_get(TLS_MIRROR_PORT, "localhost", "/pq/echo", body, sizeof(body));
     CHECK(st == 200 && has(body, "tls=0304"), "HTTP/3 -> https upstream at TLS 1.3");
 }
+#else
+static void test_h3_front(void) {
+    printf("HTTP/3 front (skipped: CWIST_HTTP3=0)\n");
+}
+#endif
 
 static int make_cert(void) {
     static char dir[] = "/tmp/cwist-proxy-test-XXXXXX";

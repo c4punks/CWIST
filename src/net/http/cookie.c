@@ -196,9 +196,34 @@ static bool cookie_options_are_valid(const char *name, const cwist_cookie_option
     return true;
 }
 
-int cwist_cookie_set(cwist_http_response *res, const char *name, const char *value,
-                     const cwist_cookie_options *opts) {
+static bool cookie_expires_is_valid(const char *expires) {
+    if (!expires || !*expires) return false;
+    bool has_non_space = false;
+    for (const unsigned char *p = (const unsigned char *)expires; *p; p++) {
+        unsigned char c = *p;
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            c == ',' || c == ':' || c == '-') {
+            has_non_space = true;
+            continue;
+        }
+        if (c == ' ') continue;
+        return false;
+    }
+    return has_non_space;
+}
+
+static cwist_error_t cookie_result(int16_t code) {
+    cwist_error_t err = make_error(CWIST_ERR_INT16);
+    err.error.err_i16 = code;
+    return err;
+}
+
+static int cookie_set_internal(cwist_http_response *res, const char *name, const char *value,
+                               const cwist_cookie_options *opts, const char *expires_http_date,
+                               bool partitioned) {
     if (!res || !cookie_name_is_valid(name) || !cookie_options_are_valid(name, opts)) return -1;
+    if (partitioned && (!opts || !opts->secure)) return -1;
+    if (expires_http_date && !cookie_expires_is_valid(expires_http_date)) return -1;
 
     char *encoded = value ? cwist_cookie_encode(value) : cwist_strdup("");
     if (!encoded) return -1;
@@ -221,15 +246,35 @@ int cwist_cookie_set(cwist_http_response *res, const char *name, const char *val
             snprintf(buf, sizeof(buf), "; Max-Age=%d", opts->max_age_seconds);
             ok = cookie_append(cookie, buf) == 0;
         }
+    }
+    if (ok && expires_http_date) {
+        ok = cookie_append_attr(cookie, "; Expires=", expires_http_date) == 0;
+    }
+    if (ok && opts) {
         if (ok && opts->http_only) ok = cookie_append(cookie, "; HttpOnly") == 0;
         if (ok && opts->secure) ok = cookie_append(cookie, "; Secure") == 0;
         if (ok && opts->same_site)
             ok = cookie_append_attr(cookie, "; SameSite=", opts->same_site) == 0;
     }
+    if (ok && partitioned) {
+        ok = cookie_append(cookie, "; Partitioned") == 0;
+    }
 
     int rc = ok ? add_set_cookie(res, cookie->data) : -1;
     cwist_sstring_destroy(cookie);
     return rc;
+}
+
+int cwist_cookie_set(cwist_http_response *res, const char *name, const char *value,
+                     const cwist_cookie_options *opts) {
+    return cookie_set_internal(res, name, value, opts, NULL, false);
+}
+
+cwist_error_t cwist_cookie_set_ex(cwist_http_response *res, const char *name, const char *value,
+                                  const cwist_cookie_options *opts, const char *expires_http_date,
+                                  bool partitioned) {
+    int rc = cookie_set_internal(res, name, value, opts, expires_http_date, partitioned);
+    return cookie_result(rc == 0 ? 0 : -1);
 }
 
 int cwist_cookie_delete_ex(cwist_http_response *res, const char *name,
