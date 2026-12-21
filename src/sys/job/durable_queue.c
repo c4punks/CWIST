@@ -124,23 +124,27 @@ static const char *JQ_GROUP_SCRIPT =
     "return 0\n";
 
 /* Refreshes the pending idle timer of an in-flight entry if still pending.
- * Returns 1 when refreshed, 0 when the entry is no longer pending. */
+ * Returns 1 when refreshed, 0 when the entry is no longer pending.
+ * Passes group name in ARGV[1] (not KEYS) for Redis Cluster compatibility (#1896). */
 static const char *JQ_EXTEND_LEASE_SCRIPT =
-    "local p = redis.call('XPENDING', KEYS[1], KEYS[2], ARGV[1], ARGV[1], 1)\n"
-    "if #p == 0 or not p[1] or p[1][1] ~= ARGV[1] then return 0 end\n"
-    "local c = redis.call('XCLAIM', KEYS[1], KEYS[2], ARGV[2], 0, ARGV[1], "
+    "local p = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)\n"
+    "if #p == 0 or not p[1] or p[1][1] ~= ARGV[2] then return 0 end\n"
+    "local c = redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], "
     "'IDLE', 0, 'JUSTID')\n"
     "if #c == 0 then return 0 end\n"
     "return 1\n";
 
-/* Moves up to ARGV[1] dead-letter blobs from KEYS[1] (dead list) back onto
- * KEYS[2] (ready stream). Returns the number of replayed entries. */
+/* Moves up to ARGV[1] valid dead-letter blobs from KEYS[1] (dead list) back onto
+ * KEYS[2] (ready stream), skipping corrupt entries without stranding later valid
+ * entries. Returns (replayed * 2 + more) where more is 1 if KEYS[1] is non-empty. */
 static const char *JQ_REPLAY_DEAD_SCRIPT =
     "local n = tonumber(ARGV[1])\n"
     "local replayed = 0\n"
-    "for i = 1, n do\n"
+    "local popped = 0\n"
+    "while replayed < n and popped < 1024 do\n"
     "  local blob = redis.call('LPOP', KEYS[1])\n"
     "  if not blob then break end\n"
+    "  popped = popped + 1\n"
     "  if #blob >= 8 then\n"
     "    local tl = string.byte(blob,1)*16777216 + string.byte(blob,2)*65536 + "
     "string.byte(blob,3)*256 + string.byte(blob,4)\n"
@@ -151,7 +155,8 @@ static const char *JQ_REPLAY_DEAD_SCRIPT =
     "    end\n"
     "  end\n"
     "end\n"
-    "return replayed\n";
+    "local more = (redis.call('LLEN', KEYS[1]) > 0) and 1 or 0\n"
+    "return replayed * 2 + more\n";
 
 typedef cwist_error_t (*jq_dead_count_fn)(cwist_job_queue_t *q, uint64_t *out_count);
 
@@ -819,8 +824,8 @@ static cwist_error_t jq_redis_extend_lease(cwist_job_queue_t *q, const cwist_job
                                            uint64_t extra_ms) {
     (void)extra_ms;
     jq_redis_t *rs = &q->u.redis;
-    const char two[] = "2";
-    const void *argv[] = {"EVAL",         JQ_EXTEND_LEASE_SCRIPT, two, rs->stream,
+    const char one[] = "1";
+    const void *argv[] = {"EVAL",         JQ_EXTEND_LEASE_SCRIPT, one, rs->stream,
                           CWIST_JQ_GROUP, job->id,                rs->consumer};
     size_t lens[] = {4,
                      strlen(JQ_EXTEND_LEASE_SCRIPT),
@@ -854,15 +859,17 @@ static cwist_error_t jq_redis_replay_dead(cwist_job_queue_t *q, size_t max_count
                          strlen(rs->dead),
                          strlen(rs->stream),
                          (size_t)batch_len};
-        long long n = 0;
-        cwist_error_t err = jq_redis_int(rs->conn, 6, argv, lens, &n);
+        long long ret = 0;
+        cwist_error_t err = jq_redis_int(rs->conn, 6, argv, lens, &ret);
         if (!cwist_error_is_ok(&err)) {
             if (out_replayed) *out_replayed = total;
             return err;
         }
-        if (n <= 0) break;
-        total += (size_t)n;
-        if ((size_t)n < batch) break;
+        if (ret <= 0) break;
+        size_t n = (size_t)(ret / 2);
+        bool more = (ret & 1) != 0;
+        total += n;
+        if (!more) break;
     }
     if (out_replayed) *out_replayed = total;
     return jq_err(CWIST_SUCCESS);
@@ -1203,7 +1210,28 @@ static cwist_error_t jq_nats_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cw
                 natsMsgList_Destroy(&list);
                 return jq_err(CWIST_FAILURE);
             }
-            if (delivered > (uint64_t)q->max_retries) {
+            const char *nb_hdr = NULL;
+            bool has_not_before = false;
+            if (natsMsgHeader_Get(msg, "Cwist-Not-Before", &nb_hdr) == NATS_OK && nb_hdr &&
+                *nb_hdr) {
+                char *endp = NULL;
+                unsigned long long not_before = strtoull(nb_hdr, &endp, 10);
+                if (endp && *endp == '\0' && not_before > 0) {
+                    has_not_before = true;
+                    uint64_t wall_now = jq_wall_now_ms();
+                    if (wall_now < (uint64_t)not_before) {
+                        uint64_t wait_ms = (uint64_t)not_before - wall_now;
+                        int64_t delay = wait_ms > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)wait_ms;
+                        (void)natsMsg_NakWithDelay(msg, delay, NULL);
+                        natsMsg_Destroy(msg);
+                        jsMsgMetaData_Destroy(meta);
+                        continue;
+                    }
+                }
+            }
+            uint64_t effective_delivered =
+                (has_not_before && delivered > 1) ? delivered - 1 : delivered;
+            if (effective_delivered > (uint64_t)q->max_retries) {
                 /* Max deliveries exhausted: park and terminate. On failure,
                  * Nak for retry instead of silently dropping the message. */
                 if (!jq_nats_dead_letter(ns, msg, meta)) {
@@ -1253,7 +1281,7 @@ static cwist_error_t jq_nats_claim(cwist_job_queue_t *q, uint64_t timeout_ms, cw
                 j->type = cwist_strdup(type);
                 if (j->type && cwist_full_gc_enabled()) cwist_gc_scope_disown(j->type);
             }
-            j->attempts = (uint32_t)delivered;
+            j->attempts = (uint32_t)effective_delivered;
             jsMsgMetaData_Destroy(meta);
             if (!j->id || (type && *type && !j->type) || (j->payload_len && !j->payload)) {
                 cwist_job_free(j);
@@ -1308,7 +1336,6 @@ static cwist_error_t jq_nats_dead_count(cwist_job_queue_t *q, uint64_t *out_coun
 static cwist_error_t jq_nats_enqueue_delayed(cwist_job_queue_t *q, const char *type,
                                              const void *payload, size_t payload_len,
                                              uint64_t delay_ms, char *out_id, size_t out_id_cap) {
-    if (delay_ms > 0) return jq_err(CWIST_FAILURE);
     jq_nats_t *ns = &q->u.nats;
     natsMsg *msg = NULL;
     if (natsMsg_Create(&msg, ns->subject, NULL, (const char *)payload, (int)payload_len) != NATS_OK)
@@ -1316,6 +1343,19 @@ static cwist_error_t jq_nats_enqueue_delayed(cwist_job_queue_t *q, const char *t
     if (type && natsMsgHeader_Set(msg, "Cwist-Type", type) != NATS_OK) {
         natsMsg_Destroy(msg);
         return jq_err(CWIST_FAILURE);
+    }
+    if (delay_ms > 0) {
+        uint64_t wall_now = jq_wall_now_ms();
+        if (wall_now == 0 || delay_ms > UINT64_MAX - wall_now) {
+            natsMsg_Destroy(msg);
+            return jq_err(CWIST_ERROR_INVALID_PARAM);
+        }
+        char nb_buf[32];
+        snprintf(nb_buf, sizeof(nb_buf), "%llu", (unsigned long long)(wall_now + delay_ms));
+        if (natsMsgHeader_Set(msg, "Cwist-Not-Before", nb_buf) != NATS_OK) {
+            natsMsg_Destroy(msg);
+            return jq_err(CWIST_FAILURE);
+        }
     }
     jsErrCode jerr = 0;
     jsPubAck *pa = NULL;
@@ -1362,14 +1402,49 @@ static cwist_error_t jq_nats_replay_dead(cwist_job_queue_t *q, size_t max_count,
             const char *type = NULL;
             (void)natsMsgHeader_Get(dm, "Cwist-Type", &type);
             int dlen = natsMsg_GetDataLength(dm);
-            cwist_error_t perr =
-                jq_nats_enqueue(q, natsMsg_GetData(dm), dlen > 0 ? (size_t)dlen : 0, type);
-            natsMsg_Destroy(dm);
-            if (!cwist_error_is_ok(&perr)) {
+            natsMsg *rm = NULL;
+            if (natsMsg_Create(&rm, ns->subject, NULL, natsMsg_GetData(dm),
+                               dlen > 0 ? dlen : 0) != NATS_OK) {
+                natsMsg_Destroy(dm);
                 if (out_replayed) *out_replayed = replayed;
-                return perr;
+                return jq_err(CWIST_FAILURE);
             }
-            if (js_DeleteMsg(ns->js, ns->dead_stream, seq, NULL, &jerr) != NATS_OK) {
+            if (type && natsMsgHeader_Set(rm, "Cwist-Type", type) != NATS_OK) {
+                natsMsg_Destroy(rm);
+                natsMsg_Destroy(dm);
+                if (out_replayed) *out_replayed = replayed;
+                return jq_err(CWIST_FAILURE);
+            }
+            /* Deterministic Nats-Msg-Id makes replay idempotent if js_DeleteMsg
+             * fails and the caller retries replay_dead (#1896). */
+            const char *prefix = ns->dead_stream ? ns->dead_stream : "dlq";
+            size_t id_cap = strlen(prefix) + 32;
+            char *msg_id = cwist_alloc(id_cap);
+            if (!msg_id) {
+                natsMsg_Destroy(rm);
+                natsMsg_Destroy(dm);
+                if (out_replayed) *out_replayed = replayed;
+                return jq_err(CWIST_ERROR_NOMEM);
+            }
+            snprintf(msg_id, id_cap, "replay:%s:%llu", prefix, (unsigned long long)seq);
+            natsStatus hs = natsMsgHeader_Set(rm, "Nats-Msg-Id", msg_id);
+            cwist_free(msg_id);
+            natsMsg_Destroy(dm);
+            if (hs != NATS_OK) {
+                natsMsg_Destroy(rm);
+                if (out_replayed) *out_replayed = replayed;
+                return jq_err(CWIST_FAILURE);
+            }
+            jsPubAck *pa = NULL;
+            natsStatus ps = js_PublishMsg(&pa, ns->js, rm, NULL, &jerr);
+            if (pa) jsPubAck_Destroy(pa);
+            natsMsg_Destroy(rm);
+            if (ps != NATS_OK) {
+                if (out_replayed) *out_replayed = replayed;
+                return jq_err(CWIST_FAILURE);
+            }
+            natsStatus ds = js_DeleteMsg(ns->js, ns->dead_stream, seq, NULL, &jerr);
+            if (ds != NATS_OK && ds != NATS_NOT_FOUND) {
                 if (out_replayed) *out_replayed = replayed;
                 return jq_err(CWIST_FAILURE);
             }

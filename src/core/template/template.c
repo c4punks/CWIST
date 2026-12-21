@@ -594,8 +594,8 @@ static bool default_argument(const char *filter, const char **arg, size_t *arg_l
  * @param oom Set to true when rendering fails because storage cannot be allocated.
  * @return Rendered text, or NULL when there is nothing to print or allocation fails.
  */
-static cwist_sstring *apply_filters(const char *value, const cJSON *node, char *filters,
-                                    bool *oom) {
+static cwist_sstring *apply_filters_impl(const char *value, const cJSON *node, char *filters,
+                                         bool default_autoescape, bool *oom) {
     *oom = false;
     bool have = value != NULL;
     cwist_sstring *current = cwist_sstring_create();
@@ -608,7 +608,7 @@ static cwist_sstring *apply_filters(const char *value, const cJSON *node, char *
         goto oom;
     }
 
-    bool autoescape = true;
+    bool autoescape = default_autoescape;
     bool escaped = false;
     bool first = true;
     char *cursor = filters;
@@ -683,6 +683,11 @@ static cwist_sstring *apply_filters(const char *value, const cJSON *node, char *
 oom:
     *oom = true;
     return NULL;
+}
+
+static cwist_sstring *apply_filters(const char *value, const cJSON *node, char *filters,
+                                    bool *oom) {
+    return apply_filters_impl(value, node, filters, true, oom);
 }
 
 /**
@@ -1157,11 +1162,15 @@ static void free_block_list(template_block_entry *head) {
     }
 }
 
-static bool extract_child_blocks(const char *template_str, const template_source *source,
-                                 template_block_entry **out) {
+static bool extract_child_blocks_depth(const char *template_str, const template_source *source,
+                                       template_block_entry **out, int depth) {
     template_block_entry *head = NULL;
     const char *p = template_str;
     *out = NULL;
+    if (depth > CWIST_TEMPLATE_MAX_DEPTH) {
+        template_report_error(source, p, CWIST_TEMPLATE_ERROR_DEPTH);
+        return false;
+    }
     while (*p) {
         if (p[0] != '{') {
             p++;
@@ -1192,7 +1201,7 @@ static bool extract_child_blocks(const char *template_str, const template_source
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_UNCLOSED_TAG);
                 goto fail;
             }
-            char tag[256] = {0};
+            char tag[512] = {0};
             size_t tag_len = (size_t)(tag_end - (p + 2));
             if (tag_len >= sizeof(tag)) {
                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_INVALID_ARGUMENT);
@@ -1245,6 +1254,22 @@ static bool extract_child_blocks(const char *template_str, const template_source
                     entry->next = head;
                     head = entry;
 
+                    /* Also extract nested {% block %} overrides inside this block (#1896). */
+                    template_source nested_source = *source;
+                    nested_source.text = entry->content;
+                    nested_source.text_offset = entry->content_offset;
+                    template_block_entry *nested = NULL;
+                    if (!extract_child_blocks_depth(entry->content, &nested_source, &nested,
+                                                    depth + 1)) {
+                        goto fail;
+                    }
+                    if (nested) {
+                        template_block_entry *ntail = nested;
+                        while (ntail->next) ntail = ntail->next;
+                        ntail->next = head;
+                        head = nested;
+                    }
+
                     p = strstr(block_end, "%}") + 2;
                 }
             }
@@ -1260,6 +1285,11 @@ nomem:
 fail:
     free_block_list(head);
     return false;
+}
+
+static bool extract_child_blocks(const char *template_str, const template_source *source,
+                                 template_block_entry **out) {
+    return extract_child_blocks_depth(template_str, source, out, 0);
 }
 
 static bool budget_consume_step(const template_source *source, const char *position) {
@@ -1531,16 +1561,26 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
                     }
                     if (!super_rendered) goto fail;
                     if (filter) {
+                        /* Parent block HTML is already rendered and autoescaped;
+                         * do not autoescape a second time when applying filters,
+                         * and charge any filter expansion to max_output_bytes (#1896). */
+                        size_t orig_len = super_rendered->size;
                         bool filter_oom = false;
-                        cwist_sstring *filtered =
-                            apply_filters(super_rendered->data ? super_rendered->data : "", NULL,
-                                          filter, &filter_oom);
+                        cwist_sstring *filtered = apply_filters_impl(
+                            super_rendered->data ? super_rendered->data : "", NULL, filter, false,
+                            &filter_oom);
                         cwist_sstring_destroy(super_rendered);
                         if (filter_oom) {
                             template_report_error(source, opening, CWIST_TEMPLATE_ERROR_NO_MEMORY);
                             goto fail;
                         }
                         if (filtered) {
+                            size_t extra =
+                                filtered->size > orig_len ? filtered->size - orig_len : 0;
+                            if (extra > 0 && !budget_consume_bytes(source, opening, extra)) {
+                                cwist_sstring_destroy(filtered);
+                                goto fail;
+                            }
                             bool ok = template_append_len(
                                 output, filtered->data ? filtered->data : "", filtered->size);
                             cwist_sstring_destroy(filtered);
@@ -1821,7 +1861,15 @@ static cwist_sstring *render_internal(const char **template_str, const cJSON *co
 
                         const template_block_entry *override =
                             bname ? find_block_override(source->blocks, bname) : NULL;
-                        if (override && override->content) {
+                        bool same_origin =
+                            override &&
+                            (source->file_path == override->file_path ||
+                             (source->file_path && override->file_path &&
+                              strcmp(source->file_path, override->file_path) == 0)) &&
+                            source->text &&
+                            override->content_offset ==
+                                source->text_offset + (size_t)(p - source->text);
+                        if (override && override->content && !same_origin) {
                             if (depth >= CWIST_TEMPLATE_MAX_DEPTH) {
                                 template_report_error(source, opening, CWIST_TEMPLATE_ERROR_DEPTH);
                                 goto fail;

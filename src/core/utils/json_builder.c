@@ -2,6 +2,7 @@
 #include <cwist/core/sstring/sstring.h>
 #include <cwist/core/mem/alloc.h>
 #include <cwist/sys/err/cwist_err.h>
+#include <cjson/cJSON.h>
 #include "number_internal.h"
 #include <inttypes.h>
 #include <stdlib.h>
@@ -426,6 +427,12 @@ cwist_error_t cwist_json_add_raw(cwist_json_builder *b, const char *key, const c
     const char *p = raw_json;
     while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     if (*p == '\0') return jb_err(CWIST_ERROR_INVALID_PARAM);
+    /* Validate that raw_json is exactly one syntactically valid JSON value
+     * with no trailing garbage or sibling injection (#1896). */
+    const char *parse_end = NULL;
+    cJSON *parsed = cJSON_ParseWithOpts(raw_json, &parse_end, 1);
+    if (!parsed) return jb_err(CWIST_ERROR_INVALID_PARAM);
+    cJSON_Delete(parsed);
     bool ok;
     key = jb_value_key(b, key, &ok);
     if (!ok) return jb_err(CWIST_ERROR_INVALID_PARAM);
