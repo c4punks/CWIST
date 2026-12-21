@@ -253,6 +253,7 @@ static int redis_recv_line(cwist_redis_t *r, char *line, size_t line_len, size_t
             r->recv_len -= pos;
             if (i >= line_len - 1) return -1;
         }
+        errno = 0;
         ssize_t n =
             recv(r->fd, r->recv_buf + r->recv_len, CWIST_REDIS_BUF_SIZE - r->recv_len - 1, 0);
         if (n < 0) {
@@ -279,6 +280,7 @@ static int redis_recv_bytes(cwist_redis_t *r, char *out, size_t len) {
             got += take;
             continue;
         }
+        errno = 0;
         ssize_t n =
             recv(r->fd, r->recv_buf + r->recv_len, CWIST_REDIS_BUF_SIZE - r->recv_len - 1, 0);
         if (n < 0) {
@@ -1258,6 +1260,8 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     atomic_store(&r->sub_active, 1);
 
     bool sub_failed = false;
+    struct timeval saved_rcvtimeo = {0, 0};
+    bool restore_rcvtimeo = false;
     if (redis_send_all(atomic_load_explicit(&r->fd, memory_order_relaxed), cmd->data,
                        strlen(cmd->data)) != 0) {
         cwist_sstring_destroy(cmd);
@@ -1271,11 +1275,29 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
      * cwist_redis_close() waits for this thread to finish instead of freeing r. */
     for (size_t i = 0; i < count; i++) {
         char *out = NULL;
-        err = read_reply(r, &out, NULL, NULL);
+        char rtype = '\0';
+        err = read_reply(r, &out, NULL, &rtype);
         cwist_free(out);
         if (err.error.err_i16 != 0) {
             sub_failed = true;
             goto done;
+        }
+        if (rtype == '-' || rtype != '*') {
+            err = redis_fail(-EPROTO);
+            sub_failed = true;
+            goto done;
+        }
+    }
+
+    /* Clear SO_RCVTIMEO for the long-lived Pub/Sub message loop so idle
+     * subscriptions do not exit and poison the connection after 30s (#1864). */
+    int sub_fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+    socklen_t saved_rcvtimeo_len = sizeof(saved_rcvtimeo);
+    if (sub_fd >= 0 &&
+        getsockopt(sub_fd, SOL_SOCKET, SO_RCVTIMEO, &saved_rcvtimeo, &saved_rcvtimeo_len) == 0) {
+        struct timeval no_timeout = {0, 0};
+        if (setsockopt(sub_fd, SOL_SOCKET, SO_RCVTIMEO, &no_timeout, sizeof(no_timeout)) == 0) {
+            restore_rcvtimeo = true;
         }
     }
 
@@ -1286,9 +1308,29 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     err = (cwist_error_t){.errtype = CWIST_ERR_INT16, .error.err_i16 = 0};
     /* A closed handle delivers nothing more, buffered messages included. */
     while (!atomic_load(&r->closing)) {
+        if (r->recv_len == 0) {
+            int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+            if (fd < 0) {
+                sub_failed = true;
+                break;
+            }
+            struct pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
+            int prc = poll(&pfd, 1, 200);
+            if (prc == 0) continue;
+            if (prc < 0) {
+                if (errno == EINTR) continue;
+                sub_failed = true;
+                break;
+            }
+            if (atomic_load(&r->closing)) break;
+        }
         char line[CWIST_REDIS_LINE_MAX];
         size_t line_len = 0;
         if (redis_recv_line(r, line, sizeof(line), &line_len) != 0) {
+            if (!atomic_load(&r->closing) && (errno == EAGAIN || errno == EWOULDBLOCK) &&
+                r->recv_len == 0) {
+                continue;
+            }
             sub_failed = true;
             break;
         }
@@ -1339,6 +1381,12 @@ cwist_error_t cwist_redis_subscribe(cwist_redis_t *r, const char **channels, cwi
     }
 
 done:
+    if (restore_rcvtimeo) {
+        int fd = atomic_load_explicit(&r->fd, memory_order_relaxed);
+        if (fd >= 0 && !atomic_load(&r->closing)) {
+            (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &saved_rcvtimeo, sizeof(saved_rcvtimeo));
+        }
+    }
     if (sub_failed || err.error.err_i16 != 0 || r->recv_len != 0) {
         if (r->pooled)
             redis_conn_discard(r);
@@ -1500,7 +1548,10 @@ static cwist_redis_t *redis_pool_acquire(cwist_redis_pool_t *pool) {
                 return r;
             }
         }
+        pool->waiters++;
         pthread_cond_wait(&pool->cond, &pool->mtx);
+        pool->waiters--;
+        if (pool->destroying && pool->waiters == 0) pthread_cond_broadcast(&pool->cond);
     }
     pthread_mutex_unlock(&pool->mtx);
     return NULL;

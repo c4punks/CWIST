@@ -14,13 +14,19 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include <cwist/core/mem/alloc.h>
+#include <cwist/core/mem/gc.h>
 #include <cwist/net/nats/cwist_nats.h>
 #include <cwist/net/redis/cwist_redis.h>
 #include <cwist/sys/job/durable_queue.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -446,6 +452,184 @@ static int t_redis_delivery_count_overflow(cwist_redis_t *conn) {
     return 0;
 }
 
+static uint64_t test_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static long long redis_stream_len(cwist_redis_t *conn, const char *name) {
+    char stream[128];
+    snprintf(stream, sizeof(stream), "cwist:jq:%s:s", name);
+    const void *argv[] = {"XLEN", stream};
+    size_t lens[] = {4, strlen(stream)};
+    cwist_redis_reply_t *reply = NULL;
+    cwist_error_t err = cwist_redis_command_argv_reply(conn, 2, argv, lens, &reply);
+    long long count = -1;
+    if (cwist_error_is_ok(&err) && reply && reply->type == ':') count = reply->integer;
+    cwist_redis_reply_free(reply);
+    return count;
+}
+
+/* #1864 Finding 3: XAUTOCLAIM COUNT 1 must not reset idle timers of other
+ * expired PEL entries so multiple expired jobs can be reclaimed immediately. */
+static int t_redis_autoclaim_preserves_other_expired(cwist_redis_t *conn) {
+    char name[96];
+    make_name(name, sizeof(name), "redis-autoclaim-count1");
+    cwist_job_queue_t *q = cwist_job_queue_create_redis(
+        conn, &(cwist_job_queue_opts_t){.name = name, .visibility_timeout_ms = 500});
+    CHECK(q != NULL, "queue for autoclaim test was not created");
+
+    for (int i = 0; i < 3; i++) {
+        char payload[16];
+        int n = snprintf(payload, sizeof(payload), "job-%d", i);
+        cwist_error_t err = cwist_job_queue_enqueue(q, payload, (size_t)n, "batch");
+        CHECK(err.error.err_i16 == 0, "enqueue for autoclaim test failed");
+    }
+    for (int i = 0; i < 3; i++) {
+        cwist_job_t *job = NULL;
+        cwist_error_t err = cwist_job_queue_claim(q, 2000, &job);
+        CHECK(err.error.err_i16 == 0 && job, "initial claim for autoclaim test failed");
+        cwist_job_destroy(job); /* drop all 3 without ack */
+    }
+    sleep_ms(650);
+
+    /* All 3 expired jobs must be reclaimed immediately (< 350ms total), NOT
+     * pushed back another 500ms visibility timeout each. */
+    uint64_t t0 = test_now_ms();
+    for (int i = 0; i < 3; i++) {
+        cwist_job_t *job = NULL;
+        cwist_error_t err = cwist_job_queue_claim(q, 300, &job);
+        CHECK(err.error.err_i16 == 0 && job, "failed to reclaim all expired jobs promptly");
+        CHECK(cwist_job_attempts(job) == 2, "reclaimed job attempts != 2");
+        err = cwist_job_queue_ack(q, job);
+        CHECK(err.error.err_i16 == 0, "ack after reclaim failed");
+    }
+    uint64_t elapsed = test_now_ms() - t0;
+    CHECK(elapsed < 400, "autoclaim took too long (likely dropped extra PEL entries)");
+    cwist_job_queue_destroy(q);
+    return 0;
+}
+
+/* #1864 Finding 4: ack, nack, and dead-letter must XDEL entries from stream. */
+static int t_redis_stream_trimmed_on_ack_and_nack(cwist_redis_t *conn) {
+    char name[96];
+    make_name(name, sizeof(name), "redis-xdel");
+    cwist_job_queue_t *q = cwist_job_queue_create_redis(
+        conn, &(cwist_job_queue_opts_t){.name = name, .max_retries = 1, .retry_delay_ms = 10});
+    CHECK(q != NULL, "queue for xdel test was not created");
+
+    CHECK(cwist_job_queue_enqueue(q, "one", 3, "t").error.err_i16 == 0, "enqueue 1 failed");
+    CHECK(cwist_job_queue_enqueue(q, "two", 3, "t").error.err_i16 == 0, "enqueue 2 failed");
+    CHECK(redis_stream_len(conn, name) == 2, "expected 2 entries in stream before claim");
+
+    cwist_job_t *j1 = NULL;
+    CHECK(cwist_job_queue_claim(q, 2000, &j1).error.err_i16 == 0 && j1, "claim 1 failed");
+    CHECK(cwist_job_queue_ack(q, j1).error.err_i16 == 0, "ack 1 failed");
+    CHECK(redis_stream_len(conn, name) == 1, "ack did not XDEL stream entry");
+
+    cwist_job_t *j2 = NULL;
+    CHECK(cwist_job_queue_claim(q, 2000, &j2).error.err_i16 == 0 && j2, "claim 2 failed");
+    CHECK(cwist_job_queue_nack(q, j2).error.err_i16 == 0, "nack 2 failed");
+    CHECK(redis_stream_len(conn, name) == 0, "nack did not XDEL stream entry");
+
+    cwist_job_queue_destroy(q);
+    return 0;
+}
+
+typedef struct {
+    int listen_fd;
+    uint16_t port;
+    pthread_t thread;
+} drop_redis_server;
+
+static void *drop_redis_main(void *arg) {
+    drop_redis_server *s = (drop_redis_server *)arg;
+    int fd = accept(s->listen_fd, NULL, NULL);
+    if (fd >= 0) {
+        char buf[1024];
+        /* Answer JQ_GROUP_SCRIPT EVAL with :1, then immediately close TCP. */
+        (void)recv(fd, buf, sizeof(buf), 0);
+        static const char ok[] = ":1\r\n";
+        (void)send(fd, ok, sizeof(ok) - 1, MSG_NOSIGNAL);
+        close(fd);
+    }
+    close(s->listen_fd);
+    return NULL;
+}
+
+/* #1864 Finding 5: broken Redis connection must return CWIST_FAILURE promptly,
+ * never busy-spin until deadline and return CWIST_ERROR_TIMEOUT. */
+static int t_redis_claim_propagates_io_error(void) {
+    drop_redis_server s;
+    memset(&s, 0, sizeof(s));
+    s.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(s.listen_fd >= 0, "socket failed");
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    CHECK(bind(s.listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0, "bind failed");
+    socklen_t alen = sizeof(addr);
+    CHECK(getsockname(s.listen_fd, (struct sockaddr *)&addr, &alen) == 0, "getsockname failed");
+    s.port = ntohs(addr.sin_port);
+    CHECK(listen(s.listen_fd, 1) == 0, "listen failed");
+    CHECK(pthread_create(&s.thread, NULL, drop_redis_main, &s) == 0, "pthread_create failed");
+
+    cwist_redis_t *conn = cwist_redis_connect("127.0.0.1", s.port);
+    CHECK(conn != NULL, "connect to drop server failed");
+    cwist_job_queue_t *q =
+        cwist_job_queue_create_redis(conn, &(cwist_job_queue_opts_t){.name = "io-err-test"});
+    CHECK(q != NULL, "queue create on drop server failed");
+    pthread_join(s.thread, NULL);
+
+    cwist_job_t *job = NULL;
+    uint64_t t0 = test_now_ms();
+    cwist_error_t err = cwist_job_queue_claim(q, 5000, &job);
+    uint64_t elapsed = test_now_ms() - t0;
+    CHECK(err.error.err_i16 == CWIST_FAILURE && !job,
+          "claim on broken Redis did not propagate CWIST_FAILURE");
+    CHECK(elapsed < 1000, "claim on broken Redis spun instead of failing promptly");
+
+    cwist_job_queue_destroy(q);
+    cwist_redis_close(conn);
+    return 0;
+}
+
+/* #1858 Finding 7: queue and claimed job strings must survive full-GC flush. */
+static int t_redis_full_gc_disown(const char *host, int port) {
+    pid_t pid = fork();
+    CHECK(pid >= 0, "fork failed for full-GC test");
+    if (pid == 0) {
+        cwist_full_gc(true);
+        cwist_redis_t *c = cwist_redis_connect(host, port);
+        if (!c) _exit(2);
+        char name[96];
+        make_name(name, sizeof(name), "redis-fullgc");
+        cwist_job_queue_t *q = cwist_job_queue_create_redis(
+            c, &(cwist_job_queue_opts_t){.name = name, .consumer = "gc-worker"});
+        if (!q) _exit(3);
+        /* cwist-ack: cwist_gc_scope_flush */
+        cwist_gc_scope_flush();
+        if (cwist_job_queue_enqueue(q, "gc-payload", 10, "gc-type").error.err_i16 != 0) _exit(4);
+        cwist_job_t *job = NULL;
+        if (cwist_job_queue_claim(q, 2000, &job).error.err_i16 != 0 || !job) _exit(5);
+        /* cwist-ack: cwist_gc_scope_flush */
+        cwist_gc_scope_flush();
+        size_t plen = 0;
+        const void *p = cwist_job_payload(job, &plen);
+        if (!cwist_job_id(job) || !cwist_job_type(job) ||
+            strcmp(cwist_job_type(job), "gc-type") != 0 || plen != 10 ||
+            memcmp(p, "gc-payload", 10) != 0)
+            _exit(6);
+        if (cwist_job_queue_ack(q, job).error.err_i16 != 0) _exit(7);
+        cwist_job_queue_destroy(q);
+        cwist_redis_close(c);
+        _exit(0);
+    }
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "full-GC durable queue child failed");
+    return 0;
+}
+
 /* --- Backend factories -------------------------------------------------- */
 
 typedef struct {
@@ -483,6 +667,11 @@ int main(void) {
     cwist_error_t invalid_err = cwist_nats_connect(&invalid_nats, "://");
     CHECK(invalid_err.error.err_i16 != 0 && invalid_nats == NULL,
           "failed NATS connect must leave the output handle NULL");
+
+    if (t_redis_claim_propagates_io_error() != 0) {
+        fprintf(stderr, "[durable_queue] Redis claim I/O error propagation test failed.\n");
+        rc = 1;
+    }
 
     /* Redis backend. */
     const char *host = getenv("CWIST_REDIS_HOST") ? getenv("CWIST_REDIS_HOST") : "127.0.0.1";
@@ -528,6 +717,18 @@ int main(void) {
             }
             if (t_redis_delivery_count_overflow(conn) != 0) {
                 fprintf(stderr, "[durable_queue] Redis delivery-count overflow test failed.\n");
+                rc = 1;
+            }
+            if (t_redis_autoclaim_preserves_other_expired(conn) != 0) {
+                fprintf(stderr, "[durable_queue] Redis autoclaim COUNT 1 test failed.\n");
+                rc = 1;
+            }
+            if (t_redis_stream_trimmed_on_ack_and_nack(conn) != 0) {
+                fprintf(stderr, "[durable_queue] Redis stream XDEL trim test failed.\n");
+                rc = 1;
+            }
+            if (t_redis_full_gc_disown(host, port) != 0) {
+                fprintf(stderr, "[durable_queue] Redis full-GC disown test failed.\n");
                 rc = 1;
             }
         }

@@ -19,7 +19,6 @@ cwist_grpc_call_refused
 cwist_grpc_call_retry_pushback_ms
 cwist_grpc_call_start_ex
 cwist_grpc_channel_call_cancel
-cwist_grpc_routes_clone
 cwist_grpc_routes_destroy
 cwist_grpc_stream_set_retry_pushback
 cwist_grpc_stream_set_writer
@@ -46,7 +45,6 @@ cwist_https_send_response_head
 cwist_https_server_loop
 cwist_io_uring_sqpoll_send
 cwist_is_ram_critical
-cwist_job_id
 cwist_log_write
 cwist_malloc_shim
 cwist_nats_dispatch
