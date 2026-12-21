@@ -128,8 +128,8 @@ static const char *csrf_session_cookie_value(const cwist_http_request *req,
     return val;
 }
 
-static bool csrf_sign(const cwist_http_request *req, const char *nonce,
-                      const char *session_binding, char signature[65]) {
+static bool csrf_sign(const cwist_http_request *req, const char *nonce, const char *session_binding,
+                      char signature[65]) {
     char *owned_secret = NULL;
     const char *secret = csrf_secret(req, &owned_secret);
     if (!secret) return false;
@@ -146,8 +146,8 @@ static bool csrf_sign(const cwist_http_request *req, const char *nonce,
     static const unsigned char domain[] = "cwist-csrf-v1";
     unsigned char key[32];
     unsigned int key_len = 0;
-    unsigned char *mac = HMAC(EVP_sha256(), secret, (int)secret_len, domain, sizeof(domain) - 1,
-                              key, &key_len);
+    unsigned char *mac =
+        HMAC(EVP_sha256(), secret, (int)secret_len, domain, sizeof(domain) - 1, key, &key_len);
     if (owned_secret) {
         OPENSSL_cleanse(owned_secret, secret_len);
         cwist_free(owned_secret);
@@ -355,8 +355,7 @@ static char *csrf_form_value(const cwist_http_request *req) {
  * @param res Response to attach the cookie to.
  * @param token Token value to store in the cookie.
  */
-static int csrf_issue_cookie(cwist_http_request *req, cwist_http_response *res,
-                             const char *token) {
+static int csrf_issue_cookie(cwist_http_request *req, cwist_http_response *res, const char *token) {
     cwist_cookie_options options = {0};
     options.path = "/";
     options.max_age_seconds = 30 * 24 * 60 * 60;
@@ -486,9 +485,18 @@ cwist_error_t cwist_csrf_rotate_token(cwist_http_request *req, cwist_http_respon
         return err;
     }
     csrf_parse_all_cookies(req, cookies);
-    const char *session_binding = csrf_session_cookie_value(req, cookies);
-    if (!session_binding && req->session) {
-        session_binding = cwist_session_internal_id(req->session);
+    const char *session_binding = NULL;
+    bool authoritative = false;
+    if (req->session) {
+        if (cwist_session_internal_csrf_binding(req->session, &session_binding, &authoritative) !=
+            0) {
+            cwist_query_map_destroy(cookies);
+            err.error.err_i16 = -ENOMEM;
+            return err;
+        }
+    }
+    if (!authoritative) {
+        session_binding = csrf_session_cookie_value(req, cookies);
     }
 
     char *nonce = csrf_generate_token();
