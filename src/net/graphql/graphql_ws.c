@@ -42,6 +42,12 @@
 #include "../websocket/ws_tls.h"
 #include "../../core/utils/json_internal.h"
 
+extern bool cwist_graphql_internal_parse_subscription(const char *query, const cJSON *variables,
+                                                      char *field_out, size_t field_cap,
+                                                      char *alias_out, size_t alias_cap,
+                                                      cJSON **args_out, char **selection_out);
+extern cJSON *cwist_graphql_internal_apply_selection(const char *selection, const cJSON *payload);
+
 /* graphql-ws close codes (https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md). */
 #define GQL_WS_CLOSE_BAD_REQUEST 4400
 #define GQL_WS_CLOSE_UNAUTHORIZED 4401
@@ -334,8 +340,10 @@ bool cwist_graphql_ws_add_subscription(cwist_graphql_ws_t *gws, const char *fiel
 /* One live `subscribe` operation. Operations live in the global broker list
  * while active; each belongs to exactly one connection. */
 typedef struct gql_ws_op {
-    char *id;     /* client operation id (owned) */
-    char *field;  /* subscription root field name (owned) */
+    char *id;        /* client operation id (owned) */
+    char *field;     /* subscription root field name (owned) */
+    char *alias;     /* subscription response alias or field name (owned) */
+    char *selection; /* validated nested selection set slice, or NULL (owned) */
     cwist_graphql_event_source_t *src; /* topic interest (owned) */
     struct gql_ws_conn *conn;
     struct gql_ws_op *next;
@@ -405,6 +413,8 @@ static void gql_ws_conn_unref(gql_ws_conn_t *conn) {
 static void gql_ws_op_free(gql_ws_op_t *op) {
     cwist_free(op->id);
     cwist_free(op->field);
+    cwist_free(op->alias);
+    cwist_free(op->selection);
     cwist_graphql_event_source_destroy(op->src);
     cwist_free(op);
 }
@@ -543,12 +553,14 @@ static char *gql_ws_build_next(const gql_ws_op_t *op, const cJSON *payload) {
     cJSON *msg = cJSON_CreateObject();
     cJSON *pl = cJSON_CreateObject();
     cJSON *data = cJSON_CreateObject();
-    cJSON *value = payload ? cJSON_Duplicate(payload, true) : cJSON_CreateNull();
+    cJSON *value = op->selection ? cwist_graphql_internal_apply_selection(op->selection, payload)
+                                 : (payload ? cJSON_Duplicate(payload, true) : cJSON_CreateNull());
+    const char *key = (op->alias && op->alias[0] != '\0') ? op->alias : op->field;
     if (!msg || !pl || !data || !value) goto out;
     if (!cJSON_AddStringToObject(msg, "type", "next") ||
         !cJSON_AddStringToObject(msg, "id", op->id))
         goto out;
-    if (!cJSON_AddItemToObject(data, op->field, value)) goto out;
+    if (!cJSON_AddItemToObject(data, key, value)) goto out;
     value = NULL;
     if (!cJSON_AddItemToObject(pl, "data", data)) goto out;
     data = NULL;
@@ -740,9 +752,12 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     }
 
     char field[128];
+    char alias[128];
     cJSON *args = NULL;
-    if (!cwist_graphql_parse_subscription(query->valuestring, variables, field, sizeof(field),
-                                          &args)) {
+    char *selection = NULL;
+    if (!cwist_graphql_internal_parse_subscription(query->valuestring, variables, field,
+                                                   sizeof(field), alias, sizeof(alias), &args,
+                                                   &selection)) {
         gql_ws_send_error(ws, op_id, "Expected a 'subscription' operation with one root field");
         return;
     }
@@ -756,6 +771,7 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     }
     if (!sf) {
         cJSON_Delete(args);
+        cwist_free(selection);
         char buf[192];
         snprintf(buf, sizeof(buf), "Cannot subscribe field '%s' on schema", field);
         gql_ws_send_error(ws, op_id, buf);
@@ -765,21 +781,27 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
     cwist_graphql_event_source_t *src = sf->fn(args, variables, sf->ctx);
     cJSON_Delete(args);
     if (!src) {
+        cwist_free(selection);
         gql_ws_send_error(ws, op_id, "Subscription resolver rejected the operation");
         return;
     }
 
     gql_ws_op_t *op = (gql_ws_op_t *)cwist_alloc(sizeof(*op));
     if (!op) {
+        cwist_free(selection);
         cwist_graphql_event_source_destroy(src);
         gql_ws_send_error(ws, op_id, "Out of memory");
         return;
     }
     op->id = cwist_strdup(op_id);
     op->field = cwist_strdup(field);
-    if (!op->id || !op->field) {
+    op->alias = cwist_strdup(alias[0] ? alias : field);
+    op->selection = selection;
+    if (!op->id || !op->field || !op->alias) {
         cwist_free(op->id);
         cwist_free(op->field);
+        cwist_free(op->alias);
+        cwist_free(op->selection);
         cwist_free(op);
         cwist_graphql_event_source_destroy(src);
         gql_ws_send_error(ws, op_id, "Out of memory");
@@ -789,6 +811,8 @@ static void gql_ws_handle_subscribe(cwist_websocket_async *ws, gql_ws_conn_t *co
         cwist_gc_scope_disown(op);
         cwist_gc_scope_disown(op->id);
         cwist_gc_scope_disown(op->field);
+        cwist_gc_scope_disown(op->alias);
+        if (op->selection) cwist_gc_scope_disown(op->selection);
     }
     op->src = src;
     op->conn = conn;

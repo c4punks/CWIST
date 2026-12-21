@@ -445,6 +445,7 @@ static void test_invalid_and_lifecycle(void) {
     config = raw_config();
     cwist_livemsg_ctx *ctx = cwist_livemsg_create(&config);
     assert(ctx);
+    cwist_livemsg_foreach_peer(ctx, broadcast_one, NULL);
     cwist_livemsg_destroy(ctx);
     puts("configuration and lifecycle: ok");
 }

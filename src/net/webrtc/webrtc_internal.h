@@ -81,9 +81,10 @@ typedef struct cwist_webrtc_msg {
 struct cwist_webrtc_conn {
     cwist_webrtc_ctx *ctx;   /**< Owning ctx (referenced). */
     atomic_int refs;         /**< Reference count; memory is freed at zero. */
-    atomic_bool detached;    /**< Set at teardown; API calls fail fast. */
+    atomic_bool detached;     /**< Set at teardown; API calls fail fast. */
     atomic_bool close_posted; /**< A foreign close post is in flight. */
-    atomic_size_t buffered;  /**< Bytes queued by sends, not yet taken by SCTP. */
+    atomic_bool kick_armed;   /**< Guards intrusive kick_post queueing (#1865). */
+    atomic_size_t buffered;   /**< Bytes queued by sends, not yet taken by SCTP. */
 
     bool is_server_role;     /**< true: answering (DTLS passive); false: offering. */
     cwist_conn_state state;  /**< Lifecycle state. */
@@ -107,15 +108,18 @@ struct cwist_webrtc_conn {
     uint32_t stun_rto_ms;       /**< Current retransmit timeout (client role). */
 
     /* DTLS */
+    SSL_CTX *dtls_ctx;      /**< Pinned SSL_CTX matching advertised fingerprint (owned ref). */
     SSL *ssl;               /**< DTLS session (custom datagram BIO). */
     const uint8_t *dtls_in; /**< Datagram being fed to the BIO, or NULL. */
     size_t dtls_in_len;     /**< Length of dtls_in. */
 
     /* SCTP */
-    struct socket *sctp_sock; /**< Listening (server) or connected (client) socket. */
-    struct socket *sctp_acc;  /**< Accepted association socket (server role). */
-    uint8_t *ch_bits;         /**< 2 bits per stream: bit0 opened by peer, bit1 OPEN sent. */
-    uint32_t ch_bits_len;     /**< Size of ch_bits in bytes. */
+    uint16_t sctp_port;        /**< Negotiated SDP a=sctp-port (defaults to 5000). */
+    uint16_t dcep_ack_pending; /**< Streams awaiting deferred DCEP_ACK retry. */
+    struct socket *sctp_sock;  /**< Listening (server) or connected (client) socket. */
+    struct socket *sctp_acc;   /**< Accepted association socket (server role). */
+    uint8_t *ch_bits;          /**< 4 bits per stream: bit0 peer open, bit1 OPEN sent, bit2 ACK pending. */
+    uint32_t ch_bits_len;      /**< Size of ch_bits in bytes. */
     uint8_t *rx_partial;      /**< Reassembly buffer for a message delivered in pieces. */
     size_t rx_partial_len;    /**< Bytes held in rx_partial. */
     size_t rx_partial_cap;    /**< Capacity of rx_partial. */
@@ -276,6 +280,7 @@ typedef struct {
     char fingerprint[128]; /**< Remote DTLS certificate fingerprint. */
     char setup[16];        /**< a=setup value (e.g. "active", "passive"). */
     char mid[16];          /**< a=mid value. */
+    uint16_t sctp_port;    /**< Negotiated a=sctp-port from the accepted data section. */
     int has_lite;          /**< Non-zero if a=ice-lite was present. */
     char bundle_group[256];
     cwist_sdp_section sections[CWIST_SDP_MAX_SECTIONS];
@@ -311,6 +316,8 @@ int cwist_sdp_write_offer(char *out, size_t cap, const char *fingerprint, const 
 /**@{*/
 /** @brief Generate an ephemeral self-signed P-256 certificate. @return 0 or -1. */
 int cwist_dtls_generate_cert(X509 **cert, EVP_PKEY **pkey);
+/** @brief true if @p cert expires within @p margin_sec seconds or is already expired. */
+bool cwist_dtls_cert_needs_rotation(const X509 *cert, long margin_sec);
 /** @brief SHA-256 fingerprint of @p cert in SDP form ("AB:CD:..."). @return 0 or -1. */
 int cwist_dtls_fingerprint(X509 *cert, char *out, size_t cap);
 /** @brief DTLS 1.2 SSL_CTX for the server (with cert) or client role. */
@@ -348,6 +355,8 @@ int cwist_sctp_rx_partial_append(struct cwist_webrtc_conn *conn, uint16_t sid, u
 int cwist_sctp_conn_drain(struct cwist_webrtc_conn *conn);
 /** @brief true once the SCTP association is up. */
 bool cwist_sctp_assoc_established(struct cwist_webrtc_conn *conn);
+/** @brief Retry any DCEP_ACK messages deferred by EWOULDBLOCK. @return 0, 1 (EWOULDBLOCK), or -1. */
+int cwist_sctp_flush_pending_acks(struct cwist_webrtc_conn *conn);
 /**
  * @brief Send one message, announcing the channel with DCEP OPEN first if we
  *        are opening it.

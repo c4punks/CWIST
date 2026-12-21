@@ -158,6 +158,7 @@ int cwist_sdp_parse(const char *sdp, size_t len, cwist_sdp_info *info) {
         if (section->fingerprint[0])
             memcpy(info->fingerprint, section->fingerprint, sizeof(info->fingerprint));
         if (section->setup[0]) memcpy(info->setup, section->setup, sizeof(info->setup));
+        if (section->has_sctp_port) info->sctp_port = section->sctp_port;
         break;
     }
     if (!data || !data->has_sctp_port || info->ice_ufrag[0] == '\0' || info->ice_pwd[0] == '\0' ||
