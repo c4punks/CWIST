@@ -2,6 +2,7 @@
 
 #include <cwist/net/proxy/proxy.h>
 #include <cwist/sys/app/shutdown.h>
+#include "../src/net/proxy/transport_internal.h"
 
 #include <arpa/inet.h>
 #include <assert.h>
@@ -428,6 +429,77 @@ static void test_udp_eviction_overlap(void) {
     puts("test_proxy_transport: UDP eviction with a pending upstream response passed");
 }
 
+static void *udp_dns_cache_upstream_run(void *arg) {
+    int count = *(int *)arg;
+    unsigned char buf[64];
+    for (int i = 0; i < count; i++) {
+        struct sockaddr_storage peer;
+        socklen_t peer_len = sizeof(peer);
+        ssize_t n =
+            recvfrom(upstream_udp_fd, buf, sizeof(buf), 0, (struct sockaddr *)&peer, &peer_len);
+        assert(n > 0);
+        ssize_t sent = sendto(upstream_udp_fd, buf, (size_t)n, MSG_NOSIGNAL,
+                              (struct sockaddr *)&peer, peer_len);
+        assert(sent == n);
+    }
+    close(upstream_udp_fd);
+    return NULL;
+}
+
+/* #1920: UDP listener must cache resolved upstream addresses instead of
+ * calling blocking getaddrinfo() for every unseen client source port. */
+static void test_udp_dns_cache(void) {
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    assert(fd >= 0);
+    int zero = 0;
+    assert(setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero)) == 0);
+    struct sockaddr_in6 bind_addr;
+    memset(&bind_addr, 0, sizeof(bind_addr));
+    bind_addr.sin6_family = AF_INET6;
+    bind_addr.sin6_addr = in6addr_any;
+    bind_addr.sin6_port = 0;
+    assert(bind(fd, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) == 0);
+    socklen_t blen = sizeof(bind_addr);
+    assert(getsockname(fd, (struct sockaddr *)&bind_addr, &blen) == 0);
+    upstream_udp_fd = fd;
+    upstream_udp_port = ntohs(bind_addr.sin6_port);
+    proxy_udp_port = unused_port(SOCK_DGRAM);
+
+    int clients_n = 16;
+    pthread_t upstream;
+    assert(pthread_create(&upstream, NULL, udp_dns_cache_upstream_run, &clients_n) == 0);
+    assert(cwist_proxy_udp_forward(proxy_udp_port, "localhost", upstream_udp_port).error.err_i16 ==
+           0);
+    cwist_shutdown_reset();
+    pthread_t proxy;
+    assert(pthread_create(&proxy, NULL, proxy_run, NULL) == 0);
+    usleep(50000);
+
+    struct sockaddr_in proxy_addr = {
+        .sin_family = AF_INET,
+        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+        .sin_port = htons(proxy_udp_port),
+    };
+    struct timeval tv = {.tv_sec = 2};
+    for (int i = 0; i < clients_n; i++) {
+        uint16_t cp;
+        int c = loopback_socket(SOCK_DGRAM, &cp);
+        assert(setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0);
+        unsigned char msg[4] = {'u', 'd', 'p', (unsigned char)i};
+        udp_exchange(c, &proxy_addr, msg, sizeof(msg));
+        close(c);
+    }
+    assert(cwist_proxy_transport_udp_resolve_count() == 1);
+
+    assert(pthread_join(upstream, NULL) == 0);
+    cwist_shutdown_request();
+    assert(pthread_join(proxy, NULL) == 0);
+    assert(proxy_result == 0);
+    cwist_proxy_reset();
+    cwist_shutdown_reset();
+    puts("test_proxy_transport: UDP upstream DNS address caching passed");
+}
+
 int main(void) {
     struct rlimit rl;
     if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur < 4096) {
@@ -498,6 +570,7 @@ int main(void) {
     cwist_shutdown_reset();
     test_udp_eviction_overlap();
     test_udp_burst_reactivation();
+    test_udp_dns_cache();
 
     /* #1698: rapid burst of datagrams from > 1024 distinct source ports must
      * flush/close retired sessions promptly instead of exhausting FDs. */

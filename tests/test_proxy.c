@@ -427,6 +427,24 @@ static void run_ws_upstream(void) {
                 close(c);
                 continue;
             }
+            if (strncmp(buf, "GET /close-delim ", 17) == 0) {
+                const char *resp = "HTTP/1.0 200 OK\r\n"
+                                   "X-Mode: close\r\n\r\n"
+                                   "close-body";
+                (void)!write(c, resp, strlen(resp));
+                close(c);
+                continue;
+            }
+            if (strncmp(buf, "GET /dup-clen ", 14) == 0) {
+                const char *resp = "HTTP/1.1 200 OK\r\n"
+                                   "Content-Length: 5\r\n"
+                                   "Content-Length: 5\r\n"
+                                   "X-Dup: ok\r\n\r\n"
+                                   "hello";
+                (void)!write(c, resp, strlen(resp));
+                close(c);
+                continue;
+            }
             static const char *const forbidden[] = {
                 "Proxy-Authorization:", "Forwarded: for=6.6.6.6", "X-Real-IP:", "Keep-Alive:",
                 "TE:", "Trailer:", "Transfer-Encoding:", "X-Secret:",
@@ -460,6 +478,20 @@ static void run_ws_upstream(void) {
                 close(c);
                 continue;
             }
+        } else if (strncmp(buf, "HEAD /dup-clen ", 15) == 0) {
+            while (used < sizeof(buf) - 1 && !strstr(buf, "\r\n\r\n")) {
+                ssize_t n = read(c, buf + used, sizeof(buf) - 1 - used);
+                if (n <= 0) break;
+                used += (size_t)n;
+                buf[used] = 0;
+            }
+            const char *resp = "HTTP/1.1 200 OK\r\n"
+                               "Content-Length: 5\r\n"
+                               "Content-Length: 5\r\n"
+                               "X-Dup: ok\r\n\r\n";
+            (void)!write(c, resp, strlen(resp));
+            close(c);
+            continue;
         } else if (used == 9 && memcmp(buf, "HALFCLOSE", 9) == 0) {
             /* #1868: wait for client half-close FIN propagated via shutdown(SHUT_WR)
              * before replying so the test verifies half-close preservation. */
@@ -713,14 +745,19 @@ static int status_is(const char *resp, int code) {
     return resp && strncmp(resp, "HTTP/1.1", 8) == 0 && strncmp(resp + 8, want, 5) == 0;
 }
 
-static int has_header_ci(const char *resp, const char *name) {
+static int count_header_ci(const char *resp, const char *name) {
     if (!resp) return 0;
     const char *end = strstr(resp, "\r\n\r\n");
     size_t n = strlen(name);
+    int count = 0;
     for (const char *p = strstr(resp, "\r\n"); p && (!end || p < end); p = strstr(p + 2, "\r\n")) {
-        if (strncasecmp(p + 2, name, n) == 0 && p[2 + n] == ':') return 1;
+        if (strncasecmp(p + 2, name, n) == 0 && p[2 + n] == ':') count++;
     }
-    return 0;
+    return count;
+}
+
+static int has_header_ci(const char *resp, const char *name) {
+    return count_header_ci(resp, name) > 0;
 }
 
 static void test_end_to_end(void) {
@@ -1139,6 +1176,83 @@ static void test_ws_passthrough(void) {
               has(r, "0\r\n\r\n"),
           "chunked upstream body streamed in chunks");
     free(r);
+
+    /* #1920: HTTP/1.0 client receiving chunked and close-delimited upstream responses */
+    r = exchange(WS_PROXY_PORT, "GET /chunked HTTP/1.0\r\nHost: ws.test:19967\r\n\r\n");
+    CHECK(status_is(r, 200), "HTTP/1.0 chunked upstream status 200");
+    CHECK(!has_header_ci(r, "Transfer-Encoding") && has(r, "Content-Length: 11") &&
+              has(r, "\r\n\r\nhello world"),
+          "HTTP/1.0 chunked upstream buffered with full body and Content-Length");
+    free(r);
+
+    r = exchange(WS_PROXY_PORT, "GET /close-delim HTTP/1.0\r\nHost: ws.test:19967\r\n\r\n");
+    CHECK(status_is(r, 200), "HTTP/1.0 close-delimited upstream status 200");
+    CHECK(has(r, "Content-Length: 10") && has(r, "\r\n\r\nclose-body"),
+          "HTTP/1.0 close-delimited upstream returns full body");
+    free(r);
+
+    /* #1920: duplicate identical Content-Length headers collapsed to one */
+    r = exchange(WS_PROXY_PORT,
+                 "GET /dup-clen HTTP/1.1\r\nHost: ws.test:19967\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 200) && count_header_ci(r, "Content-Length") == 1 &&
+              has(r, "\r\n\r\nhello"),
+          "duplicate identical Content-Length collapsed on GET");
+    free(r);
+
+    r = exchange(WS_PROXY_PORT,
+                 "HEAD /dup-clen HTTP/1.1\r\nHost: ws.test:19967\r\nConnection: close\r\n\r\n");
+    CHECK(status_is(r, 200) && count_header_ci(r, "Content-Length") == 1 &&
+              has(r, "Content-Length: 5"),
+          "duplicate identical Content-Length collapsed on HEAD");
+    free(r);
+
+    /* #1920: non-GET WebSocket upgrade must not be rewritten to GET or tunnelled */
+    r = exchange(WS_PROXY_PORT,
+                 "POST / HTTP/1.1\r\nHost: ws.test:19967\r\n"
+                 "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                 "Sec-WebSocket-Version: 13\r\n"
+                 "Content-Length: 4\r\nConnection: close\r\n\r\nbody");
+    CHECK(status_is(r, 501), "POST WebSocket upgrade refused with 501 (not rewritten to GET)");
+    free(r);
+
+    r = exchange(WS_PROXY_PORT,
+                 "PUT / HTTP/1.1\r\nHost: ws.test:19967\r\n"
+                 "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                 "Sec-WebSocket-Version: 13\r\n\r\n");
+    CHECK(status_is(r, 501), "PUT WebSocket upgrade refused with 501");
+    free(r);
+
+    /* #1920: pipelined POST body with immediate disconnect (abort race safety) */
+    {
+        int pfd = connect_port(PROXY_PORT);
+        CHECK(pfd >= 0, "connect for pipelined POST abort test");
+        if (pfd >= 0) {
+            size_t blen = 32768;
+            char *pbody = malloc(blen + 1);
+            memset(pbody, 'A', blen);
+            pbody[blen] = '\0';
+            char hdrs[512];
+            int hlen = snprintf(hdrs, sizeof(hdrs),
+                                "GET /api/echo HTTP/1.1\r\nHost: front.test:19962\r\n\r\n"
+                                "POST /api/echo HTTP/1.1\r\nHost: front.test:19962\r\n"
+                                "Content-Type: text/plain\r\nContent-Length: %zu\r\n\r\n",
+                                blen);
+            (void)!write(pfd, hdrs, (size_t)hlen);
+            (void)!write(pfd, pbody, blen);
+            struct linger lg = {.l_onoff = 1, .l_linger = 0};
+            setsockopt(pfd, SOL_SOCKET, SO_LINGER, &lg, sizeof(lg));
+            close(pfd);
+            free(pbody);
+            usleep(50000);
+            char *probe = exchange(
+                PROXY_PORT,
+                "GET /api/echo HTTP/1.1\r\nHost: front.test:19962\r\nConnection: close\r\n\r\n");
+            CHECK(status_is(probe, 200), "proxy healthy after pipelined POST abort");
+            free(probe);
+        }
+    }
 
     /* CONNECT tunnel passthrough to registered upstream */
     fd = connect_port(WS_PROXY_PORT);
