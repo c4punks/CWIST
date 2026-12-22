@@ -522,9 +522,14 @@ cwist_pg_t *cwist_pg_pool_acquire(cwist_pg_pool_t *pool) {
 void cwist_pg_pool_release(cwist_pg_pool_t *pool, cwist_pg_t *conn) {
     if (!pool || !conn) return;
     pthread_mutex_lock(&pool->mtx);
-    size_t slot = conn->pool_slot;
-    if (slot >= pool->size || pool->conns[slot] != conn || !pool->leased[slot] ||
-        pool->idle_count >= pool->size) {
+    size_t slot = pool->size;
+    for (size_t i = 0; i < pool->size; i++) {
+        if (pool->conns[i] == conn) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= pool->size || !pool->leased[slot] || pool->idle_count >= pool->size) {
         pthread_mutex_unlock(&pool->mtx);
         return;
     }

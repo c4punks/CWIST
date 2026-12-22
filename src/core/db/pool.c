@@ -252,8 +252,16 @@ cwist_db *cwist_db_pool_acquire_timeout(cwist_db_pool_t *pool, int timeout_ms) {
 void cwist_db_pool_release(cwist_db_pool_t *pool, cwist_db *conn) {
     if (!pool || !conn) return;
     pthread_mutex_lock(&pool->mtx);
-    size_t slot = conn->pool_slot;
-    if (slot >= pool->max_conns || pool->conns[slot] != conn || !pool->leased[slot] ||
+    /* Look up the slot by pointer identity without dereferencing @p conn so a
+     * losing concurrent double-release never reads a handle freed during reopen. */
+    size_t slot = pool->max_conns;
+    for (size_t i = 0; i < pool->max_conns; i++) {
+        if (pool->conns[i] == conn) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= pool->max_conns || !pool->leased[slot] ||
         pool->idle_count >= pool->max_conns) {
         pthread_mutex_unlock(&pool->mtx);
         return;
