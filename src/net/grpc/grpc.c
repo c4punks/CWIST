@@ -3,7 +3,9 @@
  * @brief Unary gRPC over HTTP/2 support.
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/net/grpc/grpc.h>
 #include <cwist/sys/app/app.h>
 #include <cwist/core/mem/alloc.h>

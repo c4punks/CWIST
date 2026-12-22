@@ -4710,7 +4710,7 @@ static void test_http2_sequenced_data_trailing_headers(void) {
                                               0x0f, 0x0d, 0x02, '9',  '9'};
     static const unsigned char tr1[] = {0x00, 4, 'x', '-', 't', '1', 1, 'a'};
     static const unsigned char tr2[] = {0x00, 4, 'x', '-', 't', '2', 1, 'b'};
-    static const uint8_t body_bytes[10] = "0123456789";
+    static const uint8_t body_bytes[10] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
 
     cwist_seq_message_t seq_msg;
     assert(cwist_seq_split(body_bytes, sizeof(body_bytes), 5, &seq_msg));

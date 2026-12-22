@@ -1,4 +1,6 @@
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/sys/app/app.h>
 #include <cwist/sys/io/reactor.h>
 #include <cwist/net/http/http.h>

@@ -12,7 +12,9 @@
  * pthread_atfork child hook forgets the parent's thread and spans, so every
  * worker process exports its own spans.
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/sys/app/otel.h>
 #include <cwist/sys/app/middleware.h>
 #include <cwist/core/mem/alloc.h>

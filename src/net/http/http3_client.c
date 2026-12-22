@@ -9,7 +9,9 @@
 #endif
 #elif !defined(__FreeBSD__) && !defined(__NetBSD__) && !defined(__OpenBSD__) && \
     !defined(__DragonFly__)
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #endif
 #include <cwist/net/http/http3_client.h>
 #include <cwist/net/http/http3.h> /* CWIST_HTTP3_DATAGRAM_PROTOCOL */

@@ -1,4 +1,6 @@
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <cwist/net/db_sync/db_sync.h>
 #include <cwist/security/db_crypt/db_crypt.h>
 #include <cwist/core/mem/alloc.h>

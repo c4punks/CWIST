@@ -45,7 +45,7 @@ static int write_mask(pid_t pid, size_t size, const cpu_set_t *mask) {
     return 0;
 }
 /* Fake sysfs root; a missing directory means "no topology exposed". */
-static char sysfs_root[256] = "/nonexistent-cwist-sysfs";
+static char sysfs_root[320] = "/nonexistent-cwist-sysfs";
 #define CWIST_APP_CPU_SYSFS sysfs_root
 #define sched_getaffinity read_mask
 #define sched_setaffinity write_mask

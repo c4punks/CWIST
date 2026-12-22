@@ -5,7 +5,9 @@
  * @date 2026-04-27
  */
 
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <unistd.h>
 #include <stdbool.h>
 #include <stdio.h>
