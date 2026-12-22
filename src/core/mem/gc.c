@@ -367,10 +367,12 @@ static void cwist_ebr_free_cb(void *ptr) {
  */
 void cwist_ebr_free(void *ptr) {
     if (!ptr) return;
+#if defined(CWIST_PLATFORM_HOSTED)
     /* Detach from any cwist_gc_t registry before retiring so a subsequent
      * cwist_gc_shutdown() cannot free @p ptr while it is still queued in an
      * EBR grace period waiting for cwist_ebr_free_cb(). */
     cwist_gc_reg_untrack(ptr);
+#endif
     /* Under full GC the allocating thread tracks the block.  It is retired
      * here, so it leaves the pending set: a later flush would retire it a
      * second time and free it twice.  (cwist_gc_pending_flush() detaches
