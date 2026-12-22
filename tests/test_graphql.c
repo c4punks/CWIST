@@ -688,6 +688,23 @@ int main(void) {
                .error.err_i16 != 0);
     assert(out == NULL);
 
+    /* #1922 item 4: cwist_graphql_serve() must reject raw NUL bytes in body. */
+    {
+        cwist_http_request *req = cwist_http_request_create();
+        cwist_http_response *res = cwist_http_response_create();
+        assert(req != NULL && res != NULL);
+        req->method = CWIST_HTTP_POST;
+        static const char raw_nul_body[] = "{\"query\":\"{ greet }\"}\0trailing";
+        cwist_error_t assign_err =
+            cwist_sstring_assign_len(req->body, raw_nul_body, sizeof(raw_nul_body) - 1);
+        assert(cwist_error_is_ok(&assign_err));
+        cwist_error_dispose(&assign_err);
+        cwist_graphql_serve(schema, req, res);
+        assert(res->status_code == CWIST_HTTP_BAD_REQUEST);
+        cwist_http_request_destroy(req);
+        cwist_http_response_destroy(res);
+    }
+
     cwist_graphql_schema_destroy(schema);
     test_variable_defaults_and_comments();
     test_nested_selection();

@@ -1438,7 +1438,177 @@ static void run_tls_direction_and_budget_child(void) {
     printf("TLS WANT_READ/WANT_WRITE direction & attach read budget (#1862): ok\n");
 }
 
+/* #1912 item 1 & 3 regression tests:
+ * - Pipelined frames after on_open close (immediate and parked) must never reach on_message.
+ * - Mock TLS write flipping WANT_READ -> WANT_WRITE -> OK must re-arm and drain without stalling. */
+static atomic_int g_r10_open_reject_msgs;
+static atomic_int g_r10_open_reject_closes;
+
+static void r10_reject_on_open(cwist_websocket_async *ws, void *user_data) {
+    (void)user_data;
+    cwist_websocket_async_close_code(ws, 1008);
+}
+
+static void r10_reject_on_message(cwist_websocket_async *ws, cwist_ws_frame *frame,
+                                  void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_fetch_add(&g_r10_open_reject_msgs, 1);
+    cwist_websocket_frame_destroy(frame);
+}
+
+static void r10_reject_on_close(cwist_websocket_async *ws, void *user_data) {
+    (void)ws;
+    (void)user_data;
+    atomic_fetch_add(&g_r10_open_reject_closes, 1);
+}
+
+typedef struct {
+    int fd;
+    atomic_int phase; /* 0 = WANT_READ; 1 = WANT_WRITE once then send; 2 = normal send */
+    atomic_int want_write_hits;
+} flip_tls_t;
+
+static ssize_t flip_tls_recv(void *tls, void *buf, size_t len) {
+    flip_tls_t *f = (flip_tls_t *)tls;
+    ssize_t n = recv(f->fd, buf, len, MSG_DONTWAIT);
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return -2;
+    return n;
+}
+
+static ssize_t flip_tls_send(void *tls, const void *buf, size_t len) {
+    flip_tls_t *f = (flip_tls_t *)tls;
+    int ph = atomic_load(&f->phase);
+    if (ph == 0) {
+        errno = EAGAIN;
+        return -2; /* WS_TLS_NB_WANT_READ */
+    }
+    if (ph == 1) {
+        atomic_fetch_add(&f->want_write_hits, 1);
+        atomic_store(&f->phase, 2);
+        errno = EAGAIN;
+        return -3; /* WS_TLS_NB_WANT_WRITE */
+    }
+    ssize_t n = send(f->fd, buf, len, MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return -3;
+    return n;
+}
+
+static void flip_tls_close(void *tls) {
+    flip_tls_t *f = (flip_tls_t *)tls;
+    close(f->fd);
+    free(f);
+}
+
+static const cwist_ws_async_tls_ops g_flip_tls_ops = {
+    .recv = flip_tls_recv,
+    .send = flip_tls_send,
+    .close = flip_tls_close,
+};
+
+static void flip_open_park_first(cwist_websocket_async *ws, void *user_data) {
+    flip_tls_t *f = (flip_tls_t *)user_data;
+    /* Queue frame 1 while send returns WANT_READ -> arms POLLIN. */
+    assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"first", 5) == 0);
+    /* Flip TLS send to return WANT_WRITE, then queue frame 2 -> must re-arm POLLOUT. */
+    atomic_store(&f->phase, 1);
+    assert(cwist_websocket_async_send(ws, CWIST_WS_FRAME_TEXT, (const uint8_t *)"second", 6) == 0);
+}
+
+static void run_r10_open_close_and_tls_flip_child(void) {
+    setenv("CWIST_WS_ASYNC_IDLE_TIMEOUT_SEC", "0", 1);
+    setenv("CWIST_WS_PING_INTERVAL_SEC", "0", 1);
+
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor);
+
+    /* Build a masked pipelined TEXT frame ("secret"). */
+    uint8_t pipelined[2 + 4 + 6];
+    pipelined[0] = 0x81;
+    pipelined[1] = 0x80 | 6;
+    pipelined[2] = 0x11;
+    pipelined[3] = 0x22;
+    pipelined[4] = 0x33;
+    pipelined[5] = 0x44;
+    const char *secret = "secret";
+    for (size_t i = 0; i < 6; i++) pipelined[6 + i] = (uint8_t)secret[i] ^ pipelined[2 + (i % 4)];
+
+    /* Case A: immediate close in on_open drops pipelined initial bytes. */
+    atomic_store(&g_r10_open_reject_msgs, 0);
+    atomic_store(&g_r10_open_reject_closes, 0);
+    int sv1[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv1) == 0);
+    assert(cwist_websocket_async_attach_full(sv1[0], reactor, r10_reject_on_message,
+                                             r10_reject_on_open, r10_reject_on_close, NULL,
+                                             pipelined, sizeof(pipelined), 0, NULL) == NULL);
+    assert(atomic_load(&g_r10_open_reject_msgs) == 0);
+    assert(atomic_load(&g_r10_open_reject_closes) == 1);
+    uint8_t op = 0, payload[32];
+    size_t out_len = 0;
+    read_server_frame(sv1[1], &op, payload, &out_len);
+    assert(op == CWIST_WS_FRAME_CLOSE && out_len == 2 && payload[0] == 0x03 && payload[1] == 0xF0);
+    close(sv1[1]);
+
+    /* Case B: parked close in on_open (via WANT_WRITE TLS) must NOT deliver pipelined
+     * initial frames or subsequent client frames to on_message. */
+    atomic_store(&g_r10_open_reject_msgs, 0);
+    atomic_store(&g_r10_open_reject_closes, 0);
+    int sv2[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv2) == 0);
+    flip_tls_t *f_close = calloc(1, sizeof(*f_close));
+    assert(f_close);
+    f_close->fd = sv2[0];
+    atomic_store(&f_close->phase, 1); /* Close frame parks on WANT_WRITE, drains on POLLOUT */
+    assert(cwist_websocket_async_attach_tls(sv2[0], f_close, &g_flip_tls_ops, reactor,
+                                            r10_reject_on_message, r10_reject_on_open,
+                                            r10_reject_on_close, NULL, pipelined, sizeof(pipelined),
+                                            0, NULL) != NULL);
+    assert(atomic_load(&g_r10_open_reject_msgs) == 0);
+    /* Also push a frame from the peer before reactor drains the parked close. */
+    assert(send(sv2[1], pipelined, sizeof(pipelined), MSG_NOSIGNAL) == (ssize_t)sizeof(pipelined));
+
+    /* Case C: TLS WANT_READ -> WANT_WRITE flip re-arms POLLOUT without stalling. */
+    int sv3[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv3) == 0);
+    flip_tls_t *f_flip = calloc(1, sizeof(*f_flip));
+    assert(f_flip);
+    f_flip->fd = sv3[0];
+    atomic_store(&f_flip->phase, 0);
+    assert(cwist_websocket_async_attach_tls(sv3[0], f_flip, &g_flip_tls_ops, reactor, on_message,
+                                            flip_open_park_first, NULL, f_flip, NULL, 0, 0,
+                                            NULL) != NULL);
+
+    pthread_t rt;
+    assert(pthread_create(&rt, NULL, reactor_thread, reactor) == 0);
+
+    /* Case B drains its parked close frame and tears down with 0 on_message calls. */
+    read_server_frame(sv2[1], &op, payload, &out_len);
+    assert(op == CWIST_WS_FRAME_CLOSE && out_len == 2 && payload[0] == 0x03 && payload[1] == 0xF0);
+    for (int i = 0; i < 200 && atomic_load(&g_r10_open_reject_closes) == 0; i++) {
+        struct timespec nap = {.tv_sec = 0, .tv_nsec = 10 * 1000 * 1000};
+        nanosleep(&nap, NULL);
+    }
+    assert(atomic_load(&g_r10_open_reject_msgs) == 0);
+    assert(atomic_load(&g_r10_open_reject_closes) == 1);
+    close(sv2[1]);
+
+    /* Case C receives both frames via POLLOUT without peer sending any POLLIN trigger! */
+    read_server_frame(sv3[1], &op, payload, &out_len);
+    assert(op == CWIST_WS_FRAME_TEXT && out_len == 5 && memcmp(payload, "first", 5) == 0);
+    read_server_frame(sv3[1], &op, payload, &out_len);
+    assert(op == CWIST_WS_FRAME_TEXT && out_len == 6 && memcmp(payload, "second", 6) == 0);
+    assert(atomic_load(&f_flip->want_write_hits) == 1);
+    close(sv3[1]);
+
+    cwist_reactor_post_t stop_node = {.cb = stop_cb, .ctx = reactor};
+    assert(cwist_reactor_post(reactor, &stop_node));
+    assert(pthread_join(rt, NULL) == 0);
+    cwist_reactor_destroy(reactor);
+    printf("on_open close pipelining & TLS WANT_READ->WANT_WRITE flip (#1912): ok\n");
+}
+
 static void test_server_close_first(void) {
+    run_in_child(run_r10_open_close_and_tls_flip_child);
     run_in_child(run_single_slot_attach_parked_write_child);
     run_in_child(run_tls_direction_and_budget_child);
     run_in_child(run_reap_both_slots_child);

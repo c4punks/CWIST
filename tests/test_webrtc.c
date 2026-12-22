@@ -20,6 +20,8 @@
 #include "../src/net/webrtc/webrtc_internal.h"
 
 #include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <openssl/x509.h>
 #include <poll.h>
 #include <pthread.h>
@@ -1356,6 +1358,58 @@ static void test_dcep_channel_type_and_reliability(void) {
     printf("DCEP channel_type (unordered / PR-SCTP rexmit & timed): ok\n");
 }
 
+/* #1922 item 5: invalid channel_id >= 1024 rejected up front, and
+ * cwist_webrtc_ctx_free() tears down locally when external reactor post fails. */
+static void test_r10_channel_validation_and_stopped_reactor_free(void) {
+    /* 1. channel_id >= 1024 rejected before queuing or inflating buffered_amount. */
+    cwist_webrtc_ctx *client = cwist_webrtc_ctx_new(0);
+    assert(client != NULL);
+    struct sockaddr_in remote;
+    memset(&remote, 0, sizeof(remote));
+    remote.sin_family = AF_INET;
+    remote.sin_port = htons(9);
+    remote.sin_addr.s_addr = htonl(0x7F000001);
+    cwist_webrtc_conn *conn = cwist_webrtc_connect(client, &remote, "ufrag", "password", NULL);
+    assert(conn != NULL);
+    assert(cwist_webrtc_conn_send(conn, 1024, (const uint8_t *)"bad", 3,
+                                  CWIST_WEBRTC_DATA_BINARY) == -1);
+    assert(cwist_webrtc_conn_send(conn, 65535, (const uint8_t *)"bad", 3,
+                                  CWIST_WEBRTC_DATA_STRING) == -1);
+    assert(cwist_webrtc_conn_buffered_amount(conn) == 0);
+    cwist_webrtc_conn_release(conn);
+    cwist_webrtc_ctx_free(client);
+
+    /* 2. Caller-owned reactor with failed post (reactor == NULL): ctx_free must
+     * tear down parked/active conns, close udp_fd, and break conn->ctx ref cycle. */
+    cwist_reactor_t *reactor = cwist_reactor_create();
+    assert(reactor != NULL);
+    cwist_webrtc_ctx *server = cwist_webrtc_ctx_new_on(reactor, 0);
+    assert(server != NULL);
+    int udp_fd = server->udp_fd;
+    assert(udp_fd >= 0);
+
+    char offer[2048], answer[2048];
+    assert(cwist_sdp_write_offer(offer, sizeof(offer), cwist_webrtc_ctx_fingerprint(server),
+                                 "ufrag123", "password12345678", "0") == 0);
+    assert(cwist_webrtc_handle_offer(server, offer, answer, sizeof(answer)) == 0);
+
+    /* Drain the park_post so the conn sits in server->parked (creating a
+     * server->parked -> conn -> server ref cycle), then stop the reactor. */
+    cwist_reactor_stop(reactor);
+    cwist_reactor_run(reactor);
+
+    /* Simulate reactor no longer accepting posts (cwist_reactor_post(NULL, ...) == false). */
+    cwist_reactor_del(reactor, udp_fd);
+    server->reactor = NULL;
+    cwist_webrtc_ctx_free(server);
+
+    /* udp_fd must be closed (EBADF on fcntl). */
+    errno = 0;
+    assert(fcntl(udp_fd, F_GETFD) == -1 && errno == EBADF);
+    cwist_reactor_destroy(reactor);
+    printf("WebRTC channel_id validation & failed-post ctx_free (#1922): ok\n");
+}
+
 int main(void) {
     unit_checks();
     test_end_to_end();
@@ -1369,6 +1423,7 @@ int main(void) {
     test_dtls_cert_backdate_and_rotation();
     test_concurrent_kick_and_dcep_ack_retry();
     test_dcep_channel_type_and_reliability();
+    test_r10_channel_validation_and_stopped_reactor_free();
     printf("test_webrtc: all assertions passed\n");
     return 0;
 }

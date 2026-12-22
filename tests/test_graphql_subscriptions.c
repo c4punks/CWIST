@@ -970,6 +970,57 @@ int main(void) {
     expect_silence(fd, 200);
     printf("11a. subscription alias & nested selection filtering (#1869): ok\n");
 
+    /* 11a-r10. Multi-operation subscription documents honor operationName (#1922). */
+    write_text(
+        fd,
+        "{\"id\":\"op1\",\"type\":\"subscribe\",\"payload\":{"
+        "\"query\":\"subscription A { counter(topic: \\\"op_a\\\") } "
+        "subscription B { counter(topic: \\\"op_b\\\") }\","
+        "\"operationName\":\"B\"}}");
+    expect_silence(fd, 200);
+    assert(cwist_graphql_publish("op_a", NULL) == 0);
+    publish_and_expect_next(fd, "op_b", "op1", 11);
+    write_text(fd, "{\"id\":\"op1\",\"type\":\"complete\"}");
+    expect_silence(fd, 200);
+
+    /* Unknown operationName, missing operationName on multi-op doc, or
+     * selecting a non-subscription operation must return an `error` message. */
+    write_text(
+        fd,
+        "{\"id\":\"op_bad1\",\"type\":\"subscribe\",\"payload\":{"
+        "\"query\":\"subscription A { counter(topic: \\\"op_a\\\") } "
+        "subscription B { counter(topic: \\\"op_b\\\") }\","
+        "\"operationName\":\"Missing\"}}");
+    {
+        cJSON *err = read_json_message(fd);
+        cJSON *type = cJSON_GetObjectItemCaseSensitive(err, "type");
+        assert(cJSON_IsString(type) && strcmp(type->valuestring, "error") == 0);
+        cJSON_Delete(err);
+    }
+    write_text(
+        fd,
+        "{\"id\":\"op_bad2\",\"type\":\"subscribe\",\"payload\":{"
+        "\"query\":\"subscription A { counter(topic: \\\"op_a\\\") } "
+        "subscription B { counter(topic: \\\"op_b\\\") }\"}}");
+    {
+        cJSON *err = read_json_message(fd);
+        cJSON *type = cJSON_GetObjectItemCaseSensitive(err, "type");
+        assert(cJSON_IsString(type) && strcmp(type->valuestring, "error") == 0);
+        cJSON_Delete(err);
+    }
+    write_text(
+        fd,
+        "{\"id\":\"op_bad3\",\"type\":\"subscribe\",\"payload\":{"
+        "\"query\":\"query Q { ping } subscription B { counter(topic: \\\"op_b\\\") }\","
+        "\"operationName\":\"Q\"}}");
+    {
+        cJSON *err = read_json_message(fd);
+        cJSON *type = cJSON_GetObjectItemCaseSensitive(err, "type");
+        assert(cJSON_IsString(type) && strcmp(type->valuestring, "error") == 0);
+        cJSON_Delete(err);
+    }
+    printf("11a-r10. subscription operationName selection (#1922): ok\n");
+
     /* 11b. The per-connection operation limit answers with `error` and keeps
      *      the connection; the limit counts this connection's open ops. */
     cwist_graphql_ws_set_max_operations(g_gws, 2);
