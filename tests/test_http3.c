@@ -607,6 +607,28 @@ static void http3_test_wt_handler(cwist_http_request *req, cwist_http_response *
 }
 #endif
 
+typedef struct {
+    struct sockaddr_in target;
+    _Atomic int stop;
+} udp_flood_args_t;
+
+static void *udp_flood_thread(void *arg) {
+    udp_flood_args_t *f = (udp_flood_args_t *)arg;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return NULL;
+    unsigned char junk[64];
+    memset(junk, 0xA5, sizeof(junk));
+    while (!atomic_load_explicit(&f->stop, memory_order_acquire)) {
+        for (int i = 0; i < 64; i++) {
+            (void)sendto(fd, junk, sizeof(junk), 0, (struct sockaddr *)&f->target,
+                         sizeof(f->target));
+        }
+        usleep(100);
+    }
+    close(fd);
+    return NULL;
+}
+
 static void *http3_server_thread(void *arg) {
     server_thread_args_t *args = (server_thread_args_t *)arg;
     cwist_http3_server_loop(args->udp_fd, args->ctx, http3_test_handler, args->user_ctx);
@@ -1086,9 +1108,24 @@ int main(void) {
 
     client = cwist_http3_client_create();
     assert(client != NULL);
-    /* TEST_CERT is issued for CN=localhost */
-    assert(cwist_http3_client_set_server(client, "localhost", ntohs(addr6.sin6_port)) == 0);
+    /* TEST_CERT is issued for DNS:localhost (not 127.0.0.1). Even with
+     * TEST_CERT in the CA bundle, connecting via IP 127.0.0.1 must fail
+     * hostname/IP verification (#1910). */
     assert(cwist_http3_client_set_ca_bundle(client, TEST_CERT) == 0);
+    assert(cwist_http3_client_set_server(client, "127.0.0.1", ntohs(addr6.sin6_port)) == 0);
+    cwist_http3_client_set_timeout_ms(client, 5000);
+    cwist_http3_client_set_conn_timeout_ms(client, 3000);
+
+    g_handler_called = 0;
+    res = NULL;
+    err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    assert(err.error.err_i16 != 0);
+    assert(res == NULL);
+    assert(g_handler_called == 0);
+    printf("[PASS] HTTP/3 verify rejects trusted cert with mismatched IP/hostname (#1910).\n");
+
+    /* Switching the same client to matching hostname "localhost" must succeed. */
+    assert(cwist_http3_client_set_server(client, "localhost", ntohs(addr6.sin6_port)) == 0);
     cwist_http3_client_set_timeout_ms(client, 10000);
     cwist_http3_client_set_conn_timeout_ms(client, 10000);
 
@@ -1100,7 +1137,16 @@ int main(void) {
     assert(res->status_code == 200);
     assert(g_handler_called == 1);
     cwist_http_response_destroy(res);
-    printf("[PASS] HTTP/3 verify succeeds with CA bundle for server cert.\n");
+    printf("[PASS] HTTP/3 verify succeeds with CA bundle for matching hostname.\n");
+
+    /* Switching back to mismatched IP "127.0.0.1" must fail again (no stale host state). */
+    assert(cwist_http3_client_set_server(client, "127.0.0.1", ntohs(addr6.sin6_port)) == 0);
+    cwist_http3_client_set_conn_timeout_ms(client, 3000);
+    res = NULL;
+    err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    assert(err.error.err_i16 != 0);
+    assert(res == NULL);
+    printf("[PASS] HTTP/3 verify re-rejects mismatched IP after server switch (#1910).\n");
 
     cwist_http3_client_destroy(client);
     __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
@@ -1799,6 +1845,50 @@ int main(void) {
     cwist_http3_destroy_context(ctx);
     close(udp_fd);
 #endif
+
+    /* --- Test 17 (issue #1928): a continuous junk UDP flood must not starve
+     * HTTP/3 request processing or graceful shutdown. --- */
+    ctx = NULL;
+    err = cwist_http3_init_context_ephemeral(&ctx);
+    assert(err.error.err_i16 == 0);
+    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    assert(udp_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(udp_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    addr_len = sizeof(addr);
+    assert(getsockname(udp_fd, (struct sockaddr *)&addr, &addr_len) == 0);
+    server_thread_args_t args_flood = {.udp_fd = udp_fd, .ctx = ctx};
+    assert(pthread_create(&tid, NULL, http3_server_thread, &args_flood) == 0);
+    usleep(50000);
+
+    udp_flood_args_t flood = {.target = addr};
+    atomic_init(&flood.stop, 0);
+    pthread_t flood_tid;
+    assert(pthread_create(&flood_tid, NULL, udp_flood_thread, &flood) == 0);
+    usleep(30000);
+
+    client = cwist_http3_client_create();
+    assert(client != NULL);
+    cwist_http3_client_set_insecure(client, 1);
+    assert(cwist_http3_client_set_server(client, "127.0.0.1", ntohs(addr.sin_port)) == 0);
+    cwist_http3_client_set_timeout_ms(client, 5000);
+    cwist_http3_client_set_conn_timeout_ms(client, 5000);
+    res = NULL;
+    err = cwist_http3_client_request(client, "/", CWIST_HTTP_GET, NULL, NULL, 0, &res);
+    assert(err.error.err_i16 == 0);
+    assert(res != NULL && res->status_code == 200);
+    cwist_http_response_destroy(res);
+    cwist_http3_client_destroy(client);
+
+    __atomic_store_n(&ctx->running, 0, __ATOMIC_RELEASE);
+    assert(pthread_join(tid, NULL) == 0);
+    atomic_store_explicit(&flood.stop, 1, memory_order_release);
+    assert(pthread_join(flood_tid, NULL) == 0);
+    cwist_http3_destroy_context(ctx);
+    close(udp_fd);
+    printf("[PASS] HTTP/3 server serves requests and shuts down cleanly under UDP flood (#1928).\n");
 
     printf("All HTTP/3 infrastructure tests passed!\n");
     lsquic_global_cleanup();

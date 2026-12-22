@@ -30,6 +30,7 @@ static int add_sequence;
 static int run_calls;
 static int reactor_destroy_calls;
 static int pool_destroy_calls;
+static bool fail_reactor_create;
 static uint64_t last_timer_delay_us;
 
 bool test_reactor_add(cwist_reactor_t *reactor, int fd, cwist_reactor_cb_t cb, const void *payload,
@@ -58,7 +59,7 @@ void test_reactor_stop(cwist_reactor_t *reactor) {
 }
 
 cwist_reactor_t *test_reactor_create(void) {
-    return (cwist_reactor_t *)0x1;
+    return fail_reactor_create ? NULL : (cwist_reactor_t *)0x1;
 }
 
 void test_reactor_destroy(cwist_reactor_t *reactor) {
@@ -232,10 +233,21 @@ int main(void) {
     }
 
     reset_case(app);
+    fail_reactor_create = false;
     cwist_error_t startup_err = cwist_async_server_loop(fd, app);
     assert(startup_err.error.err_i16 == -1);
     assert(add_calls == 1 && run_calls == 0);
     assert(reactor_destroy_calls == 1 && pool_destroy_calls == 1);
+    assert(__atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST) == -1);
+
+    /* Issue #1928: reactor creation failure must not publish g_cwist_listen_fd. */
+    reset_case(app);
+    fail_reactor_create = true;
+    startup_err = cwist_async_server_loop(fd, app);
+    assert(startup_err.error.err_i16 == -1);
+    assert(run_calls == 0 && pool_destroy_calls == 1);
+    assert(__atomic_load_n(&g_cwist_listen_fd, __ATOMIC_SEQ_CST) == -1);
+    fail_reactor_create = false;
 
     close(fd);
     cwist_app_destroy(app);

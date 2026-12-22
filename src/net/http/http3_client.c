@@ -591,11 +591,17 @@ static void h3c_wt_on_stream_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *
     lsquic_stream_wantread(stream, 0);
 }
 
+static void h3c_wt_on_stream_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *h) {
+    (void)h;
+    lsquic_stream_set_ctx(stream, NULL);
+}
+
 static const struct lsquic_webtransport_if h3c_wt_if = {
     .wti_on_session_open = h3c_wt_on_session_open,
     .wti_on_session_rejected = h3c_wt_on_session_rejected,
     .wti_on_session_close = h3c_wt_on_session_close,
     .wti_on_stream_read = h3c_wt_on_stream_read,
+    .wti_on_stream_close = h3c_wt_on_stream_close,
 };
 #endif
 
@@ -1337,6 +1343,57 @@ static void h3c_drop_conn(cwist_http3_client *client) {
  * @param local      Unused.
  * @return The client's SSL_CTX, or NULL if @p peer_ctx is NULL.
  */
+static int h3c_cert_verify_cb(X509_STORE_CTX *store_ctx, void *arg) {
+    const cwist_http3_client *client = (const cwist_http3_client *)arg;
+    X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(store_ctx);
+    const char *host = client ? client->host : NULL;
+    if (!param || !host || host[0] == '\0') {
+        X509_STORE_CTX_set_error(store_ctx, X509_V_ERR_APPLICATION_VERIFICATION);
+        return 0;
+    }
+
+    struct in_addr addr4;
+    struct in6_addr addr6;
+    if (inet_pton(AF_INET, host, &addr4) == 1) {
+        if (X509_VERIFY_PARAM_set1_ip(param, (const unsigned char *)&addr4, sizeof(addr4)) != 1) {
+            X509_STORE_CTX_set_error(store_ctx, X509_V_ERR_APPLICATION_VERIFICATION);
+            return 0;
+        }
+    } else {
+        /* Handle raw or bracketed IPv6 literals (with optional %zone). */
+        const char *ip6_start = host;
+        size_t ip6_len = strlen(host);
+        if (ip6_len >= 2 && ip6_start[0] == '[' && ip6_start[ip6_len - 1] == ']') {
+            ip6_start++;
+            ip6_len -= 2;
+        }
+        const char *pct = memchr(ip6_start, '%', ip6_len);
+        if (pct) ip6_len = (size_t)(pct - ip6_start);
+        bool is_ip6 = false;
+        if (ip6_len > 0 && ip6_len < INET6_ADDRSTRLEN) {
+            char ip6_buf[INET6_ADDRSTRLEN];
+            memcpy(ip6_buf, ip6_start, ip6_len);
+            ip6_buf[ip6_len] = '\0';
+            if (inet_pton(AF_INET6, ip6_buf, &addr6) == 1) {
+                is_ip6 = true;
+                if (X509_VERIFY_PARAM_set1_ip(param, (const unsigned char *)&addr6,
+                                              sizeof(addr6)) != 1) {
+                    X509_STORE_CTX_set_error(store_ctx, X509_V_ERR_APPLICATION_VERIFICATION);
+                    return 0;
+                }
+            }
+        }
+        if (!is_ip6) {
+            if (X509_VERIFY_PARAM_set1_host(param, host, strlen(host)) != 1) {
+                X509_STORE_CTX_set_error(store_ctx, X509_V_ERR_APPLICATION_VERIFICATION);
+                return 0;
+            }
+        }
+    }
+
+    return X509_verify_cert(store_ctx);
+}
+
 static SSL_CTX *h3c_get_ssl_ctx(void *peer_ctx, const struct sockaddr *local) {
     (void)local;
     cwist_http3_client *client = peer_ctx;
@@ -1423,10 +1480,11 @@ cwist_http3_client *cwist_http3_client_create(void) {
 
     SSL_CTX_set_min_proto_version(client->ssl_ctx, TLS1_3_VERSION);
     SSL_CTX_set_max_proto_version(client->ssl_ctx, TLS1_3_VERSION);
-    /* Secure default: verify the peer certificate chain and hostname
-     * (SNI set by lsquic also feeds BoringSSL's X509_VERIFY_PARAM host
-     * check).  cwist_http3_client_set_insecure() opts out explicitly. */
+    /* Secure default: verify both the peer certificate chain and the target
+     * hostname or IP address (applied per-handshake by h3c_cert_verify_cb()).
+     * cwist_http3_client_set_insecure() opts out explicitly. */
     SSL_CTX_set_verify(client->ssl_ctx, SSL_VERIFY_PEER, NULL);
+    SSL_CTX_set_cert_verify_callback(client->ssl_ctx, h3c_cert_verify_cb, client);
     SSL_CTX_set_default_verify_paths(client->ssl_ctx);
 
     client->engine = h3c_engine_new(client);
@@ -1511,7 +1569,7 @@ void cwist_http3_client_destroy(cwist_http3_client *client) {
 }
 
 int cwist_http3_client_set_server(cwist_http3_client *client, const char *host, uint16_t port) {
-    if (!client || !host) return -1;
+    if (!client || !host || host[0] == '\0') return -1;
     if (client->host && client->port == port && strcmp(client->host, host) == 0) return 0;
 
     char *copy = strdup(host);
