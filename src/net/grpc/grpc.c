@@ -25,6 +25,8 @@
 
 extern void cwist_http2_stream_abort_send(cwist_h2_stream *stream);
 
+#define GRPC_SESSION_QUEUE_MAX_MSGS 4096u
+
 typedef struct cwist_grpc_route {
     char *path;
     int streaming;
@@ -36,7 +38,9 @@ typedef struct cwist_grpc_route {
     /* Set by the _ex registrations or by unregister; runs with user_ctx when
      * refs drops to 0, so never under a call that still uses the context. */
     cwist_grpc_release_func release;
-    atomic_int refs;                 /* 1 while registered + 1 per in-flight call */
+    /* Cloned routes pin the source route so its release hook waits for them. */
+    struct cwist_grpc_route *owner;
+    atomic_int refs;                 /* 1 while registered + 1 per in-flight call/clone */
 } cwist_grpc_route;
 
 /* Copy of a route's dispatch fields, taken under grpc_routes_lock so a call
@@ -200,11 +204,14 @@ static void grpc_health_registry_unref(cwist_grpc_health_registry *reg) {
 }
 
 /** @brief Free a route and whatever its handler context owns. */
+static void grpc_route_release(cwist_grpc_route *route);
+
 static void grpc_route_free(cwist_grpc_route *route) {
     if (route->builtin == 1 || route->builtin == 2)
         grpc_health_registry_unref(route->user_ctx);
     else if (!route->builtin && route->release)
         route->release(route->user_ctx);
+    if (route->owner) grpc_route_release(route->owner);
     cwist_free(route->path);
     cwist_free(route);
 }
@@ -763,6 +770,12 @@ static void grpc_dispatch_stream_route(cwist_http_request *req, cwist_http_respo
     }
 
     while (offset < req->body->size) {
+        if (count >= GRPC_SESSION_QUEUE_MAX_MSGS) {
+            cwist_free(messages);
+            cwist_grpc_set_error(res, CWIST_GRPC_RESOURCE_EXHAUSTED,
+                                 "gRPC stream exceeds message count limit");
+            return;
+        }
         if (count == cap) {
             cap *= 2;
             cwist_grpc_message *next =
@@ -1350,26 +1363,41 @@ static int grpc_health_status_locked(const cwist_grpc_health_registry *reg, cons
 
 /** @brief Extract the HealthCheckRequest service field as an owned string.
  *
+ * Parses the full protobuf message so malformed payloads are rejected rather
+ * than treated as an empty service name.
+ *
  * @param message Decoded HealthCheckRequest protobuf message.
- * @return Newly allocated NUL-terminated copy of field 1, or NULL when the
- *         field is absent or allocation fails.  Caller frees with cwist_free(). */
-static char *grpc_health_service_copy(const cwist_grpc_message *message, int *allocation_failed) {
-    if (allocation_failed) *allocation_failed = 0;
+ * @param out_service Set to a newly allocated NUL-terminated copy of field 1,
+ *        or NULL when field 1 is absent. Caller frees with cwist_free().
+ * @retval 0 Valid request decoded.
+ * @retval -1 Malformed protobuf payload.
+ * @retval -2 Allocation failure. */
+static int grpc_health_service_copy(const cwist_grpc_message *message, char **out_service) {
+    *out_service = NULL;
     cwist_pb_reader reader;
     cwist_pb_reader_init(&reader, message->data, message->len);
     cwist_pb_field field;
-    while (cwist_pb_read_field(&reader, &field) > 0)
-        if (field.number == 1 && field.wire_type == CWIST_PB_LEN) {
-            char *owned = cwist_alloc(field.len + 1);
-            if (!owned) {
-                if (allocation_failed) *allocation_failed = 1;
-                return NULL;
-            }
-            memcpy(owned, field.bytes, field.len);
-            owned[field.len] = '\0';
-            return owned;
+    const uint8_t *svc_bytes = NULL;
+    size_t svc_len = 0;
+    int has_svc = 0;
+    int rc;
+    while ((rc = cwist_pb_read_field(&reader, &field)) > 0) {
+        if (field.number == 1) {
+            if (field.wire_type != CWIST_PB_LEN) return -1;
+            if (field.len > 0 && memchr(field.bytes, '\0', field.len) != NULL) return -1;
+            svc_bytes = field.bytes;
+            svc_len = field.len;
+            has_svc = 1;
         }
-    return NULL;
+    }
+    if (rc < 0) return -1;
+    if (!has_svc) return 0;
+    char *owned = cwist_alloc(svc_len + 1);
+    if (!owned) return -2;
+    if (svc_len) memcpy(owned, svc_bytes, svc_len);
+    owned[svc_len] = '\0';
+    *out_service = owned;
+    return 0;
 }
 
 /** @brief Resolve and encode a HealthCheckResponse for a Check request.
@@ -1383,9 +1411,13 @@ static char *grpc_health_service_copy(const cwist_grpc_message *message, int *al
  *        entry to report on. */
 static void grpc_health_reply(cwist_http_response *res, cwist_grpc_health_registry *reg,
                               const cwist_grpc_message *message) {
-    int allocation_failed = 0;
-    char *service = grpc_health_service_copy(message, &allocation_failed);
-    if (allocation_failed) {
+    char *service = NULL;
+    int copy_rc = grpc_health_service_copy(message, &service);
+    if (copy_rc == -1) {
+        cwist_grpc_set_error(res, CWIST_GRPC_INVALID_ARGUMENT, "malformed health check request");
+        return;
+    }
+    if (copy_rc != 0) {
         cwist_grpc_set_error(res, CWIST_GRPC_INTERNAL, "health request allocation failed");
         return;
     }
@@ -1459,7 +1491,7 @@ static int grpc_health_send_status(cwist_grpc_stream *stream, cwist_grpc_health_
 static void grpc_health_watch(cwist_grpc_stream *stream, void *ctx) {
     cwist_grpc_health_registry *reg = ctx;
     char *service = NULL;
-    int allocation_failed = 0;
+    int copy_rc = 0;
     if (stream->session) {
         /* Transport path: the HealthCheckRequest arrives as the first
          * (and only) message; the client then half-closes. */
@@ -1471,13 +1503,18 @@ static void grpc_health_watch(cwist_grpc_stream *stream, void *ctx) {
             stream->status_message = "missing health check request";
             return;
         }
-        service = grpc_health_service_copy(&msg, &allocation_failed);
+        copy_rc = grpc_health_service_copy(&msg, &service);
     } else {
         cwist_grpc_message empty = {0, NULL, 0};
         const cwist_grpc_message *message = stream->message_count ? &stream->messages[0] : &empty;
-        service = grpc_health_service_copy(message, &allocation_failed);
+        copy_rc = grpc_health_service_copy(message, &service);
     }
-    if (allocation_failed) {
+    if (copy_rc == -1) {
+        stream->status = CWIST_GRPC_INVALID_ARGUMENT;
+        stream->status_message = "malformed health check request";
+        goto out;
+    }
+    if (copy_rc != 0) {
         stream->status = CWIST_GRPC_INTERNAL;
         stream->status_message = "health request allocation failed";
         goto out;
@@ -1772,10 +1809,11 @@ int cwist_app_grpc_reflection(cwist_app *app) {
  * @retval 0 Route registered or replaced.
  * @retval -1 NULL/empty arguments, allocation failure, or an attempt to
  *         replace a route of a different kind (e.g. a built-in). */
-static int grpc_register_route_ex(cwist_app *app, const char *service, const char *method,
-                                  int streaming, cwist_grpc_unary_handler_func unary_handler,
-                                  cwist_grpc_stream_handler_func stream_handler, void *user_ctx,
-                                  int builtin, cwist_grpc_release_func release) {
+static int grpc_register_route_internal(cwist_app *app, const char *service, const char *method,
+                                        int streaming, cwist_grpc_unary_handler_func unary_handler,
+                                        cwist_grpc_stream_handler_func stream_handler,
+                                        void *user_ctx, int builtin,
+                                        cwist_grpc_release_func release, cwist_grpc_route *owner) {
     /* The context this call hands over is released on failure, unless the
      * registered method already owns that same context (see below). */
     int release_new = release != NULL;
@@ -1800,7 +1838,8 @@ static int grpc_register_route_ex(cwist_app *app, const char *service, const cha
     if (existing && existing->release && same_ctx) release_new = 0;
     /* A built-in owns its context; it must be unregistered, not overwritten. */
     if (existing && existing->builtin != builtin) goto out;
-    if (existing && (!existing->release || same_ctx)) {
+    if (existing && existing->owner == owner &&
+        ((!existing->release && !existing->owner) || same_ctx)) {
         if (!cwist_app_post_checked(app, path, dispatch)) goto out;
         /* Nothing to release, or the same context again: rewrite in place.
          * Calls in flight pin this route, so a release hook set here still
@@ -1824,6 +1863,7 @@ static int grpc_register_route_ex(cwist_app *app, const char *service, const cha
     route->stream_handler = stream_handler;
     route->user_ctx = user_ctx;
     route->release = release;
+    route->owner = owner;
     atomic_store(&route->refs, 1);
     if (!cwist_app_post_checked(app, path, dispatch)) {
         cwist_free(route);
@@ -1833,6 +1873,7 @@ static int grpc_register_route_ex(cwist_app *app, const char *service, const cha
         cwist_grpc_health_registry *reg = user_ctx;
         atomic_fetch_add(&reg->refs, 1);
     }
+    if (owner) atomic_fetch_add(&owner->refs, 1);
     /* The method owned a different context: the old route leaves the table
      * and its release hook runs once the calls that pinned it are done. */
     if (existing) replaced = grpc_unlink_route_locked(app, path);
@@ -1849,6 +1890,14 @@ done:
     grpc_route_release(replaced);
     if (rc != 0 && release_new) release(user_ctx);
     return rc;
+}
+
+static int grpc_register_route_ex(cwist_app *app, const char *service, const char *method,
+                                  int streaming, cwist_grpc_unary_handler_func unary_handler,
+                                  cwist_grpc_stream_handler_func stream_handler, void *user_ctx,
+                                  int builtin, cwist_grpc_release_func release) {
+    return grpc_register_route_internal(app, service, method, streaming, unary_handler,
+                                        stream_handler, user_ctx, builtin, release, NULL);
 }
 
 static int grpc_register_route(cwist_app *app, const char *service, const char *method,
@@ -1911,6 +1960,15 @@ void cwist_grpc_routes_destroy(cwist_app *app) {
     cwist_grpc_route *route = (cwist_grpc_route *)app->grpc_routes;
     app->grpc_routes = NULL;
     pthread_rwlock_unlock(&grpc_routes_lock);
+    for (cwist_grpc_route *r = route; r; r = r->next) {
+        if (r->builtin == 1 || r->builtin == 2) {
+            cwist_grpc_health_registry *reg = r->user_ctx;
+            pthread_mutex_lock(&reg->mu);
+            reg->shutdown = 1;
+            pthread_cond_broadcast(&reg->cond);
+            pthread_mutex_unlock(&reg->mu);
+        }
+    }
     while (route) {
         cwist_grpc_route *next = route->next;
         grpc_route_release(route);
@@ -1972,6 +2030,7 @@ typedef struct grpc_route_snap {
     cwist_grpc_unary_handler_func handler;
     cwist_grpc_stream_handler_func stream_handler;
     void *user_ctx;
+    cwist_grpc_route *owner;
     grpc_health_snap *health_states;
     size_t health_count;
 } grpc_route_snap;
@@ -1980,6 +2039,7 @@ static void grpc_route_snaps_free(grpc_route_snap *snaps, size_t count) {
     if (!snaps) return;
     for (size_t i = 0; i < count; i++) {
         cwist_free(snaps[i].path);
+        if (snaps[i].owner) grpc_route_release(snaps[i].owner);
         if (snaps[i].health_states) {
             for (size_t j = 0; j < snaps[i].health_count; j++) {
                 cwist_free(snaps[i].health_states[j].service);
@@ -2052,7 +2112,13 @@ int cwist_grpc_routes_clone(cwist_app *dst, const cwist_app *src) {
                         snap_ok = 0;
                     } else {
                         snaps[idx].path = cwist_strdup(r->path);
-                        if (!snaps[idx].path) snap_ok = 0;
+                        if (!snaps[idx].path) {
+                            snap_ok = 0;
+                        } else {
+                            cwist_grpc_route *owner = r->owner ? r->owner : (cwist_grpc_route *)r;
+                            atomic_fetch_add(&owner->refs, 1);
+                            snaps[idx].owner = owner;
+                        }
                     }
                 }
             }
@@ -2111,10 +2177,10 @@ int cwist_grpc_routes_clone(cwist_app *dst, const cwist_app *src) {
         memcpy(service, path + 1, service_len);
         service[service_len] = '\0';
 
-        int rc = s->streaming
-                     ? cwist_app_grpc_stream(dst, service, method_sep + 1, s->stream_handler,
-                                             s->user_ctx)
-                     : cwist_app_grpc_unary(dst, service, method_sep + 1, s->handler, s->user_ctx);
+        int rc = grpc_register_route_internal(dst, service, method_sep + 1, s->streaming,
+                                              s->streaming ? NULL : s->handler,
+                                              s->streaming ? s->stream_handler : NULL, s->user_ctx,
+                                              0, NULL, s->owner);
         cwist_free(service);
         if (rc != 0) {
             ret = -1;
@@ -2195,7 +2261,6 @@ static void grpc_session_release(cwist_grpc_session *session) {
  * message count by GRPC_SESSION_QUEUE_MAX_MSGS, and the call fails with
  * RESOURCE_EXHAUSTED. */
 #define GRPC_SESSION_QUEUE_BYTES_DEFAULT ((size_t)16u * 1024u * 1024u)
-#define GRPC_SESSION_QUEUE_MAX_MSGS 4096u
 
 static size_t grpc_session_queue_limit(void) {
     static _Atomic long long cached = -1;

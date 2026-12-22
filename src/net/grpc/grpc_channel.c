@@ -195,16 +195,19 @@ static void channel_account(cwist_grpc_channel *ch, cwist_grpc_status_t status, 
 
 /* --- subchannels --- */
 
-/** @brief Close a dead/GOAWAY connection so the next acquire dials fresh.
+/** @brief Detach a dead/GOAWAY connection when no RPC is in flight on it.
  *
- * Caller must hold ch->mu.
+ * Caller must hold ch->mu and close the returned client (if non-NULL) after
+ * unlocking ch->mu.
  */
-static void channel_recycle_locked(cwist_grpc_channel *ch, cwist_grpc_subchannel *sub) {
-    (void)ch;
+static cwist_grpc_client *channel_detach_dead_locked(cwist_grpc_subchannel *sub) {
+    if (sub->inflight > 0) return NULL;
     if (sub->client && cwist_grpc_client_dead(sub->client)) {
-        cwist_grpc_client_close(sub->client);
+        cwist_grpc_client *old = sub->client;
         sub->client = NULL;
+        return old;
     }
+    return NULL;
 }
 
 /** @brief Dial @p sub unless already connected, applying
@@ -215,15 +218,30 @@ static void channel_recycle_locked(cwist_grpc_channel *ch, cwist_grpc_subchannel
  * successful dial resets it.
  *
  * @retval 0 connected (or already connected)
- * @retval -1 still in backoff, or the dial failed
+ * @retval -1 still in backoff, busy, or the dial failed
  * @note Caller must hold ch->mu.
  */
 static int sub_ensure_connected(cwist_grpc_channel *ch, cwist_grpc_subchannel *sub) {
-    channel_recycle_locked(ch, sub);
+    if (sub->inflight > 0) return -1;
+    cwist_grpc_client *old = channel_detach_dead_locked(sub);
     if (sub->client) return 0;
-    if (sub->connecting) return -1;
+    if (sub->connecting) {
+        if (old) {
+            pthread_mutex_unlock(&ch->mu);
+            cwist_grpc_client_close(old);
+            pthread_mutex_lock(&ch->mu);
+        }
+        return -1;
+    }
     uint64_t now = channel_now_ms();
-    if (sub->next_connect_at && now < sub->next_connect_at) return -1;
+    if (sub->next_connect_at && now < sub->next_connect_at) {
+        if (old) {
+            pthread_mutex_unlock(&ch->mu);
+            cwist_grpc_client_close(old);
+            pthread_mutex_lock(&ch->mu);
+        }
+        return -1;
+    }
 
     /* Copy dial parameters and release ch->mu across network TCP/TLS/H2 connect
      * so a slow or blackholed backend never stalls other RPCs on the channel (#1863). */
@@ -235,6 +253,7 @@ static int sub_ensure_connected(cwist_grpc_channel *ch, cwist_grpc_subchannel *s
     sub->connecting = 1;
     pthread_mutex_unlock(&ch->mu);
 
+    if (old) cwist_grpc_client_close(old);
     cwist_grpc_client *client = cwist_grpc_client_connect(host, port, &o);
 
     pthread_mutex_lock(&ch->mu);
@@ -344,18 +363,15 @@ static cwist_grpc_subchannel *channel_acquire(cwist_grpc_channel *ch) {
     return NULL;
 }
 
-/** @brief Decrement the subchannel's in-flight call count. */
+/** @brief Decrement the subchannel's in-flight call count and recycle a
+ * dead/GOAWAY connection once no RPC remains in flight. */
 static void channel_release(cwist_grpc_channel *ch, cwist_grpc_subchannel *sub) {
+    cwist_grpc_client *old = NULL;
     pthread_mutex_lock(&ch->mu);
     if (sub->inflight > 0) sub->inflight--;
+    old = channel_detach_dead_locked(sub);
     pthread_mutex_unlock(&ch->mu);
-}
-
-/** @brief Close a dead/GOAWAY subchannel connection, taking ch->mu. */
-static void channel_recycle(cwist_grpc_channel *ch, cwist_grpc_subchannel *sub) {
-    pthread_mutex_lock(&ch->mu);
-    channel_recycle_locked(ch, sub);
-    pthread_mutex_unlock(&ch->mu);
+    if (old) cwist_grpc_client_close(old);
 }
 
 /* --- method configs (JSON service config) --- */
@@ -597,7 +613,6 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
                                                          remaining, wire_attempts - 1);
         if (!call) {
             int dead = cwist_grpc_client_dead(sub->client);
-            channel_recycle(ch, sub);
             channel_release(ch, sub);
             if (!dead) {
                 /* Local start failure (peer_max_streams == 0, header block
@@ -653,7 +668,6 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
              * immediate transparent retry, uncounted. */
             case3_used = 1;
             cwist_grpc_call_destroy(call);
-            channel_recycle(ch, sub);
             channel_release(ch, sub);
             policy_attempts--;
             continue;
@@ -687,7 +701,6 @@ cwist_grpc_channel_call *cwist_grpc_channel_call_start(cwist_grpc_channel *ch, c
             if (backoff > (double)policy->max_backoff_ms) backoff = (double)policy->max_backoff_ms;
         }
         cwist_grpc_call_destroy(call);
-        channel_recycle(ch, sub);
         channel_release(ch, sub);
         if (deadline) {
             now = channel_now_ms();
@@ -758,10 +771,7 @@ void cwist_grpc_channel_call_destroy(cwist_grpc_channel_call *cc) {
         cc->accounted = 1;
     }
     if (cc->call) cwist_grpc_call_destroy(cc->call);
-    if (cc->sub) {
-        channel_recycle(cc->ch, cc->sub);
-        channel_release(cc->ch, cc->sub);
-    }
+    if (cc->sub) channel_release(cc->ch, cc->sub);
     cwist_free(cc->syn_message);
     cwist_free(cc);
 }
@@ -1463,15 +1473,19 @@ int cwist_grpc_channel_apply_service_config_json(cwist_grpc_channel *ch, const c
     ch->mcs = mcs;
     if (ch->lb == CWIST_GRPC_LB_ROUND_ROBIN) {
         /* round_robin watches every subchannel (load-balancing.md): dial
-         * them all so the READY set rotates strictly. */
-        for (size_t i = 0; i < ch->nsubs; i++) (void)sub_ensure_connected(ch, &ch->subs[i]);
+         * idle ones so the READY set rotates strictly without disturbing
+         * active RPCs. */
+        for (size_t i = 0; i < ch->nsubs; i++) {
+            if (ch->subs[i].inflight > 0 || ch->subs[i].connecting) continue;
+            (void)sub_ensure_connected(ch, &ch->subs[i]);
+        }
     }
     pthread_mutex_unlock(&ch->mu);
     if (throttle_set) {
         pthread_mutex_lock(&ch->tmu);
         int had = atomic_load_explicit(&ch->has_throttle, memory_order_relaxed);
         ch->throttle = throttle;
-        if (!had) ch->tokens = throttle.max_tokens;
+        if (!had || ch->tokens > throttle.max_tokens) ch->tokens = throttle.max_tokens;
         atomic_store_explicit(&ch->has_throttle, 1, memory_order_release);
         pthread_mutex_unlock(&ch->tmu);
     }

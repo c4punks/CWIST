@@ -685,6 +685,137 @@ static void test_decoder_full_gc_cross_thread(void) {
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+typedef struct {
+    int magic;
+    int *release_count;
+} clone_owned_ctx;
+
+static void clone_owned_release(void *user_ctx) {
+    clone_owned_ctx *c = (clone_owned_ctx *)user_ctx;
+    assert(c->magic == 0x51a7c0de);
+    (*c->release_count)++;
+    cwist_free(c);
+}
+
+static void clone_owned_handler(cwist_http_request *req, cwist_http_response *res,
+                                const cwist_grpc_message *message, void *user_ctx) {
+    (void)req;
+    (void)message;
+    clone_owned_ctx *c = (clone_owned_ctx *)user_ctx;
+    assert(c != NULL && c->magic == 0x51a7c0de);
+    cwist_grpc_set_response(res, CWIST_GRPC_OK, NULL, "ok", 2);
+}
+
+static void test_routes_clone_release_lifetime(void) {
+    int release_count = 0;
+    clone_owned_ctx *ctx = (clone_owned_ctx *)cwist_alloc(sizeof(*ctx));
+    assert(ctx != NULL);
+    ctx->magic = 0x51a7c0de;
+    ctx->release_count = &release_count;
+
+    cwist_app *src = cwist_app_create();
+    cwist_app *dst = cwist_app_create();
+    assert(src != NULL && dst != NULL);
+    assert(cwist_app_grpc_unary_ex(src, "cwist.test.Clone", "Owned", clone_owned_handler, ctx,
+                                   clone_owned_release) == 0);
+    assert(cwist_grpc_routes_clone(dst, src) == 0);
+
+    /* Destroying src must NOT free user_ctx while dst still holds the cloned route. */
+    cwist_app_destroy(src);
+    assert(release_count == 0);
+
+    uint8_t *frame = NULL;
+    size_t frame_len = 0;
+    assert(cwist_grpc_encode_message(NULL, 0, 0, &frame, &frame_len) == 0);
+    cwist_test_client *client = cwist_test_client_create(dst);
+    assert(client != NULL);
+    cwist_test_client_request_options opts = {
+        .body = (const char *)frame,
+        .body_len = frame_len,
+        .content_type = "application/grpc",
+    };
+    cwist_http_response *res =
+        cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Clone/Owned", &opts);
+    assert(res != NULL && strcmp(cwist_http_header_get(res->headers, "grpc-status"), "0") == 0);
+    cwist_http_response_destroy(res);
+    cwist_test_client_destroy(client);
+    cwist_free(frame);
+
+    /* Once dst is destroyed too, release runs exactly once. */
+    cwist_app_destroy(dst);
+    assert(release_count == 1);
+}
+
+static void noop_stream_handler(cwist_grpc_stream *stream, void *user_ctx) {
+    (void)user_ctx;
+    cwist_grpc_stream_close(stream, CWIST_GRPC_OK, NULL);
+}
+
+static void test_buffered_stream_message_count_cap(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_grpc_stream(app, "cwist.test.Cap", "Many", noop_stream_handler, NULL) == 0);
+
+    /* 4097 empty 5-byte gRPC frames (20485 bytes, well below 16 MiB) must hit
+     * the buffered stream message-count limit with RESOURCE_EXHAUSTED. */
+    size_t body_len = 4097u * 5u;
+    uint8_t *body = (uint8_t *)cwist_alloc(body_len);
+    assert(body != NULL);
+    memset(body, 0, body_len);
+
+    cwist_test_client *client = cwist_test_client_create(app);
+    assert(client != NULL);
+    cwist_test_client_request_options opts = {
+        .body = (const char *)body,
+        .body_len = body_len,
+        .content_type = "application/grpc",
+    };
+    cwist_http_response *res =
+        cwist_test_client_request_ex(client, CWIST_HTTP_POST, "/cwist.test.Cap/Many", &opts);
+    assert(res != NULL && strcmp(cwist_http_header_get(res->headers, "grpc-status"), "8") == 0);
+    cwist_http_response_destroy(res);
+    cwist_test_client_destroy(client);
+    cwist_free(body);
+    cwist_app_destroy(app);
+}
+
+static void test_health_malformed_protobuf(void) {
+    cwist_app *app = cwist_app_create();
+    assert(app != NULL);
+    assert(cwist_app_grpc_health(app) == 0);
+    cwist_test_client *client = cwist_test_client_create(app);
+    assert(client != NULL);
+
+    static const uint8_t trunc_pb[] = {0x0a, 0x10, 'a'};
+    static const uint8_t bad_wt_pb[] = {0x08, 0x01};
+    static const uint8_t nul_pb[] = {0x0a, 0x03, 'a', 0x00, 'b'};
+    const uint8_t *cases[] = {trunc_pb, bad_wt_pb, nul_pb};
+    const size_t lens[] = {sizeof(trunc_pb), sizeof(bad_wt_pb), sizeof(nul_pb)};
+    const char *paths[] = {"/grpc.health.v1.Health/Check", "/grpc.health.v1.Health/Watch"};
+
+    for (size_t c = 0; c < 3; c++) {
+        uint8_t *frame = NULL;
+        size_t frame_len = 0;
+        assert(cwist_grpc_encode_message(cases[c], lens[c], 0, &frame, &frame_len) == 0);
+        cwist_test_client_request_options opts = {
+            .body = (const char *)frame,
+            .body_len = frame_len,
+            .content_type = "application/grpc",
+        };
+        for (size_t p = 0; p < 2; p++) {
+            cwist_http_response *res =
+                cwist_test_client_request_ex(client, CWIST_HTTP_POST, paths[p], &opts);
+            assert(res != NULL &&
+                   strcmp(cwist_http_header_get(res->headers, "grpc-status"), "3") == 0);
+            cwist_http_response_destroy(res);
+        }
+        cwist_free(frame);
+    }
+
+    cwist_test_client_destroy(client);
+    cwist_app_destroy(app);
+}
+
 int main(void) {
 #ifdef CWIST_TEST_WRAP
     test_response_failures();
@@ -1197,6 +1328,9 @@ int main(void) {
     test_unregister();
     test_unary_grpc_timeout();
     test_routes_clone_concurrent();
+    test_routes_clone_release_lifetime();
+    test_buffered_stream_message_count_cap();
+    test_health_malformed_protobuf();
     test_decoder_full_gc_cross_thread();
     printf("test_grpc: OK\n");
     return 0;
