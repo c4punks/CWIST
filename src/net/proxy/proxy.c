@@ -605,7 +605,7 @@ typedef struct proxy_job {
     bool head;
     bool http10;
     struct curl_slist *headers;
-    const char *body; /* borrowed from req->body->data; req outlives proxy_execute */
+    char *body; /* owned copy of req->body->data; disowned before worker submit */
     size_t body_len;
     unsigned short front_port;
     bool front_h3;
@@ -617,6 +617,7 @@ typedef struct proxy_job {
 static void proxy_job_free(proxy_job *job) {
     if (!job) return;
     cwist_free(job->url);
+    cwist_free(job->body);
     curl_slist_free_all(job->headers);
     cwist_free(job);
 }
@@ -684,11 +685,15 @@ static bool proxy_prepare_response(proxy_upstream_res *u, proxy_job *job, cwist_
     cwist_http_header_free_all(res->headers);
     res->headers = NULL;
     res->status_code = (cwist_http_status_t)u->status;
+    bool clen_emitted = false;
     for (cwist_http_header_node *h = u->headers; h; h = h->next) {
         const char *k = h->key->data;
         if (proxy_in_list(k_proxy_hop_by_hop, k) || proxy_in_tokens(&tokens, k)) continue;
         if (strcasecmp(k, "alt-svc") == 0) continue;
-        if (!keep_clen && strcasecmp(k, "content-length") == 0) continue;
+        if (strcasecmp(k, "content-length") == 0) {
+            if (!keep_clen || clen_emitted) continue;
+            clen_emitted = true;
+        }
         cwist_http_header_add(&res->headers, k, h->value->data);
     }
     cwist_http_header_free_all(u->headers);
@@ -708,14 +713,19 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
             u->status >= 200 && u->status <= 999) {
             u->bodyless = CWIST_HTTP_STATUS_FORBIDS_BODY(u->status) || u->job->head;
             bool fixed_clen = !u->bodyless && u->has_clen && !u->has_te;
+            if (u->job->http10 && !u->bodyless && !fixed_clen) {
+                /* HTTP/1.0 cannot use chunked framing, and non-chunked async
+                 * streaming synthesizes Content-Length: 0 without a fixed
+                 * Content-Length. Buffer the response so HTTP/1.0 emits the
+                 * full body and accurate Content-Length. */
+                u->can_stream = false;
+                return n;
+            }
             u->stream_chunked = !u->bodyless && !fixed_clen && !u->job->http10;
             bool keep_clen = u->job->head || u->status == 304 || fixed_clen;
             if (!proxy_prepare_response(u, u->job, u->res, keep_clen)) {
                 u->bad_header = true;
                 return 0;
-            }
-            if (u->job->http10 && !u->bodyless && !fixed_clen) {
-                u->res->keep_alive = false;
             }
             if (!cwist_async_stream_start(u->job->async, u->res, u->stream_chunked)) {
                 u->stream_error = true;
@@ -781,6 +791,7 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
     if (!cwist_proxy_header_name_ok(name) || !cwist_proxy_header_value_ok(value)) {
         u->bad_header = true;
     } else {
+        bool skip_add = false;
         if (strcasecmp(name, "content-length") == 0) {
             size_t clen = 0;
             bool skip_body_limit =
@@ -792,13 +803,14 @@ static size_t proxy_upstream_header_cb(char *ptr, size_t size, size_t nmemb, voi
                 cwist_free(value);
                 return 0;
             } else {
+                if (u->has_clen) skip_add = true; /* collapse identical duplicates (RFC 9110 section 8.6) */
                 u->has_clen = true;
                 u->clen = clen;
             }
         } else if (strcasecmp(name, "transfer-encoding") == 0) {
             u->has_te = true;
         }
-        if (!u->bad_header) cwist_http_header_add(&u->headers, name, value);
+        if (!u->bad_header && !skip_add) cwist_http_header_add(&u->headers, name, value);
     }
     cwist_free(value);
     return n;
@@ -837,7 +849,8 @@ static size_t proxy_upstream_write_cb(void *data, size_t size, size_t nmemb, voi
         return 0; /* aborts the transfer */
     }
     if (u->stream_started) {
-        if (!u->bodyless && !u->stream_chunked && u->len + n > u->clen) {
+        if (!u->bodyless && !u->stream_chunked && u->has_clen && !u->has_te &&
+            u->len + n > u->clen) {
             u->stream_error = true;
             return 0;
         }
@@ -1000,7 +1013,8 @@ static void proxy_execute(proxy_job *job, cwist_http_response *res) {
 
     if (cwist_async_is_streamed(job->async)) {
         bool ok = (cc == CURLE_OK) && !u.too_big && !u.bad_header && !u.stream_error &&
-                  u.stream_started && (u.bodyless || u.stream_chunked || u.len == u.clen);
+                  u.stream_started &&
+                  (u.bodyless || u.stream_chunked || !u.has_clen || u.has_te || u.len == u.clen);
         cwist_http_header_free_all(u.headers);
         cwist_free(u.body);
         cwist_async_stream_finish(job->async, ok, ok && u.stream_chunked);
@@ -1255,6 +1269,8 @@ static void proxy_set_upstream_tls(cwist_http_request *req, proxy_job *job) {
 }
 
 static bool proxy_handle_options_max_forwards(cwist_http_request *req, cwist_http_response *res);
+static bool proxy_header_has_token(const cwist_http_header_node *head, const char *key,
+                                   const char *wanted);
 
 /* Build the upstream request from @p req. Returns 0 to forward, -1 when @p res
  * was already answered locally (e.g. OPTIONS Max-Forwards), or an HTTP error
@@ -1289,7 +1305,10 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
     }
 
     const char *upgrade = cwist_http_header_get(req->headers, "upgrade");
-    if (upgrade && strcasestr(upgrade, "websocket")) return CWIST_HTTP_NOT_IMPLEMENTED;
+    if ((upgrade && strcasestr(upgrade, "websocket")) ||
+        proxy_header_has_token(req->headers, "upgrade", "websocket")) {
+        return CWIST_HTTP_NOT_IMPLEMENTED;
+    }
 
     unsigned short port = (unsigned short)req->app->port;
     job->front_port = port;
@@ -1358,7 +1377,9 @@ static int proxy_build_job(cwist_http_request *req, cwist_http_response *res, pr
     if (!proxy_append_header(&job->headers, "Via", via)) return CWIST_HTTP_INTERNAL_ERROR;
 
     if (req->body && req->body->data && req->body->size > 0) {
-        job->body = req->body->data;
+        job->body = (char *)cwist_alloc(req->body->size);
+        if (!job->body) return CWIST_HTTP_INTERNAL_ERROR;
+        memcpy(job->body, req->body->data, req->body->size);
         job->body_len = req->body->size;
     }
     return 0;
@@ -1842,9 +1863,11 @@ static bool proxy_header_has_token(const cwist_http_header_node *head, const cha
     return false;
 }
 
-/* True when @p req arrived as a WebSocket upgrade. */
+/* True when @p req arrived as a WebSocket upgrade (RFC 6455 section 4.1
+ * requires GET). */
 static bool proxy_req_is_ws_upgrade(cwist_http_request *req) {
-    return proxy_header_has_token(req->headers, "upgrade", "websocket") &&
+    return req->method == CWIST_HTTP_GET &&
+           proxy_header_has_token(req->headers, "upgrade", "websocket") &&
            proxy_header_has_token(req->headers, "connection", "upgrade");
 }
 
@@ -2523,6 +2546,12 @@ static void proxy_tunnel_job_run(void *arg) {
 static bool proxy_tunnel_try_defer(cwist_http_request *req, cwist_http_response *res, bool is_ws,
                                    char *url, const char *ws_req, size_t ws_req_len,
                                    const char *client_key) {
+    /* Classic HTTP/1.1 pool connections (req->async_conn == NULL) keep any
+     * pipelined bytes past the request headers in app.c's carry buffer, which
+     * cwist_async_complete() discards on abort. Fall back inline on classic
+     * pool threads instead of deferring without carry handoff. */
+    if (!req->async_conn) return false;
+
     cwist_scheduler_t *sched = proxy_scheduler();
     if (!sched) {
         cwist_free(url);
@@ -2920,9 +2949,12 @@ static void proxy_handler(cwist_http_request *req, cwist_http_response *res) {
     }
     job->async = cwist_async_retain(a);
     /* The job is released on a scheduler thread; keep this thread's full-GC
-     * sweep away from it, and from the url it frees with it. */
-    cwist_gc_scope_disown(job->url);
-    cwist_gc_scope_disown(job);
+     * sweep away from it, and from the owned buffers it frees with it. */
+    if (cwist_full_gc_enabled()) {
+        cwist_gc_scope_disown(job->url);
+        if (job->body) cwist_gc_scope_disown(job->body);
+        cwist_gc_scope_disown(job);
+    }
     if (!cwist_scheduler_submit(sched, proxy_job_run, job)) {
         cwist_async_release(a);
         proxy_job_free(job);

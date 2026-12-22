@@ -3,6 +3,7 @@
 
 #include <cwist/sys/err/cwist_err.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define CWIST_PROXY_TRANSPORT_TCP 1
 #define CWIST_PROXY_TRANSPORT_UDP 2
@@ -13,5 +14,6 @@ size_t cwist_proxy_transport_count(void);
 int cwist_proxy_transport_start(void);
 void cwist_proxy_transport_stop(void);
 void cwist_proxy_transport_reset(void);
+uint64_t cwist_proxy_transport_udp_resolve_count(void);
 
 #endif

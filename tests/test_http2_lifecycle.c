@@ -576,6 +576,89 @@ static void test_goaway_finishes_streams(void) {
     printf("Passed GOAWAY lets announced streams finish.\n");
 }
 
+/* #1921: a 0-byte HEADERS(END_HEADERS=0) frame must not bypass the
+ * CONTINUATION stall deadline (h2_can_park/h2_can_yield must check
+ * expecting_continuation, not cont_len > 0). */
+static void test_zero_byte_headers_continuation_deadline(void) {
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+    /* Complete initial SETTINGS exchange so wait_for() does not inject a
+     * SETTINGS ACK while the server is waiting for CONTINUATION. */
+    assert(wait_for(fd, 0x4, 0, &f, 2000) == 1);
+    uint64_t t0 = now_ms();
+    /* 0-byte HEADERS without END_HEADERS on an otherwise idle connection. */
+    send_frame(fd, 0x1, 0x0, 1, NULL, 0);
+    assert(wait_for(fd, 0x7, 0, &f, STREAM_MS + 1000) == 1);
+    uint64_t elapsed = now_ms() - t0;
+    assert(f.len == 8);
+    assert(u32(f.payload + 4) == 0x1); /* PROTOCOL_ERROR, not idle NO_ERROR */
+    assert(elapsed >= STREAM_MS - 50 && elapsed < IDLE_MS + 300);
+    stop(&srv, fd);
+    printf("Passed 0-byte HEADERS enforces CONTINUATION stall deadline.\n");
+}
+
+/* #1921: when a CONTINUATION-deferred new stream is refused at END_HEADERS
+ * (e.g., GOAWAY sent mid-CONTINUATION on shutdown), its header block must
+ * still be HPACK-decoded so dynamic table state stays synchronized for
+ * already-open streams. */
+static void test_continuation_deferred_refusal_hpack_sync(void) {
+    server_t srv;
+    int fd = start(&srv);
+    frame_t f;
+
+    /* Open stream 1 (POST / without END_STREAM) so it stays open after GOAWAY. */
+    send_frame(fd, 0x1, 0x4, 1, post_root, sizeof(post_root));
+    /* Ping round-trip ensures initial SETTINGS are acked and stream 1 is registered. */
+    static const unsigned char ping[8] = "sync1921";
+    send_frame(fd, 0x6, 0, 0, ping, 8);
+    do {
+        assert(wait_for(fd, 0x6, 0, &f, 2000) == 1);
+    } while (!(f.flags & 1));
+
+    /* Start stream 3 with HEADERS(END_HEADERS=0): accepted initially. */
+    static const unsigned char s3_p1[] = {0x82, 0x87, 0x84, 0x01, 0x01, 'h'};
+    /* CONTINUATION inserts x-ref: 1 into HPACK dynamic table at index 62. */
+    static const unsigned char s3_p2[] = {0x40, 5, 'x', '-', 'r', 'e', 'f', 1, '1'};
+    send_frame(fd, 0x1, 0x1, 3, s3_p1, sizeof(s3_p1));
+    usleep(50 * 1000);
+
+    /* Request shutdown so server sends GOAWAY(last_stream_id=1) before stream 3's
+     * CONTINUATION arrives; stream 3 is then refused inside h2_handle_continuation(). */
+    cwist_shutdown_request();
+    assert(wait_for(fd, 0x7, 0, &f, 2000) == 1);
+    assert(f.len == 8 && u32(f.payload) == 1 && u32(f.payload + 4) == 0); /* NO_ERROR */
+
+    /* Complete stream 3's CONTINUATION (refused with REFUSED_STREAM), then send
+     * trailing HEADERS on stream 1 referencing dynamic index 62 (0xbe). */
+    send_frame(fd, 0x9, 0x4, 3, s3_p2, sizeof(s3_p2));
+    static const unsigned char tr1_indexed[] = {0xbe};
+    send_frame(fd, 0x1, 0x5, 1, tr1_indexed, sizeof(tr1_indexed));
+
+    bool saw_rst3 = false, saw_ok1 = false;
+    uint64_t end = now_ms() + 2500;
+    while (!(saw_rst3 && saw_ok1)) {
+        uint64_t now = now_ms();
+        assert(now < end);
+        int rc = read_frame(fd, &f, (int)(end - now));
+        assert(rc == 1);
+        /* Must not send GOAWAY(COMPRESSION_ERROR). */
+        assert(!(f.type == 0x7 && f.len == 8 && u32(f.payload + 4) == 0x9));
+        if (f.type == 0x3 && f.sid == 3) {
+            assert(f.len == 4 && u32(f.payload) == 0x7); /* REFUSED_STREAM */
+            saw_rst3 = true;
+        }
+        if (f.type == 0x0 && f.sid == 1) {
+            assert(f.len == 2 && memcmp(f.payload, "ok", 2) == 0);
+            saw_ok1 = true;
+        }
+    }
+    assert(saw_rst3 && saw_ok1);
+    stop(&srv, fd);
+    cwist_shutdown_reset();
+    printf("Passed CONTINUATION-deferred refusal preserves HPACK dynamic table.\n");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[32];
@@ -591,6 +674,8 @@ int main(void) {
     test_idle_goaway_grace();
     test_peer_goaway_keeps_streams();
     test_stream_progress_deadline();
+    test_zero_byte_headers_continuation_deadline();
+    test_continuation_deferred_refusal_hpack_sync();
     test_ping_is_not_activity();
     test_conn_body_budget();
     test_trailer_fields();

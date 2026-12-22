@@ -964,6 +964,7 @@ typedef struct h2_conn {
     uint32_t cont_stream_id;
     bool expecting_continuation;
     bool cont_end_stream;
+    bool cont_is_new;
     bool sequenced_data;   /* CWIST extension: DATA frames carry seq chunks */
     uint32_t last_processed_stream_id;
     /* We sent GOAWAY; goaway_last_id is the last stream id it announced.
@@ -992,9 +993,12 @@ typedef struct h2_conn {
     size_t stream_pool_count;
     uint32_t hpack_size;
     uint32_t hpack_capacity;
-    /* Number of currently open streams; enforced against
-     * CWIST_HTTP2_MAX_CONCURRENT_STREAMS on new-stream HEADERS (section 5.1.2). */
-    uint32_t active_streams;
+    /* Number of currently open streams by initiator (RFC 9113 section 5.1.2):
+     * client-initiated (odd) streams are enforced against
+     * CWIST_HTTP2_MAX_CONCURRENT_STREAMS; server-initiated (even) push streams
+     * are tracked separately against peer_max_concurrent_streams. */
+    uint32_t active_client_streams;
+    uint32_t active_server_streams;
     /* Request-body bytes buffered by this connection's streams, bounded by
      * h2_conn_body_budget() (#1575). Released when a stream is removed. */
     size_t body_buffered;
@@ -1374,7 +1378,10 @@ static h2_stream *h2_stream_create(h2_conn *hc, uint32_t stream_id) {
     s->fc.send_window = hc->peer_initial_window_size;
     s->next = hc->streams;
     hc->streams = s;
-    hc->active_streams++;
+    if (stream_id & 1u)
+        hc->active_client_streams++;
+    else
+        hc->active_server_streams++;
     return s;
 }
 
@@ -1423,7 +1430,11 @@ static void h2_stream_remove(h2_conn *hc, uint32_t stream_id) {
         if (s->stream_id == stream_id) {
             *pp = s->next;
             if (s->dispatched && hc->async_q) h2_job_cancel(hc->async_q, stream_id);
-            if (hc->active_streams > 0) hc->active_streams--;
+            if (stream_id & 1u) {
+                if (hc->active_client_streams > 0) hc->active_client_streams--;
+            } else {
+                if (hc->active_server_streams > 0) hc->active_server_streams--;
+            }
             hc->body_buffered -= s->body_charged;
             s->body_charged = 0;
             h2_stream_drain_waiters(hc, s);
@@ -1856,7 +1867,7 @@ static const unsigned char h2_hpack_size_update_zero = 0x20;
 
 static bool h2_headers_need_size_update(const h2_conn *hc, uint8_t type) {
     return type == CWIST_HTTP2_FRAME_HEADERS && hc &&
-           atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed);
+           atomic_load_explicit(&hc->hpack_size_update, memory_order_acquire);
 }
 
 static void h2_out_lock(h2_conn *hc);
@@ -1865,9 +1876,9 @@ static void h2_out_unlock(h2_conn *hc);
 static int h2_write_frame(h2_conn *hc, uint8_t type, uint8_t flags, uint32_t stream_id,
                           const unsigned char *payload, uint32_t len) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
+    h2_out_lock(hc);
     bool prefix = h2_headers_need_size_update(hc, type);
     h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
-    h2_out_lock(hc);
     int rc = h2_out_append_raw(hc, frame, sizeof(frame));
     if (rc == 0 && prefix) rc = h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1);
     if (rc == 0 && len > 0 && payload) rc = h2_out_append_raw(hc, payload, len);
@@ -2038,8 +2049,8 @@ static int h2_upload_credit(h2_conn *hc) {
         if (count < CWIST_HTTP2_MAX_CONCURRENT_STREAMS) uploads[count++] = s;
     }
 
-    int64_t unopened = hc->active_streams < CWIST_HTTP2_MAX_CONCURRENT_STREAMS
-                           ? CWIST_HTTP2_MAX_CONCURRENT_STREAMS - (int64_t)hc->active_streams
+    int64_t unopened = hc->active_client_streams < CWIST_HTTP2_MAX_CONCURRENT_STREAMS
+                           ? CWIST_HTTP2_MAX_CONCURRENT_STREAMS - (int64_t)hc->active_client_streams
                            : 0;
     const bool small_budget = budget < full_body + (int64_t)CWIST_HTTP2_MAX_CONCURRENT_STREAMS *
                                                        CWIST_HTTP2_INITIAL_STREAM_CREDIT;
@@ -3525,6 +3536,10 @@ static size_t h2_encode_response_headers(cwist_http_response *res, unsigned char
 
 /* --- Response Senders --- */
 
+static int h2_stream_write_frame_prefixed_locked(h2_conn *hc, uint8_t type, uint8_t flags,
+                                                 uint32_t stream_id, const unsigned char *payload,
+                                                 uint32_t len, bool prefix);
+
 static int h2_stream_write_frame_locked(h2_conn *hc, uint8_t type, uint8_t flags,
                                         uint32_t stream_id, const unsigned char *payload,
                                         uint32_t len);
@@ -3542,14 +3557,16 @@ static int h2_send_header_block_locked(h2_conn *hc, cwist_https_connection *conn
     uint8_t flags = base_flags;
     while (true) {
         size_t chunk = block_len - sent;
-        /* Leave room for the size-update byte h2_stream_write_frame_locked may prepend. */
-        size_t cap = max_frame - (h2_headers_need_size_update(hc, type) ? 1u : 0u);
+        /* Read hpack_size_update once under out_mu and pass prefix through so
+         * a concurrent SETTINGS frame cannot grow the frame past max_frame. */
+        bool prefix = h2_headers_need_size_update(hc, type);
+        size_t cap = max_frame - (prefix ? 1u : 0u);
         if (cap == 0) return -1;
         if (chunk > cap) chunk = cap;
         uint8_t frame_flags = flags;
         if (sent + chunk == block_len) frame_flags |= CWIST_HTTP2_FLAG_END_HEADERS;
-        int rc = hc ? h2_stream_write_frame_locked(hc, type, frame_flags, stream_id, block + sent,
-                                                   (uint32_t)chunk)
+        int rc = hc ? h2_stream_write_frame_prefixed_locked(hc, type, frame_flags, stream_id,
+                                                            block + sent, (uint32_t)chunk, prefix)
                     : h2_write_frame_now(conn, type, frame_flags, stream_id, block + sent,
                                          (uint32_t)chunk);
         if (rc != 0) return -1;
@@ -3825,16 +3842,21 @@ static void h2_out_unlock(h2_conn *hc) {
 }
 
 /* Caller holds out_mu. */
-static int h2_stream_write_frame_locked(h2_conn *hc, uint8_t type, uint8_t flags,
-                                        uint32_t stream_id, const unsigned char *payload,
-                                        uint32_t len) {
+static int h2_stream_write_frame_prefixed_locked(h2_conn *hc, uint8_t type, uint8_t flags,
+                                                 uint32_t stream_id, const unsigned char *payload,
+                                                 uint32_t len, bool prefix) {
     unsigned char frame[CWIST_HTTP2_FRAME_HEADER_SIZE];
-    bool prefix = h2_headers_need_size_update(hc, type);
     h2_make_frame_header(frame, len + (prefix ? 1u : 0u), type, flags, stream_id);
     if (h2_out_append_raw(hc, frame, sizeof(frame)) != 0) return -1;
     if (prefix && h2_out_append_raw(hc, &h2_hpack_size_update_zero, 1) != 0) return -1;
     if (len > 0 && payload) return h2_out_append_raw(hc, payload, len);
     return 0;
+}
+
+static int h2_stream_write_frame_locked(h2_conn *hc, uint8_t type, uint8_t flags,
+                                        uint32_t stream_id, const unsigned char *payload,
+                                        uint32_t len) {
+    return h2_stream_write_frame_prefixed_locked(hc, type, flags, stream_id, payload, len, false);
 }
 
 /* Caller holds out_mu.  Encode :status plus literal header pairs into a
@@ -4441,7 +4463,7 @@ static int h2_reject_expectation(h2_conn *hc, h2_stream *s) {
 static bool h2_refuse_new_stream(h2_conn *hc, uint32_t stream_id) {
     if (hc->goaway_sent && stream_id > hc->goaway_last_id) return true;
     if (hc->peer_goaway) return true; /* the peer said it opens no more */
-    if (hc->active_streams >= CWIST_HTTP2_MAX_CONCURRENT_STREAMS) {
+    if (hc->active_client_streams >= CWIST_HTTP2_MAX_CONCURRENT_STREAMS) {
         CWIST_LOG_WARN("[h2] refusing stream %u: concurrent stream limit %u reached", stream_id,
                        (unsigned)CWIST_HTTP2_MAX_CONCURRENT_STREAMS);
         return true;
@@ -4641,7 +4663,8 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
     size_t block_offset = 0;
     size_t block_len = len;
 
-    bool is_new = (h2_stream_find(hc, stream_id) == NULL);
+    h2_stream *existing = h2_stream_find(hc, stream_id);
+    bool is_new = (existing == NULL);
     if (is_new && stream_id <= hc->last_processed_stream_id) {
         if (!h2_was_locally_reset(hc, stream_id)) return -1;
         if (end_headers) {
@@ -4654,13 +4677,14 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
         hc->expecting_continuation = true;
         hc->cont_stream_id = stream_id;
         hc->cont_end_stream = end_stream;
+        hc->cont_is_new = false;
         hc->cont_discard = true;
         hc->cont_frame_count = 0;
         return 1;
     }
 
     if (end_headers) {
-        h2_stream *s = h2_stream_find(hc, stream_id);
+        h2_stream *s = existing;
         if (!s) {
             bool refused = false, goaway_sent = false;
             s = h2_request_stream_create(hc, stream_id, &refused, &goaway_sent);
@@ -4701,17 +4725,40 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
         return -2;
     }
 
+    /* Follow-up HEADERS on a half-closed (remote) stream is always
+     * STREAM_CLOSED (RFC 9113 section 5.1); reset immediately and keep
+     * consuming CONTINUATION frames in discard mode for HPACK sync so the
+     * closed stream can never be resurrected when CONTINUATION finishes. */
+    if (!is_new && existing->remote_closed) {
+        if (existing->hook_ctx && hc->hooks && hc->hooks->on_cancel)
+            hc->hooks->on_cancel(hc->hook_ctx, existing->hook_ctx);
+        int rst_rc = h2_send_rst_stream(hc, stream_id, H2_ERR_STREAM_CLOSED);
+        h2_stream_remove(hc, stream_id);
+        if (rst_rc == -2) return -2;
+        if (rst_rc < 0) return -1;
+        if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0) return -1;
+        hc->expecting_continuation = true;
+        hc->cont_stream_id = stream_id;
+        hc->cont_end_stream = end_stream;
+        hc->cont_is_new = false;
+        hc->cont_discard = true;
+        hc->cont_frame_count = 0;
+        return 1;
+    }
+
     /* Refused streams must still have their CONTINUATION sequence consumed
      * and decoded so HPACK dynamic state stays in sync. */
     if (is_new && h2_refuse_new_stream(hc, stream_id)) {
         int rst_rc = h2_send_rst_stream(hc, stream_id, H2_ERR_REFUSED_STREAM);
         if (rst_rc == -2) return -2; /* outbound budget gone, GOAWAY already sent */
+        if (rst_rc < 0) return -1;
         /* The block is decoded as a whole at END_HEADERS, so this fragment
          * is kept too: its table insertions count like any other. */
         if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0) return -1;
         hc->expecting_continuation = true;
         hc->cont_stream_id = stream_id;
         hc->cont_end_stream = end_stream;
+        hc->cont_is_new = false;
         hc->cont_discard = true;
         hc->cont_frame_count = 0;
         return 1;
@@ -4721,10 +4768,12 @@ static int h2_begin_headers(h2_conn *hc, uint32_t stream_id, const unsigned char
     hc->expecting_continuation = true;
     hc->cont_stream_id = stream_id;
     hc->cont_end_stream = end_stream;
+    hc->cont_is_new = is_new;
     hc->cont_discard = false;
     hc->cont_frame_count = 0;
     if (h2_cont_begin(hc, block_len ? payload + block_offset : NULL, block_len) != 0) {
         hc->expecting_continuation = false;
+        hc->cont_is_new = false;
         return -1;
     }
     return 0;
@@ -4785,18 +4834,44 @@ static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigne
             int rc = h2_decode_refused_headers(hc, hc->cont_buf, hc->cont_len);
             hc->expecting_continuation = false;
             hc->cont_discard = false;
+            hc->cont_is_new = false;
             hc->cont_stream_id = 0;
             hc->cont_frame_count = 0;
             hc->cont_len = 0;
             return rc < 0 ? rc : 1;
         }
         h2_stream *s = h2_stream_find(hc, hc->cont_stream_id);
-        bool is_new = (s == NULL);
+        bool is_new = false;
         int rc = 0;
         if (!s) {
-            bool refused = false, goaway_sent = false;
-            s = h2_request_stream_create(hc, hc->cont_stream_id, &refused, &goaway_sent);
-            if (!s) rc = goaway_sent ? -2 : (refused ? 1 : -1);
+            if (!hc->cont_is_new || hc->cont_stream_id <= hc->last_processed_stream_id) {
+                /* Stream existed when HEADERS started (or was already closed)
+                 * and is gone before CONTINUATION finished: keep HPACK in sync
+                 * and never resurrect the closed stream ID. */
+                int dec_rc = h2_decode_refused_headers(hc, hc->cont_buf, hc->cont_len);
+                if (dec_rc < 0) {
+                    rc = dec_rc;
+                } else if (!h2_was_locally_reset(hc, hc->cont_stream_id)) {
+                    int rst_rc = h2_send_rst_stream(hc, hc->cont_stream_id, H2_ERR_STREAM_CLOSED);
+                    rc = rst_rc < 0 ? rst_rc : 1;
+                } else {
+                    rc = 1;
+                }
+            } else {
+                is_new = true;
+                bool refused = false, goaway_sent = false;
+                s = h2_request_stream_create(hc, hc->cont_stream_id, &refused, &goaway_sent);
+                if (!s) {
+                    if (goaway_sent) {
+                        rc = -2;
+                    } else if (refused) {
+                        int dec_rc = h2_decode_refused_headers(hc, hc->cont_buf, hc->cont_len);
+                        rc = dec_rc < 0 ? dec_rc : 1;
+                    } else {
+                        rc = -1;
+                    }
+                }
+            }
         }
         if (s && hc->cont_buf && hc->cont_len > 0) {
             rc = h2_decode_stream_headers(hc, s, hc->cont_buf, hc->cont_len, is_new);
@@ -4814,6 +4889,7 @@ static int h2_handle_continuation(h2_conn *hc, uint32_t stream_id, const unsigne
             rc = (rst_rc == -2) ? -2 : 1;
         }
         hc->expecting_continuation = false;
+        hc->cont_is_new = false;
         hc->cont_len = 0;
         hc->cont_stream_id = 0;
         hc->cont_frame_count = 0;
@@ -4853,8 +4929,11 @@ static int h2_handle_settings(h2_conn *hc, const unsigned char *payload, size_t 
         uint32_t value = h2_get_u32(payload + i + 2);
         switch (id) {
             case 0x1: /* SETTINGS_HEADER_TABLE_SIZE */
-                if (value < CWIST_HTTP2_HEADER_TABLE_SIZE)
-                    atomic_store_explicit(&hc->hpack_size_update, true, memory_order_relaxed);
+                if (value < CWIST_HTTP2_HEADER_TABLE_SIZE) {
+                    h2_out_lock(hc);
+                    atomic_store_explicit(&hc->hpack_size_update, true, memory_order_release);
+                    h2_out_unlock(hc);
+                }
                 break;
             case 0x2: /* SETTINGS_ENABLE_PUSH */
                 if (value > 1) return H2_ERR_PROTOCOL_ERROR;
@@ -5320,7 +5399,7 @@ static void h2_session_release(void *p) {
  * @retval false Live work requires the connection thread.
  */
 static bool h2_can_park(h2_conn *hc) {
-    if (hc->streams || hc->cont_len > 0) return false;
+    if (hc->streams || hc->expecting_continuation || hc->cont_len > 0) return false;
     if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
         return false;
     /* A parked session waits only for its socket: a handler still running
@@ -5336,7 +5415,7 @@ static bool h2_can_park(h2_conn *hc) {
  * one does.
  */
 static bool h2_can_yield(h2_conn *hc) {
-    if (hc->cont_len > 0) return false;
+    if (hc->expecting_continuation || hc->cont_len > 0) return false;
     if (hc->hooks && hc->hooks->next_deadline_ms && hc->hooks->next_deadline_ms(hc->hook_ctx))
         return false;
     for (const h2_stream *s = hc->streams; s; s = s->next) {
@@ -5423,6 +5502,57 @@ static uint64_t h2_goaway_linger_until(h2_conn *hc, uint64_t grace_end) {
  * @return CWIST_ERR_INT16 with err_i16 0 on orderly close, -1 on argument,
  *         allocation, or preface failure.
  */
+/* Assemble any sequenced DATA chunks into s->req->body and verify
+ * Content-Length before dispatching @p s to its route handler.
+ * Returns 0 on success, 1 when the stream was reset and removed, or -1 on a
+ * fatal connection error. */
+static int h2_finalize_request_body(h2_conn *hc, h2_stream *s) {
+    uint32_t stream_id = s->stream_id;
+    /* No assembler means no sequenced chunks ever arrived; an empty body is complete. */
+    bool sequence_complete = !hc->sequenced_data || !s->body_assembler;
+    if (hc->sequenced_data && s->body_assembler) {
+        const uint8_t *assembled = NULL;
+        size_t assembled_len = 0;
+        if (cwist_seq_assembler_get_data(s->body_assembler, &assembled, &assembled_len)) {
+            if (s->req->body->size + assembled_len <= CWIST_HTTP_MAX_BODY_SIZE) {
+                s->recv_xor ^= h2_xor_bytes(assembled, assembled_len);
+                cwist_error_t app_err = cwist_sstring_append_len(
+                    s->req->body, (const char *)assembled, assembled_len);
+                if (!cwist_error_is_ok(&app_err)) {
+                    cwist_error_dispose(&app_err);
+                    int rc = h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+                    if (rc == 0 && h2_auto_window_update(hc, NULL) != 0) rc = -1;
+                    h2_stream_remove(hc, stream_id);
+                    return rc == 0 ? 1 : -1;
+                }
+                cwist_error_dispose(&app_err);
+                sequence_complete = true;
+            }
+        }
+    }
+    if (!sequence_complete) {
+        /* TASFA-style ARQ boundary: the assembler retains the exact missing
+         * sequence numbers as recovery targets; HTTP/2 represents "retry this
+         * unprocessed request" with REFUSED_STREAM. Never call the handler
+         * with a partial sequenced body. */
+        int rc = h2_send_rst_stream(hc, stream_id, H2_ERR_REFUSED_STREAM);
+        if (rc == 0 && h2_auto_window_update(hc, NULL) != 0) rc = -1;
+        h2_stream_remove(hc, stream_id);
+        return rc == 0 ? 1 : -1;
+    }
+    if (hc->sequenced_data) s->received_content = s->req->body->size;
+    if (!hc->sequenced_data && s->req->body->size != s->received_content) {
+        int rc = h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR);
+        if (rc == 0 && h2_auto_window_update(hc, NULL) != 0) rc = -1;
+        h2_stream_remove(hc, stream_id);
+        return rc == 0 ? 1 : -1;
+    }
+    if (!h2_content_length_matches(s)) {
+        return h2_reject_content_length(hc, s) < 0 ? -1 : 1;
+    }
+    return 0;
+}
+
 cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void *user_ctx,
                                               cwist_http2_request_handler_func handler,
                                               const cwist_http2_stream_hooks *hooks) {
@@ -5835,8 +5965,10 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
-                if (stream_id > hc->last_processed_stream_id)
+                if ((flags & CWIST_HTTP2_FLAG_END_HEADERS) &&
+                    stream_id > hc->last_processed_stream_id) {
                     hc->last_processed_stream_id = stream_id;
+                }
                 if (hdr_rc > 0) {
                     /* Stream refused or malformed: RST_STREAM already queued. */
                     break;
@@ -5861,10 +5993,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                             hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
                         break;
                     }
-                    if ((flags & CWIST_HTTP2_FLAG_END_STREAM) && s && s->req &&
-                        !h2_content_length_matches(s)) {
-                        if (h2_reject_content_length(hc, s) < 0) connected = false;
-                        break;
+                    if ((flags & CWIST_HTTP2_FLAG_END_STREAM) && s && s->req) {
+                        int fin_rc = h2_finalize_request_body(hc, s);
+                        if (fin_rc != 0) {
+                            if (fin_rc < 0) connected = false;
+                            break;
+                        }
                     }
                     h2_hook_offer(hc, s);
                     if (s && s->hook_ctx) {
@@ -5898,6 +6032,10 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                     connected = false;
                     break;
                 }
+                if ((flags & CWIST_HTTP2_FLAG_END_HEADERS) &&
+                    stream_id > hc->last_processed_stream_id) {
+                    hc->last_processed_stream_id = stream_id;
+                }
                 if (cont_rc > 0) {
                     /* Refused/malformed header block: RST_STREAM already sent. */
                     break;
@@ -5915,9 +6053,12 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                             hooks->on_data(hc->hook_ctx, s->hook_ctx, NULL, 0, 1);
                         break;
                     }
-                    if (hc->cont_end_stream && s && s->req && !h2_content_length_matches(s)) {
-                        if (h2_reject_content_length(hc, s) < 0) connected = false;
-                        break;
+                    if (hc->cont_end_stream && s && s->req) {
+                        int fin_rc = h2_finalize_request_body(hc, s);
+                        if (fin_rc != 0) {
+                            if (fin_rc < 0) connected = false;
+                            break;
+                        }
                     }
                     h2_hook_offer(hc, s);
                     if (s && s->hook_ctx) {
@@ -6113,60 +6254,9 @@ cwist_error_t cwist_http2_serve_connection_ex(cwist_https_connection *conn, void
                 }
                 if (flags & CWIST_HTTP2_FLAG_END_STREAM) {
                     s->remote_closed = true;
-                    /* No assembler means no sequenced chunks ever arrived;
-                     * an empty DATA END_STREAM is a complete empty body. */
-                    bool sequence_complete = !hc->sequenced_data || !s->body_assembler;
-                    if (hc->sequenced_data && s->body_assembler) {
-                        const uint8_t *assembled = NULL;
-                        size_t assembled_len = 0;
-                        if (cwist_seq_assembler_get_data(s->body_assembler, &assembled,
-                                                         &assembled_len)) {
-                            if (s->req->body->size + assembled_len <= CWIST_HTTP_MAX_BODY_SIZE) {
-                                s->recv_xor ^= h2_xor_bytes(assembled, assembled_len);
-                                cwist_error_t app_err = cwist_sstring_append_len(
-                                    s->req->body, (const char *)assembled, assembled_len);
-                                if (!cwist_error_is_ok(&app_err)) {
-                                    cwist_error_dispose(&app_err);
-                                    if (h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR) <
-                                        0)
-                                        connected = false;
-                                    else if (h2_auto_window_update(hc, NULL) != 0)
-                                        connected = false;
-                                    h2_stream_remove(hc, stream_id);
-                                    s = NULL;
-                                    break;
-                                }
-                                cwist_error_dispose(&app_err);
-                                sequence_complete = true;
-                            }
-                        }
-                    }
-                    if (!sequence_complete) {
-                        /* TASFA-style ARQ boundary: the assembler retains the
-                         * exact missing sequence numbers as recovery targets;
-                         * HTTP/2 represents "retry this unprocessed request"
-                         * with REFUSED_STREAM.  Never call the handler with a
-                         * partial sequenced body. */
-                        if (h2_send_rst_stream(hc, stream_id, H2_ERR_REFUSED_STREAM) < 0)
-                            connected = false;
-                        else if (h2_auto_window_update(hc, NULL) != 0)
-                            connected = false;
-                        h2_stream_remove(hc, stream_id);
-                        s = NULL;
-                        break;
-                    }
-                    if (hc->sequenced_data) s->received_content = s->req->body->size;
-                    if (!hc->sequenced_data && s->req->body->size != s->received_content) {
-                        if (h2_send_rst_stream(hc, stream_id, H2_ERR_INTERNAL_ERROR) < 0)
-                            connected = false;
-                        else if (h2_auto_window_update(hc, NULL) != 0)
-                            connected = false;
-                        h2_stream_remove(hc, stream_id);
-                        s = NULL;
-                        break;
-                    }
-                    if (!h2_content_length_matches(s)) {
-                        if (h2_reject_content_length(hc, s) < 0) connected = false;
+                    int fin_rc = h2_finalize_request_body(hc, s);
+                    if (fin_rc != 0) {
+                        if (fin_rc < 0) connected = false;
                         s = NULL;
                         break;
                     }
@@ -6403,11 +6493,8 @@ static int h2_push_on_conn(h2_conn *hc, uint32_t parent_id, const h2_push_cmd *c
      * reset while its handler ran is gone. */
     if (!h2_stream_find(hc, parent_id)) return -1;
 
-    uint32_t active_pushes = 0;
-    for (h2_stream *s = hc->streams; s; s = s->next) {
-        if ((s->stream_id & 1u) == 0) active_pushes++;
-    }
-    if (hc->peer_max_concurrent_streams_set && active_pushes >= hc->peer_max_concurrent_streams)
+    if (hc->peer_max_concurrent_streams_set &&
+        hc->active_server_streams >= hc->peer_max_concurrent_streams)
         return -1;
     uint32_t next_id = atomic_load_explicit(&hc->next_server_stream_id, memory_order_relaxed);
     if (next_id == 0 || next_id > 0x7ffffffe) return -1;
@@ -6419,7 +6506,7 @@ static int h2_push_on_conn(h2_conn *hc, uint32_t parent_id, const h2_push_cmd *c
     /* A PUSH_PROMISE block is a header block like HEADERS: once the peer
      * lowered SETTINGS_HEADER_TABLE_SIZE it opens with the size update too
      * (RFC 7541 section 4.2). h2_write_frame only adds it to HEADERS. */
-    if (atomic_load_explicit(&hc->hpack_size_update, memory_order_relaxed))
+    if (atomic_load_explicit(&hc->hpack_size_update, memory_order_acquire))
         header_block[pos++] = h2_hpack_size_update_zero;
     header_block[pos++] = 0x82;
     /* :scheme of the promised request: https over TLS, http on cleartext
