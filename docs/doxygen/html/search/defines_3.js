@@ -263,7 +263,7 @@ var searchData=
   ['cwist_5fsctp_5fmtu_260',['CWIST_SCTP_MTU',['../df/dc8/sctp_8c.html#a95709191f15fd90665205d8b47e5e5ba',1,'sctp.c']]],
   ['cwist_5fsctp_5fport_261',['CWIST_SCTP_PORT',['../df/dc8/sctp_8c.html#acb2c324ea43e65945679052b265b3c43',1,'sctp.c']]],
   ['cwist_5fsctp_5fsockbuf_262',['CWIST_SCTP_SOCKBUF',['../df/dc8/sctp_8c.html#a1eb41996ee6e8bcbbe7084c28b71c74b',1,'sctp.c']]],
-  ['cwist_5fsctp_5fstreams_263',['CWIST_SCTP_STREAMS',['../df/dc8/sctp_8c.html#af5a6b4325780fbb837a0f9a657d2f928',1,'sctp.c']]],
+  ['cwist_5fsctp_5fstreams_263',['cwist_sctp_streams',['../df/dc8/sctp_8c.html#af5a6b4325780fbb837a0f9a657d2f928',1,'CWIST_SCTP_STREAMS:&#160;sctp.c'],['../d3/d90/webrtc_8c.html#af5a6b4325780fbb837a0f9a657d2f928',1,'CWIST_SCTP_STREAMS:&#160;webrtc.c']]],
   ['cwist_5fsdp_5fmax_5fsections_264',['CWIST_SDP_MAX_SECTIONS',['../da/d89/webrtc__internal_8h.html#a53eb16e377263c9237770218631c3603',1,'webrtc_internal.h']]],
   ['cwist_5fseq_5fauth_5fheader_5fsize_265',['CWIST_SEQ_AUTH_HEADER_SIZE',['../d0/dd2/seq__auth_8h.html#a9d4f4596a4a47f23847da88362839d73',1,'seq_auth.h']]],
   ['cwist_5fseq_5fauth_5fkey_5fsize_266',['CWIST_SEQ_AUTH_KEY_SIZE',['../d0/dd2/seq__auth_8h.html#aef32f5abd61bfa6e39e7c0dada189563',1,'seq_auth.h']]],

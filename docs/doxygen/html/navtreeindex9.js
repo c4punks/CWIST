@@ -1,5 +1,14 @@
 var NAVTREEINDEX9 =
 {
+"d5/d0e/md_docs_2api_2wasm.html":[25],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md462":[25,0],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md463":[25,1],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md464":[25,2],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md465":[25,3],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md466":[25,4],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md467":[25,5],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md468":[25,6],
+"d5/d0e/md_docs_2api_2wasm.html#autotoc_md469":[25,7],
 "d5/d11/md_docs_2api_2sql.html":[19],
 "d5/d11/md_docs_2api_2sql.html#autotoc_md388":[0],
 "d5/d11/md_docs_2api_2sql.html#autotoc_md389":[1],
@@ -240,14 +249,5 @@ var NAVTREEINDEX9 =
 "d5/d9b/md_docs_2api_2graphql.html#autotoc_md167":[5,1,1],
 "d5/d9b/md_docs_2api_2graphql.html#autotoc_md168":[5,1,2],
 "d5/d9b/md_docs_2api_2graphql.html#autotoc_md169":[5,1,3],
-"d5/d9b/md_docs_2api_2graphql.html#autotoc_md170":[5,2],
-"d5/d9e/md_docs_2build-options.html":[28],
-"d5/da0/session__internal_8h.html":[128,0,2,2,3,31],
-"d5/da0/session__internal_8h.html#a06c102c5e4c247b6e3c23d64027fe894":[128,0,2,2,3,31,3],
-"d5/da0/session__internal_8h.html#a272882d670c3e44b02a1f8c34502f242":[128,0,2,2,3,31,1],
-"d5/da0/session__internal_8h.html#a870f456cdcf9b5d205ed38f16e30d45f":[128,0,2,2,3,31,6],
-"d5/da0/session__internal_8h.html#a8ccee4b9265a6b1c9d3fce21f9f81aa7":[128,0,2,2,3,31,0],
-"d5/da0/session__internal_8h.html#aa30d284831f1088c9a4026cd2c1f36af":[128,0,2,2,3,31,4],
-"d5/da0/session__internal_8h.html#aca7a11c101ea2155dd39428dadf39388":[128,0,2,2,3,31,5],
-"d5/da0/session__internal_8h.html#af594a98611df99cf9743cb83951aad49":[128,0,2,2,3,31,2]
+"d5/d9b/md_docs_2api_2graphql.html#autotoc_md170":[5,2]
 };

@@ -1,5 +1,6 @@
 var webrtc_8c =
 [
+    [ "CWIST_SCTP_STREAMS", "d3/d90/webrtc_8c.html#af5a6b4325780fbb837a0f9a657d2f928", null ],
     [ "DTLS_CERT_ROTATE_MARGIN_SEC", "d3/d90/webrtc_8c.html#aed85e49584188556a430a94cc01f4d59", null ],
     [ "HANDSHAKE_TIMEOUT_MS", "d3/d90/webrtc_8c.html#ad35ce1cbe49f969f6abe2ab1eb16781d", null ],
     [ "LIVENESS_TIMEOUT_MS", "d3/d90/webrtc_8c.html#ac7f343253bd234aa0375359e9d256c0d", null ],
@@ -18,6 +19,7 @@ var webrtc_8c =
     [ "WEBRTC_MAX_PENDING_MSGS", "d3/d90/webrtc_8c.html#ab75ac2fbd7898871dc1d361c73dc1aff", null ],
     [ "webrtc_conn_extra_t", "d3/d90/webrtc_8c.html#a5d6071ab459c1af0daa1e32540a0cfaf", null ],
     [ "webrtc_ctx_extra_t", "d3/d90/webrtc_8c.html#a9d0b9df5df9ccb102dd5976d476b4ddd", null ],
+    [ "webrtc_fp_node_t", "d3/d90/webrtc_8c.html#a2f3f17c5d3083dbf73879d15089dbbce", null ],
     [ "cwist_reactor_is_single_slot", "d3/d90/webrtc_8c.html#aef2e17becc9d214cb102652e008181dc", null ],
     [ "cwist_webrtc_conn_buffered_amount", "d3/d90/webrtc_8c.html#a3e8eeec3ceae262b6993fe77f585c277", null ],
     [ "cwist_webrtc_conn_close", "d3/d90/webrtc_8c.html#a1ebc38dcb3ff4fc59ed6a8f06451e7c2", null ],

@@ -5,6 +5,8 @@ var transport_8c =
     [ "PROXY_TRANSPORT_CONNECT_TIMEOUT_MS", "d2/d62/transport_8c.html#ab710d669b5ae3ed728fd269a767c80d7", null ],
     [ "PROXY_TRANSPORT_IDLE_TIMEOUT_MS", "d2/d62/transport_8c.html#a1ab73799e65c5082e7fd897e1ba3715c", null ],
     [ "PROXY_TRANSPORT_POLL_MS", "d2/d62/transport_8c.html#a25ffc7df20850a96907720d2cf86312b", null ],
+    [ "PROXY_UDP_ADDR_RETRY_MS", "d2/d62/transport_8c.html#a00e1dff65fff96bf7b676dd91d229ca0", null ],
+    [ "PROXY_UDP_ADDR_TTL_MS", "d2/d62/transport_8c.html#a4a729e562651bed349bf92a8d77c647d", null ],
     [ "PROXY_UDP_MAX_BATCH", "d2/d62/transport_8c.html#aad58d2f4e1965b9b744df2ec3db79022", null ],
     [ "PROXY_UDP_MAX_DGRAM", "d2/d62/transport_8c.html#a84156430fbd5da09674529bdb15d30d1", null ],
     [ "PROXY_UDP_MAX_RETIRED", "d2/d62/transport_8c.html#a416dc53e0ff622ff60e149aa35ac2c9a", null ],
@@ -12,10 +14,12 @@ var transport_8c =
     [ "proxy_tcp_buf", "d2/d62/transport_8c.html#ae9653e9d3a64263a150046b4516085f2", null ],
     [ "proxy_tcp_conn", "d2/d62/transport_8c.html#ae4a791647c4192ee864e8e818bca6eec", null ],
     [ "proxy_transport_rule", "d2/d62/transport_8c.html#a6e2a094c5a389e795c20bb6610219e19", null ],
+    [ "proxy_udp_addr_cache", "d2/d62/transport_8c.html#a5a2bd69a3b4a1dbb3fbcf8144d764f39", null ],
     [ "proxy_udp_session", "d2/d62/transport_8c.html#aa82ce75088aaa26e381d90c473a993ef", null ],
     [ "cwist_proxy_transport_add", "d2/d62/transport_8c.html#abe55eb20f4fa343c3c63f58ee4b27809", null ],
     [ "cwist_proxy_transport_count", "d2/d62/transport_8c.html#adbd6cb37041ee3f7631140662e7c8ffb", null ],
     [ "cwist_proxy_transport_reset", "d2/d62/transport_8c.html#a19472074a962df77cf7a884774a4897a", null ],
     [ "cwist_proxy_transport_start", "d2/d62/transport_8c.html#a923623f6845efaf706a310be450eaeeb", null ],
-    [ "cwist_proxy_transport_stop", "d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea", null ]
+    [ "cwist_proxy_transport_stop", "d2/d62/transport_8c.html#a91314c576de3660596fe2ce80b7f1dea", null ],
+    [ "cwist_proxy_transport_udp_resolve_count", "d2/d62/transport_8c.html#a88dfa982e6490b18442e060d198ea7e9", null ]
 ];

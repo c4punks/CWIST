@@ -1,5 +1,14 @@
 var NAVTREEINDEX10 =
 {
+"d5/d9e/md_docs_2build-options.html":[28],
+"d5/da0/session__internal_8h.html":[128,0,2,2,3,31],
+"d5/da0/session__internal_8h.html#a06c102c5e4c247b6e3c23d64027fe894":[128,0,2,2,3,31,3],
+"d5/da0/session__internal_8h.html#a272882d670c3e44b02a1f8c34502f242":[128,0,2,2,3,31,1],
+"d5/da0/session__internal_8h.html#a870f456cdcf9b5d205ed38f16e30d45f":[128,0,2,2,3,31,6],
+"d5/da0/session__internal_8h.html#a8ccee4b9265a6b1c9d3fce21f9f81aa7":[128,0,2,2,3,31,0],
+"d5/da0/session__internal_8h.html#aa30d284831f1088c9a4026cd2c1f36af":[128,0,2,2,3,31,4],
+"d5/da0/session__internal_8h.html#aca7a11c101ea2155dd39428dadf39388":[128,0,2,2,3,31,5],
+"d5/da0/session__internal_8h.html#af594a98611df99cf9743cb83951aad49":[128,0,2,2,3,31,2],
 "d5/da0/session__internal_8h_source.html":[128,0,2,2,3,31],
 "d5/da8/protobuf_8c.html":[128,0,2,2,2,4],
 "d5/da8/protobuf_8c.html#a036f2b867402aeb21f012c4993982dfd":[128,0,2,2,2,4,8],
@@ -240,14 +249,5 @@ var NAVTREEINDEX10 =
 "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md1494":[125,6],
 "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md1495":[125,7],
 "d6/d42/md_docs_2webserver-benchmark.html#autotoc_md1496":[125,8],
-"d6/d48/structcwist__http2__stream__hooks.html":[127,0,42],
-"d6/d48/structcwist__http2__stream__hooks.html#a167ed5a114f403170755827261986e27":[127,0,42,7],
-"d6/d48/structcwist__http2__stream__hooks.html#a3e7f4126144d8f56706a874499d9d993":[127,0,42,5],
-"d6/d48/structcwist__http2__stream__hooks.html#a4cb1c164289077cef35e4e77c4a7fe62":[127,0,42,4],
-"d6/d48/structcwist__http2__stream__hooks.html#a689f26d676b664064d462544bdb1eded":[127,0,42,6],
-"d6/d48/structcwist__http2__stream__hooks.html#a9c603592b065e5c3ff213ae36cca0690":[127,0,42,2],
-"d6/d48/structcwist__http2__stream__hooks.html#add07e70d2ceb39d13ccd204622ba86ef":[127,0,42,1],
-"d6/d48/structcwist__http2__stream__hooks.html#ae81474e6ec65cdba4226f9edb51f2720":[127,0,42,0],
-"d6/d48/structcwist__http2__stream__hooks.html#aec3bf56a54cf3b4dd1d1ad5ff0c942da":[127,0,42,3],
-"d6/d4f/otel_8h.html":[128,0,1,0,4,0,9]
+"d6/d48/structcwist__http2__stream__hooks.html":[127,0,42]
 };

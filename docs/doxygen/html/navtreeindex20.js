@@ -1,5 +1,14 @@
 var NAVTREEINDEX20 =
 {
+"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254a28172db38c1bfbfcb8c4337ec8d652b5":[128,0,1,0,24,4,2],
+"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254a72830a53e7190ca827e2af7ac2d97175":[128,0,1,0,24,4,0],
+"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254aa6c2f0b59f1a830b71e12a116a891c7f":[128,0,1,0,24,4,3],
+"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254ab8453150e3a8929ae29f27bfa518ec87":[128,0,1,0,24,4,5],
+"db/d64/websocket_8h.html#a8095ae87a6487e56281d92a11c419254ae9a1b08e8e2d749c8b22288bd1756606":[128,0,1,0,24,4,1],
+"db/d64/websocket_8h.html#a81ea5930173790e2b2157c5c3693f641":[128,0,1,0,24,5],
+"db/d64/websocket_8h.html#a84b014c343b059d06c899fd2b9285966":[128,0,1,0,24,9],
+"db/d64/websocket_8h.html#ad0076021ccbab9a5990c269dca59df99":[128,0,1,0,24,7],
+"db/d64/websocket_8h.html#adfa3c97f06abeb3ba1a0fe252b8e4eac":[128,0,1,0,24,6],
 "db/d64/websocket_8h_source.html":[128,0,1,0,24],
 "db/d6e/waf_8c.html":[128,0,2,4,0,19],
 "db/d6e/waf_8c.html#a0a3ac416728cfa63e5320a391bc7a81c":[128,0,2,4,0,19,6],
@@ -240,14 +249,5 @@ var NAVTREEINDEX20 =
 "db/de3/test__client_8h.html#a3f4947fc5cdc0e35b511cc355a6b645f":[128,0,1,0,4,0,11,20],
 "db/de3/test__client_8h.html#a41b364190950962ec242681c8c6a63b4":[128,0,1,0,4,0,11,21],
 "db/de3/test__client_8h.html#a448d65dbe6d1503f4fa1ba6dc8612593":[128,0,1,0,4,0,11,15],
-"db/de3/test__client_8h.html#a4a1b1fca085aa5ef47b02dbc2f3cb757":[128,0,1,0,4,0,11,11],
-"db/de3/test__client_8h.html#a55553f598b39a98f624b7dd141b2664c":[128,0,1,0,4,0,11,7],
-"db/de3/test__client_8h.html#a5ab7c2a2573f0e606b45624d463586de":[128,0,1,0,4,0,11,13],
-"db/de3/test__client_8h.html#a6431d3bb7d1a269b0ccef08ee2fcfe32":[128,0,1,0,4,0,11,9],
-"db/de3/test__client_8h.html#a72517a7cd29c71651d3c3ef0a7b3d33d":[128,0,1,0,4,0,11,14],
-"db/de3/test__client_8h.html#a7aabd2a3a2ae0bb849f3df4cf0117161":[128,0,1,0,4,0,11,22],
-"db/de3/test__client_8h.html#a8c0df5f366d0ba4bc9d2aca79f4f3866":[128,0,1,0,4,0,11,6],
-"db/de3/test__client_8h.html#a8fa73fc1c6eb772dcc05ffb1b6a4ad7e":[128,0,1,0,4,0,11,8],
-"db/de3/test__client_8h.html#aa3c166bc657ad62c9d7c68eb2fb66eea":[128,0,1,0,4,0,11,17],
-"db/de3/test__client_8h.html#ac9242cddd1d1895fe7c8dde34d8812f1":[128,0,1,0,4,0,11,23]
+"db/de3/test__client_8h.html#a4a1b1fca085aa5ef47b02dbc2f3cb757":[128,0,1,0,4,0,11,11]
 };

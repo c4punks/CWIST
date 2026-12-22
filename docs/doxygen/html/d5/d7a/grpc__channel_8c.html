@@ -511,7 +511,7 @@ Functions</h2></td></tr>
 
 <p>Largest Duration seconds value allowed by google.protobuf.Duration. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01210">1210</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01221">1221</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
 </div>
 </div>
@@ -581,9 +581,9 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01320">1320</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01332">1332</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00031">CWIST_GRPC_LB_PICK_FIRST</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00032">CWIST_GRPC_LB_ROUND_ROBIN</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00063">cwist_grpc_retry_throttle::max_tokens</a>, and <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00064">cwist_grpc_retry_throttle::token_ratio</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00031">CWIST_GRPC_LB_PICK_FIRST</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00032">CWIST_GRPC_LB_ROUND_ROBIN</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00064">cwist_grpc_retry_throttle::max_tokens</a>, and <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00065">cwist_grpc_retry_throttle::token_ratio</a>.</p>
 
 </div>
 </div>
@@ -606,7 +606,7 @@ Functions</h2></td></tr>
 <p>Number of policy attempts a channel call used (transparent retries excluded). </p>
 <p>Number of RPC attempts made (transparent retries excluded, gRFC A6). </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00771">771</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00780">780</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
 </div>
 </div>
@@ -628,9 +628,9 @@ Functions</h2></td></tr>
 
 <p>Cancel the underlying attempt call, if it reached the transport. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00744">744</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00756">756</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01765">cwist_grpc_call_cancel()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02014">cwist_grpc_call_cancel()</a>.</p>
 
 </div>
 </div>
@@ -653,11 +653,11 @@ Functions</h2></td></tr>
 <p>Destroy a channel call and release its resources. </p>
 <p>Performs the end-of-call throttle accounting first if finish() did not already. Destroys the underlying call, recycles/releases the subchannel, and frees the handle. NULL-safe. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00754">754</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00766">766</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01780">cwist_grpc_call_destroy()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01737">cwist_grpc_call_status()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02030">cwist_grpc_call_destroy()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01976">cwist_grpc_call_status()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00786">cwist_grpc_channel_unary()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00795">cwist_grpc_channel_unary()</a>.</p>
 
 </div>
 </div>
@@ -690,11 +690,11 @@ Functions</h2></td></tr>
 <p>Finish a channel call and return its final gRPC status. </p>
 <p>Performs the end-of-call throttle accounting once, if not already done by destroy. For synthetic results, returns the pre-dispatch status and message. <code>message</code> is borrowed (valid until the call is destroyed) and may be NULL. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00723">723</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00735">735</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01748">cwist_grpc_call_finish()</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01988">cwist_grpc_call_finish()</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00786">cwist_grpc_channel_unary()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00795">cwist_grpc_channel_unary()</a>.</p>
 
 </div>
 </div>
@@ -735,11 +735,11 @@ Functions</h2></td></tr>
   </dd>
 </dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00710">710</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00722">722</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01660">cwist_grpc_call_recv()</a>.</p>
+<p class="reference">References <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01857">cwist_grpc_call_recv()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00786">cwist_grpc_channel_unary()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00795">cwist_grpc_channel_unary()</a>.</p>
 
 </div>
 </div>
@@ -799,11 +799,11 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>channel call handle, or NULL on invalid arguments/allocation failure </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00498">498</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">514</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00056">cwist_grpc_retry_policy::backoff_multiplier</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01685">cwist_grpc_call_await_headers()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01780">cwist_grpc_call_destroy()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01707">cwist_grpc_call_refused()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01718">cwist_grpc_call_retry_pushback_ms()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01529">cwist_grpc_call_start_ex()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01737">cwist_grpc_call_status()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01728">cwist_grpc_client_dead()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00026">CWIST_GRPC_DEADLINE_EXCEEDED</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00022">CWIST_GRPC_OK</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00044">CWIST_GRPC_STATUS_BIT</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00036">CWIST_GRPC_UNAVAILABLE</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00046">GRPC_CHANNEL_MAX_ATTEMPTS_CAP</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00053">cwist_grpc_retry_policy::initial_backoff_ms</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00051">cwist_grpc_retry_policy::max_attempts</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00055">cwist_grpc_retry_policy::max_backoff_ms</a>, and <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00058">cwist_grpc_retry_policy::retryable_status_mask</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00057">cwist_grpc_retry_policy::backoff_multiplier</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01913">cwist_grpc_call_await_headers()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l02030">cwist_grpc_call_destroy()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01945">cwist_grpc_call_refused()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01956">cwist_grpc_call_retry_pushback_ms()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01724">cwist_grpc_call_start_ex()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01976">cwist_grpc_call_status()</a>, <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01966">cwist_grpc_client_dead()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00026">CWIST_GRPC_DEADLINE_EXCEEDED</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00022">CWIST_GRPC_OK</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00044">CWIST_GRPC_STATUS_BIT</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00036">CWIST_GRPC_UNAVAILABLE</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00046">GRPC_CHANNEL_MAX_ATTEMPTS_CAP</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00054">cwist_grpc_retry_policy::initial_backoff_ms</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00052">cwist_grpc_retry_policy::max_attempts</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00056">cwist_grpc_retry_policy::max_backoff_ms</a>, and <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00059">cwist_grpc_retry_policy::retryable_status_mask</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00786">cwist_grpc_channel_unary()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00795">cwist_grpc_channel_unary()</a>.</p>
 
 </div>
 </div>
@@ -826,11 +826,11 @@ Functions</h2></td></tr>
 <p>Close a channel and free all its resources. </p>
 <p>Calls handed out must be destroyed before closing the channel. NULL-safe. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01126">1126</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01137">1137</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00884">cwist_grpc_client_close()</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l00985">cwist_grpc_client_close()</a>.</p>
 
-<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01034">cwist_grpc_channel_connect()</a>.</p>
+<p class="reference">Referenced by <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01045">cwist_grpc_channel_connect()</a>.</p>
 
 </div>
 </div>
@@ -870,9 +870,9 @@ Functions</h2></td></tr>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>the new channel, or NULL on any failure (fully cleaned up) </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01034">1034</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01045">1045</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00068">cwist_grpc_channel_options::authority</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00072">cwist_grpc_channel_options::connect_timeout_ms</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00784">cwist_gc_scope_disown()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01126">cwist_grpc_channel_close()</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00031">CWIST_GRPC_LB_PICK_FIRST</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00032">CWIST_GRPC_LB_ROUND_ROBIN</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00045">GRPC_CHANNEL_DEFAULT_BUFFER_LIMIT</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00044">GRPC_CHANNEL_MAX_ADDRS</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00073">cwist_grpc_channel_options::lb_policy</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00076">cwist_grpc_channel_options::per_rpc_buffer_limit</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00074">cwist_grpc_channel_options::retry_policy</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00075">cwist_grpc_channel_options::retry_throttle</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00069">cwist_grpc_channel_options::use_tls</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00070">cwist_grpc_channel_options::verify_peer</a>, and <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00078">cwist_grpc_channel_options::wait_for_ready</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00069">cwist_grpc_channel_options::authority</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00073">cwist_grpc_channel_options::connect_timeout_ms</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d8/d16/gc_8c_source.html#l00795">cwist_gc_scope_disown()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01137">cwist_grpc_channel_close()</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00031">CWIST_GRPC_LB_PICK_FIRST</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00032">CWIST_GRPC_LB_ROUND_ROBIN</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00045">GRPC_CHANNEL_DEFAULT_BUFFER_LIMIT</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00044">GRPC_CHANNEL_MAX_ADDRS</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00074">cwist_grpc_channel_options::lb_policy</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00077">cwist_grpc_channel_options::per_rpc_buffer_limit</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00075">cwist_grpc_channel_options::retry_policy</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00076">cwist_grpc_channel_options::retry_throttle</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00070">cwist_grpc_channel_options::use_tls</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00071">cwist_grpc_channel_options::verify_peer</a>, and <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00079">cwist_grpc_channel_options::wait_for_ready</a>.</p>
 
 </div>
 </div>
@@ -895,9 +895,9 @@ Functions</h2></td></tr>
 <p>Aggregate connectivity state across subchannels (load-balancing.md). </p>
 <p>READY if any subchannel is connected, else IDLE while any subchannel may dial, else TRANSIENT_FAILURE. NULL maps to SHUTDOWN. Thread-safe: takes ch-&gt;mu. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01148">1148</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l01159">1159</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00037">CWIST_GRPC_CHANNEL_CONNECTING</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00036">CWIST_GRPC_CHANNEL_IDLE</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00038">CWIST_GRPC_CHANNEL_READY</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00040">CWIST_GRPC_CHANNEL_SHUTDOWN</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00039">CWIST_GRPC_CHANNEL_TRANSIENT_FAILURE</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01728">cwist_grpc_client_dead()</a>.</p>
+<p class="reference">References <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00037">CWIST_GRPC_CHANNEL_CONNECTING</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00036">CWIST_GRPC_CHANNEL_IDLE</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00038">CWIST_GRPC_CHANNEL_READY</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00040">CWIST_GRPC_CHANNEL_SHUTDOWN</a>, <a class="el" href="../../d3/d4c/grpc__channel_8h_source.html#l00039">CWIST_GRPC_CHANNEL_TRANSIENT_FAILURE</a>, and <a class="el" href="../../d4/d54/grpc__client_8c_source.html#l01966">cwist_grpc_client_dead()</a>.</p>
 
 </div>
 </div>
@@ -967,9 +967,9 @@ Functions</h2></td></tr>
 <p>On CWIST_GRPC_OK the response message is copied into <code>response</code> (caller-owned; freed with cwist_free) with its length in <code>response_len</code>. Missing or additional response messages produce CWIST_GRPC_INTERNAL. On any other status the response is freed and NULL/0 is returned. Output pointers may be NULL to discard the corresponding value. <code>status_message</code>, when non-NULL on entry, receives an allocated copy of the server status message.</p>
 <dl class="section return"><dt>Returns</dt><dd>the final gRPC status (CWIST_GRPC_INTERNAL if the call could not start) </dd></dl>
 
-<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00786">786</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00795">795</a> of file <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html">grpc_channel.c</a>.</p>
 
-<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00754">cwist_grpc_channel_call_destroy()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00723">cwist_grpc_channel_call_finish()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00710">cwist_grpc_channel_call_recv()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00498">cwist_grpc_channel_call_start()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00022">CWIST_GRPC_OK</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00043">cwist_grpc_message::data</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00044">cwist_grpc_message::len</a>.</p>
+<p class="reference">References <a class="el" href="../../d9/d39/alloc_8c_source.html#l00017">cwist_alloc()</a>, <a class="el" href="../../d9/d39/alloc_8c_source.html#l00052">cwist_free()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00766">cwist_grpc_channel_call_destroy()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00735">cwist_grpc_channel_call_finish()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00722">cwist_grpc_channel_call_recv()</a>, <a class="el" href="../../d5/d7a/grpc__channel_8c_source.html#l00514">cwist_grpc_channel_call_start()</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00035">CWIST_GRPC_INTERNAL</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00022">CWIST_GRPC_OK</a>, <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00043">cwist_grpc_message::data</a>, and <a class="el" href="../../d6/dbb/grpc_8h_source.html#l00044">cwist_grpc_message::len</a>.</p>
 
 </div>
 </div>
